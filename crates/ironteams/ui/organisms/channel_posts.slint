@@ -48,6 +48,10 @@ export global ChannelStore {
     // where it was. Rust bumps the tick.
     in property <int> anchor-index: -1;
     in property <int> anchor-tick;
+    // Find in channel landed on the card at `jump-index`: the list scrolls until it shows. Rust
+    // bumps the tick; the list sets the index back to -1 once it showed the card.
+    in-out property <int> jump-index: -1;
+    in property <int> jump-tick;
     // The post whose thread the panel shows ("" when it is closed).
     in-out property <string> thread-id;
     // The thread as Rust read it: it is the open one when `thread-post.id` is `thread-id`.
@@ -564,6 +568,23 @@ export component ChannelPosts inherits Rectangle {
                 self.pinned = true;
                 self.to-newest();
             }
+            // Find in channel landed on a post: the list leaves the newest post and scrolls until
+            // the card shows (at the top edge when it was above the view, at the bottom edge when
+            // below). Once more when the list has laid out the cards that came with it
+            // (`jump-timer`). Also when the list is built with the jump pending: the Posts tab
+            // comes back from a thread in the render that lands on the post, after the tick.
+            function to-jump() {
+                if ChannelStore.jump-index >= 0 {
+                    posts-glide.stop();
+                    self.pinned = false;
+                    self.ensure-row-visible(ChannelStore.jump-index, ScrollBehavior.instant);
+                    jump-timer.running = true;
+                    jump-timer.restart();
+                }
+            }
+            property <int> j-tick: ChannelStore.jump-tick;
+            changed j-tick => { self.to-jump(); }
+            init => { self.to-jump(); }
             // The card holding the view's top and how far the view's top is below the card's
             // top, as the user scrolls; and the same when older posts landed (`a-tick`).
             property <string> top-id;
@@ -708,6 +729,19 @@ export component ChannelPosts inherits Rectangle {
                 || abs(posts-list.top-gap - posts-list.anchor-gap) >= 1px {
                 posts-list.content-y = min(0px, posts-list.visible-height - posts-list.content-height);
                 posts-list.ensure-row-visible(ChannelStore.anchor-index, ScrollBehavior.instant);
+            }
+        }
+    }
+    // The cards that came with a jump are laid out by now: the found card is made visible again,
+    // measured. (`restart` alone only restarts a running timer.)
+    jump-timer := Timer {
+        interval: 30ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if ChannelStore.jump-index >= 0 {
+                posts-list.ensure-row-visible(ChannelStore.jump-index, ScrollBehavior.instant);
+                ChannelStore.jump-index = -1;
             }
         }
     }

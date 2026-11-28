@@ -128,6 +128,15 @@ impl UiHandle {
         });
     }
 
+    /// Scrolls the Posts tab until the card at `index` (of the cards [`Self::posts`] pushed last)
+    /// shows: Find in channel landed on that post.
+    pub fn show_post(&self, index: usize) {
+        self.channel_store(move |s| {
+            s.set_jump_index(index as i32);
+            s.set_jump_tick(s.get_jump_tick() + 1);
+        });
+    }
+
     /// The thread open in the panel (the panel shows it while its id is the open one). Every
     /// render of the channel sends it: the post is written only when it changed and the replies
     /// are patched (`model_sync`), so the panel's rows are not built again under the reader.

@@ -279,8 +279,15 @@ impl Engine {
     }
 
     /// Builds and pushes the post cards of the open channel, and the thread open in the panel.
-    /// `rows` are the root posts and `out` their view data, in the same order.
-    pub(super) fn render_posts(self: &Arc<Self>, conv: &str, rows: &[MessageRow], out: &[MsgData]) {
+    /// `rows` are the root posts and `out` their view data, in the same order. `jump`: a jump
+    /// (Find in channel) landed on that post, and the list scrolls to its card.
+    pub(super) fn render_posts(
+        self: &Arc<Self>,
+        conv: &str,
+        rows: &[MessageRow],
+        out: &[MsgData],
+        jump: Option<&str>,
+    ) {
         let newest_top = self.newest_top();
         let followed = self.channels.lock().unwrap().followed.clone();
         let roots: Vec<&MessageRow> = rows
@@ -340,9 +347,11 @@ impl Engine {
             }
             prev = Some(*ms);
         }
+        let jump = jump.and_then(|id| posts.iter().position(|(_, p)| p.post.id == id));
         // Older posts were added above: the post that was first stays where it was. With the
-        // newest posts on top they are added below, which moves nothing.
-        let anchor = if newest_top {
+        // newest posts on top they are added below, which moves nothing. A jump goes first, as in
+        // the chat list.
+        let anchor = if newest_top || jump.is_some() {
             None
         } else {
             let id = self.view.lock().unwrap().older_anchor.clone();
@@ -353,6 +362,9 @@ impl Engine {
             newest_top,
             anchor,
         );
+        if let Some(i) = jump {
+            self.ui.show_post(i);
+        }
         self.render_post_thread(conv);
     }
 

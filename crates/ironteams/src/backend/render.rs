@@ -1108,13 +1108,15 @@ impl Engine {
                 near,
             },
         );
+        // A jump from the pinned banner scrolls to its row like the unread divider does. Taken
+        // before the post cards are built: the Posts tab scrolls to the card and highlights it.
+        let jump = self.take_jump(&mut out);
         if is_channel && thread.is_none() {
-            self.render_posts(&conv, &rows, &out);
+            let jump_id = jump.map(|i| out[i].id.clone());
+            self.render_posts(&conv, &rows, &out, jump_id.as_deref());
         } else {
             self.ui.posts_inactive();
         }
-        // A jump from the pinned banner scrolls to its row like the unread divider does.
-        let jump = self.take_jump(&mut out);
         let mode = {
             let mut v = self.view.lock().unwrap();
             let anchor = v
