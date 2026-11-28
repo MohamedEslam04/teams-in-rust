@@ -262,6 +262,29 @@ fn find_in_chat_steps_through_the_matches_and_highlights_each() {
     assert!(!fs(&h.app).get_chat_find_open());
 }
 
+/// The two step buttons of the find bar must not look alike: "Previous match" points up and
+/// "Next match" down. Both once used the down chevron (the window offers no way to read an
+/// icon back, so the bar's source is checked).
+#[test]
+fn the_find_bar_step_buttons_point_up_and_down() {
+    let bar = include_str!("../../ui/organisms/chat_find_bar.slint");
+    let icon_of = |tooltip: &str| {
+        let line = bar
+            .lines()
+            .find(|l| l.contains(&format!("tooltip: \"{tooltip}\"")))
+            .unwrap_or_else(|| panic!("no button with the tooltip {tooltip}"));
+        let from = line.find("icons/").expect("an icon") + "icons/".len();
+        let end = line[from..].find(".svg").expect("an svg") + from;
+        line[from..end].to_string()
+    };
+    assert_eq!(icon_of("Previous match"), "chevron-up");
+    assert_eq!(icon_of("Next match"), "chevron-down");
+    assert!(
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/icons/chevron-up.svg"))
+            .exists()
+    );
+}
+
 #[test]
 fn find_in_channel_has_its_own_label_and_finds_posts() {
     let h = Harness::new();
