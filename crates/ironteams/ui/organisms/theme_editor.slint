@@ -663,6 +663,9 @@ export component ThemeEditorLayer inherits Rectangle {
                 property <length> above-h: root.show-preview && !root.wide ? min(self.preview-h + 6px + self.caption-h + 8px, self.height * 0.45) : 0px;
                 if root.show-preview: Rectangle {
                     x: root.wide ? (Theme.rtl ? 0px : root.colours-w + root.gap) : 0px;
+                    // At the top: with a height and no `y`, Slint centres it, and the narrow
+                    // preview then slid down over the colours.
+                    y: 0px;
                     width: root.wide ? max(0px, body.width - root.colours-w - root.gap) : body.width;
                     height: root.wide ? body.height : body.above-h;
                     VerticalLayout {
