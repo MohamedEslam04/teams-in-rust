@@ -1010,7 +1010,10 @@ mod tests {
 
     #[test]
     fn derived_builtins_pass_every_pair_without_adjustment() {
-        for d in builtins().iter().filter(|d| d.literal.is_none()) {
+        for d in builtins()
+            .iter()
+            .filter(|d| d.literal.is_none() && !d.id.starts_with("builtin:aubergine"))
+        {
             let mut set = derive(&d.base);
             let report = adjust(&mut set, false);
             let failing: Vec<_> = report.pairs.iter().filter(|p| p.ratio < p.min).collect();
@@ -1020,6 +1023,24 @@ mod tests {
             // And theme_tokens agrees.
             assert_eq!(theme_tokens(d, None).0, set, "{}", d.id);
         }
+    }
+
+    /// The two Aubergine themes use colours chosen elsewhere, so the derivation may move a text
+    /// token; every pair must still pass after that.
+    #[test]
+    fn aubergine_themes_pass_every_pair_after_adjustment() {
+        let mut seen = Vec::new();
+        for id in ["builtin:aubergine", "builtin:aubergine-night"] {
+            let d = def_of(id);
+            let mut set = derive(&d.base);
+            let report = adjust(&mut set, false);
+            let failing: Vec<_> = report.pairs.iter().filter(|p| p.ratio < p.min).collect();
+            assert!(failing.is_empty(), "{id}: {failing:?}");
+            assert!(!report.low_contrast, "{id}");
+            assert_eq!(theme_tokens(d, None).0, set, "{id}");
+            seen.push(format!("{id}: {:?}", report.adjusted));
+        }
+        assert!(seen.is_empty(), "{seen:#?}");
     }
 
     #[test]
