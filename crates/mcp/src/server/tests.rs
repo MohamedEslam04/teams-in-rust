@@ -1558,16 +1558,24 @@ async fn channel_attachments_stay_refused_even_with_a_hand_edited_switch() {
     );
 }
 
+/// The whole text of one message in `read_chat`'s output: from its line to the next message's
+/// (a body can span several lines, a voice card does).
+fn message_text<'a>(out: &'a str, message_id: &str) -> &'a str {
+    let at = out
+        .find(&format!("(message {message_id},"))
+        .expect("the message is listed");
+    let rest = &out[at..];
+    let end = rest.find("\n[").unwrap_or(rest.len());
+    &rest[..end]
+}
+
 #[tokio::test]
 async fn read_chat_numbers_the_attachments_and_says_when_they_are_not_shared() {
     let h = harness();
     share(&h, ALLOWED, Level::Read, false);
     let s = h.server();
     let off = call(&s, "read_chat", ALLOWED).await.unwrap();
-    let line = off
-        .lines()
-        .find(|l| l.contains(&format!("(message {ATTACHMENT_MESSAGE},")))
-        .unwrap();
+    let line = message_text(&off, ATTACHMENT_MESSAGE);
     assert!(
         line.ends_with(&format!(
             "  {ATTACHMENTS_LISTED} (attachments not shared with AI)"
@@ -1582,10 +1590,7 @@ async fn read_chat_numbers_the_attachments_and_says_when_they_are_not_shared() {
     })
     .unwrap();
     let on = call(&s, "read_chat", ALLOWED).await.unwrap();
-    let line = on
-        .lines()
-        .find(|l| l.contains(&format!("(message {ATTACHMENT_MESSAGE},")))
-        .unwrap();
+    let line = message_text(&on, ATTACHMENT_MESSAGE);
     assert!(line.ends_with(&format!("  {ATTACHMENTS_LISTED}")), "{line}");
     // A message without attachments lists none, and reading opened nothing.
     assert!(!on.contains("body of 19:allowed@thread.v2  "), "{on}");
