@@ -573,6 +573,13 @@ impl Engine {
                 .flatten()
                 .as_deref(),
         );
+        let activity = activity::State::load(
+            store
+                .get_kv(&activity::kv_key(&me))
+                .ok()
+                .flatten()
+                .as_deref(),
+        );
         // The helpers with no engine at hand (voice, clips, notifications, Drive) use its folder.
         cache::set_active_key(&cfg.active_token_key());
         let upkeep = cache_ops::Upkeep::new(cfg.media_cache_mb);
@@ -602,7 +609,7 @@ impl Engine {
             mark_stats: Mutex::new(dirty_stats::MarkStats::new(Instant::now())),
             render_wake: tokio::sync::Notify::new(),
             msg_memo: Mutex::default(),
-            activity: Mutex::new(activity::State::default()),
+            activity: Mutex::new(activity),
             people: Mutex::new(people::State::default()),
             find: Mutex::new(find::State::default()),
             manage: Mutex::new(manage::State::default()),
