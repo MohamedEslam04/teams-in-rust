@@ -2749,6 +2749,44 @@ msgstr "هل أنت متاح؟"
 msgid "yes, one minute"
 msgstr "نعم، دقيقة واحدة"
 
+# The theme editor preview: the other sample chat and messages, and what each colour changes.
+
+msgid "Sam Lee"
+msgstr "سام لي"
+
+msgid "Here is the plan:"
+msgstr "هذه هي الخطة:"
+
+msgid "can you check"
+msgstr "هل يمكنك المراجعة"
+
+msgid "{}: mainly changes {}"
+msgstr "{}: يغيّر أساسًا {}"
+
+msgid "the rail and chat list background"
+msgstr "خلفية الشريط الجانبي وقائمة الدردشات"
+
+msgid "the chat list names and the rail labels"
+msgstr "أسماء قائمة الدردشات وتسميات الشريط الجانبي"
+
+msgid "the selected chat"
+msgstr "الدردشة المحددة"
+
+msgid "the content area, the top bar and the message box"
+msgstr "منطقة المحتوى والشريط العلوي ومربع الرسالة"
+
+msgid "the messages, the chat name and the message box text"
+msgstr "الرسائل واسم الدردشة ونص مربع الرسالة"
+
+msgid "the Send button, links, the active app, the logo and your messages"
+msgstr "زر الإرسال والروابط والتطبيق النشط والشعار ورسائلك"
+
+msgid "the @mention text"
+msgstr "نص الإشارة @"
+
+msgid "the unread badges"
+msgstr "شارات غير المقروء"
+
 msgid "Import theme"
 msgstr "استيراد سمة"
 
