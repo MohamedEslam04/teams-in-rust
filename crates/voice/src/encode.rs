@@ -14,6 +14,7 @@ use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -26,7 +27,7 @@ const BIT_RATE: &str = "64k";
 const OUTPUT_RATE: &str = "44100";
 
 /// Encode `clip` as AAC-LC mono in an MP4 container. Linux needs `ffmpeg`:
-/// [`Error::EncoderMissing`] when it cannot be found (set `IRONTEAMS_FFMPEG` to point at it).
+/// [`Error::EncoderMissing`] when it cannot be found (the app then offers to download it).
 pub fn encode_m4a(clip: &Clip) -> Result<Vec<u8>> {
     #[cfg(any(windows, target_os = "macos"))]
     if compat::var_os(FFMPEG_ENV).is_none() {
@@ -65,22 +66,44 @@ pub fn encoder_available() -> bool {
     ffmpeg_runs()
 }
 
+/// Where the app keeps an ffmpeg it downloaded (Linux), set once at start; used when a file is
+/// there.
+static DOWNLOADED: OnceLock<PathBuf> = OnceLock::new();
+
+/// Tells [`ffmpeg_program`] where a downloaded ffmpeg goes (it need not be there yet). Only the
+/// first call counts.
+pub fn set_downloaded_ffmpeg(path: PathBuf) {
+    let _ = DOWNLOADED.set(path);
+}
+
 /// The ffmpeg to run: `IRONTEAMS_FFMPEG`, else one shipped next to the executable (`ffmpeg.exe` beside
-/// `ironteams.exe`, or in the macOS app's `Contents/MacOS`), else `ffmpeg` from `PATH`.
+/// `ironteams.exe`, or in the macOS app's `Contents/MacOS`), else the one the app downloaded
+/// ([`set_downloaded_ffmpeg`]), else `ffmpeg` from `PATH`.
 pub fn ffmpeg_program() -> std::ffi::OsString {
-    if let Some(p) = compat::var_os(FFMPEG_ENV) {
-        return p;
-    }
     let name = if cfg!(windows) {
         "ffmpeg.exe"
     } else {
         "ffmpeg"
     };
-    std::env::current_exe()
+    let beside = std::env::current_exe()
         .ok()
         .and_then(|exe| Some(exe.parent()?.join(name)))
-        .filter(|p| p.is_file())
-        .map_or_else(|| "ffmpeg".into(), PathBuf::into_os_string)
+        .filter(|p| p.is_file());
+    let downloaded = DOWNLOADED.get().filter(|p| p.is_file()).cloned();
+    choose_program(compat::var_os(FFMPEG_ENV), beside, downloaded)
+}
+
+/// The lookup order of [`ffmpeg_program`], given what was found: the variable, the copy beside
+/// the executable, the downloaded one, then `ffmpeg` from `PATH`. A downloaded copy comes before
+/// `PATH` because it is a known build (native `aac` and an H.264 encoder) the user asked for.
+fn choose_program(
+    env: Option<std::ffi::OsString>,
+    beside: Option<PathBuf>,
+    downloaded: Option<PathBuf>,
+) -> std::ffi::OsString {
+    env.or_else(|| beside.map(PathBuf::into_os_string))
+        .or_else(|| downloaded.map(PathBuf::into_os_string))
+        .unwrap_or_else(|| "ffmpeg".into())
 }
 
 /// Whether [`ffmpeg_program`] runs.
@@ -267,6 +290,27 @@ mod tests {
         assert!(text.contains("-c:a aac"), "{text}");
         assert!(text.contains("-ar 44100 -ac 1"), "{text}");
         assert!(text.ends_with("-f mp4 /tmp/out.m4a"), "{text}");
+    }
+
+    #[test]
+    fn ffmpeg_is_looked_up_in_order_variable_beside_downloaded_path() {
+        let env = || Some(std::ffi::OsString::from("/opt/ff/ffmpeg"));
+        let beside = || Some(PathBuf::from("/app/bin/ffmpeg"));
+        let downloaded = || Some(PathBuf::from("/data/tools/ffmpeg-6.0.1/ffmpeg"));
+        assert_eq!(
+            choose_program(env(), beside(), downloaded()),
+            "/opt/ff/ffmpeg"
+        );
+        assert_eq!(
+            choose_program(None, beside(), downloaded()),
+            "/app/bin/ffmpeg"
+        );
+        assert_eq!(
+            choose_program(None, None, downloaded()),
+            "/data/tools/ffmpeg-6.0.1/ffmpeg"
+        );
+        assert_eq!(choose_program(None, None, None), "ffmpeg");
+        assert_eq!(choose_program(env(), None, None), "/opt/ff/ffmpeg");
     }
 
     #[test]
