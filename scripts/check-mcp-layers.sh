@@ -40,11 +40,11 @@ for f in "${files[@]}"; do
 done
 
 # Nothing outside the gateway and the server may reach for the permit's fields; and the access log
-# is written only by the gateway.
+# (access lines, attachment lines) is written only by the gateway.
 for f in "${files[@]}"; do
     rel="${f#"$repo"/}"
-    if sed -E 's#//.*$##' "$f" | grep -qE 'record_access\('; then
-        echo "mcp-layers: $rel writes an access line; only the gateway may"
+    if sed -E 's#//.*$##' "$f" | grep -qE 'record_(access|attachment)\('; then
+        echo "mcp-layers: $rel writes an access or attachment line; only the gateway may"
         fail=1
     fi
 done

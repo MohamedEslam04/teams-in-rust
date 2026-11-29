@@ -89,6 +89,8 @@ fn row(id: &str, title: &str, level: &str, last_read: &str) -> AiAccessRow {
         title: title.into(),
         level: level.into(),
         last_read: last_read.into(),
+        attachments: false,
+        channel: false,
     }
 }
 
@@ -389,6 +391,90 @@ fn the_switch_rows_send_master_and_account_pause_and_the_link_opens_the_overview
     assert!(menu_items(&h.app).is_empty(), "the link closes the popover");
 }
 
+// ---- the attachments switch (docs/designs/mcp-attachments-and-transcripts.md, A1) ------------
+
+const ATTACH: &str = "Let AI open images, files and voice messages";
+const ATTACH_WARNING: &str = "Images and files can hold secrets, such as passwords or other chats.";
+
+/// The attachments switches with exactly this accessible label.
+fn attach_switches(app: &impl ElementRoot, name: &str) -> Vec<ElementHandle> {
+    ElementHandle::find_by_accessible_label(app, name)
+        .filter(|e| e.accessible_role() == Some(AccessibleRole::Switch))
+        .collect()
+}
+
+#[test]
+fn the_popover_offers_the_attachments_switch_with_its_warning_above_blocked() {
+    let h = open_chat("read");
+    let log = wire(&h.app);
+    click(&chips(&h.app)[0]);
+    let sw = control(&h.app, ATTACH);
+    assert_eq!(sw.accessible_role(), Some(AccessibleRole::Switch));
+    assert_eq!(sw.accessible_description().as_deref(), Some(ATTACH_WARNING));
+    assert_eq!(
+        sw.accessible_checked(),
+        Some(false),
+        "off until the backend says on"
+    );
+    click(&sw);
+    assert_eq!(*log.borrow(), [format!("set-attachments {BACKEND} | on")]);
+    assert!(!menu_items(&h.app).is_empty(), "the popover stays open");
+    // The backend answers; the switch shows it and the next click turns it off.
+    h.app.global::<AiAccessStore>().set_target_attachments(true);
+    let sw = control(&h.app, ATTACH);
+    assert_eq!(sw.accessible_checked(), Some(true));
+    click(&sw);
+    assert_eq!(log.borrow()[1], format!("set-attachments {BACKEND} | off"));
+    // The three levels and the switches are still the same rows.
+    assert_eq!(
+        menu_labels(&h.app),
+        [
+            "Blocked",
+            "Can read",
+            "Can read and draft",
+            "This account: Active",
+            "AI access: Active",
+            "Review all AI access…"
+        ]
+    );
+}
+
+#[test]
+fn a_blocked_chat_has_no_attachments_switch() {
+    let h = open_chat("blocked");
+    click(&chips(&h.app)[0]);
+    assert!(!menu_items(&h.app).is_empty(), "the popover is open");
+    assert!(attach_switches(&h.app, ATTACH).is_empty());
+}
+
+#[test]
+fn a_channel_has_no_attachments_switch_in_this_version() {
+    let h = open_channel("read");
+    click(&chips(&h.app)[0]);
+    assert!(!menu_items(&h.app).is_empty(), "the popover is open");
+    assert!(attach_switches(&h.app, ATTACH).is_empty());
+}
+
+#[test]
+fn the_list_menu_offers_the_attachments_switch_for_the_row_above_blocked() {
+    let h = list_harness();
+    let log = wire(&h.app);
+    h.app.global::<AiAccessStore>().set_available(true);
+    right_click_row(&h.app, "Morning Standup");
+    click(&menu_item(&h.app, "AI access…"));
+    enable(&h.app, STANDUP, "blocked");
+    assert!(
+        attach_switches(&h.app, ATTACH).is_empty(),
+        "Blocked: no switch"
+    );
+    enable(&h.app, STANDUP, "read");
+    let sw = control(&h.app, ATTACH);
+    assert_eq!(sw.accessible_description().as_deref(), Some(ATTACH_WARNING));
+    click(&sw);
+    assert_eq!(log.borrow()[1], format!("set-attachments {STANDUP} | on"));
+    assert!(menu_items(&h.app).is_empty(), "the menu closed");
+}
+
 // ---- the chat list's menu ----------------------------------------------------------------
 
 fn list_harness() -> Harness {
@@ -508,6 +594,45 @@ fn the_overview_lists_what_the_ai_can_see_with_a_counter_and_blocks_one_click() 
     click(&control(&h.app, "Block all"));
     click(&control(&h.app, "Connect an AI app…"));
     assert_eq!(log.borrow()[1..], ["block-all ", "connect "]);
+}
+
+#[test]
+fn each_chat_row_of_the_overview_has_its_attachments_switch_and_channels_none() {
+    let h = open_chat("read");
+    let log = wire(&h.app);
+    let mut shared = row(STANDUP, "Morning Standup", "read", "");
+    shared.attachments = true;
+    let mut channel = row(GENERAL, "Contoso › General", "read", "");
+    channel.channel = true;
+    set_rows(
+        &h.app,
+        vec![
+            row(BACKEND, "Backend Team", "read_draft", ""),
+            shared,
+            channel,
+        ],
+    );
+    h.app.global::<AiAccessStore>().set_overview_open(true);
+    assert!(has_text(
+        &h.app,
+        &format!(
+            "A chat's switch lets AI open its images, files and voice messages. {ATTACH_WARNING}"
+        )
+    ));
+    let backend = control(&h.app, &format!("{ATTACH}: Backend Team"));
+    let standup = control(&h.app, &format!("{ATTACH}: Morning Standup"));
+    assert_eq!(backend.accessible_checked(), Some(false));
+    assert_eq!(standup.accessible_checked(), Some(true));
+    assert!(attach_switches(&h.app, &format!("{ATTACH}: Contoso › General")).is_empty());
+    click(&backend);
+    click(&standup);
+    assert_eq!(
+        *log.borrow(),
+        [
+            format!("set-attachments {BACKEND} | on"),
+            format!("set-attachments {STANDUP} | off")
+        ]
+    );
 }
 
 #[test]

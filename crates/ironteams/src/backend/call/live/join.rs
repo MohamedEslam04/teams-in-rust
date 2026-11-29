@@ -98,6 +98,7 @@ pub(super) async fn join_meeting(
     let mut bots = Bots::new(target.thread_id.clone(), true);
     if let Some(snapshot) = roster_snapshot(&conv.raw) {
         roster.apply_snapshot(snapshot);
+        talk::log_hold(&Roster::default(), &roster, snapshot);
         bots.roster(snapshot);
     }
     let mut answered = false;

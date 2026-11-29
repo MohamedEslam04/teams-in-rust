@@ -43,6 +43,7 @@ Requires:       libglvnd-glx
 Recommends:     google-noto-emoji-fonts
 Recommends:     xdg-desktop-portal
 # Voice messages are encoded to AAC by running ffmpeg (any build with its native `aac` encoder).
+# Without it the app offers a one-click download of a pinned static build into its data folder.
 Recommends:     /usr/bin/ffmpeg
 # Screen sharing in calls runs `gst-launch-1.0 pipewiresrc` on the ScreenCast portal's stream.
 Recommends:     gstreamer1

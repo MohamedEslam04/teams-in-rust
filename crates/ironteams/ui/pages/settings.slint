@@ -18,7 +18,7 @@ import { Switch, SwitchVariant } from "../atoms/check.slint";
 import { CountBadge } from "../atoms/chip.slint";
 import { EmojiPanel } from "../organisms/composer_popups.slint";
 import { Fixed } from "../tokens/fixed.slint";
-import { ImportThemeLayer, RenameThemeLayer, ThemeEditorLayer } from "../organisms/theme_editor.slint";
+import { ImportThemeLayer, RenameThemeLayer, ThemeEditorLayer, ThemeTileMenuLayer } from "../organisms/theme_editor.slint";
 
 export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted } from "../stores/settings_store.slint";
 
@@ -234,6 +234,12 @@ export component SettingsPage inherits Rectangle {
     if SettingsStore.editor-open: ThemeEditorLayer { width: root.width; height: root.height; }
     if SettingsStore.import-open: ImportThemeLayer { width: root.width; height: root.height; }
     if SettingsStore.rename-id != "": RenameThemeLayer { width: root.width; height: root.height; }
+    // The "..." menu of a theme tile.
+    if SettingsStore.tile-menu-id != "": ThemeTileMenuLayer {
+        width: root.width;
+        height: root.height;
+        close => { SettingsStore.tile-menu-id = ""; keys.focus(); }
+    }
     init => { keys.focus(); }
 }
 

@@ -44,8 +44,12 @@ pub struct WebOptions {
     /// The browser profile. Sign-ins and cookies persist here, separate from the user's own
     /// browser profile. See [`default_profile_dir`].
     pub profile_dir: PathBuf,
-    /// Browser executable; `None` searches `$IRONTEAMS_BROWSER`, then [`browser::CANDIDATES`].
+    /// Browser executable; `None` searches `$IRONTEAMS_BROWSER`, then `saved_browser`, then
+    /// [`browser::CANDIDATES`] and the places browsers install themselves.
     pub browser: Option<PathBuf>,
+    /// The browser the user chose in the app. Tried after `$IRONTEAMS_BROWSER`; ignored (and
+    /// logged) when it is gone or cannot run, so detection goes on.
+    pub saved_browser: Option<PathBuf>,
     /// TeamsJS host shim; `None` opens a plain page (the `window.ironteams` bridge still works).
     pub shim: Option<ShimConfig>,
     /// Token callback for the shim. Without one, `getAuthToken` fails.
@@ -61,6 +65,7 @@ impl WebOptions {
             size: None,
             profile_dir: profile_dir.into(),
             browser: None,
+            saved_browser: None,
             shim: None,
             token: None,
             startup_timeout: Duration::from_secs(20),
@@ -97,7 +102,12 @@ pub struct WebWindow {
 
 /// Opens `url` in a new host window.
 pub async fn open(url: &str, opts: WebOptions) -> Result<WebWindow> {
-    let exe = browser::find_browser(opts.browser.as_deref()).ok_or(Error::NoBrowser)?;
+    let exe = browser::find_browser_saved(opts.browser.as_deref(), opts.saved_browser.as_deref())
+        .ok_or_else(|| {
+        let looked_for = browser::CANDIDATES.join(", ");
+        tracing::debug!(%looked_for, "no Chromium-family browser found");
+        Error::NoBrowser
+    })?;
     tokio::fs::create_dir_all(&opts.profile_dir).await?;
     // A window closed just before may still be shutting down: give it a moment.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);

@@ -87,4 +87,4 @@ node -e 'const R=require("./site/js/releases.js");const p=R.pick(R.normalize(req
 - The screenshots in `docs/screenshots/` are not used: they show the old name "kelma" in the window,
   and the PNGs on `dev` have a damaged text chunk from the rename.
 
-Docs synced to commit 58714e17 ("Merge pull request #102 from MohamedEslam04/feat/theme-fonts", 2026-11-26)
+Docs synced to commit 6a88d5d7 ("Merge fix/direct-call-ring: 1:1 calls ring, forwarded to voicemail", 2026-11-29)

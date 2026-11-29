@@ -255,6 +255,9 @@ impl Engine {
                     Ok(cam) => st.camera = Some(cam),
                     Err(err) => {
                         tracing::warn!(%err, "camera for a video clip");
+                        if err.is::<super::ffmpeg_tool::ClipNeedsFfmpeg>() {
+                            e.ffmpeg_missing(super::ffmpeg_tool::Purpose::Clip);
+                        }
                         st.problem = err.to_string();
                     }
                 }

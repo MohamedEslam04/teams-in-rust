@@ -1,5 +1,14 @@
 use super::*;
 
+/// Logs, at info, who in the call is on hold or changed how its streams look since `before`
+/// (UNVERIFIED shape: this is how the live roster of a participant on hold gets captured).
+/// `body` is the delta or snapshot that turned `before` into `after`.
+pub(super) fn log_hold(before: &Roster, after: &Roster, body: &serde_json::Value) {
+    for line in calling::signaling::roster::hold_trace(before, after, body) {
+        tracing::info!("{line}");
+    }
+}
+
 /// Who is heard: the participants whose audio `sourceId`s the latest packets name, and the order
 /// people last spoke in (the floating call shows the latest speakers first).
 #[derive(Debug, Default)]
@@ -131,6 +140,7 @@ pub(super) fn people(
                 p.display_name.clone()
             },
             muted: p.muted(),
+            held: p.held && p.mri != me,
             hand: p.hand.is_some(),
             lobby: p.presence == Presence::Lobby,
             me: p.mri == me,

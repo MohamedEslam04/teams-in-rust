@@ -14,6 +14,11 @@ fn chat_decision(p: &Policy) -> Decision {
     decide(p, &id(), &Resource::Chat(CHAT.into()), Need::Read)
 }
 
+/// What `decide` says about opening the attachments of `CHAT` under the policy.
+fn attachments_decision(p: &Policy) -> Decision {
+    decide(p, &id(), &Resource::Chat(CHAT.into()), Need::Attachments)
+}
+
 /// A state file in a fresh temp directory.
 fn file() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -82,6 +87,20 @@ fn a_bad_file_blocks_everything() {
                 .to_vec(),
         ),
         (
+            "attachments that are not a list",
+            br#"{"format_version":2,"generation":1,"master":"active","migrated_legacy_allowlist":false,
+                "scopes":{"work@tenant-1":{"user_oid":"oid-1","paused":false,"calendar_people":false,
+                "conversations":{"19:abc@thread.v2":"read"},"attachments":"all"}}}"#
+                .to_vec(),
+        ),
+        (
+            "attachments that are not ids",
+            br#"{"format_version":2,"generation":1,"master":"active","migrated_legacy_allowlist":false,
+                "scopes":{"work@tenant-1":{"user_oid":"oid-1","paused":false,"calendar_people":false,
+                "conversations":{"19:abc@thread.v2":"read"},"attachments":[true]}}}"#
+                .to_vec(),
+        ),
+        (
             "format_version 0",
             br#"{"format_version":0,"generation":1,"master":"active","migrated_legacy_allowlist":false,"scopes":{}}"#
                 .to_vec(),
@@ -103,15 +122,22 @@ fn a_bad_file_blocks_everything() {
 #[test]
 fn a_newer_format_version_blocks_everything() {
     let (_dir, path) = file();
+    let newer = FORMAT_VERSION + 1;
     std::fs::write(
         &path,
-        br#"{"format_version":2,"generation":9,"master":"active","migrated_legacy_allowlist":false,
-            "scopes":{"work@tenant-1":{"user_oid":"oid-1","paused":false,"calendar_people":true,
-            "conversations":{"19:abc@thread.v2":"read_draft"}}}}"#,
+        format!(
+            r#"{{"format_version":{newer},"generation":9,"master":"active","migrated_legacy_allowlist":false,
+            "scopes":{{"work@tenant-1":{{"user_oid":"oid-1","paused":false,"calendar_people":true,
+            "conversations":{{"19:abc@thread.v2":"read_draft"}},"attachments":["19:abc@thread.v2"]}}}}}}"#
+        ),
     )
     .unwrap();
     let p = PolicyReader::new(&path).snapshot();
     assert_eq!(chat_decision(&p), Decision::SettingsUnreadable);
+    assert_eq!(
+        decide(&p, &id(), &Resource::Chat(CHAT.into()), Need::Attachments),
+        Decision::SettingsUnreadable
+    );
     assert!(p.unreadable_reason().unwrap().contains("newer"));
 }
 
@@ -258,7 +284,8 @@ fn the_first_write_creates_the_file_and_each_write_adds_one_to_the_generation() 
     assert_eq!(w.update(|_| {}).unwrap(), 2);
     let p = PolicyReader::new(&path).snapshot();
     assert_eq!(p.generation, 2);
-    assert_eq!(p.format_version, 1);
+    assert_eq!(p.format_version, FORMAT_VERSION);
+    assert_eq!(p.format_version, 2, "the version of the attachments switch");
 }
 
 #[test]
@@ -293,13 +320,14 @@ fn the_file_has_the_documented_shape() {
         s.set_conversation("19:def_ghi@unq.gbl.spaces", Some(Level::ReadDraft))
             .unwrap();
         s.set_conversation(CHAT, Some(Level::Read)).unwrap();
+        assert!(s.set_attachments(CHAT, true).unwrap());
     })
     .unwrap();
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(
         v,
         serde_json::json!({
-            "format_version": 1,
+            "format_version": 2,
             "generation": 1,
             "master": "active",
             "migrated_legacy_allowlist": false,
@@ -311,7 +339,8 @@ fn the_file_has_the_documented_shape() {
                     "conversations": {
                         "19:abc@thread.v2": "read",
                         "19:def_ghi@unq.gbl.spaces": "read_draft"
-                    }
+                    },
+                    "attachments": ["19:abc@thread.v2"]
                 }
             }
         })
@@ -321,12 +350,15 @@ fn the_file_has_the_documented_shape() {
 #[test]
 fn the_writer_never_overwrites_a_file_from_a_newer_app() {
     let (_dir, path) = file();
-    let newer = br#"{"format_version":2,"generation":9}"#;
-    std::fs::write(&path, newer).unwrap();
+    let newer = format!(
+        r#"{{"format_version":{},"generation":9}}"#,
+        FORMAT_VERSION + 1
+    );
+    std::fs::write(&path, &newer).unwrap();
     let w = PolicyWriter::new(&path);
     let err = w.update(|_| {}).unwrap_err();
     assert!(err.to_string().contains("newer"), "{err}");
-    assert_eq!(std::fs::read(&path).unwrap(), newer);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
 }
 
 #[test]
@@ -447,6 +479,136 @@ fn a_file_of_the_design_example_loads() {
     assert_eq!(chat_decision(&p), Decision::Allowed);
     let other = Resource::Chat("19:def_ghi@unq.gbl.spaces".into());
     assert_eq!(decide(&p, &id(), &other, Need::Draft), Decision::Allowed);
+    // A version 1 file has no attachments switch: off everywhere.
+    for r in [Resource::Chat(CHAT.into()), other] {
+        assert_eq!(decide(&p, &id(), &r, Need::Attachments), Decision::Blocked);
+    }
+}
+
+// --- format_version 1, from before the attachments switch ---
+
+/// A version 1 file as the previous release wrote it: two conversations, calendar on.
+const VERSION_1: &str = r#"{
+  "format_version": 1,
+  "generation": 7,
+  "master": "active",
+  "migrated_legacy_allowlist": false,
+  "scopes": {
+    "work@tenant-1": {
+      "user_oid": "oid-1",
+      "paused": false,
+      "calendar_people": true,
+      "conversations": {
+        "19:abc@thread.v2": "read",
+        "19:def_ghi@unq.gbl.spaces": "read_draft"
+      }
+    }
+  }
+}
+"#;
+
+#[test]
+fn a_version_1_file_keeps_every_conversation_as_it_was_with_attachments_off() {
+    let (_dir, path) = file();
+    std::fs::write(&path, VERSION_1).unwrap();
+    let p = PolicyReader::new(&path).snapshot();
+    assert_eq!(p.unreadable_reason(), None);
+    assert_eq!(p.format_version, 1);
+    let s = p.scope(&id()).unwrap();
+    assert!(s.attachments.is_empty());
+    assert_eq!(s.conversations.len(), 2);
+    let draft = Resource::Chat("19:def_ghi@unq.gbl.spaces".into());
+    assert_eq!(chat_decision(&p), Decision::Allowed);
+    assert_eq!(decide(&p, &id(), &draft, Need::Draft), Decision::Allowed);
+    for r in [Resource::Chat(CHAT.into()), draft] {
+        assert_eq!(decide(&p, &id(), &r, Need::Attachments), Decision::Blocked);
+    }
+}
+
+#[test]
+fn the_first_write_over_a_version_1_file_stores_it_as_the_current_version_unchanged() {
+    let (_dir, path) = file();
+    std::fs::write(&path, VERSION_1).unwrap();
+    assert_eq!(PolicyWriter::new(&path).update(|_| {}).unwrap(), 8);
+    let mut want: serde_json::Value = serde_json::from_str(VERSION_1).unwrap();
+    want["format_version"] = serde_json::json!(FORMAT_VERSION);
+    want["generation"] = serde_json::json!(8);
+    want["scopes"]["work@tenant-1"]["attachments"] = serde_json::json!([]);
+    let got: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(
+        got, want,
+        "only the version, the generation and an empty switch list"
+    );
+}
+
+#[test]
+fn an_app_that_only_knows_version_1_reads_a_new_file_as_newer() {
+    // What the previous release does with the file: a format_version above its own 1 is
+    // "written by a newer IronTeams", everything Blocked, and its writer leaves the file alone.
+    let (_dir, path) = file();
+    allow_chat(&PolicyWriter::new(&path));
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(v["format_version"].as_u64().unwrap() > 1, "{v}");
+}
+
+// --- the attachments switch through the file ---
+
+#[test]
+fn the_attachments_switch_round_trips_through_the_writer_and_the_reader() {
+    let (_dir, path) = file();
+    let w = PolicyWriter::new(&path);
+    let r = PolicyReader::new(&path);
+    allow_chat(&w);
+    assert_eq!(
+        attachments_decision(&r.snapshot()),
+        Decision::Blocked,
+        "off by default"
+    );
+    w.update(|p| {
+        assert!(p.scope_entry(&id()).set_attachments(CHAT, true).unwrap());
+    })
+    .unwrap();
+    let p = r.snapshot();
+    assert_eq!(attachments_decision(&p), Decision::Allowed);
+    assert!(p.scope(&id()).unwrap().attachments_on(CHAT));
+    // The pause beats it, read from the file.
+    w.update(|p| p.scope_entry(&id()).paused = true).unwrap();
+    assert_eq!(attachments_decision(&r.snapshot()), Decision::AccountPaused);
+    w.update(|p| p.master = Master::Paused).unwrap();
+    assert_eq!(attachments_decision(&r.snapshot()), Decision::MasterPaused);
+    w.update(|p| {
+        p.master = Master::Active;
+        p.scope_entry(&id()).paused = false;
+    })
+    .unwrap();
+    assert_eq!(attachments_decision(&r.snapshot()), Decision::Allowed);
+    // Blocking the chat takes the switch with it; allowing it again starts with it off.
+    w.update(|p| {
+        p.scope_entry(&id()).set_conversation(CHAT, None).unwrap();
+    })
+    .unwrap();
+    assert!(r.snapshot().scope(&id()).unwrap().attachments.is_empty());
+    allow_chat(&w);
+    assert_eq!(attachments_decision(&r.snapshot()), Decision::Blocked);
+    assert_eq!(chat_decision(&r.snapshot()), Decision::Allowed);
+}
+
+#[test]
+fn purging_an_account_removes_its_attachments_switches_too() {
+    let (_dir, path) = file();
+    let w = PolicyWriter::new(&path);
+    allow_chat(&w);
+    w.update(|p| {
+        p.scope_entry(&id()).set_attachments(CHAT, true).unwrap();
+    })
+    .unwrap();
+    assert!(w.purge_scope("work").unwrap());
+    let p = PolicyReader::new(&path).snapshot();
+    assert!(p.scope(&id()).is_none());
+    assert_eq!(
+        decide(&p, &id(), &Resource::Chat(CHAT.into()), Need::Attachments),
+        Decision::Blocked
+    );
 }
 
 #[test]

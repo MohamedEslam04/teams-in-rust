@@ -194,9 +194,11 @@ impl Engine {
         tokio::spawn(async move {
             if let Err(err) = e.run_host_window(target, None).await {
                 tracing::warn!(%err, "web host did not open");
-                e.ui.banner(format!("Could not open the app in the web host: {err}"));
                 if matches!(err, webhost::Error::NoBrowser) {
+                    e.browser_help();
                     e.apps_open_link(&fallback);
+                } else {
+                    e.ui.banner(format!("Could not open the app in the web host: {err}"));
                 }
             }
         });
@@ -242,7 +244,11 @@ impl Engine {
         tokio::spawn(async move {
             if let Err(err) = e.run_host_window(target, Some(on_submit)).await {
                 tracing::warn!(%err, "web host did not open");
-                e.ui.banner(format!("Could not open the form in the web host: {err}"));
+                if matches!(err, webhost::Error::NoBrowser) {
+                    e.browser_help();
+                } else {
+                    e.ui.banner(format!("Could not open the form in the web host: {err}"));
+                }
             }
         });
         true
@@ -281,6 +287,7 @@ impl Engine {
         opts.title = Some(target.title.clone());
         opts.size = Some((1200, 800));
         opts.shim = Some(target.shim.clone());
+        opts.saved_browser = super::browser_help::saved_browser();
         let client = self.client.clone();
         opts.token = Some(Arc::new(move |req: webhost::TokenRequest| {
             let client = client.clone();

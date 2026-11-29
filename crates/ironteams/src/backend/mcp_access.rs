@@ -8,7 +8,13 @@
 //! first time the user sets something above Blocked, a one-time explainer comes first
 //! (`mcp_ai_explainer_seen` in the account's store).
 //!
-//! Channels are read-only: a channel is Blocked or "Can read", never "Can read and draft". The
+//! A chat the AI can read also has an "AI may open attachments" switch (images, files, voice
+//! messages and, on a meeting chat, the meeting's transcript; docs/designs/
+//! mcp-attachments-and-transcripts.md). It never gives a level: it is offered only above Blocked,
+//! turning it on for a Blocked chat changes nothing, and blocking a chat turns it off.
+//!
+//! Channels are read-only: a channel is Blocked or "Can read", never "Can read and draft", and has
+//! no attachments switch in this version (the policy would decide it like a chat's). The
 //! Team menu's "Let AI read all channels…" sets "Can read" on the team's channels that are Blocked
 //! when the user confirms (a snapshot: channels made later stay Blocked) and keeps one undo of it.
 //!
@@ -27,6 +33,7 @@ use teams_proto::teams::TeamEntry;
 const KV_EXPLAINER: &str = "mcp_ai_explainer_seen";
 
 const CHANNELS_READ_ONLY: &str = "Channels can be shared for reading only.";
+const CHANNEL_ATTACHMENTS: &str = "AI cannot open attachments in channels in this version.";
 const NO_TEAM_CHANNELS: &str = "The channels of this team are not known yet.";
 const NO_ACCOUNT: &str = "AI access is not available for this account.";
 const NOT_SAVED: &str = "AI access could not be saved. Update IronTeams and try again.";
@@ -44,6 +51,8 @@ pub enum McpAccessCmd {
     OpenMeeting(String),
     /// A conversation's level; `None` is Blocked.
     SetLevel(String, Option<Level>),
+    /// A chat's "AI may open attachments" switch: true is on.
+    SetAttachments(String, bool),
     /// The master switch: true is Paused.
     Master(bool),
     /// This account's pause switch: true is Paused.
@@ -94,6 +103,18 @@ impl McpAccessCmd {
                 };
                 McpAccessCmd::SetLevel(id.to_string(), level)
             }
+            "set-attachments" => {
+                let (id, on) = arg.split_once('\t')?;
+                if id.is_empty() {
+                    return None;
+                }
+                let on = match on {
+                    "on" => true,
+                    "off" => false,
+                    _ => return None,
+                };
+                McpAccessCmd::SetAttachments(id.to_string(), on)
+            }
             "master" => McpAccessCmd::Master(match arg {
                 "paused" => true,
                 "active" => false,
@@ -122,8 +143,10 @@ type Undo = Vec<(String, Option<Level>)>;
 /// One edit of the state file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Change {
-    /// A conversation's key and its level (`None` removes the entry).
+    /// A conversation's key and its level (`None` removes the entry and the attachments switch).
     Level(String, Option<Level>),
+    /// A conversation's key and its attachments switch (on only takes for a key with a level).
+    Attachments(String, bool),
     /// The bulk "Can read" on these channel keys of a team (named for the notice): only the
     /// ones still Blocked change.
     ReadChannels {
@@ -148,6 +171,7 @@ impl Change {
     fn widens(&self) -> bool {
         match self {
             Change::Level(_, level) => level.is_some(),
+            Change::Attachments(_, on) => *on,
             Change::ReadChannels { keys, .. } => !keys.is_empty(),
             Change::Restore(undo) => undo.iter().any(|(_, level)| level.is_some()),
             Change::CalendarPeople(on) => *on,
@@ -169,13 +193,17 @@ impl Change {
                 // The key is already canonical, so this cannot fail.
                 let _ = policy.scope_entry(s).set_conversation(key, *level);
             }
+            (Change::Attachments(key, on), Some(s)) => {
+                // Canonical already; on for a Blocked key changes nothing.
+                let _ = policy.scope_entry(s).set_attachments(key, *on);
+            }
             (Change::ReadChannels { keys, .. }, Some(s)) => {
                 return Some(allow_read(policy.scope_entry(s), keys));
             }
             (Change::Restore(undo), Some(s)) => restore(policy.scope_entry(s), undo),
             (Change::CalendarPeople(on), Some(s)) => policy.scope_entry(s).calendar_people = *on,
             (Change::AccountPaused(on), Some(s)) => policy.scope_entry(s).paused = *on,
-            (Change::BlockAll, Some(s)) => policy.scope_entry(s).conversations.clear(),
+            (Change::BlockAll, Some(s)) => policy.scope_entry(s).block_all(),
             (_, None) => {}
         }
         None
@@ -309,6 +337,17 @@ impl Engine {
             McpAccessCmd::SetLevel(id, None) | McpAccessCmd::Block(id) => {
                 if let Ok(key) = mcp::canonical_key(&id) {
                     self.mcp_request(Change::Level(key, None));
+                }
+            }
+            // Only a chat has the switch in this version; turning it off is always fine.
+            McpAccessCmd::SetAttachments(id, true) => match Resource::from_conversation_id(&id) {
+                Ok(Resource::Chat(key)) => self.mcp_request(Change::Attachments(key, true)),
+                Ok(Resource::Channel(_)) => self.ui.banner(CHANNEL_ATTACHMENTS.into()),
+                _ => {}
+            },
+            McpAccessCmd::SetAttachments(id, false) => {
+                if let Ok(key) = mcp::canonical_key(&id) {
+                    self.mcp_request(Change::Attachments(key, false));
                 }
             }
             McpAccessCmd::Master(paused) => self.mcp_request(Change::Master(paused)),
@@ -561,6 +600,10 @@ impl Engine {
         );
         (data.meeting_id, data.meeting_level) =
             meeting_view(&policy, scope.as_ref(), meeting.as_deref());
+        data.meeting_attachments = attachments_shown(
+            scope.as_ref().and_then(|s| policy.scope(s)),
+            &data.meeting_id,
+        );
         data.account_label = label.clone();
         if let Some(f) = &files {
             data.connect_text = connect_text(&label, &f.paths);
@@ -618,6 +661,12 @@ fn kind_name(key: &str) -> &'static str {
     }
 }
 
+/// Whether a conversation's attachments switch shows as on: on in the scope, and the
+/// conversation has a level (a switch alone opens nothing). No scope, or an empty key, is off.
+fn attachments_shown(scope: Option<&Scope>, key: &str) -> bool {
+    scope.is_some_and(|s| s.conversations.contains_key(key) && s.attachments_on(key))
+}
+
 fn level_name(level: Level) -> &'static str {
     match level {
         Level::Read => READ,
@@ -670,6 +719,8 @@ fn view_data(
                         .get(&mcp::hash_id(key))
                         .map(|iso| last_read_text(iso, now_ms))
                         .unwrap_or_default(),
+                    attachments: s.attachments_on(key),
+                    channel: conversation_kind(key, None) == ConversationKind::Channel,
                 })
                 .collect()
         })
@@ -681,12 +732,16 @@ fn view_data(
         .as_ref()
         .and_then(|k| scope?.conversations.get(k))
         .map_or(BLOCKED, |l| level_name(*l));
+    let target_attachments = target_key
+        .as_deref()
+        .is_some_and(|k| attachments_shown(scope, k));
     AiAccessData {
         master_paused: policy.master == Master::Paused,
         account_paused: scope.is_some_and(|s| s.paused),
         calendar_people: scope.is_some_and(|s| s.calendar_people),
         target_id: target_key.unwrap_or_default(),
         target_level: target_level.into(),
+        target_attachments,
         rows,
         // The meeting, the connect text, the account label and the bulk change are the engine's.
         ..AiAccessData::default()
@@ -794,6 +849,14 @@ mod tests {
             p("set-level", "19:x\tblocked"),
             Some(C::SetLevel("19:x".into(), None))
         );
+        assert_eq!(
+            p("set-attachments", "19:x\ton"),
+            Some(C::SetAttachments("19:x".into(), true))
+        );
+        assert_eq!(
+            p("set-attachments", "19:x\toff"),
+            Some(C::SetAttachments("19:x".into(), false))
+        );
         assert_eq!(p("master", "paused"), Some(C::Master(true)));
         assert_eq!(p("master", "active"), Some(C::Master(false)));
         assert_eq!(p("account-pause", "on"), Some(C::AccountPause(true)));
@@ -823,6 +886,9 @@ mod tests {
         assert_eq!(p("set-level", "19:x"), None, "no level");
         assert_eq!(p("set-level", "19:x\tfull"), None, "unknown level");
         assert_eq!(p("set-level", "\tread"), None, "no id");
+        assert_eq!(p("set-attachments", "19:x"), None, "no state");
+        assert_eq!(p("set-attachments", "19:x\tyes"), None, "unknown state");
+        assert_eq!(p("set-attachments", "\ton"), None, "no id");
         assert_eq!(p("master", "on"), None);
         assert_eq!(p("account-pause", "paused"), None);
         assert_eq!(p("calendar-people", ""), None);
@@ -841,6 +907,36 @@ mod tests {
         );
         Change::Level(CHAT.into(), None).apply(&mut policy, Some(&s));
         assert!(policy.scope(&s).unwrap().conversations.is_empty());
+    }
+
+    #[test]
+    fn the_attachments_switch_needs_a_level_and_blocking_turns_it_off() {
+        let mut policy = Policy::default();
+        let s = scope();
+        // A Blocked chat: on changes nothing.
+        Change::Attachments(CHAT.into(), true).apply(&mut policy, Some(&s));
+        assert!(policy.scope(&s).unwrap().attachments.is_empty());
+        Change::Level(CHAT.into(), Some(Level::Read)).apply(&mut policy, Some(&s));
+        Change::Attachments(CHAT.into(), true).apply(&mut policy, Some(&s));
+        assert!(policy.scope(&s).unwrap().attachments_on(CHAT));
+        // Another level keeps it; off and Blocked take it away.
+        Change::Level(CHAT.into(), Some(Level::ReadDraft)).apply(&mut policy, Some(&s));
+        assert!(policy.scope(&s).unwrap().attachments_on(CHAT));
+        Change::Attachments(CHAT.into(), false).apply(&mut policy, Some(&s));
+        assert!(!policy.scope(&s).unwrap().attachments_on(CHAT));
+        Change::Attachments(CHAT.into(), true).apply(&mut policy, Some(&s));
+        Change::Level(CHAT.into(), None).apply(&mut policy, Some(&s));
+        assert!(policy.scope(&s).unwrap().attachments.is_empty());
+        // Block all takes every switch.
+        Change::Level(GROUP.into(), Some(Level::Read)).apply(&mut policy, Some(&s));
+        Change::Attachments(GROUP.into(), true).apply(&mut policy, Some(&s));
+        Change::BlockAll.apply(&mut policy, Some(&s));
+        assert!(policy.scope(&s).unwrap().attachments.is_empty());
+        // No scope: nothing.
+        let mut empty = Policy::default();
+        Change::Attachments(CHAT.into(), true).apply(&mut empty, None);
+        assert!(empty.scopes.is_empty());
+        assert!(Change::Attachments(CHAT.into(), false).needs_scope());
     }
 
     #[test]
@@ -881,6 +977,8 @@ mod tests {
     fn only_a_change_that_gives_the_ai_more_asks_for_the_explainer() {
         assert!(Change::Level(CHAT.into(), Some(Level::Read)).widens());
         assert!(Change::CalendarPeople(true).widens());
+        assert!(Change::Attachments(CHAT.into(), true).widens());
+        assert!(!Change::Attachments(CHAT.into(), false).widens());
         assert!(!Change::Level(CHAT.into(), None).widens());
         assert!(!Change::CalendarPeople(false).widens());
         assert!(!Change::Master(false).widens());
@@ -1134,6 +1232,54 @@ mod tests {
     }
 
     #[test]
+    fn the_view_shows_the_attachments_switch_only_with_a_level() {
+        let policy = policy_with(|s| {
+            s.conversations.insert(CHAT.into(), Level::Read);
+            s.conversations.insert(GROUP.into(), Level::ReadDraft);
+            s.conversations.insert(CHANNEL.into(), Level::Read);
+            s.attachments.insert(CHAT.into());
+            // A switch with no level (a hand-edited file) shows as off.
+            s.attachments.insert("19:nolevel@thread.v2".into());
+        });
+        let view = |target: &str| {
+            view_data(
+                &policy,
+                Some(&scope()),
+                Some(target),
+                titles,
+                &BTreeMap::new(),
+                0,
+            )
+        };
+        assert!(view(CHAT).target_attachments);
+        assert!(!view(GROUP).target_attachments);
+        assert!(!view("19:nolevel@thread.v2").target_attachments);
+        let d = view(CHAT);
+        let row = |id: &str| d.rows.iter().find(|r| r.id == id).unwrap().clone();
+        assert!(row(CHAT).attachments && !row(CHAT).channel);
+        assert!(!row(GROUP).attachments && !row(GROUP).channel);
+        assert!(!row(CHANNEL).attachments && row(CHANNEL).channel);
+        assert_eq!(d.rows.len(), 3, "a switch alone is no row");
+        // Another user's scope shows it off.
+        let other = ScopeId::new("work", "tenant-1", "someone-else");
+        let d = view_data(
+            &policy,
+            Some(&other),
+            Some(CHAT),
+            titles,
+            &BTreeMap::new(),
+            0,
+        );
+        assert!(!d.target_attachments);
+        // The shown state of any key, as the meeting control uses it.
+        let sc = policy.scope(&scope());
+        assert!(attachments_shown(sc, CHAT));
+        assert!(!attachments_shown(sc, GROUP));
+        assert!(!attachments_shown(sc, ""));
+        assert!(!attachments_shown(None, CHAT));
+    }
+
+    #[test]
     fn the_meeting_view_is_the_level_of_the_meeting_chat() {
         const MEETING: &str = "19:meeting_abc@thread.v2";
         let policy = policy_with(|s| {
@@ -1375,6 +1521,100 @@ mod tests {
         set(&e, CHAT, None);
         assert_eq!(level_of(&e, CHAT), None, "blocked removes the entry");
         assert_eq!(ai_store(&w).get_rows().row_count(), 0);
+    }
+
+    fn attachments_of(e: &Engine, id: &str) -> bool {
+        let (policy, scope) = on_disk(e);
+        policy.scope(&scope).is_some_and(|s| s.attachments_on(id))
+    }
+
+    fn attach(e: &Engine, id: &str, on: bool) {
+        e.mcp_access_cmd(McpAccessCmd::SetAttachments(id.into(), on));
+    }
+
+    #[test]
+    fn the_attachments_switch_is_written_to_the_state_file_and_shown() {
+        let (e, w, _dir) = work_engine();
+        see_explainer(&e);
+        e.mcp_header_changed(Some(CHAT));
+        set(&e, CHAT, Some(Level::Read));
+        assert!(!ai_store(&w).get_target_attachments(), "off by default");
+        attach(&e, CHAT, true);
+        assert!(attachments_of(&e, CHAT));
+        assert!(ai_store(&w).get_target_attachments());
+        assert!(ai_store(&w).get_rows().row_data(0).unwrap().attachments);
+        // The server decides it from the file.
+        let (policy, id) = on_disk(&e);
+        let chat = Resource::Chat(CHAT.into());
+        assert_eq!(
+            mcp::decide(&policy, &id, &chat, mcp::Need::Attachments),
+            mcp::Decision::Allowed
+        );
+        attach(&e, CHAT, false);
+        assert!(!attachments_of(&e, CHAT));
+        assert!(!ai_store(&w).get_target_attachments());
+        // Blocking the chat turns it off, and allowing it again keeps it off.
+        attach(&e, CHAT, true);
+        set(&e, CHAT, None);
+        assert!(!attachments_of(&e, CHAT));
+        set(&e, CHAT, Some(Level::Read));
+        assert!(!attachments_of(&e, CHAT));
+        assert!(!ai_store(&w).get_target_attachments());
+    }
+
+    #[test]
+    fn the_attachments_switch_of_a_blocked_chat_or_a_channel_stays_off() {
+        let (e, w, _dir) = work_engine();
+        see_explainer(&e);
+        attach(&e, CHAT, true);
+        assert!(!attachments_of(&e, CHAT), "a Blocked chat");
+        set(&e, CHANNEL, Some(Level::Read));
+        attach(&e, CHANNEL, true);
+        assert_eq!(w.get_banner().as_str(), CHANNEL_ATTACHMENTS);
+        assert!(!attachments_of(&e, CHANNEL));
+    }
+
+    #[test]
+    fn turning_the_attachments_switch_on_asks_first_and_off_never_does() {
+        let (e, w, _dir) = work_engine();
+        see_explainer(&e);
+        set(&e, CHAT, Some(Level::Read));
+        e.store.lock().unwrap().set_kv(KV_EXPLAINER, "0").unwrap();
+        attach(&e, CHAT, true);
+        assert!(ai_store(&w).get_explainer_open());
+        assert!(!attachments_of(&e, CHAT), "nothing is written yet");
+        e.mcp_access_cmd(McpAccessCmd::ExplainerConfirm);
+        assert!(attachments_of(&e, CHAT));
+        ai_store(&w).set_explainer_open(false);
+        e.store.lock().unwrap().set_kv(KV_EXPLAINER, "0").unwrap();
+        attach(&e, CHAT, false);
+        assert!(!attachments_of(&e, CHAT));
+        assert!(!ai_store(&w).get_explainer_open());
+    }
+
+    #[test]
+    fn block_all_turns_every_attachments_switch_off() {
+        let (e, _w, _dir) = work_engine();
+        see_explainer(&e);
+        set(&e, CHAT, Some(Level::Read));
+        set(&e, GROUP, Some(Level::ReadDraft));
+        attach(&e, CHAT, true);
+        attach(&e, GROUP, true);
+        e.mcp_access_cmd(McpAccessCmd::BlockAll);
+        assert!(!attachments_of(&e, CHAT) && !attachments_of(&e, GROUP));
+    }
+
+    #[test]
+    fn the_meeting_control_shows_its_chats_attachments_switch() {
+        let (e, w, _dir) = work_engine();
+        see_explainer(&e);
+        set(&e, GROUP, Some(Level::Read));
+        e.mcp_access_cmd(McpAccessCmd::OpenMeeting(GROUP.into()));
+        assert!(!ai_store(&w).get_meeting_attachments());
+        attach(&e, GROUP, true);
+        assert!(ai_store(&w).get_meeting_attachments());
+        set(&e, GROUP, None);
+        assert!(!ai_store(&w).get_meeting_attachments());
     }
 
     #[test]

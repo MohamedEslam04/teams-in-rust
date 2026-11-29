@@ -2659,6 +2659,32 @@ fn self_updating(home: Home, src: &Arc<FakeSource>) -> Ui {
     })
 }
 
+/// The update chips in the top bar (none, or one): the download's or the button's.
+fn update_chip_handles(app: &AppWindow) -> Vec<ElementHandle> {
+    ["UpdateProgressChip", "UpdateActionChip"]
+        .into_iter()
+        .flat_map(|name| ElementHandle::find_by_element_type_name(app, name))
+        .collect()
+}
+
+fn update_chips(app: &AppWindow) -> usize {
+    update_chip_handles(app).len()
+}
+
+fn update_chip(app: &AppWindow) -> ElementHandle {
+    update_chip_handles(app)
+        .into_iter()
+        .next()
+        .expect("the update chip in the top bar")
+}
+
+/// The updater reports a download halfway, as its thread would.
+fn downloading(app: &AppWindow, percent: u8) {
+    use crate::updater::{Event, Found};
+    crate::ui::settings::report_update_event(app, Event::Checked(Ok(Some(Found::new("999.1.0")))));
+    crate::ui::settings::report_update_event(app, Event::Progress(percent));
+}
+
 #[test]
 fn a_copy_that_cannot_update_itself_checks_for_a_release_and_has_no_switch() {
     let ui = window(Home::new("self-update-none"));
@@ -2699,16 +2725,19 @@ fn check_now_downloads_the_update_and_restart_installs_it() {
 
     press(app, "Check now");
     assert_eq!(src.calls(), ["check beta=false", "download 999.1.0"]);
-    assert_eq!(app.get_banner().as_str(), "IronTeams 999.1.0 is ready");
-    assert_eq!(app.get_banner_action().as_str(), "Restart to update");
-    assert!(app.get_banner_info(), "a calm banner, not an error");
+    assert_eq!(
+        app.get_banner().as_str(),
+        "",
+        "the top bar chip replaces the ready banner"
+    );
     assert!(store(app).get_update_ready());
+    assert_eq!(update_chips(app), 1);
     assert_eq!(
         store(app).get_update_status().as_str(),
         "IronTeams 999.1.0 is ready. Restart to update."
     );
 
-    app.invoke_banner_action_clicked();
+    update_chip(app).invoke_accessible_default_action();
     assert_eq!(
         src.calls().last().map(String::as_str),
         Some("apply 999.1.0 restart=true")
@@ -2789,10 +2818,11 @@ fn an_update_downloaded_by_an_earlier_run_is_ready_at_the_start() {
     *src.pending.lock().unwrap() = Some("999.2.0".into());
     let ui = self_updating(Home::new("self-update-pending"), &src);
     let app = &ui.app;
-    assert_eq!(app.get_banner().as_str(), "IronTeams 999.2.0 is ready");
+    assert_eq!(app.get_banner().as_str(), "");
+    assert_eq!(update_chips(app), 1, "the chip offers the restart at once");
     open_page(app, "about");
     assert!(store(app).get_update_ready());
-    // The About page's button (the banner has one with the same label).
+    // The About page's button (the top bar chip is not a `Button`).
     let button = ElementHandle::find_by_element_type_name(app, "Button")
         .find(|b| {
             b.accessible_label()
@@ -2802,6 +2832,305 @@ fn an_update_downloaded_by_an_earlier_run_is_ready_at_the_start() {
     button.invoke_accessible_default_action();
     assert_eq!(src.calls(), ["apply 999.2.0 restart=true"]);
     assert_eq!(*ui.log.borrow(), ["quit"]);
+}
+
+#[test]
+fn a_download_shows_its_percent_in_the_top_bar() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-chip-progress"), &src);
+    let app = &ui.app;
+    assert_eq!(update_chips(app), 0, "nothing to show before a download");
+    assert_eq!(store(app).get_update_progress(), -1);
+
+    downloading(app, 45);
+    assert_eq!(store(app).get_update_progress(), 45);
+    let chip = ElementHandle::find_by_accessible_label(app, "Updating 45%")
+        .next()
+        .expect("the chip, found by its label");
+    assert_eq!(
+        chip.accessible_role(),
+        Some(AccessibleRole::ProgressIndicator)
+    );
+    assert_eq!(chip.accessible_value().as_deref(), Some("45"));
+    assert_eq!(
+        chip.accessible_description().as_deref(),
+        Some("Downloading IronTeams 45%")
+    );
+    assert_eq!(app.get_banner().as_str(), "", "no banner for a download");
+}
+
+#[test]
+fn a_finished_download_turns_the_chip_into_restart_to_update_without_a_banner() {
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    let ui = self_updating(Home::new("update-chip-ready"), &src);
+    let app = &ui.app;
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(store(app).get_update_ready());
+    assert_eq!(store(app).get_update_progress(), -1);
+    let chip = update_chip(app);
+    assert_eq!(
+        chip.accessible_label().as_deref(),
+        Some("Restart to update")
+    );
+    assert_eq!(chip.accessible_role(), Some(AccessibleRole::Button));
+    assert_eq!(app.get_banner().as_str(), "");
+    assert_eq!(app.get_banner_action().as_str(), "");
+}
+
+#[test]
+fn a_failed_download_shows_update_failed_and_a_new_check_clears_it() {
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    *src.fail_download.lock().unwrap() = true;
+    let ui = self_updating(Home::new("update-chip-failed"), &src);
+    let app = &ui.app;
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(store(app).get_update_failed());
+    assert_eq!(store(app).get_update_progress(), -1);
+    assert_eq!(
+        update_chip(app).accessible_label().as_deref(),
+        Some("Update failed")
+    );
+    assert!(!store(app).get_update_ready());
+
+    // The next check starts clean.
+    *src.fail_download.lock().unwrap() = false;
+    src.latest.lock().unwrap().take();
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(!store(app).get_update_failed());
+    assert_eq!(update_chips(app), 0);
+}
+
+#[test]
+fn a_copy_that_cannot_update_itself_never_shows_the_chip() {
+    let ui = window(Home::new("update-chip-none"));
+    let app = &ui.app;
+    // Even an update event (which only an updating copy gets) leaves the top bar alone.
+    downloading(app, 45);
+    assert_eq!(update_chips(app), 0);
+    assert_eq!(store(app).get_update_progress(), -1);
+    assert!(!store(app).get_update_failed());
+    assert!(!store(app).get_update_ready());
+}
+
+#[test]
+fn clicking_a_download_or_a_failure_opens_about() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-chip-about"), &src);
+    let app = &ui.app;
+    downloading(app, 10);
+    update_chip(app).invoke_accessible_default_action();
+    assert_eq!(store(app).get_page().as_str(), "about");
+}
+
+#[test]
+fn clicking_update_failed_opens_about() {
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    *src.fail_download.lock().unwrap() = true;
+    let ui = self_updating(Home::new("update-chip-failed-about"), &src);
+    let app = &ui.app;
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(store(app).get_update_failed());
+    assert_ne!(store(app).get_page().as_str(), "about");
+    let chip = update_chip(app);
+    assert_eq!(chip.accessible_label().as_deref(), Some("Update failed"));
+    chip.invoke_accessible_default_action();
+    assert_eq!(store(app).get_page().as_str(), "about");
+}
+
+#[test]
+fn a_failed_check_shows_nothing_in_the_top_bar() {
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    *src.fail_check.lock().unwrap() = true;
+    let ui = self_updating(Home::new("update-chip-check-failed"), &src);
+    let app = &ui.app;
+    store(app).invoke_command("check-now".into(), "".into());
+    assert_eq!(src.calls(), ["check beta=false"], "no download began");
+    assert!(!store(app).get_update_failed());
+    assert_eq!(store(app).get_update_progress(), -1);
+    assert_eq!(update_chips(app), 0);
+}
+
+#[test]
+fn a_failed_apply_shows_update_failed() {
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    *src.fail_apply.lock().unwrap() = true;
+    let ui = self_updating(Home::new("update-chip-apply-failed"), &src);
+    let app = &ui.app;
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(store(app).get_update_ready());
+
+    update_chip(app).invoke_accessible_default_action();
+    assert_eq!(src.calls().last().unwrap(), "apply 999.1.0 restart=true");
+    assert!(
+        !ui.log.borrow().contains(&"quit".to_owned()),
+        "this version keeps running"
+    );
+    assert!(!store(app).get_update_ready());
+    assert!(store(app).get_update_failed());
+    assert_eq!(update_chips(app), 1);
+    assert_eq!(
+        update_chip(app).accessible_label().as_deref(),
+        Some("Update failed")
+    );
+}
+
+/// A window that went through a crash loop: updates are paused and the banner offers 0.0.9.
+fn after_a_crash_loop(home: Home, src: &Arc<FakeSource>) -> Ui {
+    let src = src.clone();
+    window_tweaked(home, move |e| {
+        e.hooks.updates = Some(src as Arc<dyn crate::updater::Source>);
+        e.crash_loop = crate::updater::guard::Verdict {
+            paused: true,
+            previous: Some("0.0.9".into()),
+        };
+    })
+}
+
+#[test]
+fn going_back_after_a_crash_loop_shows_its_download_in_the_chip() {
+    let src = Arc::new(FakeSource::default());
+    let ui = after_a_crash_loop(Home::new("update-chip-rollback"), &src);
+    let app = &ui.app;
+
+    // The older version's download is a download like any other.
+    {
+        use crate::updater::{Event, Found};
+        let older = Found {
+            downgrade: true,
+            ..Found::new("0.0.9")
+        };
+        crate::ui::settings::report_update_event(app, Event::Checked(Ok(Some(older))));
+        crate::ui::settings::report_update_event(app, Event::Progress(30));
+    }
+    assert_eq!(store(app).get_update_progress(), 30);
+    assert_eq!(
+        update_chip(app).accessible_label().as_deref(),
+        Some("Updating 30%")
+    );
+    assert!(!store(app).get_update_failed());
+}
+
+#[test]
+fn a_failed_download_of_the_older_version_shows_update_failed() {
+    let src = Arc::new(FakeSource::default());
+    src.versions.lock().unwrap().push("0.0.9".into());
+    *src.fail_download.lock().unwrap() = true;
+    let ui = after_a_crash_loop(Home::new("update-chip-rollback-failed"), &src);
+    let app = &ui.app;
+    app.invoke_banner_action_clicked();
+    assert_eq!(src.calls(), ["find 0.0.9", "download 0.0.9"]);
+    assert!(store(app).get_update_failed());
+    assert_eq!(
+        update_chip(app).accessible_label().as_deref(),
+        Some("Update failed")
+    );
+}
+
+#[test]
+fn a_download_says_updating_without_a_percent_until_it_reports_one() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-chip-no-percent"), &src);
+    let app = &ui.app;
+    use crate::updater::Event;
+    downloading(app, 0);
+    let chip = ElementHandle::find_by_accessible_label(app, "Updating…")
+        .next()
+        .expect("the chip says Updating… at 0%");
+    assert_eq!(
+        chip.accessible_description().as_deref(),
+        Some("Downloading IronTeams…")
+    );
+    assert_eq!(store(app).get_update_progress(), 0);
+
+    crate::ui::settings::report_update_event(app, Event::Progress(7));
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Updating 7%")
+            .next()
+            .is_some()
+    );
+}
+
+// The chip's timers need the app's own mode (`background`) and a clock the test moves.
+
+/// A window of a Velopack install that runs like the app: the chip waits on timers.
+fn self_updating_in_background(home: Home, src: &Arc<FakeSource>) -> Ui {
+    let src = src.clone();
+    window_tweaked(home, move |e| {
+        e.background = true;
+        e.hooks.updates = Some(src as Arc<dyn crate::updater::Source>);
+    })
+}
+
+fn pass_ms(ms: u64) {
+    testing::mock_elapsed_time(std::time::Duration::from_millis(ms));
+}
+
+#[test]
+fn a_download_shows_in_the_top_bar_only_after_a_second() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating_in_background(Home::new("update-chip-delay"), &src);
+    let app = &ui.app;
+    downloading(app, 0);
+    assert_eq!(store(app).get_update_progress(), -1, "hidden at 0%");
+    assert_eq!(update_chips(app), 0);
+
+    pass_ms(500);
+    crate::ui::settings::report_update_event(app, crate::updater::Event::Progress(30));
+    pass_ms(400);
+    assert_eq!(
+        store(app).get_update_progress(),
+        -1,
+        "still hidden at 900 ms"
+    );
+
+    pass_ms(100);
+    assert_eq!(store(app).get_update_progress(), 30, "shown at 1 s");
+    assert_eq!(update_chips(app), 1);
+}
+
+#[test]
+fn an_update_that_is_ready_within_a_second_never_shows_the_download() {
+    use crate::updater::{Event, Found};
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating_in_background(Home::new("update-chip-quick"), &src);
+    let app = &ui.app;
+    downloading(app, 20);
+    pass_ms(500);
+    crate::ui::settings::report_update_event(app, Event::Downloaded(Found::new("999.1.0"), Ok(())));
+    assert!(store(app).get_update_ready());
+    pass_ms(2_000);
+    assert_eq!(
+        store(app).get_update_progress(),
+        -1,
+        "the pending show timer was stopped"
+    );
+    assert_eq!(update_chips(app), 1);
+    assert_eq!(
+        update_chip(app).accessible_label().as_deref(),
+        Some("Restart to update"),
+        "only the restart button"
+    );
+}
+
+#[test]
+fn update_failed_leaves_the_top_bar_after_ten_seconds() {
+    use crate::updater::{Event, Found};
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating_in_background(Home::new("update-chip-failed-clears"), &src);
+    let app = &ui.app;
+    downloading(app, 20);
+    crate::ui::settings::report_update_event(
+        app,
+        Event::Downloaded(Found::new("999.1.0"), Err("checksum did not match".into())),
+    );
+    assert!(store(app).get_update_failed());
+    assert_eq!(update_chips(app), 1);
+
+    pass_ms(9_900);
+    assert!(store(app).get_update_failed(), "still there at 9.9 s");
+    pass_ms(100);
+    assert!(!store(app).get_update_failed(), "gone at 10 s");
+    assert_eq!(update_chips(app), 0);
 }
 
 #[test]
@@ -2847,13 +3176,64 @@ fn the_update_rows_stay_inside_a_narrow_window() {
     for _ in 0..3 {
         testing::mock_elapsed_time(std::time::Duration::from_millis(16));
     }
-    for kind in ["Switch", "SettingsSwitchRow", "SettingsButtonRow", "Button"] {
+    assert_eq!(
+        update_chips(app),
+        1,
+        "the ready chip is in the narrow top bar"
+    );
+    for kind in [
+        "Switch",
+        "SettingsSwitchRow",
+        "SettingsButtonRow",
+        "Button",
+        "UpdateActionChip",
+    ] {
         for row in ElementHandle::find_by_element_type_name(app, kind)
             .filter(|r| !super::overflow::texts(r).is_empty())
         {
             super::overflow::assert_texts_inside(&row, &format!("{kind} on the about page"));
         }
     }
+}
+
+#[test]
+fn the_download_chip_stays_inside_a_narrow_window_and_a_hover_names_it() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-chip-narrow"), &src);
+    let app = &ui.app;
+    app.window().set_size(LogicalSize::new(760., 700.));
+    downloading(app, 45);
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+    let chip = update_chip(app);
+    // Icon and bar only, whole inside the window; the words are not drawn.
+    let (p, s) = (chip.absolute_position(), chip.size());
+    assert!(s.width < 60., "a narrow chip is just the icon: {s:?}");
+    assert!(
+        p.x >= 0. && p.x + s.width <= 760.,
+        "the chip is inside the window: {p:?} {s:?}"
+    );
+    assert!(
+        super::overflow::texts(&chip).is_empty(),
+        "no words in a narrow chip"
+    );
+
+    // The words are not in the chip, so resting the pointer on it shows them in a tooltip.
+    let named = |app: &AppWindow| {
+        ElementHandle::find_by_element_type_name(app, "Text")
+            .filter(|t| t.accessible_label().as_deref() == Some("Updating 45%"))
+            .count()
+    };
+    let before = named(app);
+    let (p, s) = (chip.absolute_position(), chip.size());
+    app.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(p.x + s.width / 2., p.y + s.height / 2.),
+    });
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+    assert_eq!(named(app), before + 1, "the tooltip carries the words");
 }
 
 /// The options of a choice row are listed in reading order: `first` comes before each of

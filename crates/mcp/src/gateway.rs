@@ -13,6 +13,10 @@
 //!   total from Teams, never dependent on a query).
 //! - A service error becomes one of a few fixed texts; raw error text never reaches the model.
 //! - Every call is logged, denied ones too; when the log cannot be written the call is refused.
+//! - An attachment is found in the message the gateway fetched itself, by the chat, message id,
+//!   kind and number the caller names; a caller never passes an address. Images come from AMS
+//!   hosts only, under a byte cap, and every `read_attachment` call past its access line writes
+//!   an attachment line (fail closed too).
 
 use crate::audit::Audit;
 use crate::policy::{
@@ -29,8 +33,10 @@ use std::future::Future;
 use std::sync::Arc;
 use teams_proto::Client;
 use teams_proto::activity::ActivityItem;
+use teams_proto::ams::is_ams_url;
 use teams_proto::chatsvc::HistoryPage;
-use teams_proto::model::Conversation;
+use teams_proto::images::{ImageHost, ImageRef, image_refs};
+use teams_proto::model::{Conversation, Message};
 use teams_proto::people::Person;
 use teams_proto::presence::Presence;
 use teams_proto::search::{MessageHit, MessagePage, SearchFilters};
@@ -49,8 +55,25 @@ const PER_THREAD_MAX: usize = 10;
 /// The longest thread root id a caller may name. Roots are send times in milliseconds (13 digits).
 const MAX_ROOT_LEN: usize = 20;
 
+/// The most bytes of one image the gateway downloads for the AI (docs/designs/
+/// mcp-attachments-and-transcripts.md, "Hard caps"). Half the desktop app's own cap for inline
+/// images: a phone photo or a screenshot is far smaller, and the picture is scaled down before it
+/// reaches the AI anyway.
+pub const MAX_IMAGE_DOWNLOAD: usize = 10 * 1024 * 1024;
+/// How many messages are read to find the one a caller names, and how far after its id (a time
+/// in milliseconds) the page ends, so a sender's clock running ahead still finds it.
+const FIND_PAGE: u32 = 50;
+const FIND_MARGIN_MS: i64 = 120_000;
+
 /// Returned instead of running a call whose access-log line could not be written.
 pub const REFUSAL_LOG: &str = "The access log could not be written, so this call was not run. Ask the user to check the IronTeams data folder.";
+
+/// An attachment that was found but is over a cap (bytes, or pixels to decode).
+pub const ATTACHMENT_TOO_LARGE: &str = "The attachment is too large for IronTeams to give to AI.";
+/// An attachment whose bytes are not a picture IronTeams can read.
+pub const ATTACHMENT_UNREADABLE: &str = "The attachment could not be opened.";
+/// `read_attachment` for a file or a voice message, after its gate: later slices of the design.
+pub const ATTACHMENT_LATER: &str = "Opening files and voice messages is not available in this version of IronTeams; only images can be opened.";
 
 /// Said by the list tools, before their footer, when the account had an entry in the old allow
 /// list and has no enabled conversation yet: the user's upgrade enabled nothing.
@@ -65,11 +88,14 @@ pub enum ServiceError {
     NotAllowed,
     NotFound,
     Unavailable,
+    /// A download over its byte cap.
+    TooLarge,
 }
 
 impl ServiceError {
     pub fn text(self) -> &'static str {
         match self {
+            ServiceError::TooLarge => ATTACHMENT_TOO_LARGE,
             ServiceError::SignedOut => {
                 "Teams did not accept the saved sign-in. Ask the user to sign in again in IronTeams."
             }
@@ -96,6 +122,9 @@ pub fn service_error(e: &teams_proto::Error) -> ServiceError {
             429 => ServiceError::Throttled,
             _ => ServiceError::Unavailable,
         },
+        E::Protocol(t) if t.starts_with(teams_proto::client::DOWNLOAD_TOO_LARGE) => {
+            ServiceError::TooLarge
+        }
         E::Http(_)
         | E::Json(_)
         | E::Ws(_)
@@ -135,6 +164,9 @@ pub trait Backend: Send + Sync {
     async fn find_times(&self, q: &FindTimes) -> BResult<FoundTimes>;
     /// Does what a draft froze.
     async fn execute(&self, action: &Action, display_name: &str) -> BResult<()>;
+    /// The bytes of an AMS image, at most `max_bytes`. Any other host, also after a redirect, is
+    /// refused.
+    async fn ams_image(&self, url: &str, max_bytes: usize) -> BResult<Vec<u8>>;
 }
 
 /// The backend over the real client. This is the only place the client is named.
@@ -249,6 +281,13 @@ impl Backend for Live {
         };
         svc(done)
     }
+
+    async fn ams_image(&self, url: &str, max_bytes: usize) -> BResult<Vec<u8>> {
+        if !is_ams_url(url) {
+            return Err(ServiceError::NotAllowed);
+        }
+        svc(self.client.download_image_ams_only(url, max_bytes).await)
+    }
 }
 
 /// Proof that one resource may be used for one tool. Only the gateway makes them: the fields are
@@ -313,6 +352,76 @@ impl Permit {
 pub struct Call {
     tool: &'static str,
     policy: Arc<Policy>,
+}
+
+/// What a caller of `read_attachment` asks to open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AttachmentKind {
+    Image,
+    File,
+    Voice,
+}
+
+impl AttachmentKind {
+    /// The `attachment` field of the attachment line.
+    pub fn audit_name(self) -> &'static str {
+        match self {
+            AttachmentKind::Image => "image",
+            AttachmentKind::File => "file",
+            AttachmentKind::Voice => "voice",
+        }
+    }
+}
+
+/// Why fetched attachment bytes were not handed to the AI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachmentFailure {
+    TooLarge,
+    Unreadable,
+}
+
+impl AttachmentFailure {
+    pub fn text(self) -> &'static str {
+        match self {
+            AttachmentFailure::TooLarge => ATTACHMENT_TOO_LARGE,
+            AttachmentFailure::Unreadable => ATTACHMENT_UNREADABLE,
+        }
+    }
+
+    fn outcome(self) -> &'static str {
+        match self {
+            AttachmentFailure::TooLarge => "too_large",
+            AttachmentFailure::Unreadable => "unreadable",
+        }
+    }
+}
+
+/// An opened attachment and what its header line names: never more of the message than that.
+#[derive(Debug)]
+pub struct Opened<T> {
+    pub content: T,
+    /// The name the message gives it (an image's title or alt text), if any. Written by the
+    /// sender: data, like the message text.
+    pub name: Option<String>,
+    pub sender_name: String,
+    pub sender_mri: String,
+    pub sent_ms: i64,
+}
+
+/// The images of a message in the order `read_chat` numbers them (from 1): every picture of its
+/// body, whatever its host. Only an AMS one can be opened.
+pub fn images_of(m: &Message) -> Vec<ImageRef> {
+    image_refs(&m.content)
+}
+
+/// The send time a message id names: 1 to 20 ASCII digits (Teams message ids are times in
+/// milliseconds). `None` for anything else, which no message has.
+fn message_time(id: &str) -> Option<i64> {
+    if !(1..=MAX_ROOT_LEN).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    id.parse().ok()
 }
 
 /// A search the gateway runs.
@@ -389,6 +498,11 @@ fn fits(gate: ResourceKind, kind: ResourceKind) -> bool {
 fn meeting_of(e: &Event) -> Option<Resource> {
     let thread = calendar::meeting_chat_thread_id(e.join_url.as_deref()?)?;
     Resource::meeting(&thread).ok()
+}
+
+/// A caller's id as the access log hashes it when it names no conversation.
+fn shown(raw_id: &str) -> String {
+    raw_id.trim().chars().take(512).collect()
 }
 
 fn ids_of(r: &Resource) -> Vec<String> {
@@ -581,18 +695,39 @@ impl Gateway {
                 let permit = self.permit(tool, r)?;
                 Ok(Permit { thread, ..permit })
             }
-            None => {
-                let policy = self.reader.snapshot();
-                let session = decide_session(&policy, &self.scope);
-                let (decision, text) = match session.refusal(ResourceKind::Chat) {
-                    Some(t) => (session, t),
-                    None => (Decision::Blocked, REFUSAL),
-                };
-                let shown: String = raw_id.trim().chars().take(512).collect();
-                self.log(tool, decision, policy.generation, &[shown])?;
-                Err(text.to_string())
-            }
+            None => self.refuse_conversation(tool, &[shown(raw_id)]),
         }
+    }
+
+    /// Refuses a conversation the caller named without deciding it: the pause or unreadable
+    /// text when the session is not live, else [`REFUSAL`]. Logged with `ids`.
+    fn refuse_conversation(&self, tool: &'static str, ids: &[String]) -> Result<Permit, String> {
+        let policy = self.reader.snapshot();
+        let session = decide_session(&policy, &self.scope);
+        let (decision, text) = match session.refusal(ResourceKind::Chat) {
+            Some(t) => (session, t),
+            None => (Decision::Blocked, REFUSAL),
+        };
+        self.log(tool, decision, policy.generation, ids)?;
+        Err(text.to_string())
+    }
+
+    /// The permit to open the attachments of the chat a caller named (`read_attachment`): a chat
+    /// only. A channel or a channel thread is refused like a blocked chat, before it is decided:
+    /// this version opens no channel attachments, whatever the settings say.
+    pub fn chat_attachments(&self, tool: &'static str, raw_id: &str) -> Result<Permit, String> {
+        match resolve(raw_id) {
+            Some((r @ Resource::Chat(_), None)) => self.permit(tool, r),
+            Some((r, _)) => self.refuse_conversation(tool, &ids_of(&r)),
+            None => self.refuse_conversation(tool, &[shown(raw_id)]),
+        }
+    }
+
+    /// Whether the AI may open the attachments of this conversation now: a chat whose level and
+    /// attachments switch allow it (never a channel in this version). What `read_chat` says next
+    /// to the attachments it lists.
+    pub fn attachments_shared(&self, r: &Resource) -> bool {
+        matches!(r, Resource::Chat(_)) && self.allows_now(r, Need::Attachments)
     }
 
     /// The permit for the conversation a caller named inside a call (a search filter), from the
@@ -711,6 +846,226 @@ impl Gateway {
     ) -> Result<(Vec<String>, Option<String>), String> {
         let id = p.chat_id().ok_or_else(|| REFUSAL.to_string())?;
         self.read(p, self.backend.thread_members(id)).await
+    }
+
+    // ---- attachments ----
+
+    /// The chat of an attachments permit: a chat permit for `Need::Attachments`, nothing else.
+    fn attachment_chat(p: &Permit) -> Result<&str, String> {
+        match p.chat_id() {
+            Some(chat) if p.need == Need::Attachments => Ok(chat),
+            _ => Err(REFUSAL.to_string()),
+        }
+    }
+
+    /// Writes the attachment line of a call. An error means it could not be written, and nothing
+    /// may be returned.
+    fn attachment_row(
+        &self,
+        kind: AttachmentKind,
+        chat: &str,
+        message_id: &str,
+        size: usize,
+        outcome: &str,
+    ) -> Result<(), String> {
+        let message: String = message_id.chars().take(512).collect();
+        self.audit
+            .record_attachment(now_ms(), kind.audit_name(), size, chat, &message, outcome)
+            .map_err(|e| {
+                eprintln!(
+                    "ironteams mcp: could not write {}: {e}",
+                    self.audit.path().display()
+                );
+                REFUSAL_LOG.to_string()
+            })
+    }
+
+    /// Logs an attachment call that returns `text` instead of the attachment.
+    fn attachment_refused<R>(
+        &self,
+        kind: AttachmentKind,
+        chat: &str,
+        message_id: &str,
+        size: usize,
+        outcome: &str,
+        text: &str,
+    ) -> Result<R, String> {
+        self.attachment_row(kind, chat, message_id, size, outcome)?;
+        Err(text.to_string())
+    }
+
+    /// The answer to a `read_attachment` call for a kind this version does not open (a file or
+    /// a voice message), after its permit: logged, and the fixed text.
+    pub fn attachment_not_available(
+        &self,
+        p: &Permit,
+        kind: AttachmentKind,
+        message_id: &str,
+    ) -> String {
+        let chat = match Self::attachment_chat(p) {
+            Ok(chat) => chat,
+            Err(text) => return text,
+        };
+        match self.attachment_row(kind, chat, message_id, 0, "not_available") {
+            Ok(()) => ATTACHMENT_LATER.to_string(),
+            Err(text) => text,
+        }
+    }
+
+    /// Opens image `index` (from 1, as `read_chat` numbers them) of message `message_id` in the
+    /// permit's chat, and hands its bytes to `prepare` (decode, scale, encode) before anything is
+    /// returned:
+    ///
+    /// 1. the message is fetched by the gateway itself, from the chat the permit is for, and the
+    ///    image is looked up in it; nothing about it comes from the caller;
+    /// 2. an image that is not on an AMS host is never fetched; the download is capped at
+    ///    [`MAX_IMAGE_DOWNLOAD`] bytes (by the backend and again here);
+    /// 3. the permit is checked before each fetch, after it, and again after `prepare`, so a
+    ///    setting changed during the call drops the image;
+    /// 4. a missing message, a number out of range, a host that is not AMS and an image Teams
+    ///    does not have all return [`REFUSAL`], the text of a blocked chat;
+    /// 5. every outcome writes an attachment line (hashes, the kind, the bytes read, the
+    ///    outcome); when it cannot be written nothing is returned.
+    pub async fn image<T, F>(
+        &self,
+        p: &Permit,
+        message_id: &str,
+        index: u32,
+        prepare: F,
+    ) -> Result<Opened<T>, String>
+    where
+        T: Send,
+        F: FnOnce(&[u8]) -> Result<T, AttachmentFailure> + Send,
+    {
+        let kind = AttachmentKind::Image;
+        let chat = Self::attachment_chat(p)?;
+        let Some(at) = message_time(message_id) else {
+            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+        };
+        let fetched = self
+            .read(
+                p,
+                self.backend
+                    .messages(chat, Some(at.saturating_add(FIND_MARGIN_MS)), FIND_PAGE),
+            )
+            .await;
+        let page = match fetched {
+            Ok(page) => page,
+            Err(text) => {
+                return self.attachment_refused(
+                    kind,
+                    chat,
+                    message_id,
+                    0,
+                    self.failed_or_refused(p),
+                    text.as_str(),
+                );
+            }
+        };
+        let Some(m) = page
+            .messages
+            .iter()
+            .find(|m| m.id == message_id && m.is_chat_content() && !m.deleted)
+        else {
+            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+        };
+        let images = images_of(m);
+        let Some(image) = (index as usize).checked_sub(1).and_then(|i| images.get(i)) else {
+            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+        };
+        if image.host != ImageHost::Ams || !is_ams_url(&image.url) {
+            return self.attachment_refused(kind, chat, message_id, 0, "not_ams", REFUSAL);
+        }
+        // The full-size view first, then the original; both on the image's own AMS host.
+        let urls: Vec<String> = image
+            .candidates()
+            .into_iter()
+            .filter(|u| is_ams_url(u))
+            .collect();
+        if let Err(text) = self.ensure(p) {
+            return self.attachment_refused(kind, chat, message_id, 0, "refused", text.as_str());
+        }
+        let mut got: BResult<Vec<u8>> = Err(ServiceError::NotFound);
+        for url in &urls {
+            got = self.backend.ams_image(url, MAX_IMAGE_DOWNLOAD).await;
+            if !matches!(got, Err(ServiceError::NotFound | ServiceError::TooLarge)) {
+                break;
+            }
+        }
+        if let Err(text) = self.ensure(p) {
+            return self.attachment_refused(kind, chat, message_id, 0, "refused", text.as_str());
+        }
+        let bytes = match got {
+            Ok(b) if b.len() <= MAX_IMAGE_DOWNLOAD => b,
+            Ok(b) => {
+                return self.attachment_refused(
+                    kind,
+                    chat,
+                    message_id,
+                    b.len(),
+                    "too_large",
+                    ATTACHMENT_TOO_LARGE,
+                );
+            }
+            Err(ServiceError::TooLarge) => {
+                return self.attachment_refused(
+                    kind,
+                    chat,
+                    message_id,
+                    0,
+                    "too_large",
+                    ATTACHMENT_TOO_LARGE,
+                );
+            }
+            Err(ServiceError::NotFound | ServiceError::NotAllowed) => {
+                return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+            }
+            Err(e) => {
+                return self.attachment_refused(kind, chat, message_id, 0, "failed", e.text());
+            }
+        };
+        let content = match prepare(bytes.as_slice()) {
+            Ok(c) => c,
+            Err(f) => {
+                return self.attachment_refused(
+                    kind,
+                    chat,
+                    message_id,
+                    bytes.len(),
+                    f.outcome(),
+                    f.text(),
+                );
+            }
+        };
+        // Checked once more right before the picture goes out.
+        if let Err(text) = self.ensure(p) {
+            return self.attachment_refused(
+                kind,
+                chat,
+                message_id,
+                bytes.len(),
+                "refused",
+                text.as_str(),
+            );
+        }
+        self.attachment_row(kind, chat, message_id, bytes.len(), "returned")?;
+        Ok(Opened {
+            content,
+            name: image.name.clone(),
+            sender_name: m.sender_name.clone(),
+            sender_mri: m.sender_mri.clone(),
+            sent_ms: m.compose_ms,
+        })
+    }
+
+    /// The outcome of a fetch that gave no answer: "refused" when the permit no longer holds,
+    /// else "failed" (Teams said no or could not be reached).
+    fn failed_or_refused(&self, p: &Permit) -> &'static str {
+        if self.allows_now(&p.resource, p.need) {
+            "failed"
+        } else {
+            "refused"
+        }
     }
 
     /// Does what an approved draft froze. The permit must be a draft permit for exactly the

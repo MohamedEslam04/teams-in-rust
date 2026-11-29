@@ -1381,3 +1381,46 @@ fn the_store_and_an_app_fit_a_narrow_window() {
         assert_fits(&a.h.app, width, "an app in the store");
     }
 }
+
+#[test]
+fn a_missing_browser_offers_to_choose_one_or_get_chrome() {
+    let a = AppsHarness::open();
+    let ui = crate::ui_api::UiHandle::new(a.h.app.as_weak());
+    ui.banner_browser_help(webhost::NO_BROWSER_MESSAGE.into());
+    assert_eq!(a.h.app.get_banner().as_str(), webhost::NO_BROWSER_MESSAGE);
+    assert!(a.h.app.get_banner_browser_help());
+    assert!(a.has_label("Choose browser…"));
+    assert!(a.has_label("Get Chrome"));
+
+    // The picker does not open in tests; the click reaches the engine as the command.
+    a.click("Choose browser…");
+    assert_eq!(
+        a.log.borrow().last().map(String::as_str),
+        Some("browser-choose")
+    );
+    assert!(
+        a.h.engine
+            .apps_opened()
+            .iter()
+            .any(|u| u == "browser-picker")
+    );
+    // Both buttons leave the notice up, so a cancelled picker can be tried again.
+    assert!(a.h.app.get_banner_browser_help());
+
+    a.click("Get Chrome");
+    assert_eq!(
+        a.log.borrow().last().map(String::as_str),
+        Some("browser-get")
+    );
+    assert!(
+        a.h.engine
+            .apps_opened()
+            .iter()
+            .any(|u| u == "https://www.google.com/chrome/")
+    );
+
+    // Any other notice replaces it and the buttons go away.
+    ui.banner("Something else".into());
+    assert!(!a.h.app.get_banner_browser_help());
+    assert!(!a.has_label("Get Chrome"));
+}

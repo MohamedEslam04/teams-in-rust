@@ -158,10 +158,15 @@ fn the_camera_is_chosen_before_joining_and_follows_the_driver_in_a_call() {
 }
 
 #[test]
-fn remote_control_is_opt_in_and_its_commands_parse() {
-    assert!(!remote_control_wanted_by(None));
-    assert!(!remote_control_wanted_by(Some("0".as_ref())));
+fn remote_control_is_on_by_default_with_a_kill_switch_and_its_commands_parse() {
+    // Nothing to set: it is on.
+    assert!(remote_control_wanted_by(None));
+    assert!(remote_control_wanted_by(Some("".as_ref())));
     assert!(remote_control_wanted_by(Some("1".as_ref())));
+    // The kill switch, in any case and with spaces.
+    for off in ["0", "false", "FALSE", "No", "off", " 0 "] {
+        assert!(!remote_control_wanted_by(Some(off.as_ref())), "{off:?}");
+    }
     assert_eq!(
         CallCmd::parse("control-request", ""),
         Some(CallCmd::Control(ControlAction::Request))

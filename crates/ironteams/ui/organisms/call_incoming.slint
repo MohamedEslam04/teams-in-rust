@@ -48,6 +48,11 @@ export global DirectCallStore {
     callback command(string, string);
     // True for a 1:1 chat id (the chat header shows Call and Video for it).
     pure callback is-direct(string) -> bool;
+
+    // The outgoing status as shown: Rust sets it in English, the translated ones are mapped here.
+    pure public function outgoing-status-text(status: string) -> string {
+        return status == "Forwarded to voicemail" ? @tr("Forwarded to voicemail") : status;
+    }
 }
 
 // A round call button with its label underneath.

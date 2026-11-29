@@ -342,6 +342,100 @@ fn messages_with_equal_compose_ms_are_stable() {
 }
 
 #[test]
+fn messages_around_takes_rows_on_both_sides_of_the_anchor_ascending() {
+    let s = Store::open_in_memory().unwrap();
+    for i in 1..=10 {
+        s.upsert_message(&msg(&format!("m{i}"), "c", i * 10))
+            .unwrap();
+    }
+    s.upsert_message(&msg("other", "c2", 55)).unwrap();
+
+    // Up to `before` rows strictly older than the anchor, then up to `after` from it on.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 50, 2, 3).unwrap()),
+        ["m3", "m4", "m5", "m6", "m7"]
+    );
+    // The anchor row is listed once, on the `after` side.
+    assert_eq!(msg_ids(&s.messages_around("c", 50, 0, 1).unwrap()), ["m5"]);
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 50, 1, 0).unwrap()),
+        ["m4"],
+        "the anchor row is not on the `before` side"
+    );
+    // An anchor between two rows: the first row after it is the first of `after`.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 45, 1, 1).unwrap()),
+        ["m4", "m5"]
+    );
+    // Fewer rows than asked on either side: what there is.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 20, 5, 2).unwrap()),
+        ["m1", "m2", "m3"]
+    );
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 90, 1, 9).unwrap()),
+        ["m8", "m9", "m10"]
+    );
+    assert!(s.messages_around("c", 50, 0, 0).unwrap().is_empty());
+}
+
+#[test]
+fn messages_around_an_anchor_outside_the_rows_and_an_empty_conversation() {
+    let s = Store::open_in_memory().unwrap();
+    assert!(s.messages_around("c", 50, 5, 5).unwrap().is_empty());
+    for i in 1..=4 {
+        s.upsert_message(&msg(&format!("m{i}"), "c", i * 10))
+            .unwrap();
+    }
+    // Older than every row: only the `after` side has rows.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 1, 5, 2).unwrap()),
+        ["m1", "m2"]
+    );
+    // The very first row of the conversation (what a jump to the first message lands on).
+    assert_eq!(
+        msg_ids(&s.messages_around("c", i64::MIN, 0, 1).unwrap()),
+        ["m1"]
+    );
+    // Newer than every row: only the `before` side has rows.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 1000, 2, 5).unwrap()),
+        ["m3", "m4"]
+    );
+    assert!(s.messages_around("nope", 20, 5, 5).unwrap().is_empty());
+}
+
+#[test]
+fn messages_around_skips_replies_and_breaks_ties_by_id() {
+    let s = Store::open_in_memory().unwrap();
+    s.upsert_message(&msg("a", "c", 10)).unwrap();
+    for id in ["t3", "t1", "t2"] {
+        s.upsert_message(&msg(id, "c", 20)).unwrap();
+    }
+    s.upsert_message(&msg("z", "c", 30)).unwrap();
+    for (id, ms) in [("r1", 15), ("r2", 20), ("r3", 25)] {
+        let mut m = msg(id, "c", ms);
+        m.parent_id = Some("a".into());
+        s.upsert_message(&m).unwrap();
+    }
+    // Rows that share the anchor's time are all on the `after` side, in id order, as
+    // `messages_before` lists them.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 20, 9, 9).unwrap()),
+        ["a", "t1", "t2", "t3", "z"]
+    );
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 20, 0, 2).unwrap()),
+        ["t1", "t2"]
+    );
+    // The window reads the same rows `messages_before` does.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", i64::MIN, 0, 99).unwrap()),
+        msg_ids(&s.messages_before("c", None, 99).unwrap())
+    );
+}
+
+#[test]
 fn thread_replies_separate_from_top_level() {
     let s = Store::open_in_memory().unwrap();
     s.upsert_message(&msg("root", "ch", 10)).unwrap();

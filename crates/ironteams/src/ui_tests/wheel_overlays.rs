@@ -126,12 +126,21 @@ fn toast(text: &str) -> Toast {
 
 /// The chat with a message card over its lower right corner; where the card's title is.
 fn chat_with_card(text: &str) -> (AppWindow, UiHandle, LogicalPosition) {
+    chat_with_cards(text, 1)
+}
+
+/// The same with `n` cards stacked (three at most): where the title of the top one is. The button
+/// bar under the list takes the bottom of the window, so the lowest card no longer reaches the
+/// list; the top of a stack of three does.
+fn chat_with_cards(text: &str, n: usize) -> (AppWindow, UiHandle, LogicalPosition) {
     let app = chat();
     let ui = UiHandle::new(app.as_weak());
-    ui.message_toast(toast(text));
+    for _ in 0..n {
+        ui.message_toast(toast(text));
+    }
     settle();
     let title = ElementHandle::find_by_accessible_label(&app, "Tech Team")
-        .next()
+        .min_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y))
         .expect("the card's title");
     let (l, t, _, b) = rect(&title);
     let at = LogicalPosition::new(l + 10., (t + b) / 2.);
@@ -145,19 +154,19 @@ fn chat_with_card(text: &str) -> (AppWindow, UiHandle, LogicalPosition) {
 
 #[test]
 fn the_wheel_over_a_short_message_card_scrolls_the_list() {
-    let (app, _ui, at) = chat_with_card("see you at ten");
+    let (app, _ui, at) = chat_with_cards("see you at ten", 3);
     let moved = wheel_up(&app, at, 120.);
     assert!(moved > 100., "the list moved up by {moved}");
     assert_eq!(
         app.global::<MessageToastStore>().get_toasts().row_count(),
-        1,
-        "scrolling leaves the card"
+        3,
+        "scrolling leaves the cards"
     );
 }
 
 #[test]
 fn the_wheel_over_the_cards_quick_reactions_scrolls_the_list() {
-    let (app, _ui, at) = chat_with_card("see you at ten");
+    let (app, _ui, at) = chat_with_cards("see you at ten", 3);
     app.window()
         .dispatch_event(WindowEvent::PointerMoved { position: at });
     settle();

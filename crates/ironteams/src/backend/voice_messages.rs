@@ -9,6 +9,7 @@
 //! (`voice-played:<self MRI>`): Teams keeps no such mark. My own messages never count as unplayed.
 
 use super::Engine;
+use super::ffmpeg_tool::Purpose;
 use crate::data::VoiceData;
 use crate::ui_api::{PlayerView, RecorderView};
 use serde::{Deserialize, Serialize};
@@ -61,6 +62,8 @@ pub enum VoiceCmd {
     RecordSend,
     PreviewToggle,
     PreviewSeek(f32),
+    /// The banner's "Download ffmpeg" (Linux, `ffmpeg_tool`).
+    DownloadFfmpeg,
 }
 
 pub(super) struct State {
@@ -119,8 +122,8 @@ pub(super) fn next_speed(speed: f32) -> f32 {
     SPEEDS[at.map_or(0, |i| (i + 1) % SPEEDS.len())]
 }
 
-/// True when the recording can be encoded: ffmpeg runs (`IRONTEAMS_FFMPEG` or `PATH`), or the
-/// system's AAC encoder is there (Windows, macOS).
+/// True when the recording can be encoded: ffmpeg runs (`IRONTEAMS_FFMPEG`, beside the executable,
+/// downloaded or on `PATH`), or the system's AAC encoder is there (Windows, macOS).
 fn encoder_present() -> bool {
     voice::encoder_available()
 }
@@ -347,6 +350,7 @@ impl Engine {
                 }
             }
             VoiceCmd::RecordStart => self.record_start()?,
+            VoiceCmd::DownloadFfmpeg => self.download_ffmpeg(),
             VoiceCmd::RecordPause => {
                 let mut st = self.voice.lock().unwrap();
                 if let Some(r) = st.recorder.as_ref() {
@@ -526,10 +530,7 @@ impl Engine {
             return Ok(());
         };
         if !encoder_present() {
-            self.ui.banner(
-                "Install ffmpeg to send voice messages: it turns the recording into the format Teams plays."
-                    .into(),
-            );
+            self.ffmpeg_missing(Purpose::Voice);
             return Ok(());
         }
         // The bar shows "Starting microphone…" at once: opening the device can take seconds.
@@ -623,6 +624,10 @@ impl Engine {
         let m4a = match encoded {
             Ok(Ok(m4a)) => m4a,
             Ok(Err(voice::Error::EncoderMissing)) => {
+                if cfg!(target_os = "linux") {
+                    self.ffmpeg_missing(Purpose::Voice);
+                    return Ok(());
+                }
                 anyhow::bail!("Install ffmpeg to send voice messages.")
             }
             Ok(Err(err)) => anyhow::bail!("The recording could not be encoded: {err}"),

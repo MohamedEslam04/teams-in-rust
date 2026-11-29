@@ -113,6 +113,9 @@ pub enum OutgoingState {
     /// Placing the call (building media, posting to the conversation service).
     Placing,
     Ringing,
+    /// Unanswered, the callee's rule forwarded the call to voicemail. Still live: the voicemail
+    /// answers it, or the caller cancels.
+    Voicemail,
     /// Answered and handed to the call manager.
     Connected,
     Cancelled,
@@ -125,6 +128,8 @@ pub enum OutgoingState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OutgoingEvent {
     Ringing,
+    /// `call/progress` with `forwardingDestinationType: voicemail`.
+    Voicemail,
     Accepted,
     Rejected,
     Cancel,
@@ -139,19 +144,23 @@ impl OutgoingState {
         use OutgoingState as S;
         match (self, ev) {
             (S::Placing | S::Ringing, E::Ringing) => S::Ringing,
-            (S::Placing | S::Ringing, E::Accepted) => S::Connected,
-            (S::Placing | S::Ringing, E::Rejected) => S::Rejected,
-            (S::Placing | S::Ringing, E::Cancel) => S::Cancelled,
-            (S::Placing | S::Ringing, E::RingTimeout) => S::NoAnswer,
-            (S::Placing | S::Ringing | S::Connected, E::Ended) => S::Ended,
-            (S::Placing | S::Ringing, E::Failed(e)) => S::Failed(e),
+            (S::Placing | S::Ringing | S::Voicemail, E::Voicemail) => S::Voicemail,
+            (S::Placing | S::Ringing | S::Voicemail, E::Accepted) => S::Connected,
+            (S::Placing | S::Ringing | S::Voicemail, E::Rejected) => S::Rejected,
+            (S::Placing | S::Ringing | S::Voicemail, E::Cancel) => S::Cancelled,
+            (S::Placing | S::Ringing | S::Voicemail, E::RingTimeout) => S::NoAnswer,
+            (S::Placing | S::Ringing | S::Voicemail | S::Connected, E::Ended) => S::Ended,
+            (S::Placing | S::Ringing | S::Voicemail, E::Failed(e)) => S::Failed(e),
             (s, _) => s.clone(),
         }
     }
 
     /// Still ringing (or about to).
     pub fn is_live(&self) -> bool {
-        matches!(self, OutgoingState::Placing | OutgoingState::Ringing)
+        matches!(
+            self,
+            OutgoingState::Placing | OutgoingState::Ringing | OutgoingState::Voicemail
+        )
     }
 
     /// The line under the callee's name.
@@ -159,6 +168,7 @@ impl OutgoingState {
         match self {
             OutgoingState::Placing => "Calling…".into(),
             OutgoingState::Ringing => "Ringing…".into(),
+            OutgoingState::Voicemail => "Forwarded to voicemail".into(),
             OutgoingState::Connected => "Connected".into(),
             OutgoingState::Cancelled => "Cancelled".into(),
             OutgoingState::Rejected => "Declined".into(),
@@ -175,6 +185,9 @@ const REFUSED_CODES: [i64; 2] = [603, 486];
 /// What a callback of our outgoing call means for the ringing screen.
 pub fn outgoing_event(ev: &CallEvent) -> Option<OutgoingEvent> {
     match ev {
+        CallEvent::Progress { forwarding, .. } if forwarding.eq_ignore_ascii_case("voicemail") => {
+            Some(OutgoingEvent::Voicemail)
+        }
         CallEvent::Progress { .. } => Some(OutgoingEvent::Ringing),
         CallEvent::Accepted { .. } => Some(OutgoingEvent::Accepted),
         CallEvent::Rejected(_) => Some(OutgoingEvent::Rejected),
@@ -1270,8 +1283,11 @@ impl Engine {
             display_name: Some(name.clone()),
             ..Participant::default()
         };
+        // The 1:1 chat goes with the ring, as the official client's does: without it the callee's
+        // devices did not ring and the call went to voicemail (live 2026-11-29).
+        let thread = Some(chat_id.as_str()).filter(|c| !c.is_empty());
         let conv = ngc
-            .place_call(&s, &[callee], None, &SdpBlob::ngc(offer), &modalities)
+            .place_call(&s, &[callee], thread, &SdpBlob::ngc(offer), &modalities)
             .await?;
         let mut links = conv.links.clone();
         tracing::info!(
@@ -1897,7 +1913,8 @@ mod tests {
     fn callbacks_map_to_outgoing_events() {
         assert_eq!(
             outgoing_event(&CallEvent::Progress {
-                status: "ringing".into()
+                status: "ringing".into(),
+                forwarding: String::new(),
             }),
             Some(OutgoingEvent::Ringing)
         );
@@ -1909,6 +1926,41 @@ mod tests {
         assert_eq!(outgoing_event(&ended(486)), Some(OutgoingEvent::Rejected));
         assert_eq!(outgoing_event(&ended(0)), Some(OutgoingEvent::Ended));
         assert_eq!(outgoing_event(&CallEvent::RosterUpdate(json!({}))), None);
+    }
+
+    /// Forwarded unanswered to voicemail: the screen says so instead of "Ringing…", stays live
+    /// (the voicemail may answer, Cancel still works), and a later `ringing` does not undo it.
+    #[test]
+    fn a_call_forwarded_to_voicemail_says_so() {
+        let progress = |status: &str, forwarding: &str| CallEvent::Progress {
+            status: status.into(),
+            forwarding: forwarding.into(),
+        };
+        assert_eq!(
+            outgoing_event(&progress("forwarded", "voicemail")),
+            Some(OutgoingEvent::Voicemail)
+        );
+        assert_eq!(
+            outgoing_event(&progress("forwarded", "Voicemail")),
+            Some(OutgoingEvent::Voicemail)
+        );
+        // Forwarded elsewhere (another person, a call queue) still rings.
+        assert_eq!(
+            outgoing_event(&progress("forwarded", "user")),
+            Some(OutgoingEvent::Ringing)
+        );
+        let s = OutgoingState::Ringing.on(OutgoingEvent::Voicemail);
+        assert_eq!(s, OutgoingState::Voicemail);
+        assert_eq!(s.label(), "Forwarded to voicemail");
+        assert!(s.is_live());
+        assert_eq!(
+            OutgoingState::Placing.on(OutgoingEvent::Voicemail),
+            OutgoingState::Voicemail
+        );
+        assert_eq!(s.on(OutgoingEvent::Ringing), OutgoingState::Voicemail);
+        assert_eq!(s.on(OutgoingEvent::Cancel), OutgoingState::Cancelled);
+        assert_eq!(s.on(OutgoingEvent::Accepted), OutgoingState::Connected);
+        assert_eq!(s.on(OutgoingEvent::Ended), OutgoingState::Ended);
     }
 
     #[test]

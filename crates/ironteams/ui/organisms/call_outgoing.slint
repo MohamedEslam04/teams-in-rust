@@ -201,7 +201,7 @@ export component CallOutgoing inherits Rectangle {
             accessible-label: self.text;
         }
         Text {
-            text: DirectCallStore.outgoing-status;
+            text: DirectCallStore.outgoing-status-text(DirectCallStore.outgoing-status);
             color: Fixed.call-subtle-fg;
             font-size: 14px * Theme.font-scale;
             horizontal-alignment: center;

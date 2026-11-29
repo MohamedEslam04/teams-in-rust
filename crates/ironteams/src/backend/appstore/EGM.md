@@ -6,19 +6,20 @@ Backend of the Apps rail and app screens (Store, Tasks via Planner/To Do, Power 
 Files:
 - `mod.rs`: Declares the appstore submodules, the Apps state struct, the AppsCmd dispatcher on Engine, link opening and icon/screenshot downloads.
 - `bar.rs`: App bar on the rail and the View more apps flyout: native/app view matching by name, rail and flyout data, pin/unpin/move with policy checks and POST to Teams, opening apps.
+- `browser_help.rs`: The "no browser found" way forward: shows the notice (`UiHandle::banner_browser_help`), "Choose browser…" (rfd file picker; the choice is validated by `webhost::browser::chosen_executable` and saved through `support::quiet::persist_browser`), "Get Chrome" (opens https://www.google.com/chrome/ through `apps_open_link`); `saved_browser()` feeds `WebOptions::saved_browser`; in demo/tests the picker only records `browser-picker`.
 - `cmd.rs`: AppsCmd enum of every command the app screens send, plus AppsCmd::parse from (name, arg) strings.
 - `fixtures.rs`: Synthetic demo-mode JSON answers (app catalog, entitlements, Store home/search, To Do, Planner, flows, OneNote, Lists, recaps, meeting chat) in the service wire shape; nothing from a real tenant.
 - `flows.rs`: Power Automate Workflows screen: Flows state, FlowsData view builder, engine load/select of flows and run history, confirm-then-run and turn on/off writes.
 - `form.rs`: The single confirm/input dialog of the app screens: Pending action enum, Form state, open/choice/link/submit/cancel handlers that dispatch to each feature's do_* action.
 - `live.rs`: #[ignore]d live read-only checks of the app screens against the real signed-in account (test-only module; counts printed only).
 - `notes.rs`: OneNote (notebooks/sections/pages, New page) and SharePoint Lists (sites/lists/columns/items, New/Edit item) state, UI data projection and Engine load/write flows.
-- `player.rs`: Plays meeting recordings in a single web-host player window after a Graph access check, with calm failure banners; records player:<url> in demo/tests.
+- `player.rs`: Plays meeting recordings in a single web-host player window after a Graph access check, with calm failure banners (a missing browser shows the notice of `browser_help.rs`); records player:<url> in demo/tests.
 - `recaps.rs`: Meeting Recaps app: builds the 30-day online-meeting list from calendar events, reads a meeting chat for recordings/shared files/transcript, holds the Recaps state and drives it through Engine methods (enter, refresh, open, chat tab, part/tab switch, watch, share, notes, file).
 - `shop.rs`: The Store pages (home, search, category, app page, manage, settings): `Shop` state, `StoreData` view building, install/remove/update confirm dialogs and their sends, share/link opening, and device-permission grants persisted to app-grants.json.
 - `source.rs`: `src_*` data-source layer on Engine: live app/Graph/Planner/OneNote/Lists/Workflows/Recaps reads and writes, or fixture answers and a logged `sent` list when offline (demo/tests).
 - `tasks.rs`: Planner and To Do state (Tasks), view-data building, and Engine methods to load, navigate, add, edit, complete and delete tasks via Graph write requests.
 - `view.rs`: Plain view-data structs for the app screens (store, rail, tasks, flows, notes, lists, form, recaps) plus formatting helpers (colors, letters, dates, durations).
-- `webhost_open.rs`: Routes app personal tabs and composer task modules to the web host (https only), builds ShimConfig from the manifest and grants, and launches the host window.
+- `webhost_open.rs`: Routes app personal tabs and composer task modules to the web host (https only), builds ShimConfig from the manifest and grants, and launches the host window (with the saved browser; `NoBrowser` shows the notice of `browser_help.rs`, and a tab also opens in the default browser).
 
 ## Interface
 - `[mod.rs:Apps]` pub struct, #[derive(Default)]; app-part of Engine state (installed, policy, flyout, active, images, defs, shop, tasks, flows, notes, lists, recaps, form, sent, grants, opened, player)
