@@ -756,6 +756,7 @@ fn each_colour_rings_the_parts_it_changes() {
 fn a_short_preview_keeps_your_message_and_the_mention() {
     let ui = window(Home::new("theme-preview-short"));
     let app = &ui.app;
+    appearance_page(app);
     command(app, "theme-new", "");
     // A narrow, short window: the preview sits above the colours and is short.
     app.window().set_size(LogicalSize::new(700., 640.));
