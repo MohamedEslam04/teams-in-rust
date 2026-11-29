@@ -690,6 +690,70 @@ fn rename_and_delete() {
     assert!(st.get_themes().iter().all(|t| t.name != "Fresh"));
 }
 
+/// The "..." on the tile of a custom theme, clicked with the pointer as a person does.
+fn open_tile_menu(app: &AppWindow, name: &str) {
+    appearance_page(app);
+    settle();
+    control(app, &format!("Theme options: {name}")).mock_single_click(PointerEventButton::Left);
+    settle();
+}
+
+/// A row of the open tile menu, clicked with the pointer (not through the accessible action).
+fn click_tile_menu(app: &AppWindow, label: &str) {
+    settle();
+    let row = ElementHandle::find_by_accessible_label(app, label)
+        .find(|e| e.type_name().as_deref() == Some("MenuItem"))
+        .unwrap_or_else(|| panic!("no menu row {label:?}"));
+    row.mock_single_click(PointerEventButton::Left);
+    settle();
+}
+
+#[test]
+fn the_tile_menu_rows_work_with_the_pointer() {
+    let (home, ids) = home_with_custom("theme-tile-menu", &["Mine".to_string()]);
+    let ui = window(home);
+    let app = &ui.app;
+    let st = store(app);
+
+    open_tile_menu(app, "Mine");
+    click_tile_menu(app, "Rename");
+    assert_eq!(
+        st.get_rename_id().as_str(),
+        ids[0],
+        "Rename opens the dialog"
+    );
+    assert_eq!(st.get_rename_name(), "Mine");
+    st.set_rename_id("".into());
+
+    open_tile_menu(app, "Mine");
+    click_tile_menu(app, "Copy theme");
+    assert_eq!(
+        st.get_notice(),
+        "Theme copied.",
+        "Copy theme copies the line"
+    );
+
+    open_tile_menu(app, "Mine");
+    click_tile_menu(app, "Edit");
+    assert!(st.get_editor_open(), "Edit opens the editor");
+    assert_eq!(st.get_editor_mode(), "edit");
+    command(app, "editor-cancel", "");
+
+    open_tile_menu(app, "Mine");
+    click_tile_menu(app, "Delete");
+    assert_eq!(saved_themes(&ui).custom.len(), 1, "Delete asks first");
+    ElementHandle::find_by_accessible_label(app, "Delete")
+        .filter(|e| e.type_name().as_deref() == Some("Button"))
+        .last()
+        .expect("the Delete button of the question")
+        .mock_single_click(PointerEventButton::Left);
+    settle();
+    assert!(
+        saved_themes(&ui).custom.is_empty(),
+        "the second Delete deletes"
+    );
+}
+
 #[test]
 fn the_limit_disables_new_and_import() {
     let names: Vec<String> = (1..=50).map(|i| format!("T{i}")).collect();
