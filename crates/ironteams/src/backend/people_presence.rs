@@ -395,14 +395,16 @@ mod tests {
     }
 
     #[test]
-    fn out_of_sight_only_the_watched_people_are_looked_up() {
+    fn out_of_sight_only_the_watched_people_and_we_are_looked_up() {
         // In sight: the rounds are as they were.
         assert_eq!(who(Round::Fresh, true), Who::New);
         assert_eq!(who(Round::All, true), Who::Everyone);
-        // Out of sight: the dots on screen can wait, a person to notify cannot.
+        // Out of sight: the dots on screen can wait, a person to notify cannot, and neither can
+        // our own status (the dot on our photo while we are away, and a refresh asked for after
+        // reporting our activity).
         assert_eq!(who(Round::Hidden, false), Who::Watched);
-        assert_eq!(who(Round::Fresh, false), Who::Nobody);
-        assert_eq!(who(Round::All, false), Who::Nobody);
+        assert_ne!(who(Round::Fresh, false), Who::Nobody);
+        assert_ne!(who(Round::All, false), Who::Nobody);
         // The window came back while the hidden minute ended.
         assert_eq!(who(Round::Hidden, true), Who::Nobody);
     }
