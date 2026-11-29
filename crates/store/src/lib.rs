@@ -465,6 +465,40 @@ impl Store {
         Ok(out)
     }
 
+    /// Top-level messages around `anchor_ms`: up to `before` composed strictly before it (the
+    /// newest of those) and up to `after` composed at or after it (the oldest of those), in one
+    /// ascending list, ordered as [`Store::messages_before`] orders them (compose time, then id).
+    /// Either count may be 0. A window anchored on a message (a jump's target) reads its rows
+    /// with this instead of the newest `limit`.
+    pub fn messages_around(
+        &self,
+        conversation_id: &str,
+        anchor_ms: i64,
+        before: usize,
+        after: usize,
+    ) -> Result<Vec<MessageRow>> {
+        let mut out = if before > 0 {
+            self.messages_before(conversation_id, Some(anchor_ms), before)?
+        } else {
+            Vec::new()
+        };
+        if after > 0 {
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT {MSG_COLS} FROM messages \
+                 WHERE conversation_id = ?1 AND parent_id IS NULL AND compose_ms >= ?2 \
+                 ORDER BY compose_ms ASC, id ASC LIMIT ?3"
+            ))?;
+            let newer = stmt
+                .query_map(
+                    params![conversation_id, anchor_ms, limit_i64(after)],
+                    msg_from_row,
+                )?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            out.extend(newer);
+        }
+        Ok(out)
+    }
+
     /// The `reactions_json` of the newest `window` top-level messages newer than `after_ms`
     /// and not sent by `not_from` that carry a non-empty `"m"` (mentions) list, newest first.
     /// A narrow prefilter for the chat list's "@" marker: the caller reads the mentions out of

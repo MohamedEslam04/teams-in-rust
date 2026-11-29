@@ -56,6 +56,7 @@ Files:
 - `[palette.rs:wire]` pub fn wire(window:&AppWindow); installs PaletteApi on_results and on_push_recent
 - `[appstore.rs:UiHandle::apps_rail]` pub fn apps_rail(&self, RailData)
 - `[channels.rs:UiHandle::posts_inactive]` pub fn(&self) - ChannelStore.active=false
+- `[channels.rs:UiHandle::posts_land]` pub fn(&self, index: usize) - a jump landed on that card: sets ChannelStore.land-index and bumps land-tick (the Posts list scrolls to it)
 - `[people.rs:UiHandle::mention_items]` pub fn(&self,Vec<PersonData>)
 - `[appstore.rs:UiHandle::apps_store]` pub fn apps_store(&self, StoreData)
 - `[clip.rs:UiHandle::clip_recorder]` pub fn(&self, v:ClipView) - fills ClipStore, validates picture buffer size

@@ -731,6 +731,7 @@ fn main() -> anyhow::Result<()> {
     cmd!(on_search, |q| Cmd::Search(q.into()));
     cmd!(on_typing_tick, || Cmd::TypingTick);
     cmd!(on_load_older, || Cmd::LoadOlder);
+    cmd!(on_load_newer, || Cmd::LoadNewer);
     cmd!(on_rows_shown, |top, bottom| Cmd::RowsShown(
         top.into(),
         bottom.into()
@@ -803,6 +804,8 @@ fn main() -> anyhow::Result<()> {
     cmd!(on_discard_send, |id| Cmd::DiscardSend(id.into()));
     cmd!(on_mark_chat_unread, |id| Cmd::MarkChatUnread(id.into()));
     cmd!(on_mark_all_read, || Cmd::MarkAllRead);
+    // "Jump to newest" (the button, End in a window anchored on an older message).
+    cmd!(on_jump_to_newest, || Cmd::JumpNewest);
     ui::install_local(&window);
     cmd!(on_activity_refresh, || Cmd::Activity(ActivityCmd::Refresh));
     cmd!(on_activity_select, |id| Cmd::Activity(ActivityCmd::Select(

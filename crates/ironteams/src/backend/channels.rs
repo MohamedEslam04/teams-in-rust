@@ -8,16 +8,21 @@
 //! the chat code: replies go through the outbox like any message.
 //!
 //! Scrolling to the top of the posts reads older pages of the channel's history from the server
-//! (`older_posts`); a page holds replies too, so the next page ends at its oldest message.
+//! (`older_posts`); a page holds replies too, so the next page ends at its oldest message. "Jump to
+//! first" (`jump_to_first_post`) reads the whole history back with the chat jump's loop and lands
+//! in a window around the first post (docs/designs/conversation-navigation.md).
 
 use super::Engine;
 use super::outbox::row_from_outbox;
+use super::page_fetch::{Fetched, JumpKind, JumpLog, Outcome, Walk, WalkEnd};
+use super::people::NavRetry;
 use super::render::MsgMarks;
 use super::util::{day_label, post_time, same_day};
 use crate::data::{MsgData, Pixels, color_for, initials};
 use crate::lists_data::{CardCellData, CardRowData, PostData, PostThreadData, ReplierData};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::sync::Arc;
 use store::{MessageRow, OutboxKind, OutboxState};
 use teams_proto::cards::bold_each_line;
@@ -48,6 +53,8 @@ pub enum ChannelCmd {
     /// `true`: newest posts on top.
     Order(bool),
     Announce(Announcement),
+    /// "Jump to first": the channel's first post, reading its whole history.
+    JumpFirst,
 }
 
 /// What the composer sends for "Announcement".
@@ -70,6 +77,7 @@ impl ChannelCmd {
             "unfollow" => ChannelCmd::Follow(a.into(), false),
             "follow-msg" => ChannelCmd::FollowMessage(a.into()),
             "order" => ChannelCmd::Order(a == "top"),
+            "jump-first" => ChannelCmd::JumpFirst,
             "announce" => {
                 let mut p = arg.splitn(4, '\t');
                 ChannelCmd::Announce(Announcement {
@@ -94,6 +102,10 @@ pub(super) struct State {
     /// Threads followed or unfollowed in this session (Teams does not tell us at start).
     followed: HashMap<String, bool>,
     newest_top: Option<bool>,
+    /// Rows of a window around an older post came in on the side the view's top is on (newer
+    /// posts with the newest on top, older ones without): this post, at the view's top, stays
+    /// where it is (`keep_post_in_view`).
+    keep: Option<String>,
 }
 
 fn tone(t: Tone) -> &'static str {
@@ -264,7 +276,7 @@ impl Engine {
         }
     }
 
-    fn newest_top(&self) -> bool {
+    pub(super) fn newest_top(&self) -> bool {
         let mut st = self.channels.lock().unwrap();
         *st.newest_top.get_or_insert_with(|| {
             self.store
@@ -279,8 +291,15 @@ impl Engine {
     }
 
     /// Builds and pushes the post cards of the open channel, and the thread open in the panel.
-    /// `rows` are the root posts and `out` their view data, in the same order.
-    pub(super) fn render_posts(self: &Arc<Self>, conv: &str, rows: &[MessageRow], out: &[MsgData]) {
+    /// `rows` are the root posts and `out` their view data, in the same order. `land`: a jump
+    /// landed on this post, which the list scrolls to.
+    pub(super) fn render_posts(
+        self: &Arc<Self>,
+        conv: &str,
+        rows: &[MessageRow],
+        out: &[MsgData],
+        land: Option<&str>,
+    ) {
         let newest_top = self.newest_top();
         let followed = self.channels.lock().unwrap().followed.clone();
         let roots: Vec<&MessageRow> = rows
@@ -340,19 +359,29 @@ impl Engine {
             }
             prev = Some(*ms);
         }
-        // Older posts were added above: the post that was first stays where it was. With the
-        // newest posts on top they are added below, which moves nothing.
-        let anchor = if newest_top {
+        let land = land.and_then(|id| posts.iter().position(|(_, p)| p.post.id == id));
+        // Rows of a window around an older post came in above the view: the post at its top
+        // stays where it was (`keep`). Older posts were added above: the post that was first
+        // stays where it was. With the newest posts on top they are added below, which moves
+        // nothing. A jump's landing scrolls on its own.
+        let keep = self.channels.lock().unwrap().keep.take();
+        let anchor = if land.is_some() {
             None
         } else {
-            let id = self.view.lock().unwrap().older_anchor.clone();
-            id.and_then(|id| posts.iter().position(|(_, p)| p.post.id == id))
+            let older = (!newest_top)
+                .then(|| self.view.lock().unwrap().older_anchor.clone())
+                .flatten();
+            keep.or(older)
+                .and_then(|id| posts.iter().position(|(_, p)| p.post.id == id))
         };
         self.ui.posts(
             posts.into_iter().map(|(_, p)| p).collect(),
             newest_top,
             anchor,
         );
+        if let Some(i) = land {
+            self.ui.posts_land(i);
+        }
         self.render_post_thread(conv);
     }
 
@@ -525,7 +554,119 @@ impl Engine {
                 Ok(())
             }
             ChannelCmd::Announce(a) => self.announce(a).await,
+            ChannelCmd::JumpFirst => self.jump_to_first_post().await,
         }
+    }
+
+    /// The post at the view's top stays where it is when the next render brings rows of a window
+    /// around an older post above it (`render_posts`).
+    pub(super) fn keep_post_in_view(&self, id: String) {
+        self.channels.lock().unwrap().keep = Some(id);
+    }
+
+    /// "Jump to first" in the Posts tab: reads the open channel's history back to its start with
+    /// the chat jump's loop (`Engine::walk_back`, each page read with `Engine::fetch_page`), then
+    /// lands on its first post in a window around it and highlights it. The loading line, Stop,
+    /// the error line and Retry are the chat jump's.
+    pub(super) async fn jump_to_first_post(self: &Arc<Self>) -> anyhow::Result<()> {
+        let conv = self.view.lock().unwrap().current.clone();
+        let Some(conv) = conv.filter(|c| self.is_channel(c)) else {
+            return Ok(());
+        };
+        let offline = self.offline.load(std::sync::atomic::Ordering::Relaxed);
+        let conv_ref = conv.as_str();
+        self.jump_to_first_post_with(conv_ref, offline, move |before, seq| {
+            self.fetch_page(conv_ref, before, seq)
+        })
+        .await
+    }
+
+    /// [`Self::jump_to_first_post`] with its pages from `fetch` (before, jump number), which tests
+    /// script. Unlike `older_posts` it has no page limit: a page that holds only replies does not
+    /// end it, only the start of the history does (or Stop, a newer jump, another chat, a page
+    /// that still fails after its retries). Offline, or with the start already read, what is
+    /// stored is all there is.
+    pub(super) async fn jump_to_first_post_with<F, FF>(
+        self: &Arc<Self>,
+        conv: &str,
+        offline: bool,
+        mut fetch: F,
+    ) -> anyhow::Result<()>
+    where
+        F: FnMut(i64, u64) -> FF,
+        FF: Future<Output = Fetched>,
+    {
+        let seq = self.begin_nav();
+        let log = JumpLog::start(JumpKind::PostsFirst, conv);
+        let walk = if offline || self.history_started(conv) {
+            let end = if self.nav_live(conv, seq) {
+                WalkEnd::Done
+            } else {
+                WalkEnd::Stopped
+            };
+            Walk {
+                end,
+                ..Walk::default()
+            }
+        } else {
+            self.walk_back(conv, seq, |before| fetch(before, seq), |_| false)
+                .await
+        };
+        self.end_nav(seq);
+        if !self.walk_ended(conv, seq, &walk, &log, NavRetry::PostsFirst) {
+            return Ok(());
+        }
+        // The walk read to the start of the history: scrolling up asks the server for nothing
+        // more, and "Jump to first" has nowhere to go once the first post shows (`push_at_first`).
+        if self.history_started(conv) || (!offline && walk.pages > 0) {
+            self.channels
+                .lock()
+                .unwrap()
+                .history_start
+                .insert(conv.to_string());
+            let mut v = self.view.lock().unwrap();
+            if v.current.as_deref() == Some(conv) {
+                v.older_done = true;
+            }
+        }
+        let found = self.land_on_first_post(conv, seq).await;
+        if !found {
+            self.ui.info("This channel has no posts yet".into());
+        }
+        log.end(&walk, Outcome::of_landing(found, self.nav_live(conv, seq)));
+        Ok(())
+    }
+
+    /// Lands the jump numbered `seq` on the first post of `conv`, after reading the holes in the
+    /// cache its window reaches into (a hole read there may hold an earlier post, so the post is
+    /// looked up again). False when the channel has no post.
+    async fn land_on_first_post(self: &Arc<Self>, conv: &str, seq: u64) -> bool {
+        let Some((_, at)) = self.first_post(conv) else {
+            return false;
+        };
+        self.fill_landing_gaps(conv, at).await;
+        if !self.nav_live(conv, seq) {
+            return true;
+        }
+        let Some((id, at)) = self.first_post(conv) else {
+            return false;
+        };
+        self.land_on_row(conv, &id, at, true);
+        true
+    }
+
+    /// The oldest stored post of `conv` that the Posts tab shows as a card (not thread activity,
+    /// not a deleted post nobody answered; replies are no posts): its id and compose time.
+    fn first_post(&self, conv: &str) -> Option<(String, i64)> {
+        let st = self.store.lock().unwrap();
+        let rows = st.messages_around(conv, i64::MIN, 0, super::PAGE).ok()?;
+        rows.into_iter()
+            .find(|r| {
+                !r.message_type.starts_with("Control/")
+                    && !r.message_type.starts_with("ThreadActivity/")
+                    && !hidden_post(r.deleted, st.reply_count(&r.id).unwrap_or(0))
+            })
+            .map(|r| (r.id, r.compose_ms))
     }
 
     /// Opens a post's thread in the panel, fetching the replies that are not stored yet.
@@ -561,15 +702,15 @@ impl Engine {
         if self.offline.load(std::sync::atomic::Ordering::Relaxed) || self.history_started(conv) {
             return;
         }
+        // A page that fails for a moment is asked for again (`Engine::fetch_page`); a jump that
+        // begins meanwhile, Stop or another channel ends the wait.
+        let seq = self.nav_seq();
         let mut before = oldest_post;
         for _ in 0..OLDER_TRIES {
-            let page = match self
-                .client
-                .messages(conv, Some(before), super::PAGE as u32)
-                .await
-            {
-                Ok(page) => page,
-                Err(err) => {
+            let page = match self.fetch_page(conv, before, seq).await {
+                Fetched::Page { page, .. } => page,
+                Fetched::Stopped => return,
+                Fetched::Failed { err, .. } => {
                     tracing::warn!(%err, "reading older posts failed");
                     return;
                 }
@@ -873,6 +1014,10 @@ mod tests {
                 text: "line\twith tab".into(),
             }))
         );
+        assert_eq!(
+            ChannelCmd::parse("jump-first", ""),
+            Some(ChannelCmd::JumpFirst)
+        );
         assert_eq!(ChannelCmd::parse("announce", "only"), None);
         assert_eq!(ChannelCmd::parse("nope", ""), None);
     }
@@ -897,5 +1042,461 @@ mod tests {
     fn a_card_image_without_pixels_keeps_the_size_it_was_decoded_at() {
         let shown = image_size(&Some(Pixels::new(720, 480)), None);
         assert_eq!(image_size(&None, Some((720, 480))), shown);
+    }
+}
+
+/// "Jump to first" in the Posts tab and the window around the first post, on an engine whose
+/// pages come from scripted fetches (docs/designs/conversation-navigation.md).
+#[cfg(test)]
+mod jump_tests {
+    use super::*;
+    use crate::backend::{Cmd, PAGE, PeopleCmd, WINDOW_ROWS, Window};
+    use slint::{ComponentHandle, Model};
+    use std::cell::RefCell;
+    use std::ops::Range;
+    use std::sync::atomic::Ordering;
+    use store::{ConvKind, ConversationRow};
+    use teams_proto::chatsvc::HistoryPage;
+    use teams_proto::model::Message;
+
+    const CH: &str = "19:alerts@thread.tacv2";
+
+    fn message(v: serde_json::Value) -> Message {
+        teams_proto::model::message_from_json(&v, CH).unwrap()
+    }
+
+    /// A post composed at `ms` (its id is its time).
+    fn post(ms: i64) -> Message {
+        message(serde_json::json!({
+            "id": ms.to_string(),
+            "messagetype": "RichText/Html",
+            "content": "<p>alert</p>",
+        }))
+    }
+
+    /// A reply composed at `ms` to the post composed at `root`.
+    fn reply(ms: i64, root: i64) -> Message {
+        message(serde_json::json!({
+            "id": ms.to_string(),
+            "messagetype": "RichText/Html",
+            "content": "<p>ack</p>",
+            "properties": {"parentMessageId": root.to_string()},
+        }))
+    }
+
+    fn posts(ms: Range<i64>) -> Vec<Message> {
+        ms.map(post).collect()
+    }
+
+    fn page(messages: Vec<Message>, more: bool) -> Fetched {
+        Fetched::Page {
+            page: HistoryPage { messages, more },
+            retries: 0,
+        }
+    }
+
+    /// A page that still failed after its retries.
+    fn failed() -> Fetched {
+        Fetched::Failed {
+            err: teams_proto::Error::status("messages", 503, ""),
+            attempts: 4,
+        }
+    }
+
+    /// The pages of a long alerts channel before its newest page (posts 5000..5060): a page of
+    /// replies only on the way, then the start at post 4700. 310 posts in all.
+    fn the_whole_history() -> Vec<(i64, Fetched)> {
+        vec![
+            (5000, page(posts(4940..5000), true)),
+            // Replies only: the oldest stored post stays, the next page ends before the replies.
+            (
+                4940,
+                page((4890..4940).map(|ms| reply(ms, 4950)).collect(), true),
+            ),
+            (4890, page(posts(4830..4890), true)),
+            (4830, page(posts(4770..4830), true)),
+            (4770, page(posts(4710..4770), true)),
+            (4710, page(posts(4700..4710), false)),
+        ]
+    }
+
+    struct Channel {
+        app: crate::AppWindow,
+        e: Arc<Engine>,
+        rt: tokio::runtime::Runtime,
+    }
+
+    /// The alerts channel open on its Posts tab, with its newest page (posts 5000..5060) stored.
+    /// The engine has no network: the pages of a jump come from its script.
+    fn open() -> Channel {
+        let app = crate::ui_tests::new_window();
+        let ui = crate::ui_api::UiHandle::new(app.as_weak());
+        let store = store::Store::open_in_memory().unwrap();
+        store
+            .upsert_conversation(&ConversationRow {
+                id: CH.into(),
+                kind: ConvKind::Channel,
+                title: "Alerts".into(),
+                team_id: Some("team".into()),
+                team_name: Some("Ops".into()),
+                last_activity_ms: 1,
+                last_preview: String::new(),
+                unread: false,
+                favorite: false,
+                read_horizon_ms: 0,
+            })
+            .unwrap();
+        let e = Engine::new(
+            teams_proto::Client::offline("test").unwrap(),
+            store,
+            session::Config::default(),
+            ui,
+            "8:me".into(),
+            "Me".into(),
+        );
+        e.offline.store(true, Ordering::Relaxed);
+        e.store_messages(&posts(5000..5060), None);
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let c = Channel { app, e, rt };
+        c.run(Cmd::SelectChannel(CH.into(), "Ops › Alerts".into()));
+        c
+    }
+
+    /// [`open`], then "Jump to first" read the whole history and landed on post 4700.
+    fn jumped() -> Channel {
+        let c = open();
+        c.jump(the_whole_history(), None);
+        assert_eq!(c.post_ids()[0], "4700");
+        c
+    }
+
+    impl Channel {
+        fn run(&self, cmd: Cmd) {
+            self.rt.block_on(async {
+                self.e.clone().handle(cmd).await;
+                self.e.render_dirty();
+            });
+        }
+
+        /// Runs the Posts jump with its pages from `script` (the `before` each must be asked
+        /// with, and the answer); returns the `before`s asked. At `stop_at` the user presses Stop
+        /// while that page is read.
+        fn jump(&self, script: Vec<(i64, Fetched)>, stop_at: Option<i64>) -> Vec<i64> {
+            let script = RefCell::new(script.into_iter());
+            let asked = RefCell::new(vec![]);
+            self.rt.block_on(async {
+                self.e
+                    .jump_to_first_post_with(CH, false, |before, _seq| {
+                        asked.borrow_mut().push(before);
+                        let (expected, answer) = script
+                            .borrow_mut()
+                            .next()
+                            .unwrap_or_else(|| panic!("no page scripted before {before}"));
+                        assert_eq!(before, expected, "the page asked for");
+                        if stop_at == Some(before) {
+                            // What Stop on the loading line does (`PeopleCmd::NavStop`).
+                            self.e.begin_nav();
+                        }
+                        std::future::ready(answer)
+                    })
+                    .await
+                    .unwrap();
+                self.e.render_dirty();
+            });
+            asked.into_inner()
+        }
+
+        fn cs(&self) -> crate::ChannelStore<'_> {
+            self.app.global::<crate::ChannelStore>()
+        }
+
+        /// The ids of the post cards, in the order the list shows them.
+        fn post_ids(&self) -> Vec<String> {
+            self.cs()
+                .get_posts()
+                .iter()
+                .map(|p| p.post.id.to_string())
+                .collect()
+        }
+
+        fn flashed(&self) -> Vec<String> {
+            self.cs()
+                .get_posts()
+                .iter()
+                .filter(|p| p.post.flash)
+                .map(|p| p.post.id.to_string())
+                .collect()
+        }
+
+        /// Where the list was told to land, and how often.
+        fn land(&self) -> (i32, i32) {
+            (self.cs().get_land_index(), self.cs().get_land_tick())
+        }
+
+        fn window(&self) -> Window {
+            self.e.view.lock().unwrap().window
+        }
+
+        /// Every stored post of the channel, oldest first.
+        fn all_posts(&self) -> Vec<String> {
+            let rows = self
+                .e
+                .store
+                .lock()
+                .unwrap()
+                .messages_before(CH, None, usize::MAX);
+            rows.unwrap().into_iter().map(|r| r.id).collect()
+        }
+
+        fn oldest_stored(&self) -> Option<i64> {
+            self.e.store.lock().unwrap().oldest_compose_ms(CH).unwrap()
+        }
+    }
+
+    #[test]
+    fn the_posts_jump_reads_back_past_pages_of_replies_and_lands_on_the_first_post() {
+        let c = open();
+        let (_, ticks) = c.land();
+
+        let asked = c.jump(the_whole_history(), None);
+
+        assert_eq!(asked, [5000, 4940, 4890, 4830, 4770, 4710]);
+        assert!(c.e.history_started(CH), "the start of the channel is known");
+        let ids = c.post_ids();
+        assert!(ids.len() <= WINDOW_ROWS, "{} posts held", ids.len());
+        assert_eq!(ids[0], "4700", "the first post is the first card");
+        assert!(
+            ids.iter().all(|id| {
+                let ms: i64 = id.parse().unwrap();
+                !(4890..4940).contains(&ms)
+            }),
+            "replies are no posts"
+        );
+        assert!(
+            !ids.contains(&"5059".to_string()),
+            "the newest post is not loaded with it"
+        );
+        assert!(c.window().is_anchored(), "a window around the first post");
+        assert!(c.app.get_window_anchored());
+        assert_eq!(c.flashed(), ["4700"], "the first post is highlighted");
+        assert_eq!(c.land(), (0, ticks + 1), "the list scrolls to its card");
+        assert!(!c.app.get_loading_older(), "no loading line is left behind");
+        assert_eq!(c.app.get_nav_error(), -1);
+    }
+
+    #[test]
+    fn with_the_newest_posts_on_top_the_first_post_is_the_last_card_and_the_list_lands_there() {
+        let c = open();
+        c.run(Cmd::Channels(ChannelCmd::Order(true)));
+        c.jump(the_whole_history(), None);
+        let ids = c.post_ids();
+        assert_eq!(ids.last().map(String::as_str), Some("4700"));
+        assert_eq!(c.flashed(), ["4700"]);
+        assert_eq!(c.land().0 as usize, ids.len() - 1);
+    }
+
+    #[test]
+    fn a_failing_page_ends_the_posts_jump_with_the_error_line_and_running_it_again_goes_on() {
+        let c = open();
+        let asked = c.jump(
+            vec![(5000, page(posts(4940..5000), true)), (4940, failed())],
+            None,
+        );
+        assert_eq!(asked, [5000, 4940]);
+        assert_eq!(
+            c.app.get_nav_error(),
+            60,
+            "the error line says how many messages were read"
+        );
+        assert!(
+            !c.app.get_loading_older(),
+            "the loading line gave way to it"
+        );
+        assert!(!c.e.history_started(CH));
+        assert!(!c.window().is_anchored(), "the list stays where it was");
+        assert!(c.flashed().is_empty());
+        assert_eq!(c.oldest_stored(), Some(4940), "the page read stays stored");
+
+        // Again (Retry): from the oldest stored post, not from the newest.
+        let asked = c.jump(vec![(4940, page(posts(4930..4940), false))], None);
+        assert_eq!(asked, [4940]);
+        assert_eq!(c.app.get_nav_error(), -1, "the error line went");
+        assert_eq!(c.post_ids()[0], "4930");
+        assert_eq!(c.flashed(), ["4930"]);
+        assert!(c.e.history_started(CH));
+    }
+
+    #[test]
+    fn retry_on_the_error_line_runs_the_posts_jump_again() {
+        let c = open();
+        c.jump(
+            vec![(5000, page(posts(4940..5000), true)), (4940, failed())],
+            None,
+        );
+        assert_eq!(c.app.get_nav_error(), 60);
+
+        // The engine has no network now: the jump lands on what is stored.
+        c.run(Cmd::People(PeopleCmd::NavRetry));
+
+        assert_eq!(c.app.get_nav_error(), -1);
+        assert_eq!(
+            c.flashed(),
+            ["4940"],
+            "the Posts jump ran: its first stored post"
+        );
+        assert_eq!(c.post_ids()[0], "4940");
+    }
+
+    #[test]
+    fn stop_ends_the_posts_jump_quietly_and_keeps_the_pages_read() {
+        let c = open();
+        let asked = c.jump(
+            vec![
+                (5000, page(posts(4940..5000), true)),
+                (4940, page(posts(4880..4940), true)),
+            ],
+            Some(4940),
+        );
+        assert_eq!(asked, [5000, 4940], "nothing is asked after the stop");
+        assert_eq!(c.app.get_nav_error(), -1, "no error line");
+        assert!(!c.app.get_loading_older(), "the loading line went");
+        assert!(c.flashed().is_empty(), "no landing");
+        assert!(!c.window().is_anchored(), "the list stays where it was");
+        assert!(!c.e.history_started(CH));
+        assert_eq!(
+            c.oldest_stored(),
+            Some(4940),
+            "the page read before the stop stays stored, the one after is dropped"
+        );
+    }
+
+    #[test]
+    fn newer_posts_slide_the_window_within_its_budget_back_to_the_newest_posts() {
+        let c = jumped();
+        let all = c.all_posts();
+        assert_eq!(all.len(), 310);
+        let mut start = 0;
+        let mut steps = 0;
+        while c.window().is_anchored() {
+            c.run(Cmd::LoadNewer);
+            steps += 1;
+            assert!(steps < 20, "the window reaches the newest posts");
+            let ids = c.post_ids();
+            assert!(
+                ids.len() <= WINDOW_ROWS,
+                "step {steps}: {} posts",
+                ids.len()
+            );
+            let at = all
+                .iter()
+                .position(|id| *id == ids[0])
+                .expect("a stored post");
+            assert_eq!(
+                ids.as_slice(),
+                &all[at..at + ids.len()],
+                "step {steps}: a run of the channel's posts"
+            );
+            assert!(at >= start, "step {steps}: the window only moves newer");
+            start = at;
+        }
+        assert!(steps > 1, "it took more than one step ({steps})");
+        assert_eq!(c.post_ids().last().map(String::as_str), Some("5059"));
+        assert!(!c.app.get_window_anchored());
+    }
+
+    #[test]
+    fn the_post_at_the_top_of_the_view_stays_there_when_the_window_slides() {
+        for newest_top in [true, false] {
+            let c = jumped();
+            c.run(Cmd::Channels(ChannelCmd::Order(newest_top)));
+            let ids = c.post_ids();
+            let top = ids[if newest_top { 0 } else { 100 }].clone();
+            let below = ids[if newest_top { 3 } else { 103 }].clone();
+            c.run(Cmd::RowsShown(top.clone(), below));
+            let tick = c.cs().get_anchor_tick();
+
+            c.run(Cmd::LoadNewer);
+
+            let ids = c.post_ids();
+            assert_eq!(
+                c.cs().get_anchor_tick(),
+                tick + 1,
+                "newest on top: {newest_top}"
+            );
+            let i = c.cs().get_anchor_index() as usize;
+            assert_eq!(
+                ids[i], top,
+                "newest on top: {newest_top}: the post at the top stays there"
+            );
+            if newest_top {
+                assert_eq!(i, PAGE, "the newer posts came in above it");
+            } else {
+                assert!(i < 100, "the oldest posts above it went");
+            }
+        }
+    }
+
+    #[test]
+    fn jump_to_newest_in_the_posts_tab_goes_back_to_the_newest_page_at_once() {
+        let c = jumped();
+        assert!(c.app.get_window_anchored());
+
+        c.run(Cmd::JumpNewest);
+
+        assert!(!c.window().is_anchored());
+        assert!(!c.app.get_window_anchored());
+        let ids = c.post_ids();
+        assert_eq!(ids.len(), PAGE, "the newest page, nothing in between");
+        assert_eq!(ids.last().map(String::as_str), Some("5059"));
+    }
+
+    #[test]
+    fn at_first_holds_when_the_first_post_shows_at_its_end_of_the_list_in_either_order() {
+        let c = open();
+        let ids = c.post_ids();
+        c.run(Cmd::RowsShown(ids[0].clone(), ids[4].clone()));
+        assert!(
+            !c.app.get_at_first(),
+            "the newest page does not start the channel"
+        );
+
+        c.jump(the_whole_history(), None);
+        let ids = c.post_ids();
+        c.run(Cmd::RowsShown("4700".into(), ids[4].clone()));
+        assert!(c.app.get_at_first(), "the first post is the top card");
+        c.run(Cmd::RowsShown(ids[3].clone(), ids[8].clone()));
+        assert!(!c.app.get_at_first(), "scrolled away from it");
+
+        // With the newest posts on top the first post is the bottom card.
+        c.run(Cmd::Channels(ChannelCmd::Order(true)));
+        let ids = c.post_ids();
+        let n = ids.len();
+        c.run(Cmd::RowsShown(ids[n - 5].clone(), "4700".into()));
+        assert!(c.app.get_at_first(), "the first post is the bottom card");
+        c.run(Cmd::RowsShown(ids[n - 9].clone(), ids[n - 4].clone()));
+        assert!(!c.app.get_at_first(), "scrolled away from it");
+        c.run(Cmd::RowsShown(ids[n - 5].clone(), "4700".into()));
+        assert!(c.app.get_at_first());
+
+        c.run(Cmd::JumpNewest);
+        assert!(!c.app.get_at_first(), "back at the newest page");
+    }
+
+    #[test]
+    fn a_jump_in_a_channel_lands_in_a_window_around_its_target_like_a_chat() {
+        let c = open();
+        c.e.store_messages(&posts(4000..5000), None);
+        assert_eq!(
+            c.e.landing_window(CH, 4500).0,
+            Window::Anchored {
+                anchor_ms: 4500,
+                before: 20,
+                after: WINDOW_ROWS - 20,
+            },
+            "the rows around the target, not every post down to it from the newest"
+        );
     }
 }

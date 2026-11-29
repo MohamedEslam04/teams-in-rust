@@ -685,6 +685,22 @@ msgstr "جارٍ تحميل الرسائل الأقدم…"
 msgid "Loading older messages… ({} read)"
 msgstr "جارٍ تحميل الرسائل الأقدم… (تمت قراءة {})"
 
+msgid "Couldn't read older messages ({} read)"
+msgstr "تعذّرت قراءة الرسائل الأقدم (تمت قراءة {})"
+
+# The same line in a channel's Posts tab.
+msgid "Loading older posts…"
+msgstr "جارٍ تحميل المنشورات الأقدم…"
+
+msgid "Loading older posts… ({} read)"
+msgstr "جارٍ تحميل المنشورات الأقدم… (تمت قراءة {})"
+
+msgid "Couldn't read older posts ({} read)"
+msgstr "تعذّرت قراءة المنشورات الأقدم (تمت قراءة {})"
+
+msgid "Stop"
+msgstr "إيقاف"
+
 msgid "↑ New messages · {}"
 msgstr "↑ رسائل جديدة · {}"
 

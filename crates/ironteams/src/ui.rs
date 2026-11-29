@@ -625,6 +625,25 @@ impl UiHandle {
         self.run(move |w| w.set_loading_progress(read.min(i32::MAX as usize) as i32));
     }
 
+    /// A jump stopped because a page could not be read, after `read` messages (`None`: no
+    /// error): the loading line becomes "Couldn't read older messages (N read)" with Retry.
+    pub fn nav_error(&self, read: Option<usize>) {
+        let read = read.map_or(-1, |r| r.min(i32::MAX as usize) as i32);
+        self.run(move |w| w.set_nav_error(read));
+    }
+
+    /// "Jump to first" has nowhere to go: the open chat's first message is the list's top row.
+    pub fn at_first(&self, on: bool) {
+        self.run(move |w| w.set_at_first(on));
+    }
+
+    /// The list holds a window anchored on an older message (a jump's target), not the newest
+    /// rows: it asks for newer rows near its bottom edge (`load-newer`) and is never at the
+    /// newest message.
+    pub fn window_anchored(&self, on: bool) {
+        self.run(move |w| w.set_window_anchored(on));
+    }
+
     /// The open chat or channel is reading its newest page.
     pub fn loading_latest(&self, on: bool) {
         self.run(move |w| w.set_loading_latest(on));
