@@ -641,6 +641,9 @@ fn older_rows_above_a_jump_target_keep_the_window_within_its_budget() {
     let (h, _) = harness(&notes);
     h.select(NOTES);
     let all = drawn_ids(&h);
+    // The start of the history is known (the server has nothing older): the stored rows above
+    // the next jump's target still come in.
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
 
     h.runner()(Cmd::People(PeopleCmd::QuoteJump(target.clone())));
 

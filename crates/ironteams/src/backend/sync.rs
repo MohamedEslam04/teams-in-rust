@@ -547,13 +547,27 @@ impl Engine {
             )
         };
         let Some(conv) = conv else { return Ok(()) };
-        // The list asks near the top, and now from 1.5 screens away: history that already ended
-        // is not asked for again.
-        if thread.is_some() || done {
+        if thread.is_some() {
             return Ok(());
         }
+        // `done`: the server has nothing older than the oldest stored row. A window a jump left
+        // short of that row still takes the stored rows above it.
         if window.is_anchored() {
-            return self.load_older_anchored(&conv, window).await;
+            return self.load_older_anchored(&conv, window, done).await;
+        }
+        // The list asks near the top, and now from 1.5 screens away: history that already ended
+        // is not asked for again.
+        if done {
+            let stored_above = self
+                .store
+                .lock()
+                .unwrap()
+                .messages_before(&conv, None, limit + 1)?
+                .len()
+                > limit;
+            if !stored_above {
+                return Ok(());
+            }
         }
         // A window reaching a hole in the cache reads it first (chats and channels alike).
         if !self
@@ -581,7 +595,7 @@ impl Engine {
                 self.older_posts(&conv, oldest).await;
                 self.ui.loading_older(false);
             }
-        } else if cached.len() < limit + PAGE {
+        } else if cached.len() < limit + PAGE && !done {
             let oldest = cached.first().map(|m| m.compose_ms);
             if let Some(oldest) = oldest {
                 self.ui.loading_older(true);
@@ -615,11 +629,13 @@ impl Engine {
 
     /// [`Self::load_older`] for a window anchored on a message: `PAGE` more rows above it from
     /// the store (holes in them read first), one page from the server when the store has nothing
-    /// older, and the newest rows go past [`WINDOW_ROWS`]. The row that was first stays in place.
+    /// older and the server may have more (not `done`), and the newest rows go past
+    /// [`WINDOW_ROWS`]. The row that was first stays in place.
     async fn load_older_anchored(
         self: &Arc<Self>,
         conv: &str,
         window: Window,
+        done: bool,
     ) -> anyhow::Result<()> {
         let Window::Anchored {
             anchor_ms,
@@ -654,6 +670,7 @@ impl Engine {
         // as the newest window reads it.
         if above < before + PAGE
             && !offline
+            && !done
             && let Some(oldest) = oldest_read.filter(|ms| Some(*ms) == store_start)
         {
             self.ui.loading_older(true);
