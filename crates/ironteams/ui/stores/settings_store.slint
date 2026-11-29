@@ -114,6 +114,13 @@ export global SettingsStore {
     in-out property <bool> import-open: false;
     in-out property <string> rename-id;
     in-out property <string> rename-name;
+    // The "..." menu of a custom theme's tile (ThemeTileMenuLayer): the theme, where its button is
+    // in the window, and whether Delete is asking first.
+    in-out property <string> tile-menu-id;
+    in-out property <string> tile-menu-name;
+    in-out property <length> tile-menu-x;
+    in-out property <length> tile-menu-y;
+    in-out property <bool> tile-menu-confirm: false;
     in-out property <bool> themes-full: false;
     // The theme of the call screen and its menus: a theme id, or "" for the app's.
     in-out property <string> call-theme;
