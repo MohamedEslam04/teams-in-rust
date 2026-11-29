@@ -117,6 +117,7 @@ Files:
 - `[spell.rs:Speller::add_word]` pub fn add_word(&mut self, word: &str); adds to personal set and appends to spelling-words.txt
 - `[topbar.rs:SlashCommand]` pub struct {name, args, what: &'static str}
 - `[ui.rs:UiHandle::connected/synced/focus/raise]` pub connection flag, first-sync flag, focus tick, bring window to front (optionally focus composer)
+- `[ui.rs:UiHandle::loading_older/loading_progress/nav_error]` pub the chat loading line of a page read or a jump (the count a jump has read), and `nav_error(Option<usize>)`: a jump stopped on a page it could not read, after that many messages (`None` sets `nav-error` to -1); the line then reads "Couldn't read older messages (N read)" with Retry (`nav-retry`) and Dismiss (`nav-stop`), Stop (`nav-stop`) while it reads
 - `[window_state.rs:apply_observed]` pub fn(&mut WindowState, &Observed); folds maximized always, size/position only when not maximized
 - `[catch_up.rs:counts]` pub fn(rows:&[Row])->(usize unread, usize mentions), deduped by id
 - `[demo.rs:drive_new_folder]` pub fn drive_new_folder(name: &str) -> onedrive::DriveItem: folder created in demo mode (uses teams_proto::time::now_ms)

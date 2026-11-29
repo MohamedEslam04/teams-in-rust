@@ -625,6 +625,13 @@ impl UiHandle {
         self.run(move |w| w.set_loading_progress(read.min(i32::MAX as usize) as i32));
     }
 
+    /// A jump stopped because a page could not be read, after `read` messages (`None`: no
+    /// error): the loading line becomes "Couldn't read older messages (N read)" with Retry.
+    pub fn nav_error(&self, read: Option<usize>) {
+        let read = read.map_or(-1, |r| r.min(i32::MAX as usize) as i32);
+        self.run(move |w| w.set_nav_error(read));
+    }
+
     /// The open chat or channel is reading its newest page.
     pub fn loading_latest(&self, on: bool) {
         self.run(move |w| w.set_loading_latest(on));

@@ -47,6 +47,7 @@ Files:
 - `outbox.rs`: Outbox send path: store-first enqueue, ordered flush with offline/rejected outcomes, per-kind delivery to the server, optimistic pending rows, retry/discard, payload cleanup.
 - `notify_available.rs`: "Notify when available": `is_available`, `should_notify` (a known non-Available status to Available), `can_watch` (another person with an `8:` MRI), `notice`; Engine side `availability_changed`, `raises_notice`, `open_available_chat`. The list is local (saved with `lists::Local`), never sent to Teams; the notice goes through `quiet::should_banner` and `banner::route`.
 - `outsider.rs`: Classifies people as External/Guest from MRI prefix, guest flag/#EXT# UPN and tenant comparison; tags chat titles.
+- `page_fetch.rs`: Older history for the jumps (docs/designs/conversation-navigation.md): `fetch_with_retry` asks again for a page that failed with a transient error (`teams_proto::Error::is_transient`) up to 3 times, waiting the error's `Retry-After` (at most 60 s; a longer one gives up) or 1 s, 2 s, 4 s; a refusal fails at once. `walk` is the loop that walks a conversation back from its oldest stored top-level message, storing each page; it takes its page source, store, liveness and progress as closures, so tests script pages and errors. `Engine::fetch_page` and `Engine::walk_back` wire them to the client, the store and the jump bookkeeping of `people/` (`nav_live`, `nav_pill`); `JumpLog` writes the `jump started`/`jump ended` info lines.
 - `people.rs`: Module root for people/conversation features (mentions, new chat, group mgmt, profile card, pins, receipts): imports, constants, submodule declarations.
 - `people_card.rs`: Profile card extras (free-at, work hours, time zone from getSchedule; manager/reports from Graph) and organization chart state, navigation history and presence fetch. A schedule read that fails transiently (not ready, dropped connection) is not remembered (`avail_of`), so the next card asks again.
 - `people_live.rs`: Test-only #[ignore]d live checks of mentions, group chat, pins, receipts and profile cards against the real account.
@@ -158,6 +159,9 @@ Files:
 - `[mentions.rs:prepare]` pub(super) fn prepare(text: &str, entries: &[Entry]) -> Prepared
 - `[outsider.rs:classify]` pub fn classify(mri:&str, tenant:Option<&str>, own_tenant:Option<&str>, guest:bool) -> Option<Outsider>
 - `[photo.rs:Engine::remove_photo]` pub(super) async fn(self: &Arc<Self>): client.remove_my_photo then keep_my_avatar(None)
+- `[page_fetch.rs:Engine::fetch_page]` pub(in backend) async fn(&self, conv, before: i64, seq: u64) -> Fetched: `client.messages(conv, Some(before), PAGE)` through `fetch_with_retry`; a wait before a retry ends early when the jump numbered `seq` stops (`nav_wait`, which waits no real time under `cfg(test)`)
+- `[page_fetch.rs:Engine::walk_back]` pub(in backend) async fn(&self, conv, seq, fetch: FnMut(i64) -> Future<Output = Fetched>, far_enough: Fn(i64) -> bool) -> Walk; `Walk{pages, read, retries, end: WalkEnd{Done, Stopped, Failed}}`; `Fetched{Page{page, retries}, Stopped, Failed{err, attempts}}`
+- `[page_fetch.rs:JumpLog]` pub(in backend) `JumpLog::start(JumpKind{First, Date}, conv)` and `end(&Walk, Outcome{Landed, Cancelled, Failed, Empty})`; `Outcome::of_landing(found, live)`
 
 ## Invariants
 - `[mod.rs:Engine::dirty/mark]` SQLite store is source of truth; network/live results are written to store then marked dirty; render loop rebuilds only visible view
@@ -192,6 +196,9 @@ Files:
 - `[call.rs:module doc]` CallManager pushes state to the CallStore global after every change
 - `[call_direct.rs:OutgoingState::on]` Connected/Cancelled/Rejected/NoAnswer/Failed/Ended are sticky except Connected->Ended; Ringing/Accepted/Rejected/Cancel/RingTimeout/Failed only from Placing or Ringing
 - `[call_feedback.rs:sampled]` Sometimes asks when demo or roll % 3 == 0; Always/Never ignore roll; Feedback::parse drops issues when rating is good
+
+- `[page_fetch.rs:walk]` every page moves further back: the next page ends before the oldest message of the last one (replies included), so a page of replies only does not end the walk; it starts from the oldest stored top-level message, so a walk run again after a failure goes on from the pages already stored
+- `[page_fetch.rs:JumpLog]` the jump log lines carry the kind, the first 8 characters of the conversation id after `19:`, pages, messages read, retries, elapsed ms and the outcome, never message text
 
 ## Side Effects
 - `[mod.rs:Engine::start]` = `start_local` (push_prefs, `load_saved_calendar`, spawns render_loop; no network) + `start_online` (spawns live_loop, token loop with `on_activity_event`, activity_refresh, outbox flush + initial sync; calls.start, `start_ongoing_calls` and several start_* background tasks; `sounds::fetch_teams_sounds()` downloads Microsoft Teams sound files in the background)

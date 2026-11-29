@@ -249,6 +249,8 @@ export component AppWindow inherits Window {
     in property <bool> loading-older;
     // Messages a jump (to the first message, to a date) has read so far: the loading line counts them.
     in property <int> loading-progress;
+    // A jump stopped because a page could not be read, after this many messages (-1: no error).
+    in property <int> nav-error: -1;
     // The open chat or channel is reading its newest page (what the store had already shows).
     in property <bool> loading-latest;
     // The open chat is one the user is not a member of (a meeting they have not joined): the pane
@@ -866,6 +868,7 @@ export component AppWindow inherits Window {
                                     loading-latest: root.loading-latest;
                                     loading-older: root.loading-older;
                                     loading-progress: root.loading-progress;
+                                    nav-error: root.nav-error;
                                     menu-msg <=> root.menu-msg;
                                     menu-open <=> root.menu-open;
                                     menu-preview <=> root.menu-preview;

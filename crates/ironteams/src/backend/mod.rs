@@ -64,6 +64,7 @@ mod notify_available;
 mod ongoing_call;
 mod outbox;
 pub(crate) mod outsider;
+mod page_fetch;
 mod people;
 mod people_card;
 #[cfg(test)]

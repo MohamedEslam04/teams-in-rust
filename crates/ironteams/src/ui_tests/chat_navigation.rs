@@ -30,12 +30,17 @@ fn note(id: &str, ms: i64, html: &str) -> MessageRow {
 
 /// The demo cache plus `rows`; every `PeopleStore` and `FindStore` command is recorded and run.
 fn harness(rows: &[MessageRow]) -> (Harness, Log) {
+    harness_with(rows, Harness::with_store)
+}
+
+/// [`harness`] with the harness `make` builds on the store.
+fn harness_with(rows: &[MessageRow], make: impl FnOnce(Store) -> Harness) -> (Harness, Log) {
     let store = Store::open_in_memory().unwrap();
     demo::seed(&store, teams_proto::time::now_ms()).unwrap();
     for r in rows {
         store.upsert_message(r).unwrap();
     }
-    let h = Harness::with_store(store);
+    let h = make(store);
     let log = Log::default();
     let (run, l) = (h.runner(), log.clone());
     h.app.global::<PeopleStore>().on_command(move |name, arg| {
@@ -174,6 +179,102 @@ fn ctrl_alt_home_and_ctrl_home_in_the_message_pane_ask_for_the_first_message() {
     assert_eq!(log.borrow().len(), before, "Home and End only scroll");
     chord(&h.app, &[Key::Control], Key::Home);
     assert_eq!(log.borrow().last().unwrap(), "jump-first ");
+}
+
+// ---- a jump whose pages cannot be read --------------------------------------------
+
+/// [`harness`] whose service never answers: the client has no service host yet (as before the
+/// first refresh of a cache-first start), so every page a jump asks for fails with "not ready",
+/// an error that passes by itself: the page is asked for again, then the jump gives up.
+fn harness_without_service(rows: &[MessageRow]) -> (Harness, Log) {
+    harness_with(rows, |store| {
+        let client = Client::restore(teams_proto::Session {
+            tenant: String::new(),
+            refresh_token: String::new(),
+            epid: "test".into(),
+        })
+        .unwrap();
+        Harness::with_client(store, client, false)
+    })
+}
+
+/// The jump line's button with this element id (`retry-touch`, `stop-touch`), if it shows.
+fn line_button(app: &AppWindow, id: &str) -> Option<ElementHandle> {
+    ElementHandle::find_by_element_id(app, &format!("MessagePane::{id}")).next()
+}
+
+#[test]
+fn a_jump_whose_pages_fail_offers_retry_instead_of_a_banner() {
+    let now = teams_proto::time::now_ms();
+    let rows: Vec<_> = (0..150)
+        .map(|i| {
+            note(
+                &format!("{}", 7000 + i),
+                now - 7_200_000 + i,
+                &format!("<p>old note {i}</p>"),
+            )
+        })
+        .collect();
+    let (h, log) = harness_without_service(&rows);
+    h.select(NOTES);
+    let shown = h.app.get_messages().row_count();
+
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+
+    assert_eq!(
+        h.app.get_nav_error(),
+        0,
+        "the error line says how many messages were read"
+    );
+    assert!(
+        !h.app.get_loading_older(),
+        "the loading line gave way to the error line"
+    );
+    let banner = h.app.get_banner();
+    assert!(
+        !banner.contains("older messages"),
+        "no red banner: {banner}"
+    );
+    assert_eq!(
+        h.app.get_messages().row_count(),
+        shown,
+        "the list stays where it was"
+    );
+    let retry = line_button(&h.app, "retry-touch").expect("Retry on the error line");
+    assert_eq!(retry.accessible_label().as_deref(), Some("Retry"));
+    let dismiss = line_button(&h.app, "stop-touch").expect("Dismiss on the error line");
+    assert_eq!(dismiss.accessible_label().as_deref(), Some("Dismiss"));
+
+    // Retry runs the jump again; the service still does not answer.
+    click(&retry);
+    assert_eq!(log.borrow().last().unwrap(), "nav-retry ");
+    assert_eq!(h.app.get_nav_error(), 0);
+    assert!(line_button(&h.app, "retry-touch").is_some());
+
+    // Dismiss takes the error line away.
+    click(&line_button(&h.app, "stop-touch").unwrap());
+    assert_eq!(log.borrow().last().unwrap(), "nav-stop ");
+    assert_eq!(h.app.get_nav_error(), -1);
+    assert!(line_button(&h.app, "retry-touch").is_none());
+    assert!(line_button(&h.app, "stop-touch").is_none());
+}
+
+#[test]
+fn the_loading_line_of_a_jump_has_a_stop_button() {
+    let (h, log) = harness(&[]);
+    h.select(NOTES);
+    assert!(line_button(&h.app, "stop-touch").is_none());
+
+    h.app.set_loading_older(true);
+    h.app.set_loading_progress(120);
+    let stop = line_button(&h.app, "stop-touch").expect("Stop on the loading line");
+    assert_eq!(stop.accessible_label().as_deref(), Some("Stop"));
+    assert!(
+        line_button(&h.app, "retry-touch").is_none(),
+        "no Retry while it reads"
+    );
+    click(&stop);
+    assert_eq!(log.borrow().last().unwrap(), "nav-stop ");
 }
 
 // ---- a date ---------------------------------------------------------------------

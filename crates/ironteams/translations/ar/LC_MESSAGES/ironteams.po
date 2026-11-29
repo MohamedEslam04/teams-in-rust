@@ -685,6 +685,12 @@ msgstr "جارٍ تحميل الرسائل الأقدم…"
 msgid "Loading older messages… ({} read)"
 msgstr "جارٍ تحميل الرسائل الأقدم… (تمت قراءة {})"
 
+msgid "Couldn't read older messages ({} read)"
+msgstr "تعذّرت قراءة الرسائل الأقدم (تمت قراءة {})"
+
+msgid "Stop"
+msgstr "إيقاف"
+
 msgid "↑ New messages · {}"
 msgstr "↑ رسائل جديدة · {}"
 

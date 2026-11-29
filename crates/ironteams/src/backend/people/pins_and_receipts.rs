@@ -1,4 +1,5 @@
 use super::*;
+use crate::backend::page_fetch::{JumpKind, JumpLog, Outcome, Walk, WalkEnd};
 
 impl Engine {
     // ---- 6.6 pinned messages -------------------------------------------------
@@ -91,30 +92,39 @@ impl Engine {
         }
     }
 
-    /// Starts a jump, or stops the one in progress when a chat opens: a jump still reading older
-    /// history stops before its next page, and its loading line goes. Returns the jump's number.
-    pub(super) fn begin_nav(&self) -> u64 {
-        let (seq, was_loading) = {
+    /// Starts a jump, or stops the one in progress (a chat opens, Stop is pressed): a jump still
+    /// reading older history stops before its next page, and its loading line goes, as does the
+    /// error line of a jump that failed. Returns the jump's number.
+    pub(in crate::backend) fn begin_nav(&self) -> u64 {
+        let (seq, was_loading, had_failed) = {
             let mut p = self.people.lock().unwrap();
             p.nav_seq += 1;
-            (p.nav_seq, std::mem::take(&mut p.nav_loading))
+            p.nav_retry = None;
+            (
+                p.nav_seq,
+                std::mem::take(&mut p.nav_loading),
+                p.nav_failed.take().is_some(),
+            )
         };
         if was_loading {
             self.ui.loading_older(false);
             self.ui.loading_progress(0);
+        }
+        if had_failed {
+            self.ui.nav_error(None);
         }
         seq
     }
 
     /// Whether the jump numbered `seq` in `conv` still stands: no newer jump began and the chat
     /// is still open.
-    fn nav_live(&self, conv: &str, seq: u64) -> bool {
+    pub(in crate::backend) fn nav_live(&self, conv: &str, seq: u64) -> bool {
         let latest = self.people.lock().unwrap().nav_seq == seq;
         latest && self.current_chat().as_deref() == Some(conv)
     }
 
     /// The loading line of the jump numbered `seq`, with the count of messages read so far.
-    fn nav_pill(&self, seq: u64, read: usize) {
+    pub(in crate::backend) fn nav_pill(&self, seq: u64, read: usize) {
         {
             let mut p = self.people.lock().unwrap();
             if p.nav_seq != seq {
@@ -128,7 +138,7 @@ impl Engine {
 
     /// The jump numbered `seq` stopped reading: its loading line goes, unless a newer jump has
     /// taken it over.
-    fn end_nav(&self, seq: u64) {
+    pub(in crate::backend) fn end_nav(&self, seq: u64) {
         let was_loading = {
             let mut p = self.people.lock().unwrap();
             p.nav_seq == seq && std::mem::take(&mut p.nav_loading)
@@ -140,57 +150,74 @@ impl Engine {
     }
 
     /// Pages the history of `conv` back to its first message for the jump numbered `seq`. There
-    /// is no page limit: leaving the chat or a newer jump stops it. See [`Self::load_back`].
-    pub(super) async fn load_to_start(&self, conv: &str, seq: u64) -> bool {
+    /// is no page limit: leaving the chat, Stop or a newer jump stops it. See [`Self::load_back`].
+    pub(super) async fn load_to_start(&self, conv: &str, seq: u64) -> Walk {
         self.load_back(conv, seq, |_| false).await
     }
 
     /// Pages the history of `conv` back from its oldest stored message, for the jump numbered
-    /// `seq`, until `far_enough` holds for the oldest stored compose time or the history ends.
-    /// The loading line counts the messages read. Returns false when the jump was dropped (a
-    /// newer jump began or the chat was left) or a page could not be read. Offline, what is
+    /// `seq`, until `far_enough` holds for the oldest stored compose time or the history ends
+    /// (`Engine::walk_back`, each page read with `Engine::fetch_page`, which asks again for a
+    /// page that fails for a moment). The loading line counts the messages read. Offline, what is
     /// stored is all there is.
-    async fn load_back(&self, conv: &str, seq: u64, far_enough: impl Fn(i64) -> bool) -> bool {
+    async fn load_back(&self, conv: &str, seq: u64, far_enough: impl Fn(i64) -> bool) -> Walk {
         if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
-            return self.nav_live(conv, seq);
+            let end = if self.nav_live(conv, seq) {
+                WalkEnd::Done
+            } else {
+                WalkEnd::Stopped
+            };
+            return Walk {
+                end,
+                ..Walk::default()
+            };
         }
-        let mut read = 0usize;
-        let mut before = i64::MAX;
-        loop {
-            if !self.nav_live(conv, seq) {
-                return false;
-            }
-            let oldest = self.store.lock().unwrap().oldest_compose_ms(conv);
-            let Some(oldest) = oldest.ok().flatten() else {
-                return true;
-            };
-            if far_enough(oldest) {
-                return true;
-            }
-            before = before.min(oldest);
-            self.nav_pill(seq, read);
-            let page = self
-                .client
-                .messages(conv, Some(before), super::super::PAGE as u32)
-                .await;
-            let page = match page {
-                Ok(page) => page,
-                Err(err) => {
-                    tracing::warn!(%err, "reading older history for a jump failed");
-                    return false;
+        self.walk_back(
+            conv,
+            seq,
+            move |before| self.fetch_page(conv, before, seq),
+            far_enough,
+        )
+        .await
+    }
+
+    /// After the walk of the jump numbered `seq`: true when it got far enough to land. A stopped
+    /// jump ends quietly. A failed one turns the loading line into the error line, with the count
+    /// read and Retry (which runs `retry`), unless the chat was left meanwhile.
+    fn walk_ended(
+        &self,
+        conv: &str,
+        seq: u64,
+        walk: &Walk,
+        log: &JumpLog,
+        retry: NavRetry,
+    ) -> bool {
+        match walk.end {
+            WalkEnd::Done => return true,
+            WalkEnd::Stopped => log.end(walk, Outcome::Cancelled),
+            WalkEnd::Failed => {
+                if self.nav_live(conv, seq) {
+                    {
+                        let mut p = self.people.lock().unwrap();
+                        p.nav_failed = Some(walk.read);
+                        p.nav_retry = Some(retry);
+                    }
+                    self.ui.nav_error(Some(walk.read));
                 }
-            };
-            if !self.nav_live(conv, seq) {
-                return false;
+                log.end(walk, Outcome::Failed);
             }
-            self.store_messages(&page.messages, None);
-            read += page.messages.len();
-            // A short page is the start of the chat. The next page ends before this one's
-            // oldest message (control messages included), so every page moves further back.
-            match page.messages.iter().map(|m| m.compose_ms).min() {
-                Some(next) if page.more && next < before => before = next,
-                _ => return true,
-            }
+        }
+        false
+    }
+
+    /// Retry on the error line: runs the failed jump again. Its walk starts from the oldest
+    /// stored message, so it goes on from where the failed one stopped.
+    pub(super) async fn nav_retry(self: &Arc<Self>) -> anyhow::Result<()> {
+        let retry = self.people.lock().unwrap().nav_retry.clone();
+        match retry {
+            Some(NavRetry::First) => self.jump_to_first().await,
+            Some(NavRetry::Date(day)) => self.jump_to_date(&day).await,
+            None => Ok(()),
         }
     }
 
@@ -242,17 +269,20 @@ impl Engine {
             return Ok(());
         };
         let seq = self.begin_nav();
-        let done = self.load_to_start(&conv, seq).await;
+        let log = JumpLog::start(JumpKind::First, &conv);
+        let walk = self.load_to_start(&conv, seq).await;
         self.end_nav(seq);
-        if !done {
-            if self.nav_live(&conv, seq) {
-                self.ui.banner("Couldn't read the older messages".into());
-            }
+        if !self.walk_ended(&conv, seq, &walk, &log, NavRetry::First) {
             return Ok(());
         }
-        if !self.land_from(&conv, seq, i64::MIN).await? {
+        let found = self
+            .land_from(&conv, seq, i64::MIN)
+            .await
+            .inspect_err(|_| log.end(&walk, Outcome::Failed))?;
+        if !found {
             self.ui.info("This chat has no messages yet".into());
         }
+        log.end(&walk, Outcome::of_landing(found, self.nav_live(&conv, seq)));
         Ok(())
     }
 
@@ -268,17 +298,20 @@ impl Engine {
             return Ok(());
         };
         let seq = self.begin_nav();
-        let done = self.load_back(&conv, seq, |oldest| oldest < start).await;
+        let log = JumpLog::start(JumpKind::Date, &conv);
+        let walk = self.load_back(&conv, seq, |oldest| oldest < start).await;
         self.end_nav(seq);
-        if !done {
-            if self.nav_live(&conv, seq) {
-                self.ui.banner("Couldn't read the older messages".into());
-            }
+        if !self.walk_ended(&conv, seq, &walk, &log, NavRetry::Date(day.to_string())) {
             return Ok(());
         }
-        if !self.land_from(&conv, seq, start).await? {
+        let found = self
+            .land_from(&conv, seq, start)
+            .await
+            .inspect_err(|_| log.end(&walk, Outcome::Failed))?;
+        if !found {
             self.ui.info("No messages on or after that day".into());
         }
+        log.end(&walk, Outcome::of_landing(found, self.nav_live(&conv, seq)));
         Ok(())
     }
 

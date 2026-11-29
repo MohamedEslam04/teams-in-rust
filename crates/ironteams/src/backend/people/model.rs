@@ -40,6 +40,10 @@ pub enum PeopleCmd {
     JumpDate(String),
     /// A click on a reply's quote: the quoted message.
     QuoteJump(String),
+    /// Stop on the loading line of a jump, or Dismiss on its error line.
+    NavStop,
+    /// Retry on the error line of a jump whose page could not be read: runs it again.
+    NavRetry,
 }
 
 impl PeopleCmd {
@@ -77,9 +81,19 @@ impl PeopleCmd {
             "jump-first" => PeopleCmd::JumpFirst,
             "jump-date" => PeopleCmd::JumpDate(a),
             "quote-jump" => PeopleCmd::QuoteJump(a),
+            "nav-stop" => PeopleCmd::NavStop,
+            "nav-retry" => PeopleCmd::NavRetry,
             _ => return None,
         })
     }
+}
+
+/// The jump that the error line's Retry runs again.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum NavRetry {
+    First,
+    /// The day as the user typed it (`YYYY-MM-DD` or `days:N`).
+    Date(String),
 }
 
 /// The New chat pane's state.
@@ -136,6 +150,11 @@ pub(in super::super) struct State {
     pub(super) nav_seq: u64,
     /// A jump is reading older history behind the loading line.
     pub(super) nav_loading: bool,
+    /// The last jump stopped because a page could not be read, after this many messages: the
+    /// error line shows until the next jump, Stop or another chat (`Engine::begin_nav`).
+    pub(super) nav_failed: Option<usize>,
+    /// What the error line's Retry runs again.
+    pub(super) nav_retry: Option<NavRetry>,
 }
 
 /// A person's profile details as a card last read them.

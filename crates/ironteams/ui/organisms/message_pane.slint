@@ -37,6 +37,8 @@ export component MessagePane inherits Rectangle {
     in property <bool> loading-older;
     // Messages a jump (to the first message, to a date) has read so far (0: none).
     in property <int> loading-progress;
+    // A jump stopped because a page could not be read, after this many messages (-1: no error).
+    in property <int> nav-error: -1;
     in-out property <Msg> menu-msg;
     in-out property <bool> menu-open;
     in-out property <bool> menu-preview;
@@ -542,23 +544,68 @@ export component MessagePane inherits Rectangle {
             }
         }
     }
-    // The Posts tab shows its own line (posts load at the top or the bottom).
-    if root.loading-older && !root.posts-mode: Rectangle {
+    // The Posts tab shows its own line (posts load at the top or the bottom). A jump to the first
+    // message or a date counts what it has read and can be stopped; when a page still fails after
+    // its retries, the line says how far it got and offers Retry (which goes on from the pages
+    // already read) and Dismiss.
+    if (root.loading-older || root.nav-error >= 0) && !root.posts-mode: older-pill := Rectangle {
+        property <bool> failed: root.nav-error >= 0 && !root.loading-older;
         y: 8px;
         height: 24px;
-        // A jump to the first message or a date counts what it has read.
-        width: max(200px, older-text.preferred-width + 52px);
+        width: max(200px, older-row.preferred-width);
         x: (parent.width - self.width) / 2;
         border-radius: 12px;
         background: Theme.surface;
-        Spinner { x: 12px; y: 5px; }
-        older-text := Text {
-            x: 30px;
-            width: parent.width - 38px;
-            text: root.loading-progress > 0 ? @tr("Loading older messages… ({} read)", root.loading-progress) : @tr("Loading older messages…");
-            color: Theme.fg-muted;
-            font-size: 12px * Theme.font-scale;
-            horizontal-alignment: center;
+        older-row := HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 8px;
+            alignment: center;
+            if !older-pill.failed: VerticalLayout {
+                alignment: center;
+                Spinner { }
+            }
+            Text {
+                text: older-pill.failed ? @tr("Couldn't read older messages ({} read)", root.nav-error)
+                    : (root.loading-progress > 0 ? @tr("Loading older messages… ({} read)", root.loading-progress) : @tr("Loading older messages…"));
+                color: older-pill.failed ? Theme.danger-text : Theme.fg-muted;
+                font-size: 12px * Theme.font-scale;
+                vertical-alignment: center;
+            }
+            if older-pill.failed: Rectangle {
+                width: retry-text.preferred-width;
+                retry-text := Text {
+                    text: @tr("Retry");
+                    color: retry-touch.has-hover ? Theme.accent-strong : Theme.accent;
+                    font-size: 12px * Theme.font-scale;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                retry-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: @tr("Retry");
+                    accessible-action-default => { PeopleStore.command("nav-retry", ""); }
+                    clicked => { PeopleStore.command("nav-retry", ""); }
+                }
+            }
+            Rectangle {
+                width: stop-text.preferred-width;
+                stop-text := Text {
+                    text: older-pill.failed ? @tr("Dismiss") : @tr("Stop");
+                    color: stop-touch.has-hover ? Theme.accent-strong : Theme.accent;
+                    font-size: 12px * Theme.font-scale;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                stop-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: stop-text.text;
+                    accessible-action-default => { PeopleStore.command("nav-stop", ""); }
+                    clicked => { PeopleStore.command("nav-stop", ""); }
+                }
+            }
         }
     }
     if PeopleStore.jump-date-open && !root.posts-mode: JumpDateDialog { z: 8; }
@@ -568,7 +615,7 @@ export component MessagePane inherits Rectangle {
         z: 4;
         label: root.posts-mode ? @tr("Loading posts") : @tr("Loading messages");
     }
-    if root.loading-latest && !root.loading-older: Rectangle {
+    if root.loading-latest && !root.loading-older && root.nav-error < 0: Rectangle {
         z: 6;
         // Below the Posts tab's "Post in channel" bar.
         y: root.posts-mode ? 52px : 8px;

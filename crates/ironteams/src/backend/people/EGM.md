@@ -4,20 +4,20 @@
 People and conversation features: `PeopleCmd` dispatch, new chat pane, add-people search, group management helpers, mention candidates and team tags, pinned messages and read receipts, with pure planning helpers in `pure.rs`.
 
 Files:
-- `commands.rs`: Engine::people_cmd dispatcher for PeopleCmd, chat-open reset/loader (also stops a running jump), member/name/PersonData helpers, receipt-poll startup (paused while the main window is hidden)
+- `commands.rs`: Engine::people_cmd dispatcher for PeopleCmd, chat-open reset/loader (also stops a running jump and drops a failed jump's error line), member/name/PersonData helpers, receipt-poll startup (paused while the main window is hidden)
 - `members.rs`: Guest/standing lookup, add-people search/pick, group_from_direct, leave group, profile card build and fill (profile_in)
 - `mention_flow.rs`: @mention candidate query/picker state, team tags cache, mention pruning and edit-restore
 - `model.rs`: PeopleCmd enum + parse, NewChat and people State structs, CardFacts, card fill/badge/facts helpers, CARD_FRESH
 - `new_chat.rs`: New chat pane search/add/send, open_with chat planner/creator, direct row ensure, quick_message, rename, push_members
-- `pins_and_receipts.rs`: Pinned messages refresh/unpin/jump+flash, history jumps (to the first message, a date, or a quoted message: `begin_nav`, `load_to_start`, `load_back`, `jump_to_first`, `jump_to_date`, `jump_to_quote`, `land_on_row`, pure `day_start`), read-receipt setting/horizons/receipt_marks, unread-mention check
+- `pins_and_receipts.rs`: Pinned messages refresh/unpin/jump+flash, history jumps (to the first message, a date, or a quoted message: `begin_nav`, `load_to_start`, `load_back` over `Engine::walk_back`/`Engine::fetch_page` of `backend/page_fetch.rs`, `walk_ended`, `nav_retry`, `jump_to_first`, `jump_to_date`, `jump_to_quote`, `land_on_row`, pure `day_start`), read-receipt setting/horizons/receipt_marks, unread-mention check
 - `pure.rs`: Pure (no I/O) helpers for people/chat: open-chat planning, name matching, mention re-insertion, pin sorting, read receipts (`receipt` for groups, `delivery_states` for 1:1), conv-kind check, pin preview.
 
 ## Interface
-- `[model.rs:PeopleCmd]` pub enum of people UI commands (Mention*, NewChat*, Rename, Participants, Add*, Leave, Profile*, Org*, Pin*, Receipts, JumpFirst, JumpDate(String), QuoteJump(String); UI names "jump-first", "jump-date", "quote-jump")
+- `[model.rs:PeopleCmd]` pub enum of people UI commands (Mention*, NewChat*, Rename, Participants, Add*, Leave, Profile*, Org*, Pin*, Receipts, JumpFirst, JumpDate(String), QuoteJump(String), NavStop, NavRetry; UI names "jump-first", "jump-date", "quote-jump", "nav-stop" (Stop on a jump's loading line, Dismiss on its error line), "nav-retry" (Retry on the error line))
 - `[pure.rs:Plan]` pub(in backend) enum {Notes, Direct(String), Existing(String), CreateGroup(Vec<String>), Unsupported}; Debug+PartialEq; outcome of picking people in To:
 - `[model.rs:PeopleCmd::parse]` pub fn parse(name:&str,arg:&str)->Option<PeopleCmd>; maps kebab-case UI command names, add-history/receipts take arg=="on"
 - `[pure.rs:plan]` pub(in backend) fn plan(me:&str, picked:&[String], groups:&[(String,Vec<String>)]) -> Plan; 0 others=Notes, 1=Direct(one_on_one_id) or Unsupported, 2+=Existing/CreateGroup
-- `[model.rs:State]` pub(in backend) Default struct of engine people state (members, candidates, entries, tags, seq counters, new_chat, pins, horizons, standing, profiles, org, jump/flash, `nav_seq` and `nav_loading` for history jumps)
+- `[model.rs:State]` pub(in backend) Default struct of engine people state (members, candidates, entries, tags, seq counters, new_chat, pins, horizons, standing, profiles, org, jump/flash, `nav_seq`, `nav_loading`, `nav_failed: Option<usize>` (messages read when a jump's page failed) and `nav_retry: Option<NavRetry{First, Date(String)}>` for history jumps)
 - `[pure.rs:matches_query]` pub(in backend) fn matches_query(name:&str, query:&str) -> bool; every query word is a prefix of some alphanumeric-split word of name, case-insensitive
 - `[commands.rs:Engine::people_cmd]` pub(in backend) async fn(self:&Arc<Self>, PeopleCmd)->anyhow::Result<()>; main command entry
 - `[pure.rs:with_at_signs]` pub(in backend) fn with_at_signs(text:&str, mentions:&[Mention]) -> (String, Vec<Entry>); prefixes '@' to each mention's display name found in order, returns composer entries
@@ -54,7 +54,8 @@ Files:
 - `[pins_and_receipts.rs:Engine::receipts_enabled/receipt_marks/has_unread_mention]` pub(in backend) receipt setting, `receipt_marks(conv, rows) -> Vec<ReceiptMark>` (a group: a full mark for my newest message, and a `compact` one for each older sent message that someone has read, none for unread older ones and none for pending ones; a 1:1 chat: a mark for each sent message of mine whose `delivery_states` entry is non-empty, built with `ReceiptMark::plain`), unread-mention check (asks the store for `mention_candidates(conv, read_horizon_ms, me, 30)` instead of parsing full messages)
 - `[pins_and_receipts.rs:Engine::refresh_horizons]` pub(in backend) async fn(&Arc<Self>, conv); also used from live.rs
 - `[pins_and_receipts.rs:Engine::load_until_found/unpin/jump_to/set_receipts/receipts_apply]` pub(super) helpers; `load_until_found` returns at once when offline and pages by `oldest_compose_ms`
-- `[pins_and_receipts.rs:Engine::begin_nav/load_to_start/jump_to_first/jump_to_date/jump_to_quote]` pub(super) history-jump API; `load_back`, `nav_live`, `nav_pill`, `end_nav`, `first_row_from`, `land_from`, `land_on_row`, `jump_if_found` are private; `day_start(text, zone, now_ms)` reads `YYYY-MM-DD` or `days:N` in the Settings zone
+- `[pins_and_receipts.rs:Engine::begin_nav/nav_live/nav_pill/end_nav]` pub(in backend) jump bookkeeping, also used by `backend/page_fetch.rs` (and the Posts jump to come)
+- `[pins_and_receipts.rs:Engine::load_to_start/nav_retry/jump_to_first/jump_to_date/jump_to_quote]` pub(super) history-jump API; `load_to_start` returns a `page_fetch::Walk`; `load_back`, `walk_ended`, `first_row_from`, `land_from`, `land_on_row`, `jump_if_found` are private; `day_start(text, zone, now_ms)` reads `YYYY-MM-DD` or `days:N` in the Settings zone
 
 ## Invariants
 - `[model.rs:State.seq/mention_seq/new_chat_seq]` separate sequence counters; a slow answer whose seq changed is dropped (add_query, mention_query, new_chat_query); open/close/add bump new_chat_seq
@@ -71,7 +72,8 @@ Files:
 - `[pure.rs:sort_pins]` relies on pinned_at being an ISO timestamp so lexicographic order equals time order
 - `[commands.rs:on_chat_opened]` clears entries/candidates/add_results and closes card/participants before loading new chat; members, tabs, pins loaded concurrently via tokio::join!
 - `[pure.rs:receipt]` 'sent' with empty line/readers until seen_by is non-empty; for one_on_one the state is 'seen' with an empty line and empty readers (only tests exercise that: `receipt_marks` calls `receipt(..., false, ..)` for groups and `delivery_states` for 1:1)
-- `[model.rs:State.nav_seq]` `begin_nav` bumps it; a jump whose number is no longer the latest, or whose chat is no longer open, stops (`nav_live`); `on_chat_opened` calls `begin_nav()` to stop a running jump; jump-to-first has no page limit
+- `[model.rs:State.nav_seq]` `begin_nav` bumps it; a jump whose number is no longer the latest, or whose chat is no longer open, stops (`nav_live`); `on_chat_opened` and `NavStop` call `begin_nav()` to stop a running jump; jump-to-first has no page limit
+- `[pins_and_receipts.rs:walk_ended]` a page that still fails after its retries (`page_fetch::fetch_with_retry`) ends the jump with the error line (`ui.nav_error(Some(read))`, `nav_failed`, `nav_retry`), never a banner, and only while the jump stands; a stopped jump shows nothing; `begin_nav` clears `nav_failed` and `nav_retry` (and the line); `NavRetry` runs the remembered jump again, which walks on from the oldest stored message
 - `[new_chat.rs:open_with]` CreateGroup only when create==true, else bails; group created at first send/Chat press
 - `[pure.rs:receipt]` the line lists the first three reader names plus ' +N' for the rest; the readers vec holds all names
 - `[new_chat.rs:new_chat_send]` no-op when To: empty or text blank; resets new_chat before enqueue
@@ -91,7 +93,8 @@ Files:
 - `[new_chat.rs:open_with]` network create_group_chat; upsert conversation row; opens chat
 - `[new_chat.rs:quick_message/new_chat_send]` enqueue outbox item and flush_outbox (network send)
 - `[new_chat.rs:rename]` network rename_thread; store upsert_conversation
-- `[pins_and_receipts.rs:load_back]` network `client.messages` pages back for a jump, storing messages and driving the loading line (`ui.loading_older`, `ui.loading_progress`)
+- `[pins_and_receipts.rs:load_back]` network `client.messages` pages back for a jump (through `Engine::fetch_page`, with retries and waits), storing messages and driving the loading line (`ui.loading_older`, `ui.loading_progress`); a failed walk sets `ui.nav_error`
+- `[pins_and_receipts.rs:jump_to_first/jump_to_date]` log `jump started` and `jump ended` at info (`page_fetch::JumpLog`)
 - `[pins_and_receipts.rs:set_receipts/jump_to_with/refresh_pins]` writes KV RECEIPTS_KEY; spawns 3s flash timer; network pinned/set_pinned/messages fetch storing messages
 
 ## Verification
