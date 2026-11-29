@@ -347,6 +347,7 @@ fn call_person(p: Person, images: &HashMap<String, Image>, video: bool) -> CallP
         initials: initials(&p.name).into(),
         name: p.name.into(),
         muted: p.muted,
+        held: p.held,
         hand: p.hand,
         reaction: SharedString::new(),
         reaction_name: SharedString::new(),
@@ -957,6 +958,18 @@ mod tests {
             "",
             "an unknown person is not us"
         );
+    }
+
+    #[test]
+    fn a_tile_carries_whether_its_person_is_on_hold() {
+        let images = HashMap::new();
+        let on_hold = Person {
+            held: true,
+            muted: true,
+            ..Default::default()
+        };
+        assert!(call_person(on_hold, &images, false).held);
+        assert!(!call_person(Person::default(), &images, false).held);
     }
 
     #[test]

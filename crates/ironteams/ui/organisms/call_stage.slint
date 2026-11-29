@@ -85,7 +85,11 @@ export component Tile inherits Rectangle {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
     }
-    // The name in a dark pill at the bottom left: the name, then pinned, muted, then the raised hand.
+    // Someone on hold (in another meeting or call) is dimmed; the pill says "On hold".
+    if root.p.held: Rectangle {
+        background: root.c.surface.with-alpha(0.55);
+    }
+    // The name in a dark pill at the bottom left: the name, then on hold, pinned, muted, then the raised hand.
     pill := Rectangle {
         x: 8px;
         y: root.height - self.height - 8px;
@@ -104,6 +108,12 @@ export component Tile inherits Rectangle {
                 overflow: elide;
                 vertical-alignment: center;
             }
+            if root.p.held: Text {
+                text: @tr("On hold");
+                color: root.c.fg-subtle;
+                font-size: 12px * Theme.font-scale;
+                vertical-alignment: center;
+            }
             if root.pinned: Rectangle {
                 width: 16px;
                 accessible-role: image;
@@ -117,7 +127,7 @@ export component Tile inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                 }
             }
-            if root.p.muted: Rectangle {
+            if root.p.muted && !root.p.held: Rectangle {
                 width: 16px;
                 Icon {
                     c: root.c;
