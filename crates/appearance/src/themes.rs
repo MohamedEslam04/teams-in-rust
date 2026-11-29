@@ -317,6 +317,10 @@ fn copy_content_tokens(nav: &mut Tokens, content: &Tokens) {
 }
 
 /// Every token of both regions from the 8 base colours, by proportional lightness steps in OKLCH.
+///
+/// Which parts of the app each base colour changes is shown by the theme editor's preview (the
+/// rings of `ThemePreview` and the `ThemeParts` list in `ui/organisms/theme_editor.slint`): when
+/// a base colour starts or stops feeding a token here, change them too.
 pub fn derive(base: &Base) -> RegionSet {
     let [nav_bg, nav_fg, nav_selected, bg, fg, accent, mention, badge] = base.0;
     let mut content = region(bg, fg, badge, kind_of(bg));

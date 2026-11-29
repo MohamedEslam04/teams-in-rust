@@ -151,7 +151,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   Moss, Sandstone, Ember, Glacier, Graphite, Orchard, Aubergine, Aubergine Night), shown as one theme, a light and a dark theme
   that follow the system, or a light and a dark theme on a schedule (switched within a minute of
   each time); your own themes (New custom theme: eight colours, each picked in OKLCH or typed as hex,
-  with a live preview and a contrast report; Keep my colours; Edit, Copy theme, Rename, Delete; up
+  with a live preview of the whole app (pointing at a colour, or focusing its hex box, shows what
+  it changes) and a contrast report; Keep my colours; Edit, Copy theme, Rename, Delete; up
   to 50), shared as one line that Import previews before saving, and a chip with a Preview button
   under a message that is such a line; the accent colour (for IronTeams Dark and Light), density
   and text size; the code font (code blocks and other fixed-width text) and the interface font,
@@ -452,4 +453,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 7831be93 ("feat(themes): Aubergine and Aubergine Night built-in themes", 2026-11-29)
+Docs synced to commit 05733617 ("feat(themes): ring what the colour in focus changes, with a caption", 2026-11-29)
