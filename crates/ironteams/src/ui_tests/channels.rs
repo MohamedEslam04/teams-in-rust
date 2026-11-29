@@ -852,17 +852,20 @@ fn a_chat_has_no_post_cards_and_no_follow_entry() {
             .is_some()
     );
     // The same menu, opened by right click, has no Follow thread outside channels.
+    // The chat opens at its newest message, with the first row above the view: wheel up to it.
     let list = ElementHandle::find_by_element_id(&h.app, "MessagePane::msg-list")
         .next()
         .expect("the message list");
-    let (_, top, _, bottom) = rect(&list);
-    let row = rows(&h.app)
-        .into_iter()
-        .find(|r| {
-            let (_, t, _, b) = rect(r);
-            t > top && b < bottom
-        })
-        .expect("a message inside the list");
+    let (l, t, r, b) = rect(&list);
+    h.app.window().dispatch_event(WindowEvent::PointerScrolled {
+        position: LogicalPosition::new((l + r) / 2., (t + b) / 2.),
+        delta_x: 0.,
+        delta_y: 5000.,
+    });
+    for _ in 0..60 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+    let row = rows(&h.app).into_iter().next().unwrap();
     let (p, s) = (row.absolute_position(), row.size());
     let at = LogicalPosition::new(p.x + s.width / 2., p.y + s.height / 2.);
     h.app
