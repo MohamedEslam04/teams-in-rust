@@ -36,7 +36,7 @@ fn nothing_is_allowed_without_an_entry() {
     ];
     for p in [Policy::default(), policy(|_| {})] {
         for r in &resources {
-            for need in [Need::Read, Need::Draft] {
+            for need in [Need::Read, Need::Draft, Need::Attachments] {
                 assert_eq!(
                     decide(&p, &id(), r, need),
                     Decision::Blocked,
@@ -90,13 +90,21 @@ fn a_grant_covers_exactly_one_conversation() {
 #[test]
 fn every_combination_matches_the_rules() {
     // An independent statement of the rules; `decide` must agree on every row.
-    fn expected(master: Master, paused: bool, level: Option<Level>, need: Need) -> Decision {
+    fn expected(
+        master: Master,
+        paused: bool,
+        level: Option<Level>,
+        attachments: bool,
+        need: Need,
+    ) -> Decision {
         if master == Master::Paused {
             Decision::MasterPaused
         } else if paused {
             Decision::AccountPaused
         } else {
             match (level, need) {
+                (Some(_), Need::Attachments) if attachments => Decision::Allowed,
+                (_, Need::Attachments) => Decision::Blocked,
                 (Some(Level::ReadDraft), _) | (Some(Level::Read), Need::Read) => Decision::Allowed,
                 _ => Decision::Blocked,
             }
@@ -104,23 +112,30 @@ fn every_combination_matches_the_rules() {
     }
     let masters = [Master::Active, Master::Paused];
     let levels = [None, Some(Level::Read), Some(Level::ReadDraft)];
-    let needs = [Need::Read, Need::Draft];
+    let needs = [Need::Read, Need::Draft, Need::Attachments];
     for master in masters {
         for paused in [false, true] {
             for level in levels {
-                for need in needs {
-                    let mut p = policy(|s| {
-                        s.paused = paused;
-                        if let Some(l) = level {
-                            s.conversations.insert(CHAT.into(), l);
-                        }
-                    });
-                    p.master = master;
-                    assert_eq!(
-                        decide(&p, &id(), &chat(CHAT), need),
-                        expected(master, paused, level, need),
-                        "master {master:?}, paused {paused}, level {level:?}, need {need:?}"
-                    );
+                for attachments in [false, true] {
+                    for need in needs {
+                        let mut p = policy(|s| {
+                            s.paused = paused;
+                            if let Some(l) = level {
+                                s.conversations.insert(CHAT.into(), l);
+                            }
+                            // Inserted directly, so a switch without a level is tested too.
+                            if attachments {
+                                s.attachments.insert(CHAT.into());
+                            }
+                        });
+                        p.master = master;
+                        assert_eq!(
+                            decide(&p, &id(), &chat(CHAT), need),
+                            expected(master, paused, level, attachments, need),
+                            "master {master:?}, paused {paused}, level {level:?}, \
+                             attachments {attachments}, need {need:?}"
+                        );
+                    }
                 }
             }
         }
@@ -132,6 +147,7 @@ fn the_master_switch_pauses_every_resource_and_keeps_the_settings() {
     let mut p = policy(|s| {
         s.calendar_people = true;
         s.conversations.insert(CHAT.into(), Level::ReadDraft);
+        s.set_attachments(CHAT, true).unwrap();
     });
     p.master = Master::Paused;
     for r in [
@@ -142,11 +158,13 @@ fn the_master_switch_pauses_every_resource_and_keeps_the_settings() {
         Resource::Directory,
         Resource::SelfStatus,
     ] {
-        assert_eq!(
-            decide(&p, &id(), &r, Need::Read),
-            Decision::MasterPaused,
-            "{r:?}"
-        );
+        for need in [Need::Read, Need::Attachments] {
+            assert_eq!(
+                decide(&p, &id(), &r, need),
+                Decision::MasterPaused,
+                "{r:?} {need:?}"
+            );
+        }
     }
     // Paused even for an account that has no scope at all.
     let other = ScopeId::new("home", "tenant-2", "oid-2");
@@ -154,10 +172,14 @@ fn the_master_switch_pauses_every_resource_and_keeps_the_settings() {
         decide(&p, &other, &chat(CHAT), Need::Read),
         Decision::MasterPaused
     );
-    // Resuming brings the same grants back.
+    // Resuming brings the same grants back, the attachments switch too.
     p.master = Master::Active;
     assert_eq!(
         decide(&p, &id(), &chat(CHAT), Need::Draft),
+        Decision::Allowed
+    );
+    assert_eq!(
+        decide(&p, &id(), &chat(CHAT), Need::Attachments),
         Decision::Allowed
     );
 }
@@ -373,6 +395,211 @@ fn a_meeting_resource_is_built_from_a_chat_thread_id_only() {
     assert_eq!(Resource::meeting("a b"), Err(KeyError::Malformed));
 }
 
+// --- the attachments switch ---
+
+#[test]
+fn attachments_need_a_level_and_the_switch_in_a_chat_and_a_channel_alike() {
+    // (the entry, the switch) -> Need::Attachments allowed. The same table for a chat and a
+    // channel: opening attachments is a read, so a channel takes the switch too.
+    let table = [
+        (None, false, false),
+        (None, true, false),
+        (Some(Level::Read), false, false),
+        (Some(Level::Read), true, true),
+        (Some(Level::ReadDraft), false, false),
+        (Some(Level::ReadDraft), true, true),
+    ];
+    for (key, resource) in [
+        (CHAT, chat(CHAT)),
+        (CHANNEL, Resource::Channel(CHANNEL.into())),
+    ] {
+        for (level, switch, allowed) in table {
+            let p = policy(|s| {
+                if let Some(l) = level {
+                    s.conversations.insert(key.into(), l);
+                }
+                if switch {
+                    s.attachments.insert(key.into());
+                }
+            });
+            let want = if allowed {
+                Decision::Allowed
+            } else {
+                Decision::Blocked
+            };
+            assert_eq!(
+                decide(&p, &id(), &resource, Need::Attachments),
+                want,
+                "{key}: level {level:?}, switch {switch}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_attachments_switch_never_implies_a_level_or_widens_a_channel() {
+    // A switch with no level (only a hand-edited file holds one) opens nothing at all.
+    let p = policy(|s| {
+        s.calendar_people = true;
+        s.attachments.insert(CHAT.into());
+        s.attachments.insert(MEETING.into());
+    });
+    for r in [chat(CHAT), meeting(MEETING)] {
+        for need in [Need::Read, Need::Draft, Need::Attachments] {
+            assert_eq!(
+                decide(&p, &id(), &r, need),
+                Decision::Blocked,
+                "{r:?} {need:?}"
+            );
+        }
+    }
+    // A readable channel with the switch on still cannot draft.
+    let p = policy(|s| {
+        s.conversations.insert(CHANNEL.into(), Level::ReadDraft);
+        s.attachments.insert(CHANNEL.into());
+    });
+    let chan = Resource::Channel(CHANNEL.into());
+    assert_eq!(decide(&p, &id(), &chan, Need::Draft), Decision::Blocked);
+    assert_eq!(
+        decide(&p, &id(), &chan, Need::Attachments),
+        Decision::Allowed
+    );
+}
+
+#[test]
+fn the_switch_of_one_conversation_opens_only_that_one() {
+    let p = policy(|s| {
+        s.conversations.insert(CHAT.into(), Level::Read);
+        s.conversations.insert(OTHER_CHAT.into(), Level::ReadDraft);
+        s.set_attachments(CHAT, true).unwrap();
+    });
+    assert_eq!(
+        decide(&p, &id(), &chat(CHAT), Need::Attachments),
+        Decision::Allowed
+    );
+    assert_eq!(
+        decide(&p, &id(), &chat(OTHER_CHAT), Need::Attachments),
+        Decision::Blocked
+    );
+    // Another user under the same label and tenant gets nothing.
+    let recreated = ScopeId::new("work", "tenant-1", "oid-2");
+    assert_eq!(
+        decide(&p, &recreated, &chat(CHAT), Need::Attachments),
+        Decision::Blocked
+    );
+}
+
+#[test]
+fn the_pauses_and_an_unreadable_file_beat_the_attachments_switch() {
+    let mut p = policy(|s| {
+        s.conversations.insert(CHAT.into(), Level::ReadDraft);
+        s.set_attachments(CHAT, true).unwrap();
+    });
+    assert_eq!(
+        decide(&p, &id(), &chat(CHAT), Need::Attachments),
+        Decision::Allowed
+    );
+    p.scope_entry(&id()).paused = true;
+    assert_eq!(
+        decide(&p, &id(), &chat(CHAT), Need::Attachments),
+        Decision::AccountPaused
+    );
+    p.master = Master::Paused;
+    assert_eq!(
+        decide(&p, &id(), &chat(CHAT), Need::Attachments),
+        Decision::MasterPaused
+    );
+    assert_eq!(
+        decide(
+            &Policy::deny_all("x"),
+            &id(),
+            &chat(CHAT),
+            Need::Attachments
+        ),
+        Decision::SettingsUnreadable
+    );
+}
+
+#[test]
+fn a_meeting_transcript_needs_the_calendar_switch_the_chats_level_and_its_switch() {
+    // (calendar_people, the meeting chat's level, its attachments switch) -> allowed.
+    let table = [
+        (false, Some(Level::ReadDraft), true, false),
+        (true, None, true, false),
+        (true, Some(Level::Read), false, false),
+        (true, Some(Level::ReadDraft), false, false),
+        (true, Some(Level::Read), true, true),
+        (true, Some(Level::ReadDraft), true, true),
+    ];
+    for (calendar, level, switch, allowed) in table {
+        let p = policy(|s| {
+            s.calendar_people = calendar;
+            if let Some(l) = level {
+                s.conversations.insert(MEETING.into(), l);
+            }
+            if switch {
+                s.attachments.insert(MEETING.into());
+            }
+        });
+        let want = if allowed {
+            Decision::Allowed
+        } else {
+            Decision::Blocked
+        };
+        assert_eq!(
+            decide(&p, &id(), &meeting(MEETING), Need::Attachments),
+            want,
+            "calendar {calendar}, level {level:?}, switch {switch}"
+        );
+    }
+}
+
+#[test]
+fn no_level_alone_satisfies_the_attachments_need() {
+    for level in [Level::Read, Level::ReadDraft] {
+        assert!(!level.allows(Need::Attachments), "{level:?}");
+    }
+}
+
+#[test]
+fn the_attachments_switch_needs_a_level_and_blocking_turns_it_off() {
+    let mut s = Scope::new("oid-1");
+    // Blocked: turning it on changes nothing.
+    assert_eq!(s.set_attachments(CHAT, true), Ok(false));
+    assert!(s.attachments.is_empty());
+    s.set_conversation(CHAT, Some(Level::Read)).unwrap();
+    // The canonical key, as for levels.
+    assert_eq!(
+        s.set_attachments(&format!(" {CHAT};messageid=1 "), true),
+        Ok(true)
+    );
+    assert!(s.attachments_on(CHAT));
+    // Another level keeps it; Blocked turns it off, so allowing again starts with it off.
+    s.set_conversation(CHAT, Some(Level::ReadDraft)).unwrap();
+    assert!(s.attachments_on(CHAT));
+    s.set_conversation(CHAT, None).unwrap();
+    assert!(!s.attachments_on(CHAT));
+    s.set_conversation(CHAT, Some(Level::Read)).unwrap();
+    assert!(!s.attachments_on(CHAT));
+    // Off always works, with a level or without.
+    s.set_attachments(CHAT, true).unwrap();
+    assert_eq!(s.set_attachments(CHAT, false), Ok(true));
+    assert!(!s.attachments_on(CHAT));
+    assert_eq!(s.set_attachments(OTHER_CHAT, false), Ok(true));
+    // A refused id changes nothing.
+    assert_eq!(s.set_attachments("", true), Err(KeyError::Empty));
+    assert_eq!(
+        s.set_attachments("19:a b@thread.v2", false),
+        Err(KeyError::Malformed)
+    );
+    // Block all clears both.
+    s.set_attachments(CHAT, true).unwrap();
+    s.calendar_people = true;
+    s.block_all();
+    assert!(s.conversations.is_empty() && s.attachments.is_empty());
+    assert!(s.calendar_people, "the scope's switches stay");
+}
+
 #[test]
 fn calendar_and_people_follow_one_switch_with_no_levels() {
     let off = policy(|_| {});
@@ -435,10 +662,12 @@ fn a_scope_entry_for_a_new_user_starts_empty() {
     let mut p = policy(|s| {
         s.calendar_people = true;
         s.conversations.insert(CHAT.into(), Level::Read);
+        s.attachments.insert(CHAT.into());
     });
     let s = p.scope_entry(&ScopeId::new("work", "tenant-1", "oid-2"));
     assert_eq!(s.user_oid, "oid-2");
     assert!(s.conversations.is_empty());
+    assert!(s.attachments.is_empty());
     assert!(!s.calendar_people);
     assert!(!s.paused);
 }

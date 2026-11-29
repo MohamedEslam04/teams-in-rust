@@ -7,6 +7,8 @@ const OID: &str = "0b1c2d3e-secret-oid";
 const READ_CHAT: &str = "19:read-one@thread.v2";
 const READ_CHAT_2: &str = "19:read-two@thread.v2";
 const DRAFT_CHAT: &str = "19:draft-one@thread.v2";
+/// An attachments switch with no level (only a hand-edited file has one): it opens nothing.
+const DANGLING: &str = "19:dangling-one@thread.v2";
 
 struct Dirs {
     config: tempfile::TempDir,
@@ -28,8 +30,8 @@ fn writer(config: &Path) -> PolicyWriter {
     PolicyWriter::new(crate::state::file_path(config))
 }
 
-/// Two scopes: work (two read chats, one read-and-draft chat, calendar on) and a paused,
-/// empty one.
+/// Two scopes: work (two read chats, one read-and-draft chat, calendar on, the attachments of
+/// one read chat shared) and a paused, empty one.
 fn configured(d: &Dirs) {
     let work = ScopeId::new("work", "tenant-1", OID);
     let other = ScopeId::new("home", "tenant-2", "another-oid");
@@ -45,6 +47,8 @@ fn configured(d: &Dirs) {
             ] {
                 s.set_conversation(id, Some(level)).unwrap();
             }
+            assert!(s.set_attachments(READ_CHAT, true).unwrap());
+            s.attachments.insert(DANGLING.into());
             p.scope_entry(&other).paused = true;
         })
         .unwrap();
@@ -68,8 +72,10 @@ fn no_conversation_id_and_no_user_id_ever_appears() {
         READ_CHAT,
         READ_CHAT_2,
         DRAFT_CHAT,
+        DANGLING,
         "read-one",
         "draft-one",
+        "dangling-one",
         "another-oid",
     ] {
         assert!(!out.contains(secret), "{secret} leaked:\n{out}");
@@ -95,6 +101,7 @@ fn it_says_the_generation_the_master_state_and_each_scope() {
     configured(&d);
     let out = text(&d, 20);
     assert!(out.contains("readable: yes"), "{out}");
+    assert!(out.contains("format_version: 2"), "{out}");
     assert!(out.contains("generation: 1"), "{out}");
     assert!(out.contains("master: paused"), "{out}");
     assert!(out.contains("scope: work@tenant-1"), "{out}");
@@ -115,6 +122,10 @@ fn each_scope_shows_its_switches_and_counts_by_level() {
     assert!(work.contains("enabled conversations: 3"), "{work}");
     assert!(work.contains("read: 2"), "{work}");
     assert!(work.contains("read_draft: 1"), "{work}");
+    assert!(
+        work.contains("attachments shared: 1"),
+        "a switch with no level is not counted: {work}"
+    );
     let home = out
         .split("scope: ")
         .find(|s| s.starts_with("home@tenant-2"))
@@ -122,6 +133,7 @@ fn each_scope_shows_its_switches_and_counts_by_level() {
     assert!(home.contains("paused: yes"), "{home}");
     assert!(home.contains("calendar_people: off"), "{home}");
     assert!(home.contains("enabled conversations: 0"), "{home}");
+    assert!(home.contains("attachments shared: 0"), "{home}");
 }
 
 #[test]

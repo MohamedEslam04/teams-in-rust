@@ -7,17 +7,28 @@
 //! - The master switch and the account switch, when Paused, block everything and keep the
 //!   settings.
 //! - `Level::Read` satisfies only `Need::Read`; `Level::ReadDraft` satisfies both.
+//! - `Need::Attachments` needs a level (any) AND the conversation's attachments switch; no level
+//!   alone satisfies it ([`conversation_allows`]).
 //! - Calendar, people and the user's own status hang off one on/off switch of the scope.
 //! - A meeting needs both that switch and its meeting chat's level ([`meeting_allows`]).
 //! - A channel is read-only: any level reads it, nothing drafts in it ([`conversation_allows`]).
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use teams_proto::model::{ConversationKind, conversation_kind, split_thread};
 
-/// The `format_version` this build reads and writes. A file with a bigger number was written by a
-/// newer app and is read as "everything Blocked".
-pub const FORMAT_VERSION: u32 = 1;
+/// The `format_version` this build writes. A file with a bigger number was written by a newer app
+/// and is read as "everything Blocked".
+///
+/// 2 added the per-conversation attachments switch (`Scope::attachments`). The bump makes an app
+/// that only knows 1 read a new file as "written by a newer IronTeams": everything Blocked, and its
+/// writer refuses to overwrite the file, where it would otherwise call the unknown field corrupt and
+/// replace the user's settings with an empty policy.
+pub const FORMAT_VERSION: u32 = 2;
+
+/// The oldest `format_version` this build still reads. A version 1 file has no attachments switch,
+/// which means off for every conversation; the next write stores it as [`FORMAT_VERSION`].
+pub const OLDEST_FORMAT_VERSION: u32 = 1;
 
 /// Open question in the design: may the AI draft status changes when the calendar and people
 /// switch is on? Until that is decided, no.
@@ -40,6 +51,9 @@ impl Level {
         match (self, need) {
             (_, Need::Read) | (Level::ReadDraft, Need::Draft) => true,
             (Level::Read, Need::Draft) => false,
+            // A level alone never opens attachments: the conversation's switch must be on too,
+            // which only `decide` can see.
+            (_, Need::Attachments) => false,
         }
     }
 }
@@ -49,6 +63,9 @@ impl Level {
 pub enum Need {
     Read,
     Draft,
+    /// Open the images, files and voice messages of a conversation (and, on a meeting, its
+    /// transcript): a level of at least `Read` AND the conversation's attachments switch.
+    Attachments,
 }
 
 /// The master switch: "AI access: Active / Paused".
@@ -183,6 +200,11 @@ pub struct Scope {
     pub calendar_people: bool,
     /// Sparse: a conversation with no entry is Blocked.
     pub conversations: BTreeMap<String, Level>,
+    /// The canonical keys of the conversations whose "AI may open attachments" switch is on.
+    /// Absent (a version 1 file) or empty means off everywhere. The switch never implies a level:
+    /// a key here opens attachments only while it also has an entry in `conversations`.
+    #[serde(default)]
+    pub attachments: BTreeSet<String>,
 }
 
 impl Scope {
@@ -193,11 +215,13 @@ impl Scope {
             paused: false,
             calendar_people: false,
             conversations: BTreeMap::new(),
+            attachments: BTreeSet::new(),
         }
     }
 
-    /// Sets the level of a conversation (`None` blocks it again). The id is stored under its
-    /// canonical key; an id that has none changes nothing.
+    /// Sets the level of a conversation (`None` blocks it again, and turns its attachments switch
+    /// off, so allowing it later starts with the switch off). The id is stored under its canonical
+    /// key; an id that has none changes nothing.
     pub fn set_conversation(&mut self, id: &str, level: Option<Level>) -> Result<(), KeyError> {
         let key = canonical_key(id)?;
         match level {
@@ -206,9 +230,38 @@ impl Scope {
             }
             None => {
                 self.conversations.remove(&key);
+                self.attachments.remove(&key);
             }
         }
         Ok(())
+    }
+
+    /// Turns a conversation's attachments switch on or off, under its canonical key. On needs the
+    /// conversation to have a level: for a Blocked one it changes nothing and returns false. True
+    /// when the switch is now as asked.
+    pub fn set_attachments(&mut self, id: &str, on: bool) -> Result<bool, KeyError> {
+        let key = canonical_key(id)?;
+        if !on {
+            self.attachments.remove(&key);
+            return Ok(true);
+        }
+        if !self.conversations.contains_key(&key) {
+            return Ok(false);
+        }
+        self.attachments.insert(key);
+        Ok(true)
+    }
+
+    /// Whether the attachments switch of this canonical key is on (whatever its level).
+    pub fn attachments_on(&self, key: &str) -> bool {
+        self.attachments.contains(key)
+    }
+
+    /// Blocks every conversation and turns every attachments switch off; the switches of the
+    /// scope stay.
+    pub fn block_all(&mut self) {
+        self.conversations.clear();
+        self.attachments.clear();
     }
 }
 
@@ -405,6 +458,10 @@ pub fn decide(policy: &Policy, scope: &ScopeId, resource: &Resource, need: Need)
 /// | channel      | `Read`      | Allowed      | Blocked       |
 /// | channel      | `ReadDraft` | Allowed      | Blocked       |
 ///
+/// `Need::Attachments` is a read: chats and channels alike, it is Allowed only when the entry has
+/// a level (any) AND the attachments switch of the same key is on. The switch without a level, or
+/// a level without the switch, is Blocked.
+///
 /// A key of the channel kind is read-only whatever resource names it (`channel` is false only for
 /// a [`Resource::Chat`]), so a channel key put into a chat or meeting resource cannot draft
 /// either.
@@ -413,7 +470,13 @@ fn conversation_allows(s: &Scope, key: &str, need: Need, channel: bool) -> bool 
     if read_only && need == Need::Draft {
         return false;
     }
-    s.conversations.get(key).is_some_and(|l| l.allows(need))
+    let Some(level) = s.conversations.get(key) else {
+        return false;
+    };
+    match need {
+        Need::Read | Need::Draft => level.allows(need),
+        Need::Attachments => level.allows(Need::Read) && s.attachments_on(key),
+    }
 }
 
 /// How a meeting's access is composed. A meeting is allowed only when BOTH hold:
@@ -424,6 +487,10 @@ fn conversation_allows(s: &Scope, key: &str, need: Need, channel: bool) -> bool 
 /// | on                | none                     | Blocked      | Blocked       |
 /// | on                | `Read`                   | Allowed      | Blocked       |
 /// | on                | `ReadDraft`              | Allowed      | Allowed       |
+///
+/// `Need::Attachments` (a meeting's transcript) also needs both, and the meeting chat's
+/// attachments switch on top: a transcript is the whole spoken content, so it takes the same
+/// switch as the chat's files, not the plain read level.
 ///
 /// The level is the entry of the meeting chat's key in `conversations`: the setting of a meeting
 /// is the setting of its chat, so the AI cannot learn the invitation text of a meeting whose chat
