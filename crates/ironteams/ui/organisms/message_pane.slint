@@ -110,6 +110,8 @@ export component MessagePane inherits Rectangle {
     // rebuilt under the pointer never hears that the pointer left: this tells
     // the hover card instead.
     msg-pointer := TouchArea {
+        // At the top: an element that is shorter than its parent is centred in it by default.
+        y: 0px;
         height: parent.height - root.bar-height;
         // The hovered photo is in the list (its middle is inside the list) and
         // the pointer is no longer on it.
@@ -345,6 +347,7 @@ export component MessagePane inherits Rectangle {
     }
     }
     if root.posts-mode: ChannelPosts {
+        y: 0px;
         width: parent.width;
         height: parent.height - root.bar-height;
         z: 4;
