@@ -828,6 +828,89 @@ mod tests {
         assert_eq!(ids(filter_unread(&s)), ["4"]);
     }
 
+    const ME: &str = "8:orgid:00000000-0000-0000-0000-000000000001";
+
+    /// An offline engine on the database file `db`, as the app opens it at start.
+    fn engine_on(db: &std::path::Path) -> (Arc<Engine>, crate::AppWindow) {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = crate::AppWindow::new().unwrap();
+        let ui = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(&window));
+        let e = Engine::new(
+            teams_proto::Client::offline("test").unwrap(),
+            store::Store::open(db).unwrap(),
+            session::Config::default(),
+            ui,
+            ME.into(),
+            "Me".into(),
+        );
+        e.offline.store(true, std::sync::atomic::Ordering::Relaxed);
+        (e, window)
+    }
+
+    fn run_cmd(e: &Arc<Engine>, cmd: ActivityCmd) {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(e.activity_cmd(cmd))
+            .unwrap();
+    }
+
+    /// What the server feed still says after the restart: everything unread, and no read position
+    /// (the mark-read calls are unverified).
+    fn unread_feed() -> Vec<ActivityItem> {
+        vec![
+            item("4", ActivityKind::Mention, "Alex", "x", 40, false),
+            item("3", ActivityKind::Reply, "Sam", "x", 30, false),
+            item("2", ActivityKind::TagMention, "Alex", "x", 20, false),
+        ]
+    }
+
+    #[test]
+    fn mark_all_as_read_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("account.sqlite");
+        {
+            let (e, _window) = engine_on(&db);
+            e.activity.lock().unwrap().merge(unread_feed());
+            assert_eq!(e.activity.lock().unwrap().unread(), 3);
+            run_cmd(&e, ActivityCmd::MarkAllRead);
+            assert_eq!(e.activity.lock().unwrap().unread(), 0);
+        }
+        let (e, _window) = engine_on(&db);
+        let mut feed = unread_feed();
+        feed.push(item(
+            "5",
+            ActivityKind::Reply,
+            "Kim",
+            "new",
+            i64::MAX,
+            false,
+        ));
+        e.activity.lock().unwrap().merge(feed);
+        assert_eq!(
+            ids(filter_unread(&e.activity.lock().unwrap())),
+            ["5"],
+            "what was marked read stays read; only the newer item counts"
+        );
+    }
+
+    #[test]
+    fn marking_single_items_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("account.sqlite");
+        {
+            let (e, _window) = engine_on(&db);
+            e.activity.lock().unwrap().merge(unread_feed());
+            run_cmd(&e, ActivityCmd::MarkRead("4".into(), true));
+            run_cmd(&e, ActivityCmd::MarkRead("2".into(), true));
+            assert_eq!(e.activity.lock().unwrap().unread(), 1);
+        }
+        let (e, _window) = engine_on(&db);
+        e.activity.lock().unwrap().merge(unread_feed());
+        assert_eq!(ids(filter_unread(&e.activity.lock().unwrap())), ["3"]);
+    }
+
     fn filter_unread(s: &State) -> Vec<ActivityItem> {
         filter(&s.items, ActivityFilter::Unread)
     }
