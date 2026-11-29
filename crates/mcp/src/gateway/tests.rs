@@ -873,6 +873,7 @@ fn a_service_error_becomes_one_of_a_few_fixed_texts() {
         context: "chat",
         status: s,
         body: "SECRET BODY 19:blocked@thread.v2".into(),
+        retry_after: None,
     };
     assert_eq!(service_error(&status(429)), ServiceError::Throttled);
     assert_eq!(service_error(&status(401)), ServiceError::SignedOut);
