@@ -486,6 +486,78 @@ fn the_preview_follows_each_colour() {
     assert!(saved_themes(&ui).custom.is_empty());
 }
 
+/// How many "Theme preview" groups the window shows now.
+fn previews(app: &AppWindow) -> usize {
+    settle();
+    ElementHandle::find_by_accessible_label(app, "Theme preview").count()
+}
+
+#[test]
+fn the_editor_shows_the_preview_for_a_new_theme_and_a_valid_import() {
+    let ui = window(Home::new("theme-preview-shown"));
+    let app = &ui.app;
+    appearance_page(app);
+    assert_eq!(previews(app), 0, "no editor, no preview");
+    command(app, "theme-new", "");
+    assert_eq!(previews(app), 1, "a new theme");
+    command(app, "editor-cancel", "");
+    assert_eq!(previews(app), 0, "closed with the editor");
+    command(app, "theme-import", LINE);
+    assert_eq!(store(app).get_editor_mode(), "import");
+    assert_eq!(previews(app), 1, "a valid import");
+    command(app, "editor-cancel", "");
+}
+
+/// A named part of the preview (an element id of `ThemePreview`).
+fn preview_part(app: &AppWindow, id: &str) -> (f32, f32, f32, f32) {
+    settle();
+    let e = ElementHandle::find_by_element_id(app, &format!("ThemePreview::{id}"))
+        .next()
+        .unwrap_or_else(|| panic!("no preview part {id}"));
+    rect(&e)
+}
+
+#[test]
+fn right_to_left_mirrors_the_preview() {
+    let ui = window(Home::new("theme-preview-rtl"));
+    let app = &ui.app;
+    appearance_page(app);
+    command(app, "theme-new", "");
+    let at = |app: &AppWindow| {
+        assert_eq!(previews(app), 1, "the preview is there");
+        let whole = rect(
+            &ElementHandle::find_by_accessible_label(app, "Theme preview")
+                .next()
+                .unwrap(),
+        );
+        (
+            whole,
+            preview_part(app, "rail"),
+            preview_part(app, "other"),
+            preview_part(app, "mine"),
+        )
+    };
+    let (whole, rail, other, mine) = at(app);
+    assert!(
+        (rail.0 - whole.0).abs() < 2.,
+        "left to right: the rail is at the left edge"
+    );
+    assert!(
+        mine.0 > other.0,
+        "left to right: your bubble is further right"
+    );
+    app.global::<Theme>().set_rtl(true);
+    let (whole, rail, other, mine) = at(app);
+    assert!(
+        (rail.2 - whole.2).abs() < 2.,
+        "right to left: the rail is at the right edge"
+    );
+    assert!(
+        mine.2 < other.2,
+        "right to left: your bubble is further left"
+    );
+}
+
 #[test]
 fn a_picker_drag_out_of_gamut_snaps_back() {
     let ui = window(Home::new("theme-editor-gamut"));
@@ -632,6 +704,7 @@ fn import_shows_each_refusal_sentence() {
         assert!(!st.get_editor_can_save(), "{code}: Save is off");
         assert_eq!(st.invoke_share_error(code.into()), sentence);
         assert_eq!(text_of(app, "Problem"), sentence, "{code}: shown");
+        assert_eq!(previews(app), 0, "{code}: a refused line shows no preview");
         command(app, "editor-save", "");
         command(app, "editor-cancel", "");
         assert!(!st.get_editor_open());
