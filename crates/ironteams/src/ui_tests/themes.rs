@@ -584,7 +584,7 @@ fn the_preview_names_the_colour_in_focus() {
     let st = store(app);
     assert_eq!(st.get_editor_focus(), -1, "no colour in focus at first");
     assert_eq!(preview_description(app), "");
-    st.set_editor_focus(2);
+    st.set_editor_hover(2);
     let said = preview_description(app);
     assert!(
         said.contains("Nav selected item"),
@@ -594,13 +594,14 @@ fn the_preview_names_the_colour_in_focus() {
         said.contains("mainly changes"),
         "and what it changes: {said}"
     );
-    st.set_editor_focus(-1);
+    st.set_editor_hover(-1);
     assert_eq!(
         preview_description(app),
         "",
         "nothing in focus, nothing said"
     );
-    st.set_editor_focus(5);
+    st.set_editor_hover(5);
+    st.set_editor_typing(4);
     command(app, "editor-cancel", "");
     settle();
     assert_eq!(st.get_editor_focus(), -1, "closing the editor clears it");
@@ -638,6 +639,222 @@ fn pointing_at_a_colour_or_focusing_its_hex_box_puts_it_in_focus() {
     );
 }
 
+/// The hex box of the colour at `row`, by the name the row gives it.
+fn hex_box(app: &AppWindow, name: &str) -> ElementHandle {
+    ElementHandle::find_by_accessible_label(app, &format!("{name}: hex colour"))
+        .next()
+        .unwrap_or_else(|| panic!("no hex box for {name}"))
+}
+
+#[test]
+fn leaving_a_row_keeps_the_colour_being_typed_in() {
+    let ui = window(Home::new("theme-preview-stale-hover"));
+    let app = &ui.app;
+    appearance_page(app);
+    command(app, "theme-new", "");
+    settle();
+    let st = store(app);
+    let rows: Vec<_> = ElementHandle::find_by_element_type_name(app, "ThemeColourRow").collect();
+    hex_box(app, "Content background").mock_single_click(PointerEventButton::Left);
+    settle();
+    point_at(app, 2., 2.);
+    assert_eq!(
+        st.get_editor_focus(),
+        3,
+        "the hex box has the keyboard focus"
+    );
+    // The pointer visits another row: that row is shown, and once the pointer leaves it the
+    // colour being typed in is shown again (it used to go blank).
+    let (l, t, _, _) = rect(&rows[1]);
+    point_at(app, l + 40., t + 45.);
+    assert_eq!(st.get_editor_focus(), 1, "the pointed row wins");
+    point_at(app, 2., 2.);
+    assert_eq!(
+        st.get_editor_focus(),
+        3,
+        "leaving the row gives back the colour being typed in"
+    );
+    // Leaving the hex box (a click in the name box) puts nothing in focus.
+    ElementHandle::find_by_accessible_label(app, "Name")
+        .find(|e| e.accessible_role() == Some(testing::AccessibleRole::TextInput))
+        .expect("the name box")
+        .mock_single_click(PointerEventButton::Left);
+    settle();
+    point_at(app, 2., 2.);
+    assert_eq!(st.get_editor_focus(), -1, "the hex box lost the focus");
+}
+
+#[test]
+fn moving_a_picker_puts_its_colour_in_focus() {
+    let ui = window(Home::new("theme-preview-picker"));
+    let app = &ui.app;
+    appearance_page(app);
+    command(app, "theme-new", "");
+    settle();
+    let st = store(app);
+    assert_eq!(st.get_editor_focus(), -1);
+    ElementHandle::find_by_accessible_label(app, "Accent: Lightness")
+        .next()
+        .expect("the accent's lightness slider")
+        .invoke_accessible_increment_action();
+    settle();
+    assert_eq!(
+        st.get_editor_focus(),
+        5,
+        "the picker of the accent was moved"
+    );
+    command(app, "editor-cancel", "");
+    settle();
+    assert_eq!(st.get_editor_focus(), -1, "closing the editor clears it");
+}
+
+/// How many rings (of any colour) the preview draws now.
+fn rings(app: &AppWindow) -> usize {
+    settle();
+    ElementHandle::find_by_element_type_name(app, "PreviewRing").count()
+}
+
+/// Whether the ring with this id of `ThemePreview` is drawn now.
+fn ring_on(app: &AppWindow, id: &str) -> bool {
+    settle();
+    ElementHandle::find_by_element_id(app, &format!("ThemePreview::{id}")).count() == 1
+}
+
+#[test]
+fn each_colour_rings_the_parts_it_changes() {
+    let ui = window(Home::new("theme-preview-rings"));
+    let app = &ui.app;
+    appearance_page(app);
+    command(app, "theme-new", "");
+    let st = store(app);
+    assert_eq!(rings(app), 0, "no colour in focus, no ring");
+    // How many parts each colour rings in the tall preview (see `ThemeParts` and `derive()`).
+    let counts = [2, 8, 1, 3, 5, 6, 1, 2];
+    // The rings of the composer and of the chat list's title: (id, the colour that shows it).
+    let named = [
+        ("ring-title", 1),
+        ("ring-box", 3),
+        ("ring-placeholder", 4),
+        ("ring-send", 5),
+    ];
+    for (colour, count) in counts.into_iter().enumerate() {
+        st.set_editor_hover(colour as i32);
+        assert_eq!(rings(app), count, "rings for colour {colour}");
+        for (id, owner) in named {
+            assert_eq!(
+                ring_on(app, id),
+                owner == colour,
+                "{id} while colour {colour} is in focus"
+            );
+        }
+    }
+    st.set_editor_hover(-1);
+    assert_eq!(rings(app), 0, "no ring once the focus is gone");
+}
+
+#[test]
+fn a_short_preview_keeps_your_message_and_the_mention() {
+    let ui = window(Home::new("theme-preview-short"));
+    let app = &ui.app;
+    appearance_page(app);
+    command(app, "theme-new", "");
+    // A narrow, short window: the preview sits above the colours and is short.
+    app.window().set_size(LogicalSize::new(700., 640.));
+    settle();
+    let whole = rect(
+        &ElementHandle::find_by_accessible_label(app, "Theme preview")
+            .next()
+            .expect("the preview"),
+    );
+    assert!(whole.3 - whole.1 < 220., "the preview is short here");
+    assert_eq!(
+        ElementHandle::find_by_element_id(app, "ThemePreview::other").count(),
+        0,
+        "the first message is left out"
+    );
+    let mine = preview_part(app, "mine");
+    let mention = preview_part(app, "mention");
+    let composer = preview_part(app, "composer");
+    assert!(
+        mine.3 <= mention.1 + 0.5,
+        "your message is above the mention"
+    );
+    assert!(
+        mention.3 <= composer.1 + 0.5,
+        "the mention is not under the message box: {mention:?} {composer:?}"
+    );
+    // The colours' scroll area starts below the preview and caption, not under them, and ends inside
+    // the window. (The rows themselves are not compared: their position follows the scroll offset.)
+    let colours = rect(
+        &ElementHandle::find_by_element_id(app, "ThemeEditorLayer::colours")
+            .next()
+            .expect("the colours' scroll area"),
+    );
+    let whole = rect(
+        &ElementHandle::find_by_accessible_label(app, "Theme preview")
+            .next()
+            .expect("the preview"),
+    );
+    assert!(
+        colours.1 >= whole.3,
+        "the colours sit below the preview: colours {colours:?}, preview {whole:?}"
+    );
+    assert!(
+        colours.3 <= 640.5,
+        "the colours end inside the window: {colours:?}"
+    );
+}
+
+#[test]
+fn the_caption_has_room_for_two_lines() {
+    let ui = window(Home::new("theme-preview-caption"));
+    let app = &ui.app;
+    appearance_page(app);
+    command(app, "theme-new", "");
+    settle();
+    let caption = ElementHandle::find_by_element_id(app, "ThemeEditorLayer::caption")
+        .next()
+        .expect("the caption");
+    let small = app.global::<Theme>().get_font_small();
+    assert!(
+        caption.size().height >= 2. * small,
+        "two lines of {small}px fit in {}px",
+        caption.size().height
+    );
+}
+
+#[test]
+fn right_to_left_mirrors_what_is_inside_the_bubbles() {
+    let ui = window(Home::new("theme-preview-rtl-bubbles"));
+    let app = &ui.app;
+    appearance_page(app);
+    command(app, "theme-new", "");
+    let order = |app: &AppWindow| {
+        let left = |id: &str| preview_part(app, id).0;
+        (
+            left("plan-text") < left("link"),
+            left("mention-text") < left("check-text") && left("check-text") < left("code-box"),
+        )
+    };
+    assert_eq!(
+        order(app),
+        (true, true),
+        "left to right: text, then link; mention, text, code"
+    );
+    app.global::<Theme>().set_rtl(true);
+    assert_eq!(
+        order(app),
+        (false, false),
+        "right to left: the order is reversed"
+    );
+    for (inner, bubble) in [("link", "mine"), ("code-box", "mention")] {
+        let (inner, bubble) = (preview_part(app, inner), preview_part(app, bubble));
+        assert!(
+            inner.0 >= bubble.0 - 0.5 && inner.2 <= bubble.2 + 0.5,
+            "{inner:?} stays inside {bubble:?}"
+        );
+    }
+}
 #[test]
 fn a_picker_drag_out_of_gamut_snaps_back() {
     let ui = window(Home::new("theme-editor-gamut"));
