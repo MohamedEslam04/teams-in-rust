@@ -259,12 +259,10 @@ pub(super) fn start_update(w: &AppWindow, c: &mut Ctl, back_to: Option<String>) 
 pub(super) fn update_event(w: &AppWindow, c: &mut Ctl, e: Event) {
     let was_ready = c.updater.ready().is_some();
     c.updater.event(e);
-    if !was_ready && c.updater.ready().is_some() {
-        if c.updater.ready().is_some_and(|f| f.downgrade) {
-            // The user asked to go back: install the older version now.
-            restart_to_update(w, c);
-            return;
-        }
+    if !was_ready && c.updater.ready().is_some_and(|f| f.downgrade) {
+        // The user asked to go back: install the older version now.
+        restart_to_update(w, c);
+        return;
     }
     push_update(w, c);
 }
