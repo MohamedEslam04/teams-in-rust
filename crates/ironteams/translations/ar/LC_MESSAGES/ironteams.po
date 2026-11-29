@@ -1760,6 +1760,14 @@ msgstr "متوقف افتراضيًا. عند تشغيله يسأل IronTeams م
 msgid "Check for updates"
 msgstr "التحقق من التحديثات"
 
+# The update download in the top bar before it reports a percent.
+
+msgid "Updating…"
+msgstr "جارٍ التحديث…"
+
+msgid "Downloading IronTeams…"
+msgstr "جارٍ تنزيل IronTeams…"
+
 msgid "Check now"
 msgstr "التحقق الآن"
 

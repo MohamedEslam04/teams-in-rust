@@ -104,7 +104,8 @@ struct Ctl {
     updater: updater::Core,
     /// Runs the automatic update checks (kept alive here).
     _update_timer: Option<slint::Timer>,
-    /// When the download shown in the top bar started (`updates::push_update_chip`).
+    /// When the download behind the top bar chip started, or the apply that failed: an update
+    /// attempt that "Update failed" may report (`updates::push_update_chip`). `None` for a check.
     update_dl_since: Option<Instant>,
     /// The failed update has been shown in the top bar already.
     update_failed_shown: bool,
