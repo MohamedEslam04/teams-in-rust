@@ -498,6 +498,9 @@ export component ChannelPosts inherits Rectangle {
     in property <bool> loading-older;
     // The channel's name, under the thread panel's title.
     in property <string> channel;
+    // The list is at its newest post (the end the user starts from, which follows "See new
+    // posts at top"): the pane's "Jump to newest" button shows when it is not.
+    out property <bool> at-newest: posts-list.pinned;
     // The thread panel: beside the posts on a wide window, over them on a narrow one.
     property <length> panel-w: root.width < 760px ? root.width : max(400px, min(480px, root.width * 0.4));
     background: Theme.main;

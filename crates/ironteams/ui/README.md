@@ -213,6 +213,13 @@ write it) and callbacks:
 - `AppKeys` (`organisms/app_keys.slint`): the keyboard shortcuts and Esc, around the content.
 - `AppTopBar`, `AppRail`: the top bar and the app bar.
 - `ChatPaneHeader`, `MessagePane`, `NoticeBanner`: the conversation's header, messages and notice.
+  `MessagePane` ends with a button bar of constant height (44px, `bar-height`) in the layout flow:
+  "↑ New messages" (chats), "↑ Jump to first" and "↓ Jump to newest", left to right. The bar is
+  always there; buttons come and go inside it, and the list (and the Posts tab's `ChannelPosts`)
+  ends above it, so a button is never over a message and the list's height never changes with
+  the buttons. "Jump to first" sends `PeopleStore.command("jump-first", "")` in a chat and
+  `ChannelStore.command("jump-first", "")` in the Posts tab; the Posts list reports its pinned
+  state as `ChannelPosts.at-newest`, which decides "Jump to newest" there.
 - `organisms/chat_overlays.slint`: the message menu, Seen by, reaction picker, Forward,
   participants and person-card layers.
 - `organisms/app_dialogs.slint`: the small dialogs over a scrim (leave, remove history, add a

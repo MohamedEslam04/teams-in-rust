@@ -401,6 +401,63 @@ fn the_buttons_never_cover_the_newest_message() {
     );
 }
 
+// ---- the button bar ------------------------------------------------------------------
+
+/// The buttons sit in a bar under the list, in the layout flow: the list ends above the bar and
+/// keeps its height whether or not a button shows.
+#[test]
+fn the_button_bar_is_under_the_list_and_the_list_keeps_its_height() {
+    let msgs: Vec<Msg> = (0..80)
+        .map(|i| msg(&format!("m{i}"), &format!("message {i}"), false))
+        .collect();
+    let app = app_with_messages(msgs);
+    app.set_scroll_tick(app.get_scroll_tick() + 1);
+    settle();
+    let pane = ElementHandle::find_by_element_type_name(&app, "MessagePane")
+        .next()
+        .expect("the message pane");
+    let pane_bottom = pane.absolute_position().y + pane.size().height;
+    let l = list(&app);
+    let list_bottom = l.absolute_position().y + l.size().height;
+    assert!(
+        (pane_bottom - list_bottom - 44.).abs() < 0.5,
+        "the list ends 44px above the pane's bottom: pane {pane_bottom}, list {list_bottom}"
+    );
+
+    // At the newest message only "Jump to first" shows, below the list.
+    assert!(find_label(&app, "↓ Jump to newest").is_empty());
+    let first = find_label(&app, "↑ Jump to first");
+    assert_eq!(
+        first.len(),
+        1,
+        "Jump to first shows in a chat with messages"
+    );
+    assert!(
+        first[0].absolute_position().y >= list_bottom,
+        "Jump to first is over the list"
+    );
+    let height = l.size().height;
+
+    // Away from it Jump to newest joins: the same bar, the same list.
+    app.set_at_bottom(false);
+    let newest = find_label(&app, "↓ Jump to newest");
+    assert_eq!(newest.len(), 1);
+    assert!(
+        newest[0].absolute_position().y >= list_bottom,
+        "Jump to newest is over the list"
+    );
+    assert_eq!(
+        list(&app).size().height,
+        height,
+        "a button came: the list moved"
+    );
+    let (a, b) = (&first[0], &newest[0]);
+    assert!(
+        a.absolute_position().x + a.size().width <= b.absolute_position().x,
+        "Jump to first, then Jump to newest, side by side"
+    );
+}
+
 // ---- Ctrl+F ------------------------------------------------------------------------
 
 #[test]

@@ -635,6 +635,92 @@ fn scrolling_to_the_oldest_post_asks_for_an_older_page_and_keeps_the_first_card(
     );
 }
 
+/// A channel with `count` posts, opened on its Posts tab.
+fn many_posts(count: i64) -> Harness {
+    let store = Store::open_in_memory().unwrap();
+    demo::seed(&store, teams_proto::time::now_ms()).unwrap();
+    for i in 0..count {
+        store
+            .upsert_message(&row(
+                &format!("{}", 3000 + i),
+                None,
+                &format!("8:orgid:00000000-0000-0000-0000-0000000001{i:02}"),
+                &format!("Poster {i}"),
+                &format!("post number {i}"),
+                json!({}),
+            ))
+            .unwrap();
+    }
+    let h = Harness::with_store(store);
+    h.runner()(Cmd::SelectChannel(TECH.into(), TECH_TITLE.into()));
+    for ms in [16, 16, 200, 16] {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(ms));
+    }
+    h
+}
+
+/// The Posts tab shares the pane's button bar: its list ends above it, "Jump to first" asks the
+/// channel's engine side, and "Jump to newest" shows once the list is scrolled away from the
+/// newest post and takes it back.
+#[test]
+fn the_posts_tab_has_the_button_bar_with_jump_to_first_and_jump_to_newest() {
+    let h = many_posts(30);
+    let log = wire(&h);
+    let pane = ElementHandle::find_by_element_type_name(&h.app, "MessagePane")
+        .next()
+        .expect("the message pane");
+    let posts = ElementHandle::find_by_element_type_name(&h.app, "ChannelPosts")
+        .next()
+        .expect("the Posts tab");
+    let posts_bottom = posts.absolute_position().y + posts.size().height;
+    let pane_bottom = pane.absolute_position().y + pane.size().height;
+    assert!(
+        (pane_bottom - posts_bottom - 44.).abs() < 0.5,
+        "the posts end 44px above the pane's bottom: pane {pane_bottom}, posts {posts_bottom}"
+    );
+    let first = find_label(&h.app, "↑ Jump to first");
+    assert_eq!(first.len(), 1, "Jump to first shows in the Posts tab");
+    assert!(
+        first[0].absolute_position().y >= posts_bottom,
+        "Jump to first is over the posts"
+    );
+    assert!(
+        find_label(&h.app, "↓ Jump to newest").is_empty(),
+        "the list starts at its newest post"
+    );
+    click(&first[0]);
+    assert_eq!(log.borrow().last().unwrap(), "jump-first ");
+
+    // Wheel up: Jump to newest comes, and goes once it has taken the list back.
+    let (p, s) = (posts.absolute_position(), posts.size());
+    let at = LogicalPosition::new(p.x + s.width / 2., p.y + s.height / 2.);
+    for _ in 0..6 {
+        h.app.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: at,
+            delta_x: 0.,
+            delta_y: 400.,
+        });
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+    for _ in 0..16 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    }
+    let newest = find_label(&h.app, "↓ Jump to newest");
+    assert_eq!(newest.len(), 1, "scrolled away from the newest post");
+    assert!(
+        newest[0].absolute_position().y >= posts_bottom,
+        "Jump to newest is over the posts"
+    );
+    click(&newest[0]);
+    for _ in 0..16 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    }
+    assert!(
+        find_label(&h.app, "↓ Jump to newest").is_empty(),
+        "back at the newest post"
+    );
+}
+
 #[test]
 fn post_in_channel_opens_the_composer_with_a_subject_and_the_announcement_option() {
     let h = channel_harness(0);

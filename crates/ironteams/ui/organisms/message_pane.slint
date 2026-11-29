@@ -1,7 +1,8 @@
 // The conversation's messages: the list (pinned to the newest message, jumps to the unread
-// divider and to a found message), a channel's posts, the jump-to-newest and "New messages"
-// buttons, the "Jump to a date" dialog and the loading and unavailable notices.
-import { ChannelPosts } from "channel_posts.slint";
+// divider and to a found message), a channel's posts, the button bar under them ("New messages",
+// "Jump to first", "Jump to newest"), the "Jump to a date" dialog and the loading and unavailable
+// notices.
+import { ChannelPosts, ChannelStore } from "channel_posts.slint";
 import { FindStore } from "../stores/find_store.slint";
 import { JumpDateDialog } from "jump_date.slint";
 import { ListView } from "std-widgets.slint";
@@ -80,16 +81,20 @@ export component MessagePane inherits Rectangle {
     in property <int> unread-count;
     in property <int> unread-index: -1;
     vertical-stretch: 1;
-    // The list's own bottom buttons.
-    property <bool> show-newest: !root.at-bottom && root.messages.length > 0 && !root.posts-mode;
+    // The button bar under the list: always this high, so the list's height never depends on which
+    // buttons show, and the list ends above it (no button is over a message or a post).
+    property <length> bar-height: 44px;
+    // The Posts tab's list is at its newest post (`ChannelPosts.at-newest`). The list lives in an
+    // `if`, so the pane keeps what it reports.
+    property <bool> posts-at-newest: true;
+    // The bar's buttons.
+    property <bool> show-newest: root.posts-mode ? !root.posts-at-newest && ChannelStore.posts.length > 0
+        : !root.at-bottom && root.messages.length > 0;
+    property <bool> show-first: root.thread-root == "" && (root.posts-mode ? ChannelStore.posts.length > 0 : root.messages.length > 0);
     // The "New messages" divider is above the view. Rows that are not on screen only have an
     // estimated place (as for the jump to the divider), so it must be a row's height above.
     property <bool> unread-above: root.unread-index >= 0 && root.unread-index < root.messages.length && !root.posts-mode
         && msg-list.content-y + msg-list.content-height * root.unread-index / max(1, root.messages.length) + 48px < 0px;
-    // Room kept under the newest message while the "New messages" button shows, so the message
-    // can scroll above the buttons instead of ending under them (32px high, 12px from the
-    // bottom, and a gap). Jump to newest needs none: the list's end is where it goes away.
-    property <length> buttons-room: root.unread-above ? 48px : 0px;
     // Puts row `i` of the list near the top. Its place is estimated; the divider or flashed row
     // there corrects it once it is laid out (`aligning`). The list is no longer pinned to the
     // newest message: the content height changes in the same layouts that move the view, so the
@@ -105,6 +110,7 @@ export component MessagePane inherits Rectangle {
     // rebuilt under the pointer never hears that the pointer left: this tells
     // the hover card instead.
     msg-pointer := TouchArea {
+        height: parent.height - root.bar-height;
         // The hovered photo is in the list (its middle is inside the list) and
         // the pointer is no longer on it.
         function check() {
@@ -228,9 +234,8 @@ export component MessagePane inherits Rectangle {
                 root.load-older();
             }
         }
-            for m[i] in root.messages: MessageRow {
+            for m in root.messages: MessageRow {
                 m: m;
-                bottom-room: i == root.messages.length - 1 ? root.buttons-room : 0px;
                 // A wheel notch scrolls by the wheel speed, smoothly (`WheelGlide`).
                 scroll-event(e) => { return msg-glide.take(e); }
                 max-bubble: min(720px, msg-list.width * 0.75);
@@ -341,8 +346,10 @@ export component MessagePane inherits Rectangle {
     }
     if root.posts-mode: ChannelPosts {
         width: parent.width;
-        height: parent.height;
+        height: parent.height - root.bar-height;
         z: 4;
+        init => { root.posts-at-newest = self.at-newest; }
+        changed at-newest => { root.posts-at-newest = self.at-newest; }
         scroll-tick: root.scroll-tick;
         loading-older: root.loading-older;
         channel: root.current-title;
@@ -473,14 +480,18 @@ export component MessagePane inherits Rectangle {
             msg-list.recheck();
         }
     }
-    // The bottom buttons, side by side: "↑ New messages" (back to the divider) and Jump to newest.
-    if root.show-newest || root.unread-above: Rectangle {
+    // The button bar: "↑ New messages" (back to the divider, chats only), "↑ Jump to first" and
+    // "↓ Jump to newest", side by side. It is under the list, never over it, and is `bar-height`
+    // high whether or not a button shows: a button coming or going moves nothing.
+    Rectangle {
         z: 5;
-        y: parent.height - self.height - 12px;
-        height: 32px;
+        y: parent.height - self.height;
+        height: root.bar-height;
         HorizontalLayout {
             alignment: center;
             spacing: 8px;
+            padding-top: 6px;
+            padding-bottom: 6px;
             if root.unread-above: Rectangle {
                 width: unread-text.preferred-width + 28px;
                 border-radius: 16px;
@@ -498,6 +509,31 @@ export component MessagePane inherits Rectangle {
                 unread-touch := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { root.show-row(root.unread-index); }
+                }
+            }
+            if root.show-first: Rectangle {
+                width: first-text.preferred-width + 28px;
+                border-radius: 16px;
+                background: first-touch.has-hover ? Theme.surface-hover : Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                first-text := Text {
+                    text: @tr("↑ Jump to first");
+                    color: Theme.fg;
+                    font-size: 12px * Theme.font-scale;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                first-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        if root.posts-mode {
+                            ChannelStore.command("jump-first", "");
+                        } else {
+                            PeopleStore.command("jump-first", "");
+                        }
+                    }
                 }
             }
             if root.show-newest: Rectangle {
