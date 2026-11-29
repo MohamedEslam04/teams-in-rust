@@ -23,10 +23,16 @@ skipped there.
 
 ## Known gaps
 
-- Recording voice messages runs `ffmpeg` to encode the recording to AAC, and the
-  freedesktop runtime has no `ffmpeg` program, so recording says "Install ffmpeg" inside the
-  sandbox. Playing voice messages works (it is pure Rust). Bundling an ffmpeg module built with
-  only its native `aac` encoder would close the gap.
+- Recording voice messages and video clips runs `ffmpeg`, and the freedesktop runtime has no
+  `ffmpeg` program. When none can be run, IronTeams shows a "Download ffmpeg" button that fetches
+  a pinned, SHA-256-checked static build into the app's data folder
+  (`~/.var/app/io.github.mohamedeslam04.ironteams/data/ironteams/tools/ffmpeg-6.0.1/ffmpeg`) and
+  runs it from there. This has NOT been tried inside the Flatpak sandbox yet: the download needs
+  only the network permission the app already has, but whether the sandbox lets a program
+  downloaded into the data folder run is unverified (what was verified, on a plain Linux system:
+  the x86_64 build runs and lists the `aac` and `libx264` encoders). Playing voice messages works
+  either way (it is pure Rust). Bundling an ffmpeg module built with only its native `aac`
+  encoder would remove the download.
 
 ## Build
 

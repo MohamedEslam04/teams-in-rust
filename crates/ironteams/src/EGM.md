@@ -109,6 +109,7 @@ Files:
 - `[spell.rs:Speller::suggest]` pub fn suggest(&self, word: &str) -> Vec<String>; ranked, at most 5
 - `[topbar.rs:RECENT_FILE]` pub const &str = "recent-searches.json"
 - `[ui.rs:UiHandle::banner/info]` pub transient banner (error/notice), text passed through `support::error_text::plain_banner`, cleared after 8 s if unchanged
+- `[ui.rs:UiHandle::ffmpeg_banner]` pub fn(&self, text, button): the ffmpeg download offer/progress as an info banner that stays (`settings::ffmpeg_banner`, BannerAction::DownloadFfmpeg); an empty button hides it
 - `[window_state.rs:Observed]` pub struct {size, position: Option<(i32,i32)>, maximized: bool} live window snapshot
 - `[catch_up.rs:target]` pub fn(current:&str, rows:&[Row], step:Step)->Option<String>: chat to open; Next/Previous do not wrap, NextWrap/PreviousWrap do and skip the open chat
 - `[demo.rs:drive_favorites]` pub fn drive_favorites() -> HashSet<String>: initial favorite item ids
@@ -189,6 +190,7 @@ Files:
 - `[ui.rs:UiHandle::messages]` for `Scroll::Bottom` only, starts slint::Timer::single_shot (150 ms) for the second scroll tick; writes thread-local MESSAGES/MESSAGE_PRINTS (chat lists use CHAT_LISTS through `model_sync`)
 - `[window_state.rs:install]` pub fn(&AppWindow, persist: bool, key: &str, tx) -> Vec<Timer>; WindowState::load_for(key) reads saved state from disk for the account `key` (`active_account_key()` is the config's `active_token_key()`; the save timer and `capture` then write into that account's view); starts the save timer (kept in thread-local SAVE_TIMER, run only while the window is in sight, one more save when it leaves) and, when a last chat is saved (and IRONTEAMS_OPEN is unset), a 300 ms restore timer that reopens the last chat/channel with Cmd::SelectChat/SelectChannel once signed in and the window is visible (gives up after 100 ticks; `start_restore`; the General setting `start_page` picks the view via pure `start_view(pref, last_view)`: any view other than chat also starts `start_page_restore`, which calls `navigate` once signed in and visible, and the Teams start skips the chat restore (`opens_last_chat`) and hands the chat to `last-chat-id`; `capture` records the open view only after that (VIEW_SETTLED); a cache-first start has the saved chats in the sidebar already, so it finds the chat before the network answers)
 - `[main.rs:main]` disk: compat::migrate_legacy_dirs, desktop_entry::ensure (Linux), updater::backup::on_start, guard::start/healthy_in
+- `[main.rs:main]` Linux: `voice::set_downloaded_ffmpeg(backend::ffmpeg_tool::installed_path(data_dir))` right after desktop_entry::ensure, so voice messages and video clips find a downloaded ffmpeg
 - `[desktop_entry.rs:ensure]` tracing::info logging of outcome/error
 - `[loop_compose.rs:wire]` sends Cmd::SendLoop(html) on an unbounded tokio channel to the backend
 - `[send_options.rs:wire]` reads the system local clock (Local::now) on each callback; sets SendStore quick model on refresh

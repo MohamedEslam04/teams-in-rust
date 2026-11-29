@@ -3631,6 +3631,7 @@ dependencies = [
  "i-slint-backend-testing",
  "iana-time-zone",
  "image",
+ "lzma-rust2",
  "mcp",
  "notify-rust",
  "onedrive",
@@ -3648,6 +3649,7 @@ dependencies = [
  "smithay-client-toolkit 0.20.0",
  "spellbook",
  "store",
+ "tar",
  "teams-proto",
  "tempfile",
  "tokio",
@@ -4044,6 +4046,15 @@ checksum = "5c463f9c428b7fc5ec885dcd39ce4aa61e29111d0e33483f6f98c74e89d8621e"
 dependencies = [
  "lyon_geom",
  "num-traits",
+]
+
+[[package]]
+name = "lzma-rust2"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef1d73c59a56771343712b22ea5615092c612c16ba291c0979e3105dfeec4890"
+dependencies = [
+ "sha2 0.11.1",
 ]
 
 [[package]]

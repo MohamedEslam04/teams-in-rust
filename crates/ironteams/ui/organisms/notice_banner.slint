@@ -10,9 +10,11 @@ export component NoticeBanner inherits Rectangle {
     in property <bool> banner-info;
     callback dismiss-banner;
     in property <length> area-width;
+    // The action is at least 100px wide, wider for a longer label ("Download ffmpeg (about 41 MB)").
+    property <length> action-width: max(100px, action-measure.preferred-width + 16px);
     x: (root.area-width - self.width) / 2;
     y: 70px;
-    width: min(root.area-width - 40px, banner-text.preferred-width + 60px + (root.banner-action != "" ? 110px : 0px));
+    width: min(root.area-width - 40px, banner-text.preferred-width + 60px + (root.banner-action != "" ? root.action-width + 10px : 0px));
     height: 36px;
     border-radius: 6px;
     background: root.banner-info ? Theme.info-soft : Theme.danger-soft;
@@ -24,7 +26,7 @@ export component NoticeBanner inherits Rectangle {
         spacing: 8px;
         banner-text := Text { text: root.banner; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
         if root.banner-action != "": Rectangle {
-            width: 100px;
+            width: root.action-width;
             accessible-role: button;
             accessible-label: root.banner-action;
             accessible-action-default => { root.banner-action-clicked(); }
@@ -33,4 +35,6 @@ export component NoticeBanner inherits Rectangle {
         }
         IconButton { icon: @image-url("../icons/close.svg"); size: 24px; y: 6px; clicked => { root.dismiss-banner(); } }
     }
+    // Measures the action's label; never drawn.
+    action-measure := Text { text: root.banner-action; font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
 }

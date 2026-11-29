@@ -286,19 +286,26 @@ has been tried on real Windows or macOS hardware yet.
 | Start at login | XDG autostart | Run key | LaunchAgent |
 | Spell check | system Hunspell | bundled en_US and ar | bundled en_US and ar, `~/Library/Spelling` |
 | Voice messages: record, play | works | compile-only (cpal/WASAPI) | compile-only (cpal/CoreAudio) |
-| Voice messages: encode | ffmpeg | Media Foundation (tested in CI), else ffmpeg | AudioToolbox (tested in CI) |
+| Voice messages: encode | ffmpeg (a one-click download when it is missing) | Media Foundation (tested in CI), else ffmpeg | AudioToolbox (tested in CI) |
 | Call audio | works | compile-only | compile-only |
 | Camera | Camera portal / V4L2 through GStreamer | compile-only: GStreamer `mfvideosrc`, needs the GStreamer runtime | compile-only: GStreamer `avfvideosrc`, needs the GStreamer runtime |
 | Screen sharing | ScreenCast portal through GStreamer | compile-only: main screen via `d3d11screencapturesrc`, no picker, needs GStreamer | compile-only: main screen via `avfvideosrc`, no picker, needs GStreamer |
 | Remote control of a share | RemoteDesktop portal | not yet (the call window says so) | not yet (the call window says so) |
-| Video clips | ffmpeg | needs ffmpeg installed | needs ffmpeg installed |
+| Video clips | ffmpeg (a one-click download when it is missing) | needs ffmpeg installed | needs ffmpeg installed |
 | Web apps (web host) | Chromium-family browser | Edge or Chrome, compile-only | Chrome, Edge, Brave… in `/Applications`, compile-only |
 | Screen-locked presence (Away) | `org.freedesktop.ScreenSaver` | not detected | not detected |
 
-The AAC encoder: IronTeams is GPL-3.0-or-later and must not link fdk-aac, so Linux runs the system
+The AAC encoder: IronTeams is GPL-3.0-or-later and must not link fdk-aac, so Linux runs
 `ffmpeg`, while Windows and macOS use the encoder that comes with the system (Media Foundation is
 loaded at run time, so Windows N editions without the Media Feature Pack still start, and fall
-back to ffmpeg). GStreamer is not bundled: install the runtime from
+back to ffmpeg). On Linux, when no ffmpeg can be run (the AppImage, the tar.gz and the Flatpak
+ship none), recording a voice message or a video clip shows a banner with a
+"Download ffmpeg (about 41 MB)" button (19 MB on ARM): it fetches a pinned static build (ffmpeg
+6.0.1 from [johnvansickle.com](https://johnvansickle.com/ffmpeg/), GPL-3.0) for x86_64 or
+aarch64, checks its SHA-256, keeps only the `ffmpeg` program in `tools/ffmpeg-6.0.1/` of the data
+folder and runs it once before using it. Nothing is downloaded without the click. ffmpeg is looked
+up in this order: `IRONTEAMS_FFMPEG`, a copy beside the executable, the downloaded one, then
+`ffmpeg` on `PATH`. GStreamer is not bundled: install the runtime from
 [gstreamer.freedesktop.org](https://gstreamer.freedesktop.org/download/) for camera and screen
 sharing on Windows and macOS (`IRONTEAMS_GST_LAUNCH` points at another `gst-launch-1.0`).
 
@@ -311,6 +318,7 @@ sharing on Windows and macOS (`IRONTEAMS_GST_LAUNCH` points at another `gst-laun
 | `IRONTEAMS_DEMO=1` | Offline demo with sample data: no account, no network |
 | `IRONTEAMS_HOME=<dir>` | Keep config, cache and data under `<dir>` |
 | `IRONTEAMS_VIDEO_SUBSCRIBE=static` | In meetings, ask for video the older way (the latest speakers at one size) instead of by tile role |
+| `IRONTEAMS_FFMPEG=<path>` | Run this ffmpeg for voice messages and video clips instead of looking for one. Only an override: on Linux the app offers to download ffmpeg when none is found |
 
 The old `KELMA_*` names still work when the `IRONTEAMS_*` one is not set. On the first start after the
 rename, the old `kelma` config, data and cache folders are moved to `ironteams`, and a saved sign-in

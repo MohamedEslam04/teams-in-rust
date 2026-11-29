@@ -136,6 +136,8 @@ enum BannerAction {
     ReleaseNotes,
     RestartToUpdate,
     GoBack(String),
+    /// Download ffmpeg (Linux, `backend::ffmpeg_tool`).
+    DownloadFfmpeg,
 }
 
 type Shared = Rc<RefCell<Ctl>>;
