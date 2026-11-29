@@ -99,10 +99,12 @@ export component MessagePane inherits Rectangle {
     // The bar's buttons.
     property <bool> show-newest: root.posts-mode ? !root.posts-at-newest && ChannelStore.posts.length > 0
         : !root.at-bottom && root.messages.length > 0;
-    // Chats only until the Posts tab has a "jump-first" command in the engine (the navigation
-    // design's PR 4): a button that does nothing is worse than none. Hidden when the first
-    // message is already the list's top row (`at-first`).
-    property <bool> show-first: root.thread-root == "" && !root.posts-mode && root.messages.length > 0 && !root.at-first;
+    // "Jump to first" in a chat and in the Posts tab, hidden when the first message (or post) is
+    // already at the list's end on screen (`at-first`).
+    property <bool> show-first: root.thread-root == "" && (root.posts-mode ? ChannelStore.posts.length > 0 : root.messages.length > 0)
+        && !root.at-first;
+    // Home in the Posts tab: its list goes to the oldest post loaded (`ChannelPosts.oldest-tick`).
+    property <int> posts-oldest-tick;
     // The "New messages" divider is above the view. Rows that are not on screen only have an
     // estimated place (as for the jump to the divider), so it must be a row's height above.
     property <bool> unread-above: root.unread-index >= 0 && root.unread-index < root.messages.length && !root.posts-mode
@@ -257,8 +259,9 @@ export component MessagePane inherits Rectangle {
                 self.aligning = true;
                 root.load-older();
             }
-            // The same at the bottom of a window around an older message: its newer rows.
-            if self.anchored && -self.content-y + self.visible-height * 2.5 > self.content-height && root.messages.length > 0 && !root.loading-older && !self.aligning && !self.newer-asked {
+            // The same at the bottom of a window around an older message: its newer rows (the
+            // Posts tab's list asks for its own).
+            if !root.posts-mode && self.anchored && -self.content-y + self.visible-height * 2.5 > self.content-height && root.messages.length > 0 && !root.loading-older && !self.aligning && !self.newer-asked {
                 self.newer-asked = true;
                 root.load-newer();
             }
@@ -381,9 +384,12 @@ export component MessagePane inherits Rectangle {
         init => { root.posts-at-newest = self.at-newest; }
         changed at-newest => { root.posts-at-newest = self.at-newest; }
         scroll-tick: root.scroll-tick;
+        oldest-tick: root.posts-oldest-tick;
         loading-older: root.loading-older;
+        window-anchored: root.window-anchored;
         channel: root.current-title;
         load-older => { root.load-older(); }
+        load-newer => { root.load-newer(); }
         rows-shown(top, bottom) => { root.rows-shown(top, bottom); }
         react(id, k) => { root.react(id, k); }
         edit(id) => { root.edit(id); }
@@ -408,8 +414,9 @@ export component MessagePane inherits Rectangle {
         discard-send(id) => { root.discard-send(id); }
     }
     // Alt+Shift+M lands here: the arrow keys, Page Up/Down, Home and End scroll the list
-    // (Home to the oldest loaded message, End to the newest); Ctrl+Home jumps to the chat's very
-    // first message, reading its whole history.
+    // (Home to the oldest loaded message, End to the newest; in the Posts tab its list, either way
+    // round); Ctrl+Home jumps to the chat's very first message (or the channel's first post),
+    // reading its whole history.
     msg-scope := FocusScope {
         width: 0px;
         height: 0px;
@@ -421,9 +428,16 @@ export component MessagePane inherits Rectangle {
             if event.text == Key.PageUp { msg-list.content-y = min(0px, msg-list.content-y + msg-list.visible-height * 0.9); msg-list.recheck(); return accept; }
             if event.text == Key.PageDown { msg-list.content-y = min(0px, max(msg-list.visible-height - msg-list.content-height, msg-list.content-y - msg-list.visible-height * 0.9)); msg-list.recheck(); return accept; }
             if event.text == Key.Home && event.modifiers.control {
-                if root.thread-root == "" && !root.posts-mode { PeopleStore.command("jump-first", ""); }
+                if root.thread-root == "" {
+                    if root.posts-mode {
+                        ChannelStore.command("jump-first", "");
+                    } else {
+                        PeopleStore.command("jump-first", "");
+                    }
+                }
                 return accept;
             }
+            if event.text == Key.Home && root.posts-mode { root.posts-oldest-tick += 1; return accept; }
             if event.text == Key.Home { msg-list.content-y = 0px; msg-list.recheck(); return accept; }
             if event.text == Key.End {
                 root.scroll-tick += 1;
@@ -621,13 +635,15 @@ export component MessagePane inherits Rectangle {
             }
         }
     }
-    // The Posts tab shows its own line (posts load at the top or the bottom). A jump to the first
-    // message or a date counts what it has read and can be stopped; when a page still fails after
-    // its retries, the line says how far it got and offers Retry (which goes on from the pages
-    // already read) and Dismiss.
-    if (root.loading-older || root.nav-error >= 0) && !root.posts-mode: older-pill := Rectangle {
+    // While older history is read. A jump to the first message (or post) or a date counts what it
+    // has read and can be stopped; when a page still fails after its retries, the line says how
+    // far it got and offers Retry (which goes on from the pages already read) and Dismiss. In the
+    // Posts tab it sits below the "Post in channel" bar, or above the button bar when older posts
+    // load at the bottom (newest posts on top).
+    if root.loading-older || root.nav-error >= 0: older-pill := Rectangle {
         property <bool> failed: root.nav-error >= 0 && !root.loading-older;
-        y: 8px;
+        z: 6;
+        y: !root.posts-mode ? 8px : (ChannelStore.newest-top ? parent.height - root.bar-height - self.height - 8px : 52px);
         height: 24px;
         width: max(200px, older-row.preferred-width);
         x: (parent.width - self.width) / 2;
@@ -643,8 +659,11 @@ export component MessagePane inherits Rectangle {
                 Spinner { }
             }
             Text {
-                text: older-pill.failed ? @tr("Couldn't read older messages ({} read)", root.nav-error)
-                    : (root.loading-progress > 0 ? @tr("Loading older messages… ({} read)", root.loading-progress) : @tr("Loading older messages…"));
+                text: root.posts-mode
+                    ? (older-pill.failed ? @tr("Couldn't read older posts ({} read)", root.nav-error)
+                        : (root.loading-progress > 0 ? @tr("Loading older posts… ({} read)", root.loading-progress) : @tr("Loading older posts…")))
+                    : (older-pill.failed ? @tr("Couldn't read older messages ({} read)", root.nav-error)
+                        : (root.loading-progress > 0 ? @tr("Loading older messages… ({} read)", root.loading-progress) : @tr("Loading older messages…")));
                 color: older-pill.failed ? Theme.danger-text : Theme.fg-muted;
                 font-size: 12px * Theme.font-scale;
                 vertical-alignment: center;

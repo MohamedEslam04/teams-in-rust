@@ -550,9 +550,11 @@ impl Engine {
         if thread.is_some() {
             return Ok(());
         }
-        // `done`: the server has nothing older than the oldest stored row. A window a jump left
-        // short of that row still takes the stored rows above it.
+        // `done`: the server has nothing older than the oldest stored row (for a channel: its
+        // first post was read). A window a jump left short of that row still takes the stored rows
+        // above it.
         if window.is_anchored() {
+            let done = done || self.history_started(&conv);
             return self.load_older_anchored(&conv, window, done).await;
         }
         // The list asks near the top, and now from 1.5 screens away: history that already ended
@@ -629,8 +631,10 @@ impl Engine {
 
     /// [`Self::load_older`] for a window anchored on a message: `PAGE` more rows above it from
     /// the store (holes in them read first), one page from the server when the store has nothing
-    /// older and the server may have more (not `done`), and the newest rows go past
-    /// [`WINDOW_ROWS`]. The row that was first stays in place.
+    /// older and the server may have more (not `done`; a channel reads on past pages of replies
+    /// only, `older_posts`), and the newest rows go past [`WINDOW_ROWS`]. The row that was first
+    /// stays in place (in a Posts tab, the post at the view's top: with the newest posts on top
+    /// the newest rows that go are above it).
     async fn load_older_anchored(
         self: &Arc<Self>,
         conv: &str,
@@ -666,6 +670,7 @@ impl Engine {
         let above = rows.iter().filter(|r| r.compose_ms < anchor_ms).count();
         let oldest_read = rows.first().map(|r| r.compose_ms);
         let offline = self.offline.load(std::sync::atomic::Ordering::Relaxed);
+        let channel = self.is_channel(conv);
         // The store has nothing older than the window (no hole stopped it): the server's next page,
         // as the newest window reads it.
         if above < before + PAGE
@@ -674,17 +679,23 @@ impl Engine {
             && let Some(oldest) = oldest_read.filter(|ms| Some(*ms) == store_start)
         {
             self.ui.loading_older(true);
-            let page = self.client.messages(conv, Some(oldest), PAGE as u32).await;
-            self.ui.loading_older(false);
-            match page {
-                Ok(page) if page.messages.is_empty() => {
-                    self.view.lock().unwrap().older_done = true;
+            if channel {
+                self.older_posts(conv, oldest).await;
+                self.ui.loading_older(false);
+                rows = window_rows(&self.store.lock().unwrap(), conv, 0, grown);
+            } else {
+                let page = self.client.messages(conv, Some(oldest), PAGE as u32).await;
+                self.ui.loading_older(false);
+                match page {
+                    Ok(page) if page.messages.is_empty() => {
+                        self.view.lock().unwrap().older_done = true;
+                    }
+                    Ok(page) => {
+                        self.store_messages(&page.messages, None);
+                        rows = window_rows(&self.store.lock().unwrap(), conv, 0, grown);
+                    }
+                    Err(err) => tracing::warn!(%err, "reading older messages failed"),
                 }
-                Ok(page) => {
-                    self.store_messages(&page.messages, None);
-                    rows = window_rows(&self.store.lock().unwrap(), conv, 0, grown);
-                }
-                Err(err) => tracing::warn!(%err, "reading older messages failed"),
             }
         }
         let last_is_newest = self.is_newest_row(conv, rows.last());
@@ -692,7 +703,7 @@ impl Engine {
         let Some(next) = next_window(&times, anchor_ms, false, last_is_newest) else {
             return Ok(());
         };
-        {
+        let keep = {
             let mut v = self.view.lock().unwrap();
             if v.current.as_deref() != Some(conv) || v.window != window || next.window == window {
                 return Ok(());
@@ -703,6 +714,10 @@ impl Engine {
                 v.limit = next.limit;
             }
             v.window = next.window;
+            channel.then(|| shown_top(&v, conv)).flatten()
+        };
+        if let Some(id) = keep {
+            self.keep_post_in_view(id);
         }
         self.mark(|d| d.messages = true);
         Ok(())
@@ -746,7 +761,8 @@ impl Engine {
         let Some(next) = next_window(&times, anchor_ms, true, last_is_newest) else {
             return Ok(());
         };
-        {
+        let channel = self.is_channel(&conv);
+        let keep = {
             let mut v = self.view.lock().unwrap();
             if v.current.as_deref() != Some(conv.as_str())
                 || v.window != window
@@ -763,6 +779,12 @@ impl Engine {
                 v.limit = next.limit;
             }
             v.window = next.window;
+            // The Posts tab keeps the post at the view's top in place: the newer rows come in
+            // above it with the newest posts on top, and the oldest go above it without.
+            channel.then(|| shown_top(&v, &conv)).flatten()
+        };
+        if let Some(id) = keep {
+            self.keep_post_in_view(id);
         }
         self.mark(|d| d.messages = true);
         Ok(())
@@ -772,21 +794,9 @@ impl Engine {
     /// it and the rest of [`WINDOW_ROWS`] from it on, stopping at a hole in the cache; or, when
     /// that reaches the newest stored row, the newest window of those rows (the list follows the
     /// chat again once it is at the bottom). Returns the window and, for a newest one, its
-    /// `limit`. A channel's Posts tab has no anchored window yet: the newest rows down to the
-    /// target, as before.
+    /// `limit`. A channel's Posts tab lands the same way (its rows are its posts).
     pub(super) fn landing_window(&self, conv: &str, anchor_ms: i64) -> (Window, usize) {
         let st = self.store.lock().unwrap();
-        let channel = st
-            .conversation(conv)
-            .ok()
-            .flatten()
-            .is_some_and(|c| c.kind == ConvKind::Channel);
-        if channel {
-            let below = st
-                .messages_around(conv, anchor_ms, 0, usize::MAX)
-                .map_or(0, |r| r.len());
-            return (Window::Newest, below + LAND_BEFORE);
-        }
         let target = Window::Anchored {
             anchor_ms,
             before: LAND_BEFORE,
@@ -806,6 +816,14 @@ impl Engine {
     fn is_newest_row(&self, conv: &str, row: Option<&MessageRow>) -> bool {
         let newest = newest_row_id(&self.store.lock().unwrap(), conv);
         row.is_some_and(|r| Some(&r.id) == newest.as_ref())
+    }
+}
+
+/// The row at the top of the open list `conv` as the list last reported it (`Cmd::RowsShown`).
+fn shown_top(v: &super::View, conv: &str) -> Option<String> {
+    match &v.shown {
+        Some((c, top, _)) if c == conv && !top.is_empty() => Some(top.clone()),
+        _ => None,
     }
 }
 

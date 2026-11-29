@@ -90,10 +90,12 @@ impl PeopleCmd {
 
 /// The jump that the error line's Retry runs again.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) enum NavRetry {
+pub(in crate::backend) enum NavRetry {
     First,
     /// The day as the user typed it (`YYYY-MM-DD` or `days:N`).
     Date(String),
+    /// "Jump to first" in a channel's Posts tab (`Engine::jump_to_first_post`).
+    PostsFirst,
 }
 
 /// The New chat pane's state.

@@ -125,6 +125,12 @@ impl Engine {
         latest && self.current_chat().as_deref() == Some(conv)
     }
 
+    /// The number of the latest jump, for a read that is no jump of its own but stops with one
+    /// (a newer jump, Stop, another chat): the Posts tab's scroll-up read (`older_posts`).
+    pub(in crate::backend) fn nav_seq(&self) -> u64 {
+        self.people.lock().unwrap().nav_seq
+    }
+
     /// The loading line of the jump numbered `seq`, with the count of messages read so far.
     pub(in crate::backend) fn nav_pill(&self, seq: u64, read: usize) {
         {
@@ -186,7 +192,7 @@ impl Engine {
     /// After the walk of the jump numbered `seq`: true when it got far enough to land. A stopped
     /// jump ends quietly. A failed one turns the loading line into the error line, with the count
     /// read and Retry (which runs `retry`), unless the chat was left meanwhile.
-    fn walk_ended(
+    pub(in crate::backend) fn walk_ended(
         &self,
         conv: &str,
         seq: u64,
@@ -219,6 +225,7 @@ impl Engine {
         match retry {
             Some(NavRetry::First) => self.jump_to_first().await,
             Some(NavRetry::Date(day)) => self.jump_to_date(&day).await,
+            Some(NavRetry::PostsFirst) => self.jump_to_first_post().await,
             None => Ok(()),
         }
     }
@@ -238,7 +245,11 @@ impl Engine {
 
     /// Reads the holes in the cache that the window of a jump to the row composed at `anchor_ms`
     /// reaches into (`Engine::landing_window`), as paging does.
-    async fn fill_landing_gaps(self: &Arc<Self>, conv: &str, anchor_ms: i64) {
+    pub(in crate::backend) async fn fill_landing_gaps(
+        self: &Arc<Self>,
+        conv: &str,
+        anchor_ms: i64,
+    ) {
         let range = GapRange::Around {
             anchor_ms,
             before: LAND_BEFORE,
@@ -399,7 +410,13 @@ impl Engine {
     /// highlights it; with `fade` the highlight goes after 3 s (else [`Self::clear_flash`] takes
     /// it away). The list holds a window around the message (`Engine::landing_window`), not every
     /// row down to it from the newest one.
-    fn land_on_row(self: &Arc<Self>, conv: &str, id: &str, anchor_ms: i64, fade: bool) {
+    pub(in crate::backend) fn land_on_row(
+        self: &Arc<Self>,
+        conv: &str,
+        id: &str,
+        anchor_ms: i64,
+        fade: bool,
+    ) {
         let (window, limit) = self.landing_window(conv, anchor_ms);
         {
             let mut v = self.view.lock().unwrap();

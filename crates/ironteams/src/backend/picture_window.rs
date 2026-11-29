@@ -80,18 +80,29 @@ impl Engine {
     }
 
     /// Tells the window whether "Jump to first" has nowhere to go (`at-first`), when that changed:
-    /// the server has nothing older than the oldest stored row (`older_done`), the last render of
-    /// the chat began with that row (`holds_first`) and the list's top row is it.
+    /// the server has nothing older than the oldest stored row (`older_done`, or for a channel its
+    /// first post was read), the last render began with that row (`holds_first`) and the list
+    /// shows it at its end: its top row, or in a Posts tab with the newest posts on top its bottom
+    /// row.
     pub(super) fn push_at_first(&self) {
+        let current = self.view.lock().unwrap().current.clone();
+        let started = current.is_some_and(|c| self.history_started(&c));
         let changed = {
             let mut v = self.view.lock().unwrap();
-            let top_is_first = match (&v.shown, &v.current, v.shown_order.first()) {
-                (Some((conv, top, _)), Some(current), Some(first)) => {
-                    conv == current && top == first
+            let first_shown = match (&v.shown, &v.current, v.shown_order.first()) {
+                (Some((conv, top, bottom)), Some(current), Some(first)) if conv == current => {
+                    if v.posts_newest_top == Some(true) {
+                        bottom == first
+                    } else {
+                        top == first
+                    }
                 }
                 _ => false,
             };
-            let at_first = v.thread_root.is_none() && v.older_done && v.holds_first && top_is_first;
+            let at_first = v.thread_root.is_none()
+                && (v.older_done || started)
+                && v.holds_first
+                && first_shown;
             let changed = v.at_first != at_first;
             v.at_first = at_first;
             changed.then_some(at_first)

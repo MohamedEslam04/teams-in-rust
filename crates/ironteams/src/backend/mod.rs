@@ -331,6 +331,9 @@ struct View {
     holds_first: bool,
     /// What the window last showed as `at-first` ("Jump to first" has nowhere to go).
     at_first: bool,
+    /// The last render showed a channel's Posts tab: whether its newest posts are on top (then
+    /// its first post is at the list's bottom). `None` for a chat.
+    posts_newest_top: Option<bool>,
     /// New messages that arrived while scrolled up; shown on the jump button.
     new_count: usize,
     /// The delivery option of the next message: "Mark as important" or "Set delivery options"

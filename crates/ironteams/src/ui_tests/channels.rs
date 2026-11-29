@@ -659,13 +659,58 @@ fn many_posts(count: i64) -> Harness {
     h
 }
 
-/// The Posts tab shares the pane's button bar: its list ends above it, "Jump to first" stays
-/// hidden until the engine has a Posts jump (navigation design, PR 4), and "Jump to newest"
-/// shows once the list is scrolled away from the newest post and takes it back.
+/// Whether the card of the post by `name` (`many_posts`) is on screen in the Posts tab.
+fn post_on_screen(app: &AppWindow, name: &str) -> bool {
+    let posts = ElementHandle::find_by_element_type_name(app, "ChannelPosts")
+        .next()
+        .expect("the Posts tab");
+    let (top, bottom) = (
+        posts.absolute_position().y,
+        posts.absolute_position().y + posts.size().height,
+    );
+    posts
+        .query_descendants()
+        .match_accessible_label(format!("Open profile of {name}"))
+        .find_all()
+        .iter()
+        .any(|e| {
+            let y = e.absolute_position().y;
+            y >= top && y < bottom
+        })
+}
+
+fn chord(app: &AppWindow, mods: &[Key], text: impl Into<SharedString>) {
+    let text = text.into();
+    for m in mods {
+        key(app, *m, true);
+    }
+    key(app, text.clone(), true);
+    key(app, text, false);
+    for m in mods.iter().rev() {
+        key(app, *m, false);
+    }
+}
+
+/// What Alt+Shift+M does: the keyboard goes to the message pane (Home, End, Ctrl+Home).
+fn focus_messages(app: &AppWindow) {
+    app.set_msg_focus_tick(app.get_msg_focus_tick() + 1);
+    testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+}
+
+/// Lets the list lay out the cards around a new position and correct itself.
+fn settle_list() {
+    for _ in 0..16 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    }
+}
+
+/// The Posts tab shares the pane's button bar: its list ends above it, "Jump to first" is there
+/// and takes the list to the channel's first post, and "Jump to newest" shows once the list is
+/// scrolled away from the newest post and takes it back.
 #[test]
-fn the_posts_tab_has_the_button_bar_with_jump_to_newest_and_no_jump_to_first_yet() {
+fn the_posts_tab_has_the_button_bar_with_jump_to_first_and_jump_to_newest() {
     let h = many_posts(30);
-    let _log = wire(&h);
+    let log = wire(&h);
     let pane = ElementHandle::find_by_element_type_name(&h.app, "MessagePane")
         .next()
         .expect("the message pane");
@@ -678,9 +723,11 @@ fn the_posts_tab_has_the_button_bar_with_jump_to_newest_and_no_jump_to_first_yet
         (pane_bottom - posts_bottom - 44.).abs() < 0.5,
         "the posts end 44px above the pane's bottom: pane {pane_bottom}, posts {posts_bottom}"
     );
+    let first = find_label(&h.app, "↑ Jump to first");
+    assert_eq!(first.len(), 1, "Jump to first shows in the Posts tab");
     assert!(
-        find_label(&h.app, "↑ Jump to first").is_empty(),
-        "no Jump to first in the Posts tab until the engine can do it (PR 4)"
+        first[0].absolute_position().y >= posts_bottom,
+        "Jump to first is over the posts"
     );
     assert!(
         find_label(&h.app, "↓ Jump to newest").is_empty(),
@@ -715,6 +762,157 @@ fn the_posts_tab_has_the_button_bar_with_jump_to_newest_and_no_jump_to_first_yet
         find_label(&h.app, "↓ Jump to newest").is_empty(),
         "back at the newest post"
     );
+
+    // Jump to first: the engine (no network here) lands on the first stored post, highlighted,
+    // and the list shows its card.
+    assert!(!post_on_screen(&h.app, "Poster 0"));
+    let ticks = cs(&h.app).get_land_tick();
+    click(&find_label(&h.app, "↑ Jump to first")[0]);
+    assert_eq!(log.borrow().last().unwrap(), "jump-first ");
+    assert_eq!(cs(&h.app).get_land_tick(), ticks + 1, "the list goes there");
+    assert_eq!(cs(&h.app).get_land_index(), 0);
+    let flashed: Vec<String> = cs(&h.app)
+        .get_posts()
+        .iter()
+        .filter(|p| p.post.flash)
+        .map(|p| p.post.id.to_string())
+        .collect();
+    assert_eq!(flashed, ["3000"], "the first post is highlighted");
+    settle_list();
+    assert!(post_on_screen(&h.app, "Poster 0"), "the first post shows");
+    assert!(
+        !post_on_screen(&h.app, "Poster 29"),
+        "the newest is scrolled away"
+    );
+}
+
+/// With the keyboard in the message pane (Alt+Shift+M), Home and End scroll the Posts tab's list to its oldest and newest post (in
+/// either order of "See new posts at top"), and Ctrl+Home is "Jump to first".
+#[test]
+fn home_end_and_ctrl_home_work_in_the_posts_tab() {
+    for newest_top in [false, true] {
+        let h = many_posts(30);
+        let log = wire(&h);
+        h.runner()(Cmd::Channels(ChannelCmd::Order(newest_top)));
+        settle_list();
+        assert!(
+            post_on_screen(&h.app, "Poster 29"),
+            "newest on top: {newest_top}"
+        );
+
+        focus_messages(&h.app);
+        chord(&h.app, &[], Key::Home);
+        settle_list();
+        assert!(
+            post_on_screen(&h.app, "Poster 0"),
+            "newest on top: {newest_top}: Home goes to the oldest post"
+        );
+        assert!(!post_on_screen(&h.app, "Poster 29"));
+
+        chord(&h.app, &[], Key::End);
+        settle_list();
+        assert!(
+            post_on_screen(&h.app, "Poster 29"),
+            "newest on top: {newest_top}: End goes back to the newest post"
+        );
+        assert!(!post_on_screen(&h.app, "Poster 0"));
+
+        let before = log.borrow().len();
+        chord(&h.app, &[Key::Control], Key::Home);
+        assert_eq!(log.borrow().len(), before + 1);
+        assert_eq!(log.borrow().last().unwrap(), "jump-first ");
+    }
+}
+
+/// A list holding a window around an older post asks the engine for newer posts once it comes
+/// near its newer end (the bottom, or the top with the newest posts on top), once per approach.
+#[test]
+fn an_anchored_posts_list_asks_for_newer_posts_once_near_its_newer_end() {
+    for newest_top in [false, true] {
+        let h = many_posts(60);
+        let _log = wire(&h);
+        h.runner()(Cmd::Channels(ChannelCmd::Order(newest_top)));
+        settle_list();
+        let asked = Rc::new(RefCell::new(0));
+        {
+            let a = asked.clone();
+            h.app.on_load_newer(move || *a.borrow_mut() += 1);
+        }
+        h.app.set_window_anchored(true);
+        // To the oldest post, far from the newer end.
+        focus_messages(&h.app);
+        chord(&h.app, &[], Key::Home);
+        settle_list();
+        assert_eq!(
+            *asked.borrow(),
+            0,
+            "newest on top: {newest_top}: far from the newer end nothing is asked"
+        );
+
+        // Wheel toward the newer end, past where it asks.
+        let posts = posts_list(&h.app);
+        let (p, s) = (posts.absolute_position(), posts.size());
+        let at = LogicalPosition::new(p.x + s.width / 2., p.y + s.height / 2.);
+        for _ in 0..40 {
+            h.app.window().dispatch_event(WindowEvent::PointerScrolled {
+                position: at,
+                delta_x: 0.,
+                delta_y: if newest_top { 400. } else { -400. },
+            });
+            testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+        }
+        assert_eq!(
+            *asked.borrow(),
+            1,
+            "newest on top: {newest_top}: asked once near the newer end"
+        );
+        assert!(
+            !find_label(&h.app, "↓ Jump to newest").is_empty(),
+            "newest on top: {newest_top}: the end of the window is not the newest post"
+        );
+    }
+}
+
+/// While older posts are read (a jump, or the list reaching its oldest post) the Posts tab shows
+/// the pane's loading line with Stop, not a line of its own; a jump that failed shows the error
+/// line with Retry.
+#[test]
+fn the_posts_tab_shows_the_panes_loading_line_and_error_line() {
+    let h = many_posts(30);
+    let line_button =
+        |id: &str| ElementHandle::find_by_element_id(&h.app, &format!("MessagePane::{id}")).next();
+    assert!(line_button("stop-touch").is_none());
+
+    h.app.set_loading_older(true);
+    testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    assert_eq!(
+        find_label(&h.app, "Loading older posts…").len(),
+        1,
+        "one loading line"
+    );
+    h.app.set_loading_progress(120);
+    testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    assert_eq!(
+        find_label(&h.app, "Loading older posts… (120 read)").len(),
+        1
+    );
+    let stop = line_button("stop-touch").expect("Stop on the loading line");
+    assert_eq!(stop.accessible_label().as_deref(), Some("Stop"));
+    // Below the "Post in channel" bar, over the posts.
+    let pill = line_button("older-pill").expect("the loading line");
+    let posts = posts_list(&h.app);
+    assert!(pill.absolute_position().y >= posts.absolute_position().y);
+
+    h.app.set_loading_older(false);
+    h.app.set_loading_progress(0);
+    h.app.set_nav_error(240);
+    testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    assert_eq!(
+        find_label(&h.app, "Couldn't read older posts (240 read)").len(),
+        1
+    );
+    let retry = line_button("retry-touch").expect("Retry on the error line");
+    assert_eq!(retry.accessible_label().as_deref(), Some("Retry"));
 }
 
 #[test]

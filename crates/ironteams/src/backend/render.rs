@@ -1035,10 +1035,9 @@ impl Engine {
                 }
                 None => super::sync::window_rows(&st, &conv, limit, window),
             };
-            // The chat's list starts with its oldest stored row ("Jump to first" may have nowhere
-            // to go, `push_at_first`). The Posts tab is left to its own list.
+            // The list (a chat's, or the Posts tab's) starts with its oldest stored row ("Jump to
+            // first" may have nowhere to go, `push_at_first`).
             let holds_first = thread.is_none()
-                && !is_channel
                 && rows.first().is_some_and(|r| {
                     st.oldest_compose_ms(&conv).ok().flatten() == Some(r.compose_ms)
                 });
@@ -1073,7 +1072,13 @@ impl Engine {
             };
             (rows, is_channel, counts, marker, failed, saved, holds_first)
         };
-        self.view.lock().unwrap().holds_first = holds_first;
+        // The Posts tab's order: with the newest posts on top its first post is at the bottom.
+        let posts_newest_top = (is_channel && thread.is_none()).then(|| self.newest_top());
+        {
+            let mut v = self.view.lock().unwrap();
+            v.holds_first = holds_first;
+            v.posts_newest_top = posts_newest_top;
+        }
         // Meeting events another row says again are left out (backend/meeting_cards.rs).
         let (visible, plan) = super::meeting_cards::visible_rows(&rows);
         // A window anchored on an older message holds old call events: whether a call is going on
@@ -1125,13 +1130,15 @@ impl Engine {
                 near,
             },
         );
+        // A jump from the pinned banner scrolls to its row like the unread divider does; in the
+        // Posts tab the list scrolls to the post's card.
+        let jump = self.take_jump(&mut out);
         if is_channel && thread.is_none() {
-            self.render_posts(&conv, &rows, &out);
+            let land = jump.map(|i| out[i].id.clone());
+            self.render_posts(&conv, &rows, &out, land.as_deref());
         } else {
             self.ui.posts_inactive();
         }
-        // A jump from the pinned banner scrolls to its row like the unread divider does.
-        let jump = self.take_jump(&mut out);
         let mode = {
             let mut v = self.view.lock().unwrap();
             let anchor = v

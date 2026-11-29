@@ -1,8 +1,9 @@
-//! Older history for the jumps (to the first message, to a date): one page request with its
-//! retries ([`fetch_with_retry`], [`Engine::fetch_page`]) and the loop that walks a conversation
-//! back from its oldest stored message ([`walk`], [`Engine::walk_back`]). A page that fails for a
-//! moment is asked for again before the jump gives up, and the pages read stay stored, so running
-//! the jump again goes on from where it stopped (docs/designs/conversation-navigation.md).
+//! Older history for the jumps (to the first message, to a date, to a channel's first post): one
+//! page request with its retries ([`fetch_with_retry`], [`Engine::fetch_page`]) and the loop that
+//! walks a conversation back from its oldest stored message ([`walk`], [`Engine::walk_back`]). A
+//! page that fails for a moment is asked for again before the jump gives up, and the pages read
+//! stay stored, so running the jump again goes on from where it stopped
+//! (docs/designs/conversation-navigation.md).
 
 use super::{Engine, PAGE};
 use std::future::Future;
@@ -190,6 +191,8 @@ where
 pub(in crate::backend) enum JumpKind {
     First,
     Date,
+    /// "Jump to first" in a channel's Posts tab.
+    PostsFirst,
 }
 
 /// How a jump ended, as its log line says.
@@ -260,6 +263,7 @@ impl JumpKind {
         match self {
             JumpKind::First => "first",
             JumpKind::Date => "date",
+            JumpKind::PostsFirst => "posts_first",
         }
     }
 }
@@ -753,6 +757,13 @@ mod tests {
         assert_eq!(short_conv("19:abcdefghijkl@thread.v2"), "abcdefgh");
         assert_eq!(short_conv("48:notes"), "48:notes");
         assert_eq!(short_conv(""), "");
+    }
+
+    #[test]
+    fn the_log_names_each_kind_of_jump() {
+        assert_eq!(JumpKind::First.name(), "first");
+        assert_eq!(JumpKind::Date.name(), "date");
+        assert_eq!(JumpKind::PostsFirst.name(), "posts_first");
     }
 
     #[test]

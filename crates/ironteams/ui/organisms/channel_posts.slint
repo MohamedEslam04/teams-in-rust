@@ -48,6 +48,10 @@ export global ChannelStore {
     // where it was. Rust bumps the tick.
     in property <int> anchor-index: -1;
     in property <int> anchor-tick;
+    // A jump landed on the card at `land-index` ("Jump to first"): the list scrolls to it. Rust
+    // bumps the tick.
+    in property <int> land-index: -1;
+    in property <int> land-tick;
     // The post whose thread the panel shows ("" when it is closed).
     in-out property <string> thread-id;
     // The thread as Rust read it: it is the open one when `thread-post.id` is `thread-id`.
@@ -57,7 +61,8 @@ export global ChannelStore {
     in-out property <string> thread-text;
     in-out property <bool> thread-focus;
     in-out property <int> thread-focus-tick;
-    // Names: thread, close-thread, reply, follow, unfollow, follow-msg, order, announce.
+    // Names: thread, close-thread, reply, follow, unfollow, follow-msg, order, announce,
+    // jump-first.
     callback command(string, string);
 
     // Opens a post's thread in the panel; `focus` puts the cursor in its composer.
@@ -490,12 +495,20 @@ export component ChannelPosts inherits Rectangle {
     callback retry-send(string);
     callback discard-send(string);
     callback load-older();
+    // A list holding a window around an older post (`window-anchored`) nears its newer end.
+    callback load-newer();
     // The posts at the list's top and bottom edges (`MessagePane.rows-shown`).
     callback rows-shown(string, string);
     // Bumped when the conversation opens (and when End is pressed): back to the newest post.
     in property <int> scroll-tick;
-    // The next older page is being read.
+    // Bumped by Home: to the oldest post loaded (the top, or the bottom with the newest posts on
+    // top).
+    in property <int> oldest-tick;
+    // The next older page is being read (the pane shows the loading line).
     in property <bool> loading-older;
+    // The list holds a window around an older post (a jump's target), not the newest posts: it is
+    // never pinned to the newest post and asks for newer posts near its newer end.
+    in property <bool> window-anchored;
     // The channel's name, under the thread panel's title.
     in property <string> channel;
     // The list is at its newest post (the end the user starts from, which follows "See new
@@ -552,10 +565,58 @@ export component ChannelPosts inherits Rectangle {
             function to-newest() {
                 self.content-y = ChannelStore.newest-top ? 0px : min(0px, self.visible-height - self.content-height);
             }
-            // Whether the view is at the newest post, as the user left it.
+            // Whether the view is at the newest post, as the user left it. The newer end of a
+            // window around an older post is not the newest post.
             function recheck() {
-                self.pinned = ChannelStore.newest-top ? self.content-y >= -4px : self.content-y <= self.visible-height - self.content-height + 4px;
+                self.pinned = !self.anchored && (ChannelStore.newest-top ? self.content-y >= -4px : self.content-y <= self.visible-height - self.content-height + 4px);
             }
+            // A window around an older post: newer posts coming in at its newer end would pull the
+            // view along with them if it were pinned there.
+            property <bool> anchored: root.window-anchored;
+            changed anchored => {
+                if self.anchored {
+                    self.pinned = false;
+                }
+            }
+            // Newer posts were asked for (`load-newer`); again once they had time to land.
+            property <bool> newer-asked: false;
+            function ask-newer() {
+                if self.anchored && !self.newer-asked && ChannelStore.posts.length > 0 {
+                    self.newer-asked = true;
+                    root.load-newer();
+                }
+            }
+            // The list goes to card `land-to` (a jump's landing, `ChannelStore.land-tick`, or Home,
+            // `oldest-tick`) at once and again once the cards around it are laid out
+            // (`land-again`), and only then follows the user's scrolling again (`landing`).
+            property <int> l-tick: ChannelStore.land-tick;
+            property <int> o-tick: root.oldest-tick;
+            property <int> land-to: -1;
+            property <bool> landing: false;
+            property <bool> land-again: false;
+            function land() {
+                if self.land-to <= 0 {
+                    self.content-y = 0px;
+                } else if self.land-to >= ChannelStore.posts.length - 1 {
+                    // The last card (the first post with the newest posts on top): the bottom.
+                    self.content-y = min(0px, self.visible-height - self.content-height);
+                } else {
+                    // From below the card goes to the view's top edge.
+                    self.content-y = -1000000px;
+                    self.ensure-row-visible(self.land-to, ScrollBehavior.instant);
+                }
+            }
+            function land-on(i: int) {
+                posts-glide.stop();
+                self.pinned = false;
+                self.landing = true;
+                self.land-again = true;
+                self.land-to = i;
+                self.land();
+            }
+            changed l-tick => { self.land-on(ChannelStore.land-index); }
+            // Home: the oldest post loaded (the bottom card with the newest posts on top).
+            changed o-tick => { self.land-on(ChannelStore.newest-top ? ChannelStore.posts.length - 1 : 0); }
             function ask-older() {
                 if !self.asked && !root.loading-older && ChannelStore.posts.length > 0 {
                     self.asked = true;
@@ -612,13 +673,13 @@ export component ChannelPosts inherits Rectangle {
             }
             // The pane got taller or shorter (the composer, the window) while at the newest post.
             changed visible-height => {
-                if self.pinned && !self.anchoring {
+                if self.pinned && !self.anchoring && !self.landing {
                     self.to-newest();
                 }
             }
             changed content-height => {
                 self.seen-height = self.content-height;
-                if self.pinned && !self.anchoring {
+                if self.pinned && !self.anchoring && !self.landing {
                     self.to-newest();
                 }
                 // Too few posts to scroll: the older ones are read at once.
@@ -627,15 +688,22 @@ export component ChannelPosts inherits Rectangle {
                 }
             }
             changed content-y => {
-                if self.content-height == self.seen-height {
+                if self.content-height == self.seen-height && !self.landing {
                     self.recheck();
                 }
                 // Near the oldest post (the top, or the bottom with the newest posts on top). Not
                 // earlier: the card that was first goes back to the top of the view when the
                 // older page lands, which is where the user is only when they reached it.
-                if !self.pinned && !self.anchoring && self.content-height > self.visible-height + 40px
+                if !self.pinned && !self.anchoring && !self.landing && self.content-height > self.visible-height + 40px
                     && (ChannelStore.newest-top ? self.content-y < self.visible-height - self.content-height + 40px : self.content-y > -40px) {
                     self.ask-older();
+                }
+                // Within a screen and a half of the newer end of a window around an older post
+                // (the bottom, or the top with the newest posts on top), as the chat list asks:
+                // its newer posts, which come in before that end is reached.
+                if !self.anchoring && !self.landing
+                    && (ChannelStore.newest-top ? self.content-y > -(self.visible-height * 1.5) : -self.content-y + self.visible-height * 2.5 > self.content-height) {
+                    self.ask-newer();
                 }
             }
             for item in ChannelStore.posts: PostCard {
@@ -719,6 +787,28 @@ export component ChannelPosts inherits Rectangle {
         running: posts-list.asked;
         triggered => { posts-list.asked = false; }
     }
+    // Newer posts of a window around an older post are asked for at most once per 700 ms.
+    Timer {
+        interval: 700ms;
+        running: posts-list.newer-asked;
+        triggered => { posts-list.newer-asked = false; }
+    }
+    // The cards around a jump's post are laid out by now: the list goes to it once more, measured
+    // (cards it had not laid out only had an estimated height); a moment later it follows the
+    // user again.
+    Timer {
+        interval: 30ms;
+        running: posts-list.landing;
+        triggered => {
+            if posts-list.land-again {
+                posts-list.land-again = false;
+                posts-list.land();
+            } else {
+                posts-list.landing = false;
+                posts-list.recheck();
+            }
+        }
+    }
     // The wheel notches the cards took: the list moves by them a little each frame.
     posts-glide := WheelGlide {
         glide(d) => {
@@ -739,26 +829,6 @@ export component ChannelPosts inherits Rectangle {
         triggered => {
             Motion.scrolling = false;
             self.running = false;
-        }
-    }
-
-    if root.loading-older: Rectangle {
-        z: 8;
-        y: ChannelStore.newest-top ? root.height - 36px : 52px;
-        height: 24px;
-        width: older-text.preferred-width + 52px;
-        x: (root.width - self.width) / 2;
-        border-radius: 12px;
-        background: Theme.surface;
-        Spinner { x: 12px; y: 5px; }
-        older-text := Text {
-            x: 30px;
-            width: parent.width - 42px;
-            text: @tr("Loading older posts…");
-            color: Theme.fg-muted;
-            font-size: 12px * Theme.font-scale;
-            horizontal-alignment: center;
-            vertical-alignment: center;
         }
     }
 
