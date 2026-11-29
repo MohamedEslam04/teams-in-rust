@@ -659,13 +659,13 @@ fn many_posts(count: i64) -> Harness {
     h
 }
 
-/// The Posts tab shares the pane's button bar: its list ends above it, "Jump to first" asks the
-/// channel's engine side, and "Jump to newest" shows once the list is scrolled away from the
-/// newest post and takes it back.
+/// The Posts tab shares the pane's button bar: its list ends above it, "Jump to first" stays
+/// hidden until the engine has a Posts jump (navigation design, PR 4), and "Jump to newest"
+/// shows once the list is scrolled away from the newest post and takes it back.
 #[test]
-fn the_posts_tab_has_the_button_bar_with_jump_to_first_and_jump_to_newest() {
+fn the_posts_tab_has_the_button_bar_with_jump_to_newest_and_no_jump_to_first_yet() {
     let h = many_posts(30);
-    let log = wire(&h);
+    let _log = wire(&h);
     let pane = ElementHandle::find_by_element_type_name(&h.app, "MessagePane")
         .next()
         .expect("the message pane");
@@ -678,18 +678,14 @@ fn the_posts_tab_has_the_button_bar_with_jump_to_first_and_jump_to_newest() {
         (pane_bottom - posts_bottom - 44.).abs() < 0.5,
         "the posts end 44px above the pane's bottom: pane {pane_bottom}, posts {posts_bottom}"
     );
-    let first = find_label(&h.app, "↑ Jump to first");
-    assert_eq!(first.len(), 1, "Jump to first shows in the Posts tab");
     assert!(
-        first[0].absolute_position().y >= posts_bottom,
-        "Jump to first is over the posts"
+        find_label(&h.app, "↑ Jump to first").is_empty(),
+        "no Jump to first in the Posts tab until the engine can do it (PR 4)"
     );
     assert!(
         find_label(&h.app, "↓ Jump to newest").is_empty(),
         "the list starts at its newest post"
     );
-    click(&first[0]);
-    assert_eq!(log.borrow().last().unwrap(), "jump-first ");
 
     // Wheel up: Jump to newest comes, and goes once it has taken the list back.
     let (p, s) = (posts.absolute_position(), posts.size());

@@ -90,7 +90,9 @@ export component MessagePane inherits Rectangle {
     // The bar's buttons.
     property <bool> show-newest: root.posts-mode ? !root.posts-at-newest && ChannelStore.posts.length > 0
         : !root.at-bottom && root.messages.length > 0;
-    property <bool> show-first: root.thread-root == "" && (root.posts-mode ? ChannelStore.posts.length > 0 : root.messages.length > 0);
+    // Chats only until the Posts tab has a "jump-first" command in the engine (the navigation
+    // design's PR 4): a button that does nothing is worse than none.
+    property <bool> show-first: root.thread-root == "" && !root.posts-mode && root.messages.length > 0;
     // The "New messages" divider is above the view. Rows that are not on screen only have an
     // estimated place (as for the jump to the divider), so it must be a row's height above.
     property <bool> unread-above: root.unread-index >= 0 && root.unread-index < root.messages.length && !root.posts-mode
