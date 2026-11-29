@@ -1025,22 +1025,29 @@ mod tests {
         }
     }
 
-    /// The two Aubergine themes use colours chosen elsewhere, so the derivation may move a text
-    /// token; every pair must still pass after that.
+    /// The two Aubergine themes use colours chosen elsewhere, so the derivation moves a few nav
+    /// text tokens (only the nav, never the content); every pair passes after that.
     #[test]
     fn aubergine_themes_pass_every_pair_after_adjustment() {
-        let mut seen = Vec::new();
-        for id in ["builtin:aubergine", "builtin:aubergine-night"] {
+        let want: [(&str, &[&str]); 2] = [
+            ("builtin:aubergine", &["fg-subtle"]),
+            ("builtin:aubergine-night", &["fg", "fg-muted", "fg-subtle"]),
+        ];
+        for (id, moved) in want {
             let d = def_of(id);
             let mut set = derive(&d.base);
             let report = adjust(&mut set, false);
             let failing: Vec<_> = report.pairs.iter().filter(|p| p.ratio < p.min).collect();
             assert!(failing.is_empty(), "{id}: {failing:?}");
             assert!(!report.low_contrast, "{id}");
+            assert!(
+                report.adjusted.iter().all(|a| a.region == Region::Nav),
+                "{id}"
+            );
+            let tokens: Vec<_> = report.adjusted.iter().map(|a| a.token).collect();
+            assert_eq!(tokens, moved, "{id}");
             assert_eq!(theme_tokens(d, None).0, set, "{id}");
-            seen.push(format!("{id}: {:?}", report.adjusted));
         }
-        assert!(seen.is_empty(), "{seen:#?}");
     }
 
     #[test]
