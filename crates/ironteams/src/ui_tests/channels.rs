@@ -840,6 +840,11 @@ fn the_post_menu_follows_and_unfollows_a_thread() {
 fn a_chat_has_no_post_cards_and_no_follow_entry() {
     let h = Harness::new();
     h.select(BACKEND);
+    // The list is 44px shorter than the pane (the button bar): it takes a moment to settle at its
+    // newest message.
+    for _ in 0..16 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    }
     assert!(find_label(&h.app, "Post in channel").is_empty());
     assert!(
         ElementHandle::find_by_element_id(&h.app, "Composer::composer-input")
@@ -847,7 +852,17 @@ fn a_chat_has_no_post_cards_and_no_follow_entry() {
             .is_some()
     );
     // The same menu, opened by right click, has no Follow thread outside channels.
-    let row = rows(&h.app).into_iter().next().unwrap();
+    let list = ElementHandle::find_by_element_id(&h.app, "MessagePane::msg-list")
+        .next()
+        .expect("the message list");
+    let (_, top, _, bottom) = rect(&list);
+    let row = rows(&h.app)
+        .into_iter()
+        .find(|r| {
+            let (_, t, _, b) = rect(r);
+            t > top && b < bottom
+        })
+        .expect("a message inside the list");
     let (p, s) = (row.absolute_position(), row.size());
     let at = LogicalPosition::new(p.x + s.width / 2., p.y + s.height / 2.);
     h.app
@@ -1172,15 +1187,21 @@ fn a_workflows_card_is_drawn_with_a_colored_band_facts_columns_and_buttons() {
 #[test]
 fn card_buttons_open_urls_in_the_browser_and_unsupported_actions_stay_disabled() {
     let (h, opened) = card_harness();
+    for _ in 0..16 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    }
     let open = first(&h.app, "Open run");
     click(&open);
     assert_eq!(
         *opened.borrow(),
         vec!["https://example.com/run/1"],
-        "button at {:?} size {:?}, window {:?}",
+        "button at {:?} size {:?}, window {:?}, list {:?}",
         open.absolute_position(),
         open.size(),
-        h.app.window().size()
+        h.app.window().size(),
+        ElementHandle::find_by_element_id(&h.app, "MessagePane::msg-list")
+            .next()
+            .map(|l| rect(&l))
     );
     click(&first(&h.app, "Approve"));
     assert_eq!(opened.borrow().len(), 1, "Action.Submit does nothing here");
