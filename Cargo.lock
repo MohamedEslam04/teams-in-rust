@@ -4108,7 +4108,9 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "base64 0.23.1",
  "calendar",
+ "image",
  "render",
  "rmcp",
  "schemars",

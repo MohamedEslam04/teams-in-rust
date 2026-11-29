@@ -16,6 +16,10 @@ pub struct AiAccessRow {
     pub level: String,
     /// "last read by AI: <time>" text, empty when the log has no read of it.
     pub last_read: String,
+    /// Its "AI may open attachments" switch is on.
+    pub attachments: bool,
+    /// A channel: its attachments switch is not offered in this version.
+    pub channel: bool,
 }
 
 /// Everything the AI access controls show.
@@ -29,9 +33,13 @@ pub struct AiAccessData {
     /// never `read_draft`).
     pub target_id: String,
     pub target_level: String,
-    /// The meeting chat the calendar event view's control talks about, and its level.
+    /// The target's "AI may open attachments" switch is on (only ever with a level).
+    pub target_attachments: bool,
+    /// The meeting chat the calendar event view's control talks about, its level and its
+    /// attachments switch (which a meeting's transcript also needs).
     pub meeting_id: String,
     pub meeting_level: String,
+    pub meeting_attachments: bool,
     /// Conversations above Blocked, for the overview.
     pub rows: Vec<AiAccessRow>,
     /// The text of the copy-only connect dialog.

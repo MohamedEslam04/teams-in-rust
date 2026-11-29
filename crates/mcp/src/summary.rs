@@ -11,8 +11,9 @@ use std::path::Path;
 
 /// The MCP section of the diagnostic bundle: the state file (its name only), whether it could be
 /// read, the generation, the master switch, and per account scope the pause and calendar/people
-/// switches and how many conversations are enabled at each level; then the last `tail_lines`
-/// lines of `<data dir>/mcp-audit.jsonl`, verbatim.
+/// switches, how many conversations are enabled at each level and how many of those share their
+/// attachments (images, files and voice messages); then the last `tail_lines` lines of
+/// `<data dir>/mcp-audit.jsonl`, verbatim.
 pub fn bundle_text(config_dir: &Path, data_dir: &Path, tail_lines: usize) -> String {
     let mut out = String::from("MCP (AI access)\n");
     let _ = writeln!(out, "state file: {FILE}");
@@ -36,6 +37,7 @@ fn policy_text(out: &mut String, policy: &Policy) {
         return;
     }
     let _ = writeln!(out, "readable: yes");
+    let _ = writeln!(out, "format_version: {}", policy.format_version);
     let _ = writeln!(out, "generation: {}", policy.generation);
     let master = match policy.master {
         Master::Active => "active",
@@ -65,6 +67,13 @@ fn policy_text(out: &mut String, policy: &Policy) {
             count(Level::Read),
             count(Level::ReadDraft)
         );
+        // A switch opens attachments only while its conversation has a level.
+        let shared = scope
+            .attachments
+            .iter()
+            .filter(|key| scope.conversations.contains_key(*key))
+            .count();
+        let _ = writeln!(out, "  attachments shared: {shared}");
     }
 }
 

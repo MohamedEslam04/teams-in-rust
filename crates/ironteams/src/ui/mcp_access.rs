@@ -17,6 +17,8 @@ fn row(r: AiAccessRow) -> SlintAiAccessRow {
         title: r.title.into(),
         level: r.level.into(),
         last_read: r.last_read.into(),
+        attachments: r.attachments,
+        channel: r.channel,
     }
 }
 
@@ -31,8 +33,10 @@ impl UiHandle {
             s.set_calendar_people(d.calendar_people);
             s.set_target_id(d.target_id.into());
             s.set_target_level(d.target_level.into());
+            s.set_target_attachments(d.target_attachments);
             s.set_meeting_id(d.meeting_id.into());
             s.set_meeting_level(d.meeting_level.into());
+            s.set_meeting_attachments(d.meeting_attachments);
             s.set_rows(model(d.rows.into_iter().map(row).collect()));
             s.set_connect_text(d.connect_text.into());
             s.set_account_label(d.account_label.into());
@@ -93,6 +97,8 @@ mod tests {
             title: "Zoe".into(),
             level: "read_draft".into(),
             last_read: "last read by AI: today 14:30".into(),
+            attachments: true,
+            channel: true,
         });
         assert_eq!(
             (
@@ -103,6 +109,7 @@ mod tests {
             ),
             ("19:x", "Zoe", "read_draft", "last read by AI: today 14:30")
         );
+        assert!(r.attachments && r.channel);
     }
 
     #[test]
@@ -114,13 +121,17 @@ mod tests {
             calendar_people: true,
             target_id: "19:x".into(),
             target_level: "read".into(),
+            target_attachments: true,
             meeting_id: "19:meeting_x@thread.v2".into(),
             meeting_level: "read_draft".into(),
+            meeting_attachments: true,
             rows: vec![AiAccessRow {
                 id: "19:x".into(),
                 title: "Zoe".into(),
                 level: "read".into(),
                 last_read: String::new(),
+                attachments: true,
+                channel: false,
             }],
             connect_text: "claude mcp add".into(),
             account_label: "work".into(),
@@ -140,14 +151,17 @@ mod tests {
         assert_eq!(s.get_target_level().as_str(), "read");
         assert_eq!(s.get_meeting_id().as_str(), "19:meeting_x@thread.v2");
         assert_eq!(s.get_meeting_level().as_str(), "read_draft");
+        assert!(s.get_target_attachments() && s.get_meeting_attachments());
         assert_eq!(s.get_rows().row_count(), 1);
         assert_eq!(s.get_rows().row_data(0).unwrap().title.as_str(), "Zoe");
+        assert!(s.get_rows().row_data(0).unwrap().attachments);
         assert_eq!(s.get_connect_text().as_str(), "claude mcp add");
         assert_eq!(s.get_account_label().as_str(), "work");
         // Empty data clears what was there.
         handle(&w).ai_access(AiAccessData::default());
         assert_eq!(s.get_rows().row_count(), 0);
         assert!(!s.get_master_paused());
+        assert!(!s.get_target_attachments() && !s.get_meeting_attachments());
         assert_eq!(s.get_bulk_names().row_count(), 0);
         assert_eq!(s.get_bulk_count(), 0);
         assert!(!s.get_can_undo_bulk());
@@ -178,6 +192,7 @@ mod tests {
         s.invoke_command("block-all".into(), "".into());
         s.invoke_command("set-level".into(), "19:x\tread".into());
         s.invoke_command("team-channels".into(), "19:t@thread.tacv2".into());
+        s.invoke_command("set-attachments".into(), "19:x\ton".into());
         s.invoke_command("nonsense".into(), "".into());
         assert!(matches!(
             rx.try_recv(),
@@ -190,6 +205,10 @@ mod tests {
         assert!(matches!(
             rx.try_recv(),
             Ok(Cmd::McpAccess(McpAccessCmd::TeamChannels(_)))
+        ));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Cmd::McpAccess(McpAccessCmd::SetAttachments(_, true)))
         ));
         assert!(rx.try_recv().is_err(), "the unknown command sent nothing");
     }

@@ -6,6 +6,7 @@ use crate::policy::{
 };
 use crate::testing::*;
 use calendar::Rsvp;
+use std::sync::atomic::Ordering;
 
 fn chat(id: &str) -> Resource {
     Resource::Chat(id.into())
@@ -648,6 +649,9 @@ async fn a_failed_list_read_is_an_error_when_there_is_no_cached_list() {
         async fn execute(&self, _: &Action, _: &str) -> BResult<()> {
             Err(ServiceError::Unavailable)
         }
+        async fn ams_image(&self, _: &str, _: usize) -> BResult<Vec<u8>> {
+            Err(ServiceError::Unavailable)
+        }
     }
     let dir = tempfile::tempdir().unwrap();
     let gw = Gateway::new(
@@ -889,12 +893,21 @@ fn a_service_error_becomes_one_of_a_few_fixed_texts() {
         service_error(&E::Protocol("19:blocked@thread.v2".into())),
         ServiceError::Unavailable
     );
+    // A download over its cap (the text `Client::bytes` gives) is its own fixed text.
+    assert_eq!(
+        service_error(&E::Protocol(format!(
+            "{} 10485760 bytes",
+            teams_proto::client::DOWNLOAD_TOO_LARGE
+        ))),
+        ServiceError::TooLarge
+    );
     for e in [
         ServiceError::SignedOut,
         ServiceError::Throttled,
         ServiceError::NotAllowed,
         ServiceError::NotFound,
         ServiceError::Unavailable,
+        ServiceError::TooLarge,
     ] {
         let t = e.text();
         assert!(!t.contains("SECRET") && !t.contains("19:"), "{t}");
@@ -927,6 +940,99 @@ fn the_service_error_texts_are_pinned() {
         REFUSAL_LOG,
         "The access log could not be written, so this call was not run. Ask the user to check the IronTeams data folder."
     );
+    assert_eq!(ServiceError::TooLarge.text(), ATTACHMENT_TOO_LARGE);
+}
+
+#[test]
+fn the_attachment_texts_are_pinned_and_name_nothing() {
+    assert_eq!(
+        ATTACHMENT_TOO_LARGE,
+        "The attachment is too large for IronTeams to give to AI."
+    );
+    assert_eq!(ATTACHMENT_UNREADABLE, "The attachment could not be opened.");
+    assert_eq!(
+        ATTACHMENT_LATER,
+        "Opening files and voice messages is not available in this version of IronTeams; only images can be opened."
+    );
+    assert_eq!(AttachmentFailure::TooLarge.text(), ATTACHMENT_TOO_LARGE);
+    assert_eq!(AttachmentFailure::Unreadable.text(), ATTACHMENT_UNREADABLE);
+}
+
+// --- attachments ---
+
+#[test]
+fn the_attachments_permit_is_for_a_chat_only() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    h.allow(CHANNEL, Level::Read);
+    let scope = h.scope.clone();
+    h.set(|p| {
+        let s = p.scope_entry(&scope);
+        assert!(s.set_attachments(ALLOWED, true).unwrap());
+        // Only a hand-edited file holds this for a channel: still refused in this version.
+        assert!(s.set_attachments(CHANNEL, true).unwrap());
+    });
+    let p = h.gw.chat_attachments("read_attachment", ALLOWED).unwrap();
+    assert_eq!(p.need(), Need::Attachments);
+    assert_eq!(p.chat_id(), Some(ALLOWED));
+    assert!(h.gw.attachments_shared(&chat(ALLOWED)));
+    let thread = thread_of(CHANNEL, ROOT);
+    for id in [CHANNEL, thread.as_str()] {
+        assert_eq!(
+            h.gw.chat_attachments("read_attachment", id).unwrap_err(),
+            REFUSAL,
+            "{id}"
+        );
+    }
+    assert!(!h.gw.attachments_shared(&Resource::Channel(CHANNEL.into())));
+    // The channel refusals are logged as blocked, by the channel's hash.
+    let log = h.log();
+    assert_eq!(log.len(), 3);
+    assert_eq!(log[0]["decision"], "allowed");
+    for l in &log[1..] {
+        assert_eq!(l["decision"], "blocked");
+        assert_eq!(l["hashes"][0], hash_id(CHANNEL));
+    }
+    assert!(h.fake.calls().is_empty());
+}
+
+#[test]
+fn a_read_permit_does_not_open_attachments() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    let p = h.gw.conversation("read_chat", ALLOWED).unwrap();
+    assert!(!h.gw.attachments_shared(p.resource()));
+    assert_eq!(
+        h.gw.attachment_not_available(&p, AttachmentKind::File, "6000"),
+        REFUSAL
+    );
+}
+
+#[tokio::test]
+async fn image_takes_an_attachments_permit_only() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    h.fake.attachments.store(true, Ordering::SeqCst);
+    let p = h.gw.conversation("read_chat", ALLOWED).unwrap();
+    let out = h.gw.image(&p, ATTACHMENT_MESSAGE, 1, |b| Ok(b.len())).await;
+    assert_eq!(out.unwrap_err(), REFUSAL);
+    assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
+}
+
+#[test]
+fn a_message_id_is_digits_only() {
+    assert_eq!(message_time("1700000000000"), Some(1_700_000_000_000));
+    for bad in [
+        "",
+        "abc",
+        "12a",
+        "-5",
+        " 12",
+        "123456789012345678901",
+        "1;2",
+    ] {
+        assert_eq!(message_time(bad), None, "{bad:?}");
+    }
 }
 
 #[test]
