@@ -437,7 +437,7 @@ component ContentStage inherits Rectangle {
                 accessible-role: text;
                 horizontal-stretch: 1;
             }
-            // Remote control (IRONTEAMS_REMOTE_CONTROL=1): ask the presenter, or give it back.
+            // Remote control (on by default): ask the presenter, or give it back.
             if CallStore.remote-control && CallStore.presenter != "" && CallStore.control-mode == "": Button { c: root.c; variant: ButtonVariant.action;
                 label: "Request control";
                 clicked => { CallStore.command("control-request", ""); }
