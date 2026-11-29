@@ -46,6 +46,7 @@ mod drafts;
 pub(crate) mod drive;
 pub(crate) mod engage;
 pub(crate) mod expiry;
+pub(crate) mod ffmpeg_tool;
 mod find;
 mod gifs;
 mod in_order;

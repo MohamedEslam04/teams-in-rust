@@ -642,6 +642,13 @@ fn main() -> anyhow::Result<()> {
     // desktop file, and nothing installs one for a cargo run or the AppImage.
     #[cfg(target_os = "linux")]
     desktop_entry::ensure(APP_ID);
+    // Voice messages and video clips use an ffmpeg the user downloaded (Linux), when there is one.
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(paths) = session::Paths::new() {
+            voice::set_downloaded_ffmpeg(backend::ffmpeg_tool::installed_path(&paths.data_dir));
+        }
+    }
     // Before anything opens the store or the config: a new version backs up the old data, and
     // the crash-loop guard counts this start. Demo mode keeps its hands off the real data.
     let data_dir = session::Paths::new()

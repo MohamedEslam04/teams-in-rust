@@ -33,9 +33,9 @@ async fn open() -> anyhow::Result<Box<dyn ClipCamera>> {
     live::open().await
 }
 
-/// The program to run for ffmpeg (`IRONTEAMS_FFMPEG`, else one shipped beside IronTeams, else `ffmpeg` on
-/// `PATH`), as voice messages. Windows and macOS packages ship none: video clips need ffmpeg
-/// installed there.
+/// The program to run for ffmpeg (`IRONTEAMS_FFMPEG`, else one shipped beside IronTeams, else the one
+/// downloaded on Linux, else `ffmpeg` on `PATH`), as voice messages. Windows and macOS packages
+/// ship none: video clips need ffmpeg installed there.
 #[cfg_attr(not(feature = "calls"), allow(dead_code))]
 fn ffmpeg() -> std::process::Command {
     let mut command = std::process::Command::new(voice::ffmpeg_program());
@@ -167,7 +167,8 @@ mod live {
 
     pub(super) async fn open() -> anyhow::Result<Box<dyn ClipCamera>> {
         if !tokio::task::spawn_blocking(encoder_present).await? {
-            anyhow::bail!("Install ffmpeg to record video clips: it makes the clip Teams plays.");
+            // The engine offers the download on Linux (`ffmpeg_tool`).
+            return Err(super::super::ffmpeg_tool::ClipNeedsFfmpeg.into());
         }
         let device = tokio::task::spawn_blocking(crate::backend::call::camera::v4l2_device)
             .await

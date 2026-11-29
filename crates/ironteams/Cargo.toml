@@ -35,6 +35,11 @@ rfd = "0.18.0"
 serde_json = "1.0.154"
 session = { version = "0.0.0", path = "../session" }
 sha2 = "0.10.9"
+# The one-click ffmpeg download on Linux (`backend/ffmpeg_tool.rs`): the pinned static builds are
+# .tar.xz. lzma-rust2 is a pure-Rust xz decoder; its only dependency (sha2 0.11) is already in the
+# tree. The features are the ones `zip` uses. tar as in `diag`.
+lzma-rust2 = { version = "0.25.0", default-features = false, features = ["std", "encoder", "optimization", "xz"] }
+tar = { version = "0.4.46", default-features = false }
 slint = { version = "~1.19", features = ["unstable-winit-030", "unstable-fontique-012"] }
 store = { version = "0.0.0", path = "../store" }
 teams-proto = { version = "0.0.0", path = "../teams-proto" }

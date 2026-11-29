@@ -595,6 +595,16 @@ impl UiHandle {
         });
     }
 
+    /// The ffmpeg download offer and its progress (Linux): an info banner that stays until it is
+    /// replaced or closed. Its `button`, unless empty, starts the download.
+    pub fn ffmpeg_banner(&self, text: String, button: String) {
+        self.run(move |w| {
+            // The browser notice has its own buttons and text: it must not stay on top of this one.
+            w.set_banner_browser_help(false);
+            settings::ffmpeg_banner(&w, text, &button);
+        });
+    }
+
     fn transient(&self, text: String, info: bool) {
         let text = crate::support::error_text::plain_banner(&text);
         self.run(move |w| {

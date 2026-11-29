@@ -128,6 +128,13 @@ pub fn install(
             BannerAction::GoBack(version) => {
                 start_update(&w, &mut banner_shared.borrow_mut(), Some(version))
             }
+            BannerAction::DownloadFfmpeg => {
+                // The banner shows the progress from here on.
+                w.set_banner_action(SharedString::new());
+                if let Some(tx) = &banner_shared.borrow().tx {
+                    let _ = tx.send(Cmd::Voice(crate::backend::VoiceCmd::DownloadFfmpeg));
+                }
+            }
         }
     });
 

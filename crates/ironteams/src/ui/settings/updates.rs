@@ -63,6 +63,25 @@ pub(super) fn banner(w: &AppWindow, c: &mut Ctl, text: String, button: &str, act
     c.banner_action = action;
 }
 
+/// The ffmpeg download offer and its progress: an info banner that stays; its button, unless
+/// `button` is empty, starts the download.
+pub fn ffmpeg_banner(w: &AppWindow, text: String, button: &str) {
+    match ctl() {
+        Some(shared) => banner(
+            w,
+            &mut shared.borrow_mut(),
+            text,
+            button,
+            BannerAction::DownloadFfmpeg,
+        ),
+        None => {
+            w.set_banner(s(text));
+            w.set_banner_action(SharedString::new());
+            w.set_banner_info(true);
+        }
+    }
+}
+
 /// The line under the update switches. Fixed sentences: errors only go to the log.
 pub fn update_line(phase: &Phase) -> String {
     match phase {

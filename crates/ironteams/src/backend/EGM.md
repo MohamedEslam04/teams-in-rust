@@ -30,6 +30,7 @@ Files:
 - `drafts.rs`: Per-chat draft persistence on Engine: debounced write of composer text and reply target to the store, clear on send, restore on chat open.
 - `drive.rs`: OneDrive Files view module root: declares submodules, size limits, the Drive state struct, Picker/Share/OpenPages types; re-exports DriveCmd, DriveData, RowData, payloads, helpers.
 - `engage.rs`: Read-only Viva Engage community feed: EngageCmd parsing, paged state with generation guard, rows() thread folding, pushed to UI as EngageData.
+- `ffmpeg_tool.rs`: One-click ffmpeg for Linux: pinned static builds (johnvansickle.com 6.0.1, x86_64 and aarch64, SHA-256 in `PINS`), the banner offer when voice messages or video clips find no ffmpeg, and the download on the click: HTTPS GET with progress, hash check, exact-path extraction of the one `ffmpeg` entry from the .tar.xz (lzma-rust2 + tar), `-version` check, atomic rename into `<data dir>/tools/ffmpeg-6.0.1/ffmpeg`.
 - `expiry.rs`: Resolves status/pause 'clear after' choices (30m..custom) to UTC instants in the user's zone, ISO formatting and 'Until ...' labels.
 - `find.rs`: Module hub for Search/Find-in-chat/Mentions/Followed: declares submodules and shared paging/scan constants; no logic.
 - `gifs.rs`: Composer GIF/sticker picker: search with sequence guard, async preview downloads, pick enqueues the GIF HTML to the open chat/thread.
@@ -112,7 +113,13 @@ Files:
 - `[sounds.rs:SOUNDS_FILE]` pub const &str = "sounds.json"
 - `[sync.rs:Engine::sync]` pub async fn sync(self: &Arc<Self>) -> anyhow::Result<()>: reads conversations (0,200) + snapshot, resolves missing profiles, writes teams/conversations (also quiet channels) to store, sets teams_order, marks chats/teams dirty, spawns lists_refresh, refreshes open chat's newest page
 - `[util.rs:kind_from]` pub(super) fn(ConversationKind) -> Option<ConvKind>; None for Other
-- `[voice_messages.rs:VoiceCmd]` pub enum: Toggle(key,url), Seek(key,url,f32), CycleSpeed, RecordStart, RecordPause, RecordResume, RecordDiscard, RecordSend, PreviewToggle, PreviewSeek(f32)
+- `[voice_messages.rs:VoiceCmd]` pub enum: Toggle(key,url), Seek(key,url,f32), CycleSpeed, RecordStart, RecordPause, RecordResume, RecordDiscard, RecordSend, PreviewToggle, PreviewSeek(f32), DownloadFfmpeg (sent by the banner's button, `ui::settings` BannerAction::DownloadFfmpeg)
+- `[ffmpeg_tool.rs:VERSION/installed_path]` pub(crate) const "6.0.1"; pub(crate) fn(data_dir) -> `<data dir>/tools/ffmpeg-6.0.1/ffmpeg` (main.rs hands it to `voice::set_downloaded_ffmpeg` at start on Linux)
+- `[ffmpeg_tool.rs:Pin/PINS/pin_for/pin_here]` pub(super): {arch, url, sha256, bytes, entry}; pin_here() is None off Linux and for other architectures
+- `[ffmpeg_tool.rs:Purpose/Problem]` pub(super) enums {Voice, Clip} and {Unsupported, Network, Damaged, Disk, WontRun}; Problem::text() plain sentence, retry() true for Network and Disk only
+- `[ffmpeg_tool.rs:sha256_matches/extract_entry]` pub(super) pure: hash of a reader vs lower-case hex; writes only the tar entry whose raw path equals `entry` and is a regular file (links refused) to a new file
+- `[ffmpeg_tool.rs:ClipNeedsFfmpeg]` pub(super) error the clip recorder (`clip_capture`) opens with when ffmpeg cannot run; `video_clips` then calls `ffmpeg_missing(Purpose::Clip)`
+- `[ffmpeg_tool.rs:Engine::ffmpeg_missing/download_ffmpeg]` pub(super): the banner offer (Linux with a pin; Windows/macOS keep "Install ffmpeg" for voice); the download on the click
 - `[mod.rs:Engine]` pub struct: shared engine state (client, SQLite store, cfg, view, dirty, per-page states, avatar/image LRUs, call manager)
 - `[activity.rs:State]` pub(crate) struct (Default): feed items, filter, search, selected, loading, read overrides, all_read_until, server_read_until; `set_server_horizon(ms)` raises the server position
 - `[banner.rs:Route]` pub enum {Held, InApp, Card, System}
@@ -190,6 +197,7 @@ Files:
 - `[sounds.rs:Role::file_limits]` file length caps: Once 10 s, Ring 30 s plus 1 s of silent rest, Preview 6 s
 - `[sync.rs:teams_known/channel_listed]` Channels are dropped from the store only when the snapshot listed teams (teams non-empty); a failed/empty teams read deletes nothing
 - `[video_clips.rs:State.phase]` phase is a &'static str in idle|opening|ready|recording|stopping|recorded; each transition checks the expected prior phase (Record needs ready, Stop needs recording, Retake/Send need recorded, Open needs idle)
+- `[ffmpeg_tool.rs:download_ffmpeg]` nothing is downloaded without the click; one download at a time (RUNNING); none in demo mode or tests (`external::suppressed`); the URL is a versioned https URL, no redirects; the archive must be exactly `Pin.bytes` and match `Pin.sha256` before anything is unpacked or run; the program is written to `.ffmpeg.<pid>.tmp`, chmod 755, run with `-version` (refused if it fails) and renamed; the archive and the temp file are deleted whatever happens
 - `[voice_messages.rs:State.rec_state]` states are the strings idle/starting/recording/paused/sending; record_start only proceeds from "idle"; microphone_opened ignores the result unless state is "starting" (a discard during open drops the recorder)
 - `[mod.rs:Engine::mark]` closure only sets parts; run on blank Dirty then merged under lock, then render_wake.notify_one (permit kept so no wake is lost)
 - `[activity.rs:State::mark_all_read]` clears all overrides and sets all_read_until; items newer than that time stay unread after merge
@@ -230,6 +238,7 @@ Files:
 - `[my_presence.rs:activity_report]` network `client.report_activity(active)` every `CHECK` (30 s) from the idle time of keyboard/mouse input (`IDLE_AFTER` 5 min; source `tray::idle::idle_for`, Wayland idle notifier first); never reports inactive during a call
 - `[sync.rs:Engine::sync]` Network: client.conversations, snapshot, profiles; writes users/teams/conversations to SQLite store; deletes stale channel conversations; tokio::spawn lists_refresh
 - `[video_clips.rs:clip_open]` tokio::spawn opens the camera/microphone via ClipDevices (may trigger the camera portal prompt)
+- `[ffmpeg_tool.rs:download_ffmpeg]` network: one HTTPS GET of the pinned johnvansickle.com archive (user agent IronTeams, nothing else sent); disk: `<data dir>/tools/.ffmpeg-6.0.1-<arch>.<pid>.part` (deleted after), `<data dir>/tools/ffmpeg-6.0.1/ffmpeg`; runs the program once with `-version`; banner updates through `UiHandle::ffmpeg_banner`/`info`/`banner`
 - `[voice_messages.rs:voice_bytes]` network: client.download_media(url); disk: creates <cache_dir>/accounts/<key>/media and writes <key>.m4a
 - `[mod.rs:Engine::start token loop]` client.ensure_fresh() then session::persist(&cfg,&client) writes session/tokens to disk every 240s
 - `[activity.rs:activity_cmd]` network: client.mark_all_activity_read on MarkAllRead (error propagated)
