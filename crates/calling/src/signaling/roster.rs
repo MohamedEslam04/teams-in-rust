@@ -17,6 +17,8 @@ const VIDEO: &str = "video";
 /// A screen share's stream `type` and `label`.
 const SCREEN: &str = "applicationsharing-video";
 const SENDING: [&str; 2] = ["sendonly", "sendrecv"];
+/// A stream direction that neither sends nor receives: every stream of a participant on hold.
+const INACTIVE: &str = "inactive";
 const RAISE_HANDS: &str = "raiseHands";
 const ROLE_KEYS: [&str; 2] = ["meetingRole", "role"];
 
@@ -85,6 +87,13 @@ pub struct RosterEndpoint {
     pub video_source: Option<u32>,
     /// The `sourceId` of its screen share (`applicationsharing-video`) while that stream sends.
     pub screen_source: Option<u32>,
+    /// `(type, direction)` of every stream of its call, in the roster's order: what [`hold_trace`]
+    /// logs and what `held` is read from.
+    pub streams: Vec<(String, String)>,
+    /// In the call, and every stream of its call is `inactive` (a call with no stream is not on
+    /// hold). UNVERIFIED: how Teams marks a participant who joined another meeting; no roster of
+    /// a held participant was captured yet, [`hold_trace`] logs what the live one looks like.
+    pub held: bool,
 }
 
 /// One participant as the roster last reported them.
@@ -104,6 +113,9 @@ pub struct RosterParticipant {
     pub self_muted: bool,
     /// Every endpoint in the call is server-muted.
     pub server_muted: bool,
+    /// Every endpoint in the call is on hold ([`RosterEndpoint::held`]): they are in another
+    /// meeting or call.
+    pub held: bool,
     pub hand: Option<RaisedHand>,
     pub endpoints: Vec<RosterEndpoint>,
     pub version: u64,
@@ -289,6 +301,9 @@ impl Roster {
                 if p.server_muted {
                     flags.push("server-muted".to_owned());
                 }
+                if p.held {
+                    flags.push("on hold".to_owned());
+                }
                 if let Some(h) = &p.hand {
                     flags.push(match h.rank {
                         Some(r) => format!("hand #{r}"),
@@ -313,6 +328,72 @@ impl Roster {
         }
         out
     }
+}
+
+/// A log line for each person in the call whose hold state or stream layout is new or changed
+/// since `before`: the way to see what a participant on hold looks like in the live roster (the
+/// shape is UNVERIFIED). `body` is the delta or snapshot that turned `before` into `after`; the
+/// raw key names of each endpoint and of its `call` are listed, never their values, and never a
+/// display name.
+pub fn hold_trace(before: &Roster, after: &Roster, body: &Value) -> Vec<String> {
+    let keys = |v: &Value| {
+        v.as_object()
+            .map(|o| o.keys().cloned().collect::<Vec<_>>().join(","))
+            .unwrap_or_default()
+    };
+    after
+        .participants()
+        .iter()
+        .filter(|p| p.presence == Presence::Connected)
+        .filter(|p| {
+            before.get(&p.mri).is_none_or(|old| {
+                old.held != p.held
+                    || !old
+                        .endpoints
+                        .iter()
+                        .map(|e| &e.streams)
+                        .eq(p.endpoints.iter().map(|e| &e.streams))
+            })
+        })
+        .map(|p| {
+            let raw = &body["participants"][p.mri.as_str()]["endpoints"];
+            let endpoints: Vec<String> = p
+                .endpoints
+                .iter()
+                .map(|e| {
+                    let streams: Vec<String> = e
+                        .streams
+                        .iter()
+                        .map(|(kind, dir)| format!("{kind}:{dir}"))
+                        .collect();
+                    format!(
+                        "[in_call={} held={} streams={} keys={} call_keys={}]",
+                        e.in_call,
+                        e.held,
+                        streams.join(","),
+                        keys(&raw[e.id.as_str()]),
+                        keys(&raw[e.id.as_str()]["call"]),
+                    )
+                })
+                .collect();
+            let tail: String = p
+                .mri
+                .chars()
+                .rev()
+                .take(6)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            format!(
+                "roster hold: who=..{tail} held={} self_muted={} endpoints={} {}",
+                p.held,
+                p.self_muted,
+                p.endpoints.len(),
+                endpoints.join(" "),
+            )
+        })
+        .collect()
 }
 
 fn participant_from(
@@ -365,6 +446,7 @@ fn participant_from(
         presence,
         self_muted: all(|e| e.self_muted),
         server_muted: all(|e| e.server_muted),
+        held: all(|e| e.held),
         hand: raised_hand(p, raw_endpoints.iter().map(|(_, e)| *e)),
         content_sharing: sharing.is_some(),
         sharing_links: sharing
@@ -415,10 +497,23 @@ fn endpoint_from(id: &str, e: &Value) -> RosterEndpoint {
         .flatten()
         .filter(|s| s["type"].as_str() == Some("audio"))
         .collect();
+    let streams: Vec<(String, String)> = e
+        .pointer("/call/mediaStreams")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|s| {
+            let text = |k: &str| s[k].as_str().unwrap_or_default().to_owned();
+            (text("type"), text("direction"))
+        })
+        .collect();
+    let in_call = present(e, "call");
     RosterEndpoint {
+        held: in_call && !streams.is_empty() && streams.iter().all(|(_, d)| d == INACTIVE),
+        streams,
         id: id.to_owned(),
         participant_id: e["participantId"].as_str().map(str::to_owned),
-        in_call: present(e, "call"),
+        in_call,
         in_lobby: present(e, "lobby"),
         self_muted: e
             .pointer("/endpointState/state/isMuted")
@@ -529,5 +624,119 @@ mod origin_tests {
             Some("tenant-a")
         );
         assert!(r.get("8:orgid:bo").unwrap().guest);
+    }
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn stream(kind: &str, direction: &str) -> Value {
+        json!({"type": kind, "direction": direction, "sourceId": 1})
+    }
+
+    /// A delta with one participant whose endpoints are `endpoints` (`id`, stream list).
+    fn delta(version: u64, endpoints: &[(&str, Vec<Value>)]) -> Value {
+        let eps: serde_json::Map<String, Value> = endpoints
+            .iter()
+            .map(|(id, s)| ((*id).to_owned(), json!({"call": {"mediaStreams": s}})))
+            .collect();
+        json!({"participants": {"8:orgid:ada": {
+            "state": "active", "version": version,
+            "details": {"displayName": "Ada"}, "endpoints": eps
+        }}})
+    }
+
+    fn held(r: &Roster) -> bool {
+        r.get("8:orgid:ada").unwrap().held
+    }
+
+    #[test]
+    fn every_stream_inactive_is_on_hold() {
+        let mut r = Roster::default();
+        r.apply(&delta(
+            1,
+            &[(
+                "e1",
+                vec![stream("audio", "inactive"), stream("video", "inactive")],
+            )],
+        ));
+        assert!(held(&r));
+        assert!(r.summary("8:orgid:me").contains("on hold"));
+    }
+
+    #[test]
+    fn a_camera_that_is_off_is_not_on_hold() {
+        let mut r = Roster::default();
+        r.apply(&delta(
+            1,
+            &[(
+                "e1",
+                vec![stream("audio", "sendrecv"), stream("video", "inactive")],
+            )],
+        ));
+        assert!(!held(&r));
+    }
+
+    #[test]
+    fn a_call_without_streams_is_not_on_hold() {
+        let mut r = Roster::default();
+        r.apply(&delta(1, &[("e1", vec![])]));
+        assert!(!held(&r));
+        // No `call` at all: not in the call, so not on hold either.
+        r.apply(&json!({"participants": {"8:orgid:ada": {
+            "state": "active", "version": 2, "endpoints": {"e1": {"lobby": {}}}
+        }}}));
+        assert!(!held(&r));
+    }
+
+    #[test]
+    fn a_person_is_on_hold_only_when_every_device_in_the_call_is() {
+        let mut r = Roster::default();
+        let inactive = || vec![stream("audio", "inactive")];
+        r.apply(&delta(
+            1,
+            &[
+                ("phone", inactive()),
+                ("laptop", vec![stream("audio", "sendrecv")]),
+            ],
+        ));
+        assert!(!held(&r));
+        r.apply(&delta(2, &[("phone", inactive()), ("laptop", inactive())]));
+        assert!(held(&r));
+    }
+
+    #[test]
+    fn a_later_delta_with_sending_streams_resumes() {
+        let mut r = Roster::default();
+        r.apply(&delta(1, &[("e1", vec![stream("audio", "inactive")])]));
+        assert!(held(&r));
+        r.apply(&delta(2, &[("e1", vec![stream("audio", "sendrecv")])]));
+        assert!(!held(&r));
+    }
+
+    #[test]
+    fn the_trace_lists_new_or_changed_people_and_key_names_only() {
+        let before = Roster::default();
+        let mut after = Roster::default();
+        let d = delta(1, &[("e1", vec![stream("audio", "inactive")])]);
+        after.apply(&d);
+        let lines = hold_trace(&before, &after, &d);
+        assert_eq!(lines.len(), 1);
+        let line = &lines[0];
+        assert!(line.contains("held=true") && line.contains("audio:inactive"));
+        assert!(line.contains("call_keys=mediaStreams"));
+        assert!(!line.contains("Ada"), "no display name in the log");
+        // The same layout again: nothing to say.
+        let mut same = after.clone();
+        let d2 = delta(2, &[("e1", vec![stream("audio", "inactive")])]);
+        same.apply(&d2);
+        assert!(hold_trace(&after, &same, &d2).is_empty());
+        // A resume is a change.
+        let mut resumed = same.clone();
+        let d3 = delta(3, &[("e1", vec![stream("audio", "sendrecv")])]);
+        resumed.apply(&d3);
+        assert_eq!(hold_trace(&same, &resumed, &d3).len(), 1);
     }
 }

@@ -278,13 +278,21 @@ impl Call {
                             break Some(self.ended_text());
                         }
                         CallEvent::RosterUpdate(delta) => {
+                            let before = self.roster.clone();
                             roster_changed = self.roster.apply(&delta);
+                            if roster_changed {
+                                talk::log_hold(&before, &self.roster, &delta);
+                            }
                             self.bots.roster(&delta);
                             self.step_bots(&sink).await;
                         }
                         CallEvent::ConversationUpdate(body) => {
                             if let Some(snapshot) = roster_snapshot(&body) {
+                                let before = self.roster.clone();
                                 roster_changed = self.roster.apply_snapshot(snapshot);
+                                if roster_changed {
+                                    talk::log_hold(&before, &self.roster, snapshot);
+                                }
                                 self.bots.roster(snapshot);
                             }
                             if let Some(on) = recording_state(&body) {

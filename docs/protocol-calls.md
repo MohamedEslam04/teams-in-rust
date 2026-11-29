@@ -932,6 +932,29 @@ sign-in name is read too); a `tenantId` in the answer, if the service sends one 
 a call label another organization's user external. The lookup answers asynchronously: the label
 appears when it lands. A failed lookup is not retried in the same call or session.
 
+## Participants on hold in a meeting (2026-11-29, the roster signal is UNVERIFIED)
+
+Someone who joins another meeting or call is put on hold in the first one by Teams. They stay in
+the roster, so IronTeams showed them like anyone else (seen live in a stand-up, two people).
+
+- **Guess:** the participant's endpoint in the call has every `call.mediaStreams[].direction`
+  `inactive`, as a held IronTeams call offers every line `a=inactive` (see the 1:1 hold above).
+  `RosterEndpoint::held` is that and a stream list that is not empty; `RosterParticipant::held`
+  needs every endpoint in the call held (one device on hold, the other not, is not on hold). Our
+  own row is never held in the UI (our hold has the "On hold" bar). The tile is dimmed and says
+  "On hold"; the People row shows a pause icon.
+- **No capture exists** of a held participant's roster entry. `[⚠️ UNVERIFIED]` that a muted
+  participant keeps an audio stream `sendrecv`, that a participant who joined without audio does
+  not show every stream `inactive`, and that Teams keeps the `call` leg of a held participant.
+  A participant still negotiating media may flash "On hold" (accepted).
+- **How to verify:** in a real meeting where someone is on hold, read `ironteams.log` for lines
+  starting `roster hold:`. Each says, per participant whose hold state or stream layout is new or
+  changed: the last 6 characters of the MRI (no name), `held`, `self_muted`, the endpoint count,
+  and per endpoint `in_call`, `held`, the `type:direction` of every stream, and the key names (no
+  values) of the endpoint and of its `call` object. Pass: the held person has every stream
+  `inactive` and no control (muted, camera off, joined without audio) does. Otherwise the key
+  names show where the signal is. Remove this UNVERIFIED note, or fix the guess, with that line.
+
 ## Audio-only fallback of a meeting join (2026-11-21, UNVERIFIED live)
 
 Meeting joins declare their video lines by default (`IRONTEAMS_MEETING_VIDEO_DESCRIBE=0` goes back

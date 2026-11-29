@@ -600,6 +600,33 @@ fn our_account_on_a_second_device_marks_us_elsewhere() {
 }
 
 #[test]
+fn a_participant_on_hold_is_held_but_never_our_own_row() {
+    let held_streams = json!({"mediaStreams": [{"type": "audio", "direction": "inactive"}]});
+    let mut r = Roster::default();
+    r.apply(&json!({"participants": {
+        "8:orgid:me": {"version": 1, "state": "active", "details": {"displayName": "Me"},
+            "endpoints": {"e": {"call": held_streams.clone()}}},
+        "8:orgid:ada": {"version": 1, "state": "active", "details": {"displayName": "Ada"},
+            "endpoints": {"e": {"call": held_streams}}},
+        "8:orgid:bo": {"version": 1, "state": "active", "details": {"displayName": "Bo"},
+            "endpoints": {"e": {"call": {"mediaStreams": [
+                {"type": "audio", "direction": "sendrecv"}]}}}}
+    }}));
+    let p = people(
+        &r,
+        "8:orgid:me",
+        None,
+        &HashMap::new(),
+        &Talk::default(),
+        &RemoteVideo::default(),
+    );
+    let held = |name: &str| p.iter().find(|p| p.name == name).unwrap().held;
+    assert!(held("Ada"), "in another meeting");
+    assert!(!held("Bo"), "sending audio");
+    assert!(!held("Me"), "our own hold has its own bar");
+}
+
+#[test]
 fn a_looked_up_guest_and_outsiders_are_labelled_in_the_call() {
     use crate::backend::outsider::Outsider;
     let mut r = Roster::default();
