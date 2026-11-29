@@ -1021,3 +1021,20 @@ Captured live on a scheduled meeting's chat (`19:meeting_…@thread.v2`) with it
   (`"true"`/`"false"`), which non-meeting chats carry too, so it is no sign of a call. Channel
   threads (`@thread.tacv2`) carry `threadProperties.rosterSummary` (shape not captured).
 - Not yet seen: the live state of a group chat's call, a 1:1 call or a channel's Meet now.
+
+## A 1:1 call that never rang the callee (2026-11-29, live check pending)
+
+- Symptom: a 1:1 call from IronTeams to a colleague in the same tenant rang none of the callee's
+  devices. After about 30.5 s the controller sent `call/progress` with `status: forwarded`, the
+  callee's rule for unanswered calls sending it to voicemail. The same person called from Teams web
+  rang at once. Other callees sometimes rang, so the effect depends on the callee.
+- Cause (the likeliest one): the official 1:1 ring carries the 1:1 chat as
+  `groupChat {threadId: 19:<a>_<b>@unq.gbl.spaces}` (`crates/calling/tests/fixtures/signaling/call_invitation.json`),
+  and IronTeams sent `groupChat: null` for a direct call.
+- Fix: `place_call_body` sends `groupChat {threadId, messageId: null}` whenever a thread is given,
+  for a direct call too, and the 1:1 call passes its 1:1 chat id (callees outside `8:orgid` have
+  none and still get `null`). A `forwardingDestinationType: voicemail` progress is logged and the
+  ringing screen shows "Forwarded to voicemail" instead of "Ringing…".
+- Live check pending: call the same colleague from IronTeams; the call should ring within ~2 s.
+- Next suspects if it still does not ring (all unverified, unchanged): no `tenantId` on our
+  `participants.to`, the `clientEndpointCapabilities` of a direct call, and G.711 offered after Opus.
