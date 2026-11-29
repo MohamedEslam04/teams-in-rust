@@ -783,11 +783,25 @@ fn a_short_preview_keeps_your_message_and_the_mention() {
         mention.3 <= composer.1 + 0.5,
         "the mention is not under the message box: {mention:?} {composer:?}"
     );
-    // The colours start below the preview, not under it.
-    let rows: Vec<_> = ElementHandle::find_by_element_type_name(app, "ThemeColourRow").collect();
+    // The colours' scroll area starts below the preview and caption, not under them, and ends inside
+    // the window. (The rows themselves are not compared: their position follows the scroll offset.)
+    let colours = rect(
+        &ElementHandle::find_by_element_id(app, "ThemeEditorLayer::colours")
+            .next()
+            .expect("the colours' scroll area"),
+    );
+    let whole = rect(
+        &ElementHandle::find_by_accessible_label(app, "Theme preview")
+            .next()
+            .expect("the preview"),
+    );
     assert!(
-        rect(&rows[0]).1 >= whole.3,
-        "the colours sit below the preview"
+        colours.1 >= whole.3,
+        "the colours sit below the preview: colours {colours:?}, preview {whole:?}"
+    );
+    assert!(
+        colours.3 <= 640.5,
+        "the colours end inside the window: {colours:?}"
     );
 }
 

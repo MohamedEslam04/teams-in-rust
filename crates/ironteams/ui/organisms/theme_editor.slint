@@ -685,7 +685,7 @@ export component ThemeEditorLayer inherits Rectangle {
                         }
                     }
                 }
-                ScrollView {
+                colours := ScrollView {
                     x: root.wide && root.show-preview && Theme.rtl ? body.width - root.colours-w : 0px;
                     y: body.above-h;
                     width: root.wide && root.show-preview ? root.colours-w : body.width;
