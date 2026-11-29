@@ -1558,14 +1558,18 @@ async fn channel_attachments_stay_refused_even_with_a_hand_edited_switch() {
     );
 }
 
-/// The whole text of one message in `read_chat`'s output: from its line to the next message's
-/// (a body can span several lines, a voice card does).
+/// The whole text of one message in `read_chat`'s output: from its line to the next message's,
+/// which starts with `[<time>` (a body can span several lines, and holds `[image]` lines).
 fn message_text<'a>(out: &'a str, message_id: &str) -> &'a str {
     let at = out
         .find(&format!("(message {message_id},"))
         .expect("the message is listed");
     let rest = &out[at..];
-    let end = rest.find("\n[").unwrap_or(rest.len());
+    let end = rest
+        .match_indices("\n[")
+        .map(|(i, _)| i)
+        .find(|&i| rest[i + 2..].starts_with(|c: char| c.is_ascii_digit()))
+        .unwrap_or(rest.len());
     &rest[..end]
 }
 
