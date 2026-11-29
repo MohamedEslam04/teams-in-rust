@@ -306,6 +306,7 @@ sharing on Windows and macOS (`IRONTEAMS_GST_LAUNCH` points at another `gst-laun
 
 | Variable | Effect |
 |---|---|
+| `IRONTEAMS_REMOTE_CONTROL=0` | Turn off remote control of a shared screen ("Give control" / "Request control"). It is on by default and always asks the presenter (Allow / Deny) and the desktop's own input consent first |
 | `IRONTEAMS_RENDERER=femtovg` | GPU renderer instead of the default software renderer (uses more memory); beats the choice in Settings > General > Performance, see `docs/perf.md` |
 | `IRONTEAMS_LOG=ironteams=debug,teams_proto=info` | More detail in the log (`logs/` in the data folder; also printed to the terminal). The default is `ironteams=info,calling=info`, warnings from the rest, with WebRTC's duplicate-packet warnings left out. Tokens are never logged |
 | `IRONTEAMS_DEMO=1` | Offline demo with sample data: no account, no network |

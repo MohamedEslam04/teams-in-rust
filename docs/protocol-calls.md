@@ -808,6 +808,15 @@ precede `UpdateMediaDescriptions` (IronTeams waits up to 5 s); the leave body.
 
 ## Remote control (2026-11-20): what is known, what is guessed, what needs a capture
 
+**On by default since 2026-11-29** (it was opt-in with `IRONTEAMS_REMOTE_CONTROL=1`): nobody
+should have to set a variable for a feature to appear. `IRONTEAMS_REMOTE_CONTROL=0` (`false`, `no`,
+`off`) is the kill switch. The consent steps did not change: a viewer's request shows "<name> wants
+control of your screen" (Allow / Deny), and the desktop's own input consent comes before any input
+is injected. What did not change either: **the wire format below is still a guess and was never
+seen on the wire**, so against a real Teams client "Give control" and "Request control" may do
+nothing or be refused. First live check, with your own second account: one meeting, share a
+screen, request control from the other side, and read the log lines of the control channel.
+
 "Give control" (the presenter hands mouse and keyboard to a participant) and "Request control"
 (a viewer asks for it). **The protocol is not known.** Searched: teams-lite (notes, `src/`,
 `web/`), rusty-teams (MIT: `ROADMAP.md`, `crates/calling`, `docs/research`), mautrix-teams
