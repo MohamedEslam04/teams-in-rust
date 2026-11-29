@@ -1270,8 +1270,11 @@ impl Engine {
             display_name: Some(name.clone()),
             ..Participant::default()
         };
+        // The 1:1 chat goes with the ring, as the official client's does: without it the callee's
+        // devices did not ring and the call went to voicemail (live 2026-11-29).
+        let thread = Some(chat_id.as_str()).filter(|c| !c.is_empty());
         let conv = ngc
-            .place_call(&s, &[callee], None, &SdpBlob::ngc(offer), &modalities)
+            .place_call(&s, &[callee], thread, &SdpBlob::ngc(offer), &modalities)
             .await?;
         let mut links = conv.links.clone();
         tracing::info!(
