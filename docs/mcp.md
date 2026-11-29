@@ -300,4 +300,4 @@ What you see if you had allowed an account in the old `mcp.json`:
 
 ---
 
-Docs synced to commit 1d2522f3 ("chore(release): version 0.2.0-beta.1", 2026-11-29), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels, the attachments switch and image reading, and the release switch). The rest of the repository's docs keep their own markers.
+Docs synced to commit 6a88d5d7 ("Merge fix/direct-call-ring: 1:1 calls ring, forwarded to voicemail", 2026-11-29), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels, the attachments switch and image reading, and the release switch). The rest of the repository's docs keep their own markers.
