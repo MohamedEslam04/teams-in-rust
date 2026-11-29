@@ -49,10 +49,12 @@ global ThemeParts {
 }
 
 // One base colour: its name, the hex box and the picker. An import preview shows the hex only.
-// The colour is "in focus" for the preview (`SettingsStore.editor-focus`) while its hex box has the
-// keyboard focus, while the pointer is over the row, and after the picker was moved. The pointer is
-// seen by a TouchArea that holds the row's parts: a TouchArea sees the pointer before its children
-// do, so the hex box and the picker do not hide it (one behind them would not see it).
+// The preview rings the parts of a colour (`SettingsStore.editor-focus`) while the pointer is over
+// its row or its picker was moved (`editor-hover`), and while its hex box has the keyboard focus
+// (`editor-typing`); the store picks between the two, the pointer first. Each row only clears what
+// it set itself, so leaving one row never blanks another. The pointer is seen by a TouchArea that
+// holds the row's parts: a TouchArea sees the pointer before its children do, so the hex box and the
+// picker do not hide it (one behind them would not see it).
 component ThemeColourRow inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <int> index;
@@ -61,13 +63,18 @@ component ThemeColourRow inherits Rectangle {
     property <string> name: ThemeParts.name(root.index);
     property <bool> hex-focus: hex-box.has-focus;
     property <bool> pointed: over.has-hover;
-    changed hex-focus => { root.refocus(); }
-    changed pointed => { root.refocus(); }
-    function refocus() {
-        if root.hex-focus || root.pointed {
-            SettingsStore.editor-focus = root.index;
-        } else if SettingsStore.editor-focus == root.index {
-            SettingsStore.editor-focus = -1;
+    changed hex-focus => {
+        if root.hex-focus {
+            SettingsStore.editor-typing = root.index;
+        } else if SettingsStore.editor-typing == root.index {
+            SettingsStore.editor-typing = -1;
+        }
+    }
+    changed pointed => {
+        if root.pointed {
+            SettingsStore.editor-hover = root.index;
+        } else if SettingsStore.editor-hover == root.index {
+            SettingsStore.editor-hover = -1;
         }
     }
     height: 66px;
@@ -97,7 +104,7 @@ component ThemeColourRow inherits Rectangle {
                     chroma: root.entry.c;
                     hue: root.entry.h;
                     colour: root.entry.colour;
-                    edited(l, ch, h) => { SettingsStore.editor-focus = root.index; SettingsStore.command("editor-lch", SettingsStore.j4("" + root.index, "" + l, "" + ch, "" + h)); }
+                    edited(l, ch, h) => { SettingsStore.editor-hover = root.index; SettingsStore.command("editor-lch", SettingsStore.j4("" + root.index, "" + l, "" + ch, "" + h)); }
                 }
                 if root.readonly: Rectangle {
                     width: 24px;
@@ -258,8 +265,10 @@ component PreviewChatRow inherits Rectangle {
 // (`SettingsStore.editor-content`) for the top bar, the chat header, the messages and the composer.
 // It mirrors the real layout (AppRail, AppTopBar, Sidebar, the chat header, MessageRow, Composer):
 // when those screens change, change this too. In a short preview (`compact`) the chat header, the
-// date divider and the rail labels are left out. Texts elide and never wrap, so a large font size
-// keeps the layout; right to left moves the rail to the right edge and flips the bubbles.
+// date divider, the rail labels and the first message are left out (your message and the mention
+// stay, they carry the accent, the link and the mention colour). Texts elide and never wrap, so a
+// large font size keeps the layout; right to left moves the rail to the right edge and flips the
+// bubbles and what is inside them.
 // The colour in focus (`SettingsStore.editor-focus`) gets a ring round the parts it changes. Which
 // parts follow `derive()` in crates/appearance/src/themes.rs, as listed in `ThemeParts`: change the
 // rings, that list and `derive()` together.
@@ -273,6 +282,7 @@ component ThemePreview inherits Rectangle {
     property <length> rail-w: 54px;
     property <length> list-w: min(170px, max(110px, root.width * 0.3));
     property <length> row-h: root.compact ? 26px : 30px;
+    property <length> bubble-h: root.compact ? 24px : 28px;
     // Where a part of width `w` goes inside `total` when it sits `x` from the start edge.
     pure function mirror(x: length, w: length, total: length) -> length {
         return Theme.rtl ? total - x - w : x;
@@ -353,16 +363,21 @@ component ThemePreview inherits Rectangle {
             padding: 6px;
             spacing: 2px;
             alignment: start;
-            if !root.compact: Text {
+            if !root.compact: Rectangle {
                 height: 26px;
-                text: @tr("Chat");
-                color: SettingsStore.editor-nav.fg;
-                font-size: 14px * Theme.font-scale;
-                font-weight: 700;
-                horizontal-alignment: Theme.start-align;
-                vertical-alignment: center;
-                overflow: elide;
-                accessible-role: none;
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: @tr("Chat");
+                    color: SettingsStore.editor-nav.fg;
+                    font-size: 14px * Theme.font-scale;
+                    font-weight: 700;
+                    horizontal-alignment: Theme.start-align;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+                ring-title := PreviewRing { on: root.f == 1; ring-radius: 4px; }
             }
             PreviewChatRow { c: SettingsStore.editor-nav; height: root.row-h; name: @tr("Design team"); initials: "DT"; dot: SettingsStore.editor-nav.presence-available; unread: true; ring: root.f == 1; badge-ring: root.f == 7; }
             PreviewChatRow { c: SettingsStore.editor-nav; height: root.row-h; name: @tr("Alex Morgan"); initials: "AM"; dot: SettingsStore.editor-nav.presence-busy; selected: true; ring: root.f == 1 || root.f == 2; }
@@ -409,8 +424,8 @@ component ThemePreview inherits Rectangle {
                 vertical-stretch: 1;
                 clip: true;
                 VerticalLayout {
-                    padding: 8px;
-                    spacing: 6px;
+                    padding: root.compact ? 4px : 8px;
+                    spacing: root.compact ? 4px : 6px;
                     alignment: start;
                     if !root.compact: Rectangle {
                         height: 14px;
@@ -422,68 +437,136 @@ component ThemePreview inherits Rectangle {
                             day := Text { text: @tr("Today"); color: SettingsStore.editor-content.fg-subtle; font-size: 10px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
                         }
                     }
-                    HorizontalLayout {
+                    // Someone else's message (left out in a short preview).
+                    if !root.compact: HorizontalLayout {
                         alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                         other := Rectangle {
-                            height: 28px;
+                            height: root.bubble-h;
                             width: min(other-text.preferred-width + 20px, parent.width * 0.85);
                             border-radius: 6px;
                             clip: true;
                             background: SettingsStore.editor-content.bubble-other;
-                            other-text := Text { x: 10px; text: @tr("Are you around?"); color: SettingsStore.editor-content.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+                            other-text := Text {
+                                x: 10px;
+                                width: max(0px, parent.width - 20px);
+                                height: parent.height;
+                                text: @tr("Are you around?");
+                                color: SettingsStore.editor-content.fg;
+                                font-size: 12px * Theme.font-scale;
+                                horizontal-alignment: Theme.start-align;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
                             PreviewRing { on: root.f == 4; ring-radius: 6px; }
                         }
                     }
+                    // Your message: a text and a link, placed by hand so that right to left puts the
+                    // text first at the right and the link after it.
                     HorizontalLayout {
                         alignment: Theme.rtl ? LayoutAlignment.start : LayoutAlignment.end;
                         mine := Rectangle {
-                            height: 28px;
-                            width: min(mine-row.preferred-width + 20px, parent.width * 0.85);
+                            height: root.bubble-h;
+                            width: min(plan-text.preferred-width + link-text.preferred-width + 36px, parent.width * 0.85);
                             border-radius: 6px;
                             clip: true;
                             background: SettingsStore.editor-content.bubble-mine;
-                            mine-row := HorizontalLayout {
-                                x: 10px;
-                                width: max(0px, parent.width - 20px);
-                                spacing: 4px;
-                                alignment: start;
-                                Text { text: @tr("Here is the plan:"); color: SettingsStore.editor-content.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
-                                Rectangle {
-                                    width: link-text.preferred-width + 12px;
-                                    link-text := Text { x: 6px; text: "ironteams.dev/plan"; color: SettingsStore.editor-content.accent; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; accessible-role: none; }
-                                    PreviewRing { on: root.f == 5; ring-radius: 6px; }
+                            plan-text := Text {
+                                x: root.mirror(10px, self.width, parent.width);
+                                width: min(self.preferred-width, max(0px, parent.width - 20px));
+                                height: parent.height;
+                                text: @tr("Here is the plan:");
+                                color: SettingsStore.editor-content.fg;
+                                font-size: 12px * Theme.font-scale;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+                            link := Rectangle {
+                                x: root.mirror(14px + plan-text.width, self.width, parent.width);
+                                width: min(link-text.preferred-width + 12px, max(0px, parent.width - 24px - plan-text.width));
+                                height: parent.height;
+                                link-text := Text {
+                                    x: 6px;
+                                    width: max(0px, parent.width - 12px);
+                                    height: parent.height;
+                                    text: "ironteams.dev/plan";
+                                    color: SettingsStore.editor-content.accent;
+                                    font-size: 12px * Theme.font-scale;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    accessible-role: none;
                                 }
+                                PreviewRing { on: root.f == 5; ring-radius: 6px; }
                             }
                             PreviewRing { on: root.f == 4 || root.f == 5; ring-radius: 6px; }
                         }
                     }
+                    // A message with an @mention and inline code: three parts placed by hand, as above.
                     HorizontalLayout {
                         alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
-                        Rectangle {
-                            height: 28px;
-                            width: min(mention-row.preferred-width + 20px, parent.width * 0.85);
+                        mention := Rectangle {
+                            // Width of the @mention, where the text starts and its width, where the code
+                            // starts and its width (all from the start edge, clipped to the bubble).
+                            property <length> mw: min(mention-text.preferred-width + 12px, max(0px, self.width - 20px));
+                            property <length> cx: 14px + self.mw;
+                            property <length> cw: min(check-text.preferred-width, max(0px, self.width - 10px - self.cx));
+                            property <length> kx: self.cx + self.cw + 4px;
+                            property <length> kw: min(code-text.preferred-width + 8px, max(0px, self.width - 10px - self.kx));
+                            height: root.bubble-h;
+                            width: min(mention-text.preferred-width + check-text.preferred-width + code-text.preferred-width + 48px, parent.width * 0.85);
                             border-radius: 6px;
                             clip: true;
                             background: SettingsStore.editor-content.bubble-mention;
-                            mention-row := HorizontalLayout {
-                                x: 10px;
-                                width: max(0px, parent.width - 20px);
-                                spacing: 4px;
-                                alignment: start;
-                                Rectangle {
-                                    width: mention-text.preferred-width + 12px;
-                                    mention-text := Text { x: 6px; text: "@Alex"; color: SettingsStore.editor-content.mention; font-size: 12px * Theme.font-scale; font-weight: 700; vertical-alignment: center; accessible-role: none; }
-                                    PreviewRing { on: root.f == 6; ring-radius: 6px; }
+                            Rectangle {
+                                x: root.mirror(10px, self.width, parent.width);
+                                width: mention.mw;
+                                height: parent.height;
+                                mention-text := Text {
+                                    x: 6px;
+                                    width: max(0px, parent.width - 12px);
+                                    height: parent.height;
+                                    text: @tr("@Alex");
+                                    color: SettingsStore.editor-content.mention;
+                                    font-size: 12px * Theme.font-scale;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    accessible-role: none;
                                 }
-                                Text { text: @tr("can you check"); color: SettingsStore.editor-content.fg; font-size: 12px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+                                PreviewRing { on: root.f == 6; ring-radius: 6px; }
+                            }
+                            check-text := Text {
+                                x: root.mirror(mention.cx, self.width, parent.width);
+                                width: mention.cw;
+                                height: parent.height;
+                                text: @tr("can you check");
+                                color: SettingsStore.editor-content.fg;
+                                font-size: 12px * Theme.font-scale;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+                            code-box := Rectangle {
+                                x: root.mirror(mention.kx, self.width, parent.width);
+                                width: mention.kw;
+                                height: parent.height;
                                 Rectangle {
-                                    width: code-text.preferred-width + 8px;
-                                    Rectangle {
-                                        y: (parent.height - self.height) / 2;
-                                        height: 18px;
-                                        border-radius: 3px;
-                                        background: SettingsStore.editor-content.code-bg;
-                                        code-text := Text { x: 4px; text: "fix.rs"; color: SettingsStore.editor-content.fg; font-size: 11px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+                                    y: (parent.height - self.height) / 2;
+                                    height: 18px;
+                                    border-radius: 3px;
+                                    background: SettingsStore.editor-content.code-bg;
+                                    code-text := Text {
+                                        x: 4px;
+                                        width: max(0px, parent.width - 8px);
+                                        height: parent.height;
+                                        text: "fix.rs";
+                                        color: SettingsStore.editor-content.fg;
+                                        font-size: 11px * Theme.font-scale;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        accessible-role: none;
                                     }
                                 }
                             }
@@ -493,9 +576,9 @@ component ThemePreview inherits Rectangle {
                 }
                 PreviewRing { on: root.f == 3; ring-radius: 0px; }
             }
-            Rectangle {
+            composer := Rectangle {
                 height: root.compact ? 40px : 48px;
-                Rectangle {
+                composer-box := Rectangle {
                     x: 8px;
                     y: 6px;
                     width: parent.width - 16px;
@@ -504,7 +587,7 @@ component ThemePreview inherits Rectangle {
                     border-width: 1px;
                     border-color: SettingsStore.editor-content.border;
                     background: SettingsStore.editor-content.surface;
-                    Text {
+                    placeholder := Text {
                         x: Theme.rtl ? 66px : 10px;
                         width: max(0px, parent.width - 76px);
                         height: parent.height;
@@ -516,7 +599,16 @@ component ThemePreview inherits Rectangle {
                         overflow: elide;
                         accessible-role: none;
                     }
-                    Rectangle {
+                    // The ring of the placeholder hugs the text, at the side the text starts from.
+                    ring-placeholder := PreviewRing {
+                        width: min(placeholder.preferred-width + 12px, placeholder.width + 8px);
+                        height: min(20px, parent.height - 4px);
+                        x: Theme.rtl ? placeholder.x + placeholder.width + 4px - self.width : placeholder.x - 4px;
+                        y: (parent.height - self.height) / 2;
+                        on: root.f == 4;
+                        ring-radius: 4px;
+                    }
+                    send := Rectangle {
                         x: Theme.rtl ? 5px : parent.width - self.width - 5px;
                         y: (parent.height - self.height) / 2;
                         width: 52px;
@@ -524,7 +616,9 @@ component ThemePreview inherits Rectangle {
                         border-radius: 4px;
                         background: SettingsStore.editor-content.accent;
                         Text { text: @tr("Send"); color: SettingsStore.editor-content.on-accent; font-size: 11px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                        ring-send := PreviewRing { on: root.f == 5; ring-radius: 4px; }
                     }
+                    ring-box := PreviewRing { on: root.f == 3; ring-radius: 6px; }
                 }
             }
         }
@@ -561,11 +655,12 @@ export component ThemeEditorLayer inherits Rectangle {
             close => { SettingsStore.command("editor-cancel", ""); }
             body := Rectangle {
                 vertical-stretch: 1;
-                // The caption under the preview, and (narrow) the height of the preview and of what
-                // sits above the colours.
-                property <length> caption-h: Theme.font-small + 8px;
+                // The caption under the preview (two lines, so a long list of parts is not cut), and
+                // (narrow) the height of what sits above the colours: the preview and its caption,
+                // at most 45% of the body so that the colours keep room, and the preview's share.
+                property <length> caption-h: Theme.font-small * 2.6 + 4px;
                 property <length> preview-h: clamp(140px, root.dialog-h * 0.3, 240px);
-                property <length> above-h: root.show-preview && !root.wide ? self.preview-h + 6px + self.caption-h + 8px : 0px;
+                property <length> above-h: root.show-preview && !root.wide ? min(self.preview-h + 6px + self.caption-h + 8px, self.height * 0.45) : 0px;
                 if root.show-preview: Rectangle {
                     x: root.wide ? (Theme.rtl ? 0px : root.colours-w + root.gap) : 0px;
                     width: root.wide ? max(0px, body.width - root.colours-w - root.gap) : body.width;
@@ -575,15 +670,16 @@ export component ThemeEditorLayer inherits Rectangle {
                         alignment: start;
                         preview := ThemePreview {
                             c: root.c;
-                            height: root.wide ? max(0px, min(520px, body.height - body.caption-h - 6px)) : body.preview-h;
+                            height: root.wide ? max(0px, min(520px, body.height - body.caption-h - 6px)) : max(0px, body.above-h - body.caption-h - 14px);
                         }
-                        Text {
+                        caption := Text {
                             height: body.caption-h;
                             text: preview.caption;
                             color: root.c.fg-muted;
                             font-size: Theme.font-small;
+                            wrap: word-wrap;
                             horizontal-alignment: Theme.start-align;
-                            vertical-alignment: center;
+                            vertical-alignment: top;
                             overflow: elide;
                             accessible-role: none;
                         }
@@ -593,7 +689,7 @@ export component ThemeEditorLayer inherits Rectangle {
                     x: root.wide && root.show-preview && Theme.rtl ? body.width - root.colours-w : 0px;
                     y: body.above-h;
                     width: root.wide && root.show-preview ? root.colours-w : body.width;
-                    height: body.height - body.above-h;
+                    height: max(0px, body.height - body.above-h);
                     VerticalLayout {
                         spacing: 12px;
                         padding-right: 12px;

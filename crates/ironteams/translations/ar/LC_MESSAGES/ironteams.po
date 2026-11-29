@@ -2754,6 +2754,9 @@ msgstr "نعم، دقيقة واحدة"
 msgid "Sam Lee"
 msgstr "سام لي"
 
+msgid "@Alex"
+msgstr "@أليكس"
+
 msgid "Here is the plan:"
 msgstr "هذه هي الخطة:"
 

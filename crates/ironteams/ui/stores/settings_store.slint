@@ -110,11 +110,18 @@ export global SettingsStore {
     in-out property <string> editor-error;
     in-out property <string> editor-line;
     in-out property <bool> editor-can-save: false;
-    // The colour (0 to 7, as in `editor-rows`) the user is pointing at or editing, -1 for none: the
-    // editor's preview rings the parts it changes. Slint only (the rows set it, no Rust reads it);
-    // it goes back to -1 when the editor opens or closes.
-    in-out property <int> editor-focus: -1;
-    changed editor-open => { root.editor-focus = -1; }
+    // The colour (0 to 7, as in `editor-rows`) the editor's preview rings the parts of, -1 for none.
+    // Slint only (the rows set the two below, no Rust reads them). The row under the pointer or
+    // being edited with the picker is `editor-hover`; the row whose hex box has the keyboard focus
+    // is `editor-typing`. `editor-focus` is resolved here, in one place: the hovered row wins, else
+    // the row being typed in. All three go back to -1 when the editor opens or closes.
+    in-out property <int> editor-hover: -1;
+    in-out property <int> editor-typing: -1;
+    out property <int> editor-focus: root.editor-hover >= 0 ? root.editor-hover : root.editor-typing;
+    changed editor-open => {
+        root.editor-hover = -1;
+        root.editor-typing = -1;
+    }
     // The Import dialog, the Rename dialog (the theme and the name it starts with) and the limit.
     in-out property <bool> import-open: false;
     in-out property <string> rename-id;
