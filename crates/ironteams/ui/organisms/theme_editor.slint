@@ -10,6 +10,7 @@ import { Field, FieldVariant } from "../atoms/field.slint";
 import { Check } from "../atoms/check.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { ColourPicker } from "../atoms/colour_picker.slint";
+import { MenuColumn, MenuItem } from "../atoms/menu.slint";
 
 // The hex box of a colour: it shows the colour stored, also after the user typed something else.
 component HexField inherits Field {
@@ -339,6 +340,51 @@ export component RenameThemeLayer inherits Rectangle {
                 alignment: end;
                 Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.rename-id = ""; } }
                 Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Save"); primary: true; clicked => { SettingsStore.command("theme-rename", SettingsStore.j2(SettingsStore.rename-id, rename-field.text)); } }
+            }
+        }
+    }
+}
+
+// The "..." menu of a custom theme's tile: Edit, Copy theme, Rename and Delete, which asks first.
+// A page layer like Rename (a click anywhere else, or Esc, closes it), placed under the tile's button.
+export component ThemeTileMenuLayer inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    callback close();
+    init => { scope.focus(); }
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.close();
+            }
+        }
+    }
+    scope := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.close(); return accept; }
+            reject
+        }
+        MenuColumn {
+            c: root.c;
+            menu-width: 200px;
+            // The button is 28px wide: the menu ends at its right edge (starts at its left in RTL).
+            x: clamp(Theme.rtl ? SettingsStore.tile-menu-x - root.absolute-position.x : SettingsStore.tile-menu-x - root.absolute-position.x + 28px - self.width, 8px, max(8px, root.width - self.width - 8px));
+            y: clamp(SettingsStore.tile-menu-y - root.absolute-position.y, 8px, max(8px, root.height - self.height - 8px));
+            if !SettingsStore.tile-menu-confirm: MenuItem { c: root.c; label: @tr("Edit"); clicked => { SettingsStore.command("theme-edit", SettingsStore.tile-menu-id); root.close(); } }
+            if !SettingsStore.tile-menu-confirm: MenuItem { c: root.c; label: @tr("Copy theme"); clicked => { SettingsStore.command("theme-copy", SettingsStore.tile-menu-id); root.close(); } }
+            if !SettingsStore.tile-menu-confirm: MenuItem { c: root.c; label: @tr("Rename"); clicked => { SettingsStore.editor-error = ""; SettingsStore.rename-name = SettingsStore.tile-menu-name; SettingsStore.rename-id = SettingsStore.tile-menu-id; root.close(); } }
+            if !SettingsStore.tile-menu-confirm: MenuItem { c: root.c; label: @tr("Delete"); danger: true; clicked => { SettingsStore.tile-menu-confirm = true; } }
+            if SettingsStore.tile-menu-confirm: Text {
+                text: @tr("Delete \"{}\"?", SettingsStore.tile-menu-name);
+                color: root.c.fg;
+                font-size: Theme.font-body;
+                wrap: word-wrap;
+                accessible-role: text;
+            }
+            if SettingsStore.tile-menu-confirm: HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { root.close(); } }
+                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Delete"); danger: true; clicked => { SettingsStore.command("theme-delete", SettingsStore.tile-menu-id); root.close(); } }
             }
         }
     }
