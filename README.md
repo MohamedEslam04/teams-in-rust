@@ -147,8 +147,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     Hold, resume, camera and screen-share changes in a 1:1 call go out one at a time and their answers
     are matched to the right change (an answer could land on the wrong one and turn the camera off),
     a hold during a media restart waits instead of failing, and sending one no longer stalls the call.
-- **Settings:** theme: a gallery of ten built-in themes (IronTeams Dark and Light, Dusk, Harbor,
-  Moss, Sandstone, Ember, Glacier, Graphite, Orchard), shown as one theme, a light and a dark theme
+- **Settings:** theme: a gallery of twelve built-in themes (IronTeams Dark and Light, Dusk, Harbor,
+  Moss, Sandstone, Ember, Glacier, Graphite, Orchard, Aubergine, Aubergine Night), shown as one theme, a light and a dark theme
   that follow the system, or a light and a dark theme on a schedule (switched within a minute of
   each time); your own themes (New custom theme: eight colours, each picked in OKLCH or typed as hex,
   with a live preview and a contrast report; Keep my colours; Edit, Copy theme, Rename, Delete; up
@@ -441,4 +441,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 58714e17 ("Merge pull request #102 from MohamedEslam04/feat/theme-fonts", 2026-11-26)
+Docs synced to commit 7831be93 ("feat(themes): Aubergine and Aubergine Night built-in themes", 2026-11-29)
