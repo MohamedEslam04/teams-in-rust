@@ -223,6 +223,9 @@ write it) and callbacks:
 - `organisms/ai_access.slint`: AI access (docs/designs/mcp-access-control.md): `AiAccessStore`
   (the contract with the backend), `AiAccessChip` (the header badge "AI: Blocked / Can read / Can
   read and draft", greyed with its reason when paused), `AiAccessLevels` (the three radio rows),
+  `AiAttachmentsToggle` (a chat's "Let AI open images, files and voice messages" switch with its
+  one-line warning, shown only above Blocked and never for a channel: in the popover, the chat
+  list menu's AI view, the meeting control and, per chat row, the overview),
   `AiAccessMenu` (the popover), `AiAccessControl` (chip and popover, fed by properties so the
   pop-out window can use it), `AiAccessHeaderChip` (the main window's, fed by the store; in a
   channel's header it is `read-only`: channels are Blocked or Can read, so the levels, menu and

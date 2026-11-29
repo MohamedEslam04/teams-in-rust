@@ -7,14 +7,18 @@
 //
 // The chip says the level in words and opens a popover with three radio rows, the switches and
 // the link to the overview. A channel is read-only: its chip offers two rows, Blocked and Can
-// read (`read-only`). The pop-out window has stores of its own, so its chip is the same
+// read (`read-only`). A chat the AI can read also offers "Let AI open images, files and voice
+// messages" (`AiAttachmentsToggle`, docs/designs/mcp-attachments-and-transcripts.md) with a one-line
+// warning: in the main window's popover, the chat list menu's AI view, the meeting control and on
+// each chat row of the overview. It never gives a level, so it shows only above Blocked; channels
+// do not offer it in this version. The pop-out window has stores of its own, so its chip is the same
 // `AiAccessControl` fed by `ChatWindow` properties. Colours: the flat `Theme` ones, except the
 // chat list menu, which passes its own tokens (`c`).
 import { Theme } from "../tokens/theme.slint";
 import { Tokens } from "../tokens/types.slint";
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
-import { Switch, SwitchVariant } from "../atoms/check.slint";
+import { Switch, SwitchTrack, SwitchVariant } from "../atoms/check.slint";
 import { ListView } from "std-widgets.slint";
 import { Fixed } from "../tokens/fixed.slint";
 
@@ -25,6 +29,10 @@ export struct AiAccessRow {
     level: string,
     // "last read by AI: <time>", empty when never read
     last-read: string,
+    // Its "AI may open attachments" switch is on.
+    attachments: bool,
+    // A channel: no attachments switch in this version.
+    channel: bool,
 }
 
 export global AiAccessStore {
@@ -39,10 +47,14 @@ export global AiAccessStore {
     // channel).
     in property <string> target-id;
     in property <string> target-level: "blocked";
+    // The target's "AI may open attachments" switch (only ever on above Blocked).
+    in property <bool> target-attachments;
     // The meeting chat the calendar event view's control talks about (`open-meeting`) and its
     // level. Apart from `target-*`, so a meeting never moves the open chat's chip.
     in property <string> meeting-id;
     in property <string> meeting-level: "blocked";
+    // The meeting chat's attachments switch, which its transcript also needs.
+    in property <bool> meeting-attachments;
     // Conversations above Blocked, for the overview.
     in property <[AiAccessRow]> rows;
     // The text of the copy-only connect dialog, and the label of the account it connects.
@@ -68,6 +80,8 @@ export global AiAccessStore {
     //   "open-meeting"     arg = meeting chat id: make it the calendar event view's target
     //   "set-level"        arg = "<id>\t<level>", level = blocked | read | read_draft (a
     //                      channel takes blocked | read; read_draft gets a banner)
+    //   "set-attachments"  arg = "<id>\t<on|off>": a chat's attachments switch (on changes nothing
+    //                      for a Blocked chat; a channel gets a banner)
     //   "master"           arg = "active" | "paused"
     //   "account-pause"    arg = "on" | "off"
     //   "calendar-people"  arg = "on" | "off"
@@ -97,6 +111,13 @@ global AiAccessWords {
     // The same for a channel, which has no draft level.
     public pure function channel-note(l: string) -> string {
         return l == "read" ? @tr("The AI can read this channel. It cannot draft in channels.") : @tr("The AI cannot see this channel.");
+    }
+    // The attachments switch and its one-line warning.
+    public pure function attachments() -> string {
+        return @tr("Let AI open images, files and voice messages");
+    }
+    public pure function attachments-warning() -> string {
+        return @tr("Images and files can hold secrets, such as passwords or other chats.");
     }
     // Why the saved level does not apply right now, or "".
     public pure function paused(master: bool, account: bool) -> string {
@@ -168,6 +189,43 @@ export component AiAccessLevels inherits Rectangle {
     }
 }
 
+// The "AI may open attachments" switch of one conversation and its one-line warning, both
+// wrapping, so it also fits the narrow chat list menu. The row is the switch for a screen reader.
+// Its owner shows it only for a conversation the AI can read. `c` for the chat list menu's tokens.
+export component AiAttachmentsToggle inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <bool> checked;
+    // The state the user asked for.
+    callback toggled(bool);
+    height: att-col.preferred-height + 12px;
+    border-radius: 4px;
+    background: att-touch.has-hover ? root.c.surface-hover : transparent;
+    accessible-role: switch;
+    accessible-label: AiAccessWords.attachments();
+    accessible-description: AiAccessWords.attachments-warning();
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.toggled(!root.checked); }
+    att-col := VerticalLayout {
+        x: 10px;
+        y: 6px;
+        width: root.width - 10px - 8px - 40px - 10px;
+        height: root.height - 12px;
+        alignment: start;
+        spacing: 2px;
+        Text { text: AiAccessWords.attachments(); color: root.c.fg; font-size: 13px * Theme.font-scale; wrap: word-wrap; accessible-role: none; }
+        Text { text: AiAccessWords.attachments-warning(); color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; wrap: word-wrap; accessible-role: none; }
+    }
+    SwitchTrack {
+        c: root.c;
+        x: root.width - self.width - 10px;
+        y: 8px;
+        checked: root.checked;
+        hovered: att-touch.has-hover;
+    }
+    att-touch := TouchArea { mouse-cursor: pointer; clicked => { root.toggled(!root.checked); } }
+}
+
 // The popover's content. `full` adds this account's pause switch, the master switch and the
 // link to the overview (the main window); the pop-out window has the three levels only.
 // `read-only` (a channel) offers Blocked and Can read only.
@@ -175,7 +233,11 @@ export component AiAccessMenu inherits Rectangle {
     in property <string> level: "blocked";
     in property <bool> full: false;
     in property <bool> read-only: false;
+    // The attachments switch row and its state (its owner decides when it shows).
+    in property <bool> show-attachments: false;
+    in property <bool> attachments: false;
     callback picked(string);
+    callback attachments-toggled(bool);
     callback done();
     out property <length> menu-height: menu-lay.preferred-height + 2px;
     background: Theme.surface;
@@ -193,6 +255,11 @@ export component AiAccessMenu inherits Rectangle {
                 root.picked(l);
                 root.done();
             }
+        }
+        // Like the switches below, it keeps the popover open, so the new state shows.
+        if root.show-attachments: AiAttachmentsToggle {
+            checked: root.attachments;
+            toggled(on) => { root.attachments-toggled(on); }
         }
         if root.full: VerticalLayout {
             Rectangle { height: 1px; background: Theme.border; }
@@ -228,7 +295,10 @@ export component AiAccessControl inherits Rectangle {
     in property <bool> full: false;
     // A channel: Blocked and Can read only.
     in property <bool> read-only: false;
+    // The attachments switch's state; the main window's popover offers it for a chat above Blocked.
+    in property <bool> attachments: false;
     callback picked(string);
+    callback attachments-toggled(bool);
     property <length> popup-width: 420px;
     width: chip.width;
     height: chip.height;
@@ -248,7 +318,10 @@ export component AiAccessControl inherits Rectangle {
             level: root.level;
             full: root.full;
             read-only: root.read-only;
+            show-attachments: root.full && !root.read-only && root.level != "blocked";
+            attachments: root.attachments;
             picked(l) => { root.picked(l); }
+            attachments-toggled(on) => { root.attachments-toggled(on); }
             done => { ai-popup.close(); }
         }
     }
@@ -266,7 +339,9 @@ export component AiAccessHeaderChip inherits Rectangle {
         paused-text: AiAccessWords.paused(AiAccessStore.master-paused, AiAccessStore.account-paused);
         full: true;
         read-only: root.read-only;
+        attachments: AiAccessStore.target-attachments;
         picked(l) => { AiAccessStore.command("set-level", AiAccessStore.target-id + "\u{9}" + l); }
+        attachments-toggled(on) => { AiAccessStore.command("set-attachments", AiAccessStore.target-id + "\u{9}" + (on ? "on" : "off")); }
     }
 }
 
@@ -299,7 +374,10 @@ export component AiMeetingAccess inherits VerticalLayout {
             level: AiAccessStore.meeting-id == root.chat ? AiAccessStore.meeting-level : "blocked";
             paused-text: AiAccessWords.paused(AiAccessStore.master-paused, AiAccessStore.account-paused);
             full: true;
+            // A meeting's transcript also needs its chat's attachments switch.
+            attachments: AiAccessStore.meeting-id == root.chat && AiAccessStore.meeting-attachments;
             picked(l) => { AiAccessStore.command("set-level", root.chat + "\u{9}" + l); }
+            attachments-toggled(on) => { AiAccessStore.command("set-attachments", root.chat + "\u{9}" + (on ? "on" : "off")); }
         }
         Text {
             text: AiAccessStore.calendar-people ? @tr("The AI reaches this meeting through its Teams chat.") : @tr("The AI also needs Calendar and people to be allowed.");
@@ -313,8 +391,9 @@ export component AiMeetingAccess inherits VerticalLayout {
     }
 }
 
-// The overview: every conversation above Blocked with a one-click Block, how many there are, this
-// account's pause switch and the Calendar and people switch.
+// The overview: every conversation above Blocked with a one-click Block (and, for a chat, its
+// attachments switch), how many there are, this account's pause switch and the Calendar and people
+// switch.
 export component AiOverviewCard inherits Rectangle {
     width: 520px;
     height: 480px;
@@ -347,6 +426,14 @@ export component AiOverviewCard inherits Rectangle {
             label: AiAccessStore.calendar-people ? @tr("Calendar and people: Allowed") : @tr("Calendar and people: Blocked");
             checked: AiAccessStore.calendar-people;
             toggled(on) => { AiAccessStore.command("calendar-people", on ? "on" : "off"); }
+        }
+        // What each chat row's switch does, and the warning, in one line.
+        Text {
+            text: @tr("A chat's switch lets AI open its images, files and voice messages. {}", AiAccessWords.attachments-warning());
+            color: Theme.fg-muted;
+            font-size: 12px * Theme.font-scale;
+            wrap: word-wrap;
+            accessible-role: text;
         }
         // After the Team menu's "Let AI read all channels…": one undo of it.
         if AiAccessStore.can-undo-bulk: HorizontalLayout {
@@ -387,6 +474,28 @@ export component AiOverviewCard inherits Rectangle {
                                 font-size: 11px * Theme.font-scale;
                                 overflow: elide;
                                 accessible-role: none;
+                            }
+                        }
+                        // A chat's attachments switch (channels do not offer it in this version).
+                        if !r.channel: VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 48px;
+                                height: 28px;
+                                border-radius: 4px;
+                                background: att-touch.has-hover ? Theme.surface-hover : transparent;
+                                accessible-role: switch;
+                                accessible-label: @tr("{}: {}", AiAccessWords.attachments(), r.title);
+                                accessible-checkable: true;
+                                accessible-checked: r.attachments;
+                                accessible-action-default => { AiAccessStore.command("set-attachments", r.id + "\u{9}" + (r.attachments ? "off" : "on")); }
+                                SwitchTrack {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    checked: r.attachments;
+                                    hovered: att-touch.has-hover;
+                                }
+                                att-touch := TouchArea { mouse-cursor: pointer; clicked => { AiAccessStore.command("set-attachments", r.id + "\u{9}" + (r.attachments ? "off" : "on")); } }
                             }
                         }
                         VerticalLayout {
