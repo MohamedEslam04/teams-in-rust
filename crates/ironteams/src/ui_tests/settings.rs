@@ -2659,13 +2659,21 @@ fn self_updating(home: Home, src: &Arc<FakeSource>) -> Ui {
     })
 }
 
-/// The update chips in the top bar (none, or one).
+/// The update chips in the top bar (none, or one): the download's or the button's.
+fn update_chip_handles(app: &AppWindow) -> Vec<ElementHandle> {
+    ["UpdateProgressChip", "UpdateActionChip"]
+        .into_iter()
+        .flat_map(|name| ElementHandle::find_by_element_type_name(app, name))
+        .collect()
+}
+
 fn update_chips(app: &AppWindow) -> usize {
-    ElementHandle::find_by_element_type_name(app, "UpdateChip").count()
+    update_chip_handles(app).len()
 }
 
 fn update_chip(app: &AppWindow) -> ElementHandle {
-    ElementHandle::find_by_element_type_name(app, "UpdateChip")
+    update_chip_handles(app)
+        .into_iter()
         .next()
         .expect("the update chip in the top bar")
 }

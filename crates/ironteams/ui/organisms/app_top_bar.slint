@@ -9,20 +9,20 @@ import { Theme } from "../tokens/theme.slint";
 
 // The self-update in the top bar, on every screen: "Updating 45%" with a thin bar while it
 // downloads, "Restart to update" once it is ready, "Update failed" for a few seconds. A narrow
-// window keeps the icon and the bar; the accessible text carries the words.
-component UpdateChip inherits Rectangle {
+// window keeps the icon and the bar; the accessible text carries the words. The two kinds below
+// differ in their accessible role, which cannot change while the chip lives.
+component UpdateChipBody inherits Rectangle {
     in property <bool> narrow;
-    property <int> progress: SettingsStore.update-progress;
-    property <bool> ready: SettingsStore.update-ready;
-    property <bool> downloading: !root.ready && root.progress >= 0;
-    property <bool> failed: !root.ready && !root.downloading && SettingsStore.update-failed;
+    // The download's percent, or -1 when it is not downloading.
+    in property <int> progress: -1;
+    in property <bool> ready;
+    in property <bool> failed;
+    callback clicked();
+    property <bool> downloading: root.progress >= 0;
     property <length> pad: 10px;
-    property <string> label: root.ready ? @tr("Restart to update")
+    out property <string> label: root.ready ? @tr("Restart to update")
         : root.failed ? @tr("Update failed")
         : @tr("Updating {}%", root.progress);
-    function activate() {
-        if root.ready { SettingsStore.command("restart-update", ""); } else { SettingsStore.show("about"); }
-    }
     height: 28px;
     width: root.pad * 2 + 14px + (root.narrow ? 0px : 6px + lbl.preferred-width);
     border-radius: 14px;
@@ -30,13 +30,8 @@ component UpdateChip inherits Rectangle {
     background: root.ready ? (touch.has-hover ? Theme.accent-strong : Theme.accent)
         : root.failed ? Theme.danger-soft
         : (touch.has-hover ? Theme.accent-muted : Theme.accent-soft);
-    accessible-role: root.downloading ? AccessibleRole.progress-indicator : AccessibleRole.button;
     accessible-label: root.label;
-    accessible-description: root.downloading ? @tr("Downloading IronTeams {}", "\{root.progress}%") : "";
-    accessible-value: root.downloading ? "\{root.progress}" : "";
-    accessible-value-minimum: 0;
-    accessible-value-maximum: 100;
-    accessible-action-default => { root.activate(); }
+    accessible-action-default => { root.clicked(); }
     HorizontalLayout {
         padding-left: root.pad;
         padding-right: root.pad;
@@ -66,7 +61,28 @@ component UpdateChip inherits Rectangle {
         x: Theme.rtl ? root.width - self.width : 0px;
         background: Theme.accent;
     }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// While downloading: a progress indicator whose value is the percent; a click opens About.
+component UpdateProgressChip inherits UpdateChipBody {
+    progress: SettingsStore.update-progress;
+    accessible-role: progress-indicator;
+    accessible-description: @tr("Downloading IronTeams {}", "\{root.progress}%");
+    accessible-value: "\{root.progress}";
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    clicked => { SettingsStore.show("about"); }
+}
+
+// Once ready, "Restart to update"; after a failure, "Update failed" (a click opens About).
+component UpdateActionChip inherits UpdateChipBody {
+    ready: SettingsStore.update-ready;
+    failed: !SettingsStore.update-ready;
+    accessible-role: button;
+    clicked => {
+        if SettingsStore.update-ready { SettingsStore.command("restart-update", ""); } else { SettingsStore.show("about"); }
+    }
 }
 
 export component AppTopBar inherits Rectangle {
@@ -103,7 +119,11 @@ export component AppTopBar inherits Rectangle {
             clicked => { SettingsStore.command("focus", "0"); }
         }
         // Only a copy that updates itself has anything to show.
-        if SettingsStore.update-ready || SettingsStore.update-progress >= 0 || SettingsStore.update-failed: UpdateChip {
+        if SettingsStore.update-progress >= 0 && !SettingsStore.update-ready: UpdateProgressChip {
+            y: 10px;
+            narrow: root.window-width < 1000px;
+        }
+        if SettingsStore.update-ready || (SettingsStore.update-failed && SettingsStore.update-progress < 0): UpdateActionChip {
             y: 10px;
             narrow: root.window-width < 1000px;
         }
