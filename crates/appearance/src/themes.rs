@@ -151,10 +151,26 @@ static BUILTINS: LazyLock<Vec<ThemeDef>> = LazyLock::new(|| {
             ],
             None,
         ),
+        def(
+            "builtin:aubergine",
+            "Aubergine",
+            [
+                0x3f0e40, 0xffffff, 0x1164a3, 0xffffff, 0x1d1c1d, 0x1264a3, 0x1264a3, 0xcd2553,
+            ],
+            None,
+        ),
+        def(
+            "builtin:aubergine-night",
+            "Aubergine Night",
+            [
+                0x19171d, 0xd1d2d3, 0x1164a3, 0x1a1d21, 0xd1d2d3, 0x1d9bd1, 0x1d9bd1, 0xcd2553,
+            ],
+            None,
+        ),
     ]
 });
 
-/// The ten built-in themes, IronTeams Dark and Light first.
+/// The twelve built-in themes, IronTeams Dark and Light first.
 pub fn builtins() -> &'static [ThemeDef] {
     &BUILTINS
 }
@@ -920,7 +936,7 @@ mod tests {
     // -- built-ins ----------------------------------------------------------------------------
 
     #[test]
-    fn the_ten_builtins_have_the_listed_ids_names_and_kinds() {
+    fn the_twelve_builtins_have_the_listed_ids_names_and_kinds() {
         use ResolvedTheme::{Dark, Light};
         let want = [
             ("builtin:dark", "IronTeams Dark", Dark, Dark),
@@ -933,6 +949,8 @@ mod tests {
             ("builtin:glacier", "Glacier", Light, Light),
             ("builtin:graphite", "Graphite", Dark, Dark),
             ("builtin:orchard", "Orchard", Light, Dark),
+            ("builtin:aubergine", "Aubergine", Light, Dark),
+            ("builtin:aubergine-night", "Aubergine Night", Dark, Dark),
         ];
         assert_eq!(builtins().len(), want.len());
         for (d, (id, name, content, nav)) in builtins().iter().zip(want) {

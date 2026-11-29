@@ -2664,6 +2664,12 @@ msgstr "الجرافيت"
 msgid "Orchard"
 msgstr "البستان"
 
+msgid "Aubergine"
+msgstr "الباذنجان"
+
+msgid "Aubergine Night"
+msgstr "ليل الباذنجان"
+
 msgid "Theme: {}"
 msgstr "السمة: {}"
 
