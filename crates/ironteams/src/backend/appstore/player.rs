@@ -38,8 +38,7 @@ const NO_ACCESS: &str =
     "You don't have access to this recording. Ask the meeting organizer to share it with you.";
 const GONE: &str = "This recording is no longer available. It may have expired or been deleted.";
 const PROCESSING: &str = "This recording is still being processed. Try again in a few minutes.";
-const NO_BROWSER: &str = "Recordings play in an IronTeams window that needs Chrome, Edge, \
-     Chromium or Brave. Install one, or choose Open in browser under More options.";
+const NO_BROWSER: &str = super::browser_help::NO_BROWSER;
 const PROFILE_IN_USE: &str = "An app window is open. Close it, then play the recording again.";
 const NOT_OPENED: &str =
     "The player could not open. Try again, or choose Open in browser under More options.";
@@ -116,7 +115,11 @@ impl Engine {
             };
             if let Err(err) = e.player_show(&url, &target.title).await {
                 tracing::warn!(%err, "the recording player did not open");
-                e.ui.banner(open_failure(&err).into());
+                if matches!(err, webhost::Error::NoBrowser) {
+                    e.browser_help();
+                } else {
+                    e.ui.banner(open_failure(&err).into());
+                }
             }
         });
     }
@@ -135,6 +138,7 @@ impl Engine {
         }
         let paths = session::Paths::new().map_err(|e| webhost::Error::Startup(e.to_string()))?;
         let mut opts = webhost::WebOptions::new(webhost::default_profile_dir(&paths.data_dir));
+        opts.saved_browser = super::browser_help::saved_browser();
         opts.title = Some(match title.trim() {
             "" => "Meeting recording".to_owned(),
             t => t.to_owned(),

@@ -56,6 +56,7 @@
               <tr><th scope="row"><code>IRONTEAMS_LOG=ironteams=info,teams_proto=info</code></th><td>More detail in the log (and in the terminal). Tokens are never logged.</td></tr>
               <tr><th scope="row"><code>IRONTEAMS_DEMO=1</code></th><td>Offline demo with sample data: no account, no network.</td></tr>
               <tr><th scope="row"><code>IRONTEAMS_HOME=&lt;dir&gt;</code></th><td>Keep config, cache and data under <code>&lt;dir&gt;</code>.</td></tr>
+              <tr><th scope="row"><code>IRONTEAMS_BROWSER=&lt;path&gt;</code></th><td>An override only: the Chromium-family browser Teams apps open in. You never need it. IronTeams finds Chrome, Edge, Chromium, Brave or Vivaldi itself, and when none is found it asks you in the app to choose one (kept for next time) or to get Chrome. Order: this variable, the browser you chose, then detection.</td></tr>
               <tr><th scope="row"><code>IRONTEAMS_VIDEO_SUBSCRIBE=static</code></th><td>In meetings, ask for video the older way (the latest speakers at one size) instead of by tile role.</td></tr>
               <tr><th scope="row"><code>IRONTEAMS_GST_LAUNCH</code></th><td>Use another <code>gst-launch-1.0</code> for camera and screen sharing.</td></tr>
             </tbody>

@@ -164,6 +164,8 @@ export component AppWindow inherits Window {
     // An info notice (update available) instead of an error toast, with one action link.
     in property <bool> banner-info: false;
     in property <string> banner-action;
+    // The "no browser found" notice: its text and its two buttons are drawn by NoticeBanner.
+    in property <bool> banner-browser-help: false;
 
     in-out property <string> view: "chat"; // chat | teams | activity | calendar | onedrive
     // Any other page (an app, search, a notification) shrinks a running call to its floating bar.
@@ -800,6 +802,9 @@ export component AppWindow inherits Window {
                                 banner: root.banner;
                                 banner-action: root.banner-action;
                                 banner-action-clicked => { root.banner-action-clicked(); }
+                                browser-help: root.banner-browser-help && root.banner-action == "";
+                                choose-browser => { AppsStore.command("browser-choose", ""); }
+                                get-browser => { AppsStore.command("browser-get", ""); }
                                 banner-info: root.banner-info;
                                 dismiss-banner => { root.dismiss-banner(); }
                                 area-width: parent.width;

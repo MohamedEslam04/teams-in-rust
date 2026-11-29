@@ -583,10 +583,23 @@ impl UiHandle {
         self.transient(text, true);
     }
 
+    /// The "no browser found" notice with its two buttons, "Choose browser…" and "Get Chrome"
+    /// (drawn by `NoticeBanner`, which shows its own translated copy of `text`). It stays until
+    /// closed or replaced: the user needs time to pick.
+    pub fn banner_browser_help(&self, text: String) {
+        self.run(move |w| {
+            w.set_banner_action(SharedString::new());
+            w.set_banner_info(false);
+            w.set_banner(text.into());
+            w.set_banner_browser_help(true);
+        });
+    }
+
     fn transient(&self, text: String, info: bool) {
         let text = crate::support::error_text::plain_banner(&text);
         self.run(move |w| {
             let shown: SharedString = text.into();
+            w.set_banner_browser_help(false);
             w.set_banner_action(SharedString::new());
             w.set_banner_info(info);
             w.set_banner(shown.clone());

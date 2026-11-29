@@ -45,6 +45,11 @@ pub enum AppsCmd {
     StoreSettings,
     /// `<app id>|<permission>|on` or `…|off`.
     Grant(String, String, bool),
+    // -- no browser found (the notice over the conversation) --
+    /// "Choose browser…": a file picker; the choice is kept for Teams apps and recordings.
+    BrowserChoose,
+    /// "Get Chrome": opens the download page in the default browser.
+    BrowserGet,
     // -- Planner and To Do --
     TasksEnter,
     TasksNav(String),
@@ -154,6 +159,8 @@ impl AppsCmd {
                 let (app, perm, on) = (p.next()?, p.next()?, p.next()?);
                 AppsCmd::Grant(app.into(), perm.into(), on == "on")
             }
+            "browser-choose" => AppsCmd::BrowserChoose,
+            "browser-get" => AppsCmd::BrowserGet,
             "tasks-enter" => AppsCmd::TasksEnter,
             "tasks-nav" => AppsCmd::TasksNav(s()),
             "tasks-mode" => AppsCmd::TasksMode(s()),
@@ -247,6 +254,11 @@ mod tests {
             Some(AppsCmd::RecapsPart(1))
         );
         assert_eq!(AppsCmd::parse("recaps-part", "x"), None);
+        assert_eq!(
+            AppsCmd::parse("browser-choose", ""),
+            Some(AppsCmd::BrowserChoose)
+        );
+        assert_eq!(AppsCmd::parse("browser-get", ""), Some(AppsCmd::BrowserGet));
         assert_eq!(AppsCmd::parse("shortcut", "x"), None);
         assert_eq!(AppsCmd::parse("nope", ""), None);
     }

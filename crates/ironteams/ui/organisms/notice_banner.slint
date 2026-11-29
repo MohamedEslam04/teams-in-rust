@@ -1,5 +1,6 @@
 // The notice over the conversation: an error (red) or an update notice (`banner-info`, blue),
-// with an optional action link and a close button. Centred in `area-width`.
+// with an optional action link and a close button. Centred in `area-width`. `browser-help` swaps
+// the text and the link for the "no browser found" notice with its two buttons.
 import { IconButton } from "../atoms/widgets.slint";
 import { Theme } from "../tokens/theme.slint";
 
@@ -7,12 +8,15 @@ export component NoticeBanner inherits Rectangle {
     in property <string> banner;
     in property <string> banner-action;
     callback banner-action-clicked;
+    in property <bool> browser-help;
+    callback choose-browser;
+    callback get-browser;
     in property <bool> banner-info;
     callback dismiss-banner;
     in property <length> area-width;
     x: (root.area-width - self.width) / 2;
     y: 70px;
-    width: min(root.area-width - 40px, banner-text.preferred-width + 60px + (root.banner-action != "" ? 110px : 0px));
+    width: min(root.area-width - 40px, banner-text.preferred-width + 60px + (root.browser-help ? 230px : root.banner-action != "" ? 110px : 0px));
     height: 36px;
     border-radius: 6px;
     background: root.banner-info ? Theme.info-soft : Theme.danger-soft;
@@ -22,7 +26,7 @@ export component NoticeBanner inherits Rectangle {
         padding-left: 14px;
         padding-right: 6px;
         spacing: 8px;
-        banner-text := Text { text: root.banner; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+        banner-text := Text { text: root.browser-help ? @tr("Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer.") : root.banner; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
         if root.banner-action != "": Rectangle {
             width: 100px;
             accessible-role: button;
@@ -30,6 +34,22 @@ export component NoticeBanner inherits Rectangle {
             accessible-action-default => { root.banner-action-clicked(); }
             Text { text: root.banner-action; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
             TouchArea { mouse-cursor: pointer; clicked => { root.banner-action-clicked(); } }
+        }
+        if root.browser-help: Rectangle {
+            width: 120px;
+            accessible-role: button;
+            accessible-label: @tr("Choose browser…");
+            accessible-action-default => { root.choose-browser(); }
+            Text { text: @tr("Choose browser…"); color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+            TouchArea { mouse-cursor: pointer; clicked => { root.choose-browser(); } }
+        }
+        if root.browser-help: Rectangle {
+            width: 90px;
+            accessible-role: button;
+            accessible-label: @tr("Get Chrome");
+            accessible-action-default => { root.get-browser(); }
+            Text { text: @tr("Get Chrome"); color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+            TouchArea { mouse-cursor: pointer; clicked => { root.get-browser(); } }
         }
         IconButton { icon: @image-url("../icons/close.svg"); size: 24px; y: 6px; clicked => { root.dismiss-banner(); } }
     }
