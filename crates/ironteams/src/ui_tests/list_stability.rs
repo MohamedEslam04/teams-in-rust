@@ -374,6 +374,128 @@ fn older_posts_landing_above_do_not_move_the_cards_in_view_in_any_frame() {
     assert_all_near(&trace, before, 1., &format!("the y of {seen:?}"));
 }
 
+// ---- a window anchored on an older message (docs/designs/conversation-navigation.md) -------
+
+/// Rows `from..to` of a long chat.
+fn rows_between(from: usize, to: usize) -> Vec<MsgData> {
+    (from..to).map(|i| row(&format!("m{i}"), i)).collect()
+}
+
+/// A list holding a window around an older message (a jump's target), as the engine marks it.
+fn anchored_rig() -> Rig {
+    let mut r = rig();
+    r.ui.window_anchored(true);
+    r.frames(5, |_| 0.);
+    r
+}
+
+/// Wheels the message list down until `subject` is drawn, then a few notches more (at most
+/// `notches` in all).
+fn wheel_down_to(r: &mut Rig, subject: &str, notches: usize) {
+    for _ in 0..notches {
+        if !find_label(&r.app, subject).is_empty() {
+            break;
+        }
+        wheel(&r.app, "MessagePane::msg-list", -300.);
+        r.frames(2, |_| 0.);
+    }
+    for _ in 0..4 {
+        wheel(&r.app, "MessagePane::msg-list", -300.);
+        r.frames(2, |_| 0.);
+    }
+    r.frames(60, |_| 0.);
+}
+
+/// At the end of a window around an older message, the newer rows come in below and the oldest
+/// go above (the window keeps its row budget), as the engine sends them (`Scroll::Anchor` on the
+/// first row kept): the rows in view stay where they are in every frame. The end of such a window
+/// is not the newest message, so the list never pins there, and a message counted on the jump
+/// button meanwhile moves nothing either.
+#[test]
+fn an_anchored_window_sliding_newer_keeps_the_rows_in_view_still_in_every_frame() {
+    let mut r = anchored_rig();
+    r.ui.messages(rows_between(100, 340), Scroll::Keep);
+    r.frames(30, |_| 0.);
+    wheel_down_to(&mut r, "subject m339", 200);
+    assert!(
+        !find_label(&r.app, "subject m339").is_empty(),
+        "the window's last row is in view"
+    );
+    assert!(
+        !r.app.get_at_bottom(),
+        "the end of an anchored window is not the newest message"
+    );
+    let seen = middle_subject(&r.app, "MessagePane::msg-list", "m", 340);
+    let before = label_y(&r.app, &seen);
+    r.ui.messages(rows_between(160, 400), Scroll::Anchor(0));
+    let mut trace = r.frames(60, |a| label_y(a, &seen));
+    r.ui.new_count(1);
+    trace.extend(r.frames(30, |a| label_y(a, &seen)));
+    assert_all_near(&trace, before, 1., &format!("the y of {seen:?}"));
+    assert!(!r.app.get_at_bottom(), "still not pinned");
+}
+
+/// Wheeling down a window around an older message asks for its newer rows a screen and a half
+/// before its end, once while they are on their way.
+#[test]
+fn wheeling_down_an_anchored_window_asks_for_newer_rows_once_before_its_end() {
+    let mut r = anchored_rig();
+    let loads = Rc::new(RefCell::new(0));
+    {
+        let l = loads.clone();
+        r.app.on_load_newer(move || *l.borrow_mut() += 1);
+    }
+    r.ui.messages(msg_rows(80), Scroll::Keep);
+    r.frames(60, |_| 0.);
+    assert_eq!(*loads.borrow(), 0, "nothing is asked at the window's top");
+    let mut notches = 0;
+    while *loads.borrow() == 0 && notches < 300 {
+        wheel(&r.app, "MessagePane::msg-list", -60.);
+        r.frames(3, |_| 0.);
+        notches += 1;
+    }
+    assert_eq!(*loads.borrow(), 1, "newer rows asked for");
+    assert!(
+        find_label(&r.app, "subject m79").is_empty(),
+        "asked before the last row came into view"
+    );
+    for _ in 0..6 {
+        wheel(&r.app, "MessagePane::msg-list", -60.);
+        r.frames(3, |_| 0.);
+    }
+    assert_eq!(
+        *loads.borrow(),
+        1,
+        "not asked again while they are on their way"
+    );
+    assert!(!r.app.get_at_bottom());
+}
+
+/// "Jump to newest" from a window around an older message: the engine sends the newest page
+/// with `Scroll::Bottom` and the list is no longer anchored. From the frame after the jump on,
+/// the newest row sits on the list's bottom edge and the list follows it again.
+#[test]
+fn jump_to_newest_from_an_anchored_window_lands_pinned_on_the_newest_row() {
+    let mut r = anchored_rig();
+    r.ui.messages(rows_between(0, 240), Scroll::Keep);
+    r.frames(30, |_| 0.);
+    for _ in 0..6 {
+        wheel(&r.app, "MessagePane::msg-list", -300.);
+        r.frames(4, |_| 0.);
+    }
+    r.frames(30, |_| 0.);
+    r.ui.window_anchored(false);
+    r.ui.messages(rows_between(940, 1000), Scroll::Bottom);
+    let trace = r.frames(60, |a| chat_gap(a, "subject m999"));
+    assert_all_near(
+        &trace[1..],
+        0.,
+        1.,
+        "the newest row's gap to the list's bottom edge",
+    );
+    assert!(r.app.get_at_bottom(), "the list follows the newest row");
+}
+
 // ---- the wheel ---------------------------------------------------------------------------
 
 /// One wheel notch (60px as the window system reports it) moves the message list by the notch

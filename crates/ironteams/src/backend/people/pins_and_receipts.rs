@@ -1,5 +1,7 @@
 use super::*;
+use crate::backend::Window;
 use crate::backend::page_fetch::{JumpKind, JumpLog, Outcome, Walk, WalkEnd};
+use crate::backend::sync::{GapRange, LAND_BEFORE};
 
 impl Engine {
     // ---- 6.6 pinned messages -------------------------------------------------
@@ -221,44 +223,50 @@ impl Engine {
         }
     }
 
-    /// The first row of `conv`'s list composed at or after `from_ms`, and how many rows the list
-    /// needs to reach it from the newest one.
-    fn first_row_from(&self, conv: &str, from_ms: i64) -> anyhow::Result<Option<(String, usize)>> {
-        let rows = self
-            .store
-            .lock()
-            .unwrap()
-            .messages_before(conv, None, usize::MAX)?;
+    /// The first row of `conv`'s list composed at or after `from_ms`: its id and compose time.
+    /// Only the rows from there on are read (a page of them, so a meeting event the list leaves
+    /// out is skipped as the list skips it), never the whole history.
+    fn first_row_from(&self, conv: &str, from_ms: i64) -> anyhow::Result<Option<(String, i64)>> {
+        let rows =
+            self.store
+                .lock()
+                .unwrap()
+                .messages_around(conv, from_ms, 0, super::super::PAGE)?;
         let (visible, _) = super::super::meeting_cards::visible_rows(&rows);
-        let Some(target) = visible.into_iter().find(|r| r.compose_ms >= from_ms) else {
-            return Ok(None);
+        Ok(visible.first().map(|r| (r.id.clone(), r.compose_ms)))
+    }
+
+    /// Reads the holes in the cache that the window of a jump to the row composed at `anchor_ms`
+    /// reaches into (`Engine::landing_window`), as paging does.
+    async fn fill_landing_gaps(self: &Arc<Self>, conv: &str, anchor_ms: i64) {
+        let range = GapRange::Around {
+            anchor_ms,
+            before: LAND_BEFORE,
+            after: super::super::WINDOW_ROWS - LAND_BEFORE,
         };
-        let at = rows.iter().position(|r| r.id == target.id).unwrap_or(0);
-        Ok(Some((target.id.clone(), rows.len() - at)))
+        self.fill_history_gaps(conv, range).await;
     }
 
     /// Lands the jump numbered `seq` on the first row of `conv` composed at or after `from_ms`,
-    /// after reading the holes in the cache the grown list reaches into (as paging up does).
-    /// False when no row is that new.
+    /// after reading the holes in the cache its window reaches into (a hole read there may hold
+    /// an earlier row of that day, so the row is looked up again). False when no row is that new.
     async fn land_from(
         self: &Arc<Self>,
         conv: &str,
         seq: u64,
         from_ms: i64,
     ) -> anyhow::Result<bool> {
-        let Some((_, needed)) = self.first_row_from(conv, from_ms)? else {
+        let Some((_, at)) = self.first_row_from(conv, from_ms)? else {
             return Ok(false);
         };
-        if !self.offline.load(std::sync::atomic::Ordering::Relaxed) {
-            self.fill_history_gaps(conv, needed).await;
-        }
+        self.fill_landing_gaps(conv, at).await;
         if !self.nav_live(conv, seq) {
             return Ok(true);
         }
-        let Some((id, needed)) = self.first_row_from(conv, from_ms)? else {
+        let Some((id, at)) = self.first_row_from(conv, from_ms)? else {
             return Ok(false);
         };
-        self.land_on_row(&id, needed, true);
+        self.land_on_row(conv, &id, at, true);
         Ok(true)
     }
 
@@ -274,6 +282,14 @@ impl Engine {
         self.end_nav(seq);
         if !self.walk_ended(&conv, seq, &walk, &log, NavRetry::First) {
             return Ok(());
+        }
+        // The walk reached the start of the history: the server has nothing older ("Jump to
+        // first" has nowhere to go once the first row is at the top, `push_at_first`).
+        {
+            let mut v = self.view.lock().unwrap();
+            if v.current.as_deref() == Some(conv.as_str()) {
+                v.older_done = true;
+            }
         }
         let found = self
             .land_from(&conv, seq, i64::MIN)
@@ -363,26 +379,40 @@ impl Engine {
         self.begin_nav();
         self.load_until_found(&conv, &[id.to_string()], JUMP_PAGES)
             .await;
-        let needed = {
-            let st = self.store.lock().unwrap();
-            let rows = st.messages_before(&conv, None, 5000)?;
-            rows.iter().position(|r| r.id == id).map(|i| rows.len() - i)
-        };
-        let Some(needed) = needed else {
+        // The message itself, not the rows down to it: a top-level row of this chat.
+        let at = self
+            .store
+            .lock()
+            .unwrap()
+            .message(id)?
+            .filter(|r| r.conversation_id == conv && r.parent_id.is_none())
+            .map(|r| r.compose_ms);
+        let Some(at) = at else {
             return Ok(false);
         };
-        self.land_on_row(id, needed, fade);
+        self.fill_landing_gaps(&conv, at).await;
+        self.land_on_row(&conv, id, at, fade);
         Ok(true)
     }
 
-    /// Scrolls the open list to the stored message `id`, `needed` rows from the newest one, and
+    /// Scrolls the open list `conv` to its stored message `id`, composed at `anchor_ms`, and
     /// highlights it; with `fade` the highlight goes after 3 s (else [`Self::clear_flash`] takes
-    /// it away).
-    fn land_on_row(self: &Arc<Self>, id: &str, needed: usize, fade: bool) {
+    /// it away). The list holds a window around the message (`Engine::landing_window`), not every
+    /// row down to it from the newest one.
+    fn land_on_row(self: &Arc<Self>, conv: &str, id: &str, anchor_ms: i64, fade: bool) {
+        let (window, limit) = self.landing_window(conv, anchor_ms);
         {
             let mut v = self.view.lock().unwrap();
             v.thread_root = None;
-            v.limit = v.limit.max(needed + 5);
+            if window == Window::Newest {
+                // A newest window the list already had keeps the older rows it held.
+                v.limit = if v.window == Window::Newest {
+                    v.limit.max(limit)
+                } else {
+                    limit
+                };
+            }
+            v.window = window;
             v.at_bottom = false;
         }
         {

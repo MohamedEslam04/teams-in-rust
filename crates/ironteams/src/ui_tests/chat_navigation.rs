@@ -502,6 +502,281 @@ fn the_buttons_never_cover_the_newest_message() {
     );
 }
 
+// ---- the window around a jump's target (docs/designs/conversation-navigation.md) ------
+
+/// The most rows a window anchored on a message holds (`backend::WINDOW_ROWS`).
+const ROW_BUDGET: usize = 240;
+
+/// `n` notes two hours ago, 1 ms apart: with the demo's two notes, a chat longer than
+/// [`ROW_BUDGET`] when `n` is.
+fn old_notes(n: i64) -> Vec<MessageRow> {
+    let now = teams_proto::time::now_ms();
+    (0..n)
+        .map(|i| {
+            note(
+                &format!("{}", 20000 + i),
+                now - 7_200_000 + i,
+                &format!("<p>old note {i}</p>"),
+            )
+        })
+        .collect()
+}
+
+/// The ids of the rows the list holds, in order.
+fn listed(app: &AppWindow) -> Vec<String> {
+    app.get_messages()
+        .iter()
+        .map(|m| m.id.to_string())
+        .collect()
+}
+
+/// The ids of the notes chat's rows as the list draws them, oldest first.
+fn drawn_ids(h: &Harness) -> Vec<String> {
+    drawn_rows(h).into_iter().map(|r| r.id).collect()
+}
+
+/// Where the list's rows start among all of the chat's rows, after checking they are a run of
+/// them in order (no row left out, none from elsewhere).
+fn run_start(rows: &[String], all: &[String]) -> usize {
+    let at = all
+        .iter()
+        .position(|id| *id == rows[0])
+        .expect("the first row is stored");
+    assert_eq!(rows, &all[at..at + rows.len()], "a run of the chat's rows");
+    at
+}
+
+#[test]
+fn a_jump_to_the_first_message_of_a_long_chat_holds_a_window_around_it() {
+    let (h, _) = harness(&old_notes(400));
+    h.select(NOTES);
+    let all = drawn_ids(&h);
+    assert!(all.len() > ROW_BUDGET);
+
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+
+    let rows = listed(&h.app);
+    assert!(rows.len() <= ROW_BUDGET, "{} rows held", rows.len());
+    assert_eq!(rows[0], all[0], "the first message is the first row");
+    assert_eq!(run_start(&rows, &all), 0);
+    assert!(
+        !rows.contains(all.last().unwrap()),
+        "the newest message is not loaded with it"
+    );
+    assert_eq!(flashed(&h.app), vec![all[0].clone()]);
+    assert!(h.app.get_window_anchored(), "the window is anchored");
+    settle();
+    assert!(
+        !h.app.get_at_bottom(),
+        "the list is not at the newest message"
+    );
+    assert_eq!(
+        find_label(&h.app, "↓ Jump to newest").len(),
+        1,
+        "Jump to newest shows"
+    );
+}
+
+#[test]
+fn jump_to_newest_goes_back_to_the_newest_page_at_once() {
+    let (h, _) = harness(&old_notes(400));
+    h.select(NOTES);
+    let all = drawn_ids(&h);
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+    settle();
+    // As `main.rs` wires the button.
+    let run = h.runner();
+    h.app.on_jump_to_newest(move || run(Cmd::JumpNewest));
+    let ticks = h.app.get_scroll_tick();
+
+    click(&find_label(&h.app, "↓ Jump to newest")[0]);
+
+    assert!(!h.app.get_window_anchored());
+    let rows = listed(&h.app);
+    assert_eq!(rows.len(), 60, "the newest page, nothing in between");
+    assert_eq!(rows.last(), all.last(), "down to the newest message");
+    assert!(
+        h.app.get_scroll_tick() > ticks,
+        "the list goes to the newest message"
+    );
+}
+
+#[test]
+fn newer_rows_slide_the_window_within_its_budget_back_to_the_newest_rows() {
+    let (h, _) = harness(&old_notes(400));
+    h.select(NOTES);
+    let all = drawn_ids(&h);
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+    let mut start = 0;
+    let mut steps = 0;
+    while h.app.get_window_anchored() {
+        h.runner()(Cmd::LoadNewer);
+        steps += 1;
+        assert!(steps < 20, "the window reaches the newest rows");
+        let rows = listed(&h.app);
+        assert!(
+            rows.len() <= ROW_BUDGET,
+            "step {steps}: {} rows",
+            rows.len()
+        );
+        let at = run_start(&rows, &all);
+        assert!(at >= start, "step {steps}: the window only moves newer");
+        start = at;
+    }
+    assert!(steps > 1, "it took more than one step ({steps})");
+    let rows = listed(&h.app);
+    assert!(rows.len() <= ROW_BUDGET);
+    assert_eq!(
+        rows.last(),
+        all.last(),
+        "the newest message is the last row"
+    );
+    run_start(&rows, &all);
+}
+
+#[test]
+fn older_rows_above_a_jump_target_keep_the_window_within_its_budget() {
+    let notes = old_notes(400);
+    let target = notes[150].id.clone();
+    let (h, _) = harness(&notes);
+    h.select(NOTES);
+    let all = drawn_ids(&h);
+
+    h.runner()(Cmd::People(PeopleCmd::QuoteJump(target.clone())));
+
+    assert!(h.app.get_window_anchored());
+    let rows = listed(&h.app);
+    assert_eq!(rows[20], target, "the target, with 20 rows above it");
+    assert!(rows.len() <= ROW_BUDGET);
+    run_start(&rows, &all);
+    for step in 0..6 {
+        h.runner()(Cmd::LoadOlder);
+        let rows = listed(&h.app);
+        assert!(rows.len() <= ROW_BUDGET, "step {step}: {} rows", rows.len());
+        run_start(&rows, &all);
+    }
+    assert_eq!(listed(&h.app)[0], all[0], "up to the first message");
+}
+
+#[test]
+fn at_first_tells_when_the_first_message_is_the_top_row() {
+    let (h, _) = harness(&old_notes(400));
+    h.select(NOTES);
+    let all = drawn_ids(&h);
+    let top = listed(&h.app)[0].clone();
+    h.runner()(Cmd::RowsShown(top, String::new()));
+    assert!(
+        !h.app.get_at_first(),
+        "the newest page does not start the chat"
+    );
+
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+    h.runner()(Cmd::RowsShown(all[0].clone(), all[5].clone()));
+    assert!(h.app.get_at_first(), "the first message is the top row");
+    h.runner()(Cmd::RowsShown(all[3].clone(), all[9].clone()));
+    assert!(!h.app.get_at_first(), "scrolled down from it");
+    h.runner()(Cmd::RowsShown(all[0].clone(), all[5].clone()));
+    assert!(h.app.get_at_first());
+    h.runner()(Cmd::JumpNewest);
+    assert!(!h.app.get_at_first(), "back at the newest page");
+}
+
+#[test]
+fn a_jump_never_shows_rows_across_a_hole_in_the_cache() {
+    let now = teams_proto::time::now_ms();
+    let note_at = |id: i64, ms: i64| note(&format!("{id}"), ms, &format!("<p>note {id}</p>"));
+    let older: Vec<_> = (0..100)
+        .map(|i| note_at(30000 + i, now - 36_000_000 + i))
+        .collect();
+    let newer: Vec<_> = (0..100)
+        .map(|i| note_at(40000 + i, now - 3_600_000 + i))
+        .collect();
+    let (h, _) = harness(&[older.clone(), newer.clone()].concat());
+    // The messages between the two runs were never read.
+    h.engine.test_store(|s| {
+        s.add_history_gap(NOTES, newer[0].compose_ms, older[99].compose_ms)
+            .unwrap()
+    });
+    h.select(NOTES);
+    let all = drawn_ids(&h);
+
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+
+    let rows = listed(&h.app);
+    assert!(
+        h.app.get_window_anchored(),
+        "the newest rows are beyond the hole"
+    );
+    assert_eq!(
+        rows.last(),
+        Some(&older[99].id),
+        "the window stops at the hole"
+    );
+    assert!(
+        newer.iter().all(|n| !rows.contains(&n.id)),
+        "no row from beyond the hole"
+    );
+    // Without the network the hole stays: newer rows do not cross it.
+    h.runner()(Cmd::LoadNewer);
+    assert_eq!(listed(&h.app), rows);
+    // Jump to newest still goes to the newest rows.
+    h.runner()(Cmd::JumpNewest);
+    assert_eq!(listed(&h.app).last(), all.last());
+}
+
+/// A message pushed live into the notes chat at `ms`.
+fn live_note(id: &str, from: &str, ms: i64) -> teams_proto::model::Message {
+    teams_proto::model::Message {
+        id: id.into(),
+        conversation_id: NOTES.into(),
+        parent_id: None,
+        sender_mri: from.into(),
+        sender_name: "Sara".into(),
+        compose_ms: ms,
+        edited_ms: None,
+        deleted: false,
+        message_type: "RichText/Html".into(),
+        content: "<p>just now</p>".into(),
+        client_message_id: None,
+        reactions: vec![],
+        files: vec![],
+        subject: None,
+        mentions: vec![],
+        card: None,
+        importance: Default::default(),
+        announcement: None,
+        language_stamp: None,
+        links: vec![],
+    }
+}
+
+#[test]
+fn a_message_arriving_while_the_window_is_anchored_is_counted_and_moves_nothing() {
+    let (h, _) = harness(&old_notes(400));
+    h.select(NOTES);
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+    let rows = listed(&h.app);
+    let now = teams_proto::time::now_ms();
+    h.rt.block_on(async {
+        h.engine
+            .test_live_message(live_note("live-1", "8:orgid:sara", now + 1000));
+        h.engine.render_dirty();
+    });
+    assert_eq!(listed(&h.app), rows, "the window did not move");
+    assert!(h.app.get_window_anchored());
+    assert_eq!(h.app.get_new_count(), 1, "counted on Jump to newest");
+
+    // My own message (sent from another device) goes back to the newest rows, as it always
+    // scrolls into view.
+    h.rt.block_on(async {
+        h.engine
+            .test_live_message(live_note("live-2", demo::ME, now + 2000));
+        h.engine.render_dirty();
+    });
+    assert!(!h.app.get_window_anchored());
+    assert_eq!(listed(&h.app).last().map(String::as_str), Some("live-2"));
+}
+
 // ---- Ctrl+F ------------------------------------------------------------------------
 
 #[test]

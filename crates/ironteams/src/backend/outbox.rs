@@ -268,8 +268,14 @@ impl Engine {
     pub(super) fn enqueue(&self, item: OutboxItem) -> anyhow::Result<()> {
         self.store.lock().unwrap().enqueue(&item)?;
         {
-            // Our own message always scrolls into view.
-            self.view.lock().unwrap().at_bottom = true;
+            // Our own message always scrolls into view; a window anchored on an older message of
+            // its chat goes back to the newest rows for it.
+            let mut v = self.view.lock().unwrap();
+            if !v.window.is_anchored() {
+                v.at_bottom = true;
+            } else if v.current.as_deref() == Some(item.conversation_id.as_str()) {
+                v.back_to_newest();
+            }
         }
         self.mark(|d| {
             d.messages = true;

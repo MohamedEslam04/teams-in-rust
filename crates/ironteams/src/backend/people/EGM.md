@@ -9,7 +9,7 @@ Files:
 - `mention_flow.rs`: @mention candidate query/picker state, team tags cache, mention pruning and edit-restore
 - `model.rs`: PeopleCmd enum + parse, NewChat and people State structs, CardFacts, card fill/badge/facts helpers, CARD_FRESH
 - `new_chat.rs`: New chat pane search/add/send, open_with chat planner/creator, direct row ensure, quick_message, rename, push_members
-- `pins_and_receipts.rs`: Pinned messages refresh/unpin/jump+flash, history jumps (to the first message, a date, or a quoted message: `begin_nav`, `load_to_start`, `load_back` over `Engine::walk_back`/`Engine::fetch_page` of `backend/page_fetch.rs`, `walk_ended`, `nav_retry`, `jump_to_first`, `jump_to_date`, `jump_to_quote`, `land_on_row`, pure `day_start`), read-receipt setting/horizons/receipt_marks, unread-mention check
+- `pins_and_receipts.rs`: Pinned messages refresh/unpin/jump+flash, history jumps (to the first message, a date, or a quoted message: `begin_nav`, `load_to_start`, `load_back` over `Engine::walk_back`/`Engine::fetch_page` of `backend/page_fetch.rs`, `walk_ended`, `nav_retry`, `jump_to_first`, `jump_to_date`, `jump_to_quote`, `land_on_row` (an anchored window around the target, `Engine::landing_window`, holes in its range read first with `fill_landing_gaps`), pure `day_start`), read-receipt setting/horizons/receipt_marks, unread-mention check
 - `pure.rs`: Pure (no I/O) helpers for people/chat: open-chat planning, name matching, mention re-insertion, pin sorting, read receipts (`receipt` for groups, `delivery_states` for 1:1), conv-kind check, pin preview.
 
 ## Interface
@@ -55,7 +55,7 @@ Files:
 - `[pins_and_receipts.rs:Engine::refresh_horizons]` pub(in backend) async fn(&Arc<Self>, conv); also used from live.rs
 - `[pins_and_receipts.rs:Engine::load_until_found/unpin/jump_to/set_receipts/receipts_apply]` pub(super) helpers; `load_until_found` returns at once when offline and pages by `oldest_compose_ms`
 - `[pins_and_receipts.rs:Engine::begin_nav/nav_live/nav_pill/end_nav]` pub(in backend) jump bookkeeping, also used by `backend/page_fetch.rs` (and the Posts jump to come)
-- `[pins_and_receipts.rs:Engine::load_to_start/nav_retry/jump_to_first/jump_to_date/jump_to_quote]` pub(super) history-jump API; `load_to_start` returns a `page_fetch::Walk`; `load_back`, `walk_ended`, `first_row_from`, `land_from`, `land_on_row`, `jump_if_found` are private; `day_start(text, zone, now_ms)` reads `YYYY-MM-DD` or `days:N` in the Settings zone
+- `[pins_and_receipts.rs:Engine::load_to_start/nav_retry/jump_to_first/jump_to_date/jump_to_quote]` pub(super) history-jump API; `load_to_start` returns a `page_fetch::Walk`; `load_back`, `walk_ended`, `first_row_from` (a bounded `Store::messages_around(conv, from_ms, 0, PAGE)` lookup, never the whole history), `fill_landing_gaps`, `land_from`, `land_on_row(conv, id, anchor_ms, fade)`, `jump_if_found` (the target by `Store::message`, a top-level row of the chat) are private; a jump to the first message whose walk reached the start sets `View.older_done`; `day_start(text, zone, now_ms)` reads `YYYY-MM-DD` or `days:N` in the Settings zone
 
 ## Invariants
 - `[model.rs:State.seq/mention_seq/new_chat_seq]` separate sequence counters; a slow answer whose seq changed is dropped (add_query, mention_query, new_chat_query); open/close/add bump new_chat_seq

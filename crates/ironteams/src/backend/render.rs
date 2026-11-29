@@ -988,22 +988,26 @@ impl Engine {
         // whose arrival evicted another one on screen, forever.
         self.images.lock().unwrap().begin_pass();
         self.media.lock().unwrap().begin_thumb_pass();
-        let (cur, thread, limit, pending, selected) = {
+        let (cur, thread, limit, window, pending, selected) = {
             let v = self.view.lock().unwrap();
             (
                 v.current.clone(),
                 v.thread_root.clone(),
                 v.limit,
+                v.window,
                 v.pending.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>(),
                 v.selected.clone(),
             )
         };
+        // A window anchored on an older message (a jump's target) does not reach the newest rows.
+        let anchored = thread.is_none() && window.is_anchored();
+        self.ui.window_anchored(anchored);
         let Some(conv) = cur else {
             self.ui.messages(vec![], Scroll::Keep);
             self.ui.unread_mark(None, 0);
             return;
         };
-        let (rows, is_channel, reply_counts, marker, failed, saved) = {
+        let (rows, is_channel, reply_counts, marker, failed, saved, holds_first) = {
             let st = self.store.lock().unwrap();
             let saved: HashSet<String> = st
                 .saved_ids(&conv)
@@ -1029,26 +1033,36 @@ impl Engine {
                     r.extend(st.thread_replies(root, 500).unwrap_or_default());
                     r
                 }
-                None => st.messages_before(&conv, None, limit).unwrap_or_default(),
+                None => super::sync::window_rows(&st, &conv, limit, window),
             };
-            // Sent messages still waiting for their echo, then the outbox (queued, sending,
-            // failed), oldest first.
-            rows.extend(
-                pending
-                    .into_iter()
-                    .filter(|p| p.conversation_id == conv && p.parent_id == thread),
-            );
-            let target = match &thread {
-                Some(root) => format!("{conv};messageid={root}"),
-                None => conv.clone(),
-            };
+            // The chat's list starts with its oldest stored row ("Jump to first" may have nowhere
+            // to go, `push_at_first`). The Posts tab is left to its own list.
+            let holds_first = thread.is_none()
+                && !is_channel
+                && rows.first().is_some_and(|r| {
+                    st.oldest_compose_ms(&conv).ok().flatten() == Some(r.compose_ms)
+                });
             let mut failed: HashSet<String> = HashSet::new();
-            for item in st.outbox_for(&target).unwrap_or_default() {
-                let row = row_from_outbox(&item, &self.me, &self.my_name);
-                if item.state == OutboxState::Failed {
-                    failed.insert(row.id.clone());
+            // Sent messages still waiting for their echo, then the outbox (queued, sending,
+            // failed), oldest first: they follow the newest message, which an anchored window
+            // does not hold.
+            if !anchored {
+                rows.extend(
+                    pending
+                        .into_iter()
+                        .filter(|p| p.conversation_id == conv && p.parent_id == thread),
+                );
+                let target = match &thread {
+                    Some(root) => format!("{conv};messageid={root}"),
+                    None => conv.clone(),
+                };
+                for item in st.outbox_for(&target).unwrap_or_default() {
+                    let row = row_from_outbox(&item, &self.me, &self.my_name);
+                    if item.state == OutboxState::Failed {
+                        failed.insert(row.id.clone());
+                    }
+                    rows.push(row);
                 }
-                rows.push(row);
             }
             let counts: HashMap<String, usize> = if is_channel && thread.is_none() {
                 rows.iter()
@@ -1057,11 +1071,14 @@ impl Engine {
             } else {
                 HashMap::new()
             };
-            (rows, is_channel, counts, marker, failed, saved)
+            (rows, is_channel, counts, marker, failed, saved, holds_first)
         };
+        self.view.lock().unwrap().holds_first = holds_first;
         // Meeting events another row says again are left out (backend/meeting_cards.rs).
         let (visible, plan) = super::meeting_cards::visible_rows(&rows);
-        if thread.is_none() {
+        // A window anchored on an older message holds old call events: whether a call is going on
+        // stays as the newest rows last said.
+        if thread.is_none() && !anchored {
             self.ui
                 .meeting_live(super::meeting_cards::is_live(&visible, &plan));
             // Every row: `visible` leaves out a call's end (its card sits at the start).
@@ -1131,7 +1148,7 @@ impl Engine {
                 divider.filter(|_| v.opening && open_at_divider(v.open_at, divider))
             {
                 Scroll::Divider(i)
-            } else if v.at_bottom || v.opening {
+            } else if (v.at_bottom || v.opening) && !anchored {
                 Scroll::Bottom
             } else {
                 Scroll::Keep
@@ -1149,6 +1166,7 @@ impl Engine {
         };
         let rows = out.len();
         self.ui.messages(out, mode);
+        self.push_at_first();
         // The "↑ New messages" button: where the divider is and how many follow it.
         self.ui
             .unread_mark(divider, divider.map_or(0, |i| unread_after(&info, i)));

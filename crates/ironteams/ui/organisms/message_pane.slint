@@ -28,6 +28,8 @@ export component MessagePane inherits Rectangle {
     callback jump-to-message(string);
     callback jump-to-newest;
     callback load-older;
+    // A list anchored on an older message (`window-anchored`) nears its bottom edge.
+    callback load-newer;
     // The rows at the list's top and bottom edges (the bottom empty when the list ends on
     // screen): the engine decodes the pictures of the rows around them only.
     callback rows-shown(string, string);
@@ -39,6 +41,11 @@ export component MessagePane inherits Rectangle {
     in property <int> loading-progress;
     // A jump stopped because a page could not be read, after this many messages (-1: no error).
     in property <int> nav-error: -1;
+    // "Jump to first" has nowhere to go: the chat's first message is the list's top row.
+    in property <bool> at-first;
+    // The list holds a window around an older message (a jump's target), not the newest rows: it
+    // is never pinned to the newest message and asks for newer rows near its bottom edge.
+    in property <bool> window-anchored;
     in-out property <Msg> menu-msg;
     in-out property <bool> menu-open;
     in-out property <bool> menu-preview;
@@ -150,6 +157,16 @@ export component MessagePane inherits Rectangle {
         // After a jump to the divider its real position corrects the estimate
         // (rows that are not on screen only have an estimated height).
         property <bool> aligning: false;
+        // A window around an older message: its end is not the newest message, so the list is
+        // never pinned there (newer rows coming in below would pull the view down with them).
+        property <bool> anchored: root.window-anchored;
+        changed anchored => {
+            if self.anchored {
+                self.pinned = false;
+            }
+        }
+        // Newer rows were asked for (`load-newer`); again once they had time to land.
+        property <bool> newer-asked: false;
         changed pinned => {
             root.at-bottom = self.pinned;
             root.at-bottom-changed(self.pinned);
@@ -194,7 +211,7 @@ export component MessagePane inherits Rectangle {
         property <length> seen-height: 0px;
         // Whether the view is at the very bottom, as the user left it.
         function recheck() {
-            self.pinned = self.content-y <= self.visible-height - self.content-height + 4px;
+            self.pinned = !self.anchored && self.content-y <= self.visible-height - self.content-height + 4px;
         }
         // The user scrolled (wheel, drag, scrollbar): that is never growth.
         scrolled => {
@@ -221,13 +238,18 @@ export component MessagePane inherits Rectangle {
             // scrolling up change the content height, and a looser margin pulled the
             // list back down (the list shook when scrolling up).
             if self.content-height == self.seen-height {
-                self.pinned = self.content-y <= self.visible-height - self.content-height + 4px;
+                self.pinned = !self.anchored && self.content-y <= self.visible-height - self.content-height + 4px;
             }
             // From a screen and a half away, so the older page is in before the top is reached.
             if self.content-y > -(self.visible-height * 1.5) && self.content-height > self.visible-height + 40px && !self.pinned && root.messages.length > 0 && !root.loading-older && !self.aligning {
                 // Until the older page lands: one request per arrival at the top.
                 self.aligning = true;
                 root.load-older();
+            }
+            // The same at the bottom of a window around an older message: its newer rows.
+            if self.anchored && -self.content-y + self.visible-height * 2.5 > self.content-height && root.messages.length > 0 && !root.loading-older && !self.aligning && !self.newer-asked {
+                self.newer-asked = true;
+                root.load-newer();
             }
         }
             for m[i] in root.messages: MessageRow {
@@ -390,7 +412,12 @@ export component MessagePane inherits Rectangle {
                 return accept;
             }
             if event.text == Key.Home { msg-list.content-y = 0px; msg-list.recheck(); return accept; }
-            if event.text == Key.End { root.scroll-tick += 1; return accept; }
+            if event.text == Key.End {
+                root.scroll-tick += 1;
+                // A window around an older message goes back to the newest rows first.
+                if root.window-anchored { root.jump-to-newest(); }
+                return accept;
+            }
             if event.text == Key.Escape { root.focus-tick += 1; return accept; }
             reject
         }
@@ -453,6 +480,14 @@ export component MessagePane inherits Rectangle {
             msg-list.recheck();
             Motion.scrolling = true;
             scroll-idle.restart();
+        }
+    }
+    // Newer rows of an anchored window are asked for at most once per 700 ms near its end.
+    Timer {
+        interval: 700ms;
+        running: msg-list.newer-asked;
+        triggered => {
+            msg-list.newer-asked = false;
         }
     }
     // The user stopped scrolling.

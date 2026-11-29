@@ -76,6 +76,29 @@ impl Engine {
         if moved {
             self.mark(|d| d.messages = true);
         }
+        self.push_at_first();
+    }
+
+    /// Tells the window whether "Jump to first" has nowhere to go (`at-first`), when that changed:
+    /// the server has nothing older than the oldest stored row (`older_done`), the last render of
+    /// the chat began with that row (`holds_first`) and the list's top row is it.
+    pub(super) fn push_at_first(&self) {
+        let changed = {
+            let mut v = self.view.lock().unwrap();
+            let top_is_first = match (&v.shown, &v.current, v.shown_order.first()) {
+                (Some((conv, top, _)), Some(current), Some(first)) => {
+                    conv == current && top == first
+                }
+                _ => false,
+            };
+            let at_first = v.thread_root.is_none() && v.older_done && v.holds_first && top_is_first;
+            let changed = v.at_first != at_first;
+            v.at_first = at_first;
+            changed.then_some(at_first)
+        };
+        if let Some(at_first) = changed {
+            self.ui.at_first(at_first);
+        }
     }
 
     /// The rows of `ids` (the rows the chat is about to show, in order) whose pictures a render
