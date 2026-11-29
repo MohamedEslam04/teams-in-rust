@@ -453,4 +453,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 05733617 ("feat(themes): ring what the colour in focus changes, with a caption", 2026-11-29)
+Docs synced to commit 1d2522f3 ("chore(release): version 0.2.0-beta.1", 2026-11-29)
