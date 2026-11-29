@@ -307,6 +307,7 @@ sharing on Windows and macOS (`IRONTEAMS_GST_LAUNCH` points at another `gst-laun
 | Variable | Effect |
 |---|---|
 | `IRONTEAMS_RENDERER=femtovg` | GPU renderer instead of the default software renderer (uses more memory); beats the choice in Settings > General > Performance, see `docs/perf.md` |
+| `IRONTEAMS_X11=0` | Linux, Wayland session only: keep the window on Wayland. By default IronTeams runs its window on X11 (XWayland) there, because winit 0.30 gets no drag-and-drop events on Wayland, so a dragged file shows a "not allowed" cursor and never drops. The only cost of X11 is a softer picture on a fractional-scale display. Nothing needs to be set for files to drop. Without a `DISPLAY` (no XWayland) the window stays on Wayland and the log says so |
 | `IRONTEAMS_LOG=ironteams=debug,teams_proto=info` | More detail in the log (`logs/` in the data folder; also printed to the terminal). The default is `ironteams=info,calling=info`, warnings from the rest, with WebRTC's duplicate-packet warnings left out. Tokens are never logged |
 | `IRONTEAMS_DEMO=1` | Offline demo with sample data: no account, no network |
 | `IRONTEAMS_HOME=<dir>` | Keep config, cache and data under `<dir>` |

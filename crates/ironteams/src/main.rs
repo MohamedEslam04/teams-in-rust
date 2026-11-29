@@ -54,6 +54,8 @@ mod update_check;
 mod updater;
 mod window_state;
 mod window_watch;
+#[cfg(target_os = "linux")]
+mod x11_window;
 
 slint::include_modules!();
 
@@ -675,10 +677,13 @@ fn main() -> anyhow::Result<()> {
     // software one runs (renderer.rs).
     let wanted = renderer::wanted(support::quiet::load_prefs().renderer);
     renderer::record(renderer::start(wanted, |name| {
-        slint::BackendSelector::new()
+        let selector = slint::BackendSelector::new()
             .backend_name("winit".into())
-            .renderer_name(name.into())
-            .select()
+            .renderer_name(name.into());
+        // A Wayland session gets an X11 window by default, for file drag and drop (x11_window.rs).
+        #[cfg(target_os = "linux")]
+        let selector = x11_window::with_x11_if_wanted(selector);
+        selector.select()
     })?);
     // The desktop file is named after the app id (inside Flatpak too), so the window uses it.
     let _ = slint::set_xdg_app_id(std::env::var("FLATPAK_ID").unwrap_or_else(|_| APP_ID.into()));
@@ -1014,7 +1019,8 @@ fn main() -> anyhow::Result<()> {
     }
 
     // Files dropped on the window become attachments. winit reports one event per file. Wayland has
-    // no drop events in winit 0.30, so this only fires on X11, Windows and macOS. Right clicks are
+    // no drop events in winit 0.30, so this only fires on X11, Windows and macOS (on a Wayland
+    // session the window runs on X11 by default, `x11_window.rs`). Right clicks are
     // counted for the message under the pointer (`right_click_released`); a press first closes
     // the menus it is outside of (`pointer_pressed`).
     {
