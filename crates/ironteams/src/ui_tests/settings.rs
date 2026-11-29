@@ -3207,7 +3207,17 @@ fn the_download_chip_stays_inside_a_narrow_window_and_a_hover_names_it() {
         testing::mock_elapsed_time(std::time::Duration::from_millis(16));
     }
     let chip = update_chip(app);
-    super::overflow::assert_texts_inside(&chip, "the download chip at 760 px");
+    // Icon and bar only, whole inside the window; the words are not drawn.
+    let (p, s) = (chip.absolute_position(), chip.size());
+    assert!(s.width < 60., "a narrow chip is just the icon: {s:?}");
+    assert!(
+        p.x >= 0. && p.x + s.width <= 760.,
+        "the chip is inside the window: {p:?} {s:?}"
+    );
+    assert!(
+        super::overflow::texts(&chip).is_empty(),
+        "no words in a narrow chip"
+    );
 
     // The words are not in the chip, so resting the pointer on it shows them in a tooltip.
     let named = |app: &AppWindow| {
