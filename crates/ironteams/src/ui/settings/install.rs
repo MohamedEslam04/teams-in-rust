@@ -84,6 +84,9 @@ pub fn install(
         update_url: None,
         updater: updater::Core::new(Instant::now()),
         _update_timer: None,
+        update_dl_since: None,
+        update_failed_shown: false,
+        update_chip_timer: slint::Timer::default(),
         banner_action: BannerAction::None,
         open_chat_at,
         status_until: None,
@@ -124,7 +127,6 @@ pub fn install(
                     (c.env.hooks.open_url)(url);
                 }
             }
-            BannerAction::RestartToUpdate => restart_to_update(&w, &mut banner_shared.borrow_mut()),
             BannerAction::GoBack(version) => {
                 start_update(&w, &mut banner_shared.borrow_mut(), Some(version))
             }

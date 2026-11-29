@@ -10,7 +10,7 @@ Files:
 - `misc.rs`: Helpers for command handlers: notice/saved, Teams write (write_or_plan/dry_run), request_load throttle, background device listing, mic test timer, sound file picker, account cache removal, license/report/sign-out completions.
 - `push.rs`: Pushes local prefs, portal theme, server (Teams) data, profile, accounts and devices into the Slint Theme/SettingsStore globals; portal read/watch; UiHandle settings_* notices.
 - `switch.rs`: The account/organisation switch: loss check through the engine (`Cmd::InFlight`), the confirmation, the config write and the relaunch hook.
-- `updates.rs`: Update-check (About page notice) and self-update flow: check, download thread, banners, restart-to-update, apply on quit.
+- `updates.rs`: Update-check (About page notice) and self-update flow: check, download thread, the top bar update chip (download percent, "Update failed"), banners, restart-to-update, apply on quit.
 
 ## Interface
 - `[command.rs:command]` pub(super) fn command(&Shared, &AppWindow, name:&str, arg:&str); the SettingsStore command dispatcher, UI thread only
@@ -79,15 +79,17 @@ Files:
 - `[misc.rs:with_server_note]` pub(super) fn(&Ctl)->Option<(String,NotificationSettings)>; chat_service + notification settings if read
 - `[updates.rs:update_line]` pub fn(&Phase) -> String; fixed status sentences per updater phase
 - `[misc.rs:remove_account_cache]` pub(super) fn(&Paths,&Account); deletes the account's cache folders (`cache/accounts/<label>` and `<label>@<tenant>`, never the one the active account uses) and its db file + -wal/-shm unless the active account shares it
-- `[updates.rs:push_update]` pub(super) fn(&AppWindow, &Ctl); shows self-update state (no-op without hooks.updates)
+- `[updates.rs:push_update]` pub(super) fn(&AppWindow, &mut Ctl); shows self-update state on the About page (update-checking, update-ready, update-status from update_line) and calls push_update_chip for the top bar (no-op without hooks.updates)
+- `[updates.rs:push_update_chip]` fn(&AppWindow, &mut Ctl); the top bar chip from c.updater.phase: Downloading(p) sets update-progress to p once the download has lasted CHIP_DELAY (1 s; at once when !env.background), -1 before that and arms Ctl.update_chip_timer (single shot) to show it; Failed sets update-failed for FAILED_SHOWN (10 s) once per failure; every other phase clears update-progress (-1), update-failed and the timer. Ready is shown by update-ready, not here
+- `[updates.rs:download_shown]` fn(background: bool, since: Instant, now: Instant) -> bool; true when !background or now - since >= CHIP_DELAY
 - `[misc.rs:license_done]` pub(super) fn(&AppWindow,Result<(),String>); on Ok calls hooks.restart
 - `[updates.rs:install_self_update]` pub(super) fn(&AppWindow, &mut Ctl); startup: restore pending update, crash-loop banner, 30s due-timer
 - `[misc.rs:report_done]` pub(super) fn(&AppWindow,Result<String,String>); notice with report path
-- `[updates.rs:ready_banner]` pub(super) fn(&AppWindow, &mut Ctl); 'Restart to update' banner if an update is ready
+- `[updates.rs:report_update_event]` pub fn(&AppWindow, Event), cfg(test) only; calls update_event on the shared Ctl as the background thread would, so a test can stop halfway through a download (the fake source runs inline and ends in Ready or Failed)
 - `[misc.rs:signed_out]` pub(super) fn(&AppWindow,session::Result<()>); on Ok calls hooks.signed_out, else reopens profile with error
 - `[updates.rs:start_update]` pub(super) fn(&AppWindow, &mut Ctl, Option<String>); check+download (or rollback to given version) on a thread
-- `[updates.rs:update_event]` pub(super) fn(&AppWindow, &mut Ctl, Event); applies one updater event; downgrade ready triggers restart_to_update
-- `[updates.rs:restart_to_update]` pub(super) fn(&AppWindow, &mut Ctl); apply_on_exit(true) then hooks.quit, else apply_failed and clear banner
+- `[updates.rs:update_event]` pub(super) fn(&AppWindow, &mut Ctl, Event); applies one updater event, then push_update; a downgrade that becomes ready triggers restart_to_update instead
+- `[updates.rs:restart_to_update]` pub(super) fn(&AppWindow, &mut Ctl); apply_on_exit(true) then hooks.quit, else apply_failed and push_update (the top bar then shows Update failed). There is no ready banner: a ready update is the update-ready button in the top bar and on the About page
 - `[updates.rs:apply_update_on_quit]` pub fn(); called from main after event loop; hands a ready update to apply_on_exit(false)
 
 ## Invariants
@@ -118,6 +120,7 @@ Files:
 - `[updates.rs:start_update]` updater.begin(Instant) gates concurrent runs; if refused only push_update; background thread else inline (tests)
 - `[misc.rs:start_mic]` Mic test timeout is 15 s, poll interval 50 ms; [list_devices] only one enumeration at a time (lists/listing guards)
 - `[updates.rs:apply_update_on_quit]` take_for_apply ensures an update is handed over once; failure goes to updater.apply_failed
+- `[updates.rs:push_update_chip]` Ctl.update_dl_since (when the shown download started), Ctl.update_failed_shown (this failure already shown, so later pushes do not restart the 10 s) and Ctl.update_chip_timer (single shot: shows a download after CHIP_DELAY, or hides update-failed after FAILED_SHOWN; stopped when the phase changes) belong to it; a new download clears update-failed at once; the timer callbacks re-read c.updater.phase through ctl() and do nothing when the window or Ctl is gone
 
 ## Side Effects
 - `[hooks.rs:Autostart::desktop]` Writes/removes the XDG autostart .desktop entry (tray::autostart) pointing to current_exe with --hidden

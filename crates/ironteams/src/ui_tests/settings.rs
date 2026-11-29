@@ -2659,6 +2659,32 @@ fn self_updating(home: Home, src: &Arc<FakeSource>) -> Ui {
     })
 }
 
+/// The update chips in the top bar (none, or one): the download's or the button's.
+fn update_chip_handles(app: &AppWindow) -> Vec<ElementHandle> {
+    ["UpdateProgressChip", "UpdateActionChip"]
+        .into_iter()
+        .flat_map(|name| ElementHandle::find_by_element_type_name(app, name))
+        .collect()
+}
+
+fn update_chips(app: &AppWindow) -> usize {
+    update_chip_handles(app).len()
+}
+
+fn update_chip(app: &AppWindow) -> ElementHandle {
+    update_chip_handles(app)
+        .into_iter()
+        .next()
+        .expect("the update chip in the top bar")
+}
+
+/// The updater reports a download halfway, as its thread would.
+fn downloading(app: &AppWindow, percent: u8) {
+    use crate::updater::{Event, Found};
+    crate::ui::settings::report_update_event(app, Event::Checked(Ok(Some(Found::new("999.1.0")))));
+    crate::ui::settings::report_update_event(app, Event::Progress(percent));
+}
+
 #[test]
 fn a_copy_that_cannot_update_itself_checks_for_a_release_and_has_no_switch() {
     let ui = window(Home::new("self-update-none"));
@@ -2699,16 +2725,19 @@ fn check_now_downloads_the_update_and_restart_installs_it() {
 
     press(app, "Check now");
     assert_eq!(src.calls(), ["check beta=false", "download 999.1.0"]);
-    assert_eq!(app.get_banner().as_str(), "IronTeams 999.1.0 is ready");
-    assert_eq!(app.get_banner_action().as_str(), "Restart to update");
-    assert!(app.get_banner_info(), "a calm banner, not an error");
+    assert_eq!(
+        app.get_banner().as_str(),
+        "",
+        "the top bar chip replaces the ready banner"
+    );
     assert!(store(app).get_update_ready());
+    assert_eq!(update_chips(app), 1);
     assert_eq!(
         store(app).get_update_status().as_str(),
         "IronTeams 999.1.0 is ready. Restart to update."
     );
 
-    app.invoke_banner_action_clicked();
+    update_chip(app).invoke_accessible_default_action();
     assert_eq!(
         src.calls().last().map(String::as_str),
         Some("apply 999.1.0 restart=true")
@@ -2789,7 +2818,8 @@ fn an_update_downloaded_by_an_earlier_run_is_ready_at_the_start() {
     *src.pending.lock().unwrap() = Some("999.2.0".into());
     let ui = self_updating(Home::new("self-update-pending"), &src);
     let app = &ui.app;
-    assert_eq!(app.get_banner().as_str(), "IronTeams 999.2.0 is ready");
+    assert_eq!(app.get_banner().as_str(), "");
+    assert_eq!(update_chips(app), 1, "the chip offers the restart at once");
     open_page(app, "about");
     assert!(store(app).get_update_ready());
     // The About page's button (the banner has one with the same label).
@@ -2802,6 +2832,92 @@ fn an_update_downloaded_by_an_earlier_run_is_ready_at_the_start() {
     button.invoke_accessible_default_action();
     assert_eq!(src.calls(), ["apply 999.2.0 restart=true"]);
     assert_eq!(*ui.log.borrow(), ["quit"]);
+}
+
+#[test]
+fn a_download_shows_its_percent_in_the_top_bar() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-chip-progress"), &src);
+    let app = &ui.app;
+    assert_eq!(update_chips(app), 0, "nothing to show before a download");
+    assert_eq!(store(app).get_update_progress(), -1);
+
+    downloading(app, 45);
+    assert_eq!(store(app).get_update_progress(), 45);
+    let chip = ElementHandle::find_by_accessible_label(app, "Updating 45%")
+        .next()
+        .expect("the chip, found by its label");
+    assert_eq!(
+        chip.accessible_role(),
+        Some(AccessibleRole::ProgressIndicator)
+    );
+    assert_eq!(chip.accessible_value().as_deref(), Some("45"));
+    assert_eq!(
+        chip.accessible_description().as_deref(),
+        Some("Downloading IronTeams 45%")
+    );
+    assert_eq!(app.get_banner().as_str(), "", "no banner for a download");
+}
+
+#[test]
+fn a_finished_download_turns_the_chip_into_restart_to_update_without_a_banner() {
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    let ui = self_updating(Home::new("update-chip-ready"), &src);
+    let app = &ui.app;
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(store(app).get_update_ready());
+    assert_eq!(store(app).get_update_progress(), -1);
+    let chip = update_chip(app);
+    assert_eq!(
+        chip.accessible_label().as_deref(),
+        Some("Restart to update")
+    );
+    assert_eq!(chip.accessible_role(), Some(AccessibleRole::Button));
+    assert_eq!(app.get_banner().as_str(), "");
+    assert_eq!(app.get_banner_action().as_str(), "");
+}
+
+#[test]
+fn a_failed_download_shows_update_failed_and_a_new_check_clears_it() {
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    *src.fail_download.lock().unwrap() = true;
+    let ui = self_updating(Home::new("update-chip-failed"), &src);
+    let app = &ui.app;
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(store(app).get_update_failed());
+    assert_eq!(store(app).get_update_progress(), -1);
+    assert_eq!(
+        update_chip(app).accessible_label().as_deref(),
+        Some("Update failed")
+    );
+    assert!(!store(app).get_update_ready());
+
+    // The next check starts clean.
+    *src.fail_download.lock().unwrap() = false;
+    src.latest.lock().unwrap().take();
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(!store(app).get_update_failed());
+    assert_eq!(update_chips(app), 0);
+}
+
+#[test]
+fn a_copy_that_cannot_update_itself_never_shows_the_chip() {
+    let ui = window(Home::new("update-chip-none"));
+    let app = &ui.app;
+    assert_eq!(update_chips(app), 0);
+    assert_eq!(store(app).get_update_progress(), -1);
+    assert!(!store(app).get_update_failed());
+    assert!(!store(app).get_update_ready());
+}
+
+#[test]
+fn clicking_a_download_or_a_failure_opens_about() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-chip-about"), &src);
+    let app = &ui.app;
+    downloading(app, 10);
+    update_chip(app).invoke_accessible_default_action();
+    assert_eq!(store(app).get_page().as_str(), "about");
 }
 
 #[test]

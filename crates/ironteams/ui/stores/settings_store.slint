@@ -291,6 +291,10 @@ export global SettingsStore {
     in-out property <bool> beta-updates: false;
     // A downloaded update waits for "Restart to update" (or the next quit).
     in-out property <bool> update-ready: false;
+    // The download shown in the top bar: -1 shows nothing, 0 to 100 is the percent. It follows the
+    // download once that has lasted a second. `update-failed` shows "Update failed" for 10 s.
+    in-out property <int> update-progress: -1;
+    in-out property <bool> update-failed: false;
 
     // Graphics (General > Performance): the saved choice and the renderer drawing now, "cpu" or
     // "gpu". A change applies on the next start (`renderer-restart`); `renderer-fallback`: the GPU

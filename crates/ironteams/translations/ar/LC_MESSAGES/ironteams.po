@@ -3061,3 +3061,14 @@ msgstr "اختيار متصفح…"
 
 msgid "Get Chrome"
 msgstr "الحصول على Chrome"
+
+# The update download in the top bar.
+
+msgid "Updating {}%"
+msgstr "جارٍ التحديث {}%"
+
+msgid "Update failed"
+msgstr "فشل التحديث"
+
+msgid "Downloading IronTeams {}"
+msgstr "جارٍ تنزيل IronTeams {}"

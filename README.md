@@ -238,7 +238,7 @@ Copies installed from `Setup.exe`, the `.pkg` or the AppImage update themselves
   for a newer version. It downloads it in the background, and only the parts that changed (a
   delta package) when it can. Velopack checks the size and SHA-256 of every download, and the
   feed is only read over HTTPS from github.com.
-- Nothing is installed while you work: a banner says "IronTeams <version> is ready" with
+- Nothing is installed while you work: the top bar shows the download ("Updating 45%") and then
   **Restart to update**; if you don't click it, the update is installed when you quit. If a
   download or the install fails, the current version keeps running and the next check tries
   again.
