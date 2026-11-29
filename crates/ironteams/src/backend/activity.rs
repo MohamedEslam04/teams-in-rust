@@ -830,11 +830,16 @@ mod tests {
 
     const ME: &str = "8:orgid:00000000-0000-0000-0000-000000000001";
 
-    /// An offline engine on the database file `db`, as the app opens it at start.
-    fn engine_on(db: &std::path::Path) -> (Arc<Engine>, crate::AppWindow) {
+    /// The testing platform can only be set once per thread, so a test makes one window and
+    /// opens every engine of the "restart" on it.
+    fn window() -> crate::AppWindow {
         i_slint_backend_testing::init_no_event_loop();
-        let window = crate::AppWindow::new().unwrap();
-        let ui = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(&window));
+        crate::AppWindow::new().unwrap()
+    }
+
+    /// An offline engine on the database file `db`, as the app opens it at start.
+    fn engine_on(db: &std::path::Path, window: &crate::AppWindow) -> Arc<Engine> {
+        let ui = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(window));
         let e = Engine::new(
             teams_proto::Client::offline("test").unwrap(),
             store::Store::open(db).unwrap(),
@@ -844,7 +849,7 @@ mod tests {
             "Me".into(),
         );
         e.offline.store(true, std::sync::atomic::Ordering::Relaxed);
-        (e, window)
+        e
     }
 
     fn run_cmd(e: &Arc<Engine>, cmd: ActivityCmd) {
@@ -870,14 +875,15 @@ mod tests {
     fn mark_all_as_read_survives_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("account.sqlite");
+        let window = window();
         {
-            let (e, _window) = engine_on(&db);
+            let e = engine_on(&db, &window);
             e.activity.lock().unwrap().merge(unread_feed());
             assert_eq!(e.activity.lock().unwrap().unread(), 3);
             run_cmd(&e, ActivityCmd::MarkAllRead);
             assert_eq!(e.activity.lock().unwrap().unread(), 0);
         }
-        let (e, _window) = engine_on(&db);
+        let e = engine_on(&db, &window);
         let mut feed = unread_feed();
         feed.push(item(
             "5",
@@ -899,14 +905,15 @@ mod tests {
     fn marking_single_items_survives_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("account.sqlite");
+        let window = window();
         {
-            let (e, _window) = engine_on(&db);
+            let e = engine_on(&db, &window);
             e.activity.lock().unwrap().merge(unread_feed());
             run_cmd(&e, ActivityCmd::MarkRead("4".into(), true));
             run_cmd(&e, ActivityCmd::MarkRead("2".into(), true));
             assert_eq!(e.activity.lock().unwrap().unread(), 1);
         }
-        let (e, _window) = engine_on(&db);
+        let e = engine_on(&db, &window);
         e.activity.lock().unwrap().merge(unread_feed());
         assert_eq!(ids(filter_unread(&e.activity.lock().unwrap())), ["3"]);
     }
