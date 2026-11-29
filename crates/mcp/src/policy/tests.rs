@@ -981,13 +981,14 @@ fn gate(kind: ResourceKind, need: Need) -> Gate {
 
 #[test]
 fn every_tool_has_exactly_one_gate_and_the_table_is_pinned() {
-    use Need::{Draft, Read};
+    use Need::{Attachments, Draft, Read};
     use ResourceKind::*;
     let expected = [
         ("list_chats", gate(Chat, Read)),
         ("read_chat", gate(Chat, Read)),
         ("catch_up", gate(Chat, Read)),
         ("search_messages", gate(Chat, Read)),
+        ("read_attachment", gate(Chat, Attachments)),
         ("find_people", gate(Directory, Read)),
         ("get_presence", gate(Directory, Read)),
         ("calendar_agenda", gate(Calendar, Read)),
