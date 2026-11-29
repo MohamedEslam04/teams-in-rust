@@ -190,7 +190,7 @@ Files:
 - `[cache_ops.rs:SWEEP_EVERY]` media_written starts a sweep only if total > budget AND last_sweep is None or at least 60s ago, so an unmeetable budget does not walk the folder per picture
 - `[cal.rs:Inner.window]` Delta window [start,end) is None until the saved calendar loads (`load_saved_calendar` seeds `cache` and `window` from store key `calendar.events.v1`, before any network) or the first delta succeeds; sync resets window and delta_link when window start drifts >7 days from today-35d/+90d or the delta link expired (`delta_link_expired`); calendar UI pushes are skipped while the window is not visible
 - `[call.rs:module doc]` CallManager pushes state to the CallStore global after every change
-- `[call_direct.rs:OutgoingState::on]` Connected/Cancelled/Rejected/NoAnswer/Failed/Ended are sticky except Connected->Ended; Ringing/Accepted/Rejected/Cancel/RingTimeout/Failed only from Placing or Ringing
+- `[call_direct.rs:OutgoingState::on]` Connected/Cancelled/Rejected/NoAnswer/Failed/Ended are sticky except Connected->Ended; Ringing only from Placing or Ringing; Voicemail (a `forwardingDestinationType: voicemail` progress, still live) and Accepted/Rejected/Cancel/RingTimeout/Failed from Placing, Ringing or Voicemail
 - `[call_feedback.rs:sampled]` Sometimes asks when demo or roll % 3 == 0; Always/Never ignore roll; Feedback::parse drops issues when rating is good
 
 ## Side Effects

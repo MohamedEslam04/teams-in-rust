@@ -238,8 +238,10 @@ fn end_reason(body: &Value) -> EndReason {
 /// What a callback for a call in progress says.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CallEvent {
-    /// `call/progress`: the far side rings (`status` = `ringing`, ...).
-    Progress { status: String },
+    /// `call/progress`: the far side rings (`status` = `ringing`, ...), or the call was forwarded
+    /// (`status` = `forwarded`, `forwarding` = its `forwardingDestinationType`, e.g. `voicemail`,
+    /// seen live 2026-11-19). `forwarding` is empty when the callback names none.
+    Progress { status: String, forwarding: String },
     /// `call/acceptance`: the call we placed (or the meeting we joined) was accepted.
     Accepted {
         answer: Option<SdpBlob>,
@@ -302,7 +304,12 @@ impl CallEvent {
     /// SDP or an id, so it is safe to log at info.
     pub fn summary(&self) -> String {
         match self {
-            CallEvent::Progress { status } => format!("progress status={status}"),
+            CallEvent::Progress { status, forwarding } if forwarding.is_empty() => {
+                format!("progress status={status}")
+            }
+            CallEvent::Progress { status, forwarding } => {
+                format!("progress status={status} forwardingDestinationType={forwarding}")
+            }
             CallEvent::Accepted {
                 answer,
                 links,
@@ -373,6 +380,11 @@ pub fn parse_call_event(url: &str, body: &Value) -> Option<(CallbackPath, CallEv
     let ev = match (path.scope.as_str(), path.event.as_str()) {
         ("call", "progress") => CallEvent::Progress {
             status: text(body, "/callProgress/status").unwrap_or_default(),
+            // Recorded next to `status` (docs/protocol-calls.md, live 2026-11-19); the level it
+            // sits at was not written down, so the body's own level is read too.
+            forwarding: text(body, "/callProgress/forwardingDestinationType")
+                .or_else(|| text(body, "/forwardingDestinationType"))
+                .unwrap_or_default(),
         },
         ("call", "acceptance") => {
             let a = &body["callAcceptance"];

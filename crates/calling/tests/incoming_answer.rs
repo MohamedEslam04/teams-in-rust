@@ -374,6 +374,7 @@ fn when_no_offer_comes_we_offer_and_wait_for_the_media_answer() {
     // Unrelated callbacks change nothing.
     a.on_event(&CallEvent::Progress {
         status: "ringing".into(),
+        forwarding: String::new(),
     });
     assert_eq!(a.step(), &Step::AwaitAnswer);
     a.on_event(&media_answer_event());

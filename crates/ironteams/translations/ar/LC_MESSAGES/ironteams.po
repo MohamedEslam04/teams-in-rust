@@ -2022,6 +2022,9 @@ msgstr "لا رد"
 msgid "Declined"
 msgstr "مرفوضة"
 
+msgid "Forwarded to voicemail"
+msgstr "تم التحويل إلى البريد الصوتي"
+
 msgid "Voicemail"
 msgstr "البريد الصوتي"
 
