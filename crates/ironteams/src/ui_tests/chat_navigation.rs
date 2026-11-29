@@ -564,17 +564,9 @@ fn a_jump_to_the_first_message_of_a_long_chat_holds_a_window_around_it() {
         "the newest message is not loaded with it"
     );
     assert_eq!(flashed(&h.app), vec![all[0].clone()]);
+    // The list it tells is never pinned there and shows Jump to newest (drawn in
+    // `list_stability::an_anchored_window_sliding_newer_keeps_the_rows_in_view_still_in_every_frame`).
     assert!(h.app.get_window_anchored(), "the window is anchored");
-    settle();
-    assert!(
-        !h.app.get_at_bottom(),
-        "the list is not at the newest message"
-    );
-    assert_eq!(
-        find_label(&h.app, "↓ Jump to newest").len(),
-        1,
-        "Jump to newest shows"
-    );
 }
 
 #[test]
@@ -583,13 +575,13 @@ fn jump_to_newest_goes_back_to_the_newest_page_at_once() {
     h.select(NOTES);
     let all = drawn_ids(&h);
     h.runner()(Cmd::People(PeopleCmd::JumpFirst));
-    settle();
-    // As `main.rs` wires the button.
+    assert!(h.app.get_window_anchored());
+    // As `main.rs` wires the window's callback (the button and End call it).
     let run = h.runner();
     h.app.on_jump_to_newest(move || run(Cmd::JumpNewest));
     let ticks = h.app.get_scroll_tick();
 
-    click(&find_label(&h.app, "↓ Jump to newest")[0]);
+    h.app.invoke_jump_to_newest();
 
     assert!(!h.app.get_window_anchored());
     let rows = listed(&h.app);

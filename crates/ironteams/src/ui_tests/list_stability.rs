@@ -425,6 +425,11 @@ fn an_anchored_window_sliding_newer_keeps_the_rows_in_view_still_in_every_frame(
         !r.app.get_at_bottom(),
         "the end of an anchored window is not the newest message"
     );
+    assert_eq!(
+        find_label(&r.app, "↓ Jump to newest").len(),
+        1,
+        "Jump to newest shows"
+    );
     let seen = middle_subject(&r.app, "MessagePane::msg-list", "m", 340);
     let before = label_y(&r.app, &seen);
     r.ui.messages(rows_between(160, 400), Scroll::Anchor(0));
