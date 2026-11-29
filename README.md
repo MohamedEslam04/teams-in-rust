@@ -312,6 +312,7 @@ sharing on Windows and macOS (`IRONTEAMS_GST_LAUNCH` points at another `gst-laun
 | `IRONTEAMS_LOG=ironteams=debug,teams_proto=info` | More detail in the log (`logs/` in the data folder; also printed to the terminal). The default is `ironteams=info,calling=info`, warnings from the rest, with WebRTC's duplicate-packet warnings left out. Tokens are never logged |
 | `IRONTEAMS_DEMO=1` | Offline demo with sample data: no account, no network |
 | `IRONTEAMS_HOME=<dir>` | Keep config, cache and data under `<dir>` |
+| `IRONTEAMS_BROWSER=<path>` | An override only: the Chromium-family browser Teams apps open in. You never need it: IronTeams finds Chrome, Edge, Chromium, Brave or Vivaldi itself (also Flatpak, snap and `/opt` installs), and when none is found it asks you in the app to choose one (kept for next time) or get Chrome. Order: this variable, the browser you chose, then detection |
 | `IRONTEAMS_VIDEO_SUBSCRIBE=static` | In meetings, ask for video the older way (the latest speakers at one size) instead of by tile role |
 
 The old `KELMA_*` names still work when the `IRONTEAMS_*` one is not set. On the first start after the

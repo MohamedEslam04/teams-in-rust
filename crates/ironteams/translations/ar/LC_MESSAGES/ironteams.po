@@ -3044,3 +3044,14 @@ msgstr "المكالمات والاجتماعات"
 
 msgid "The call screen and the menus opened from it."
 msgstr "شاشة المكالمة والقوائم التي تُفتح منها."
+
+# No browser found for Teams apps (the notice over the conversation).
+
+msgid "Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer."
+msgstr "تُفتح تطبيقات Teams في Chrome أو Edge أو متصفح آخر مبني على Chromium، ولم يُعثر على أي منها على هذا الجهاز."
+
+msgid "Choose browser…"
+msgstr "اختيار متصفح…"
+
+msgid "Get Chrome"
+msgstr "الحصول على Chrome"

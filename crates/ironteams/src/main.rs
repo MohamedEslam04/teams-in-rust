@@ -993,6 +993,7 @@ fn main() -> anyhow::Result<()> {
             if let Some(w) = weak.upgrade() {
                 w.set_banner(slint::SharedString::new());
                 w.set_banner_action(slint::SharedString::new());
+                w.set_banner_browser_help(false);
                 w.set_banner_info(false);
             }
         });

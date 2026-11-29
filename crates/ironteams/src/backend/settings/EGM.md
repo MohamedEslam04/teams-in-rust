@@ -90,7 +90,7 @@ Files:
 - `[rows.rs:dry_run_pause]` until=None ends the pause; dry-run builders never send
 - `[prefs.rs:write_json]` atomic write: temp file .name.pid.tmp in same dir then rename; temp removed on rename error
 - `[prefs.rs:Local::set_grant]` re-reads app-grants.json before change so Store-saved grants are kept (both write the whole file)
-- `[prefs.rs:Local::save_general]` overrides focus_until_ms with quiet::focus_override() because tray may have changed Focus mode
+- `[prefs.rs:Local::save_general]` overrides focus_until_ms with quiet::focus_override() because tray may have changed Focus mode, and keeps browser_path as the file has it (the browser is chosen from the no-browser notice, not from Settings)
 
 ## Side Effects
 - `[prefs.rs:write_json/Local::save_*]` creates config dir and writes/renames JSON prefs files (devices, files, calls, sounds, permissions, appearance, general, a11y)

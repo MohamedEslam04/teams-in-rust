@@ -228,6 +228,26 @@ pub fn persist_focus(until_ms: Option<i64>) {
     }
 }
 
+/// Saves the browser the user chose for Teams apps (`None` forgets it) into the general
+/// preferences file. Done like [`persist_focus`], on the file itself: the Settings copy of the
+/// preferences keeps whatever the file says (`Local::save_general`).
+pub fn persist_browser(browser: Option<&std::path::Path>) -> anyhow::Result<()> {
+    let paths = session::Paths::new()?;
+    persist_browser_to(
+        &paths.config_dir.join(appearance::general::FILE_NAME),
+        browser,
+    )
+}
+
+fn persist_browser_to(
+    path: &std::path::Path,
+    browser: Option<&std::path::Path>,
+) -> anyhow::Result<()> {
+    let mut prefs = GeneralPrefs::load_from(path);
+    prefs.browser_path = browser.map(|b| b.to_string_lossy().into_owned());
+    Ok(prefs.save_to(path)?)
+}
+
 /// The general preferences as saved on disk (defaults when there is no config dir).
 pub fn load_prefs() -> GeneralPrefs {
     session::Paths::new()
@@ -575,5 +595,39 @@ mod tests {
         set_focus(None);
         assert_eq!(focus_until(&saved), None);
         assert_eq!(focus_override(), Some(None));
+    }
+
+    #[test]
+    fn the_chosen_browser_is_saved_next_to_the_other_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(appearance::general::FILE_NAME);
+        let before = GeneralPrefs {
+            language: Some("ar".into()),
+            keyword_alerts: vec!["deploy".into()],
+            ..Default::default()
+        };
+        before.save_to(&file).unwrap();
+        let chrome = std::path::Path::new("/opt/google/chrome/chrome");
+        persist_browser_to(&file, Some(chrome)).unwrap();
+        let saved = GeneralPrefs::load_from(&file);
+        assert_eq!(saved.browser_path.as_deref(), chrome.to_str());
+        assert_eq!(
+            GeneralPrefs {
+                browser_path: None,
+                ..saved
+            },
+            before,
+            "the other preferences are untouched"
+        );
+        // Forgetting it.
+        persist_browser_to(&file, None).unwrap();
+        assert_eq!(GeneralPrefs::load_from(&file), before);
+        // A folder that does not exist yet is created.
+        let nested = dir
+            .path()
+            .join("new/config")
+            .join(appearance::general::FILE_NAME);
+        persist_browser_to(&nested, Some(chrome)).unwrap();
+        assert!(GeneralPrefs::load_from(&nested).browser_path.is_some());
     }
 }

@@ -8,6 +8,7 @@
 //! requests that would have been.
 
 mod bar;
+mod browser_help;
 mod cmd;
 mod fixtures;
 mod flows;
@@ -138,6 +139,14 @@ impl Engine {
             Manage => self.shop_manage().await,
             StoreSettings => self.shop_settings().await,
             Grant(app, perm, on) => self.shop_grant(&app, &perm, on),
+            BrowserChoose => {
+                self.browser_choose().await;
+                Ok(())
+            }
+            BrowserGet => {
+                self.browser_get();
+                Ok(())
+            }
             TasksEnter => self.tasks_enter().await,
             TasksNav(key) => self.tasks_nav(&key).await,
             TasksMode(mode) => self.tasks_mode(&mode),
