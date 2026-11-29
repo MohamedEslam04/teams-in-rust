@@ -558,6 +558,86 @@ fn right_to_left_mirrors_the_preview() {
     );
 }
 
+/// What the preview says it shows, for screen readers: "" when no colour is in focus.
+fn preview_description(app: &AppWindow) -> String {
+    settle();
+    ElementHandle::find_by_accessible_label(app, "Theme preview")
+        .next()
+        .and_then(|e| e.accessible_description())
+        .map(|d| d.to_string())
+        .unwrap_or_default()
+}
+
+fn point_at(app: &AppWindow, x: f32, y: f32) {
+    app.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(x, y),
+    });
+    settle();
+}
+
+#[test]
+fn the_preview_names_the_colour_in_focus() {
+    let ui = window(Home::new("theme-preview-focus"));
+    let app = &ui.app;
+    appearance_page(app);
+    command(app, "theme-new", "");
+    let st = store(app);
+    assert_eq!(st.get_editor_focus(), -1, "no colour in focus at first");
+    assert_eq!(preview_description(app), "");
+    st.set_editor_focus(2);
+    let said = preview_description(app);
+    assert!(
+        said.contains("Nav selected item"),
+        "names the colour: {said}"
+    );
+    assert!(
+        said.contains("mainly changes"),
+        "and what it changes: {said}"
+    );
+    st.set_editor_focus(-1);
+    assert_eq!(
+        preview_description(app),
+        "",
+        "nothing in focus, nothing said"
+    );
+    st.set_editor_focus(5);
+    command(app, "editor-cancel", "");
+    settle();
+    assert_eq!(st.get_editor_focus(), -1, "closing the editor clears it");
+}
+
+#[test]
+fn pointing_at_a_colour_or_focusing_its_hex_box_puts_it_in_focus() {
+    let ui = window(Home::new("theme-preview-pointer"));
+    let app = &ui.app;
+    appearance_page(app);
+    command(app, "theme-new", "");
+    settle();
+    let st = store(app);
+    let rows: Vec<_> = ElementHandle::find_by_element_type_name(app, "ThemeColourRow").collect();
+    assert_eq!(rows.len(), 8, "one row for each colour");
+    // The pointer over the hex box of a row (a child of the row, which must not hide the hover).
+    for i in [1, 2] {
+        let (l, t, _, _) = rect(&rows[i]);
+        point_at(app, l + 40., t + 45.);
+        assert_eq!(st.get_editor_focus(), i as i32, "pointing at row {i}");
+    }
+    point_at(app, 2., 2.);
+    assert_eq!(st.get_editor_focus(), -1, "the pointer left every row");
+    // A click in a hex box focuses it; the colour stays in focus after the pointer moves away.
+    let hex = ElementHandle::find_by_accessible_label(app, "Content background: hex colour")
+        .next()
+        .expect("the hex box of the content background");
+    hex.mock_single_click(PointerEventButton::Left);
+    settle();
+    point_at(app, 2., 2.);
+    assert_eq!(
+        st.get_editor_focus(),
+        3,
+        "the hex box has the keyboard focus"
+    );
+}
+
 #[test]
 fn a_picker_drag_out_of_gamut_snaps_back() {
     let ui = window(Home::new("theme-editor-gamut"));
