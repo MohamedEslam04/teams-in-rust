@@ -7,6 +7,68 @@ import { Pill } from "../atoms/chip.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
 import { Theme } from "../tokens/theme.slint";
 
+// The self-update in the top bar, on every screen: "Updating 45%" with a thin bar while it
+// downloads, "Restart to update" once it is ready, "Update failed" for a few seconds. A narrow
+// window keeps the icon and the bar; the accessible text carries the words.
+component UpdateChip inherits Rectangle {
+    in property <bool> narrow;
+    property <int> progress: SettingsStore.update-progress;
+    property <bool> ready: SettingsStore.update-ready;
+    property <bool> downloading: !root.ready && root.progress >= 0;
+    property <bool> failed: !root.ready && !root.downloading && SettingsStore.update-failed;
+    property <length> pad: 10px;
+    property <string> label: root.ready ? @tr("Restart to update")
+        : root.failed ? @tr("Update failed")
+        : @tr("Updating {}%", root.progress);
+    function activate() {
+        if root.ready { SettingsStore.command("restart-update", ""); } else { SettingsStore.show("about"); }
+    }
+    height: 28px;
+    width: root.pad * 2 + 14px + (root.narrow ? 0px : 6px + lbl.preferred-width);
+    border-radius: 14px;
+    clip: true;
+    background: root.ready ? (touch.has-hover ? Theme.accent-strong : Theme.accent)
+        : root.failed ? Theme.danger-soft
+        : (touch.has-hover ? Theme.accent-muted : Theme.accent-soft);
+    accessible-role: root.downloading ? AccessibleRole.progress-indicator : AccessibleRole.button;
+    accessible-label: root.label;
+    accessible-description: root.downloading ? @tr("Downloading IronTeams {}", "\{root.progress}%") : "";
+    accessible-value: root.downloading ? "\{root.progress}" : "";
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-action-default => { root.activate(); }
+    HorizontalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        spacing: root.narrow ? 0px : 6px;
+        Image {
+            source: root.downloading ? @image-url("../icons/download.svg") : @image-url("../icons/sync.svg");
+            colorize: root.ready ? Theme.on-accent : root.failed ? Theme.danger-text : Theme.accent;
+            width: 14px;
+            height: 14px;
+            y: 7px;
+        }
+        lbl := Text {
+            visible: !root.narrow;
+            text: root.label;
+            color: root.ready ? Theme.on-accent : root.failed ? Theme.danger-text : Theme.fg;
+            font-size: 12px * Theme.font-scale;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    // The download's progress, from the start edge of the chip.
+    Rectangle {
+        visible: root.downloading;
+        height: 3px;
+        y: root.height - self.height;
+        width: root.width * root.progress / 100;
+        x: Theme.rtl ? root.width - self.width : 0px;
+        background: Theme.accent;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+}
+
 export component AppTopBar inherits Rectangle {
     in property <bool> connected;
     in property <string> me-initials;
@@ -39,6 +101,11 @@ export component AppTopBar inherits Rectangle {
             active: true;
             accessible-description: SettingsStore.focus-label();
             clicked => { SettingsStore.command("focus", "0"); }
+        }
+        // Only a copy that updates itself has anything to show.
+        if SettingsStore.update-ready || SettingsStore.update-progress >= 0 || SettingsStore.update-failed: UpdateChip {
+            y: 10px;
+            narrow: root.window-width < 1000px;
         }
         MoreButton { y: 9px; }
         Avatar { initials: root.me-initials; img: SettingsStore.me-photo; has-img: SettingsStore.me-has-photo; presence: SettingsStore.me-presence; size: 30px; y: 9px;
