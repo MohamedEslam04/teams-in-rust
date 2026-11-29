@@ -119,7 +119,8 @@ pub(super) fn push_update(w: &AppWindow, c: &mut Ctl) {
 }
 
 /// The top bar chip: the download's percent (after `CHIP_DELAY`), or "Update failed" for
-/// `FAILED_SHOWN`. Ready is `update-ready`; every other phase shows nothing.
+/// `FAILED_SHOWN` (a failed download or apply, not a failed check). Ready is `update-ready`;
+/// every other phase shows nothing.
 fn push_update_chip(w: &AppWindow, c: &mut Ctl) {
     let g = w.global::<SettingsStore>();
     let now = Instant::now();
@@ -154,9 +155,11 @@ fn push_update_chip(w: &AppWindow, c: &mut Ctl) {
             }
         }
         Phase::Failed => {
-            c.update_dl_since = None;
+            // A failed check shows nothing: only an update that got as far as a download (or the
+            // apply step, `restart_to_update`) did, and that is what `update_dl_since` records.
+            let attempted = c.update_dl_since.take().is_some();
             g.set_update_progress(-1);
-            if !std::mem::replace(&mut c.update_failed_shown, true) {
+            if attempted && !std::mem::replace(&mut c.update_failed_shown, true) {
                 g.set_update_failed(true);
                 let weak = w.as_weak();
                 c.update_chip_timer
@@ -280,6 +283,8 @@ pub(super) fn restart_to_update(w: &AppWindow, c: &mut Ctl) {
         Ok(()) => (c.env.hooks.quit)(),
         Err(e) => {
             c.updater.apply_failed(&e);
+            // The failure is shown like a failed download.
+            c.update_dl_since = Some(Instant::now());
             push_update(w, c);
         }
     }
