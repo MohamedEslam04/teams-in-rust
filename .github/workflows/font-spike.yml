@@ -1,10 +1,8 @@
 # Font spike (docs/designs/theme-engine.md, Open Question 1): spikes/font-spike on Linux, Windows
-# and macOS. Lives on the spike/theme-fonts branch only; never merged.
+# and macOS. Kept in dev for reference; runs only by hand (Actions tab).
 name: Font spike
 
 on:
-  push:
-    branches: ['spike/theme-fonts']
   workflow_dispatch:
 
 jobs:
