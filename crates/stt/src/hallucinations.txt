@@ -1,0 +1,34 @@
+# Phrases Whisper is known to invent on silence, music or noise (design section 6).
+# Source: Whisper learned from internet videos with subtitles, so on audio with no speech it
+# emits what those subtitle files end or start with: video closing lines, requests to subscribe
+# and subtitle credits. Publicly documented in the Whisper issue tracker and community lists of
+# hallucinations. Written from those general descriptions; no line comes from a real message.
+# One phrase per line. Lines starting with # are comments. Matching is case-, diacritic- and
+# punctuation-insensitive and finds a phrase anywhere in a segment (rules::fold).
+# Keep phrases specific: a short common word here would mark real speech.
+thanks for watching
+thank you for watching
+thanks for watching and see you in the next video
+please subscribe to my channel
+please subscribe to the channel
+subscribe to the channel
+don't forget to subscribe
+like and subscribe
+see you in the next video
+subtitles by the amara.org community
+subtitles by
+subtitled by
+transcription by
+اشتركوا في القناة
+اشترك في القناة
+لا تنسوا الاشتراك في القناة
+لا تنسى الاشتراك في القناة
+اشتركوا في القناة وفعلوا زر الجرس
+شكرا على المشاهدة
+شكرا لكم على المشاهدة
+شكرا لك على المشاهدة
+شكرا لمشاهدتكم
+نراكم في الفيديو القادم
+اراكم في الفيديو القادم
+الى اللقاء في الفيديو القادم
+ترجمة نانسي قنقر
