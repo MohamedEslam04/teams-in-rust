@@ -133,10 +133,11 @@ fn a_newer_format_version_blocks_everything() {
     )
     .unwrap();
     let p = PolicyReader::new(&path).snapshot();
-    assert_eq!(chat_decision(&p), Decision::SettingsUnreadable);
+    // Its own decision (and so its own refusal text), not the one of a corrupt file.
+    assert_eq!(chat_decision(&p), Decision::SettingsNewer);
     assert_eq!(
         decide(&p, &id(), &Resource::Chat(CHAT.into()), Need::Attachments),
-        Decision::SettingsUnreadable
+        Decision::SettingsNewer
     );
     assert!(p.unreadable_reason().unwrap().contains("newer"));
 }

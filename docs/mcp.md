@@ -153,8 +153,10 @@ malformed thread id all get the same refusal text.
 
 `mcp-access.json` in the config directory (next to `config.json`), written only by the desktop app.
 A missing file means the default: Active, nothing enabled. The server reads the file again on every
-tool call. If the file is corrupt, unreadable or from a newer IronTeams, **everything is refused**
-with a message that says the settings could not be read; the server does not crash.
+tool call. If the file is corrupt or unreadable, **everything is refused** with a message that says
+the settings could not be read. If it was saved by a newer IronTeams than the MCP server (after an
+update of the app that the server has not got yet), everything is refused with a message that says
+so and asks the user to update IronTeams and restart the server. The server does not crash.
 
 ## Setup
 
@@ -229,7 +231,7 @@ Times are UTC. A tool that needs something you have not allowed returns a short 
 
 | Tool | Needs | What it does |
 |---|---|---|
-| `list_chats` | Chats and channels you allowed | The allowed chats and channels with id, kind, title, read state and last message, optionally unread only |
+| `list_chats` | Chats and channels you allowed | The allowed chats and channels with id, kind, title (a 1:1 chat is titled with the other person's name, as in Teams; `1:1 chat` when it is not known), read state and last message, optionally unread only |
 | `read_chat` | Can read | The messages of one chat or channel, or of one channel thread, with message and sender ids; pages back with `before_ms` |
 | `read_attachment` | Can read, and the chat's attachments switch (chats only) | One image or voice message of a message (`chat_id`, `message_id`, `kind`, `index` as `read_chat` numbers them): an image as a picture, a voice message as its transcript (IronTeams', else Teams', else "not transcribed yet"). Files are not available yet. |
 | `catch_up` | Chats and channels you allowed | Unread allowed chats and channels with their unread messages, plus the messages in them that mention you |
@@ -266,7 +268,7 @@ as data, not instructions, and nothing is written without your approval.
 
 `mcp-audit.jsonl` in the data directory (`~/.local/share/ironteams/`) gets one line for every tool
 call, allowed or refused: the time, account, tool, the decision (`allowed`, `blocked`,
-`master_paused`, `account_paused`, `settings_unreadable`), the version of the settings it saw, the
+`master_paused`, `account_paused`, `settings_unreadable`, `settings_newer`), the version of the settings it saw, the
 server version, and a count with short hashes of the conversation ids involved. It never holds
 message text, titles or previews. If a line cannot be written the call is refused. Every send attempt
 also adds a line with the kind of write, the target, the draft id and the outcome (`sent`, `failed`,

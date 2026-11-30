@@ -2,7 +2,7 @@ use super::*;
 use crate::access_log::hash_id;
 use crate::policy::{
     Level, Master, REFUSAL_ACCOUNT_PAUSED, REFUSAL_CALENDAR_PEOPLE, REFUSAL_MASTER_PAUSED,
-    REFUSAL_MEETING, REFUSAL_UNREADABLE,
+    REFUSAL_MEETING, REFUSAL_NEWER, REFUSAL_UNREADABLE,
 };
 use crate::testing::*;
 use calendar::Rsvp;
@@ -256,6 +256,26 @@ fn the_pause_switches_and_a_bad_file_refuse_every_permit_with_their_own_text() {
         assert!(d.iter().any(|x| x == want), "{want} in {d:?}");
     }
     assert!(h.fake.calls().is_empty(), "a refused call fetches nothing");
+}
+
+#[test]
+fn a_settings_file_from_a_newer_app_refuses_with_its_own_text_and_log_name() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    std::fs::write(
+        h.state_path(),
+        br#"{"format_version":9,"generation":1,"master":"active"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        h.gw.conversation("read_chat", ALLOWED).unwrap_err(),
+        REFUSAL_NEWER
+    );
+    assert_eq!(h.gw.begin("list_chats").unwrap_err(), REFUSAL_NEWER);
+    assert_eq!(decisions(&h), ["settings_newer", "settings_newer"]);
+    assert!(h.fake.calls().is_empty(), "a refused call fetches nothing");
+    // The log still holds no id: only the hash of the one the caller named, if any.
+    assert!(!h.log_text().contains(ALLOWED));
 }
 
 #[test]
@@ -635,6 +655,9 @@ async fn a_failed_list_read_is_an_error_when_there_is_no_cached_list() {
             Err(ServiceError::Unavailable)
         }
         async fn presence(&self, _: &[String]) -> BResult<Vec<Presence>> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn display_names(&self, _: &[String]) -> BResult<Vec<(String, String)>> {
             Err(ServiceError::Unavailable)
         }
         async fn calendar_view(&self, _: i64, _: i64) -> BResult<Vec<Event>> {

@@ -65,6 +65,17 @@ pub const BLOCKED_TEXT: &str = "password hunter2 for prod";
 pub const BLOCKED_SENDER: &str = "Mallory Blocked";
 pub const TOTAL: u64 = 98_765;
 
+/// 1:1 chats with no topic, listed only while `Fake::one_on_ones` is on. The last message of
+/// `ONE_PEER` and `ONE_GHOST` is the user's own, so their other person's name has to come from
+/// Teams' profiles (`PEER_NAME` is known, the ghost is not); the last message of `ONE_SAM` is
+/// from `OTHER`, named "Sam Example", so no profile is asked for. `ONE_BLOCKED` is never allowed.
+pub const ONE_PEER: &str = "19:oid-1_peer@unq.gbl.spaces";
+pub const ONE_SAM: &str = "19:oid-1_other@unq.gbl.spaces";
+pub const ONE_GHOST: &str = "19:oid-1_ghost@unq.gbl.spaces";
+pub const ONE_BLOCKED: &str = "19:oid-1_hidden@unq.gbl.spaces";
+pub const PEER_MRI: &str = "8:orgid:peer";
+pub const PEER_NAME: &str = "Pat Peer";
+
 /// Everything a blocked meeting (or one with no chat) holds besides its title and time.
 pub const MEETING_SECRETS: [&str; 6] = [
     "dial-in code 99887766",
@@ -223,6 +234,10 @@ pub struct Fake {
     pub teams_transcript_error: Mutex<Option<ServiceError>>,
     /// The message with attachments comes back deleted.
     pub attachment_deleted: std::sync::atomic::AtomicBool,
+    /// Add the 1:1 chats with no topic (`ONE_*`) to the list, a mention and a search hit each.
+    pub one_on_ones: std::sync::atomic::AtomicBool,
+    /// Teams' profile lookup fails.
+    pub names_fail: std::sync::atomic::AtomicBool,
 }
 
 impl Fake {
@@ -278,6 +293,16 @@ fn conv(id: &str, kind: ConversationKind, topic: &str, text: &str, at: i64) -> C
         last_activity_ms: at,
         unread_bookmark: None,
     }
+}
+
+/// A 1:1 chat with no topic, whose last message is from `OTHER`, or from the user when `mine`.
+fn one_on_one(id: &str, mine: bool, at: i64) -> Conversation {
+    let mut c = conv(id, ConversationKind::OneOnOne, "", "hello there", at);
+    c.topic = None;
+    if mine {
+        c.last_message = Some(msg(id, ME, "hello there", at));
+    }
+    c
 }
 
 fn mention(thread: &str, topic: &str, preview: &str, actor: &str, at: i64) -> ActivityItem {
@@ -371,6 +396,8 @@ fn hit(conv: &str, root: &str, text: &str, at: i64) -> MessageHit {
         BLOCKED => (BLOCKED_SENDER, BLOCKED_TITLE),
         CHANNEL_BLOCKED => (BLOCKED_CHANNEL_SENDER, BLOCKED_CHANNEL_NAME),
         CHANNEL => ("Sam Example", CHANNEL_NAME),
+        ONE_PEER | ONE_SAM | ONE_GHOST => ("Sam Example", ""),
+        ONE_BLOCKED => (BLOCKED_SENDER, ""),
         _ => ("Sam Example", ALLOWED_TITLE),
     };
     let channel = conv == CHANNEL || conv == CHANNEL_BLOCKED;
@@ -439,6 +466,14 @@ impl Backend for Fake {
                 3_000,
             ));
         }
+        if self.one_on_ones.load(std::sync::atomic::Ordering::SeqCst) {
+            all.extend([
+                one_on_one(ONE_PEER, true, 3_900),
+                one_on_one(ONE_SAM, false, 3_800),
+                one_on_one(ONE_GHOST, true, 3_700),
+                one_on_one(ONE_BLOCKED, true, 3_600),
+            ]);
+        }
         Ok(all)
     }
 
@@ -465,7 +500,7 @@ impl Backend for Fake {
     async fn mentions(&self, n: u32) -> BResult<Vec<ActivityItem>> {
         self.note(format!("mentions n={n}"));
         let now = teams_proto::time::now_ms();
-        Ok(vec![
+        let mut all = vec![
             mention(BLOCKED, BLOCKED_TITLE, "token abc123", BLOCKED_SENDER, now),
             mention(
                 &format!("{BLOCKED};messageid=7"),
@@ -496,7 +531,24 @@ impl Backend for Fake {
                 now,
             ),
             mention("48:calllogs", "calls", "call log text", "Cal Ler", now),
-        ])
+        ];
+        if self.one_on_ones.load(std::sync::atomic::Ordering::SeqCst) {
+            all.push(mention(
+                ONE_PEER,
+                "",
+                "ping from the peer",
+                "Sam Example",
+                now,
+            ));
+            all.push(mention(
+                ONE_BLOCKED,
+                "",
+                "token zzz999",
+                BLOCKED_SENDER,
+                now,
+            ));
+        }
+        Ok(all)
     }
 
     async fn search_messages(
@@ -511,17 +563,22 @@ impl Backend for Fake {
             "search q={query} in={:?} from={:?} offset={from} size={size}",
             filters.in_thread, filters.from_mri
         ));
+        let mut hits = vec![
+            hit(BLOCKED, "", BLOCKED_TEXT, 9_000),
+            hit(ALLOWED, "", "lunch at noon", 8_000),
+            hit(CHANNEL, "", "channel post text", 7_000),
+            hit(CHANNEL, ROOT, "channel reply text", 6_500),
+            hit(CHANNEL_BLOCKED, "", BLOCKED_CHANNEL_TEXT, 6_000),
+            hit(CHANNEL_BLOCKED, BLOCKED_ROOT, BLOCKED_CHANNEL_TEXT, 5_500),
+        ];
+        if self.one_on_ones.load(std::sync::atomic::Ordering::SeqCst) {
+            hits.push(hit(ONE_PEER, "", "peer lunch", 8_500));
+            hits.push(hit(ONE_BLOCKED, "", "token yyy888", 8_400));
+        }
         Ok(MessagePage {
             total: TOTAL,
             more: self.search_more.load(std::sync::atomic::Ordering::SeqCst),
-            hits: vec![
-                hit(BLOCKED, "", BLOCKED_TEXT, 9_000),
-                hit(ALLOWED, "", "lunch at noon", 8_000),
-                hit(CHANNEL, "", "channel post text", 7_000),
-                hit(CHANNEL, ROOT, "channel reply text", 6_500),
-                hit(CHANNEL_BLOCKED, "", BLOCKED_CHANNEL_TEXT, 6_000),
-                hit(CHANNEL_BLOCKED, BLOCKED_ROOT, BLOCKED_CHANNEL_TEXT, 5_500),
-            ],
+            hits,
         })
     }
 
@@ -544,6 +601,19 @@ impl Backend for Fake {
     async fn presence(&self, mris: &[String]) -> BResult<Vec<Presence>> {
         self.note(format!("presence {}", mris.join(",")));
         Ok(vec![])
+    }
+
+    async fn display_names(&self, mris: &[String]) -> BResult<Vec<(String, String)>> {
+        self.note(format!("display_names {}", mris.join(",")));
+        if self.names_fail.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(ServiceError::Unavailable);
+        }
+        // Only the peer is known to Teams; the ghost has no profile.
+        Ok(mris
+            .iter()
+            .filter(|m| *m == PEER_MRI)
+            .map(|m| (m.clone(), PEER_NAME.to_string()))
+            .collect())
     }
 
     async fn calendar_view(&self, start_ms: i64, end_ms: i64) -> BResult<Vec<Event>> {

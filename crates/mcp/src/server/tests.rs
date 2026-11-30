@@ -19,8 +19,8 @@ use crate::gateway::{
 };
 use crate::policy::{
     Gate, Level, Master, Need, REFUSAL, REFUSAL_ACCOUNT_PAUSED, REFUSAL_CALENDAR_PEOPLE,
-    REFUSAL_MASTER_PAUSED, REFUSAL_MEETING, REFUSAL_SELF_STATUS, REFUSAL_UNREADABLE, ResourceKind,
-    TOOL_GATES, footer, gate_of,
+    REFUSAL_MASTER_PAUSED, REFUSAL_MEETING, REFUSAL_NEWER, REFUSAL_SELF_STATUS, REFUSAL_UNREADABLE,
+    ResourceKind, TOOL_GATES, footer, gate_of,
 };
 use crate::testing::*;
 use base64::Engine as _;
@@ -607,12 +607,24 @@ async fn every_kind_of_unusable_id_gets_the_same_refusal_text() {
 }
 
 #[tokio::test]
+async fn settings_from_a_newer_app_say_so_in_every_refusal() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    std::fs::write(h.state_path(), br#"{"format_version":9,"generation":1}"#).unwrap();
+    let s = h.server();
+    for tool in ["read_chat", "list_chats", "catch_up", "calendar_agenda"] {
+        assert_eq!(
+            call(&s, tool, ALLOWED).await,
+            Err(REFUSAL_NEWER.to_string()),
+            "{tool}"
+        );
+    }
+    assert!(h.fake.calls().is_empty());
+}
+
+#[tokio::test]
 async fn settings_that_cannot_be_read_fail_closed_without_a_crash() {
-    for bytes in [
-        &b"{broken"[..],
-        &b""[..],
-        &br#"{"format_version":9,"generation":1}"#[..],
-    ] {
+    for bytes in [&b"{broken"[..], &b""[..]] {
         let h = harness();
         h.allow(ALLOWED, Level::ReadDraft);
         std::fs::write(h.state_path(), bytes).unwrap();
@@ -904,6 +916,105 @@ async fn search_refuses_a_blocked_chat_filter_before_any_network_call() {
         .await;
     assert_eq!(out, Err(REFUSAL.to_string()));
     assert!(h.fake.calls().is_empty());
+}
+
+/// The id of a conversation as `list_chats` and the others print it, then ` | ` or ` (`.
+fn line_of<'a>(out: &'a str, id: &str) -> &'a str {
+    out.lines()
+        .find(|l| l.contains(id))
+        .unwrap_or_else(|| panic!("no line for {id}:\n{out}"))
+}
+
+#[tokio::test]
+async fn a_one_to_one_chat_with_no_topic_is_titled_with_the_other_person() {
+    let h = harness();
+    h.fake.one_on_ones.store(true, Ordering::SeqCst);
+    for id in [ONE_PEER, ONE_SAM, ONE_GHOST] {
+        h.allow(id, Level::Read);
+    }
+    let s = h.server();
+    let out = call(&s, "list_chats", ALLOWED).await.unwrap();
+    // Named by Teams' profile, by the other person's own last message, and by the kind when
+    // nobody knows the name.
+    assert!(
+        line_of(&out, ONE_PEER).contains(&format!("| 1:1 chat | {PEER_NAME} |")),
+        "{out}"
+    );
+    assert!(
+        line_of(&out, ONE_SAM).contains("| 1:1 chat | Sam Example |"),
+        "{out}"
+    );
+    assert!(
+        line_of(&out, ONE_GHOST).contains("| 1:1 chat | 1:1 chat |"),
+        "{out}"
+    );
+    assert!(!out.contains("(no title)"), "{out}");
+    // Only the chats the user allowed were asked about, in one request, and the one whose name
+    // the last message gave was not asked.
+    let asked: Vec<String> = h
+        .fake
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("display_names"))
+        .collect();
+    assert_eq!(
+        asked,
+        [format!("display_names 8:orgid:ghost,{PEER_MRI}")],
+        "{asked:?}"
+    );
+    assert!(!h.fake.fetched("hidden"), "{:?}", h.fake.calls());
+    // A known name is not asked for again.
+    h.fake.names_fail.store(true, Ordering::SeqCst);
+    let again = call(&s, "list_chats", ALLOWED).await.unwrap();
+    assert!(line_of(&again, ONE_PEER).contains(PEER_NAME), "{again}");
+}
+
+#[tokio::test]
+async fn a_failed_name_lookup_falls_back_without_an_error() {
+    let h = harness();
+    h.fake.one_on_ones.store(true, Ordering::SeqCst);
+    h.fake.names_fail.store(true, Ordering::SeqCst);
+    h.allow(ONE_PEER, Level::Read);
+    let out = call(&h.server(), "list_chats", ALLOWED).await.unwrap();
+    assert!(
+        line_of(&out, ONE_PEER).contains("| 1:1 chat | 1:1 chat |"),
+        "{out}"
+    );
+}
+
+#[tokio::test]
+async fn a_blocked_one_to_one_chat_is_never_named_or_looked_up() {
+    let h = harness();
+    h.fake.one_on_ones.store(true, Ordering::SeqCst);
+    h.allow(ONE_PEER, Level::Read);
+    let s = h.server();
+    for tool in ["list_chats", "search_messages", "catch_up"] {
+        let out = call(&s, tool, ALLOWED).await.unwrap();
+        for secret in [ONE_BLOCKED, "hidden", "token yyy888", "token zzz999"] {
+            assert!(!out.contains(secret), "{tool}: {secret}\n{out}");
+        }
+    }
+    assert!(!h.fake.fetched("hidden"), "{:?}", h.fake.calls());
+}
+
+#[tokio::test]
+async fn a_search_hit_and_a_mention_in_a_one_to_one_chat_name_the_other_person() {
+    let h = harness();
+    h.fake.one_on_ones.store(true, Ordering::SeqCst);
+    h.allow(ONE_PEER, Level::Read);
+    h.allow(ALLOWED, Level::Read);
+    let s = h.server();
+    let found = call(&s, "search_messages", ALLOWED).await.unwrap();
+    assert!(
+        line_of(&found, "peer lunch").contains(&format!("in {PEER_NAME} (conversation {ONE_PEER}")),
+        "{found}"
+    );
+    let caught = call(&s, "catch_up", ALLOWED).await.unwrap();
+    assert!(
+        line_of(&caught, "ping from the peer")
+            .contains(&format!("in {PEER_NAME} (unread, conversation {ONE_PEER}")),
+        "{caught}"
+    );
 }
 
 #[tokio::test]

@@ -844,12 +844,14 @@ fn decisions_have_fixed_audit_names() {
         Decision::SettingsUnreadable.audit_name(),
         "settings_unreadable"
     );
+    assert_eq!(Decision::SettingsNewer.audit_name(), "settings_newer");
     assert!(Decision::Allowed.is_allowed());
     for d in [
         Decision::Blocked,
         Decision::MasterPaused,
         Decision::AccountPaused,
         Decision::SettingsUnreadable,
+        Decision::SettingsNewer,
     ] {
         assert!(!d.is_allowed());
     }
@@ -884,6 +886,37 @@ fn the_refusal_texts_are_pinned() {
     assert_eq!(
         REFUSAL_UNREADABLE,
         "The AI access settings could not be read. Ask the user to open IronTeams and check them."
+    );
+    assert_eq!(
+        REFUSAL_NEWER,
+        "The AI access settings were saved by a newer version of IronTeams than this MCP server understands, so every request is refused. Ask the user to update IronTeams (this MCP server is part of the app) and restart it."
+    );
+}
+
+#[test]
+fn a_newer_settings_file_refuses_everything_with_its_own_text_and_no_conversation_detail() {
+    let p = Policy::deny_newer("written by a newer IronTeams (format_version 9)");
+    let chat = Resource::Chat("19:abc@thread.v2".into());
+    assert_eq!(
+        decide(&p, &id(), &chat, Need::Read),
+        Decision::SettingsNewer
+    );
+    assert_eq!(decide_session(&p, &id()), Decision::SettingsNewer);
+    for k in [
+        ResourceKind::Chat,
+        ResourceKind::Channel,
+        ResourceKind::Meeting,
+        ResourceKind::Calendar,
+        ResourceKind::Directory,
+        ResourceKind::SelfStatus,
+    ] {
+        assert_eq!(Decision::SettingsNewer.refusal(k), Some(REFUSAL_NEWER));
+    }
+    assert!(!REFUSAL_NEWER.contains("19:"));
+    // A corrupt file keeps the old text.
+    assert_eq!(
+        decide(&Policy::deny_all("x"), &id(), &chat, Need::Read),
+        Decision::SettingsUnreadable
     );
 }
 
