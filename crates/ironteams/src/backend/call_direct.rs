@@ -197,6 +197,29 @@ pub fn outgoing_event(ev: &CallEvent) -> Option<OutgoingEvent> {
     }
 }
 
+/// Whether `ev` is the callee's voicemail answering our call rather than the callee. The voicemail
+/// accepts under the callee's own MRI, so only its `endpointType: voicemail` tells (live
+/// 2026-11-25); without one, an acceptance after a forward to voicemail (`before`) is the
+/// voicemail's.
+pub fn answered_by_voicemail(ev: &CallEvent, before: &OutgoingState) -> bool {
+    let CallEvent::Accepted { accepted_by, .. } = ev else {
+        return false;
+    };
+    match accepted_by
+        .as_ref()
+        .and_then(|p| p.endpoint_type.as_deref())
+    {
+        Some(t) => t.eq_ignore_ascii_case("voicemail"),
+        None => *before == OutgoingState::Voicemail,
+    }
+}
+
+/// The call window's title while the callee's voicemail takes the call, so it is not passed off
+/// as the person having answered.
+pub fn voicemail_title(name: &str) -> String {
+    format!("{name} (voicemail)")
+}
+
 /// Keys of a body that ends or cancels a call.
 const END_KEYS: [&str; 6] = [
     "callEnd",
@@ -312,12 +335,14 @@ pub const AUDIO_ONLY: &str = "Video isn't available: the call is audio only.";
 /// Our first offer of an outgoing call and its `callModalities`. `camera_line`: the media has a
 /// main-video line; `video`: a Video call. A Video call offers the camera line `sendrecv` and
 /// names `Video`, so the other side rings it as a video call; otherwise the camera line receives
-/// only and the call is `Audio` alone. The sharing line is inactive either way, as the web client
-/// offers them (webrtc-rs says every line sends).
+/// only and the call is `Audio` alone. The sharing line receives only either way
+/// ([`call::share::direct_offer`]; webrtc-rs says every line sends): a media server that takes
+/// the call over mirrors what our offer said on each line, and a sharing line we offered
+/// `inactive` came back `inactive`, so the callee's share never arrived (live 2026-11-30; the
+/// Teams client's own sharing line said `recvonly` until it presented).
 pub fn dial_offer(offer: &str, camera_line: bool, video: bool) -> (String, Vec<Modality>) {
     let video = video && camera_line;
     let offer = call::share::direct_offer(offer, false, camera_line.then_some(video));
-    let offer = calling::media::sdp::with_role_direction(&offer, call::share::ROLE, "inactive");
     let sending: &[VideoRole] = if video { &[call::camera::ROLE] } else { &[] };
     (offer, video_modalities(sending))
 }
@@ -1253,7 +1278,7 @@ impl Engine {
             };
         let (media, media_events) =
             MediaSession::with_options(ice, call::share::media_options()).await?;
-        // Nothing is shared yet: the sharing line is inactive. The camera line receives only,
+        // Nothing is shared yet: the sharing line receives only. The camera line receives only,
         // unless this is a Video call (see `dial_offer`).
         let camera_line = media.video_sender(VideoRole::MainVideo).is_some();
         let (offer, modalities) = dial_offer(
@@ -1268,6 +1293,9 @@ impl Engine {
         tracing::info!(
             ours = %calling::media::sdp::directions(&offer),
             ours_transport = %calling::media::sdp::transport_summary(&offer),
+            // A voicemail takes G.711 only: an Opus-only offer ended with "CannotSupportAnyMedia"
+            // (live 2026-11-25), so the log says which audio formats went out.
+            audio = ?calling::media::sdp::audio_formats(&offer),
             ?modalities,
             callee = calling::invitation::mri_kind(&mri),
             "1:1 call offered"
@@ -1290,7 +1318,11 @@ impl Engine {
             .place_call(&s, &[callee], thread, &SdpBlob::ngc(offer), &modalities)
             .await?;
         let mut links = conv.links.clone();
+        // What the ring carried and where it went, no ids: whether the 1:1 chat went with it
+        // (without it a callee was never rung, live 2026-11-29) and the conversation's region.
         tracing::info!(
+            chat = thread.is_some(),
+            region = conv.raw["region"].as_str().unwrap_or("-"),
             links = %links.0.keys().cloned().collect::<Vec<_>>().join(","),
             "1:1 call placed; waiting for the callee's callbacks"
         );
@@ -1350,6 +1382,7 @@ impl Engine {
                         _ => {}
                     }
                     let Some(oe) = outgoing_event(&ev) else { continue };
+                    let before = self.direct().outgoing.as_ref().filter(|o| o.id == id).map_or(OutgoingState::Placing, |o| o.state.clone());
                     match self.outgoing_event(id, oe) {
                         Some(OutgoingState::Connected) => {
                             // A Video call's camera starts once the call runs, as after "Accept
@@ -1358,7 +1391,16 @@ impl Engine {
                             if video {
                                 call::camera::accept_with_video(true);
                             }
-                            let adopted = m.adopt(s, links, media, media_events, CallKind::Direct { peer_name: name, chat_id }, None);
+                            // The voicemail took the call: the call window says so instead of
+                            // showing the callee as if they had answered.
+                            let peer_name = if answered_by_voicemail(&ev, &before) {
+                                tracing::info!("1:1 outgoing call answered by the callee's voicemail");
+                                self.ui.banner(format!("{name} didn't answer: you're leaving a voicemail."));
+                                voicemail_title(&name)
+                            } else {
+                                name
+                            };
+                            let adopted = m.adopt(s, links, media, media_events, CallKind::Direct { peer_name, chat_id }, None);
                             if video && adopted.is_err() {
                                 call::camera::take_accept_with_video();
                             }
@@ -1963,6 +2005,44 @@ mod tests {
         assert_eq!(s.on(OutgoingEvent::Ended), OutgoingState::Ended);
     }
 
+    /// The voicemail answering is told from the person answering (live 2026-11-25/29: forwarded
+    /// after ~30 s, then accepted by the callee's own MRI with `endpointType: voicemail`), so the
+    /// call window does not pass the voicemail off as the person.
+    #[test]
+    fn an_answer_by_the_voicemail_is_told_from_the_person() {
+        let accepted = |endpoint_type: Option<&str>| CallEvent::Accepted {
+            answer: None,
+            links: Default::default(),
+            accepted_by: Some(Participant {
+                mri: "8:orgid:b2".into(),
+                endpoint_type: endpoint_type.map(Into::into),
+                ..Participant::default()
+            }),
+            keep_alive_interval_s: None,
+        };
+        let ringing = OutgoingState::Ringing;
+        let forwarded = OutgoingState::Voicemail;
+        assert!(answered_by_voicemail(
+            &accepted(Some("voicemail")),
+            &ringing
+        ));
+        assert!(answered_by_voicemail(
+            &accepted(Some("Voicemail")),
+            &forwarded
+        ));
+        // No endpoint type named: forwarded to voicemail before, so the voicemail answered.
+        assert!(answered_by_voicemail(&accepted(None), &forwarded));
+        assert!(!answered_by_voicemail(&accepted(None), &ringing));
+        // The answer names another endpoint type: that wins over the earlier forward.
+        assert!(!answered_by_voicemail(
+            &accepted(Some("default")),
+            &forwarded
+        ));
+        // Not an acceptance at all.
+        assert!(!answered_by_voicemail(&ended(0), &forwarded));
+        assert_eq!(voicemail_title("Ada Example"), "Ada Example (voicemail)");
+    }
+
     #[test]
     fn a_cancel_must_name_the_ringing_call() {
         let body = json!({"callEnd": {"code": 487}, "debugContent": {"callId": "abc-123"}});
@@ -2042,9 +2122,26 @@ mod tests {
         let (offer, modalities) = dial_offer(OFFER, true, false);
         assert_eq!(
             directions(&offer),
-            ["a=sendrecv", "a=recvonly", "a=inactive"]
+            ["a=sendrecv", "a=recvonly", "a=recvonly"]
         );
         assert_eq!(modalities, [Modality::Audio]);
+    }
+
+    /// Live 2026-11-30: our call offered the sharing line `inactive`, the media server that took
+    /// the call over re-offered it `inactive` too, and the callee's share never arrived ("Waiting
+    /// for the shared screen..." for good). The first offer receives on the sharing line, as the
+    /// Teams client's own line said `recvonly` until it presented.
+    #[test]
+    fn a_placed_call_can_receive_the_other_sides_share() {
+        for video in [false, true] {
+            let (offer, _) = dial_offer(OFFER, true, video);
+            let share_line = offer
+                .split("m=video")
+                .find(|m| m.contains("a=label:applicationsharing-video"))
+                .unwrap();
+            assert!(share_line.contains("a=recvonly"), "{offer}");
+            assert!(!offer.contains("a=inactive"), "{offer}");
+        }
     }
 
     #[test]
@@ -2052,7 +2149,7 @@ mod tests {
         let (offer, modalities) = dial_offer(OFFER, true, true);
         assert_eq!(
             directions(&offer),
-            ["a=sendrecv", "a=sendrecv", "a=inactive"]
+            ["a=sendrecv", "a=sendrecv", "a=recvonly"]
         );
         // The other side rings it as a video call (`on_invitation` reads the same modalities).
         assert_eq!(modalities, [Modality::Audio, Modality::Video]);

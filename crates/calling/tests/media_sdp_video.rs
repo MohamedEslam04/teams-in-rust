@@ -3,8 +3,9 @@
 //! and the directions and labels Teams sees.
 
 use calling::media::sdp::{
-    answer_direction, direct_answer, directions, from_teams, from_teams_with, mid_of_role,
-    source_stream_ids, to_teams_answer_with, to_teams_offer, to_teams_reoffer, with_role_direction,
+    answer_direction, direct_answer, directions, from_teams, from_teams_with, live_role_direction,
+    mid_of_role, source_stream_ids, to_teams_answer_with, to_teams_offer, to_teams_reoffer,
+    with_role_direction,
 };
 use calling::video::VideoRole;
 
@@ -390,5 +391,33 @@ fn directions_name_each_line() {
         directions(WEBRTC_ANSWER),
         "0 main-audio sendrecv -, 1 main-video sendonly -, \
          2 applicationsharing-video sendonly -, 3 data declined"
+    );
+}
+
+/// What a 1:1 call's live sharing line says: whether a share can still arrive on it (live
+/// 2026-11-30: our answer to the media server's re-offer said it `inactive`, so nothing came).
+#[test]
+fn the_live_sharing_line_s_direction_is_read() {
+    let share = VideoRole::ApplicationSharing;
+    assert_eq!(
+        live_role_direction(WEB_VIDEO_OFFER, share).as_deref(),
+        Some("inactive")
+    );
+    assert_eq!(
+        live_role_direction(WEB_VIDEO_OFFER, VideoRole::MainVideo).as_deref(),
+        Some("recvonly")
+    );
+    assert_eq!(
+        live_role_direction(WEBRTC_ANSWER, share).as_deref(),
+        Some("sendonly")
+    );
+    // A declined sharing line is no line at all.
+    let declined = WEB_VIDEO_OFFER.replacen("m=video 50000", "m=video 0", 2);
+    assert_eq!(live_role_direction(&declined, share), None);
+    // No direction attribute: `sendrecv`, as SDP reads it.
+    let unsaid = WEB_VIDEO_OFFER.replacen("a=inactive\n", "", 1);
+    assert_eq!(
+        live_role_direction(&unsaid, share).as_deref(),
+        Some("sendrecv")
     );
 }

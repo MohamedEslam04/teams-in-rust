@@ -990,6 +990,18 @@ pub fn live_mid_of_role(sdp: &str, role: VideoRole) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The direction of the first section for `role` that is not declined (port 0), as
+/// [`live_mid_of_role`] finds it; `sendrecv` when the section says none. A 1:1 sharing line
+/// negotiated `inactive` carries nothing, whatever a subscription asks for.
+pub fn live_role_direction(sdp: &str, role: VideoRole) -> Option<String> {
+    Parsed::new(sdp)
+        .sections
+        .iter()
+        .filter(|s| MediaLine::parse(&s[0]).is_some_and(|m| m.port != "0"))
+        .find(|s| role_of(s) == Some(role))
+        .map(|s| direction_of(s).to_owned())
+}
+
 fn direction_of(section: &[String]) -> &str {
     section
         .iter()

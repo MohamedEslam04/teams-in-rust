@@ -79,6 +79,14 @@ So the message is one `OutboxKind::Images` item, one send under one client messa
 in the same places. A message with app cards cannot hold images, so there (as in #67) the images
 go first as a message of their own and the placeholders are dropped from the card message.
 
+### Showing it
+
+A received message (ours or anyone's) with a picture between its paragraphs keeps it there:
+`markdown::render_blocks` turns a picture with text after it into a `Segment::Images` run, and the
+row draws each run as a grid of its own between the text (`BodyPart.images` in
+`organisms/message_row.slint`). Pictures that only end the message, and pictures in a body with
+headings or lists (a post draws those block by block), stay one grid under the text.
+
 ## Edge cases
 
 - **Drafts.** The draft text (with markers) is saved as before. The images themselves live in

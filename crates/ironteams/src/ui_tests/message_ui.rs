@@ -17,18 +17,31 @@ fn media_log(app: &AppWindow) -> Log {
 fn text_part(text: &str) -> BodyPart {
     BodyPart {
         body: slint::StyledText::from_plain_text(text),
-        code: SharedString::default(),
-        is_code: false,
-        rtl: false,
+        ..Default::default()
     }
 }
 
 fn code_part(code: &str) -> BodyPart {
     BodyPart {
-        body: slint::StyledText::default(),
         code: code.into(),
         is_code: true,
-        rtl: false,
+        ..Default::default()
+    }
+}
+
+/// One picture of `w` by `h` placed between the lines of a message.
+fn picture_part(w: f32, h: f32) -> BodyPart {
+    BodyPart {
+        is_images: true,
+        images: ModelRc::new(VecModel::from(vec![crate::ImageItem {
+            url: "https://pics.invalid/1.png".into(),
+            w,
+            h,
+            ..Default::default()
+        }])),
+        grid_w: w,
+        grid_h: h,
+        ..Default::default()
     }
 }
 
@@ -78,6 +91,55 @@ fn code_is_drawn_in_a_block_that_the_row_makes_room_for() {
         rows[1].absolute_position().y >= bottom(block) - 0.5,
         "the next row starts below the block"
     );
+}
+
+/// A picture put between two lines of a message is drawn between them. It was always drawn under
+/// all of the text, wherever it was placed.
+#[test]
+fn a_picture_between_the_lines_is_drawn_between_them() {
+    let mut m = msg("m1", "above\n🖼\nbelow", false);
+    // Code blocks above and below: the text runs have no element to measure.
+    m.parts = ModelRc::new(VecModel::from(vec![
+        code_part("above"),
+        picture_part(120., 80.),
+        code_part("below"),
+    ]));
+    let app = app_with_messages(vec![m, msg("m2", "plain", false)]);
+    let log = media_log(&app);
+    let grids: Vec<_> = ElementHandle::find_by_element_type_name(&app, "ImageGrid").collect();
+    assert_eq!(grids.len(), 1, "one grid, in the text, and none under it");
+    let grid = &grids[0];
+    assert!(
+        (grid.size().height - 80.).abs() < 0.5,
+        "the grid keeps its size: {}",
+        grid.size().height
+    );
+    let blocks = code_blocks(&app);
+    assert_eq!(blocks.len(), 2);
+    assert!(
+        grid.absolute_position().y >= bottom(&blocks[0]) - 0.5,
+        "the picture is below the first line: picture {}, line {}",
+        grid.absolute_position().y,
+        bottom(&blocks[0])
+    );
+    assert!(
+        bottom(grid) <= blocks[1].absolute_position().y + 0.5,
+        "the picture is above the last line: picture {}, line {}",
+        bottom(grid),
+        blocks[1].absolute_position().y
+    );
+    let rows = rows(&app);
+    assert!(
+        rows[1].absolute_position().y >= bottom(&blocks[1]) - 0.5,
+        "the row makes room for all of it"
+    );
+    // The placed picture opens the viewer as a picture of the grid under the text does.
+    find_label(&app, "Open image 1")
+        .into_iter()
+        .find(|e| e.accessible_role() == Some(testing::AccessibleRole::Button))
+        .expect("the picture's button")
+        .invoke_accessible_default_action();
+    assert_eq!(*log.borrow(), ["media image m1|https://pics.invalid/1.png"]);
 }
 
 #[test]

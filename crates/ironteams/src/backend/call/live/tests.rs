@@ -366,6 +366,81 @@ fn a_request_s_result_applies_only_to_its_own_re_offer() {
     );
 }
 
+/// Our answer to the media server's re-offer on the live 1:1 call of 2026-11-30 (structure
+/// only): the server had mirrored our first offer's `inactive` sharing line, so our answer said
+/// it `inactive` too.
+const CLOSED_SHARE_ANSWER: &str = "v=0\r\no=- 3 0 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n\
+a=group:BUNDLE 0 1 2\r\n\
+m=audio 9 RTP/SAVP 111\r\na=mid:0\r\na=sendrecv\r\na=label:main-audio\r\n\
+m=video 9 RTP/SAVP 107\r\na=mid:1\r\na=recvonly\r\na=label:main-video\r\n\
+m=video 9 RTP/SAVP 107\r\na=mid:2\r\na=inactive\r\na=label:applicationsharing-video\r\n\
+m=x-data 0 RTP/SAVP 34\r\nc=IN IP4 0.0.0.0\r\na=mid:4\r\na=label:data\r\n";
+
+/// Live 2026-11-30: a media server took a 1:1 call over, its re-offer had our sharing line
+/// `inactive` (as our first offer said it), and when the other side presented nothing came:
+/// "Waiting for the shared screen..." for good, though the subscription was taken. Once someone
+/// presents, one re-offer of ours says the sharing line `recvonly` again.
+#[test]
+fn a_sharing_line_their_offer_closed_is_reopened_once_someone_presents() {
+    let t0 = Instant::now();
+    let mut r = Reoffers::default();
+    let idle = said(false, false, false);
+    r.answered_theirs(idle, CLOSED_SHARE_ANSWER);
+    assert_eq!(r.told, idle);
+    assert!(r.share_closed);
+    assert_eq!(r.due(idle, false, t0), None, "nothing we say changed");
+    assert_eq!(
+        r.reopen_due(idle, false, false, t0),
+        None,
+        "nobody presents"
+    );
+    assert_eq!(
+        r.reopen_due(idle, true, true, t0),
+        None,
+        "the media is moving"
+    );
+    let held = said(true, false, false);
+    assert_eq!(
+        r.reopen_due(held, true, false, t0),
+        None,
+        "on hold every line is inactive"
+    );
+    // The other side presents: the line is opened again, saying nothing else.
+    assert_eq!(r.reopen_due(idle, true, false, t0), Some(idle));
+    assert_eq!(
+        line_directions(&reoffer_sdp(OURS, idle, false, true)),
+        ["a=sendrecv", "a=recvonly", "a=recvonly"]
+    );
+    r.send(idle, Some("p;v_1".into()), OURS.into(), t0);
+    assert!(!r.share_closed);
+    assert!(r.pending.as_ref().unwrap().changes().is_empty());
+    // Whatever its answer says, it is not offered again: no re-offer loop with the server.
+    assert!(matches!(r.answer(None), Answered::Pending(_)));
+    assert_eq!(r.reopen_due(idle, true, false, t0 + secs(1)), None);
+
+    // An answer that keeps the line open, or a meeting's lines, leave nothing to reopen.
+    let open = CLOSED_SHARE_ANSWER.replace("a=mid:2\r\na=inactive", "a=mid:2\r\na=recvonly");
+    r.answered_theirs(idle, &open);
+    assert!(!r.share_closed);
+    assert_eq!(r.reopen_due(idle, true, false, t0 + secs(2)), None);
+}
+
+/// A re-offer waiting for its answer holds the reopening back, like any other.
+#[test]
+fn reopening_the_sharing_line_waits_for_a_pending_re_offer() {
+    let t0 = Instant::now();
+    let mut r = Reoffers::default();
+    let on = said(false, true, false);
+    r.send(on, Some("p;v_2".into()), OURS.into(), t0);
+    r.share_closed = true;
+    assert_eq!(r.reopen_due(on, true, false, t0 + secs(1)), None);
+    assert!(matches!(r.answer(None), Answered::Pending(_)));
+    assert_eq!(r.reopen_due(on, true, false, t0 + secs(2)), Some(on));
+    // While we share, our share's own re-offer says the line (`sendonly`).
+    let sharing = said(false, true, true);
+    assert_eq!(r.reopen_due(sharing, true, false, t0 + secs(2)), None);
+}
+
 /// A media server's restart offer (structure only): audio, camera, sharing, the data line.
 const RESTART_OFFER: &str = "v=0\r\no=- 1 0 IN IP4 198.51.100.20\r\ns=session\r\nt=0 0\r\n\
 a=group:BUNDLE 1 2 3\r\n\

@@ -153,11 +153,13 @@ impl Call {
             }
             let ans = direct_reanswer(&ans, &sdp, self.camera.on(), self.share.sharing(), held);
             // Our answer says the hold, camera and share as they are: no re-offer needed for them.
-            self.reoffers.told = Said {
+            // A sharing line it says `inactive` is opened again once someone presents.
+            let told = Said {
                 held,
                 camera: self.camera.on(),
                 share: self.share.sharing(),
             };
+            self.reoffers.answered_theirs(told, &ans);
             tracing::info!(
                 held,
                 to_next,
