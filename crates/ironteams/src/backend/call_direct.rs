@@ -197,6 +197,29 @@ pub fn outgoing_event(ev: &CallEvent) -> Option<OutgoingEvent> {
     }
 }
 
+/// Whether `ev` is the callee's voicemail answering our call rather than the callee. The voicemail
+/// accepts under the callee's own MRI, so only its `endpointType: voicemail` tells (live
+/// 2026-11-25); without one, an acceptance after a forward to voicemail (`before`) is the
+/// voicemail's.
+pub fn answered_by_voicemail(ev: &CallEvent, before: &OutgoingState) -> bool {
+    let CallEvent::Accepted { accepted_by, .. } = ev else {
+        return false;
+    };
+    match accepted_by
+        .as_ref()
+        .and_then(|p| p.endpoint_type.as_deref())
+    {
+        Some(t) => t.eq_ignore_ascii_case("voicemail"),
+        None => *before == OutgoingState::Voicemail,
+    }
+}
+
+/// The call window's title while the callee's voicemail takes the call, so it is not passed off
+/// as the person having answered.
+pub fn voicemail_title(name: &str) -> String {
+    format!("{name} (voicemail)")
+}
+
 /// Keys of a body that ends or cancels a call.
 const END_KEYS: [&str; 6] = [
     "callEnd",
@@ -1268,6 +1291,9 @@ impl Engine {
         tracing::info!(
             ours = %calling::media::sdp::directions(&offer),
             ours_transport = %calling::media::sdp::transport_summary(&offer),
+            // A voicemail takes G.711 only: an Opus-only offer ended with "CannotSupportAnyMedia"
+            // (live 2026-11-25), so the log says which audio formats went out.
+            audio = ?calling::media::sdp::audio_formats(&offer),
             ?modalities,
             callee = calling::invitation::mri_kind(&mri),
             "1:1 call offered"
@@ -1290,7 +1316,11 @@ impl Engine {
             .place_call(&s, &[callee], thread, &SdpBlob::ngc(offer), &modalities)
             .await?;
         let mut links = conv.links.clone();
+        // What the ring carried and where it went, no ids: whether the 1:1 chat went with it
+        // (without it a callee was never rung, live 2026-11-29) and the conversation's region.
         tracing::info!(
+            chat = thread.is_some(),
+            region = conv.raw["region"].as_str().unwrap_or("-"),
             links = %links.0.keys().cloned().collect::<Vec<_>>().join(","),
             "1:1 call placed; waiting for the callee's callbacks"
         );
@@ -1350,6 +1380,7 @@ impl Engine {
                         _ => {}
                     }
                     let Some(oe) = outgoing_event(&ev) else { continue };
+                    let before = self.direct().outgoing.as_ref().filter(|o| o.id == id).map_or(OutgoingState::Placing, |o| o.state.clone());
                     match self.outgoing_event(id, oe) {
                         Some(OutgoingState::Connected) => {
                             // A Video call's camera starts once the call runs, as after "Accept
@@ -1358,7 +1389,16 @@ impl Engine {
                             if video {
                                 call::camera::accept_with_video(true);
                             }
-                            let adopted = m.adopt(s, links, media, media_events, CallKind::Direct { peer_name: name, chat_id }, None);
+                            // The voicemail took the call: the call window says so instead of
+                            // showing the callee as if they had answered.
+                            let peer_name = if answered_by_voicemail(&ev, &before) {
+                                tracing::info!("1:1 outgoing call answered by the callee's voicemail");
+                                self.ui.banner(format!("{name} didn't answer: you're leaving a voicemail."));
+                                voicemail_title(&name)
+                            } else {
+                                name
+                            };
+                            let adopted = m.adopt(s, links, media, media_events, CallKind::Direct { peer_name, chat_id }, None);
                             if video && adopted.is_err() {
                                 call::camera::take_accept_with_video();
                             }

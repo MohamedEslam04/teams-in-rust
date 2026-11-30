@@ -117,6 +117,7 @@ fn participant_of(v: &Value) -> Option<Participant> {
         display_name: text(v, "/displayName"),
         endpoint_id: text(v, "/endpointId"),
         participant_id: text(v, "/participantId"),
+        endpoint_type: text(v, "/endpointType"),
     })
 }
 
@@ -316,9 +317,14 @@ impl CallEvent {
                 accepted_by,
                 keep_alive_interval_s,
             } => format!(
-                "acceptance answer={} by={} keepAlive={} links=[{}]",
+                "acceptance answer={} by={}{} keepAlive={} links=[{}]",
                 if answer.is_some() { "yes" } else { "no" },
                 accepted_by.as_ref().map_or("-", |p| mri_kind(&p.mri)),
+                // The voicemail accepts under the callee's MRI: only this tells it apart.
+                accepted_by
+                    .as_ref()
+                    .and_then(|p| p.endpoint_type.as_deref())
+                    .map_or_else(String::new, |t| format!(" endpointType={t}")),
                 keep_alive_interval_s.map_or_else(|| "-".to_owned(), |s| s.to_string()),
                 link_names(links)
             ),
