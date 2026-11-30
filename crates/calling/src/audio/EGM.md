@@ -18,7 +18,7 @@ Microphone and speaker I/O plus the Opus codec for calls. The contract is 48 kHz
 ## Invariants
 - PCM is 48 kHz mono in `FRAME_SAMPLES` (960) frames [../types.rs:SAMPLE_RATE, FRAME_SAMPLES].
 - `OpusEncoder::encode` takes exactly one frame and caps output at 1275 bytes; the encoder is VoIP, 32 kbit/s, in-band FEC, 10% expected loss, DTX on [codec.rs:OpusEncoder::new, encode, MAX_PACKET].
-- `OpusDecoder::decode` always returns one frame; an empty packet is concealed as a loss [codec.rs:OpusDecoder::decode, conceal].
+- `OpusDecoder::decode` returns whole 20 ms frames: one for a 20 ms packet, two or three for the 40/60 ms packets a meeting's media server sends (room for 120 ms); an empty packet is concealed as one frame (libopus conceals as much as the buffer holds); `spawn_decoder_playback` writes them to the sink one frame at a time [codec.rs:OpusDecoder::decode, conceal, MAX_PACKET_SAMPLES; pipeline.rs:spawn_decoder_playback].
 - `OPUS_SILENCE` is sent instead of microphone audio while muted, because the media server ends a call that carries no RTP [codec.rs:OPUS_SILENCE]. Its packets go out with audio level 127 (silence) and no marker bit after the first (`media::AudioSender`).
 - The audio processor accepts only 480 or 960 samples per call (otherwise `Error::Audio`); its stream delay is clamped to 0..=500 ms and set before every capture chunk [aec.rs:check_len, set_stream_delay_ms, process_capture].
 - The echo reference queue holds at most 50 frames and `push` never blocks (frames are dropped when full) [aec.rs:REFERENCE_DEPTH, EchoReference::push].
