@@ -58,9 +58,80 @@ pub struct HelperPin {
 /// What `ironteams-whisper --version` prints after its name; the tag of the GitHub release.
 pub const HELPER_VERSION: &str = "1.9.6-1";
 
-/// Empty until the helper is published (slice 10). An empty list for a target means "not
-/// available on this system"; there is no separate switch.
-pub static HELPERS: &[HelperPin] = &[];
+/// The builds of the `whisper-helper-v1.9.6-1` release, as its `pins.txt` lists them. An empty list
+/// for a target means "not available on this system"; there is no separate switch.
+pub static HELPERS: &[HelperPin] = &[
+    HelperPin {
+        target: Target::LinuxX64,
+        build: Build::Cpu,
+        pin: Pin {
+            name: "ironteams-whisper-1.9.6-1-linux-x86_64-cpu.tar.xz",
+            url: "https://github.com/MohamedEslam04/teams-in-rust/releases/download/whisper-helper-v1.9.6-1/ironteams-whisper-1.9.6-1-linux-x86_64-cpu.tar.xz",
+            bytes: 994_920,
+            sha256: "497158a1ad9a3b988507c413446447f215ab5f75097671decd64feac5bc148a3",
+        },
+    },
+    HelperPin {
+        target: Target::LinuxX64,
+        build: Build::Vulkan,
+        pin: Pin {
+            name: "ironteams-whisper-1.9.6-1-linux-x86_64-vulkan.tar.xz",
+            url: "https://github.com/MohamedEslam04/teams-in-rust/releases/download/whisper-helper-v1.9.6-1/ironteams-whisper-1.9.6-1-linux-x86_64-vulkan.tar.xz",
+            bytes: 5_215_388,
+            sha256: "a0a047f7ed64e8b120c60e9eb3e07b9602aed041a377b9f247807e8babbcf82e",
+        },
+    },
+    HelperPin {
+        target: Target::MacArm64,
+        build: Build::Metal,
+        pin: Pin {
+            name: "ironteams-whisper-1.9.6-1-macos-arm64-metal.tar.xz",
+            url: "https://github.com/MohamedEslam04/teams-in-rust/releases/download/whisper-helper-v1.9.6-1/ironteams-whisper-1.9.6-1-macos-arm64-metal.tar.xz",
+            bytes: 752_900,
+            sha256: "a79fb8f9184d6456132290a6566e022e47101f2c2b0e1194f26f51fd3185acde",
+        },
+    },
+    HelperPin {
+        target: Target::MacX64,
+        build: Build::Cpu,
+        pin: Pin {
+            name: "ironteams-whisper-1.9.6-1-macos-x86_64-cpu.tar.xz",
+            url: "https://github.com/MohamedEslam04/teams-in-rust/releases/download/whisper-helper-v1.9.6-1/ironteams-whisper-1.9.6-1-macos-x86_64-cpu.tar.xz",
+            bytes: 759_224,
+            sha256: "93f9c845005b87ffb3a9fc19f910d2637f4be04dd05acd815c5c1d2547bcf5b4",
+        },
+    },
+    HelperPin {
+        target: Target::MacX64,
+        build: Build::Metal,
+        pin: Pin {
+            name: "ironteams-whisper-1.9.6-1-macos-x86_64-metal.tar.xz",
+            url: "https://github.com/MohamedEslam04/teams-in-rust/releases/download/whisper-helper-v1.9.6-1/ironteams-whisper-1.9.6-1-macos-x86_64-metal.tar.xz",
+            bytes: 987_396,
+            sha256: "1576210032d98a98e7f0d39141f01c556ed80fbdd6ecbb74b7daac305eca300f",
+        },
+    },
+    HelperPin {
+        target: Target::WindowsX64,
+        build: Build::Cpu,
+        pin: Pin {
+            name: "ironteams-whisper-1.9.6-1-windows-x86_64-cpu.tar.xz",
+            url: "https://github.com/MohamedEslam04/teams-in-rust/releases/download/whisper-helper-v1.9.6-1/ironteams-whisper-1.9.6-1-windows-x86_64-cpu.tar.xz",
+            bytes: 686_712,
+            sha256: "efef80dff810a7dc7c72f7d2ce7df63c1e6caaf0ec7b3cf877e53821124018d3",
+        },
+    },
+    HelperPin {
+        target: Target::WindowsX64,
+        build: Build::Vulkan,
+        pin: Pin {
+            name: "ironteams-whisper-1.9.6-1-windows-x86_64-vulkan.tar.xz",
+            url: "https://github.com/MohamedEslam04/teams-in-rust/releases/download/whisper-helper-v1.9.6-1/ironteams-whisper-1.9.6-1-windows-x86_64-vulkan.tar.xz",
+            bytes: 4_757_128,
+            sha256: "1314a3eb8bfa1d4fcee9a9f7585464659a75f0121830b6847a223423a4504790",
+        },
+    },
+];
 
 /// The helper builds published for `t`.
 pub fn helpers_for(t: Target) -> impl Iterator<Item = &'static HelperPin> {
