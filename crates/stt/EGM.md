@@ -53,6 +53,6 @@ The crate never knows about Teams or the UI. It depends on no workspace crate an
 - Summary tests [src/summary/tests.rs]: an empty data dir, a missing transcripts file (not created), installed builds and model size, the choice with its GPU state, counts and the median from real files, and that no segment text and no object id appear.
 - Database tests [src/db/tests.rs], on real SQLite files in a temp dir: round trip, no-speech with no segments, `put` replacing a transcript and its segments, a failed `put` rolling back, WAL / foreign keys / version 1, cascade delete, the status CHECK, reopening, a writer and a read-only reader on one WAL file, a read-only connection refusing writes, `open_ro` on a missing file (creates nothing) and on a schema-less file, a newer `user_version` (`Newer` / `None`, file untouched), counts and the median (odd, even, zero audio).
 - `scripts/check-stt-layers.sh` (run in CI).
-- `assets/speed-test.m4a` in the repository is a 3 s synthetic placeholder until the author records the real clip (about 30 s of Egyptian Arabic with English terms, about 250 KB).
+- `assets/speed-test.m4a` is 35 s of public-domain speech: whisper.cpp's `samples/jfk.wav` (sha256 `59dfb9a4…7860e`, at the pinned whisper.cpp commit) three times with 1 s of silence between, AAC mono 44.1 kHz 64 kb/s, 279 KB. The speed test only times the helper, and its speed does not depend on the language, so English speech stands in until the author records a clip of Egyptian Arabic with English terms.
 
 Parent crate contract: [crates](../EGM.md)
