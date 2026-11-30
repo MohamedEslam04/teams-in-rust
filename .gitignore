@@ -12,3 +12,5 @@ packaging/flatpak/build-dir/
 packaging/flatpak/.flatpak-builder/
 # Cargo target dirs for agent worktrees and profiling builds
 .claude/*-target/
+
+__pycache__/
