@@ -652,6 +652,12 @@ async fn a_failed_list_read_is_an_error_when_there_is_no_cached_list() {
         async fn ams_image(&self, _: &str, _: usize) -> BResult<Vec<u8>> {
             Err(ServiceError::Unavailable)
         }
+        async fn voice_transcript(&self, _: &str) -> BResult<Option<Stored>> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn voice_teams_transcript(&self, _: &str) -> BResult<Option<Vec<Cue>>> {
+            Err(ServiceError::Unavailable)
+        }
     }
     let dir = tempfile::tempdir().unwrap();
     let gw = Gateway::new(
@@ -952,7 +958,7 @@ fn the_attachment_texts_are_pinned_and_name_nothing() {
     assert_eq!(ATTACHMENT_UNREADABLE, "The attachment could not be opened.");
     assert_eq!(
         ATTACHMENT_LATER,
-        "Opening files and voice messages is not available in this version of IronTeams; only images can be opened."
+        "Opening files is not available in this version of IronTeams; images and voice messages can be opened."
     );
     assert_eq!(AttachmentFailure::TooLarge.text(), ATTACHMENT_TOO_LARGE);
     assert_eq!(AttachmentFailure::Unreadable.text(), ATTACHMENT_UNREADABLE);
@@ -1098,4 +1104,244 @@ fn unreadable_settings_give_no_note_because_the_call_is_refused_anyway() {
     std::fs::create_dir_all(h.state_path().parent().unwrap()).unwrap();
     std::fs::write(h.state_path(), b"{broken").unwrap();
     assert_eq!(h.gw.nothing_enabled_note(), None);
+}
+
+// --- voice messages (docs/designs/speech-to-text.md, section 10) ---
+
+/// An attachments permit for the allowed chat, with the fake's message with attachments.
+fn voice_permit(h: &Harness) -> Permit {
+    h.allow(ALLOWED, Level::Read);
+    let scope = h.scope.clone();
+    h.set(|p| {
+        assert!(
+            p.scope_entry(&scope)
+                .set_attachments(ALLOWED, true)
+                .unwrap()
+        );
+    });
+    h.fake.attachments.store(true, Ordering::SeqCst);
+    h.gw.chat_attachments("read_attachment", ALLOWED).unwrap()
+}
+
+fn voice_outcomes(h: &Harness) -> Vec<String> {
+    h.log()
+        .iter()
+        .filter(|l| l["attachment"] == "voice")
+        .map(|l| l["outcome"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn transcript_reads(h: &Harness) -> Vec<String> {
+    h.fake
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("voice_"))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_voice_message_with_whispers_transcript_returns_it_and_never_asks_teams() {
+    let h = harness();
+    let p = voice_permit(&h);
+    let opened = h.gw.voice(&p, ATTACHMENT_MESSAGE, 1).await.unwrap();
+    assert_eq!(
+        opened.content,
+        VoiceText::Whisper(stored(VOICE_WHISPER, Status::Done))
+    );
+    assert_eq!(opened.sender_name, "Sam Example");
+    assert_eq!(opened.sent_ms, 6_000);
+    assert_eq!(
+        transcript_reads(&h),
+        vec![format!("voice_transcript {VOICE_WHISPER}")],
+        "Whisper's text wins: Teams is not asked"
+    );
+    assert_eq!(voice_outcomes(&h), ["returned"]);
+}
+
+#[tokio::test]
+async fn a_voice_message_with_no_speech_says_so() {
+    let h = harness();
+    let p = voice_permit(&h);
+    let opened = h.gw.voice(&p, ATTACHMENT_MESSAGE, 2).await.unwrap();
+    assert_eq!(opened.content, VoiceText::NoSpeech);
+    assert_eq!(transcript_reads(&h).len(), 1);
+    assert_eq!(voice_outcomes(&h), ["no_speech"]);
+}
+
+#[tokio::test]
+async fn without_whispers_text_teams_transcript_is_fetched_from_the_clips_own_address() {
+    let h = harness();
+    let p = voice_permit(&h);
+    let opened = h.gw.voice(&p, ATTACHMENT_MESSAGE, 3).await.unwrap();
+    let VoiceText::Teams(cues) = &opened.content else {
+        panic!("{:?}", opened.content);
+    };
+    assert_eq!(cues[0].text, TEAMS_SAID);
+    assert_eq!(
+        transcript_reads(&h),
+        vec![
+            format!("voice_transcript {VOICE_TEAMS}"),
+            format!(
+                "voice_teams_transcript https://us-api.asm.skype.com/v1/objects/{VOICE_TEAMS}/views/audio"
+            ),
+        ]
+    );
+    assert_eq!(voice_outcomes(&h), ["returned_teams"]);
+}
+
+#[tokio::test]
+async fn with_neither_transcript_the_voice_message_is_not_transcribed_yet() {
+    let h = harness();
+    let p = voice_permit(&h);
+    let opened = h.gw.voice(&p, ATTACHMENT_MESSAGE, 4).await.unwrap();
+    assert_eq!(opened.content, VoiceText::NotTranscribed);
+    // Teams answering "not found" (no such object or view) is the same: nothing to give.
+    *h.fake.teams_transcript_error.lock().unwrap() = Some(ServiceError::NotFound);
+    let opened = h.gw.voice(&p, ATTACHMENT_MESSAGE, 4).await.unwrap();
+    assert_eq!(opened.content, VoiceText::NotTranscribed);
+    assert_eq!(voice_outcomes(&h), ["not_transcribed", "not_transcribed"]);
+}
+
+#[tokio::test]
+async fn teams_failing_to_answer_is_a_service_error_not_a_missing_transcript() {
+    let h = harness();
+    let p = voice_permit(&h);
+    *h.fake.teams_transcript_error.lock().unwrap() = Some(ServiceError::Unavailable);
+    assert_eq!(
+        h.gw.voice(&p, ATTACHMENT_MESSAGE, 3).await.unwrap_err(),
+        ServiceError::Unavailable.text()
+    );
+    assert_eq!(voice_outcomes(&h), ["failed"]);
+}
+
+#[tokio::test]
+async fn a_bad_number_a_bad_message_id_and_a_deleted_message_are_missing() {
+    let h = harness();
+    let p = voice_permit(&h);
+    for (message, index) in [
+        (ATTACHMENT_MESSAGE, 0),
+        (ATTACHMENT_MESSAGE, 6),
+        ("5999", 1),
+        ("not-an-id", 1),
+    ] {
+        assert_eq!(
+            h.gw.voice(&p, message, index).await.unwrap_err(),
+            REFUSAL,
+            "{message} {index}"
+        );
+    }
+    h.fake.attachment_deleted.store(true, Ordering::SeqCst);
+    assert_eq!(
+        h.gw.voice(&p, ATTACHMENT_MESSAGE, 1).await.unwrap_err(),
+        REFUSAL
+    );
+    assert!(transcript_reads(&h).is_empty(), "{:?}", h.fake.calls());
+    assert_eq!(voice_outcomes(&h), ["missing"; 5]);
+}
+
+#[tokio::test]
+async fn a_clip_on_a_host_that_is_not_ams_is_refused_and_nothing_is_read() {
+    let h = harness();
+    let p = voice_permit(&h);
+    assert_eq!(
+        h.gw.voice(&p, ATTACHMENT_MESSAGE, 5).await.unwrap_err(),
+        REFUSAL
+    );
+    assert!(transcript_reads(&h).is_empty(), "{:?}", h.fake.calls());
+    assert!(!h.fake.fetched(VOICE_ELSEWHERE));
+    assert_eq!(voice_outcomes(&h), ["missing"]);
+}
+
+#[tokio::test]
+async fn voice_takes_an_attachments_permit_and_the_switch_off_reads_no_transcript() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    h.fake.attachments.store(true, Ordering::SeqCst);
+    // A read permit is not an attachments permit.
+    let read = h.gw.conversation("read_chat", ALLOWED).unwrap();
+    assert_eq!(
+        h.gw.voice(&read, ATTACHMENT_MESSAGE, 1).await.unwrap_err(),
+        REFUSAL
+    );
+    // The switch off refuses before anything is fetched.
+    assert_eq!(
+        h.gw.chat_attachments("read_attachment", ALLOWED)
+            .unwrap_err(),
+        REFUSAL
+    );
+    assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
+}
+
+#[tokio::test]
+async fn a_switch_turned_off_during_the_transcript_read_returns_nothing() {
+    let h = harness();
+    let p = voice_permit(&h);
+    let (scope, w) = (h.scope.clone(), h.writer.clone());
+    *h.fake.during_transcript.lock().unwrap() = Some(Box::new(move || {
+        w.update(|p| {
+            p.scope_entry(&scope)
+                .set_attachments(ALLOWED, false)
+                .unwrap();
+        })
+        .unwrap();
+    }));
+    assert_eq!(
+        h.gw.voice(&p, ATTACHMENT_MESSAGE, 3).await.unwrap_err(),
+        REFUSAL
+    );
+    assert!(
+        !h.fake.fetched("voice_teams_transcript"),
+        "{:?}",
+        h.fake.calls()
+    );
+    assert_eq!(voice_outcomes(&h), ["refused"]);
+}
+
+#[tokio::test]
+async fn the_access_log_never_holds_a_transcript() {
+    let h = harness();
+    let p = voice_permit(&h);
+    for index in 1..=4 {
+        h.gw.voice(&p, ATTACHMENT_MESSAGE, index).await.unwrap();
+    }
+    assert_eq!(
+        voice_outcomes(&h),
+        ["returned", "no_speech", "returned_teams", "not_transcribed"]
+    );
+    let text = h.log_text();
+    for no in [
+        WHISPER_SAID,
+        WHISPER_UNSURE,
+        TEAMS_SAID,
+        TEAMS_LOSES,
+        "build",
+        "Friday",
+        VOICE_WHISPER,
+        VOICE_TEAMS,
+        "asm.skype.com",
+        "Sam Example",
+    ] {
+        assert!(!text.contains(no), "the log holds {no:?}");
+    }
+}
+
+#[test]
+fn the_transcripts_file_is_read_read_only_and_a_missing_or_bad_one_is_no_transcript() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("transcripts-work.sqlite");
+    assert_eq!(read_transcript(&path, VOICE_WHISPER), None, "missing file");
+    assert!(!path.exists(), "a reader never creates the file");
+    let t = stored(VOICE_WHISPER, Status::Done);
+    // The app keeps its read-write connection open while the server reads.
+    let app = TranscriptDb::open_rw(&path).unwrap();
+    app.put(&t).unwrap();
+    assert_eq!(read_transcript(&path, VOICE_WHISPER), Some(t));
+    assert_eq!(read_transcript(&path, VOICE_NONE), None);
+    let junk = dir.path().join("transcripts-junk.sqlite");
+    std::fs::write(&junk, b"this is not a database").unwrap();
+    assert_eq!(
+        read_transcript(&junk, VOICE_WHISPER),
+        None,
+        "unreadable file"
+    );
 }

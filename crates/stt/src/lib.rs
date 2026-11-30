@@ -18,6 +18,16 @@ pub mod runner;
 #[cfg(feature = "engine")]
 pub mod speed;
 
+/// A message whose `mean_p` is below this shows one warning. Zero never warns: the real value
+/// comes from the D8 accuracy run (slice 7). Here rather than in `rules` so the `db`-only build
+/// (the MCP server) shows the same warning.
+pub const MEAN_P_WARN: f32 = 0.0;
+
+/// Whether a message's `mean_p` earns the one warning for the whole message.
+pub fn warn(mean_p: f32) -> bool {
+    mean_p < MEAN_P_WARN
+}
+
 /// About 30 s of Egyptian Arabic with English terms: the clip every installed helper build is
 /// timed on (`speed::stage2`).
 #[cfg(feature = "engine")]

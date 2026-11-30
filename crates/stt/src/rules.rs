@@ -5,9 +5,9 @@ use std::sync::OnceLock;
 
 use crate::runner::Segment;
 
-/// A message whose `mean_p` is below this shows one warning. Zero never warns: the real value
-/// comes from the D8 accuracy run (slice 7).
-pub const MEAN_P_WARN: f32 = 0.0;
+// The warning threshold and its test live in the crate root, outside the `engine` feature, so a
+// reader of stored transcripts (the MCP server, feature `db` only) applies the same rule.
+pub use crate::{MEAN_P_WARN, warn};
 /// More characters per second of segment time than this marks the segment (provisional).
 pub const MAX_CHARS_PER_SEC: f32 = 25.0;
 /// A sequence of this many words (provisional) ...
@@ -84,9 +84,4 @@ pub fn is_hallucination(text: &str) -> bool {
 /// A segment is marked low-confidence when any rule holds.
 pub fn low(seg: &Segment) -> bool {
     repeats(&seg.text) || too_fast(seg) || is_hallucination(&seg.text)
-}
-
-/// Whether a message's `mean_p` earns the one warning for the whole message.
-pub fn warn(mean_p: f32) -> bool {
-    mean_p < MEAN_P_WARN
 }

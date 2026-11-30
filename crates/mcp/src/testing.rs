@@ -12,11 +12,13 @@ use async_trait::async_trait;
 use calendar::{Event, EventDetail, FindTimes, FoundTimes};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
+use stt::db::{Status, Stored, StoredSegment};
 use teams_proto::activity::{ActivityItem, ActivityKind};
 use teams_proto::chatsvc::HistoryPage;
 use teams_proto::model::{Conversation, ConversationKind, FileRef, Message};
 use teams_proto::people::Person;
 use teams_proto::presence::Presence;
+use teams_proto::recaps::Cue;
 use teams_proto::search::{MessageHit, MessagePage, SearchFilters};
 
 pub const ALLOWED: &str = "19:allowed@thread.v2";
@@ -80,17 +82,28 @@ pub const PLAIN_AGENDA: &str = "Dentist";
 /// The message with attachments the fake adds to every page while `attachments` is on: its id,
 /// and the AMS objects of its images. In order, its images are: 1) an AMS picture that opens
 /// (800x600 in the tag, a 1600x800 PNG), 2) a picture on another host, 3) an AMS object over the
-/// download cap, 4) an AMS object whose bytes are no picture. It also has a file and a voice
-/// message.
+/// download cap, 4) an AMS object whose bytes are no picture. It also has a file and five voice
+/// messages: 1) with Whisper's transcript (Teams has one too), 2) where Whisper found no speech,
+/// 3) with Teams' transcript only, 4) with neither, 5) on a host that is not AMS.
 pub const ATTACHMENT_MESSAGE: &str = "6000";
 pub const IMG_OK: &str = "0-weu-d1-aaaaaaaa";
 pub const IMG_HUGE: &str = "0-weu-d1-bbbbbbbb";
 pub const IMG_JUNK: &str = "0-weu-d1-cccccccc";
 pub const EXTERNAL_HOST: &str = "evil.example.com";
 pub const IMAGE_NAME: &str = "whiteboard.png";
+pub const VOICE_WHISPER: &str = "0-weu-d2-11111111";
+pub const VOICE_SILENT: &str = "0-weu-d2-22222222";
+pub const VOICE_TEAMS: &str = "0-weu-d2-33333333";
+pub const VOICE_NONE: &str = "0-weu-d2-44444444";
+pub const VOICE_ELSEWHERE: &str = "0-weu-d2-55555555";
+/// The synthetic text of the fixture transcripts. The second Whisper segment is marked unsure.
+pub const WHISPER_SAID: &str = "The build is green.";
+pub const WHISPER_UNSURE: &str = "Please check the logs.";
+pub const TEAMS_SAID: &str = "Teams heard the meeting moved to Friday.";
+/// Teams' text of the message Whisper also transcribed: never returned, Whisper's wins.
+pub const TEAMS_LOSES: &str = "Teams text that Whisper replaces.";
 /// How `read_chat` lists the attachments of that message.
-pub const ATTACHMENTS_LISTED: &str =
-    "files: 1) plan.pdf (pdf)  images: 1) 800x600 2) 10x10 3) 4000x3000 4) image  voice: 1) 0:23";
+pub const ATTACHMENTS_LISTED: &str = "files: 1) plan.pdf (pdf)  images: 1) 800x600 2) 10x10 3) 4000x3000 4) image  voice: 1) 0:23 2) 0:05 3) 0:41 4) 0:12 5) 0:09";
 /// The pixel size of the picture behind image 1.
 pub const IMG_OK_SIZE: (u32, u32) = (1600, 800);
 
@@ -100,14 +113,65 @@ fn ams_img(object: &str, size: &str) -> String {
     )
 }
 
+fn voice_clip(host: &str, object: &str, length: &str) -> String {
+    format!(
+        r#"<p><b>🎤 Voice message · {length}</b></p><p><a href="kelma-media:https://{host}/v1/objects/{object}/views/audio">▶ Play</a></p>"#
+    )
+}
+
+/// A stored Whisper transcript of `object`, synthetic English.
+pub fn stored(object: &str, status: Status) -> Stored {
+    let seg = |idx: u32, text: &str, low: bool| StoredSegment {
+        idx,
+        t0_ms: i64::from(idx) * 3_000,
+        t1_ms: i64::from(idx) * 3_000 + 2_500,
+        text: text.into(),
+        p: 0.8,
+        no_speech: 0.02,
+        low,
+    };
+    let segments = match status {
+        Status::Done => vec![seg(0, WHISPER_SAID, false), seg(1, WHISPER_UNSURE, true)],
+        Status::NoSpeech => vec![],
+    };
+    Stored {
+        object_id: object.into(),
+        status,
+        model: "large-v3-turbo-q8_0".into(),
+        helper_version: "1.9.6-1".into(),
+        created_ms: 1_000,
+        audio_ms: 23_000,
+        speech_ms: if status == Status::Done { 20_000 } else { 0 },
+        // The highest mean: never below the warning threshold, whatever the D8 run sets.
+        mean_p: 1.0,
+        wall_ms: 4_000,
+        segments,
+    }
+}
+
+fn cue(text: &str) -> Cue {
+    Cue {
+        start_ms: 0,
+        speaker: String::new(),
+        text: text.into(),
+    }
+}
+
 fn attachment_message(conv: &str) -> Message {
     let html = [
         "<p>see the pictures</p>".to_string(),
-        ams_img(IMG_OK, &format!(r#"width="800" height="600" title="{IMAGE_NAME}""#)),
+        ams_img(
+            IMG_OK,
+            &format!(r#"width="800" height="600" title="{IMAGE_NAME}""#),
+        ),
         format!(r#"<img src="https://{EXTERNAL_HOST}/tracker.png" width="10" height="10">"#),
         ams_img(IMG_HUGE, r#"width="4000" height="3000""#),
         ams_img(IMG_JUNK, ""),
-        r#"<p><b>🎤 Voice message · 0:23</b></p><p><a href="kelma-media:https://us-api.asm.skype.com/v1/objects/0-x/views/audio">▶ Play</a></p>"#.to_string(),
+        voice_clip("us-api.asm.skype.com", VOICE_WHISPER, "0:23"),
+        voice_clip("us-api.asm.skype.com", VOICE_SILENT, "0:05"),
+        voice_clip("us-api.asm.skype.com", VOICE_TEAMS, "0:41"),
+        voice_clip("us-api.asm.skype.com", VOICE_NONE, "0:12"),
+        voice_clip(EXTERNAL_HOST, VOICE_ELSEWHERE, "0:09"),
     ]
     .concat();
     let mut m = msg(conv, OTHER, "", 6_000);
@@ -153,6 +217,12 @@ pub struct Fake {
     pub attachments: std::sync::atomic::AtomicBool,
     /// Run once, inside the next image download, before it answers.
     pub during_image: Mutex<Option<Hook>>,
+    /// Run once, inside the next read of a stored transcript, before it answers.
+    pub during_transcript: Mutex<Option<Hook>>,
+    /// What Teams answers to every request for its transcript, instead of the fixtures.
+    pub teams_transcript_error: Mutex<Option<ServiceError>>,
+    /// The message with attachments comes back deleted.
+    pub attachment_deleted: std::sync::atomic::AtomicBool,
 }
 
 impl Fake {
@@ -380,7 +450,11 @@ impl Backend for Fake {
         }
         let mut messages = vec![msg(id, OTHER, &format!("body of {id}"), 5_000)];
         if self.attachments.load(std::sync::atomic::Ordering::SeqCst) {
-            messages.push(attachment_message(id));
+            let mut m = attachment_message(id);
+            m.deleted = self
+                .attachment_deleted
+                .load(std::sync::atomic::Ordering::SeqCst);
+            messages.push(m);
         }
         Ok(HistoryPage {
             messages,
@@ -514,6 +588,33 @@ impl Backend for Fake {
             Ok(b"this is not a picture".to_vec())
         } else {
             Err(ServiceError::NotFound)
+        }
+    }
+
+    async fn voice_transcript(&self, object_id: &str) -> BResult<Option<Stored>> {
+        self.note(format!("voice_transcript {object_id}"));
+        let hook = self.during_transcript.lock().unwrap().take();
+        if let Some(h) = hook {
+            h();
+        }
+        Ok(match object_id {
+            VOICE_WHISPER => Some(stored(object_id, Status::Done)),
+            VOICE_SILENT => Some(stored(object_id, Status::NoSpeech)),
+            _ => None,
+        })
+    }
+
+    async fn voice_teams_transcript(&self, audio_url: &str) -> BResult<Option<Vec<Cue>>> {
+        self.note(format!("voice_teams_transcript {audio_url}"));
+        if let Some(e) = *self.teams_transcript_error.lock().unwrap() {
+            return Err(e);
+        }
+        if audio_url.contains(VOICE_TEAMS) {
+            Ok(Some(vec![cue(TEAMS_SAID)]))
+        } else if audio_url.contains(VOICE_WHISPER) {
+            Ok(Some(vec![cue(TEAMS_LOSES)]))
+        } else {
+            Ok(None)
         }
     }
 }
