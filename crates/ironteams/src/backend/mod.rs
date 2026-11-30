@@ -83,6 +83,8 @@ mod send;
 pub(crate) mod settings;
 mod shared;
 pub(crate) mod sounds;
+mod speech;
+mod speech_install;
 mod stickers;
 pub(crate) mod storyline;
 mod sync;
@@ -136,6 +138,7 @@ pub use people::PeopleCmd;
 pub use quit::{QUIT_WITHIN, QuitDone};
 pub use remind::{LaterData, RemindCmd, ReminderData, SnoozedData};
 pub use scheduled::ScheduledCmd;
+pub use speech::SpeechCmd;
 #[cfg(test)]
 pub(crate) use video_clips::RecordedClip;
 pub use video_clips::{ClipCamera, ClipCmd, ClipDevices};
@@ -230,6 +233,8 @@ pub enum Cmd {
     Remind(RemindCmd),
     /// Voice messages: the players in chat rows and the recorder (`voice_messages`).
     Voice(VoiceCmd),
+    /// Settings > Speech to text: the setup check, the download and the speed test (`speech`).
+    Speech(SpeechCmd),
     /// "Record video clip" and the clip cards in chat rows (`video_clips`).
     Clip(ClipCmd),
     /// A Loop paragraph from the composer, sent as a formatted message (its HTML).
@@ -468,6 +473,8 @@ pub struct Engine {
     /// The AI access settings' files and pending change (`mcp_access`).
     mcp_access: Mutex<mcp_access::State>,
     voice: Mutex<voice_messages::State>,
+    /// Speech to text: the install and the speed test (`speech`, `speech_install`).
+    speech: Mutex<speech::State>,
     clips: Mutex<video_clips::State>,
     channels: Mutex<channels::State>,
     /// The open conversation's live-call strip (`ongoing_call`).
@@ -621,6 +628,7 @@ impl Engine {
             chat_note: Mutex::default(),
             mcp_access: Mutex::default(),
             voice: Mutex::default(),
+            speech: Mutex::default(),
             clips: Mutex::default(),
             channels: Mutex::new(channels::State::default()),
             ongoing: Mutex::default(),
@@ -1152,6 +1160,7 @@ impl Engine {
             // Boxed: the notification's "Open" opens a chat through `handle` again.
             Cmd::Remind(c) => Box::pin(self.remind_cmd(c)).await?,
             Cmd::Voice(c) => Box::pin(self.voice_cmd(c)).await?,
+            Cmd::Speech(c) => Box::pin(self.speech_cmd(c)).await?,
             Cmd::Clip(c) => Box::pin(self.clip_cmd(c)).await?,
             Cmd::SendLoop(html) => self.send_loop(html).await?,
             Cmd::Call(c) => in_order::finish(self.call_cmd(c)?).await?,

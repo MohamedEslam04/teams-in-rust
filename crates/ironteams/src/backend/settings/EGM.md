@@ -47,11 +47,11 @@ Files:
 - `[rows.rs:meeting_chat_slug]` pub fn meeting_chat_slug(Option<&NotificationSettings>)->&'static str ("" if unknown)
 - `[engine.rs:Engine::refresh_license]` pub(super) async fn -> Result<()>
 - `[rows.rs:dry_run_meeting_chat]` pub fn dry_run_meeting_chat(chat_service,&NotificationSettings,MeetingChatMode)->PlannedRequest
-- `[index.rs:PAGES]` pub const [(&str,&str);14] settings pages (a `storage` page sits between `files` and `permissions`; the `shortcuts` page, Keyboard shortcuts, follows `accessibility`)
+- `[index.rs:PAGES]` pub const [(&str,&str);15] settings pages (a `storage` page sits between `files` and `permissions`, followed by `speech`, Speech to text; the `shortcuts` page, Keyboard shortcuts, follows `accessibility`)
 - `[rows.rs:dry_run_text]` pub fn dry_run_text(&PlannedRequest)->String (PlannedRequest::dry_run)
 - `[index.rs:page_title]` pub fn(&str) -> &'static str; falls back to "Settings"
 - `[rows.rs:dry_run_notify]` pub fn dry_run_notify(chat_service,&NotificationSettings,Kind,Delivery)->PlannedRequest
-- `[index.rs:INDEX]` pub(super) const &[(page,label,keywords)]; covers the Storage page (media cache limit, clear media cache, delete old update backups, clear all cached data) as well as the other pages
+- `[index.rs:INDEX]` pub(super) const &[(page,label,keywords)]; covers the Storage page (media cache limit, clear media cache, delete old update backups, clear all cached data) and the Speech to text page (Download, Remove speech to text, Run the speed test again, Delete transcripts; each with the words transcribe whisper speech voice) as well as the other pages
 - `[rows.rs:dry_run_pause]` pub fn dry_run_pause(chat_service,&NotificationSettings,until:Option<String>)->PlannedRequest
 - `[index.rs:Found]` pub struct {page,page_title,label}
 - `[rows.rs:dry_run_privacy]` pub fn dry_run_privacy(chat_service,PrivacyFlag,on)->PlannedRequest via us::privacy_flag_request

@@ -33,7 +33,7 @@ export global SettingsStore {
     // --- the page ---
     in-out property <bool> open: false;
     // general | accounts | privacy | notifications | appearance | accessibility | devices | files
-    // | storage | permissions | about
+    // | storage | speech | permissions | about
     in-out property <string> page: "general";
     in-out property <string> query;
     // The setting a Find result opened (its label), and where its row is once the page is up
@@ -249,6 +249,20 @@ export global SettingsStore {
     in-out property <string> media-cache-limit: "500";
     // "Clear all cached data" waits for its confirmation.
     in-out property <bool> confirm-clear-all: false;
+
+    // --- Speech to text (backend/speech_install.rs, through UiHandle::settings_speech) ---
+    // The headline ("Supported", "Not supported", "Downloading… 40%", "Ready"…) and what it means.
+    in-out property <string> speech-status;
+    in-out property <string> speech-detail;
+    // The download's percent; -1 shows no bar.
+    in-out property <int> speech-progress: -1;
+    // A download or a speed test runs.
+    in-out property <bool> speech-busy: false;
+    // Every file is in place: Remove and the speed test are offered.
+    in-out property <bool> speech-installed: false;
+    // Stage 1 passed and nothing is installed yet (or a download failed).
+    in-out property <bool> speech-can-download: false;
+    in-out property <int> speech-transcript-count: 0;
 
     // --- App permissions (X1.7) ---
     in-out property <[SAppPerm]> app-perms;
