@@ -126,8 +126,8 @@ jobs:
           - { target: windows-x86_64, build: vulkan, gpu: vulkan, os: windows-latest }
           - { target: macos-arm64, build: metal, gpu: metal, os: macos-latest }
           - { target: macos-x86_64, build: cpu, gpu: none, os: macos-15-intel }
-          # The Intel runner's paravirtual GPU compiles ggml's Metal library (at every start) in
-          # about 37 s, so --list-devices gets 90 s there instead of 30.
+          # On its first start the Metal build compiles ggml's Metal library; the Intel runner's
+          # paravirtual GPU takes 37 to 47 s for that, so --list-devices gets 90 s there, not 30.
           - { target: macos-x86_64, build: metal, gpu: metal, os: macos-15-intel, list-timeout: 90 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
