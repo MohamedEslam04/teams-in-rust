@@ -98,3 +98,31 @@ fn the_mute_silence_frame_decodes_to_a_silent_20ms_frame() {
         assert!(frame.iter().all(|&s| s == 0), "not silent: {frame:?}");
     }
 }
+
+/// A meeting's media server sends Opus packets of 40 or 60 ms. Decoding one into a 20 ms buffer
+/// failed ("buffer too small"), every such packet was concealed and the meeting's audio broke
+/// up (live 2026-11-30). A long packet decodes whole, in 20 ms frames.
+#[test]
+fn a_packet_longer_than_20_ms_decodes_whole() {
+    for frames in [2usize, 3] {
+        let pcm = sine(1000.0, RATE, 0.5, FRAME_SAMPLES * frames);
+        let mut enc =
+            opus::Encoder::new(SAMPLE_RATE, opus::Channels::Mono, opus::Application::Voip).unwrap();
+        let packet = enc.encode_vec(&pcm, 4000).unwrap();
+        let mut dec = OpusDecoder::new().unwrap();
+        let decoded = dec.decode(&packet).unwrap();
+        assert_eq!(decoded.len(), FRAME_SAMPLES * frames, "{frames} frames");
+    }
+}
+
+/// Concealing a lost packet still gives one 20 ms frame, whatever came before it.
+#[test]
+fn a_lost_packet_after_a_long_one_is_concealed_as_one_frame() {
+    let pcm = sine(1000.0, RATE, 0.5, FRAME_SAMPLES * 3);
+    let mut enc =
+        opus::Encoder::new(SAMPLE_RATE, opus::Channels::Mono, opus::Application::Voip).unwrap();
+    let packet = enc.encode_vec(&pcm, 4000).unwrap();
+    let mut dec = OpusDecoder::new().unwrap();
+    dec.decode(&packet).unwrap();
+    assert_eq!(dec.conceal().unwrap().len(), FRAME_SAMPLES);
+}

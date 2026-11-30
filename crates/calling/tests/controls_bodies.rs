@@ -130,6 +130,8 @@ fn each_mute_change_bumps_the_endpoint_sequence_and_remembers_the_state() {
     let (_, b) = c.repeat_mute_request(&s, &links, CONTROLLER);
     assert_eq!(b["endpointState"]["endpointStateSequenceNumber"], 3);
     assert_eq!(b["endpointState"]["state"]["isMuted"], false);
+    // What the `mute state` log line names: the sequence of the request just built.
+    assert_eq!(c.endpoint_sequence(), 3);
 }
 
 #[test]

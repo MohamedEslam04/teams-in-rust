@@ -81,6 +81,9 @@ pub struct RosterEndpoint {
     pub self_muted: bool,
     /// An audio stream of its call is `serverMuted` (muted by the meeting).
     pub server_muted: bool,
+    /// `endpointState.endpointStateSequenceNumber`: the last mute update the service took from
+    /// this device (ours must rise above it to be taken).
+    pub state_sequence: Option<u64>,
     /// `sourceId`s of its call's audio streams.
     pub audio_sources: Vec<u32>,
     /// The `sourceId` (MSI) of its camera stream while that stream sends.
@@ -522,6 +525,9 @@ fn endpoint_from(id: &str, e: &Value) -> RosterEndpoint {
         server_muted: audio
             .iter()
             .any(|s| s["serverMuted"].as_bool() == Some(true)),
+        state_sequence: e
+            .pointer("/endpointState/endpointStateSequenceNumber")
+            .and_then(Value::as_u64),
         audio_sources: audio
             .iter()
             .filter_map(|s| source_id(&s["sourceId"]))

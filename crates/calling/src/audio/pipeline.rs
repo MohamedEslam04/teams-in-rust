@@ -39,7 +39,8 @@ where
 }
 
 /// Decode packets from `packets` into `sink`. An empty packet means "lost" and is concealed;
-/// so is a packet that fails to decode, so the sink always gets one frame per packet. When
+/// so is a packet that fails to decode, so the sink gets at least one 20 ms frame per packet (two
+/// or three for the 40 and 60 ms packets of a meeting's media server). When
 /// `packets` closes the sink is finished and the result is returned through the handle.
 pub fn spawn_decoder_playback<K>(
     mut packets: mpsc::Receiver<OpusPacket>,
@@ -51,14 +52,17 @@ where
     tokio::spawn(async move {
         let mut decoder = OpusDecoder::new()?;
         while let Some(packet) = packets.recv().await {
-            let frame = match decoder.decode(&packet) {
+            let pcm = match decoder.decode(&packet) {
                 Ok(f) => f,
                 Err(e) => {
                     tracing::warn!("audio playback: bad packet, concealing: {e}");
                     decoder.conceal()?
                 }
             };
-            sink.write_frame(&frame).await?;
+            // A 40 or 60 ms packet is two or three frames; the sink takes 20 ms at a time.
+            for frame in pcm.chunks(crate::FRAME_SAMPLES) {
+                sink.write_frame(frame).await?;
+            }
         }
         sink.finish().await
     })
