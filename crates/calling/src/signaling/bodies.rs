@@ -219,7 +219,10 @@ pub fn place_call_body(
         .collect();
     if direct {
         b["clientEndpointCapabilities"] = json!(DIRECT_CLIENT_CAPABILITIES);
-    } else if let Some(thread) = thread_id {
+    }
+    // A 1:1 call names its 1:1 chat too, as the official ring does: without it the callee's
+    // devices never rang and the call went to voicemail after ~30 s (live 2026-11-29).
+    if let Some(thread) = thread_id {
         b["groupChat"] = json!({"threadId": thread, "messageId": null});
     }
     b["callInvitation"] = call_invitation(s, offer, modalities, direct);

@@ -24,7 +24,7 @@ component PersonRow inherits Rectangle {
     accessible-role: list-item;
     accessible-action-default => { if root.p.id != "" { CallStore.command("person-card", root.p.id); } }
     accessible-label: CallStore.tagged-name(root.p);
-    accessible-description: (root.p.lobby ? "In lobby" : root.p.muted ? "Muted" : "Unmuted")
+    accessible-description: (root.p.lobby ? "In lobby" : root.p.held ? "On hold" : root.p.muted ? "Muted" : "Unmuted")
         + (root.p.hand ? ", hand raised" : "")
         + (root.p.role != "" ? ", " + root.p.role : "");
     // Under the layout, so the Admit button and the photo take their own clicks.
@@ -89,8 +89,8 @@ component PersonRow inherits Rectangle {
         }
         if !root.p.lobby: Icon {
             c: root.c;
-            source: root.p.muted ? @image-url("../icons/mic-off.svg") : @image-url("../icons/mic.svg");
-            tint: root.p.muted ? root.c.fg-subtle : root.c.fg;
+            source: root.p.held ? @image-url("../icons/pause.svg") : root.p.muted ? @image-url("../icons/mic-off.svg") : @image-url("../icons/mic.svg");
+            tint: root.p.held || root.p.muted ? root.c.fg-subtle : root.c.fg;
             y: 12px;
         }
     }

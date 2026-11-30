@@ -3,7 +3,7 @@
 
 use crate::access_log::AUDIT_FILE;
 use crate::audit::Audit;
-use crate::gateway::{BResult, Backend, Gateway, ServiceError};
+use crate::gateway::{BResult, Backend, Gateway, MAX_IMAGE_DOWNLOAD, ServiceError};
 use crate::policy::{Level, Policy, ScopeId};
 use crate::server::Server;
 use crate::server::drafts::Action;
@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use teams_proto::activity::{ActivityItem, ActivityKind};
 use teams_proto::chatsvc::HistoryPage;
-use teams_proto::model::{Conversation, ConversationKind, Message};
+use teams_proto::model::{Conversation, ConversationKind, FileRef, Message};
 use teams_proto::people::Person;
 use teams_proto::presence::Presence;
 use teams_proto::search::{MessageHit, MessagePage, SearchFilters};
@@ -77,6 +77,62 @@ pub const BLOCKED_AGENDA: &str = "SECRET budget review";
 pub const MEETCODE_AGENDA: &str = "Standup by link code";
 pub const PLAIN_AGENDA: &str = "Dentist";
 
+/// The message with attachments the fake adds to every page while `attachments` is on: its id,
+/// and the AMS objects of its images. In order, its images are: 1) an AMS picture that opens
+/// (800x600 in the tag, a 1600x800 PNG), 2) a picture on another host, 3) an AMS object over the
+/// download cap, 4) an AMS object whose bytes are no picture. It also has a file and a voice
+/// message.
+pub const ATTACHMENT_MESSAGE: &str = "6000";
+pub const IMG_OK: &str = "0-weu-d1-aaaaaaaa";
+pub const IMG_HUGE: &str = "0-weu-d1-bbbbbbbb";
+pub const IMG_JUNK: &str = "0-weu-d1-cccccccc";
+pub const EXTERNAL_HOST: &str = "evil.example.com";
+pub const IMAGE_NAME: &str = "whiteboard.png";
+/// How `read_chat` lists the attachments of that message.
+pub const ATTACHMENTS_LISTED: &str =
+    "files: 1) plan.pdf (pdf)  images: 1) 800x600 2) 10x10 3) 4000x3000 4) image  voice: 1) 0:23";
+/// The pixel size of the picture behind image 1.
+pub const IMG_OK_SIZE: (u32, u32) = (1600, 800);
+
+fn ams_img(object: &str, size: &str) -> String {
+    format!(
+        r#"<img src="https://eu-api.asm.skype.com/v1/objects/{object}/views/imgo" itemtype="http://schema.skype.com/AMSImage" {size}>"#
+    )
+}
+
+fn attachment_message(conv: &str) -> Message {
+    let html = [
+        "<p>see the pictures</p>".to_string(),
+        ams_img(IMG_OK, &format!(r#"width="800" height="600" title="{IMAGE_NAME}""#)),
+        format!(r#"<img src="https://{EXTERNAL_HOST}/tracker.png" width="10" height="10">"#),
+        ams_img(IMG_HUGE, r#"width="4000" height="3000""#),
+        ams_img(IMG_JUNK, ""),
+        r#"<p><b>🎤 Voice message · 0:23</b></p><p><a href="kelma-media:https://us-api.asm.skype.com/v1/objects/0-x/views/audio">▶ Play</a></p>"#.to_string(),
+    ]
+    .concat();
+    let mut m = msg(conv, OTHER, "", 6_000);
+    m.content = html;
+    m.files = vec![FileRef {
+        name: "plan.pdf".into(),
+        url: "https://contoso.sharepoint.com/sites/x/plan.pdf".into(),
+        file_type: "pdf".into(),
+    }];
+    m
+}
+
+/// A one-colour PNG of `w` x `h` pixels.
+pub fn png(w: u32, h: u32) -> Vec<u8> {
+    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        w,
+        h,
+        image::Rgb([30, 120, 200]),
+    ));
+    let mut out = Vec::new();
+    img.write_to(std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
+    out
+}
+
 const ME: &str = "8:orgid:oid-1";
 const OTHER: &str = "8:orgid:other";
 
@@ -93,6 +149,10 @@ pub struct Fake {
     pub search_more: std::sync::atomic::AtomicBool,
     /// Leave the blocked chat out of the account's list (an account with nothing blocked).
     pub no_blocked_chat: std::sync::atomic::AtomicBool,
+    /// Add the message with attachments ([`ATTACHMENT_MESSAGE`]) to every page of messages.
+    pub attachments: std::sync::atomic::AtomicBool,
+    /// Run once, inside the next image download, before it answers.
+    pub during_image: Mutex<Option<Hook>>,
 }
 
 impl Fake {
@@ -318,8 +378,12 @@ impl Backend for Fake {
         if let Some(h) = hook {
             h();
         }
+        let mut messages = vec![msg(id, OTHER, &format!("body of {id}"), 5_000)];
+        if self.attachments.load(std::sync::atomic::Ordering::SeqCst) {
+            messages.push(attachment_message(id));
+        }
         Ok(HistoryPage {
-            messages: vec![msg(id, OTHER, &format!("body of {id}"), 5_000)],
+            messages,
             more: false,
         })
     }
@@ -432,6 +496,25 @@ impl Backend for Fake {
     async fn execute(&self, action: &Action, _display_name: &str) -> BResult<()> {
         self.note(format!("execute {action:?}"));
         Ok(())
+    }
+
+    /// The pictures of the attachment message. It ignores `max_bytes` on purpose: the gateway
+    /// must enforce its own cap whatever the backend hands back.
+    async fn ams_image(&self, url: &str, max_bytes: usize) -> BResult<Vec<u8>> {
+        self.note(format!("ams_image {url} max={max_bytes}"));
+        let hook = self.during_image.lock().unwrap().take();
+        if let Some(h) = hook {
+            h();
+        }
+        if url.contains(IMG_OK) {
+            Ok(png(IMG_OK_SIZE.0, IMG_OK_SIZE.1))
+        } else if url.contains(IMG_HUGE) {
+            Ok(vec![0; MAX_IMAGE_DOWNLOAD + 1])
+        } else if url.contains(IMG_JUNK) {
+            Ok(b"this is not a picture".to_vec())
+        } else {
+            Err(ServiceError::NotFound)
+        }
     }
 }
 

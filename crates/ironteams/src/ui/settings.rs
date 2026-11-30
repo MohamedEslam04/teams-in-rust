@@ -104,6 +104,13 @@ struct Ctl {
     updater: updater::Core,
     /// Runs the automatic update checks (kept alive here).
     _update_timer: Option<slint::Timer>,
+    /// When the download behind the top bar chip started, or the apply that failed: an update
+    /// attempt that "Update failed" may report (`updates::push_update_chip`). `None` for a check.
+    update_dl_since: Option<Instant>,
+    /// The failed update has been shown in the top bar already.
+    update_failed_shown: bool,
+    /// Shows a download that has lasted a second, or hides "Update failed" after 10 s.
+    update_chip_timer: slint::Timer,
     /// What the button of the banner does.
     banner_action: BannerAction,
     /// "When I open a chat take me to", as the engine has it.
@@ -134,8 +141,9 @@ struct Ctl {
 enum BannerAction {
     None,
     ReleaseNotes,
-    RestartToUpdate,
     GoBack(String),
+    /// Download ffmpeg (Linux, `backend::ffmpeg_tool`).
+    DownloadFfmpeg,
 }
 
 type Shared = Rc<RefCell<Ctl>>;

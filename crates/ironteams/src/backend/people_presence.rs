@@ -181,9 +181,13 @@ enum Who {
     /// The people wanted since the last lookup.
     New,
     Everyone,
-    /// Only the people on the "Notify when available" list: while the window is out of sight the
-    /// lists on screen need no dots, but a watched person turning Available still has to be seen.
+    /// Only the people on the "Notify when available" list and us: while the window is out of
+    /// sight the lists on screen need no dots, but a watched person turning Available still has to
+    /// be seen.
     Watched,
+    /// Only us: the dot on our own photo follows the service (Away after we stepped away) whether
+    /// the window is in sight or not.
+    Mine,
 }
 
 fn who(round: Round, window_visible: bool) -> Who {
@@ -191,8 +195,10 @@ fn who(round: Round, window_visible: bool) -> Who {
         (Round::Hidden, false) => Who::Watched,
         // Shown again meanwhile: the round on show takes everyone.
         (Round::Hidden, true) => Who::Nobody,
-        // The people wanted meanwhile stay wanted: the round on show takes them.
-        (_, false) => Who::Nobody,
+        // The people wanted meanwhile stay wanted: the round on show takes them. Our own status
+        // is one id, so it is read even out of sight (a refresh asked for after reporting our
+        // activity would otherwise wait for the window to be shown).
+        (_, false) => Who::Mine,
         (Round::All, true) => Who::Everyone,
         (Round::Fresh, true) => Who::New,
     }
@@ -236,7 +242,14 @@ impl Engine {
                     Who::Nobody => continue,
                     Who::New => take(false),
                     Who::Everyone => take(true),
-                    Who::Watched => e.watched_people(),
+                    Who::Watched => {
+                        let mut people = e.watched_people();
+                        if !people.contains(&e.me) {
+                            people.push(e.me.clone());
+                        }
+                        people
+                    }
+                    Who::Mine => vec![e.me.clone()],
                 };
                 if people.is_empty() {
                     continue;
@@ -395,14 +408,16 @@ mod tests {
     }
 
     #[test]
-    fn out_of_sight_only_the_watched_people_are_looked_up() {
+    fn out_of_sight_only_the_watched_people_and_we_are_looked_up() {
         // In sight: the rounds are as they were.
         assert_eq!(who(Round::Fresh, true), Who::New);
         assert_eq!(who(Round::All, true), Who::Everyone);
-        // Out of sight: the dots on screen can wait, a person to notify cannot.
+        // Out of sight: the dots on screen can wait, a person to notify cannot, and neither can
+        // our own status (the dot on our photo while we are away, and a refresh asked for after
+        // reporting our activity).
         assert_eq!(who(Round::Hidden, false), Who::Watched);
-        assert_eq!(who(Round::Fresh, false), Who::Nobody);
-        assert_eq!(who(Round::All, false), Who::Nobody);
+        assert_eq!(who(Round::Fresh, false), Who::Mine);
+        assert_eq!(who(Round::All, false), Who::Mine);
         // The window came back while the hidden minute ended.
         assert_eq!(who(Round::Hidden, true), Who::Nobody);
     }

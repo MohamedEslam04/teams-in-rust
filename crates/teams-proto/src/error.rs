@@ -1,5 +1,7 @@
 //! Error type for the protocol crate.
 
+use std::time::Duration;
+
 /// Errors returned by the protocol layer.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -16,6 +18,9 @@ pub enum Error {
         context: &'static str,
         status: u16,
         body: String,
+        /// How long the service asked to wait before asking again (its `Retry-After` header in
+        /// seconds), when it said.
+        retry_after: Option<Duration>,
     },
     /// The chat service refused a read because the signed-in user is not in the thread: a
     /// meeting chat they were invited to but have not joined, or a chat they left. Built by
@@ -90,11 +95,30 @@ pub type Result<T> = std::result::Result<T, Error>;
 impl Error {
     /// Builds a status error, truncating the body so logs stay small.
     pub fn status(context: &'static str, status: u16, body: &str) -> Self {
+        Self::status_retry(context, status, body, None)
+    }
+
+    /// [`Error::status`] with the wait the answer asked for (its `Retry-After` header).
+    pub fn status_retry(
+        context: &'static str,
+        status: u16,
+        body: &str,
+        retry_after: Option<Duration>,
+    ) -> Self {
         let body: String = body.chars().take(400).collect();
         Error::Status {
             context,
             status,
             body,
+            retry_after,
+        }
+    }
+
+    /// How long the service asked to wait before the request is sent again, when it said.
+    pub fn retry_after(&self) -> Option<Duration> {
+        match self {
+            Error::Status { retry_after, .. } => *retry_after,
+            _ => None,
         }
     }
 }
@@ -116,6 +140,7 @@ impl Error {
                 context,
                 status: 403,
                 body,
+                ..
             } if is_not_member_body(&body) => Error::NotMember { context },
             e => e,
         }
@@ -148,6 +173,23 @@ mod tests {
         assert!(!Error::Protocol("x".into()).is_transient());
         assert!(!Error::Auth("x".into()).is_transient());
         assert!(!Error::NotSignedIn.is_transient());
+    }
+
+    #[test]
+    fn a_status_error_keeps_the_wait_the_service_asked_for() {
+        let e = Error::status_retry("messages", 429, "", Some(Duration::from_secs(7)));
+        assert_eq!(e.retry_after(), Some(Duration::from_secs(7)));
+        assert!(
+            e.is_transient(),
+            "the wait does not change what is transient"
+        );
+        assert_eq!(e.to_string(), "messages: HTTP 429: ");
+        let plain = Error::status("messages", 429, "");
+        assert_eq!(plain.retry_after(), None);
+        assert!(plain.is_transient());
+        assert_eq!(Error::NotSignedIn.retry_after(), None);
+        let rejected = Error::status_retry("messages", 400, "", Some(Duration::from_secs(7)));
+        assert!(!rejected.is_transient());
     }
 
     #[test]

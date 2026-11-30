@@ -143,3 +143,37 @@ fn the_view_says_the_calendar_switch_is_needed_too_while_it_is_off() {
     app.global::<AiAccessStore>().set_calendar_people(true);
     assert!(!has(needs));
 }
+
+#[test]
+fn the_meeting_control_offers_its_chats_attachments_switch_above_blocked() {
+    // A meeting's transcript needs the meeting chat's attachments switch.
+    let e = invitation("accepted");
+    let app = app(View::WorkWeek, std::slice::from_ref(&e));
+    let ai = ai_commands(&app);
+    open_full(&app, &e, true);
+    let switches = |app: &AppWindow| -> Vec<ElementHandle> {
+        ElementHandle::find_by_element_type_name(app, "AiAttachmentsToggle").collect()
+    };
+    click(&chips(&app)[0]);
+    assert!(switches(&app).is_empty(), "Blocked: no switch");
+    click(&button(&app, "Blocked"));
+    // The backend answers with the chat's level; the popover opens again with the switch.
+    let store = app.global::<AiAccessStore>();
+    store.set_meeting_id(MEETING_CHAT.into());
+    store.set_meeting_level("read".into());
+    click(&chips(&app)[0]);
+    let s = switches(&app);
+    assert_eq!(s.len(), 1);
+    assert_eq!(
+        s[0].accessible_label().as_deref(),
+        Some("Let AI open images, files and voice messages")
+    );
+    assert_eq!(s[0].accessible_checked(), Some(false));
+    click(&s[0]);
+    assert_eq!(
+        ai.borrow().last().map(String::as_str),
+        Some(format!("set-attachments {MEETING_CHAT} | on").as_str())
+    );
+    store.set_meeting_attachments(true);
+    assert_eq!(switches(&app)[0].accessible_checked(), Some(true));
+}

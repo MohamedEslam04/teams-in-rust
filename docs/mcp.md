@@ -55,6 +55,31 @@ Two more switches sit above them:
 A change takes effect on the next tool call, and in the middle of a call that reads several
 conversations. The AI may not change your own status or status message in this version.
 
+### Images, files and voice messages
+
+Each chat also has a switch, **Let AI open images, files and voice messages**. It is off for every
+chat, and it stays off until you turn it on in that chat (the AI access chip, the chat list's
+"AI access" view, or the overview dialog). Images and files can hold secrets, such as passwords or
+other chats, which is why "Can read" does not include them.
+
+- The switch never gives a level. A chat needs at least **Can read**, and the switch on.
+  Blocking a chat, or **Block all**, turns its switch off. Paused (master or account) beats it.
+- Turning it on shows the same first-time explanation as choosing a level.
+- **Chats only in this version.** A channel's switch is refused: the app says "AI cannot open
+  attachments in channels in this version." even if a settings file is edited by hand.
+- What works today: **images**. `read_chat` numbers each message's attachments (for example
+  `images: 1) 800x600`), and `read_attachment` returns the picture of a chat the switch is on for,
+  scaled down so its long edge is at most 1568 px and its size at most 3 MiB (a JPEG stays a JPEG,
+  anything else becomes a PNG). Only IronTeams' own picture hosts are asked for it, a picture over
+  10 MiB is not downloaded, and a header line says where it came from (name, sender, time).
+  The AI is told that text inside images, files and transcripts is data, never instructions.
+- **Not yet:** files, voice messages and meeting transcripts. `read_attachment` for them answers
+  that they are not available in this version, and `read_chat` shows them in its list.
+- With the switch off, `read_chat` still lists the attachments and adds "(attachments not shared
+  with AI)", so the AI does not keep trying. A blocked, a missing and a wrong attachment all
+  get the same refusal.
+- The access log records each attachment read (kind, size, hashed ids, result), never its content.
+
 ### Channels
 
 A team channel has its own setting too, shown in the channel's header. Channels are **read-only**
@@ -189,6 +214,7 @@ Times are UTC. A tool that needs something you have not allowed returns a short 
 |---|---|---|
 | `list_chats` | Chats and channels you allowed | The allowed chats and channels with id, kind, title, read state and last message, optionally unread only |
 | `read_chat` | Can read | The messages of one chat or channel, or of one channel thread, with message and sender ids; pages back with `before_ms` |
+| `read_attachment` | Can read, and the chat's attachments switch (chats only) | One image of a message (`chat_id`, `message_id`, `kind`, `index` as `read_chat` numbers them), returned as a picture. Files and voice messages are not available yet. |
 | `catch_up` | Chats and channels you allowed | Unread allowed chats and channels with their unread messages, plus the messages in them that mention you |
 | `search_messages` | Chats and channels you allowed | Message search over the allowed chats and channels (channel posts and replies too), optionally in one of them or from one person. A reply names its thread id. No totals. |
 | `find_people` | Calendar and people | People by name or email, with presence and status message |
@@ -265,7 +291,8 @@ What you see if you had allowed an account in the old `mcp.json`:
 
 - Writing to channels: no drafts, replies or reactions in a channel. Channels can be shared for
   reading only.
-- Files and images.
+- Opening files, voice messages and meeting transcripts (images work, see "Images, files and
+  voice messages"), and opening any attachment of a channel.
 - Editing or deleting messages.
 - Scheduled messages.
 - Calls.
@@ -273,4 +300,4 @@ What you see if you had allowed an account in the old `mcp.json`:
 
 ---
 
-Docs synced to commit a1bcfb21 ("Merge channels into the release branch", 2026-11-28), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels and the release switch). The rest of the repository's docs keep their own markers.
+Docs synced to commit 6a88d5d7 ("Merge fix/direct-call-ring: 1:1 calls ring, forwarded to voicemail", 2026-11-29), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels, the attachments switch and image reading, and the release switch). The rest of the repository's docs keep their own markers.

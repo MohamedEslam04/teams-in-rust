@@ -8,8 +8,11 @@
 //! - Anything the reader cannot use (corrupt, truncated, unreadable, written by a newer app) is
 //!   [`Policy::deny_all`]: everything Blocked. A missing file is the default policy: Active, and
 //!   nothing enabled, which also blocks everything.
+//! - A file of an older `format_version` this build still reads ([`OLDEST_FORMAT_VERSION`] up)
+//!   loads with the defaults of the fields it lacks, all of which grant nothing; the next write
+//!   stores it as [`FORMAT_VERSION`].
 
-use crate::policy::{FORMAT_VERSION, Policy};
+use crate::policy::{FORMAT_VERSION, OLDEST_FORMAT_VERSION, Policy};
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use std::io::Write;
@@ -57,7 +60,9 @@ fn parse(bytes: &[u8]) -> Parsed {
     {
         None => return Parsed::Bad("no format_version".into()),
         Some(v) if v > u64::from(FORMAT_VERSION) => return Parsed::Newer(v),
-        Some(v) if v != u64::from(FORMAT_VERSION) => {
+        // Older versions this build still reads parse with the same types: a field they lack
+        // has a default that grants nothing (version 1 has no attachments switch: off).
+        Some(v) if v < u64::from(OLDEST_FORMAT_VERSION) => {
             return Parsed::Bad(format!("unknown format_version {v}"));
         }
         Some(_) => {}

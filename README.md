@@ -147,11 +147,12 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     Hold, resume, camera and screen-share changes in a 1:1 call go out one at a time and their answers
     are matched to the right change (an answer could land on the wrong one and turn the camera off),
     a hold during a media restart waits instead of failing, and sending one no longer stalls the call.
-- **Settings:** theme: a gallery of ten built-in themes (IronTeams Dark and Light, Dusk, Harbor,
-  Moss, Sandstone, Ember, Glacier, Graphite, Orchard), shown as one theme, a light and a dark theme
+- **Settings:** theme: a gallery of twelve built-in themes (IronTeams Dark and Light, Dusk, Harbor,
+  Moss, Sandstone, Ember, Glacier, Graphite, Orchard, Aubergine, Aubergine Night), shown as one theme, a light and a dark theme
   that follow the system, or a light and a dark theme on a schedule (switched within a minute of
   each time); your own themes (New custom theme: eight colours, each picked in OKLCH or typed as hex,
-  with a live preview and a contrast report; Keep my colours; Edit, Copy theme, Rename, Delete; up
+  with a live preview of the whole app (pointing at a colour, or focusing its hex box, shows what
+  it changes) and a contrast report; Keep my colours; Edit, Copy theme, Rename, Delete; up
   to 50), shared as one line that Import previews before saving, and a chip with a Preview button
   under a message that is such a line; the accent colour (for IronTeams Dark and Light), density
   and text size; the code font (code blocks and other fixed-width text) and the interface font,
@@ -237,7 +238,7 @@ Copies installed from `Setup.exe`, the `.pkg` or the AppImage update themselves
   for a newer version. It downloads it in the background, and only the parts that changed (a
   delta package) when it can. Velopack checks the size and SHA-256 of every download, and the
   feed is only read over HTTPS from github.com.
-- Nothing is installed while you work: a banner says "IronTeams <version> is ready" with
+- Nothing is installed while you work: the top bar shows the download ("Updating 45%") and then
   **Restart to update**; if you don't click it, the update is installed when you quit. If a
   download or the install fails, the current version keeps running and the next check tries
   again.
@@ -286,19 +287,26 @@ has been tried on real Windows or macOS hardware yet.
 | Start at login | XDG autostart | Run key | LaunchAgent |
 | Spell check | system Hunspell | bundled en_US and ar | bundled en_US and ar, `~/Library/Spelling` |
 | Voice messages: record, play | works | compile-only (cpal/WASAPI) | compile-only (cpal/CoreAudio) |
-| Voice messages: encode | ffmpeg | Media Foundation (tested in CI), else ffmpeg | AudioToolbox (tested in CI) |
+| Voice messages: encode | ffmpeg (a one-click download when it is missing) | Media Foundation (tested in CI), else ffmpeg | AudioToolbox (tested in CI) |
 | Call audio | works | compile-only | compile-only |
 | Camera | Camera portal / V4L2 through GStreamer | compile-only: GStreamer `mfvideosrc`, needs the GStreamer runtime | compile-only: GStreamer `avfvideosrc`, needs the GStreamer runtime |
 | Screen sharing | ScreenCast portal through GStreamer | compile-only: main screen via `d3d11screencapturesrc`, no picker, needs GStreamer | compile-only: main screen via `avfvideosrc`, no picker, needs GStreamer |
 | Remote control of a share | RemoteDesktop portal | not yet (the call window says so) | not yet (the call window says so) |
-| Video clips | ffmpeg | needs ffmpeg installed | needs ffmpeg installed |
+| Video clips | ffmpeg (a one-click download when it is missing) | needs ffmpeg installed | needs ffmpeg installed |
 | Web apps (web host) | Chromium-family browser | Edge or Chrome, compile-only | Chrome, Edge, Brave… in `/Applications`, compile-only |
 | Screen-locked presence (Away) | `org.freedesktop.ScreenSaver` | not detected | not detected |
 
-The AAC encoder: IronTeams is GPL-3.0-or-later and must not link fdk-aac, so Linux runs the system
+The AAC encoder: IronTeams is GPL-3.0-or-later and must not link fdk-aac, so Linux runs
 `ffmpeg`, while Windows and macOS use the encoder that comes with the system (Media Foundation is
 loaded at run time, so Windows N editions without the Media Feature Pack still start, and fall
-back to ffmpeg). GStreamer is not bundled: install the runtime from
+back to ffmpeg). On Linux, when no ffmpeg can be run (the AppImage, the tar.gz and the Flatpak
+ship none), recording a voice message or a video clip shows a banner with a
+"Download ffmpeg (about 41 MB)" button (19 MB on ARM): it fetches a pinned static build (ffmpeg
+6.0.1 from [johnvansickle.com](https://johnvansickle.com/ffmpeg/), GPL-3.0) for x86_64 or
+aarch64, checks its SHA-256, keeps only the `ffmpeg` program in `tools/ffmpeg-6.0.1/` of the data
+folder and runs it once before using it. Nothing is downloaded without the click. ffmpeg is looked
+up in this order: `IRONTEAMS_FFMPEG`, a copy beside the executable, the downloaded one, then
+`ffmpeg` on `PATH`. GStreamer is not bundled: install the runtime from
 [gstreamer.freedesktop.org](https://gstreamer.freedesktop.org/download/) for camera and screen
 sharing on Windows and macOS (`IRONTEAMS_GST_LAUNCH` points at another `gst-launch-1.0`).
 
@@ -306,11 +314,15 @@ sharing on Windows and macOS (`IRONTEAMS_GST_LAUNCH` points at another `gst-laun
 
 | Variable | Effect |
 |---|---|
+| `IRONTEAMS_REMOTE_CONTROL=0` | Turn off remote control of a shared screen ("Give control" / "Request control"). It is on by default and always asks the presenter (Allow / Deny) and the desktop's own input consent first |
 | `IRONTEAMS_RENDERER=femtovg` | GPU renderer instead of the default software renderer (uses more memory); beats the choice in Settings > General > Performance, see `docs/perf.md` |
+| `IRONTEAMS_X11=0` | Linux, Wayland session only: keep the window on Wayland. By default IronTeams runs its window on X11 (XWayland) there, because winit 0.30 gets no drag-and-drop events on Wayland, so a dragged file shows a "not allowed" cursor and never drops. The only cost of X11 is a softer picture on a fractional-scale display. Nothing needs to be set for files to drop. Without a `DISPLAY` (no XWayland) the window stays on Wayland and the log says so |
 | `IRONTEAMS_LOG=ironteams=debug,teams_proto=info` | More detail in the log (`logs/` in the data folder; also printed to the terminal). The default is `ironteams=info,calling=info`, warnings from the rest, with WebRTC's duplicate-packet warnings left out. Tokens are never logged |
 | `IRONTEAMS_DEMO=1` | Offline demo with sample data: no account, no network |
 | `IRONTEAMS_HOME=<dir>` | Keep config, cache and data under `<dir>` |
+| `IRONTEAMS_BROWSER=<path>` | An override only: the Chromium-family browser Teams apps open in. You never need it: IronTeams finds Chrome, Edge, Chromium, Brave or Vivaldi itself (also Flatpak, snap and `/opt` installs), and when none is found it asks you in the app to choose one (kept for next time) or get Chrome. Order: this variable, the browser you chose, then detection |
 | `IRONTEAMS_VIDEO_SUBSCRIBE=static` | In meetings, ask for video the older way (the latest speakers at one size) instead of by tile role |
+| `IRONTEAMS_FFMPEG=<path>` | Run this ffmpeg for voice messages and video clips instead of looking for one. Only an override: on Linux the app offers to download ffmpeg when none is found |
 
 The old `KELMA_*` names still work when the `IRONTEAMS_*` one is not set. On the first start after the
 rename, the old `kelma` config, data and cache folders are moved to `ironteams`, and a saved sign-in
@@ -441,4 +453,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 58714e17 ("Merge pull request #102 from MohamedEslam04/feat/theme-fonts", 2026-11-26)
+Docs synced to commit 6a88d5d7 ("Merge fix/direct-call-ring: 1:1 calls ring, forwarded to voicemail", 2026-11-29)

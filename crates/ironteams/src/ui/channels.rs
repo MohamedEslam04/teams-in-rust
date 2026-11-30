@@ -128,15 +128,6 @@ impl UiHandle {
         });
     }
 
-    /// Scrolls the Posts tab until the card at `index` (of the cards [`Self::posts`] pushed last)
-    /// shows: Find in channel landed on that post.
-    pub fn show_post(&self, index: usize) {
-        self.channel_store(move |s| {
-            s.set_jump_index(index as i32);
-            s.set_jump_tick(s.get_jump_tick() + 1);
-        });
-    }
-
     /// The thread open in the panel (the panel shows it while its id is the open one). Every
     /// render of the channel sends it: the post is written only when it changed and the replies
     /// are patched (`model_sync`), so the panel's rows are not built again under the reader.
@@ -169,5 +160,14 @@ impl UiHandle {
     /// The open conversation shows no post cards (a chat, or a thread).
     pub fn posts_inactive(&self) {
         self.channel_store(|s| s.set_active(false));
+    }
+
+    /// A jump landed on the card at `index` of the posts just pushed ("Jump to first"): the list
+    /// scrolls to it (`land-index`, `land-tick`).
+    pub fn posts_land(&self, index: usize) {
+        self.channel_store(move |s| {
+            s.set_land_index(index as i32);
+            s.set_land_tick(s.get_land_tick() + 1);
+        });
     }
 }

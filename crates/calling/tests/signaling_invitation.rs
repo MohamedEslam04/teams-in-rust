@@ -184,8 +184,26 @@ fn media_answer_end_progress_and_roster() {
     assert_eq!(
         ev,
         CallEvent::Progress {
-            status: "ringing".into()
+            status: "ringing".into(),
+            forwarding: String::new(),
         }
+    );
+    // Forwarded unanswered: the callback names where to.
+    let (_, ev) = parse_call_event(
+        &cb("call/progress/"),
+        &json!({"callProgress": {"status": "forwarded", "forwardingDestinationType": "voicemail"}}),
+    )
+    .unwrap();
+    assert_eq!(
+        ev,
+        CallEvent::Progress {
+            status: "forwarded".into(),
+            forwarding: "voicemail".into(),
+        }
+    );
+    assert_eq!(
+        ev.summary(),
+        "progress status=forwarded forwardingDestinationType=voicemail"
     );
 
     let roster = fixture("cb_roster_update");

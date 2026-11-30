@@ -2,29 +2,37 @@
 //! and what a list, a search and a catch-up leave out.
 
 use super::Server;
+use super::attachments::MAX_SIDE;
 use super::read::{
     CalendarAgenda, CatchUp, FindFreeTime, FindPeople, GetPresence, ListChats, MeetingDetail,
-    ReadChat, SearchMessages,
+    ReadAttachment, ReadChat, SearchMessages,
 };
 use super::write::{
     DraftId, DraftMarkRead, DraftMeetingResponse, DraftMessage, DraftPresence, DraftReaction,
     DraftStatusNote,
 };
-use crate::access_log::hash_id;
-use crate::gateway::NOTHING_ENABLED;
+use crate::access_log::{AUDIT_FILE, hash_id};
+use crate::gateway::{
+    ATTACHMENT_LATER, ATTACHMENT_TOO_LARGE, ATTACHMENT_UNREADABLE, AttachmentKind,
+    MAX_IMAGE_DOWNLOAD, NOTHING_ENABLED, REFUSAL_LOG,
+};
 use crate::policy::{
     Gate, Level, Master, Need, REFUSAL, REFUSAL_ACCOUNT_PAUSED, REFUSAL_CALENDAR_PEOPLE,
     REFUSAL_MASTER_PAUSED, REFUSAL_MEETING, REFUSAL_SELF_STATUS, REFUSAL_UNREADABLE, ResourceKind,
     TOOL_GATES, footer, gate_of,
 };
 use crate::testing::*;
+use base64::Engine as _;
 use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::CallToolResult;
+use std::sync::atomic::Ordering;
 
-const ALL_TOOLS: [&str; 17] = [
+const ALL_TOOLS: [&str; 18] = [
     "list_chats",
     "read_chat",
     "catch_up",
     "search_messages",
+    "read_attachment",
     "find_people",
     "get_presence",
     "calendar_agenda",
@@ -40,10 +48,26 @@ const ALL_TOOLS: [&str; 17] = [
     "discard_draft",
 ];
 
+/// A tool result as text: its text blocks, and `[image <type>]` for each image block.
+fn result_text(r: &CallToolResult) -> String {
+    r.content
+        .iter()
+        .map(|c| match (c.as_text(), c.as_image()) {
+            (Some(t), _) => t.text.clone(),
+            (None, Some(i)) => format!("[image {}]", i.mime_type),
+            _ => "[other content]".to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Runs one tool with fixed arguments; `chat` is the conversation id the chat tools name.
 async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
     let c = || chat.to_string();
     match tool {
+        "read_attachment" => open(s, chat, ATTACHMENT_MESSAGE, AttachmentKind::Image, 1)
+            .await
+            .map(|r| result_text(&r)),
         "list_chats" => {
             s.list_chats(Parameters(ListChats {
                 unread_only: false,
@@ -1144,4 +1168,438 @@ fn draft_tools_need_a_draft_level_and_read_tools_only_read() {
             Gate::FromDraft | Gate::Session => assert!(!is_draft, "{}", t.tool),
         }
     }
+}
+
+// --- attachments (docs/designs/mcp-attachments-and-transcripts.md, slice A2) ---
+
+async fn open(
+    s: &Server,
+    chat: &str,
+    message: &str,
+    kind: AttachmentKind,
+    index: u32,
+) -> Result<CallToolResult, String> {
+    s.read_attachment(Parameters(ReadAttachment {
+        chat_id: chat.to_string(),
+        message_id: message.to_string(),
+        kind,
+        index,
+    }))
+    .await
+}
+
+async fn open_image(s: &Server, chat: &str, index: u32) -> Result<CallToolResult, String> {
+    open(s, chat, ATTACHMENT_MESSAGE, AttachmentKind::Image, index).await
+}
+
+/// `id` at `level`, with its attachments switch as given, and the fake's message with attachments
+/// in every page.
+fn share(h: &Harness, id: &str, level: Level, switch: bool) {
+    h.allow(id, level);
+    let (scope, key) = (h.scope.clone(), id.to_string());
+    h.set(|p| {
+        assert!(p.scope_entry(&scope).set_attachments(&key, switch).unwrap());
+    });
+    h.fake.attachments.store(true, Ordering::SeqCst);
+}
+
+/// The attachment lines of the log.
+fn attachment_lines(h: &Harness) -> Vec<serde_json::Value> {
+    h.log()
+        .into_iter()
+        .filter(|l| l.get("attachment").is_some())
+        .collect()
+}
+
+fn image_fetches(h: &Harness) -> Vec<String> {
+    h.fake
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("ams_image"))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_allowed_image_comes_back_labelled_and_scaled_down() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let r = open_image(&h.server(), ALLOWED, 1).await.unwrap();
+    assert_eq!(r.is_error, Some(false));
+    assert_eq!(r.content.len(), 2, "a header line, then the picture");
+    assert_eq!(
+        r.content[0].as_text().unwrap().text,
+        format!(
+            "attachment: {IMAGE_NAME} (image 1) from Sam Example, 1970-01-01T00:00Z (image/png, 1600x800, scaled to {MAX_SIDE}x784)"
+        )
+    );
+    let img = r.content[1].as_image().unwrap();
+    assert_eq!(img.mime_type, "image/png");
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&img.data)
+        .unwrap();
+    let back = image::load_from_memory(&bytes).unwrap();
+    assert_eq!((back.width(), back.height()), (MAX_SIDE, 784));
+    // The message was fetched from the chat the caller named, the picture from its AMS host.
+    assert!(
+        h.fake.fetched(&format!("messages {ALLOWED}")),
+        "{:?}",
+        h.fake.calls()
+    );
+    let fetches = image_fetches(&h);
+    assert_eq!(fetches.len(), 1, "{fetches:?}");
+    assert!(
+        fetches[0]
+            .starts_with("ams_image https://eu-api.asm.skype.com/v1/objects/0-weu-d1-aaaaaaaa/")
+    );
+    assert!(fetches[0].ends_with(&format!("max={MAX_IMAGE_DOWNLOAD}")));
+    assert!(!h.fake.fetched(EXTERNAL_HOST));
+}
+
+#[tokio::test]
+async fn an_attachment_line_is_written_without_any_content() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let r = open_image(&h.server(), ALLOWED, 1).await.unwrap();
+    let data = r.content[1].as_image().unwrap().data.clone();
+    let access: Vec<_> = h
+        .log()
+        .into_iter()
+        .filter(|l| l["tool"] == "read_attachment")
+        .collect();
+    assert_eq!(access.len(), 1);
+    assert_eq!(access[0]["decision"], "allowed");
+    assert_eq!(access[0]["hashes"][0], hash_id(ALLOWED));
+    let lines = attachment_lines(&h);
+    assert_eq!(lines.len(), 1);
+    let l = &lines[0];
+    assert_eq!(l["attachment"], "image");
+    assert_eq!(l["outcome"], "returned");
+    assert_eq!(l["chat"], hash_id(ALLOWED));
+    assert_eq!(l["message"], hash_id(ATTACHMENT_MESSAGE));
+    assert_eq!(l["size"], png(IMG_OK_SIZE.0, IMG_OK_SIZE.1).len());
+    let text = h.log_text();
+    for no in [
+        ALLOWED,
+        "allowed@thread",
+        IMAGE_NAME,
+        "whiteboard",
+        "Sam Example",
+        "asm.skype.com",
+        IMG_OK,
+        &data[..40],
+    ] {
+        assert!(!text.contains(no), "the log holds {no:?}");
+    }
+}
+
+#[tokio::test]
+async fn with_the_switch_off_the_refusal_is_the_text_of_a_missing_attachment() {
+    let h = harness();
+    share(&h, ALLOWED, Level::ReadDraft, false);
+    let s = h.server();
+    let off = open_image(&s, ALLOWED, 1).await.unwrap_err();
+    assert_eq!(off, REFUSAL);
+    assert!(
+        h.fake.calls().is_empty(),
+        "nothing fetched: {:?}",
+        h.fake.calls()
+    );
+    // The switch on, a message that does not exist: the same words.
+    let (scope, w) = (h.scope.clone(), h.writer.clone());
+    w.update(|p| {
+        p.scope_entry(&scope)
+            .set_attachments(ALLOWED, true)
+            .unwrap();
+    })
+    .unwrap();
+    let missing = open(&s, ALLOWED, "9999", AttachmentKind::Image, 1)
+        .await
+        .unwrap_err();
+    assert_eq!(missing, off);
+    assert!(image_fetches(&h).is_empty());
+}
+
+#[tokio::test]
+async fn without_a_level_attachments_are_blocked_whatever_the_switch() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    // Blocking the chat also turns its switch off; a switch for a chat with no level opens
+    // nothing.
+    h.set(|p| {
+        p.scope_entry(&h.scope)
+            .set_conversation(ALLOWED, None)
+            .unwrap()
+    });
+    let s = h.server();
+    assert_eq!(open_image(&s, ALLOWED, 1).await.unwrap_err(), REFUSAL);
+    assert_eq!(open_image(&s, BLOCKED, 1).await.unwrap_err(), REFUSAL);
+    assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
+    assert!(
+        h.log()
+            .iter()
+            .all(|l| l["tool"] == "read_attachment" && l["decision"] == "blocked")
+    );
+}
+
+#[tokio::test]
+async fn a_pause_beats_the_switch() {
+    for (pause, text) in [
+        ("master", REFUSAL_MASTER_PAUSED),
+        ("account", REFUSAL_ACCOUNT_PAUSED),
+        ("unreadable", REFUSAL_UNREADABLE),
+    ] {
+        let h = harness();
+        share(&h, ALLOWED, Level::ReadDraft, true);
+        let scope = h.scope.clone();
+        match pause {
+            "master" => h.set(|p| p.master = Master::Paused),
+            "account" => h.set(|p| p.scope_entry(&scope).paused = true),
+            _ => std::fs::write(h.state_path(), b"{broken").unwrap(),
+        }
+        let s = h.server();
+        for kind in [
+            AttachmentKind::Image,
+            AttachmentKind::File,
+            AttachmentKind::Voice,
+        ] {
+            assert_eq!(
+                open(&s, ALLOWED, ATTACHMENT_MESSAGE, kind, 1)
+                    .await
+                    .unwrap_err(),
+                text,
+                "{pause} {kind:?}"
+            );
+        }
+        assert!(h.fake.calls().is_empty(), "{pause}: {:?}", h.fake.calls());
+        assert!(attachment_lines(&h).is_empty(), "{pause}");
+    }
+}
+
+#[tokio::test]
+async fn a_number_out_of_range_or_a_bad_message_id_gets_the_same_fixed_text() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let s = h.server();
+    for (message, index) in [
+        (ATTACHMENT_MESSAGE, 0),
+        (ATTACHMENT_MESSAGE, 5),
+        (ATTACHMENT_MESSAGE, u32::MAX),
+        // A message with no image at all.
+        ("5000", 1),
+        ("9999", 1),
+        ("abc", 1),
+        ("", 1),
+        ("123456789012345678901", 1),
+        ("6000;messageid=1", 1),
+    ] {
+        assert_eq!(
+            open(&s, ALLOWED, message, AttachmentKind::Image, index)
+                .await
+                .unwrap_err(),
+            REFUSAL,
+            "{message:?} {index}"
+        );
+    }
+    assert!(image_fetches(&h).is_empty(), "{:?}", h.fake.calls());
+    let lines = attachment_lines(&h);
+    assert_eq!(lines.len(), 9);
+    assert!(
+        lines
+            .iter()
+            .all(|l| l["outcome"] == "missing" && l["size"] == 0)
+    );
+}
+
+#[tokio::test]
+async fn an_image_on_a_host_that_is_not_ams_is_never_fetched() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    assert_eq!(
+        open_image(&h.server(), ALLOWED, 2).await.unwrap_err(),
+        REFUSAL
+    );
+    assert!(!h.fake.fetched(EXTERNAL_HOST), "{:?}", h.fake.calls());
+    assert!(image_fetches(&h).is_empty());
+    assert_eq!(attachment_lines(&h)[0]["outcome"], "not_ams");
+}
+
+#[tokio::test]
+async fn a_switch_turned_off_while_the_image_downloads_drops_it() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let (writer, scope) = (h.writer.clone(), h.scope.clone());
+    *h.fake.during_image.lock().unwrap() = Some(Box::new(move || {
+        writer
+            .update(|p| {
+                p.scope_entry(&scope)
+                    .set_attachments(ALLOWED, false)
+                    .unwrap();
+            })
+            .unwrap();
+    }));
+    assert_eq!(
+        open_image(&h.server(), ALLOWED, 1).await.unwrap_err(),
+        REFUSAL
+    );
+    assert_eq!(image_fetches(&h).len(), 1, "it was fetched, and dropped");
+    let decisions: Vec<_> = h
+        .log()
+        .into_iter()
+        .filter_map(|l| l["decision"].as_str().map(str::to_string))
+        .collect();
+    assert_eq!(decisions, ["allowed", "blocked"]);
+    assert_eq!(attachment_lines(&h)[0]["outcome"], "refused");
+}
+
+#[tokio::test]
+async fn a_chat_blocked_while_its_message_is_fetched_is_never_downloaded_from() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let (writer, scope) = (h.writer.clone(), h.scope.clone());
+    *h.fake.during_messages.lock().unwrap() = Some(Box::new(move || {
+        writer
+            .update(|p| {
+                p.scope_entry(&scope)
+                    .set_conversation(ALLOWED, None)
+                    .unwrap()
+            })
+            .unwrap();
+    }));
+    assert_eq!(
+        open_image(&h.server(), ALLOWED, 1).await.unwrap_err(),
+        REFUSAL
+    );
+    assert!(image_fetches(&h).is_empty(), "{:?}", h.fake.calls());
+    assert_eq!(attachment_lines(&h)[0]["outcome"], "refused");
+}
+
+#[tokio::test]
+async fn the_caps_are_enforced_whatever_the_backend_hands_back() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let s = h.server();
+    // The fake ignores the cap it is given and returns one byte too many.
+    assert_eq!(
+        open_image(&s, ALLOWED, 3).await.unwrap_err(),
+        ATTACHMENT_TOO_LARGE
+    );
+    assert_eq!(
+        open_image(&s, ALLOWED, 4).await.unwrap_err(),
+        ATTACHMENT_UNREADABLE
+    );
+    let lines = attachment_lines(&h);
+    assert_eq!(lines[0]["outcome"], "too_large");
+    assert_eq!(lines[0]["size"], MAX_IMAGE_DOWNLOAD + 1);
+    assert_eq!(lines[1]["outcome"], "unreadable");
+}
+
+#[tokio::test]
+async fn an_attachment_line_that_cannot_be_written_refuses_the_image() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let log = h.dir.path().join("data").join(AUDIT_FILE);
+    *h.fake.during_image.lock().unwrap() = Some(Box::new(move || {
+        // The access line is written by now; the attachment line will not be.
+        std::fs::remove_file(&log).unwrap();
+        std::fs::create_dir(&log).unwrap();
+    }));
+    assert_eq!(
+        open_image(&h.server(), ALLOWED, 1).await.unwrap_err(),
+        REFUSAL_LOG
+    );
+}
+
+#[tokio::test]
+async fn files_and_voice_messages_pass_the_same_gate_then_are_not_available() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    share(&h, NOTES, Level::Read, false);
+    let s = h.server();
+    for kind in [AttachmentKind::File, AttachmentKind::Voice] {
+        assert_eq!(
+            open(&s, ALLOWED, ATTACHMENT_MESSAGE, kind, 1)
+                .await
+                .unwrap_err(),
+            ATTACHMENT_LATER,
+            "{kind:?}"
+        );
+        for id in [NOTES, BLOCKED, CHANNEL] {
+            assert_eq!(
+                open(&s, id, ATTACHMENT_MESSAGE, kind, 1).await.unwrap_err(),
+                REFUSAL,
+                "{kind:?} {id}"
+            );
+        }
+    }
+    assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
+    let lines = attachment_lines(&h);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["attachment"], "file");
+    assert_eq!(lines[1]["attachment"], "voice");
+    assert!(lines.iter().all(|l| l["outcome"] == "not_available"));
+}
+
+#[tokio::test]
+async fn channel_attachments_stay_refused_even_with_a_hand_edited_switch() {
+    let h = harness();
+    share(&h, CHANNEL, Level::Read, true);
+    let s = h.server();
+    for id in [CHANNEL.to_string(), thread_of(CHANNEL, ROOT)] {
+        assert_eq!(open_image(&s, &id, 1).await.unwrap_err(), REFUSAL, "{id}");
+    }
+    assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
+    // read_chat still reads the channel, and says its attachments cannot be opened.
+    let read = call(&s, "read_chat", CHANNEL).await.unwrap();
+    assert!(
+        read.contains(&format!(
+            "{ATTACHMENTS_LISTED} (attachments not shared with AI)"
+        )),
+        "{read}"
+    );
+}
+
+/// The whole text of one message in `read_chat`'s output: from its line to the next message's,
+/// which starts with `[<time>` (a body can span several lines, and holds `[image]` lines).
+fn message_text<'a>(out: &'a str, message_id: &str) -> &'a str {
+    let at = out
+        .find(&format!("(message {message_id},"))
+        .expect("the message is listed");
+    let rest = &out[at..];
+    let end = rest
+        .match_indices("\n[")
+        .map(|(i, _)| i)
+        .find(|&i| rest[i + 2..].starts_with(|c: char| c.is_ascii_digit()))
+        .unwrap_or(rest.len());
+    &rest[..end]
+}
+
+#[tokio::test]
+async fn read_chat_numbers_the_attachments_and_says_when_they_are_not_shared() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, false);
+    let s = h.server();
+    let off = call(&s, "read_chat", ALLOWED).await.unwrap();
+    let line = message_text(&off, ATTACHMENT_MESSAGE);
+    assert!(
+        line.ends_with(&format!(
+            "  {ATTACHMENTS_LISTED} (attachments not shared with AI)"
+        )),
+        "{line}"
+    );
+    let (scope, w) = (h.scope.clone(), h.writer.clone());
+    w.update(|p| {
+        p.scope_entry(&scope)
+            .set_attachments(ALLOWED, true)
+            .unwrap();
+    })
+    .unwrap();
+    let on = call(&s, "read_chat", ALLOWED).await.unwrap();
+    let line = message_text(&on, ATTACHMENT_MESSAGE);
+    assert!(line.ends_with(&format!("  {ATTACHMENTS_LISTED}")), "{line}");
+    // A message without attachments lists none, and reading opened nothing.
+    assert!(!on.contains("body of 19:allowed@thread.v2  "), "{on}");
+    assert!(image_fetches(&h).is_empty());
+    // catch_up says the same of the same message.
+    let caught = call(&s, "catch_up", ALLOWED).await.unwrap();
+    assert!(caught.contains(ATTACHMENTS_LISTED), "{caught}");
 }

@@ -651,7 +651,7 @@ async fn run_call(
                             ended = true;
                             break;
                         }
-                        CallEvent::Progress { status } => println!("progress: {status}"),
+                        CallEvent::Progress { status, .. } => println!("progress: {status}"),
                         CallEvent::MediaAcknowledgement { .. } => println!("media acknowledged"),
                         CallEvent::RosterUpdate(delta) => {
                             if roster.apply(&delta) {

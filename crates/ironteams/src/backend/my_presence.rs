@@ -32,6 +32,9 @@ const CHECK: Duration = Duration::from_secs(30);
 /// How long without keyboard or mouse input before the device reports "not active" (Away).
 const IDLE_AFTER: Duration = Duration::from_secs(5 * 60);
 
+/// How long the service gets to apply a reported activity before our own status is read again.
+const SETTLE: Duration = Duration::from_secs(5);
+
 /// What to do after a check, given whether the device is registered now.
 #[derive(Debug, PartialEq, Eq)]
 enum Step {
@@ -131,7 +134,15 @@ async fn run(client: Client) {
                 teams_proto::trouter::set_user_active(active);
                 let idle_secs = idle.map(|d| d.as_secs());
                 match client.report_activity(active).await {
-                    Ok(()) => tracing::info!(active, ?idle_secs, "presence: activity reported"),
+                    Ok(()) => {
+                        tracing::info!(active, ?idle_secs, "presence: activity reported");
+                        // The dot on our photo follows the service: read our status once it has
+                        // applied the change, not at the next round (out of sight there is none).
+                        tokio::spawn(async {
+                            tokio::time::sleep(SETTLE).await;
+                            super::people_presence::refresh_mine();
+                        });
+                    }
                     // The device's presence expired: register it again, then report again.
                     Err(teams_proto::Error::Status { status: 404, .. }) => {
                         tracing::info!(

@@ -10,13 +10,15 @@ mod window;
 
 use std::path::PathBuf;
 
+/// What the user reads when no browser is found. Plain language: the app offers to pick a
+/// browser or get Chrome next to it, and `IRONTEAMS_BROWSER` stays an override only.
+pub const NO_BROWSER_MESSAGE: &str = "Teams apps open in Chrome, Edge or another Chromium browser, \
+     and none was found on this computer.";
+
 /// Web host errors.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error(
-        "no Chromium-family browser found (looked for {}); set IRONTEAMS_BROWSER or the browser path",
-        browser::CANDIDATES.join(", ")
-    )]
+    #[error("{}", NO_BROWSER_MESSAGE)]
     NoBrowser,
     #[error("the web host profile {} is already open in another browser", .0.display())]
     ProfileInUse(PathBuf),
@@ -41,3 +43,22 @@ pub use window::{
     BoxFuture, BridgeCall, BridgeHandler, TokenCallback, WebOptions, WebWindow,
     default_profile_dir, open,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_no_browser_message_is_plain_language() {
+        let text = Error::NoBrowser.to_string();
+        assert_eq!(text, NO_BROWSER_MESSAGE);
+        assert_eq!(
+            text,
+            "Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer."
+        );
+        // No terminal, environment variable or command talk for a user who is not technical.
+        for jargon in ["IRONTEAMS", "environment", "PATH", "terminal", "command"] {
+            assert!(!text.contains(jargon), "{jargon} in {text}");
+        }
+    }
+}

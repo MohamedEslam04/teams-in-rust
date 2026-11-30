@@ -35,6 +35,8 @@ fn commands_parse_by_name() {
         PeopleCmd::parse("quote-jump", "1700000000000"),
         Some(PeopleCmd::QuoteJump("1700000000000".into()))
     );
+    assert_eq!(PeopleCmd::parse("nav-stop", ""), Some(PeopleCmd::NavStop));
+    assert_eq!(PeopleCmd::parse("nav-retry", ""), Some(PeopleCmd::NavRetry));
     assert_eq!(PeopleCmd::parse("nope", ""), None);
 }
 

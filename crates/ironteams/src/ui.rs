@@ -583,10 +583,33 @@ impl UiHandle {
         self.transient(text, true);
     }
 
+    /// The "no browser found" notice with its two buttons, "Choose browser…" and "Get Chrome"
+    /// (drawn by `NoticeBanner`, which shows its own translated copy of `text`). It stays until
+    /// closed or replaced: the user needs time to pick.
+    pub fn banner_browser_help(&self, text: String) {
+        self.run(move |w| {
+            w.set_banner_action(SharedString::new());
+            w.set_banner_info(false);
+            w.set_banner(text.into());
+            w.set_banner_browser_help(true);
+        });
+    }
+
+    /// The ffmpeg download offer and its progress (Linux): an info banner that stays until it is
+    /// replaced or closed. Its `button`, unless empty, starts the download.
+    pub fn ffmpeg_banner(&self, text: String, button: String) {
+        self.run(move |w| {
+            // The browser notice has its own buttons and text: it must not stay on top of this one.
+            w.set_banner_browser_help(false);
+            settings::ffmpeg_banner(&w, text, &button);
+        });
+    }
+
     fn transient(&self, text: String, info: bool) {
         let text = crate::support::error_text::plain_banner(&text);
         self.run(move |w| {
             let shown: SharedString = text.into();
+            w.set_banner_browser_help(false);
             w.set_banner_action(SharedString::new());
             w.set_banner_info(info);
             w.set_banner(shown.clone());
@@ -623,6 +646,25 @@ impl UiHandle {
     /// line counts them (0 shows the plain line).
     pub fn loading_progress(&self, read: usize) {
         self.run(move |w| w.set_loading_progress(read.min(i32::MAX as usize) as i32));
+    }
+
+    /// A jump stopped because a page could not be read, after `read` messages (`None`: no
+    /// error): the loading line becomes "Couldn't read older messages (N read)" with Retry.
+    pub fn nav_error(&self, read: Option<usize>) {
+        let read = read.map_or(-1, |r| r.min(i32::MAX as usize) as i32);
+        self.run(move |w| w.set_nav_error(read));
+    }
+
+    /// "Jump to first" has nowhere to go: the open chat's first message is the list's top row.
+    pub fn at_first(&self, on: bool) {
+        self.run(move |w| w.set_at_first(on));
+    }
+
+    /// The list holds a window anchored on an older message (a jump's target), not the newest
+    /// rows: it asks for newer rows near its bottom edge (`load-newer`) and is never at the
+    /// newest message.
+    pub fn window_anchored(&self, on: bool) {
+        self.run(move |w| w.set_window_anchored(on));
     }
 
     /// The open chat or channel is reading its newest page.

@@ -6,10 +6,14 @@
 //!   the policy `generation` the call saw, the server version, and a count plus truncated
 //!   SHA-256 hashes of the conversation ids involved;
 //! - a **write line** for every send attempt (the format the file always had): the kind of write,
-//!   its target, the draft id and the outcome.
+//!   its target, the draft id and the outcome;
+//! - an **attachment line** for every `read_attachment` call that got past its access line: the
+//!   kind of attachment, how many bytes were read from Teams, truncated SHA-256 hashes of the chat
+//!   and message ids, and the outcome. Never the attachment, its name or its text.
 //!
-//! A read is refused when its access line cannot be written (fail closed). A write line is best
-//! effort: it never blocks the send, which was already allowed by its access line.
+//! A read is refused when its access line or its attachment line cannot be written (fail closed).
+//! A write line is best effort: it never blocks the send, which was already allowed by its access
+//! line.
 
 use crate::access_log::{AUDIT_FILE, hash_id};
 use crate::policy::Decision;
@@ -39,6 +43,17 @@ struct WriteLine<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     target: Option<&'a str>,
     draft: &'a str,
+    outcome: &'a str,
+}
+
+#[derive(Serialize)]
+struct AttachmentLine<'a> {
+    time: String,
+    account: &'a str,
+    attachment: &'a str,
+    size: usize,
+    chat: String,
+    message: String,
     outcome: &'a str,
 }
 
@@ -94,6 +109,43 @@ impl Audit {
         ids: &[String],
     ) -> std::io::Result<()> {
         self.append(&self.access_line(time_ms, tool, decision, generation, ids))
+    }
+
+    /// An attachment line, without the newline. `kind` is `image`, `file` or `voice`; `size` is
+    /// the bytes read from Teams (0 when nothing was read); `chat` and `message` are ids, of which
+    /// only the hashes are written.
+    pub fn attachment_line(
+        &self,
+        time_ms: i64,
+        kind: &str,
+        size: usize,
+        chat: &str,
+        message: &str,
+        outcome: &str,
+    ) -> String {
+        serde_json::to_string(&AttachmentLine {
+            time: calendar::format_iso_ms(time_ms),
+            account: &self.account,
+            attachment: kind,
+            size,
+            chat: hash_id(chat),
+            message: hash_id(message),
+            outcome,
+        })
+        .unwrap_or_default()
+    }
+
+    /// Appends an attachment line. An error means the call must be refused.
+    pub fn record_attachment(
+        &self,
+        time_ms: i64,
+        kind: &str,
+        size: usize,
+        chat: &str,
+        message: &str,
+        outcome: &str,
+    ) -> std::io::Result<()> {
+        self.append(&self.attachment_line(time_ms, kind, size, chat, message, outcome))
     }
 
     /// A write line, without the newline.
@@ -211,6 +263,46 @@ mod tests {
             assert_eq!(v["count"], 0);
             assert_eq!(v["hashes"], serde_json::json!([]));
         }
+    }
+
+    #[test]
+    fn an_attachment_line_has_exactly_the_documented_fields_and_only_hashes() {
+        let line = audit().attachment_line(
+            0,
+            "image",
+            2048,
+            "19:abc@thread.v2",
+            "1700000000000",
+            "returned",
+        );
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "time": "1970-01-01T00:00:00.000Z",
+                "account": "personal",
+                "attachment": "image",
+                "size": 2048,
+                "chat": hash_id("19:abc@thread.v2"),
+                "message": hash_id("1700000000000"),
+                "outcome": "returned",
+            })
+        );
+        assert!(!line.contains("19:abc"), "only the chat's hash");
+        assert!(!line.contains("1700000000000"), "only the message's hash");
+        // Not an access line: the desktop app's "last read" never counts it twice.
+        assert!(v.get("tool").is_none() && v.get("decision").is_none());
+    }
+
+    #[test]
+    fn a_failed_attachment_write_is_an_error() {
+        let blocked = tempfile::tempdir().unwrap();
+        std::fs::create_dir(blocked.path().join(FILE)).unwrap();
+        let b = Audit::new(blocked.path(), "personal", "1");
+        assert!(
+            b.record_attachment(0, "image", 0, "19:a@thread.v2", "1", "missing")
+                .is_err()
+        );
     }
 
     #[test]

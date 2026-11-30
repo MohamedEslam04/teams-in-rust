@@ -7,6 +7,9 @@ export struct CallPerson {
     name: string,
     initials: string,
     muted: bool,
+    // On hold: in another meeting or call. The tile and the People row say so instead of showing
+    // the microphone.
+    held: bool,
     hand: bool,
     // Their live reaction floating now (its emoji and name), "" for none.
     reaction: string,
@@ -115,7 +118,7 @@ export global CallStore {
     in property <string> presenter;
     in property <image> content-video;
     in property <bool> has-content;
-    // Remote control of a shared screen is offered (IRONTEAMS_REMOTE_CONTROL=1), where it stands
+    // Remote control of a shared screen is offered (on by default), where it stands
     // ("" | requested | incoming | controlling | controlled) and the other person's name.
     in property <bool> remote-control;
     in property <string> control-mode;

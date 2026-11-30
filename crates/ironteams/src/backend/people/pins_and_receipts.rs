@@ -1,4 +1,7 @@
 use super::*;
+use crate::backend::Window;
+use crate::backend::page_fetch::{JumpKind, JumpLog, Outcome, Walk, WalkEnd};
+use crate::backend::sync::{GapRange, LAND_BEFORE};
 
 impl Engine {
     // ---- 6.6 pinned messages -------------------------------------------------
@@ -91,30 +94,45 @@ impl Engine {
         }
     }
 
-    /// Starts a jump, or stops the one in progress when a chat opens: a jump still reading older
-    /// history stops before its next page, and its loading line goes. Returns the jump's number.
-    pub(super) fn begin_nav(&self) -> u64 {
-        let (seq, was_loading) = {
+    /// Starts a jump, or stops the one in progress (a chat opens, Stop is pressed): a jump still
+    /// reading older history stops before its next page, and its loading line goes, as does the
+    /// error line of a jump that failed. Returns the jump's number.
+    pub(in crate::backend) fn begin_nav(&self) -> u64 {
+        let (seq, was_loading, had_failed) = {
             let mut p = self.people.lock().unwrap();
             p.nav_seq += 1;
-            (p.nav_seq, std::mem::take(&mut p.nav_loading))
+            p.nav_retry = None;
+            (
+                p.nav_seq,
+                std::mem::take(&mut p.nav_loading),
+                p.nav_failed.take().is_some(),
+            )
         };
         if was_loading {
             self.ui.loading_older(false);
             self.ui.loading_progress(0);
+        }
+        if had_failed {
+            self.ui.nav_error(None);
         }
         seq
     }
 
     /// Whether the jump numbered `seq` in `conv` still stands: no newer jump began and the chat
     /// is still open.
-    fn nav_live(&self, conv: &str, seq: u64) -> bool {
+    pub(in crate::backend) fn nav_live(&self, conv: &str, seq: u64) -> bool {
         let latest = self.people.lock().unwrap().nav_seq == seq;
         latest && self.current_chat().as_deref() == Some(conv)
     }
 
+    /// The number of the latest jump, for a read that is no jump of its own but stops with one
+    /// (a newer jump, Stop, another chat): the Posts tab's scroll-up read (`older_posts`).
+    pub(in crate::backend) fn nav_seq(&self) -> u64 {
+        self.people.lock().unwrap().nav_seq
+    }
+
     /// The loading line of the jump numbered `seq`, with the count of messages read so far.
-    fn nav_pill(&self, seq: u64, read: usize) {
+    pub(in crate::backend) fn nav_pill(&self, seq: u64, read: usize) {
         {
             let mut p = self.people.lock().unwrap();
             if p.nav_seq != seq {
@@ -128,7 +146,7 @@ impl Engine {
 
     /// The jump numbered `seq` stopped reading: its loading line goes, unless a newer jump has
     /// taken it over.
-    fn end_nav(&self, seq: u64) {
+    pub(in crate::backend) fn end_nav(&self, seq: u64) {
         let was_loading = {
             let mut p = self.people.lock().unwrap();
             p.nav_seq == seq && std::mem::take(&mut p.nav_loading)
@@ -140,98 +158,126 @@ impl Engine {
     }
 
     /// Pages the history of `conv` back to its first message for the jump numbered `seq`. There
-    /// is no page limit: leaving the chat or a newer jump stops it. See [`Self::load_back`].
-    pub(super) async fn load_to_start(&self, conv: &str, seq: u64) -> bool {
+    /// is no page limit: leaving the chat, Stop or a newer jump stops it. See [`Self::load_back`].
+    pub(super) async fn load_to_start(&self, conv: &str, seq: u64) -> Walk {
         self.load_back(conv, seq, |_| false).await
     }
 
     /// Pages the history of `conv` back from its oldest stored message, for the jump numbered
-    /// `seq`, until `far_enough` holds for the oldest stored compose time or the history ends.
-    /// The loading line counts the messages read. Returns false when the jump was dropped (a
-    /// newer jump began or the chat was left) or a page could not be read. Offline, what is
+    /// `seq`, until `far_enough` holds for the oldest stored compose time or the history ends
+    /// (`Engine::walk_back`, each page read with `Engine::fetch_page`, which asks again for a
+    /// page that fails for a moment). The loading line counts the messages read. Offline, what is
     /// stored is all there is.
-    async fn load_back(&self, conv: &str, seq: u64, far_enough: impl Fn(i64) -> bool) -> bool {
+    async fn load_back(&self, conv: &str, seq: u64, far_enough: impl Fn(i64) -> bool) -> Walk {
         if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
-            return self.nav_live(conv, seq);
+            let end = if self.nav_live(conv, seq) {
+                WalkEnd::Done
+            } else {
+                WalkEnd::Stopped
+            };
+            return Walk {
+                end,
+                ..Walk::default()
+            };
         }
-        let mut read = 0usize;
-        let mut before = i64::MAX;
-        loop {
-            if !self.nav_live(conv, seq) {
-                return false;
-            }
-            let oldest = self.store.lock().unwrap().oldest_compose_ms(conv);
-            let Some(oldest) = oldest.ok().flatten() else {
-                return true;
-            };
-            if far_enough(oldest) {
-                return true;
-            }
-            before = before.min(oldest);
-            self.nav_pill(seq, read);
-            let page = self
-                .client
-                .messages(conv, Some(before), super::super::PAGE as u32)
-                .await;
-            let page = match page {
-                Ok(page) => page,
-                Err(err) => {
-                    tracing::warn!(%err, "reading older history for a jump failed");
-                    return false;
+        self.walk_back(
+            conv,
+            seq,
+            move |before| self.fetch_page(conv, before, seq),
+            far_enough,
+        )
+        .await
+    }
+
+    /// After the walk of the jump numbered `seq`: true when it got far enough to land. A stopped
+    /// jump ends quietly. A failed one turns the loading line into the error line, with the count
+    /// read and Retry (which runs `retry`), unless the chat was left meanwhile.
+    pub(in crate::backend) fn walk_ended(
+        &self,
+        conv: &str,
+        seq: u64,
+        walk: &Walk,
+        log: &JumpLog,
+        retry: NavRetry,
+    ) -> bool {
+        match walk.end {
+            WalkEnd::Done => return true,
+            WalkEnd::Stopped => log.end(walk, Outcome::Cancelled),
+            WalkEnd::Failed => {
+                if self.nav_live(conv, seq) {
+                    {
+                        let mut p = self.people.lock().unwrap();
+                        p.nav_failed = Some(walk.read);
+                        p.nav_retry = Some(retry);
+                    }
+                    self.ui.nav_error(Some(walk.read));
                 }
-            };
-            if !self.nav_live(conv, seq) {
-                return false;
+                log.end(walk, Outcome::Failed);
             }
-            self.store_messages(&page.messages, None);
-            read += page.messages.len();
-            // A short page is the start of the chat. The next page ends before this one's
-            // oldest message (control messages included), so every page moves further back.
-            match page.messages.iter().map(|m| m.compose_ms).min() {
-                Some(next) if page.more && next < before => before = next,
-                _ => return true,
-            }
+        }
+        false
+    }
+
+    /// Retry on the error line: runs the failed jump again. Its walk starts from the oldest
+    /// stored message, so it goes on from where the failed one stopped.
+    pub(super) async fn nav_retry(self: &Arc<Self>) -> anyhow::Result<()> {
+        let retry = self.people.lock().unwrap().nav_retry.clone();
+        match retry {
+            Some(NavRetry::First) => self.jump_to_first().await,
+            Some(NavRetry::Date(day)) => self.jump_to_date(&day).await,
+            Some(NavRetry::PostsFirst) => self.jump_to_first_post().await,
+            None => Ok(()),
         }
     }
 
-    /// The first row of `conv`'s list composed at or after `from_ms`, and how many rows the list
-    /// needs to reach it from the newest one.
-    fn first_row_from(&self, conv: &str, from_ms: i64) -> anyhow::Result<Option<(String, usize)>> {
-        let rows = self
-            .store
-            .lock()
-            .unwrap()
-            .messages_before(conv, None, usize::MAX)?;
+    /// The first row of `conv`'s list composed at or after `from_ms`: its id and compose time.
+    /// Only the rows from there on are read (a page of them, so a meeting event the list leaves
+    /// out is skipped as the list skips it), never the whole history.
+    fn first_row_from(&self, conv: &str, from_ms: i64) -> anyhow::Result<Option<(String, i64)>> {
+        let rows =
+            self.store
+                .lock()
+                .unwrap()
+                .messages_around(conv, from_ms, 0, super::super::PAGE)?;
         let (visible, _) = super::super::meeting_cards::visible_rows(&rows);
-        let Some(target) = visible.into_iter().find(|r| r.compose_ms >= from_ms) else {
-            return Ok(None);
+        Ok(visible.first().map(|r| (r.id.clone(), r.compose_ms)))
+    }
+
+    /// Reads the holes in the cache that the window of a jump to the row composed at `anchor_ms`
+    /// reaches into (`Engine::landing_window`), as paging does.
+    pub(in crate::backend) async fn fill_landing_gaps(
+        self: &Arc<Self>,
+        conv: &str,
+        anchor_ms: i64,
+    ) {
+        let range = GapRange::Around {
+            anchor_ms,
+            before: LAND_BEFORE,
+            after: super::super::WINDOW_ROWS - LAND_BEFORE,
         };
-        let at = rows.iter().position(|r| r.id == target.id).unwrap_or(0);
-        Ok(Some((target.id.clone(), rows.len() - at)))
+        self.fill_history_gaps(conv, range).await;
     }
 
     /// Lands the jump numbered `seq` on the first row of `conv` composed at or after `from_ms`,
-    /// after reading the holes in the cache the grown list reaches into (as paging up does).
-    /// False when no row is that new.
+    /// after reading the holes in the cache its window reaches into (a hole read there may hold
+    /// an earlier row of that day, so the row is looked up again). False when no row is that new.
     async fn land_from(
         self: &Arc<Self>,
         conv: &str,
         seq: u64,
         from_ms: i64,
     ) -> anyhow::Result<bool> {
-        let Some((_, needed)) = self.first_row_from(conv, from_ms)? else {
+        let Some((_, at)) = self.first_row_from(conv, from_ms)? else {
             return Ok(false);
         };
-        if !self.offline.load(std::sync::atomic::Ordering::Relaxed) {
-            self.fill_history_gaps(conv, needed).await;
-        }
+        self.fill_landing_gaps(conv, at).await;
         if !self.nav_live(conv, seq) {
             return Ok(true);
         }
-        let Some((id, needed)) = self.first_row_from(conv, from_ms)? else {
+        let Some((id, at)) = self.first_row_from(conv, from_ms)? else {
             return Ok(false);
         };
-        self.land_on_row(&id, needed, true);
+        self.land_on_row(conv, &id, at, true);
         Ok(true)
     }
 
@@ -242,17 +288,28 @@ impl Engine {
             return Ok(());
         };
         let seq = self.begin_nav();
-        let done = self.load_to_start(&conv, seq).await;
+        let log = JumpLog::start(JumpKind::First, &conv);
+        let walk = self.load_to_start(&conv, seq).await;
         self.end_nav(seq);
-        if !done {
-            if self.nav_live(&conv, seq) {
-                self.ui.banner("Couldn't read the older messages".into());
-            }
+        if !self.walk_ended(&conv, seq, &walk, &log, NavRetry::First) {
             return Ok(());
         }
-        if !self.land_from(&conv, seq, i64::MIN).await? {
+        // The walk reached the start of the history: the server has nothing older ("Jump to
+        // first" has nowhere to go once the first row is at the top, `push_at_first`).
+        {
+            let mut v = self.view.lock().unwrap();
+            if v.current.as_deref() == Some(conv.as_str()) {
+                v.older_done = true;
+            }
+        }
+        let found = self
+            .land_from(&conv, seq, i64::MIN)
+            .await
+            .inspect_err(|_| log.end(&walk, Outcome::Failed))?;
+        if !found {
             self.ui.info("This chat has no messages yet".into());
         }
+        log.end(&walk, Outcome::of_landing(found, self.nav_live(&conv, seq)));
         Ok(())
     }
 
@@ -268,17 +325,20 @@ impl Engine {
             return Ok(());
         };
         let seq = self.begin_nav();
-        let done = self.load_back(&conv, seq, |oldest| oldest < start).await;
+        let log = JumpLog::start(JumpKind::Date, &conv);
+        let walk = self.load_back(&conv, seq, |oldest| oldest < start).await;
         self.end_nav(seq);
-        if !done {
-            if self.nav_live(&conv, seq) {
-                self.ui.banner("Couldn't read the older messages".into());
-            }
+        if !self.walk_ended(&conv, seq, &walk, &log, NavRetry::Date(day.to_string())) {
             return Ok(());
         }
-        if !self.land_from(&conv, seq, start).await? {
+        let found = self
+            .land_from(&conv, seq, start)
+            .await
+            .inspect_err(|_| log.end(&walk, Outcome::Failed))?;
+        if !found {
             self.ui.info("No messages on or after that day".into());
         }
+        log.end(&walk, Outcome::of_landing(found, self.nav_live(&conv, seq)));
         Ok(())
     }
 
@@ -330,26 +390,46 @@ impl Engine {
         self.begin_nav();
         self.load_until_found(&conv, &[id.to_string()], JUMP_PAGES)
             .await;
-        let needed = {
-            let st = self.store.lock().unwrap();
-            let rows = st.messages_before(&conv, None, 5000)?;
-            rows.iter().position(|r| r.id == id).map(|i| rows.len() - i)
-        };
-        let Some(needed) = needed else {
+        // The message itself, not the rows down to it: a top-level row of this chat.
+        let at = self
+            .store
+            .lock()
+            .unwrap()
+            .message(id)?
+            .filter(|r| r.conversation_id == conv && r.parent_id.is_none())
+            .map(|r| r.compose_ms);
+        let Some(at) = at else {
             return Ok(false);
         };
-        self.land_on_row(id, needed, fade);
+        self.fill_landing_gaps(&conv, at).await;
+        self.land_on_row(&conv, id, at, fade);
         Ok(true)
     }
 
-    /// Scrolls the open list to the stored message `id`, `needed` rows from the newest one, and
+    /// Scrolls the open list `conv` to its stored message `id`, composed at `anchor_ms`, and
     /// highlights it; with `fade` the highlight goes after 3 s (else [`Self::clear_flash`] takes
-    /// it away).
-    fn land_on_row(self: &Arc<Self>, id: &str, needed: usize, fade: bool) {
+    /// it away). The list holds a window around the message (`Engine::landing_window`), not every
+    /// row down to it from the newest one.
+    pub(in crate::backend) fn land_on_row(
+        self: &Arc<Self>,
+        conv: &str,
+        id: &str,
+        anchor_ms: i64,
+        fade: bool,
+    ) {
+        let (window, limit) = self.landing_window(conv, anchor_ms);
         {
             let mut v = self.view.lock().unwrap();
             v.thread_root = None;
-            v.limit = v.limit.max(needed + 5);
+            if window == Window::Newest {
+                // A newest window the list already had keeps the older rows it held.
+                v.limit = if v.window == Window::Newest {
+                    v.limit.max(limit)
+                } else {
+                    limit
+                };
+            }
+            v.window = window;
             v.at_bottom = false;
         }
         {

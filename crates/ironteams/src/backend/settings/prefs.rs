@@ -198,7 +198,10 @@ impl Local {
         if let Some(until) = crate::support::quiet::focus_override() {
             general.focus_until_ms = until;
         }
-        Ok(general.save_to(&self.dir.join(appearance::general::FILE_NAME))?)
+        // The browser is chosen from a banner, not from Settings: the file is the truth.
+        let path = self.dir.join(appearance::general::FILE_NAME);
+        general.browser_path = appearance::GeneralPrefs::load_from(&path).browser_path;
+        Ok(general.save_to(&path)?)
     }
 
     pub fn save_a11y(&self) -> anyhow::Result<()> {

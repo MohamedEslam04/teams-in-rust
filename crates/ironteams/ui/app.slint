@@ -164,6 +164,8 @@ export component AppWindow inherits Window {
     // An info notice (update available) instead of an error toast, with one action link.
     in property <bool> banner-info: false;
     in property <string> banner-action;
+    // The "no browser found" notice: its text and its two buttons are drawn by NoticeBanner.
+    in property <bool> banner-browser-help: false;
 
     in-out property <string> view: "chat"; // chat | teams | activity | calendar | onedrive
     // Any other page (an app, search, a notification) shrinks a running call to its floating bar.
@@ -249,6 +251,13 @@ export component AppWindow inherits Window {
     in property <bool> loading-older;
     // Messages a jump (to the first message, to a date) has read so far: the loading line counts them.
     in property <int> loading-progress;
+    // A jump stopped because a page could not be read, after this many messages (-1: no error).
+    in property <int> nav-error: -1;
+    // "Jump to first" has nowhere to go: the chat's first message is the list's top row.
+    in property <bool> at-first;
+    // The list holds a window around an older message (a jump's target), not the newest rows: it
+    // asks for newer rows near its bottom edge (`load-newer`) and is never at the newest message.
+    in property <bool> window-anchored;
     // The open chat or channel is reading its newest page (what the store had already shows).
     in property <bool> loading-latest;
     // The open chat is one the user is not a member of (a meeting they have not joined): the pane
@@ -399,6 +408,8 @@ export component AppWindow inherits Window {
     callback typing-tick();
     callback draft-edited(string);
     callback load-older();
+    // A list anchored on an older message nears its bottom edge (`Cmd::LoadNewer`).
+    callback load-newer();
     // The rows at the message or posts list's top and bottom edges (`Cmd::RowsShown`).
     callback rows-shown(string, string);
     callback react(string, string);
@@ -800,6 +811,9 @@ export component AppWindow inherits Window {
                                 banner: root.banner;
                                 banner-action: root.banner-action;
                                 banner-action-clicked => { root.banner-action-clicked(); }
+                                browser-help: root.banner-browser-help && root.banner-action == "";
+                                choose-browser => { AppsStore.command("browser-choose", ""); }
+                                get-browser => { AppsStore.command("browser-get", ""); }
                                 banner-info: root.banner-info;
                                 dismiss-banner => { root.dismiss-banner(); }
                                 area-width: parent.width;
@@ -862,10 +876,14 @@ export component AppWindow inherits Window {
                                     jump-to-message(a0) => { PeopleStore.command("quote-jump", a0); }
                                     jump-to-newest => { root.jump-to-newest(); }
                                     load-older => { root.load-older(); }
+                                    load-newer => { root.load-newer(); }
                                     rows-shown(a0, a1) => { root.rows-shown(a0, a1); }
                                     loading-latest: root.loading-latest;
                                     loading-older: root.loading-older;
                                     loading-progress: root.loading-progress;
+                                    nav-error: root.nav-error;
+                                    at-first: root.at-first;
+                                    window-anchored: root.window-anchored;
                                     menu-msg <=> root.menu-msg;
                                     menu-open <=> root.menu-open;
                                     menu-preview <=> root.menu-preview;

@@ -57,7 +57,7 @@ impl Engine {
         Ok(self.store.lock().unwrap().message(id)?)
     }
 
-    fn is_channel(&self, conversation_id: &str) -> bool {
+    pub(super) fn is_channel(&self, conversation_id: &str) -> bool {
         self.store
             .lock()
             .unwrap()
