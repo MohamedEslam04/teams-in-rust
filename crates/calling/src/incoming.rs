@@ -503,3 +503,27 @@ async fn ring(ngc: &NgcClient, s: &CallSession, links: &Links, rang: &mut bool) 
         tracing::warn!(%e, "reporting the call as ringing failed");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Our offer of a call being answered receives on the sharing line, so a media server that
+    /// takes the call over offers it to us open and the caller's share can arrive (live
+    /// 2026-11-30: a sharing line we offered `inactive` came back `inactive` and the share never
+    /// arrived).
+    #[test]
+    fn our_offer_of_an_answered_call_can_receive_a_share() {
+        let webrtc = "v=0\r\n\
+            m=audio 9 RTP/SAVP 111\r\na=mid:0\r\na=sendrecv\r\n\
+            m=video 9 RTP/SAVP 107\r\na=mid:1\r\na=sendrecv\r\na=label:main-video\r\n\
+            m=video 9 RTP/SAVP 107\r\na=mid:2\r\na=sendrecv\r\n\
+            a=label:applicationsharing-video\r\n";
+        let directions: Vec<String> = idle_video_offer(webrtc)
+            .lines()
+            .filter(|l| ["a=sendrecv", "a=sendonly", "a=recvonly", "a=inactive"].contains(l))
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(directions, ["a=sendrecv", "a=recvonly", "a=recvonly"]);
+    }
+}

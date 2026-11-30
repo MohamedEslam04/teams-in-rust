@@ -2042,9 +2042,26 @@ mod tests {
         let (offer, modalities) = dial_offer(OFFER, true, false);
         assert_eq!(
             directions(&offer),
-            ["a=sendrecv", "a=recvonly", "a=inactive"]
+            ["a=sendrecv", "a=recvonly", "a=recvonly"]
         );
         assert_eq!(modalities, [Modality::Audio]);
+    }
+
+    /// Live 2026-11-30: our call offered the sharing line `inactive`, the media server that took
+    /// the call over re-offered it `inactive` too, and the callee's share never arrived ("Waiting
+    /// for the shared screen..." for good). The first offer receives on the sharing line, as the
+    /// Teams client's own line said `recvonly` until it presented.
+    #[test]
+    fn a_placed_call_can_receive_the_other_sides_share() {
+        for video in [false, true] {
+            let (offer, _) = dial_offer(OFFER, true, video);
+            let share_line = offer
+                .split("m=video")
+                .find(|m| m.contains("a=label:applicationsharing-video"))
+                .unwrap();
+            assert!(share_line.contains("a=recvonly"), "{offer}");
+            assert!(!offer.contains("a=inactive"), "{offer}");
+        }
     }
 
     #[test]
@@ -2052,7 +2069,7 @@ mod tests {
         let (offer, modalities) = dial_offer(OFFER, true, true);
         assert_eq!(
             directions(&offer),
-            ["a=sendrecv", "a=sendrecv", "a=inactive"]
+            ["a=sendrecv", "a=sendrecv", "a=recvonly"]
         );
         // The other side rings it as a video call (`on_invitation` reads the same modalities).
         assert_eq!(modalities, [Modality::Audio, Modality::Video]);
