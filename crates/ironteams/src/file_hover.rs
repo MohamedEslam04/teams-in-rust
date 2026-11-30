@@ -47,8 +47,7 @@ mod tests {
     /// the next pointer event of the window's own hides the zone.
     #[test]
     fn the_pointer_back_in_the_window_hides_a_zone_left_behind() {
-        // SAFETY: a placeholder id, only compared and never passed to the window system.
-        let device_id = unsafe { DeviceId::dummy() };
+        let device_id = DeviceId::dummy();
         let pointer = [
             WindowEvent::CursorMoved {
                 device_id,
