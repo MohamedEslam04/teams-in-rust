@@ -1,7 +1,9 @@
 # On-device speech-to-text with Whisper
 
 - **Author:** Mohamed Eslam
-- **Status:** Proposed
+- **Status:** Accepted
+- **Progress (2026-11-30):** slices 1 to 4 are merged into `dev`; slices 5 to 9 are in review;
+  slice 10 waits for the helper release. Gate D8 has not run yet, so its result below is still open.
 - **Date:** 2026-11-30
 - **Revised:** 2026-11-30 after EGM review. Decisions D1–D9:
   [stt_review_decisions.md](../egm/stt_review_decisions.md). Findings:

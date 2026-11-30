@@ -9,7 +9,7 @@ IronTeams diagnostics: a "Report a problem" feature that writes a local `.tar.gz
 - `default_output_dir() -> PathBuf` (Downloads, else home, else `.`) [bundle.rs:default_output_dir].
 - `report_from_args(paths: &Paths, app_version: &str, args: &[String]) -> Result<PathBuf, Error>` for `[--log FILE]... [--out PATH]` [bundle.rs:report_from_args].
 - `write_bundle(paths: &Paths, app_version: &str, extra_logs: &[PathBuf], out: &Path) -> Result<PathBuf, Error>` [bundle.rs:write_bundle].
-- `write_bundle_with(paths: &Paths, app_version: &str, extra_logs: &[PathBuf], sections: &[(&str, String)], out: &Path) -> Result<PathBuf, Error>` and `report_from_args_with(paths, app_version, args, sections)`: the same, plus one archive entry `<name>` per `(name, text)` section (the desktop app passes `("mcp.txt", mcp::bundle_text(..))`); the old functions call them with `&[]` [bundle.rs].
+- `write_bundle_with(paths: &Paths, app_version: &str, extra_logs: &[PathBuf], sections: &[(&str, String)], out: &Path) -> Result<PathBuf, Error>` and `report_from_args_with(paths, app_version, args, sections)`: the same, plus one archive entry `<name>` per `(name, text)` section (the desktop app passes `("mcp.txt", mcp::bundle_text(..))` and `("speech.txt", stt::summary::bundle_text(..))`); the old functions call them with `&[]` [bundle.rs].
 - `redact(text: &str) -> String` [redact.rs:redact].
 - `default_file_name()` is `pub` in `bundle.rs` but not re-exported.
 

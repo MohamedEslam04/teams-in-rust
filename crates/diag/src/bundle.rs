@@ -177,6 +177,8 @@ Contents:\n\
   config.json  the non-secret config (your id, name and endpoint id are removed)\n\
   mcp.txt      AI access, from the desktop app: switch states, counts, hashes only\n\
                (no conversation names or ids)\n\
+  speech.txt   speech to text, from the desktop app: installed files, speed test, counts\n\
+               (no transcript text, no conversation names)\n\
   logs/        log files, if any (see below)\n\
 \n\
 Left out on purpose: the refresh token (it lives in the system keyring), the message cache,\n\
@@ -505,6 +507,12 @@ mod tests {
     fn the_readme_lists_the_mcp_entry() {
         assert!(README.contains("mcp.txt"));
         assert!(README.contains("hashes only"));
+    }
+
+    #[test]
+    fn the_readme_lists_the_speech_entry() {
+        assert!(README.contains("speech.txt"));
+        assert!(README.contains("no transcript text"));
     }
 
     #[test]

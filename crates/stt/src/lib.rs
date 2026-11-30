@@ -3,7 +3,8 @@
 //! This crate never knows about Teams, the store or the UI. It holds the pure and process-level
 //! parts of transcription: the table of pinned downloads, the 16 kHz resampler, the runner that
 //! drives the `ironteams-whisper` helper over stdin and stdout, the rules that mark uncertain
-//! text, and the setup gate and speed-test choice. The `db` feature adds the transcripts database.
+//! text, and the setup gate and speed-test choice. The `db` feature adds the transcripts database;
+//! with both features, `summary` writes the diagnostic text.
 
 #[cfg(feature = "engine")]
 pub mod audio;
@@ -17,6 +18,8 @@ pub mod rules;
 pub mod runner;
 #[cfg(feature = "engine")]
 pub mod speed;
+#[cfg(all(feature = "db", feature = "engine"))]
+pub mod summary;
 
 /// A message whose `mean_p` is below this shows one warning. Zero never warns: the real value
 /// comes from the D8 accuracy run (slice 7). Here rather than in `rules` so the `db`-only build
