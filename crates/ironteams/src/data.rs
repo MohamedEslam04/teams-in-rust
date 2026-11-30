@@ -115,6 +115,23 @@ pub struct VoiceData {
     pub unplayed: bool,
     /// Fetching or decoding it failed.
     pub failed: bool,
+    /// Its transcription: `none` while it has no Whisper transcript.
+    pub stt_state: &'static str,
+    /// Teams' own transcript, shown as a preview while there is no Whisper transcript. Empty when
+    /// Teams has none, the message is still being sent or it was deleted.
+    pub teams: Vec<SegmentData>,
+    /// It can be transcribed: false while it is being sent (a `local-…` key).
+    pub can_transcribe: bool,
+}
+
+/// A piece of a voice message's transcript.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SegmentData {
+    pub text: String,
+    /// Marked as unsure.
+    pub low: bool,
+    /// Where it starts in the recording.
+    pub t0_ms: i32,
 }
 
 /// A video clip of a chat row, drawn as a card with its first picture and a play button.

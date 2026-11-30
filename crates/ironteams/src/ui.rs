@@ -9,7 +9,7 @@ pub use voice::wire as install_voice;
 
 use crate::data::{
     AttachmentData, ChatData, HeaderData, ImgData, InlineImageData, MeetingCardData, MsgData,
-    Pixels, RecipientData, Scroll, TeamData,
+    Pixels, RecipientData, Scroll, SegmentData, TeamData,
 };
 use crate::markdown::{PostKind, Segment};
 use crate::reactions;
@@ -205,6 +205,41 @@ fn anchor_row(top: &str, valid: bool, ids: &[String], fallback: usize) -> (usize
 
 fn styled(markdown: &str) -> StyledText {
     StyledText::from_markdown(markdown).unwrap_or_else(|_| StyledText::from_plain_text(markdown))
+}
+
+/// A voice message's transcript as Markdown: its segments joined with spaces, an unsure one in
+/// italics as a link to its start (`t0_ms`), which plays from there.
+fn transcript_markdown(segments: &[SegmentData]) -> String {
+    segments
+        .iter()
+        .map(|s| {
+            let text = crate::markdown::escape(s.text.trim());
+            if s.low {
+                format!("*[{text}]({})*", s.t0_ms)
+            } else {
+                text
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A voice message of a chat row.
+fn voice_item(v: crate::data::VoiceData) -> VoiceItem {
+    let plain: Vec<&str> = v.teams.iter().map(|s| s.text.trim()).collect();
+    VoiceItem {
+        key: v.key.into(),
+        url: v.url.into(),
+        duration_ms: v.duration_ms,
+        peaks: model(v.peaks),
+        unplayed: v.unplayed,
+        failed: v.failed,
+        stt_state: v.stt_state.into(),
+        teams_text: styled(&transcript_markdown(&v.teams)),
+        has_teams: !v.teams.is_empty(),
+        rtl: render::base_direction(&plain.join(" ")) == render::Dir::Rtl,
+        can_transcribe: v.can_transcribe,
+    }
 }
 
 /// A cell of a message's picture grid.
@@ -447,19 +482,7 @@ fn msg(m: MsgData) -> Msg {
                 .collect(),
         ),
         joins: model(m.joins.into_iter().map(SharedString::from).collect()),
-        voices: model(
-            m.voices
-                .into_iter()
-                .map(|v| VoiceItem {
-                    key: v.key.into(),
-                    url: v.url.into(),
-                    duration_ms: v.duration_ms,
-                    peaks: model(v.peaks),
-                    unplayed: v.unplayed,
-                    failed: v.failed,
-                })
-                .collect(),
-        ),
+        voices: model(m.voices.into_iter().map(voice_item).collect()),
         videos: model(
             m.videos
                 .into_iter()
@@ -1146,7 +1169,7 @@ impl UiHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::{msg, readers};
+    use super::{SegmentData, msg, readers, transcript_markdown, voice_item};
     use crate::ui::row_fingerprint::sample_row;
 
     #[test]
@@ -1183,6 +1206,9 @@ mod tests {
             peaks: vec![],
             unplayed: false,
             failed: false,
+            stt_state: "none",
+            teams: vec![],
+            can_transcribe: true,
         });
         assert!(msg(voice).uneditable, "a voice message");
         let mut clip = sample_row("3", "");
@@ -1193,6 +1219,57 @@ mod tests {
             thumb: None,
         });
         assert!(msg(clip).uneditable, "a video clip");
+    }
+
+    #[test]
+    fn a_transcript_joins_its_segments_and_links_the_unsure_ones_to_their_start() {
+        let seg = |text: &str, low, t0_ms| SegmentData {
+            text: text.into(),
+            low,
+            t0_ms,
+        };
+        assert_eq!(transcript_markdown(&[]), "");
+        assert_eq!(
+            transcript_markdown(&[
+                seg(" The build is green. ", false, 0),
+                seg("Maybe [twice]", true, 2_400),
+                seg("2*3", false, 5_000),
+            ]),
+            r"The build is green. *[Maybe \[twice\]](2400)* 2\*3"
+        );
+    }
+
+    #[test]
+    fn a_voice_message_with_teams_text_carries_it_and_its_direction() {
+        use crate::data::VoiceData;
+        let voice = |teams: Vec<SegmentData>| VoiceData {
+            key: "0-a".into(),
+            url: "https://x.example/v1/objects/0-a/views/audio".into(),
+            duration_ms: 13_000,
+            peaks: vec![],
+            unplayed: false,
+            failed: false,
+            stt_state: "none",
+            teams,
+            can_transcribe: true,
+        };
+        let seg = |text: &str| SegmentData {
+            text: text.into(),
+            low: false,
+            t0_ms: 0,
+        };
+        let english = voice_item(voice(vec![seg("Hello there."), seg("See you.")]));
+        assert!(english.has_teams);
+        assert!(!english.rtl);
+        assert_eq!(english.stt_state, "none");
+        assert!(english.can_transcribe);
+        let drawn = format!("{:?}", english.teams_text);
+        assert!(drawn.contains("Hello there. See you."), "{drawn}");
+        let arabic = voice_item(voice(vec![seg("مرحبا بكم")]));
+        assert!(arabic.rtl);
+        let none = voice_item(voice(vec![]));
+        assert!(!none.has_teams);
+        assert!(!none.rtl);
     }
 
     #[test]

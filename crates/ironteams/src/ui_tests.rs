@@ -93,6 +93,7 @@ mod topbar;
 mod unreads;
 #[cfg(feature = "calls")]
 mod video_effects;
+mod voice_transcript;
 mod web_parity;
 mod wheel_overlays;
 mod window_state;

@@ -10,17 +10,55 @@
 //! Evidence: the raw JSON of voice messages Teams mobile sent (body, card, the ISO-8601 whole
 //! second `duration` and the `views/audio` URL; recorded in `docs/protocol.md`). Incoming, the
 //! same card is read by [`crate::cards::attachments_html`].
+//!
+//! Teams' own transcript of a voice message: an object whose metadata (`GET …/v1/objects/<id>`)
+//! has `contents.transcript_info` has one at `…/v1/objects/<id>/views/transcript`, as WebVTT
+//! with one cue per sentence. Teams mobile uploads have it; objects with a `filename` field never
+//! do (checked live on 2026-11-30, `docs/designs/speech-to-text.md`, D7).
 
 use crate::ams::AMS_VIEW_HOST;
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
-use crate::error::Result;
+use crate::error::{Error, Result};
+use crate::images::ams_base;
 use crate::mentions::outgoing_body;
+use crate::recaps::{Cue, parse_vtt};
 use reqwest::Method;
 use serde_json::{Value, json};
 
 /// The content type of a voice message card.
 pub const AUDIO_CARD: &str = "application/vnd.microsoft.card.audio";
+/// Largest object metadata read: a small JSON document.
+const MAX_METADATA_BYTES: usize = 256 * 1024;
+/// Largest transcript read.
+const MAX_TRANSCRIPT_BYTES: usize = 1024 * 1024;
+
+/// The media object id in an AMS URL (`…/v1/objects/<id>/views/audio`), reduced to the
+/// characters a file name may hold (ASCII letters, digits and `-`); `"media"` when the URL names
+/// no object. It names a voice message's cached files and its transcript.
+pub fn object_id(url: &str) -> String {
+    url.split("/objects/")
+        .nth(1)
+        .unwrap_or("media")
+        .split('/')
+        .next()
+        .unwrap_or("media")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect()
+}
+
+/// True when an object's metadata says Teams made a transcript of it (`contents.transcript_info`).
+pub fn has_teams_transcript(metadata: &Value) -> bool {
+    metadata
+        .pointer("/contents/transcript_info")
+        .is_some_and(|v| !v.is_null())
+}
+
+/// The cues of a `views/transcript` answer.
+fn transcript_cues(body: &[u8]) -> Vec<Cue> {
+    parse_vtt(&String::from_utf8_lossy(body))
+}
 
 /// `PT15S`: a length in whole seconds, as the card states it (at least one second).
 pub fn iso_seconds(duration_ms: u64) -> String {
@@ -90,12 +128,88 @@ impl Client {
             .await
             .map(|_| ())
     }
+
+    /// Teams' own transcript of the voice message at `audio_url` (its `views/audio` URL): `None`
+    /// when the object's metadata has no `contents.transcript_info` or the view answers "not
+    /// found". Both requests go through [`Client::download_media`], so the token goes to AMS
+    /// hosts only.
+    pub async fn voice_teams_transcript(&self, audio_url: &str) -> Result<Option<Vec<Cue>>> {
+        let base = ams_base(audio_url)
+            .ok_or_else(|| Error::Protocol("not an AMS object address".into()))?;
+        let metadata = self.download_media(&base, MAX_METADATA_BYTES).await?;
+        if !has_teams_transcript(&serde_json::from_slice(&metadata)?) {
+            return Ok(None);
+        }
+        match self
+            .download_media(&format!("{base}/views/transcript"), MAX_TRANSCRIPT_BYTES)
+            .await
+        {
+            Ok(body) => Ok(Some(transcript_cues(&body))),
+            Err(Error::Status { status: 404, .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cards::{VoiceClip, attachments_html, split_voice};
+
+    #[test]
+    fn the_object_id_is_the_id_in_the_url_and_safe_as_a_file_name() {
+        assert_eq!(
+            object_id("https://us-api.asm.skype.com/v1/objects/0-eus-d1-b83a/views/audio"),
+            "0-eus-d1-b83a"
+        );
+        assert_eq!(object_id("https://h/v1/objects/../../etc/views/audio"), "");
+        assert_eq!(object_id("https://h/no-object-here"), "media");
+    }
+
+    #[test]
+    fn the_metadata_says_whether_teams_has_a_transcript() {
+        // A Teams mobile upload: `transcript_info` and no `filename`.
+        let mobile = json!({
+            "type": "pish/audio",
+            "contents": { "audio": { "length": 41_000 }, "transcript_info": { "length": 15 } },
+        });
+        assert!(has_teams_transcript(&mobile));
+        // An upload with a file name: no `transcript_info`, so no transcript.
+        let named = json!({
+            "type": "pish/audio",
+            "filename": "voice-message.m4a",
+            "contents": { "audio": { "length": 9_000 } },
+        });
+        assert!(!has_teams_transcript(&named));
+        assert!(!has_teams_transcript(
+            &json!({ "contents": { "transcript_info": null } })
+        ));
+        assert!(!has_teams_transcript(&json!({})));
+    }
+
+    #[test]
+    fn the_transcript_view_is_read_as_cues() {
+        // Synthetic: one cue per sentence, as Teams writes it, behind a byte order mark.
+        let vtt = "\u{feff}WEBVTT\r\n\r\n1\r\n00:00:00.000 --> 00:00:02.400\r\nThe build is green again.\r\n\r\n2\r\n00:00:02.400 --> 00:00:05.100\r\nPlease review the pull request\r\nbefore lunch.\r\n";
+        let cues = transcript_cues(vtt.as_bytes());
+        assert_eq!(cues.len(), 2, "{cues:?}");
+        assert_eq!(cues[0].start_ms, 0);
+        assert_eq!(cues[0].text, "The build is green again.");
+        assert_eq!(cues[1].start_ms, 2_400);
+        assert_eq!(cues[1].text, "Please review the pull request before lunch.");
+        assert!(transcript_cues(b"WEBVTT\n\n").is_empty());
+    }
+
+    #[test]
+    fn the_transcript_lives_next_to_the_audio_view() {
+        let url = audio_url("0-weu-d3-abc");
+        let base = ams_base(&url).unwrap();
+        assert_eq!(
+            base,
+            format!("https://{AMS_VIEW_HOST}/v1/objects/0-weu-d3-abc")
+        );
+        assert_eq!(object_id(&url), "0-weu-d3-abc");
+    }
 
     #[test]
     fn lengths_are_whole_seconds_rounded_up() {
