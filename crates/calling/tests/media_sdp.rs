@@ -7,7 +7,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use calling::SdpBlob;
 use calling::media::sdp::{
-    CONTENT_TYPE_NGC, CONTENT_TYPE_SDP, from_teams, from_teams_with, to_teams_answer,
+    CONTENT_TYPE_NGC, CONTENT_TYPE_SDP, from_teams, from_teams_with, redacted, to_teams_answer,
     to_teams_offer,
 };
 use flate2::Compression;
@@ -16,6 +16,7 @@ use flate2::write::DeflateEncoder;
 const P2P_OFFER: &str = include_str!("fixtures/media/teams_p2p_offer.sdp");
 const MEETING_ANSWER: &str = include_str!("fixtures/media/teams_meeting_answer.sdp");
 const WEB_OFFER: &str = include_str!("fixtures/media/teams_web_offer.sdp");
+const NATIVE_OFFER: &str = include_str!("fixtures/media/teams_native_ngc05_offer.sdp");
 
 fn lines(sdp: &str) -> Vec<&str> {
     sdp.split("\r\n").filter(|l| !l.is_empty()).collect()
@@ -99,6 +100,47 @@ fn outgoing_blobs_carry_plain_sdp() {
     let plain = SdpBlob::sdp("v=0\r\n");
     assert_eq!(plain.content_type, "application/sdp");
     assert_eq!(plain.decode().unwrap(), "v=0\r\n");
+}
+
+#[test]
+fn an_answer_carries_the_offers_ngc_version() {
+    // A native caller's offer is `sdp-ngc-0.5` (live 2026-11-25, 2026-11-30); our answers to it,
+    // labelled `sdp-ngc-1.0`, were all refused (406/4122 `FinalAnswerError`).
+    let offer = |content_type: &str| SdpBlob {
+        content_type: content_type.into(),
+        blob: NATIVE_OFFER.into(),
+    };
+    let answer = SdpBlob::ngc_answer(&offer("application/sdp-ngc-0.5"), "v=0\r\n");
+    assert_eq!(answer.content_type, "application/sdp-ngc-0.5");
+    assert_eq!(answer.blob, "v=0\r\n");
+    // The web client's offers keep the label that worked live.
+    let answer = SdpBlob::ngc_answer(&offer(CONTENT_TYPE_NGC), "v=0\r\n");
+    assert_eq!(answer.content_type, CONTENT_TYPE_NGC);
+    // A plain (or unlabelled, read as plain) offer is answered `sdp-ngc-1.0`, as before.
+    let answer = SdpBlob::ngc_answer(&offer(CONTENT_TYPE_SDP), "v=0\r\n");
+    assert_eq!(answer.content_type, CONTENT_TYPE_NGC);
+}
+
+#[test]
+fn redacted_sdp_hides_the_ice_password_and_the_sdes_keys() {
+    let out = redacted(NATIVE_OFFER);
+    let l = lines(&out);
+    assert!(!out.contains("abcdefghijklmnopqrstuvwx"), "{out}");
+    assert!(!out.contains("inline:AAAA"), "{out}");
+    assert!(l.contains(&"a=ice-pwd:<redacted>"), "{out}");
+    assert!(
+        l.contains(&"a=crypto:2 AES_CM_128_HMAC_SHA1_80 inline:<redacted>"),
+        "{out}"
+    );
+    // A crypto line without a key, the fingerprint, the ufrag and the candidates stay.
+    assert!(l.contains(&"a=crypto:3 AES_CM_128_HMAC_SHA1_80 192.0.2.1"));
+    assert!(
+        l.iter()
+            .any(|x| x.starts_with("a=fingerprint:sha-256 AA:BB"))
+    );
+    assert!(l.contains(&"a=ice-ufrag:eP7I"));
+    assert!(l.contains(&"a=mid:video_1"));
+    assert_eq!(l.len(), NATIVE_OFFER.lines().count());
 }
 
 // --- inbound: Teams -> webrtc-rs ---

@@ -270,6 +270,17 @@ impl Call {
                                 phrase = %r.phrase,
                                 "call ended by the service"
                             );
+                            // The caller refused our answer (native callers, live 2026-11-25 and
+                            // 2026-11-30): the next repro logs both SDPs, secrets redacted.
+                            if (r.code, r.sub_code) == (406, 4122)
+                                && let Some((offer, answer)) = self.media.answered()
+                            {
+                                tracing::info!(
+                                    offer = ?calling::media::sdp::redacted(&offer),
+                                    answer = ?calling::media::sdp::redacted(&answer),
+                                    "final answer refused: the caller's offer and our answer"
+                                );
+                            }
                             video_refused = fallback::call_refused_video(
                                 self.video_lines && !self.declared.is_empty(),
                                 &r,
