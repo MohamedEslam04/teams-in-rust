@@ -132,3 +132,27 @@ design to:
 4. Show text segment by segment as it is produced, and use the GPU through Vulkan when there is
    one, since a typical 30 s message still takes about 15 s on the CPU.
 5. The low-accuracy warning can use token confidence; the threshold is set in the design.
+
+## Gate D8 results (2026-11-30)
+
+The shipped pipeline: the CI-built `ironteams-whisper` 1.9.6-1 (Linux x86_64 CPU build from the
+slice 1 PR run), `large-v3-turbo` q8_0, Silero VAD v6.2.0, chunks of 10–15 s cut at silences, audio
+context sized per chunk (capped at 1500), language `ar`, greedy decoding, 8 threads, `nice 10`. Same
+machine and the same 30 clips and 3 silent clips as above, plus the 4 D7 messages that have Teams'
+own transcript. Beam search (5) ran on a spot check of 8 clips plus the 4 D7 messages.
+
+| Setting | Wait, up to 6 s | Wait, 6–45 s | Wait, 45–80 s | First text, 45–80 s | Seconds per 30 s | Silent clips with text | English terms kept |
+|---|---|---|---|---|---|---|---|
+| Greedy (ships) | 2.8 s | 8.3 s | 28.1 s | 7.1 s | 14.4 | 0 of 3 | 8 of 9 |
+| Beam 5 (spot check) | 3.8 s | 12.0 s | 32.3 s | 8.9 s | 16.4 | not run | 2 of 3 |
+
+- **Usability (the gate).** The author rated all 30 clips with the greedy text: 30 of 30 usable
+  (pass mark 80%). **Gate D8 passes.**
+- **Difference from the probe reference** (the earlier q8 beam, full window, no VAD output):
+  median 24% for greedy, 20% for beam. This measures drift from the old output, not accuracy; the
+  usability rating is the deciding number.
+- **Chunking fixed dropped text.** On D7 message 1 (45 s), `whisper-cli` greedy produced 153 Arabic
+  characters; the helper produces 420 Arabic and 31 Latin characters (Teams: 416 Arabic, 0 Latin).
+- **Silence.** VAD removed the hallucinations: no segment on any of the 3 silent clips.
+- **Beam** is about 30% slower and not clearly better, so release 1 keeps greedy. `MEAN_P_WARN`
+  gets its starting value in slice 7.
