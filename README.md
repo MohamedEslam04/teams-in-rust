@@ -155,7 +155,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     the roster field this reads is not confirmed against Teams.
   - 1:1 calls: Opus first, then G.711 (PCMU and PCMA) and telephone events, so voicemail and
     phone-style endpoints, which do not take Opus, are offered a codec they know; a call from a native Teams desktop client is answered
-    correctly; a peer's shared screen shows in 1:1 calls that the media server hosts, in calls you
+    correctly, its answer in the caller's own SDP version (such calls had dropped a second after
+    answering with "406/4122 FinalAnswerError"; not yet confirmed live, and a refusal now logs the
+    offer and the answer, keys hidden); a peer's shared screen shows in 1:1 calls that the media server hosts, in calls you
     placed (the first offer opens the sharing line receive-only) and when a
     share starts again on a new line, and stopping your own share no longer leaves the peer's
     share waiting. Meeting gallery slots survive a media restart (lobby admission) and a camera
