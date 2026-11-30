@@ -74,6 +74,16 @@ jobs:
           sudo fallocate -l 12G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile >/dev/null && sudo swapon /mnt/swapfile
           free -h
+      # As the check job: clippy runs in a memory cgroup, so past its limit and the swap the
+      # kernel kills a rustc in it instead of starving the runner. Runners starved that way stopped
+      # answering mid-clippy, kept the job "in progress" past its 45-minute limit, held the
+      # branch's concurrency group and blocked a release's publish (2026-11-29, runs 46274456801
+      # and 46294642520).
+      - name: Memory fence
+        run: |
+          echo +memory | sudo tee /sys/fs/cgroup/cgroup.subtree_control >/dev/null
+          sudo mkdir /sys/fs/cgroup/ci-clippy
+          echo 13G | sudo tee /sys/fs/cgroup/ci-clippy/memory.max >/dev/null
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libdbus-1-dev libasound2-dev cmake pkg-config mold
       - uses: Swatinem/rust-cache@v2
@@ -84,13 +94,35 @@ jobs:
       # `--all-targets` runs them side by side and the runner was killed with exit 143 despite the
       # swap above. Even the bin first was not enough: its test target then ran beside the other
       # crates' tests. So the other crates go first, then the GUI bin, then its tests alone.
-      - run: cargo clippy --workspace --exclude ironteams --all-targets -- -D warnings
-      - run: cargo clippy -p ironteams --bins -- -D warnings
-      - run: cargo clippy -p ironteams --all-targets -- -D warnings
+      # Each step moves its shell into the memory fence and has its own limit, so a stall names
+      # its step.
+      - name: Clippy, the other crates
+        timeout-minutes: 25
+        run: |
+          echo $$ | sudo tee /sys/fs/cgroup/ci-clippy/cgroup.procs >/dev/null
+          cargo clippy --workspace --exclude ironteams --all-targets -- -D warnings
+      - name: Clippy, the GUI binary
+        timeout-minutes: 20
+        run: |
+          echo $$ | sudo tee /sys/fs/cgroup/ci-clippy/cgroup.procs >/dev/null
+          cargo clippy -p ironteams --bins -- -D warnings
+      - name: Clippy, the GUI tests
+        timeout-minutes: 20
+        run: |
+          echo $$ | sudo tee /sys/fs/cgroup/ci-clippy/cgroup.procs >/dev/null
+          cargo clippy -p ironteams --all-targets -- -D warnings
       # The MCP server (the `mcp` crate's `server` feature), then the desktop binary with it
       # compiled in. The binary only: the GUI crate's test build is already checked above.
-      - run: cargo clippy -p mcp --features server --all-targets -- -D warnings
-      - run: cargo clippy -p ironteams --bins --features mcp -- -D warnings
+      - name: Clippy, the MCP server
+        timeout-minutes: 15
+        run: |
+          echo $$ | sudo tee /sys/fs/cgroup/ci-clippy/cgroup.procs >/dev/null
+          cargo clippy -p mcp --features server --all-targets -- -D warnings
+      - name: Clippy, the GUI binary with MCP
+        timeout-minutes: 20
+        run: |
+          echo $$ | sudo tee /sys/fs/cgroup/ci-clippy/cgroup.procs >/dev/null
+          cargo clippy -p ironteams --bins --features mcp -- -D warnings
 
   # The Linux tests. The job is named `check` so test-build.yml restores this job's cache.
   check:
