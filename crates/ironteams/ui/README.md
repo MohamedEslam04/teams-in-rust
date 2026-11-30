@@ -40,7 +40,7 @@ The window has three colour regions, each a full set of colours: the content are
 rail, the sidebar, the chat list) and the call screen. A set is a `Tokens` struct
 (`tokens/types.slint`: 49 colours from `bg` to `shimmer`, and `dark`), and `Theme` holds one per
 region: `Theme.content`, `Theme.nav` and `Theme.call`. Rust sets all three, with the non-colour
-properties (`font-scale`, `compact`, `high-contrast`, `reduced-motion`, `h24`), through one
+properties (`font-scale`, `compact`, `high-contrast`, `reduced-motion`, `h24`, `font-code`, `font-ui`), through one
 function, `apply_look` (`src/ui/settings/push.rs`), for the main window and each chat popout.
 In the four built-in palettes the nav is the content set on the content's `panel`, and the call
 screen is the content set.
@@ -213,10 +213,52 @@ write it) and callbacks:
 - `AppKeys` (`organisms/app_keys.slint`): the keyboard shortcuts and Esc, around the content.
 - `AppTopBar`, `AppRail`: the top bar and the app bar.
 - `ChatPaneHeader`, `MessagePane`, `NoticeBanner`: the conversation's header, messages and notice.
+  `MessagePane` ends with a button bar of constant height (44px, `bar-height`) in the layout flow:
+  "↑ New messages" (chats), "↑ Jump to first" and "↓ Jump to newest", left to right. The bar is
+  always there; buttons come and go inside it, and the list (and the Posts tab's `ChannelPosts`)
+  ends above it, so a button is never over a message and the list's height never changes with
+  the buttons. "Jump to first" sends `PeopleStore.command("jump-first", "")` in a chat and
+  `ChannelStore.command("jump-first", "")` in the Posts tab, and hides once the first message
+  (or post) shows at its end of the list (`at-first`). The Posts list reports its pinned state as
+  `ChannelPosts.at-newest`, which decides "Jump to newest" there. The pane's loading line (with
+  Stop, and the error line with Retry) serves the Posts tab too, below its "Post in channel" bar
+  (above the button bar with the newest posts on top); `ChannelPosts` has no line of its own.
+  Home, End and Ctrl+Home (keyboard in the pane) work in the Posts tab: `oldest-tick`, the scroll
+  tick and `ChannelStore.command("jump-first", "")`. With `window-anchored` the Posts list is never
+  pinned and calls `load-newer` within 1.5 screens of its newer end (at most once per 700 ms); it
+  scrolls to `ChannelStore.land-index` when `land-tick` changes (a jump's landing).
 - `organisms/chat_overlays.slint`: the message menu, Seen by, reaction picker, Forward,
   participants and person-card layers.
 - `organisms/app_dialogs.slint`: the small dialogs over a scrim (leave, remove history, add a
-  tab, leave a channel, reminders, section name, the OneDrive picker).
+  tab, leave a channel, reminders, section name, the OneDrive picker, and AI access: the
+  overview, the first-time explainer, the connect dialog and the Team menu's bulk confirmation;
+  the last two AI access layers sit at z 50 and 51, over the Teams page that the Team menu also
+  opens from).
+- `organisms/ai_access.slint`: AI access (docs/designs/mcp-access-control.md): `AiAccessStore`
+  (the contract with the backend), `AiAccessChip` (the header badge "AI: Blocked / Can read / Can
+  read and draft", greyed with its reason when paused), `AiAccessLevels` (the three radio rows),
+  `AiAttachmentsToggle` (a chat's "Let AI open images, files and voice messages" switch with its
+  one-line warning, shown only above Blocked and never for a channel: in the popover, the chat
+  list menu's AI view, the meeting control and, per chat row, the overview),
+  `AiAccessMenu` (the popover), `AiAccessControl` (chip and popover, fed by properties so the
+  pop-out window can use it), `AiAccessHeaderChip` (the main window's, fed by the store; in a
+  channel's header it is `read-only`: channels are Blocked or Can read, so the levels, menu and
+  control take `read-only` and offer two rows),
+  `AiMeetingAccess` (the full event view's control: the setting of a meeting is its Teams chat's, so
+  it is the same chip set on `CalStore.peek.meeting-chat`, or the reason when the event has no chat;
+  it asks for the chat's level with the `open-meeting` command and reads `meeting-id` and
+  `meeting-level`, apart from `target-*` so it never moves the open chat's chip) and the
+  `AiOverviewCard` (with "Undo last change" for the last bulk change while `can-undo-bulk`),
+  `AiExplainerCard`, `AiConnectCard` and `AiBulkCard` (the Team menu's "Let AI read all
+  channels…": "Let AI read N channels of <team>?" with the names from `bulk-names`; its buttons
+  send `team-channels-confirm` or `team-channels-cancel` and close it). **Everything is hidden when
+  `AiAccessStore.available` is false** (the default, and what a build without the `mcp` feature
+  shows): the chip in `ChatPaneHeader`, "AI access…" in the chat list's `ItemMenu`, the three
+  palette entries (`hidden: !AiAccessStore.available`), "Let AI read all channels…" in
+  `team_menu.slint` and the four layers in `app.slint` each test it; a new place that shows AI
+  access must too. The pop-out window (`ChatWindow`) has
+  stores of its own: it takes `ai-available`, `ai-level` and `ai-paused-text` and reports
+  `ai-set-level(string)`, which Rust forwards.
 
 `Composer` keeps the text box, its keys and the popups' state; `ComposerToolbar`,
 `ComposerAttachments`, `ImportanceTag` and `organisms/composer_popups.slint` (emoji suggestions,

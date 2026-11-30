@@ -19,7 +19,9 @@ mod record;
 mod stretch;
 
 pub use decode::decode;
-pub use encode::{encode_m4a, encoder_available, ffmpeg_program, ffmpeg_runs, no_console};
+pub use encode::{
+    encode_m4a, encoder_available, ffmpeg_program, ffmpeg_runs, no_console, set_downloaded_ffmpeg,
+};
 pub use peaks::peaks;
 pub use play::{Player, PlayerState};
 pub use record::{MAX_DURATION, Recorder};
@@ -30,8 +32,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// `ffmpeg` was not found (looked at `IRONTEAMS_FFMPEG`, then `PATH`). The UI should say
-    /// "Install ffmpeg to send voice messages".
+    /// `ffmpeg` was not found (see [`ffmpeg_program`] for where it looks). On Linux the app
+    /// offers to download it; elsewhere it says "Install ffmpeg to send voice messages".
     #[error("ffmpeg is not installed, it is needed to encode voice messages")]
     EncoderMissing,
     #[error("encode: {0}")]

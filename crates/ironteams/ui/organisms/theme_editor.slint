@@ -1,0 +1,910 @@
+// The dialogs of custom themes (docs/designs/theme-engine.md, PR 4): the editor for a new theme, an
+// edit and an import preview, and the two small ones, Import (paste a theme line) and Rename. They
+// read `SettingsStore.editor-*` and send `editor-*` and `theme-*` commands (`ui/settings/themes.rs`).
+import { ScrollView } from "std-widgets.slint";
+import { Tokens } from "../tokens/types.slint";
+import { Theme } from "../tokens/theme.slint";
+import { SettingsStore, SBaseRow } from "../stores/settings_store.slint";
+import { DialogFrame } from "../atoms/dialog_frame.slint";
+import { Field, FieldVariant } from "../atoms/field.slint";
+import { Check } from "../atoms/check.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+import { ColourPicker } from "../atoms/colour_picker.slint";
+import { Icon } from "../atoms/widgets.slint";
+import { Fixed } from "../tokens/fixed.slint";
+import { MenuColumn, MenuItem } from "../atoms/menu.slint";
+
+// The hex box of a colour: it shows the colour stored, also after the user typed something else.
+component HexField inherits Field {
+    in property <string> hex;
+    text: root.hex;
+    changed hex => { root.text = root.hex; }
+}
+
+// The 8 base colours, in the order of `editor-rows`: each one's name and, for the preview's caption,
+// what it mainly changes. The second list follows `derive()` in crates/appearance/src/themes.rs
+// (which token comes from which base colour) and the rings drawn by `ThemePreview`: change the
+// three together.
+global ThemeParts {
+    pure function name(i: int) -> string {
+        return i == 0 ? @tr("Nav background")
+            : i == 1 ? @tr("Nav text")
+            : i == 2 ? @tr("Nav selected item")
+            : i == 3 ? @tr("Content background")
+            : i == 4 ? @tr("Content text")
+            : i == 5 ? @tr("Accent")
+            : i == 6 ? @tr("Mention highlight")
+            : @tr("Unread badge");
+    }
+    pure function parts(i: int) -> string {
+        return i == 0 ? @tr("the rail and chat list background")
+            : i == 1 ? @tr("the chat list names and the rail labels")
+            : i == 2 ? @tr("the selected chat")
+            : i == 3 ? @tr("the content area, the top bar and the message box")
+            : i == 4 ? @tr("the messages, the chat name and the message box text")
+            : i == 5 ? @tr("the Send button, links, the active app, the logo and your messages")
+            : i == 6 ? @tr("the @mention text")
+            : @tr("the unread badges");
+    }
+}
+
+// One base colour: its name, the hex box and the picker. An import preview shows the hex only.
+// The preview rings the parts of a colour (`SettingsStore.editor-focus`) while the pointer is over
+// its row or its picker was moved (`editor-hover`), and while its hex box has the keyboard focus
+// (`editor-typing`); the store picks between the two, the pointer first. Each row only clears what
+// it set itself, so leaving one row never blanks another. The pointer is seen by a TouchArea that
+// holds the row's parts: a TouchArea sees the pointer before its children do, so the hex box and the
+// picker do not hide it (one behind them would not see it).
+component ThemeColourRow inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <int> index;
+    in property <SBaseRow> entry;
+    in property <bool> readonly;
+    property <string> name: ThemeParts.name(root.index);
+    property <bool> hex-focus: hex-box.has-focus;
+    property <bool> pointed: over.has-hover;
+    changed hex-focus => {
+        if root.hex-focus {
+            SettingsStore.editor-typing = root.index;
+        } else if SettingsStore.editor-typing == root.index {
+            SettingsStore.editor-typing = -1;
+        }
+    }
+    changed pointed => {
+        if root.pointed {
+            SettingsStore.editor-hover = root.index;
+        } else if SettingsStore.editor-hover == root.index {
+            SettingsStore.editor-hover = -1;
+        }
+    }
+    height: 66px;
+    over := TouchArea {
+        VerticalLayout {
+            spacing: 4px;
+            Text { text: root.name; color: root.c.fg; font-size: Theme.font-body; font-weight: 600; accessible-role: none; }
+            HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    width: 96px;
+                    hex-box := HexField {
+                        c: root.c;
+                        variant: FieldVariant.bare;
+                        placeholder: @tr("{}: hex colour", root.name);
+                        hex: root.entry.hex;
+                        committed(t) => {
+                            SettingsStore.command("editor-hex", SettingsStore.j2("" + root.index, t));
+                            self.text = root.entry.hex;
+                        }
+                    }
+                }
+                if !root.readonly: ColourPicker {
+                    c: root.c;
+                    label: root.name;
+                    l: root.entry.l;
+                    chroma: root.entry.c;
+                    hue: root.entry.h;
+                    colour: root.entry.colour;
+                    edited(l, ch, h) => { SettingsStore.editor-hover = root.index; SettingsStore.command("editor-lch", SettingsStore.j4("" + root.index, "" + l, "" + ch, "" + h)); }
+                }
+                if root.readonly: Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    y: 3px;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: root.c.border;
+                    background: root.entry.colour;
+                }
+            }
+        }
+    }
+}
+
+// A ring round a part of the preview: a dark line outside a light one, so it shows on any colours.
+// It is drawn inside the part's rectangle (the last child of the part, so it is on top).
+component PreviewRing inherits Rectangle {
+    in property <bool> on;
+    in property <length> ring-radius: 4px;
+    visible: root.on;
+    border-radius: root.ring-radius;
+    border-width: 2px;
+    border-color: Fixed.black-cc;
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: max(0px, root.width - 4px);
+        height: max(0px, root.height - 4px);
+        border-radius: max(0px, root.ring-radius - 2px);
+        border-width: 2px;
+        border-color: Fixed.white;
+    }
+}
+
+// One app on the preview's rail: an icon over its label, the active one in the accent with a bar
+// at the start edge, and an optional unread badge.
+component PreviewRailItem inherits Rectangle {
+    in property <Tokens> c;
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> active;
+    in property <string> badge;
+    in property <bool> compact;
+    // Rings: the whole entry, and the badge.
+    in property <bool> ring;
+    in property <bool> badge-ring;
+    height: root.compact ? 34px : 46px;
+    Rectangle {
+        x: Theme.rtl ? root.width - self.width : 0px;
+        y: 6px;
+        width: 3px;
+        height: 22px;
+        border-radius: 2px;
+        background: root.active ? root.c.accent : transparent;
+    }
+    Icon {
+        c: root.c;
+        source: root.icon;
+        tint: root.active ? root.c.accent : root.c.fg-muted;
+        width: 20px;
+        height: 20px;
+        x: (root.width - self.width) / 2;
+        y: root.compact ? 7px : 4px;
+    }
+    if !root.compact: Text {
+        y: 27px;
+        width: root.width;
+        text: root.label;
+        color: root.active ? root.c.accent : root.c.fg-muted;
+        font-size: 10px * Theme.font-scale;
+        horizontal-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+    if root.badge != "": Rectangle {
+        x: root.width / 2 + 2px;
+        y: 1px;
+        width: 15px;
+        height: 15px;
+        border-radius: 8px;
+        background: root.c.unread-badge;
+        Text { text: root.badge; color: root.c.on-badge; font-size: 9px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+        PreviewRing { x: -4px; y: -4px; width: 23px; height: 23px; ring-radius: 12px; on: root.badge-ring; }
+    }
+    PreviewRing { on: root.ring; }
+}
+
+// One chat of the preview's list: an avatar with its presence dot, the name (bold when unread, with
+// the unread badge) and the selected or hovered look of the real row.
+component PreviewChatRow inherits Rectangle {
+    in property <Tokens> c;
+    in property <string> name;
+    in property <string> initials;
+    in property <color> dot;
+    in property <bool> unread;
+    in property <bool> selected;
+    in property <bool> hovered;
+    // Rings: the whole row, and the badge.
+    in property <bool> ring;
+    in property <bool> badge-ring;
+    property <length> room: root.unread ? 28px : 0px;
+    border-radius: 4px;
+    background: root.selected ? root.c.selected : root.hovered ? root.c.surface-hover : transparent;
+    Rectangle {
+        x: Theme.rtl ? root.width - 6px - self.width : 6px;
+        y: (root.height - self.height) / 2;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: root.c.accent-strong;
+        Text { text: root.initials; color: root.c.on-accent; font-size: 9px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+        Rectangle {
+            x: parent.width - 8px;
+            y: parent.height - 8px;
+            width: 9px;
+            height: 9px;
+            border-radius: 5px;
+            border-width: 1px;
+            border-color: root.c.bg;
+            background: root.dot;
+        }
+    }
+    Text {
+        x: Theme.rtl ? 6px + root.room : 34px;
+        width: max(0px, root.width - 40px - root.room);
+        height: root.height;
+        text: root.name;
+        color: root.c.fg;
+        font-size: 12px * Theme.font-scale;
+        font-weight: root.unread ? 700 : 400;
+        horizontal-alignment: Theme.start-align;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+    if root.unread: Rectangle {
+        x: Theme.rtl ? 2px : root.width - self.width - 2px;
+        y: (root.height - self.height) / 2;
+        width: 26px;
+        height: 26px;
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: root.c.unread-badge;
+            Text { text: "3"; color: root.c.on-badge; font-size: 10px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+        }
+        PreviewRing { on: root.badge-ring; ring-radius: 13px; }
+    }
+    PreviewRing { on: root.ring; }
+}
+
+// The preview: a small copy of the whole app, drawn with the two regions of the theme being built:
+// the nav (`SettingsStore.editor-nav`) for the rail and the chat list, and the content region
+// (`SettingsStore.editor-content`) for the top bar, the chat header, the messages and the composer.
+// It mirrors the real layout (AppRail, AppTopBar, Sidebar, the chat header, MessageRow, Composer):
+// when those screens change, change this too. In a short preview (`compact`) the chat header, the
+// date divider, the rail labels and the first message are left out (your message and the mention
+// stay, they carry the accent, the link and the mention colour). Texts elide and never wrap, so a
+// large font size keeps the layout; right to left moves the rail to the right edge and flips the
+// bubbles and what is inside them.
+// The colour in focus (`SettingsStore.editor-focus`) gets a ring round the parts it changes. Which
+// parts follow `derive()` in crates/appearance/src/themes.rs, as listed in `ThemeParts`: change the
+// rings, that list and `derive()` together.
+component ThemePreview inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    property <int> f: SettingsStore.editor-focus;
+    // "<colour>: mainly changes <parts>" for the colour in focus, "" for none.
+    out property <string> caption: root.f < 0 ? "" : @tr("{}: mainly changes {}", ThemeParts.name(root.f), ThemeParts.parts(root.f));
+    property <bool> compact: root.height < 220px;
+    property <length> bar-h: root.compact ? 26px : 32px;
+    property <length> rail-w: 54px;
+    property <length> list-w: min(170px, max(110px, root.width * 0.3));
+    property <length> row-h: root.compact ? 26px : 30px;
+    property <length> bubble-h: root.compact ? 24px : 28px;
+    // Where a part of width `w` goes inside `total` when it sits `x` from the start edge.
+    pure function mirror(x: length, w: length, total: length) -> length {
+        return Theme.rtl ? total - x - w : x;
+    }
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.c.border;
+    clip: true;
+    background: SettingsStore.editor-content.bg;
+    accessible-role: groupbox;
+    accessible-label: @tr("Theme preview");
+    accessible-description: root.caption;
+
+    // The top bar.
+    Rectangle {
+        y: 0px;
+        height: root.bar-h;
+        background: SettingsStore.editor-content.topbar;
+        Rectangle {
+            width: min(28px, parent.height - 2px);
+            height: self.width;
+            x: root.mirror(6px, self.width, root.width);
+            y: (parent.height - self.height) / 2;
+            Image { source: @image-url("../icons/logo.svg"); colorize: SettingsStore.editor-content.accent; width: 18px; height: 18px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+            PreviewRing { on: root.f == 5; }
+        }
+        Rectangle {
+            width: max(60px, min(220px, root.width - 120px));
+            height: parent.height - 10px;
+            x: (root.width - self.width) / 2;
+            y: 5px;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: SettingsStore.editor-content.border;
+            background: SettingsStore.editor-content.panel;
+            Image { source: @image-url("../icons/search.svg"); colorize: SettingsStore.editor-content.fg-subtle; width: 12px; height: 12px; x: root.mirror(8px, self.width, parent.width); y: (parent.height - self.height) / 2; }
+            Text {
+                x: root.mirror(26px, self.width, parent.width);
+                width: max(0px, parent.width - 34px);
+                height: parent.height;
+                text: @tr("Search");
+                color: SettingsStore.editor-content.fg-subtle;
+                font-size: 11px * Theme.font-scale;
+                horizontal-alignment: Theme.start-align;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: none;
+            }
+        }
+        PreviewRing { on: root.f == 3; ring-radius: 0px; }
+    }
+
+    // The rail.
+    rail := Rectangle {
+        x: root.mirror(0px, self.width, root.width);
+        y: root.bar-h;
+        width: root.rail-w;
+        height: root.height - root.bar-h;
+        background: SettingsStore.editor-nav.rail;
+        VerticalLayout {
+            padding-top: 6px;
+            alignment: start;
+            PreviewRailItem { c: SettingsStore.editor-nav; icon: @image-url("../icons/activity.svg"); label: @tr("Activity"); badge: "2"; compact: root.compact; ring: root.f == 1; badge-ring: root.f == 7; }
+            PreviewRailItem { c: SettingsStore.editor-nav; icon: @image-url("../icons/chat.svg"); label: @tr("Chat"); active: true; compact: root.compact; ring: root.f == 1 || root.f == 5; }
+            PreviewRailItem { c: SettingsStore.editor-nav; icon: @image-url("../icons/calendar.svg"); label: @tr("Calendar"); compact: root.compact; ring: root.f == 1; }
+        }
+        PreviewRing { on: root.f == 0; ring-radius: 0px; }
+    }
+
+    // The chat list: an unread chat, the selected chat, a hovered row and a plain one.
+    Rectangle {
+        x: root.mirror(root.rail-w, self.width, root.width);
+        y: root.bar-h;
+        width: root.list-w;
+        height: root.height - root.bar-h;
+        background: SettingsStore.editor-nav.bg;
+        VerticalLayout {
+            padding: 6px;
+            spacing: 2px;
+            alignment: start;
+            if !root.compact: Rectangle {
+                height: 26px;
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: @tr("Chat");
+                    color: SettingsStore.editor-nav.fg;
+                    font-size: 14px * Theme.font-scale;
+                    font-weight: 700;
+                    horizontal-alignment: Theme.start-align;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+                ring-title := PreviewRing { on: root.f == 1; ring-radius: 4px; }
+            }
+            PreviewChatRow { c: SettingsStore.editor-nav; height: root.row-h; name: @tr("Design team"); initials: "DT"; dot: SettingsStore.editor-nav.presence-available; unread: true; ring: root.f == 1; badge-ring: root.f == 7; }
+            PreviewChatRow { c: SettingsStore.editor-nav; height: root.row-h; name: @tr("Alex Morgan"); initials: "AM"; dot: SettingsStore.editor-nav.presence-busy; selected: true; ring: root.f == 1 || root.f == 2; }
+            PreviewChatRow { c: SettingsStore.editor-nav; height: root.row-h; name: @tr("Project updates"); initials: "PU"; dot: SettingsStore.editor-nav.presence-away; hovered: true; ring: root.f == 1; }
+            PreviewChatRow { c: SettingsStore.editor-nav; height: root.row-h; name: @tr("Sam Lee"); initials: "SL"; dot: SettingsStore.editor-nav.presence-offline; ring: root.f == 1; }
+        }
+        PreviewRing { on: root.f == 0; ring-radius: 0px; }
+    }
+
+    // The chat: its header, the messages and the composer.
+    Rectangle {
+        x: root.mirror(root.rail-w + root.list-w, self.width, root.width);
+        y: root.bar-h;
+        width: root.width - root.rail-w - root.list-w;
+        height: root.height - root.bar-h;
+        background: SettingsStore.editor-content.bg;
+        VerticalLayout {
+            if !root.compact: Rectangle {
+                height: 30px;
+                Rectangle {
+                    x: root.mirror(6px, self.width, parent.width);
+                    y: (parent.height - self.height) / 2;
+                    width: min(name-text.preferred-width + 20px, max(0px, parent.width - 80px));
+                    height: 26px;
+                    name-text := Text {
+                        x: 10px;
+                        width: max(0px, parent.width - 20px);
+                        text: @tr("Alex Morgan");
+                        color: SettingsStore.editor-content.fg;
+                        font-size: 13px * Theme.font-scale;
+                        font-weight: 700;
+                        horizontal-alignment: Theme.start-align;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        accessible-role: none;
+                    }
+                    PreviewRing { on: root.f == 4; }
+                }
+                Image { source: @image-url("../icons/video.svg"); colorize: SettingsStore.editor-content.fg-muted; width: 16px; height: 16px; x: Theme.rtl ? 32px : parent.width - 48px; y: (parent.height - self.height) / 2; }
+                Image { source: @image-url("../icons/call-direct.svg"); colorize: SettingsStore.editor-content.fg-muted; width: 16px; height: 16px; x: Theme.rtl ? 10px : parent.width - 26px; y: (parent.height - self.height) / 2; }
+                Rectangle { y: parent.height - 1px; height: 1px; background: SettingsStore.editor-content.border; }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+                VerticalLayout {
+                    padding: root.compact ? 4px : 8px;
+                    spacing: root.compact ? 4px : 6px;
+                    alignment: start;
+                    if !root.compact: Rectangle {
+                        height: 14px;
+                        Rectangle { y: 7px; height: 1px; background: SettingsStore.editor-content.border; }
+                        Rectangle {
+                            x: (parent.width - self.width) / 2;
+                            width: day.preferred-width + 12px;
+                            background: SettingsStore.editor-content.bg;
+                            day := Text { text: @tr("Today"); color: SettingsStore.editor-content.fg-subtle; font-size: 10px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                        }
+                    }
+                    // Someone else's message (left out in a short preview).
+                    if !root.compact: HorizontalLayout {
+                        alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                        other := Rectangle {
+                            height: root.bubble-h;
+                            width: min(other-text.preferred-width + 20px, parent.width * 0.85);
+                            border-radius: 6px;
+                            clip: true;
+                            background: SettingsStore.editor-content.bubble-other;
+                            other-text := Text {
+                                x: 10px;
+                                width: max(0px, parent.width - 20px);
+                                height: parent.height;
+                                text: @tr("Are you around?");
+                                color: SettingsStore.editor-content.fg;
+                                font-size: 12px * Theme.font-scale;
+                                horizontal-alignment: Theme.start-align;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+                            PreviewRing { on: root.f == 4; ring-radius: 6px; }
+                        }
+                    }
+                    // Your message: a text and a link, placed by hand so that right to left puts the
+                    // text first at the right and the link after it.
+                    HorizontalLayout {
+                        alignment: Theme.rtl ? LayoutAlignment.start : LayoutAlignment.end;
+                        mine := Rectangle {
+                            height: root.bubble-h;
+                            width: min(plan-text.preferred-width + link-text.preferred-width + 36px, parent.width * 0.85);
+                            border-radius: 6px;
+                            clip: true;
+                            background: SettingsStore.editor-content.bubble-mine;
+                            plan-text := Text {
+                                x: root.mirror(10px, self.width, parent.width);
+                                width: min(self.preferred-width, max(0px, parent.width - 20px));
+                                height: parent.height;
+                                text: @tr("Here is the plan:");
+                                color: SettingsStore.editor-content.fg;
+                                font-size: 12px * Theme.font-scale;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+                            link := Rectangle {
+                                x: root.mirror(14px + plan-text.width, self.width, parent.width);
+                                width: min(link-text.preferred-width + 12px, max(0px, parent.width - 24px - plan-text.width));
+                                height: parent.height;
+                                link-text := Text {
+                                    x: 6px;
+                                    width: max(0px, parent.width - 12px);
+                                    height: parent.height;
+                                    text: "ironteams.dev/plan";
+                                    color: SettingsStore.editor-content.accent;
+                                    font-size: 12px * Theme.font-scale;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    accessible-role: none;
+                                }
+                                PreviewRing { on: root.f == 5; ring-radius: 6px; }
+                            }
+                            PreviewRing { on: root.f == 4 || root.f == 5; ring-radius: 6px; }
+                        }
+                    }
+                    // A message with an @mention and inline code: three parts placed by hand, as above.
+                    HorizontalLayout {
+                        alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                        mention := Rectangle {
+                            // Width of the @mention, where the text starts and its width, where the code
+                            // starts and its width (all from the start edge, clipped to the bubble).
+                            property <length> mw: min(mention-text.preferred-width + 12px, max(0px, self.width - 20px));
+                            property <length> cx: 14px + self.mw;
+                            property <length> cw: min(check-text.preferred-width, max(0px, self.width - 10px - self.cx));
+                            property <length> kx: self.cx + self.cw + 4px;
+                            property <length> kw: min(code-text.preferred-width + 8px, max(0px, self.width - 10px - self.kx));
+                            height: root.bubble-h;
+                            width: min(mention-text.preferred-width + check-text.preferred-width + code-text.preferred-width + 48px, parent.width * 0.85);
+                            border-radius: 6px;
+                            clip: true;
+                            background: SettingsStore.editor-content.bubble-mention;
+                            Rectangle {
+                                x: root.mirror(10px, self.width, parent.width);
+                                width: mention.mw;
+                                height: parent.height;
+                                mention-text := Text {
+                                    x: 6px;
+                                    width: max(0px, parent.width - 12px);
+                                    height: parent.height;
+                                    text: @tr("@Alex");
+                                    color: SettingsStore.editor-content.mention;
+                                    font-size: 12px * Theme.font-scale;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    accessible-role: none;
+                                }
+                                PreviewRing { on: root.f == 6; ring-radius: 6px; }
+                            }
+                            check-text := Text {
+                                x: root.mirror(mention.cx, self.width, parent.width);
+                                width: mention.cw;
+                                height: parent.height;
+                                text: @tr("can you check");
+                                color: SettingsStore.editor-content.fg;
+                                font-size: 12px * Theme.font-scale;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+                            code-box := Rectangle {
+                                x: root.mirror(mention.kx, self.width, parent.width);
+                                width: mention.kw;
+                                height: parent.height;
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    height: 18px;
+                                    border-radius: 3px;
+                                    background: SettingsStore.editor-content.code-bg;
+                                    code-text := Text {
+                                        x: 4px;
+                                        width: max(0px, parent.width - 8px);
+                                        height: parent.height;
+                                        text: "fix.rs";
+                                        color: SettingsStore.editor-content.fg;
+                                        font-size: 11px * Theme.font-scale;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        accessible-role: none;
+                                    }
+                                }
+                            }
+                            PreviewRing { on: root.f == 4 || root.f == 5; ring-radius: 6px; }
+                        }
+                    }
+                }
+                PreviewRing { on: root.f == 3; ring-radius: 0px; }
+            }
+            composer := Rectangle {
+                height: root.compact ? 40px : 48px;
+                composer-box := Rectangle {
+                    x: 8px;
+                    y: 6px;
+                    width: parent.width - 16px;
+                    height: parent.height - 12px;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: SettingsStore.editor-content.border;
+                    background: SettingsStore.editor-content.surface;
+                    placeholder := Text {
+                        x: Theme.rtl ? 66px : 10px;
+                        width: max(0px, parent.width - 76px);
+                        height: parent.height;
+                        text: @tr("Type a message");
+                        color: SettingsStore.editor-content.fg-subtle;
+                        font-size: 12px * Theme.font-scale;
+                        horizontal-alignment: Theme.start-align;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        accessible-role: none;
+                    }
+                    // The ring of the placeholder hugs the text, at the side the text starts from.
+                    ring-placeholder := PreviewRing {
+                        width: min(placeholder.preferred-width + 12px, placeholder.width + 8px);
+                        height: min(20px, parent.height - 4px);
+                        x: Theme.rtl ? placeholder.x + placeholder.width + 4px - self.width : placeholder.x - 4px;
+                        y: (parent.height - self.height) / 2;
+                        on: root.f == 4;
+                        ring-radius: 4px;
+                    }
+                    send := Rectangle {
+                        x: Theme.rtl ? 5px : parent.width - self.width - 5px;
+                        y: (parent.height - self.height) / 2;
+                        width: 52px;
+                        height: min(24px, parent.height - 8px);
+                        border-radius: 4px;
+                        background: SettingsStore.editor-content.accent;
+                        Text { text: @tr("Send"); color: SettingsStore.editor-content.on-accent; font-size: 11px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                        ring-send := PreviewRing { on: root.f == 5; ring-radius: 4px; }
+                    }
+                    ring-box := PreviewRing { on: root.f == 3; ring-radius: 6px; }
+                }
+            }
+        }
+    }
+}
+
+// The editor: the name, the 8 colours, the preview and the contrast report. In `import` mode the
+// colours are only shown, with the pasted line and, for a line that was refused, the sentence.
+export component ThemeEditorLayer inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    // A dialog of 900px or more puts the colours (460px) and the preview side by side, the preview
+    // on the far side (the left in right-to-left); a narrower one stacks the preview above them.
+    property <length> dialog-w: min(1040px, root.width - 32px);
+    property <length> dialog-h: min(root.height - 32px, 800px);
+    property <bool> wide: root.dialog-w >= 900px;
+    // An import whose line was refused shows the sentence alone.
+    property <bool> show-preview: SettingsStore.editor-mode != "import" || SettingsStore.editor-error == "";
+    property <length> colours-w: 460px;
+    property <length> gap: 16px;
+    background: root.c.scrim;
+    TouchArea { }
+    FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { SettingsStore.command("editor-cancel", ""); return accept; }
+            reject
+        }
+        DialogFrame {
+            c: root.c;
+            title: SettingsStore.editor-mode == "import" ? @tr("Import theme") : SettingsStore.editor-mode == "edit" ? @tr("Edit theme") : @tr("New custom theme");
+            dialog-width: root.dialog-w;
+            height: root.dialog-h;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            close => { SettingsStore.command("editor-cancel", ""); }
+            body := Rectangle {
+                vertical-stretch: 1;
+                // The caption under the preview (two lines, so a long list of parts is not cut), and
+                // (narrow) the height of what sits above the colours: the preview and its caption,
+                // at most 45% of the body so that the colours keep room, and the preview's share.
+                property <length> caption-h: Theme.font-small * 2.6 + 4px;
+                property <length> preview-h: clamp(140px, root.dialog-h * 0.3, 240px);
+                property <length> above-h: root.show-preview && !root.wide ? min(self.preview-h + 6px + self.caption-h + 8px, self.height * 0.45) : 0px;
+                if root.show-preview: Rectangle {
+                    x: root.wide ? (Theme.rtl ? 0px : root.colours-w + root.gap) : 0px;
+                    // At the top: with a height and no `y`, Slint centres it, and the narrow
+                    // preview then slid down over the colours.
+                    y: 0px;
+                    width: root.wide ? max(0px, body.width - root.colours-w - root.gap) : body.width;
+                    height: root.wide ? body.height : body.above-h;
+                    VerticalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        preview := ThemePreview {
+                            c: root.c;
+                            height: root.wide ? max(0px, min(520px, body.height - body.caption-h - 6px)) : max(0px, body.above-h - body.caption-h - 14px);
+                        }
+                        caption := Text {
+                            height: body.caption-h;
+                            text: preview.caption;
+                            color: root.c.fg-muted;
+                            font-size: Theme.font-small;
+                            wrap: word-wrap;
+                            horizontal-alignment: Theme.start-align;
+                            vertical-alignment: top;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
+                    }
+                }
+                colours := ScrollView {
+                    x: root.wide && root.show-preview && Theme.rtl ? body.width - root.colours-w : 0px;
+                    y: body.above-h;
+                    width: root.wide && root.show-preview ? root.colours-w : body.width;
+                    height: max(0px, body.height - body.above-h);
+                    VerticalLayout {
+                        spacing: 12px;
+                        padding-right: 12px;
+                        Field {
+                            c: root.c;
+                            label: @tr("Name");
+                            text: SettingsStore.editor-name;
+                            autofocus: SettingsStore.editor-mode != "import";
+                            edited(t) => {
+                                SettingsStore.command("editor-name", t);
+                                if self.text != SettingsStore.editor-name { self.text = SettingsStore.editor-name; }
+                            }
+                        }
+                        if SettingsStore.editor-mode == "import" && SettingsStore.editor-line != "": Text {
+                            text: SettingsStore.editor-line;
+                            color: root.c.fg-muted;
+                            font-size: 11px * Theme.font-scale;
+                            wrap: word-wrap;
+                            accessible-role: text;
+                            accessible-label: @tr("Theme line");
+                            accessible-value: self.text;
+                        }
+                        if SettingsStore.editor-error != "": Text {
+                            text: SettingsStore.share-error(SettingsStore.editor-error);
+                            color: root.c.danger-text;
+                            font-size: Theme.font-body;
+                            wrap: word-wrap;
+                            accessible-role: text;
+                            accessible-label: @tr("Problem");
+                            accessible-value: self.text;
+                        }
+                        if SettingsStore.editor-mode != "import" || SettingsStore.editor-error == "": VerticalLayout {
+                            spacing: 12px;
+                            for r[i] in SettingsStore.editor-rows: ThemeColourRow {
+                                c: root.c;
+                                index: i;
+                                entry: r;
+                                readonly: SettingsStore.editor-mode == "import";
+                            }
+                            Text { text: @tr("Contrast"); color: root.c.fg; font-size: Theme.font-body; font-weight: 600; accessible-role: none; }
+                            if SettingsStore.editor-failing.length == 0: Text {
+                                text: @tr("All contrast checks pass.");
+                                color: root.c.fg-muted;
+                                font-size: Theme.font-small;
+                                accessible-role: text;
+                                accessible-label: @tr("Contrast report");
+                                accessible-value: self.text;
+                            }
+                            for p in SettingsStore.editor-failing: Text {
+                                text: @tr("{} on {}: {}, needs {}", p.fg, p.bg, p.ratio, p.min);
+                                color: root.c.danger-text;
+                                font-size: Theme.font-small;
+                                wrap: word-wrap;
+                                accessible-role: text;
+                                accessible-label: @tr("Contrast report");
+                                accessible-value: self.text;
+                            }
+                            if SettingsStore.editor-adjusted.length > 0: Text {
+                                text: @tr("Colours moved to be readable (picked, then drawn):");
+                                color: root.c.fg-muted;
+                                font-size: Theme.font-small;
+                                wrap: word-wrap;
+                            }
+                            for a in SettingsStore.editor-adjusted: HorizontalLayout {
+                                height: 22px;
+                                spacing: 8px;
+                                Text { text: a.token; color: root.c.fg; font-size: Theme.font-small; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                Rectangle { width: 40px; border-radius: 4px; border-width: 1px; border-color: root.c.border; background: a.picked; accessible-role: none; }
+                                Rectangle { width: 40px; border-radius: 4px; border-width: 1px; border-color: root.c.border; background: a.drawn; accessible-role: none; }
+                            }
+                            Check {
+                                c: root.c;
+                                label: @tr("Keep my colours");
+                                hint: @tr("Draw the text colours as picked, even when they are hard to read.");
+                                checked: SettingsStore.editor-keep;
+                                toggled(on) => { SettingsStore.command("editor-keep", on ? "1" : "0"); }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.command("editor-cancel", ""); } }
+                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Save"); primary: true; enabled: SettingsStore.editor-can-save; clicked => { SettingsStore.command("editor-save", ""); } }
+            }
+        }
+    }
+}
+
+// Import: a line someone sent, pasted here. Preview opens the editor in `import` mode with it.
+export component ImportThemeLayer inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    background: root.c.scrim;
+    TouchArea { }
+    FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { SettingsStore.import-open = false; return accept; }
+            reject
+        }
+        DialogFrame {
+            c: root.c;
+            title: @tr("Import theme");
+            dialog-width: min(480px, root.width - 32px);
+            height: 250px;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            close => { SettingsStore.import-open = false; }
+            Text { text: @tr("Paste the theme line you were sent."); color: root.c.fg-muted; font-size: Theme.font-small; wrap: word-wrap; }
+            line := Field {
+                c: root.c;
+                variant: FieldVariant.bare;
+                multiline: true;
+                placeholder: @tr("Theme line");
+                autofocus: true;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.import-open = false; } }
+                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Preview"); primary: true; clicked => { SettingsStore.command("theme-import", line.text); } }
+            }
+        }
+    }
+}
+
+// Rename: the name of a custom theme.
+export component RenameThemeLayer inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    background: root.c.scrim;
+    TouchArea { }
+    FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { SettingsStore.rename-id = ""; return accept; }
+            reject
+        }
+        DialogFrame {
+            c: root.c;
+            title: @tr("Rename theme");
+            dialog-width: min(420px, root.width - 32px);
+            height: 190px;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            close => { SettingsStore.rename-id = ""; }
+            rename-field := Field {
+                c: root.c;
+                label: @tr("Name");
+                text: SettingsStore.rename-name;
+                autofocus: true;
+                accepted(t) => { SettingsStore.command("theme-rename", SettingsStore.j2(SettingsStore.rename-id, t)); }
+            }
+            Text {
+                text: SettingsStore.share-error(SettingsStore.editor-error);
+                color: root.c.danger-text;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: @tr("Problem");
+                accessible-value: self.text;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.rename-id = ""; } }
+                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Save"); primary: true; clicked => { SettingsStore.command("theme-rename", SettingsStore.j2(SettingsStore.rename-id, rename-field.text)); } }
+            }
+        }
+    }
+}
+
+// The "..." menu of a custom theme's tile: Edit, Copy theme, Rename and Delete, which asks first.
+// A page layer like Rename (a click anywhere else, or Esc, closes it), placed under the tile's button.
+export component ThemeTileMenuLayer inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    callback close();
+    init => { scope.focus(); }
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.close();
+            }
+        }
+    }
+    scope := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.close(); return accept; }
+            reject
+        }
+        MenuColumn {
+            c: root.c;
+            menu-width: 200px;
+            // The button is 28px wide: the menu ends at its right edge (starts at its left in RTL).
+            x: clamp(Theme.rtl ? SettingsStore.tile-menu-x - root.absolute-position.x : SettingsStore.tile-menu-x - root.absolute-position.x + 28px - self.width, 8px, max(8px, root.width - self.width - 8px));
+            y: clamp(SettingsStore.tile-menu-y - root.absolute-position.y, 8px, max(8px, root.height - self.height - 8px));
+            if !SettingsStore.tile-menu-confirm: MenuItem { c: root.c; label: @tr("Edit"); clicked => { SettingsStore.command("theme-edit", SettingsStore.tile-menu-id); root.close(); } }
+            if !SettingsStore.tile-menu-confirm: MenuItem { c: root.c; label: @tr("Copy theme"); clicked => { SettingsStore.command("theme-copy", SettingsStore.tile-menu-id); root.close(); } }
+            if !SettingsStore.tile-menu-confirm: MenuItem { c: root.c; label: @tr("Rename"); clicked => { SettingsStore.editor-error = ""; SettingsStore.rename-name = SettingsStore.tile-menu-name; SettingsStore.rename-id = SettingsStore.tile-menu-id; root.close(); } }
+            if !SettingsStore.tile-menu-confirm: MenuItem { c: root.c; label: @tr("Delete"); danger: true; clicked => { SettingsStore.tile-menu-confirm = true; } }
+            if SettingsStore.tile-menu-confirm: Text {
+                text: @tr("Delete \"{}\"?", SettingsStore.tile-menu-name);
+                color: root.c.fg;
+                font-size: Theme.font-body;
+                wrap: word-wrap;
+                accessible-role: text;
+            }
+            if SettingsStore.tile-menu-confirm: HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { root.close(); } }
+                Button { c: root.c; variant: ButtonVariant.settings; label: @tr("Delete"); danger: true; clicked => { SettingsStore.command("theme-delete", SettingsStore.tile-menu-id); root.close(); } }
+            }
+        }
+    }
+}

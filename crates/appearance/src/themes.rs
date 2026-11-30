@@ -151,10 +151,26 @@ static BUILTINS: LazyLock<Vec<ThemeDef>> = LazyLock::new(|| {
             ],
             None,
         ),
+        def(
+            "builtin:aubergine",
+            "Aubergine",
+            [
+                0x3f0e40, 0xffffff, 0x1164a3, 0xffffff, 0x1d1c1d, 0x1264a3, 0x1264a3, 0xcd2553,
+            ],
+            None,
+        ),
+        def(
+            "builtin:aubergine-night",
+            "Aubergine Night",
+            [
+                0x19171d, 0xd1d2d3, 0x1164a3, 0x1a1d21, 0xd1d2d3, 0x1d9bd1, 0x1d9bd1, 0xcd2553,
+            ],
+            None,
+        ),
     ]
 });
 
-/// The ten built-in themes, IronTeams Dark and Light first.
+/// The twelve built-in themes, IronTeams Dark and Light first.
 pub fn builtins() -> &'static [ThemeDef] {
     &BUILTINS
 }
@@ -301,6 +317,10 @@ fn copy_content_tokens(nav: &mut Tokens, content: &Tokens) {
 }
 
 /// Every token of both regions from the 8 base colours, by proportional lightness steps in OKLCH.
+///
+/// Which parts of the app each base colour changes is shown by the theme editor's preview (the
+/// rings of `ThemePreview` and the `ThemeParts` list in `ui/organisms/theme_editor.slint`): when
+/// a base colour starts or stops feeding a token here, change them too.
 pub fn derive(base: &Base) -> RegionSet {
     let [nav_bg, nav_fg, nav_selected, bg, fg, accent, mention, badge] = base.0;
     let mut content = region(bg, fg, badge, kind_of(bg));
@@ -920,7 +940,7 @@ mod tests {
     // -- built-ins ----------------------------------------------------------------------------
 
     #[test]
-    fn the_ten_builtins_have_the_listed_ids_names_and_kinds() {
+    fn the_twelve_builtins_have_the_listed_ids_names_and_kinds() {
         use ResolvedTheme::{Dark, Light};
         let want = [
             ("builtin:dark", "IronTeams Dark", Dark, Dark),
@@ -933,6 +953,8 @@ mod tests {
             ("builtin:glacier", "Glacier", Light, Light),
             ("builtin:graphite", "Graphite", Dark, Dark),
             ("builtin:orchard", "Orchard", Light, Dark),
+            ("builtin:aubergine", "Aubergine", Light, Dark),
+            ("builtin:aubergine-night", "Aubergine Night", Dark, Dark),
         ];
         assert_eq!(builtins().len(), want.len());
         for (d, (id, name, content, nav)) in builtins().iter().zip(want) {
@@ -992,7 +1014,10 @@ mod tests {
 
     #[test]
     fn derived_builtins_pass_every_pair_without_adjustment() {
-        for d in builtins().iter().filter(|d| d.literal.is_none()) {
+        for d in builtins()
+            .iter()
+            .filter(|d| d.literal.is_none() && !d.id.starts_with("builtin:aubergine"))
+        {
             let mut set = derive(&d.base);
             let report = adjust(&mut set, false);
             let failing: Vec<_> = report.pairs.iter().filter(|p| p.ratio < p.min).collect();
@@ -1001,6 +1026,31 @@ mod tests {
             assert!(!report.low_contrast, "{}", d.id);
             // And theme_tokens agrees.
             assert_eq!(theme_tokens(d, None).0, set, "{}", d.id);
+        }
+    }
+
+    /// The two Aubergine themes use colours chosen elsewhere, so the derivation moves a few nav
+    /// text tokens (only the nav, never the content); every pair passes after that.
+    #[test]
+    fn aubergine_themes_pass_every_pair_after_adjustment() {
+        let want: [(&str, &[&str]); 2] = [
+            ("builtin:aubergine", &["fg-subtle"]),
+            ("builtin:aubergine-night", &["fg", "fg-muted", "fg-subtle"]),
+        ];
+        for (id, moved) in want {
+            let d = def_of(id);
+            let mut set = derive(&d.base);
+            let report = adjust(&mut set, false);
+            let failing: Vec<_> = report.pairs.iter().filter(|p| p.ratio < p.min).collect();
+            assert!(failing.is_empty(), "{id}: {failing:?}");
+            assert!(!report.low_contrast, "{id}");
+            assert!(
+                report.adjusted.iter().all(|a| a.region == Region::Nav),
+                "{id}"
+            );
+            let tokens: Vec<_> = report.adjusted.iter().map(|a| a.token).collect();
+            assert_eq!(tokens, moved, "{id}");
+            assert_eq!(theme_tokens(d, None).0, set, "{id}");
         }
     }
 

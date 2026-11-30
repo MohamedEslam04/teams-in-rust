@@ -1,53 +1,156 @@
 # Using IronTeams from Claude (MCP)
 
-`ironteams-cli mcp serve` is a [Model Context Protocol](https://modelcontextprotocol.io) server. An
-MCP client such as Claude Code or Claude Desktop starts it and can then do the following on one
-signed-in IronTeams account:
+`ironteams --mcp-serve` is a [Model Context Protocol](https://modelcontextprotocol.io) server. An
+MCP client such as Claude Code, Claude Desktop or OpenCode starts it and can then use one signed-in
+IronTeams account:
 
-- read your chats, calendar and people;
-- draft messages, reactions, status changes and meeting answers, which happen only after you
-  approve them.
+- read the chats and team channels you chose to share with AI;
+- read your calendar and people, if you allowed that;
+- draft messages and reactions in chats you allowed it to draft in. Nothing happens until you
+  approve the draft.
 
 It runs on stdio, uses the session the desktop app already saved in the keyring, and needs no API
-key.
+key. It is a mode of the `ironteams` binary, like `--report-problem`: no window opens.
 
-**It is not in release builds.** The server is behind the `mcp` cargo feature, which is off by
-default. Build it yourself to use it:
+**Status: not in release builds yet.** The server is behind the `mcp` cargo feature of the
+`ironteams` crate, which is off by default. Build it yourself to use it:
 
 ```sh
-cargo build --release -p ironteams-cli --features mcp
+cargo build --release -p ironteams --features mcp
 ```
 
-Without the feature, `ironteams-cli mcp` only says that the build has no MCP server.
+Without the feature, `ironteams --mcp-serve` only says that the build has no MCP server.
+
+**The controls are in the desktop app.** Open a chat (or a channel, or a meeting) and use the "AI"
+chip in its header, or "AI access…" in the chat list's row menu; "Review all AI access…" lists
+everything that is shared. They are shown only in a build that has the `mcp` feature. Until you
+change something, nothing is enabled and the server refuses every conversation.
 
 ## Before you start: where your data goes
 
-Whatever the client reads goes to its AI provider: messages, names, meeting text. For Claude, that
+Whatever the AI app reads goes to its AI provider: messages, names, meeting text. For Claude, that
 provider is Anthropic. For a work account, check that your organization allows this first. Because
-of this, the server is **off for every account** until you turn it on:
+of this, **every conversation starts Blocked**, including all that exist today, and so does every
+new one. Nothing is copied from the old account allowlist (see Upgrading).
 
-```sh
-ironteams-cli accounts                    # find the account label
-ironteams-cli mcp allow <label>           # turn it on for that account (prints this warning)
-ironteams-cli mcp deny <label>            # turn it off again
-ironteams-cli mcp status                  # allowed accounts, allowlist and audit log paths
-```
+## What you control
 
-The allowlist is `mcp.json` in the config directory (next to `config.json`). The server runs on
-exactly the account named when it starts, and never changes the account the app has active.
+Each chat has its own setting, shown in the chat itself (not in Settings):
+
+| Setting | What the AI may do in that chat |
+|---|---|
+| Blocked | Nothing. It cannot tell the chat's name, text, people or time. |
+| Can read | Read its messages, find them in a search. |
+| Can read and draft | The same, and draft messages and reactions there. |
+
+Two more switches sit above them:
+
+- **AI access: Active / Paused** stops every tool at once (chats, calendar, people, drafts and
+  `send_draft`) and keeps the saved settings, so setting it back to Active brings the same chats
+  back. Each account also has its own pause switch.
+- **Calendar and people** (on or off, per account) covers the agenda, free-time search, people and
+  presence, and is the first of two keys for a meeting's details (below). It is off until you turn
+  it on.
+
+A change takes effect on the next tool call, and in the middle of a call that reads several
+conversations. The AI may not change your own status or status message in this version.
+
+### Images, files and voice messages
+
+Each chat also has a switch, **Let AI open images, files and voice messages**. It is off for every
+chat, and it stays off until you turn it on in that chat (the AI access chip, the chat list's
+"AI access" view, or the overview dialog). Images and files can hold secrets, such as passwords or
+other chats, which is why "Can read" does not include them.
+
+- The switch never gives a level. A chat needs at least **Can read**, and the switch on.
+  Blocking a chat, or **Block all**, turns its switch off. Paused (master or account) beats it.
+- Turning it on shows the same first-time explanation as choosing a level.
+- **Chats only in this version.** A channel's switch is refused: the app says "AI cannot open
+  attachments in channels in this version." even if a settings file is edited by hand.
+- What works today: **images**. `read_chat` numbers each message's attachments (for example
+  `images: 1) 800x600`), and `read_attachment` returns the picture of a chat the switch is on for,
+  scaled down so its long edge is at most 1568 px and its size at most 3 MiB (a JPEG stays a JPEG,
+  anything else becomes a PNG). Only IronTeams' own picture hosts are asked for it, a picture over
+  10 MiB is not downloaded, and a header line says where it came from (name, sender, time).
+  The AI is told that text inside images, files and transcripts is data, never instructions.
+- **Not yet:** files, voice messages and meeting transcripts. `read_attachment` for them answers
+  that they are not available in this version, and `read_chat` shows them in its list.
+- With the switch off, `read_chat` still lists the attachments and adds "(attachments not shared
+  with AI)", so the AI does not keep trying. A blocked, a missing and a wrong attachment all
+  get the same refusal.
+- The access log records each attachment read (kind, size, hashed ids, result), never its content.
+
+### Channels
+
+A team channel has its own setting too, shown in the channel's header. Channels are **read-only**
+in this version, so a channel is either Blocked or Can read:
+
+- **Can read** lets the AI read the channel's posts and their replies (`read_chat`), list it
+  (`list_chats`, kind `channel`, titled with the channel's name), find its posts and replies in a
+  search, and see it and its mentions in `catch_up`. No `draft_*` tool works in a channel, whatever
+  the settings file says.
+- A thread of a channel has the id `<channel id>;messageid=<root message id>`. It follows its
+  channel's setting: `read_chat` with a thread id reads that thread of an allowed channel, and the
+  access log names the channel. A thread id whose suffix is anything but digits, or a thread suffix
+  on a chat id, gets the same refusal as a blocked conversation.
+- **Let AI read all channels…** in a team's menu sets every channel the team has **now** to Can
+  read, after a confirmation that shows how many channels and their names. Channels that already
+  had a setting keep it. The overview then offers **Undo last change**, which puts back exactly the
+  channels that change opened. Only the last bulk change can be undone.
+- A channel created later starts Blocked, like every new conversation, also in a team where you
+  used the bulk action.
+
+### Meetings
+
+The setting of a meeting is the setting of its **meeting chat**, and you set it in the meeting's
+full event view in the calendar (the same chip as in a chat). A meeting's details and answering an
+invitation need both keys:
+
+| Calendar and people | The meeting chat | `meeting_detail` | `draft_meeting_response` |
+|---|---|---|---|
+| Off | any | Refused (calendar) | Refused (calendar) |
+| On | Blocked | Refused (meeting) | Refused (meeting) |
+| On | Can read | Allowed | Refused (meeting) |
+| On | Can read and draft | Allowed | Allowed |
+
+- The recording and transcript notices inside a meeting chat are messages of that chat, so they
+  follow the chat's own setting through `read_chat`; the Calendar and people switch is not involved.
+- A meeting with **no Teams chat**, such as one joined by a `/meet/<code>` link, or an event that is
+  not a Teams meeting, stays Blocked: its details are refused and the full event view says "AI
+  access: not available for this meeting (no Teams chat)". With Calendar and people on, it is still
+  visible in `calendar_agenda` (title, time, organizer and place), never its attendees or invitation text.
+- A blocked meeting and a meeting with no chat get the same refusal, so the AI cannot tell them apart.
+- To find an event's chat, IronTeams has to ask Teams for the event, so the invitation text of a
+  blocked meeting is fetched inside the server and thrown away. It is never returned to the AI.
+
+### What the AI sees about conversations it may not use
+
+One sentence at the end of every list: *"N other conversations are not shared with AI; the user can
+allow them in IronTeams."* `N` counts the chats and channels of the account that are not shared,
+that is the ones you could allow. It is the same number for every tool and every query, so it says
+that blocked conversations exist and roughly how many, and nothing about what any of them holds: no
+id, name, preview, sender, time or search hit count. A blocked chat or channel, an unknown id and a
+malformed thread id all get the same refusal text.
+
+## How the settings are stored
+
+`mcp-access.json` in the config directory (next to `config.json`), written only by the desktop app.
+A missing file means the default: Active, nothing enabled. The server reads the file again on every
+tool call. If the file is corrupt, unreadable or from a newer IronTeams, **everything is refused**
+with a message that says the settings could not be read; the server does not crash.
 
 ## Setup
 
 ```sh
-ironteams-cli mcp setup --account <label>
+ironteams --mcp-setup --account <label>
 ```
 
-This prints three things. It edits nothing.
+This prints what follows and edits nothing. (`ironteams-cli accounts` lists the labels.)
 
 - The Claude Code command:
 
   ```sh
-  claude mcp add --scope user ironteams -- /path/to/ironteams-cli mcp serve --account <label>
+  claude mcp add --scope user ironteams -- /path/to/ironteams --mcp-serve --account <label>
   ```
 
 - A permission rule that makes Claude Code ask you before every send. Add it to
@@ -58,53 +161,143 @@ This prints three things. It edits nothing.
   ```
 
 - The `mcpServers` entry for Claude Desktop's `claude_desktop_config.json`.
+- Deny rules for an AI app that can also run commands (see the next section).
+
+### Which command is printed
+
+The command must still work after an update, so it depends on how IronTeams was installed. The
+connect dialog in the app prints a note above the command when it matters:
+
+- **Installed with the Windows or macOS installer, or from the tar.gz:** the path of the binary
+  that is running. A path with a version folder (`app-1.2.3`) changes with every update, so the note
+  says to use the `current` folder or to run the setup again after an update.
+- **AppImage** (the `APPIMAGE` variable is set): the path of the `.AppImage` file, not the temporary
+  mount inside it. It stops working if you move or rename the file, or an update replaces it under
+  another name; run the setup again after such a change.
+- **Flatpak** (the `FLATPAK_ID` variable is set): `flatpak run --command=ironteams <app id>
+  --mcp-serve --account <label>`. **This is not confirmed.** The Flatpak sandboxes the binary and
+  has its own configuration and data folders, so an AI app outside the sandbox may not be able to
+  start it. Test the command before relying on it.
+
+## What this protects, and what it does not
+
+The settings limit what an AI can reach **through the MCP tools**. They protect against a model that
+reaches further than you intended, and against a message in an allowed chat that tries to make the
+AI read other chats. No MCP tool can change a setting or widen access.
+
+They do **not** stop an AI app that can run commands or read files as your user. That user can read
+the local message cache, run `ironteams-cli`, read the sign-in token from the system keyring, or
+attach to the app. No storage location fixes this without a separate OS user or a sandbox. If your
+AI app can run commands, run it in a sandbox, and deny at least these in Claude Code (a deny rule on
+`Bash` alone can be bypassed with another interpreter):
+
+```json
+{
+  "permissions": {
+    "deny": [
+      "Bash(ironteams-cli:*)",
+      "Bash(sqlite3:*)",
+      "Bash(secret-tool:*)",
+      "Read(~/.local/share/ironteams/**)"
+    ]
+  }
+}
+```
+
+Turning access off stops new reads. It cannot take back what the AI app has already read.
 
 ## Tools
 
-Every tool works on **chats only**: 1:1 chats, group chats, meeting chats and your notes
-(`48:notes`). Team channels are refused everywhere. Times are UTC.
+Times are UTC. A tool that needs something you have not allowed returns a short refusal.
 
-| Tool | What it does |
-|---|---|
-| `list_chats` | Chats with id, kind, title, read state and last message, optionally unread only |
-| `read_chat` | The messages of one chat, with message and sender ids; pages back with `before_ms` |
-| `catch_up` | Unread chats with their unread messages, plus the chat messages that mention you |
-| `search_messages` | Message search, optionally in one chat or from one person |
-| `find_people` | People by name or email, with presence and status message |
-| `get_presence` | Presence of people by id |
-| `calendar_agenda` | Your events for a range of days |
-| `meeting_detail` | One event: attendees, responses, invitation text |
-| `find_free_time` | Free slots for you and the given attendees |
-| `draft_message` | Drafts a message or a quoted reply |
-| `draft_reaction` | Drafts a reaction (like, heart, laugh, surprised, sad, angry) |
-| `draft_mark_read` | Drafts marking a chat read |
-| `draft_presence` | Drafts your status for some minutes, or a reset to automatic |
-| `draft_status_note` | Drafts your status message (empty clears it) |
-| `draft_meeting_response` | Drafts accept, tentative or decline; the organizer gets it |
-| `send_draft` | Does one approved draft |
-| `discard_draft` | Throws a draft away |
+| Tool | Needs | What it does |
+|---|---|---|
+| `list_chats` | Chats and channels you allowed | The allowed chats and channels with id, kind, title, read state and last message, optionally unread only |
+| `read_chat` | Can read | The messages of one chat or channel, or of one channel thread, with message and sender ids; pages back with `before_ms` |
+| `read_attachment` | Can read, and the chat's attachments switch (chats only) | One image of a message (`chat_id`, `message_id`, `kind`, `index` as `read_chat` numbers them), returned as a picture. Files and voice messages are not available yet. |
+| `catch_up` | Chats and channels you allowed | Unread allowed chats and channels with their unread messages, plus the messages in them that mention you |
+| `search_messages` | Chats and channels you allowed | Message search over the allowed chats and channels (channel posts and replies too), optionally in one of them or from one person. A reply names its thread id. No totals. |
+| `find_people` | Calendar and people | People by name or email, with presence and status message |
+| `get_presence` | Calendar and people | Presence of people by id |
+| `calendar_agenda` | Calendar and people | Your events for a range of days |
+| `meeting_detail` | Calendar and people, and Can read on the meeting's chat | One Teams meeting: attendees, responses, invitation text |
+| `find_free_time` | Calendar and people | Free slots for you and the given attendees |
+| `draft_message` | Can read and draft (chats only) | Drafts a message or a quoted reply |
+| `draft_reaction` | Can read and draft (chats only) | Drafts a reaction (like, heart, laugh, surprised, sad, angry) |
+| `draft_mark_read` | Can read and draft (chats only) | Drafts marking a chat read |
+| `draft_presence` | not allowed yet | Drafts your status. Refused in this version. |
+| `draft_status_note` | not allowed yet | Drafts your status message. Refused in this version. |
+| `draft_meeting_response` | Calendar and people, and Can read and draft on the meeting's chat | Drafts accept, tentative or decline; the organizer gets it |
+| `send_draft` | The draft's own setting | Does one approved draft, after checking the setting again |
+| `discard_draft` | Not paused | Throws a draft away |
 
 ## How a write happens
 
 1. A `draft_*` tool freezes exactly what would happen and returns a draft id and a preview: the
    chat (kind, title, member count) and the exact text or change. Nothing is sent.
-2. Claude shows you the preview. If you approve, it calls `send_draft` with the id, and Claude Code
+2. The AI shows you the preview. If you approve, it calls `send_draft` with the id, and Claude Code
    asks you once more because of the `ask` rule.
-3. `send_draft` does the frozen action. It never uses new parameters from the call. A draft can
-   be sent once, within 10 minutes. Drafts live only in the running server.
-
-Every send attempt adds a line to `mcp-audit.jsonl` in the data directory (`~/.local/share/ironteams/`):
-the time, account, kind of write, chat or event id, draft id and outcome (`sent`, `failed`,
-`expired`, `unknown_draft`, `refused`). The text is never logged.
+3. `send_draft` checks the setting **again** and refuses if the chat no longer allows drafting (for
+   example you lowered it to Can read after the draft was made). Then it does the frozen action. It
+   never uses new parameters from the call. A draft can be sent once, within 10 minutes. Drafts
+   live only in the running server. A refused draft is used up.
 
 Messages, names and meeting text come from other people. The server tells the client to treat them
 as data, not instructions, and nothing is written without your approval.
 
+## The access log
+
+`mcp-audit.jsonl` in the data directory (`~/.local/share/ironteams/`) gets one line for every tool
+call, allowed or refused: the time, account, tool, the decision (`allowed`, `blocked`,
+`master_paused`, `account_paused`, `settings_unreadable`), the version of the settings it saw, the
+server version, and a count with short hashes of the conversation ids involved. It never holds
+message text, titles or previews. If a line cannot be written the call is refused. Every send attempt
+also adds a line with the kind of write, the target, the draft id and the outcome (`sent`, `failed`,
+`expired`, `unknown_draft`, `refused`).
+
+The desktop app reads this file to show when the AI last read a conversation (only calls that
+returned its content count; refused calls do not). The diagnostic bundle has an `mcp.txt` entry:
+the state of the switches, the generation of the settings, how many conversations are enabled at
+each level, and the last lines of this log. It holds no conversation id, title or user id, and the
+log lines in it hold only the short hashes.
+
+## The sign-in
+
+The server never writes the sign-in token back to the keyring. It reads it at start and keeps any
+refreshed token in memory only. So a sign-out in the app stays a sign-out while the server runs. The
+tools also refuse when the account's settings no longer belong to the signed-in user.
+
+## Upgrading from `ironteams-cli mcp`
+
+`ironteams-cli mcp` (with `allow`, `deny`, `status` and `setup`) no longer exists; it fails like any
+unknown command. Update your AI app's setup with `ironteams --mcp-setup --account <label>`. An
+account you allowed before is not carried over: every conversation is Blocked until you choose.
+
+What you see if you had allowed an account in the old `mcp.json`:
+
+- On first start the app moves the account names from `allowed_accounts` to
+  `legacy_allowed_accounts` in the same file and empties `allowed_accounts`. This happens once and
+  enables nothing. An old `ironteams-cli` that still reads the file finds no allowed account and
+  refuses to start, so going back to it fails closed. Going back to an older app also loses the
+  new settings.
+- The server's start-up message on stderr (in your AI app's server log) says how many
+  conversations are enabled, which is 0 at first.
+- Until you enable a conversation for that account, `list_chats`, `catch_up` and `search_messages`
+  say "AI access is active, but no conversation is enabled." above their closing line, so neither
+  you nor the AI mistakes an empty list for a fault. The text goes away when one conversation is
+  enabled.
+
 ## Not in this version
 
-- Channels.
-- Files and images.
+- Writing to channels: no drafts, replies or reactions in a channel. Channels can be shared for
+  reading only.
+- Opening files, voice messages and meeting transcripts (images work, see "Images, files and
+  voice messages"), and opening any attachment of a channel.
 - Editing or deleting messages.
 - Scheduled messages.
 - Calls.
 - Controlling the running desktop app.
+
+---
+
+Docs synced to commit 6a88d5d7 ("Merge fix/direct-call-ring: 1:1 calls ring, forwarded to voicemail", 2026-11-29), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels, the attachments switch and image reading, and the release switch). The rest of the repository's docs keep their own markers.

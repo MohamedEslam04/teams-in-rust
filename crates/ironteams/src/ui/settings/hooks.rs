@@ -3,6 +3,9 @@ use super::*;
 /// Plays the test sound on an output (`None`: the default one).
 pub type PlaySound = Arc<dyn Fn(Option<String>) -> Result<(), String> + Send + Sync>;
 
+/// Puts text on the clipboard.
+pub type CopyText = Box<dyn Fn(&str) -> Result<(), String>>;
+
 /// Turns the autostart entry on or off, and says whether it is on.
 pub struct Autostart {
     pub set: Box<dyn Fn(bool) -> Result<(), String>>,
@@ -44,6 +47,8 @@ pub struct Hooks {
     pub autostart: Autostart,
     pub test_notification: Box<dyn Fn()>,
     pub open_url: Box<dyn Fn(&str)>,
+    /// Puts text on the clipboard (Copy theme).
+    pub copy_text: CopyText,
     /// Quits this process; `main` then starts IronTeams again (`relaunch`).
     pub restart: Box<dyn Fn()>,
     /// The account switch: quits this process, and `main` starts IronTeams again on the
@@ -145,6 +150,11 @@ impl SettingsEnv {
                 open_url: Box::new(|u| {
                     let _ = crate::external::open(u);
                 }),
+                copy_text: Box::new(|t| {
+                    arboard::Clipboard::new()
+                        .and_then(|mut c| c.set_text(t.to_string()))
+                        .map_err(|e| e.to_string())
+                }),
                 // `main` starts the new process after the full shutdown (`relaunch`).
                 restart: Box::new(|| {
                     crate::relaunch::request(crate::relaunch::Relaunch::default());
@@ -161,9 +171,16 @@ impl SettingsEnv {
                     let _ = slint::quit_event_loop();
                 }),
                 report_problem: Arc::new(move || {
-                    diag::report_from_args(&report_paths, env!("CARGO_PKG_VERSION"), &[])
-                        .map(|p| p.display().to_string())
-                        .map_err(|e| e.to_string())
+                    let mcp_section =
+                        mcp::bundle_text(&report_paths.config_dir, &report_paths.data_dir, 50);
+                    diag::report_from_args_with(
+                        &report_paths,
+                        env!("CARGO_PKG_VERSION"),
+                        &[],
+                        &[("mcp.txt", mcp_section)],
+                    )
+                    .map(|p| p.display().to_string())
+                    .map_err(|e| e.to_string())
                 }),
                 enumerate: Arc::new(|| {
                     let mut l = DeviceLists::default();

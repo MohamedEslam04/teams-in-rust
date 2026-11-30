@@ -41,6 +41,7 @@ mod engage;
 mod find;
 mod gifs;
 mod lists;
+pub(crate) mod mcp_access;
 mod media;
 pub(crate) mod message_toast;
 mod model_sync;
@@ -275,6 +276,21 @@ fn msg(m: MsgData) -> Msg {
     let (avatar, has_avatar) = img(&m.avatar);
     let readers = readers(&m.receipt_readers);
     let subject_rtl = render::text_direction(&m.subject) == Some(render::Dir::Rtl);
+    // A message that is only a theme share line gets a chip with a Preview button.
+    let (theme_name, theme_nav, theme_content, theme_accent, theme_line) =
+        match crate::markdown::theme_chip(&m.plain) {
+            Some(t) => {
+                let chip_colour = |c: appearance::Rgb| Color::from_rgb_u8(c.r, c.g, c.b);
+                (
+                    SharedString::from(t.name),
+                    chip_colour(t.nav),
+                    chip_colour(t.content),
+                    chip_colour(t.accent),
+                    SharedString::from(t.line),
+                )
+            }
+            None => Default::default(),
+        };
     Msg {
         id: m.id.into(),
         sender: m.sender.into(),
@@ -448,6 +464,11 @@ fn msg(m: MsgData) -> Msg {
                 .collect(),
         ),
         meeting: model(m.meeting.into_iter().map(meeting_card).collect()),
+        theme_name,
+        theme_nav,
+        theme_content,
+        theme_accent,
+        theme_line,
     }
 }
 
@@ -562,10 +583,33 @@ impl UiHandle {
         self.transient(text, true);
     }
 
+    /// The "no browser found" notice with its two buttons, "Choose browser…" and "Get Chrome"
+    /// (drawn by `NoticeBanner`, which shows its own translated copy of `text`). It stays until
+    /// closed or replaced: the user needs time to pick.
+    pub fn banner_browser_help(&self, text: String) {
+        self.run(move |w| {
+            w.set_banner_action(SharedString::new());
+            w.set_banner_info(false);
+            w.set_banner(text.into());
+            w.set_banner_browser_help(true);
+        });
+    }
+
+    /// The ffmpeg download offer and its progress (Linux): an info banner that stays until it is
+    /// replaced or closed. Its `button`, unless empty, starts the download.
+    pub fn ffmpeg_banner(&self, text: String, button: String) {
+        self.run(move |w| {
+            // The browser notice has its own buttons and text: it must not stay on top of this one.
+            w.set_banner_browser_help(false);
+            settings::ffmpeg_banner(&w, text, &button);
+        });
+    }
+
     fn transient(&self, text: String, info: bool) {
         let text = crate::support::error_text::plain_banner(&text);
         self.run(move |w| {
             let shown: SharedString = text.into();
+            w.set_banner_browser_help(false);
             w.set_banner_action(SharedString::new());
             w.set_banner_info(info);
             w.set_banner(shown.clone());
@@ -602,6 +646,25 @@ impl UiHandle {
     /// line counts them (0 shows the plain line).
     pub fn loading_progress(&self, read: usize) {
         self.run(move |w| w.set_loading_progress(read.min(i32::MAX as usize) as i32));
+    }
+
+    /// A jump stopped because a page could not be read, after `read` messages (`None`: no
+    /// error): the loading line becomes "Couldn't read older messages (N read)" with Retry.
+    pub fn nav_error(&self, read: Option<usize>) {
+        let read = read.map_or(-1, |r| r.min(i32::MAX as usize) as i32);
+        self.run(move |w| w.set_nav_error(read));
+    }
+
+    /// "Jump to first" has nowhere to go: the open chat's first message is the list's top row.
+    pub fn at_first(&self, on: bool) {
+        self.run(move |w| w.set_at_first(on));
+    }
+
+    /// The list holds a window anchored on an older message (a jump's target), not the newest
+    /// rows: it asks for newer rows near its bottom edge (`load-newer`) and is never at the
+    /// newest message.
+    pub fn window_anchored(&self, on: bool) {
+        self.run(move |w| w.set_window_anchored(on));
     }
 
     /// The open chat or channel is reading its newest page.
@@ -1070,7 +1133,29 @@ impl UiHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::readers;
+    use super::{msg, readers};
+    use crate::ui::row_fingerprint::sample_row;
+
+    #[test]
+    fn a_theme_line_gets_a_chip_and_a_malformed_line_none() {
+        const LINE: &str = "ironteams-theme:1:Night shift:#1d2b45,#e6ecf5,#2f4a75,#ffffff,#1c2430,#2f6fd6,#1f57b8,#d93f3f";
+        let chip = msg(sample_row("1", LINE));
+        assert_eq!(chip.theme_name, "Night shift");
+        assert_eq!(chip.theme_line, LINE);
+        assert_eq!(chip.theme_nav, slint::Color::from_rgb_u8(0x1d, 0x2b, 0x45));
+        assert_eq!(
+            chip.theme_accent,
+            slint::Color::from_rgb_u8(0x2f, 0x6f, 0xd6)
+        );
+        let inside = format!("look: {LINE}");
+        for text in [
+            "plain words",
+            inside.as_str(),
+            "ironteams-theme:1:Night shift:#1d2b45",
+        ] {
+            assert_eq!(msg(sample_row("2", text)).theme_name, "", "{text}");
+        }
+    }
 
     #[test]
     fn every_reader_reaches_the_model_with_a_full_name() {

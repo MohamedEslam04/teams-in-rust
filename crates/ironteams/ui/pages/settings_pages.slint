@@ -10,13 +10,14 @@ import { SettingsStore, SOption, SNotify } from "../stores/settings_store.slint"
 import { EmojiItem } from "../tokens/types.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { SRadio, SRadioList, ThemeTile, ThemeTileMetrics } from "../molecules/settings_widgets.slint";
-import { SettingsBlock, SettingsButtonRow, SettingsChoiceRow, SettingsMetrics, SettingsNote, SettingsOrderRow, SettingsRow, SettingsSection, SettingsSections, SettingsSwitchRow, SPersonRow, ThemeChoiceRow } from "../molecules/settings_kit.slint";
+import { FontChoiceRow, SettingsBlock, SettingsButtonRow, SettingsChoiceRow, SettingsMetrics, SettingsNote, SettingsOrderRow, SettingsRow, SettingsSection, SettingsSections, SettingsSwitchRow, SPersonRow, ThemeChoiceRow } from "../molecules/settings_kit.slint";
 import { SnippetsSection } from "settings_snippets.slint";
 import { ListStore } from "../organisms/lists.slint";
 import { AppsStore, RailItems } from "../stores/apps_store.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Field, FieldVariant } from "../atoms/field.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { IconButton } from "../atoms/widgets.slint";
 
 // The Teams changes that were only planned, so the user sees exactly what was not sent.
 component DryRuns inherits SettingsSection {
@@ -37,7 +38,7 @@ component DryRuns inherits SettingsSection {
                 text: d;
                 color: Theme.fg-muted;
                 font-size: Theme.font-small;
-                font-family: "monospace";
+                font-family: Theme.font-code;
                 wrap: word-wrap;
                 vertical-alignment: center;
             }
@@ -413,6 +414,17 @@ export component AccountsPage inherits SettingsSections {
         }
     }
     SettingsSection {
+        title: @tr("Theme for each account");
+        description: @tr("Give an account its own theme to tell the accounts apart. Same as app uses the theme chosen in Appearance. The theme of the account in use shows at once; another account's shows when IronTeams starts with it.");
+        for a in SettingsStore.accounts: ThemeChoiceRow {
+            label: a.name != "" ? a.name : a.label;
+            themes: SettingsStore.themes;
+            with-same: true;
+            value: a.theme;
+            picked(id) => { SettingsStore.command("account-theme", SettingsStore.j2(a.label, id)); }
+        }
+    }
+    SettingsSection {
         title: @tr("License");
         SettingsButtonRow {
             description: @tr("Asks Microsoft for your sign-in and license details again, then restarts IronTeams. Use it after an admin changed your license or your organization's settings.");
@@ -736,6 +748,28 @@ export component NotificationsPage inherits SettingsSections {
     if SettingsStore.dry-runs.length > 0: DryRuns { }
 }
 
+// The "..." on a custom theme's tile. It only opens ThemeTileMenuLayer (the page draws it over
+// everything): a popup here sat inside the scrolled page and its rows did not take clicks.
+component ThemeTileMenu inherits Rectangle {
+    in property <bool> custom;
+    in property <string> id;
+    in property <string> name;
+    width: 28px;
+    height: 28px;
+    if root.custom: IconButton {
+        size: 28px;
+        icon: @image-url("../icons/more.svg");
+        tooltip: @tr("Theme options: {}", root.name);
+        clicked => {
+            SettingsStore.tile-menu-confirm = false;
+            SettingsStore.tile-menu-name = root.name;
+            SettingsStore.tile-menu-x = root.absolute-position.x;
+            SettingsStore.tile-menu-y = root.absolute-position.y + root.height + 2px;
+            SettingsStore.tile-menu-id = root.id;
+        }
+    }
+}
+
 export component AppearancePage inherits SettingsSections {
     SettingsSection {
         title: @tr("Theme");
@@ -755,6 +789,28 @@ export component AppearancePage inherits SettingsSections {
                     checked: SettingsStore.theme-mode == "one" && SettingsStore.theme-id == t.id;
                     clicked => { SettingsStore.command("theme-pick", t.id); }
                 }
+                for t[i] in SettingsStore.themes: ThemeTileMenu {
+                    property <int> tile-col: Math.mod(i, gallery.cols);
+                    property <length> tile-x: Theme.rtl ? gallery.width - ThemeTileMetrics.width - self.tile-col * (ThemeTileMetrics.width + 12px) : self.tile-col * (ThemeTileMetrics.width + 12px);
+                    x: Theme.rtl ? self.tile-x + 6px : self.tile-x + ThemeTileMetrics.width - 6px - self.width;
+                    y: Math.floor(i / gallery.cols) * (ThemeTileMetrics.height + 12px) + 6px;
+                    custom: t.custom;
+                    id: t.id;
+                    name: t.name;
+                }
+            }
+        }
+        // New and imported themes. Both stop at 50 custom themes.
+        SettingsBlock {
+            VerticalLayout {
+                spacing: Space.s;
+                HorizontalLayout {
+                    spacing: Space.m;
+                    alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                    Button { variant: ButtonVariant.settings; label: @tr("New custom theme"); enabled: !SettingsStore.themes-full; clicked => { SettingsStore.command("theme-new", ""); } }
+                    Button { variant: ButtonVariant.settings; label: @tr("Import"); enabled: !SettingsStore.themes-full; clicked => { SettingsStore.editor-error = ""; SettingsStore.import-open = true; } }
+                }
+                if SettingsStore.themes-full: SettingsNote { text: SettingsStore.share-error("limit"); }
             }
         }
         SettingsChoiceRow {
@@ -826,11 +882,13 @@ export component AppearancePage inherits SettingsSections {
                 }
             }
         }
-        SettingsSwitchRow {
-            label: @tr("Always use dark theme for calls and meetings");
-            description: @tr("IronTeams's call window follows the theme above. A separate call theme is not available yet.");
-            enabled: false;
-            checked: false;
+        ThemeChoiceRow {
+            label: @tr("Calls and meetings");
+            description: @tr("The call screen and the menus opened from it.");
+            themes: SettingsStore.themes;
+            with-same: true;
+            value: SettingsStore.call-theme;
+            picked(id) => { SettingsStore.command("call-theme", id); }
         }
     }
     SettingsSection {
@@ -858,6 +916,20 @@ export component AppearancePage inherits SettingsSections {
             label: "Preview: the quick brown fox. نص تجريبي.";
             button-label: @tr("Reset font size");
             clicked => { SettingsStore.command("font-scale", "1"); }
+        }
+        FontChoiceRow {
+            label: @tr("Code font");
+            description: @tr("Code blocks and other fixed-width text. Inline code in messages keeps the default font.");
+            families: SettingsStore.font-families;
+            value: SettingsStore.font-code;
+            picked(v) => { SettingsStore.font-code = v; SettingsStore.command("font-code", v); }
+        }
+        FontChoiceRow {
+            label: @tr("Interface font");
+            description: @tr("Text in every window. Emoji and Arabic keep their own fonts where this one has no letters for them.");
+            families: SettingsStore.font-families;
+            value: SettingsStore.font-ui;
+            picked(v) => { SettingsStore.font-ui = v; SettingsStore.command("font-ui", v); }
         }
     }
     SettingsSection {

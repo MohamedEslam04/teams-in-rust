@@ -1667,6 +1667,11 @@ fn a_group_receipt_names_who_has_seen_it() {
         vec![horizon(&mri(3), &mine), horizon(&mri(4), &mine)],
     );
     h.runner()(Cmd::People(PeopleCmd::Receipts(true)));
+    // The list draws the rows near its newest message, which it reaches a moment after opening:
+    // the one with the receipt mark is built then.
+    for _ in 0..16 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    }
     // The demo chat has an older message of mine too: both were read, so it is seen as well,
     // but only the newest carries the full line.
     let seen = receipts(&h.app);

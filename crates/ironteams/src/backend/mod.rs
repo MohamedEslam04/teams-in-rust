@@ -46,6 +46,7 @@ mod drafts;
 pub(crate) mod drive;
 pub(crate) mod engage;
 pub(crate) mod expiry;
+pub(crate) mod ffmpeg_tool;
 mod find;
 mod gifs;
 mod in_order;
@@ -54,6 +55,7 @@ mod lists;
 mod live;
 mod loop_paragraph;
 mod manage;
+mod mcp_access;
 mod media;
 pub(crate) mod meeting_cards;
 mod mentions;
@@ -63,6 +65,7 @@ mod notify_available;
 mod ongoing_call;
 mod outbox;
 pub(crate) mod outsider;
+mod page_fetch;
 mod people;
 mod people_card;
 #[cfg(test)]
@@ -123,6 +126,8 @@ pub use manage::{
     CommunityData, DeletedData, DialogData, DiscoverData, PersonData as TeamsPersonData, PostData,
     SettingData, TagData, TeamRowData, TeamsCmd, TeamsData,
 };
+pub use mcp_access::McpAccessCmd;
+pub(crate) use mcp_access::{purge_ai_access, set_migrated};
 pub use media::MediaCmd;
 #[cfg(test)]
 pub(crate) use media::decode_for_test;
@@ -151,6 +156,12 @@ pub enum Cmd {
     QuickReply(String, String),
     TypingTick,
     LoadOlder,
+    /// The list of a window anchored on a message (`Window::Anchored`) nears its newer end: the
+    /// next newer rows come in (`Engine::load_newer`).
+    LoadNewer,
+    /// "Jump to newest" (the button, End): the window goes back to the newest page at once and
+    /// the list follows the newest message, without reading through the history in between.
+    JumpNewest,
     /// The rows at the top and bottom of the message list or the posts list (ids; the bottom is
     /// empty when the list ends on screen): the pictures around them are decoded.
     RowsShown(String, String),
@@ -237,6 +248,8 @@ pub enum Cmd {
     DraftEdited(String),
     /// The text of the open chat's private note changed (`chat_note`).
     NoteEdited(String),
+    /// Per-conversation AI access: the chip, popover, overview and connect dialog (`mcp_access`).
+    McpAccess(McpAccessCmd),
     /// IronTeams is quitting: write what is pending, end every live call (a connected one, one
     /// ringing out or being answered) and leave presence, then say so through the token.
     Quit(QuitDone),
@@ -266,7 +279,11 @@ struct View {
     thread_root: Option<String>,
     filter: String,
     search: String,
+    /// How many of the newest rows a `Window::Newest` window holds.
     limit: usize,
+    /// Which rows of the open chat the list holds: the newest `limit`, or a window anchored on a
+    /// message a jump landed on.
+    window: Window,
     reply_to: Option<MessageRow>,
     editing: Option<String>,
     /// The reply and forward quote blocks of the message being edited, as received: they stood
@@ -311,6 +328,13 @@ struct View {
     /// The server had nothing older than the oldest message shown: scrolling near the top asks
     /// for no more pages (reset when another conversation or thread opens).
     older_done: bool,
+    /// The last render of the open chat began with its oldest stored row (`render_messages`).
+    holds_first: bool,
+    /// What the window last showed as `at-first` ("Jump to first" has nowhere to go).
+    at_first: bool,
+    /// The last render showed a channel's Posts tab: whether its newest posts are on top (then
+    /// its first post is at the list's bottom). `None` for a chat.
+    posts_newest_top: Option<bool>,
     /// New messages that arrived while scrolled up; shown on the jump button.
     new_count: usize,
     /// The delivery option of the next message: "Mark as important" or "Set delivery options"
@@ -330,6 +354,40 @@ struct View {
     draft_gen: u64,
     /// Attachments waiting to be sent, by chat.
     attachments: HashMap<String, Vec<attach::Attachment>>,
+}
+
+/// Which rows of the open chat the list holds (docs/designs/conversation-navigation.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Window {
+    /// The newest `View.limit` rows: the list follows the newest message.
+    #[default]
+    Newest,
+    /// Around a message a jump landed on: up to `before` rows composed before `anchor_ms` and
+    /// `after` rows from it on (`Store::messages_around`), never more than [`WINDOW_ROWS`] in all.
+    /// The newest rows are not in it, so the list is never at the newest message.
+    Anchored {
+        anchor_ms: i64,
+        before: usize,
+        after: usize,
+    },
+}
+
+impl Window {
+    fn is_anchored(&self) -> bool {
+        matches!(self, Window::Anchored { .. })
+    }
+}
+
+impl View {
+    /// Back to the newest page, following the newest message ("Jump to newest", my own message
+    /// sent from a window anchored on an older one).
+    fn back_to_newest(&mut self) {
+        self.window = Window::Newest;
+        self.limit = PAGE;
+        self.older_done = false;
+        self.older_anchor = None;
+        self.at_bottom = true;
+    }
 }
 
 #[derive(Default)]
@@ -406,6 +464,8 @@ pub struct Engine {
     lists: Mutex<lists::State>,
     remind: Mutex<remind::State>,
     chat_note: Mutex<chat_note::State>,
+    /// The AI access settings' files and pending change (`mcp_access`).
+    mcp_access: Mutex<mcp_access::State>,
     voice: Mutex<voice_messages::State>,
     clips: Mutex<video_clips::State>,
     channels: Mutex<channels::State>,
@@ -476,6 +536,9 @@ const MEETING_START_ROWS: usize = 300;
 /// at the newest message again (the older rows come back from the store as the user scrolls up),
 /// so a long session in one chat does not keep rebuilding hundreds of rows on every update.
 const TRIM_ABOVE: usize = PAGE * 4;
+/// The most rows a window anchored on a message holds (`Window::Anchored`): as it grows at one
+/// end, rows at the other end go, so a jump far back never loads the whole history.
+const WINDOW_ROWS: usize = 240;
 
 impl Engine {
     /// A window of `rows` newest rows, as paging back that far leaves it (tests cannot page back
@@ -510,6 +573,13 @@ impl Engine {
                 .flatten()
                 .as_deref(),
         );
+        let activity = activity::State::load(
+            store
+                .get_kv(&activity::kv_key(&me))
+                .ok()
+                .flatten()
+                .as_deref(),
+        );
         // The helpers with no engine at hand (voice, clips, notifications, Drive) use its folder.
         cache::set_active_key(&cfg.active_token_key());
         let upkeep = cache_ops::Upkeep::new(cfg.media_cache_mb);
@@ -539,7 +609,7 @@ impl Engine {
             mark_stats: Mutex::new(dirty_stats::MarkStats::new(Instant::now())),
             render_wake: tokio::sync::Notify::new(),
             msg_memo: Mutex::default(),
-            activity: Mutex::new(activity::State::default()),
+            activity: Mutex::new(activity),
             people: Mutex::new(people::State::default()),
             find: Mutex::new(find::State::default()),
             manage: Mutex::new(manage::State::default()),
@@ -548,6 +618,7 @@ impl Engine {
             lists: Mutex::new(lists::State::default()),
             remind: Mutex::new(remind::State::default()),
             chat_note: Mutex::default(),
+            mcp_access: Mutex::default(),
             voice: Mutex::default(),
             clips: Mutex::default(),
             channels: Mutex::new(channels::State::default()),
@@ -706,6 +777,7 @@ impl Engine {
     fn start_local(self: &Arc<Self>) {
         crate::support::watchdog::start_runtime();
         self.push_prefs();
+        self.mcp_access_start();
         self.load_saved_calendar();
         let e = self.clone();
         tokio::spawn(async move { e.render_loop().await });
@@ -874,6 +946,21 @@ impl Engine {
                 }
             }
             Cmd::LoadOlder => self.load_older().await?,
+            Cmd::LoadNewer => self.load_newer().await?,
+            Cmd::JumpNewest => {
+                let had_new = {
+                    let mut v = self.view.lock().unwrap();
+                    v.back_to_newest();
+                    std::mem::take(&mut v.new_count) > 0
+                };
+                if had_new {
+                    self.ui.new_count(0);
+                }
+                self.mark(|d| {
+                    d.messages = true;
+                    d.scroll = true;
+                });
+            }
             Cmd::RowsShown(top, bottom) => self.rows_shown(top, bottom),
             Cmd::React(id, key) => self.react(&id, &key).await?,
             Cmd::Reply(id) => {
@@ -954,6 +1041,7 @@ impl Engine {
                     let mut v = self.view.lock().unwrap();
                     v.thread_root = Some(root.clone());
                     v.limit = PAGE;
+                    v.window = Window::Newest;
                     v.older_done = false;
                     v.at_bottom = true;
                 }
@@ -1013,6 +1101,10 @@ impl Engine {
             Cmd::SelectCancel => self.select_cancel(),
             Cmd::AtBottom(at_bottom) => {
                 let mut v = self.view.lock().unwrap();
+                // The end of a window anchored on an older message is not the newest message: the
+                // window is left as it is (only "Jump to newest" or its newer end reaching the
+                // newest row turns it back), and messages arriving meanwhile are still counted.
+                let at_bottom = at_bottom && !v.window.is_anchored();
                 v.at_bottom = at_bottom;
                 // Back at the newest message after paging far back: the window shrinks to the
                 // newest page (the rows above the view go; the view does not move).
@@ -1069,6 +1161,7 @@ impl Engine {
             Cmd::RemoveAttachment(i) => self.remove_attachment(i),
             Cmd::DraftEdited(text) => self.draft_edited(text),
             Cmd::NoteEdited(text) => self.note_edited(text),
+            Cmd::McpAccess(c) => self.mcp_access_cmd(c),
             Cmd::Quit(done) => self.quit(done).await,
             Cmd::InFlight => self.answer_in_flight(),
             Cmd::SetEnterSends(on) => {

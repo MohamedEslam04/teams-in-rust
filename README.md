@@ -32,7 +32,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   saved either way. Each account reopens on its own last chat, channel and collapsed sections and
   keeps its own media cache; window size, sidebar width and the call filmstrip position are shared.
   IronTeams starts from the saved chats at once and signs in in the background, and shows
-  "Offline — showing saved messages" only when Teams cannot be reached. Starting IronTeams a second
+  "Offline — showing saved messages" only when Teams cannot be reached. A photo or team picture
+  asked for before the first sign-in finishes is asked for again instead of leaving initials until
+  the next start (people without a photo are not asked again). Starting IronTeams a second
   time raises the running window instead of opening another one. `--account label[@tenant]` starts
   on a given account or organization (see [Command line](#command-line)).
 - **Chat:**
@@ -50,6 +52,37 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     the wheel over a short card scrolls the list behind it
   - image grid and viewer, link previews, translation, voice messages and videos; a forwarded
     picture or GIF shows as a picture
+  - the text and every attached image go out as one message: paste (Ctrl+V), drop or attach an image
+    while you type and it appears in the text at the cursor, on a line of its own with an X
+    (Backspace or Delete on it removes it), and the message is sent in that order. Files stay as
+    chips above the text, and an edit takes no images. A pasted image stays with its chat while
+    IronTeams runs, not across a restart
+  - hover one of your own messages and press E (or choose Edit) to edit it in place: the message
+    turns into an editor that is the full composer (formatting, @mentions, emoji, snippets, spell
+    check), opened with the message's formatting. Enter saves (Ctrl+Enter when "Enter sends" is
+    off), Esc cancels. E only edits when the focus is outside text boxes or in an empty composer;
+    otherwise it types an "e"
+  - unread chats: Alt+Shift+Down and Alt+Shift+Up open the next and previous unread chat in list
+    order and wrap around, never landing on the open chat (Alt+Down and Alt+Up stop at the ends); the
+    Unreads view (first row of the list's Quick views, `/unreads` in the top bar, Alt+Shift+U) lists
+    every unread message IronTeams has stored, grouped by chat with Mark as read, Mark all as read,
+    Up and Down or K and J to move, Enter to open the message and R to mark its chat read
+  - mute a chat for 1 hour, 8 hours, until tomorrow 8:00, 1 week or until you turn it off. Teams has no
+    end time for a mute, so IronTeams keeps it on this computer and unmutes when it passes (at start
+    and while it runs); the menu shows "Unmute (muted until 14:30)"
+  - Later: one page for your pending reminders and saved messages (from the Later pill in the Activity
+    header or Open Later in the command palette), overdue or soon-due reminders first. Open jumps to the
+    message, Mark done cancels the reminder or unsaves the message, and reminders can be snoozed for an
+    hour or until tomorrow 9:00
+  - a private note per chat, in the chat details pane under "Private note": plain text, each line in its
+    own direction, kept on this computer and never sent to Teams (a note icon shows in the chat header
+    while the chat has one)
+  - split view: More chat options (…) and the chat list's right-click menu have Open in split view, which
+    shows a second chat right of the open one with its own header, messages and message box. Drag the
+    divider, click the pane to make it active (Esc closes it, Alt+Shift+R goes to its box). The pane
+    has the pop-out window's features (reactions, links, pictures, a plain-text box; no message menu,
+    attachments or formatting), takes chats only, hides when the window is narrow and is not kept across
+    a restart
   - emoji follow Teams' own catalog (about 1,650 emoticons with skin tones): reactions such as
     `muscle-tone1`, emoticons in messages, previews and notifications show as Teams shows them,
     and the reaction picker sends the same ids as the official client and finds emoji by name or
@@ -111,15 +144,45 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     and the call window's microphone meter can no longer freeze the window. In a 1:1 call the
     camera stays on from the click until you turn it off, a media update lost to a dropped
     connection is sent again, and a camera another app holds says so instead of failing quietly.
-- **Settings:** theme: a gallery of ten built-in themes (IronTeams Dark and Light, Dusk, Harbor,
-  Moss, Sandstone, Ember, Glacier, Graphite, Orchard), shown as one theme, a light and a dark theme
+    Hold, resume, camera and screen-share changes in a 1:1 call go out one at a time and their answers
+    are matched to the right change (an answer could land on the wrong one and turn the camera off),
+    a hold during a media restart waits instead of failing, and sending one no longer stalls the call.
+- **Settings:** theme: a gallery of twelve built-in themes (IronTeams Dark and Light, Dusk, Harbor,
+  Moss, Sandstone, Ember, Glacier, Graphite, Orchard, Aubergine, Aubergine Night), shown as one theme, a light and a dark theme
   that follow the system, or a light and a dark theme on a schedule (switched within a minute of
-  each time); the accent colour (for IronTeams Dark and Light), density and text size; Reset theme
-  in the command palette (Ctrl+Shift+P) or `--reset-theme`; app language with
+  each time); your own themes (New custom theme: eight colours, each picked in OKLCH or typed as hex,
+  with a live preview of the whole app (pointing at a colour, or focusing its hex box, shows what
+  it changes) and a contrast report; Keep my colours; Edit, Copy theme, Rename, Delete; up
+  to 50), shared as one line that Import previews before saving, and a chip with a Preview button
+  under a message that is such a line; the accent colour (for IronTeams Dark and Light), density
+  and text size; the code font (code blocks and other fixed-width text) and the interface font,
+  picked from the installed fonts and applied at once (colour emoji, bold and Arabic keep working);
+  Reset theme in the command palette (Ctrl+Shift+P) or `--reset-theme`; a theme for
+  each account (Accounts page) and one for calls and meetings (Appearance page); app language with
   Arabic for the main screens; date and time format and time zone; notifications; devices;
   privacy; files and links (open Office files in the browser, the desktop app or IronTeams);
   app permissions; accounts; storage (the active account's media and the total over all accounts,
   with Clear media for the active account only); accessibility; updates (always on).
+- **Make it yours:**
+  - Settings › Chats: a Chat list section with the list's view options (message previews, time
+    stamps, chats and channels together, New section; with previews off, rows are one line) and Quick
+    reactions, six slots for the message hover bar that you can replace or add to (Reset to default
+    brings back like, heart, laugh and surprised)
+  - Settings › General › Start: open Activity, Chat (the default), Teams, Calendar or where you left off
+    when IronTeams starts
+  - Settings › Appearance › Messages: Message style (Bubbles, Flat with a line per message like a
+    chat app, or Compact with tighter spacing and a smaller photo) and switches for Show avatars, Show
+    time stamps (the time shows again while the pointer is on the message) and Show reactions (the
+    reactions stay on the message and you can still react from the hover bar)
+  - Settings › Keyboard shortcuts: 27 window shortcuts with their keys; click the keys of a row, press
+    the new combination, Esc cancels, Reset puts one back and Reset all shortcuts all of them. A key is
+    refused, with the reason, when another shortcut has it, when it is a plain letter or Shift+letter,
+    or when it belongs to text editing, the call keys, Find in Settings or the app bar (Ctrl+Shift+1 to 9)
+  - the app bar: Settings › Appearance › App bar order moves and hides the built-in entries (Activity,
+    Chat, Teams, Calendar, Calls, OneDrive; Chat cannot be hidden), also from a right click on an icon;
+    Auto collapse app bar now shows icons only while the window is narrower than 800 px
+  - your status message has an Emoji button, a 30 minutes option next to 1 hour, 4 hours, Today and This
+    week, and shows "Clears at 14:30" (a message that has expired is hidden)
 - **Desktop:** your status follows your calls and goes Away after five idle minutes (also on
   Wayland, where IronTeams watches the compositor's idle notification); tray icon
   with unread badge, close to tray, autostart, window state, desktop
@@ -175,7 +238,7 @@ Copies installed from `Setup.exe`, the `.pkg` or the AppImage update themselves
   for a newer version. It downloads it in the background, and only the parts that changed (a
   delta package) when it can. Velopack checks the size and SHA-256 of every download, and the
   feed is only read over HTTPS from github.com.
-- Nothing is installed while you work: a banner says "IronTeams <version> is ready" with
+- Nothing is installed while you work: the top bar shows the download ("Updating 45%") and then
   **Restart to update**; if you don't click it, the update is installed when you quit. If a
   download or the install fails, the current version keeps running and the next check tries
   again.
@@ -224,19 +287,26 @@ has been tried on real Windows or macOS hardware yet.
 | Start at login | XDG autostart | Run key | LaunchAgent |
 | Spell check | system Hunspell | bundled en_US and ar | bundled en_US and ar, `~/Library/Spelling` |
 | Voice messages: record, play | works | compile-only (cpal/WASAPI) | compile-only (cpal/CoreAudio) |
-| Voice messages: encode | ffmpeg | Media Foundation (tested in CI), else ffmpeg | AudioToolbox (tested in CI) |
+| Voice messages: encode | ffmpeg (a one-click download when it is missing) | Media Foundation (tested in CI), else ffmpeg | AudioToolbox (tested in CI) |
 | Call audio | works | compile-only | compile-only |
 | Camera | Camera portal / V4L2 through GStreamer | compile-only: GStreamer `mfvideosrc`, needs the GStreamer runtime | compile-only: GStreamer `avfvideosrc`, needs the GStreamer runtime |
 | Screen sharing | ScreenCast portal through GStreamer | compile-only: main screen via `d3d11screencapturesrc`, no picker, needs GStreamer | compile-only: main screen via `avfvideosrc`, no picker, needs GStreamer |
 | Remote control of a share | RemoteDesktop portal | not yet (the call window says so) | not yet (the call window says so) |
-| Video clips | ffmpeg | needs ffmpeg installed | needs ffmpeg installed |
+| Video clips | ffmpeg (a one-click download when it is missing) | needs ffmpeg installed | needs ffmpeg installed |
 | Web apps (web host) | Chromium-family browser | Edge or Chrome, compile-only | Chrome, Edge, Brave… in `/Applications`, compile-only |
 | Screen-locked presence (Away) | `org.freedesktop.ScreenSaver` | not detected | not detected |
 
-The AAC encoder: IronTeams is GPL-3.0-or-later and must not link fdk-aac, so Linux runs the system
+The AAC encoder: IronTeams is GPL-3.0-or-later and must not link fdk-aac, so Linux runs
 `ffmpeg`, while Windows and macOS use the encoder that comes with the system (Media Foundation is
 loaded at run time, so Windows N editions without the Media Feature Pack still start, and fall
-back to ffmpeg). GStreamer is not bundled: install the runtime from
+back to ffmpeg). On Linux, when no ffmpeg can be run (the AppImage, the tar.gz and the Flatpak
+ship none), recording a voice message or a video clip shows a banner with a
+"Download ffmpeg (about 41 MB)" button (19 MB on ARM): it fetches a pinned static build (ffmpeg
+6.0.1 from [johnvansickle.com](https://johnvansickle.com/ffmpeg/), GPL-3.0) for x86_64 or
+aarch64, checks its SHA-256, keeps only the `ffmpeg` program in `tools/ffmpeg-6.0.1/` of the data
+folder and runs it once before using it. Nothing is downloaded without the click. ffmpeg is looked
+up in this order: `IRONTEAMS_FFMPEG`, a copy beside the executable, the downloaded one, then
+`ffmpeg` on `PATH`. GStreamer is not bundled: install the runtime from
 [gstreamer.freedesktop.org](https://gstreamer.freedesktop.org/download/) for camera and screen
 sharing on Windows and macOS (`IRONTEAMS_GST_LAUNCH` points at another `gst-launch-1.0`).
 
@@ -244,11 +314,15 @@ sharing on Windows and macOS (`IRONTEAMS_GST_LAUNCH` points at another `gst-laun
 
 | Variable | Effect |
 |---|---|
+| `IRONTEAMS_REMOTE_CONTROL=0` | Turn off remote control of a shared screen ("Give control" / "Request control"). It is on by default and always asks the presenter (Allow / Deny) and the desktop's own input consent first |
 | `IRONTEAMS_RENDERER=femtovg` | GPU renderer instead of the default software renderer (uses more memory); beats the choice in Settings > General > Performance, see `docs/perf.md` |
+| `IRONTEAMS_X11=0` | Linux, Wayland session only: keep the window on Wayland. By default IronTeams runs its window on X11 (XWayland) there, because winit 0.30 gets no drag-and-drop events on Wayland, so a dragged file shows a "not allowed" cursor and never drops. The only cost of X11 is a softer picture on a fractional-scale display. Nothing needs to be set for files to drop. Without a `DISPLAY` (no XWayland) the window stays on Wayland and the log says so |
 | `IRONTEAMS_LOG=ironteams=debug,teams_proto=info` | More detail in the log (`logs/` in the data folder; also printed to the terminal). The default is `ironteams=info,calling=info`, warnings from the rest, with WebRTC's duplicate-packet warnings left out. Tokens are never logged |
 | `IRONTEAMS_DEMO=1` | Offline demo with sample data: no account, no network |
 | `IRONTEAMS_HOME=<dir>` | Keep config, cache and data under `<dir>` |
+| `IRONTEAMS_BROWSER=<path>` | An override only: the Chromium-family browser Teams apps open in. You never need it: IronTeams finds Chrome, Edge, Chromium, Brave or Vivaldi itself (also Flatpak, snap and `/opt` installs), and when none is found it asks you in the app to choose one (kept for next time) or get Chrome. Order: this variable, the browser you chose, then detection |
 | `IRONTEAMS_VIDEO_SUBSCRIBE=static` | In meetings, ask for video the older way (the latest speakers at one size) instead of by tile role |
+| `IRONTEAMS_FFMPEG=<path>` | Run this ffmpeg for voice messages and video clips instead of looking for one. Only an override: on Linux the app offers to download ffmpeg when none is found |
 
 The old `KELMA_*` names still work when the `IRONTEAMS_*` one is not set. On the first start after the
 rename, the old `kelma` config, data and cache folders are moved to `ironteams`, and a saved sign-in
@@ -332,16 +406,23 @@ cargo run -p ironteams-cli -- login | chats | teams | read <id> | send <id> <tex
 | `crates/devices` | Audio devices and cameras for settings |
 | `crates/diag` | Redaction and the local problem report |
 | `crates/emoji` | Emoji table, search, shortcodes and skin tones |
+| `crates/mcp` | Per-conversation AI access control and the MCP server |
 
 [`docs/protocol.md`](docs/protocol.md) documents every endpoint and what has been verified.
-[`docs/mcp.md`](docs/mcp.md) explains `ironteams-cli mcp`, an MCP server that lets Claude Code or Claude
-Desktop read your chats and calendar and draft replies you approve. It is not in release builds (`--features mcp`)
-and is off until you allow an account.
+[`docs/mcp.md`](docs/mcp.md) explains `ironteams --mcp-serve`, an MCP server that lets Claude Code or Claude
+Desktop read the chats you share with it and draft replies you approve. Every conversation starts blocked.
+It is not in release builds yet (`--features mcp`).
 The ADRs in [`docs/adr/`](docs/adr/) explain the toolkit, the web host and the composer choices.
 
 Parallel builds on a small machine: run cargo through `flock /tmp/ironteams-build.lock cargo …` so only one
 build compiles the large `ironteams` crate at a time. GitHub CI runs fmt, clippy and the whole test
 suite on Linux on every push to `dev`, `feat/**` and `fix/**` and on pull requests.
+
+UI colours: every colour on screen comes from region tokens (`Theme.content`, `Theme.nav`, `Theme.call`;
+`ui/tokens/`), and `scripts/check-ui-layers.sh` refuses colour literals elsewhere. A pull request that touches
+the UI is drawn with its base in CI (`ui-compare.yml`) and the pictures are compared pixel by pixel; a
+deliberate change needs the `visual-change` label. The theme model (tokens, OKLCH derivation, `themes.json`)
+is in `crates/appearance`.
 
 Translations: interface strings are wrapped in `@tr()` and compiled in from
 `crates/ironteams/translations/<lang>/LC_MESSAGES/ironteams.po`.
@@ -372,4 +453,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 19b4adf0 ("Merge pull request #62 from MohamedEslam04/fix/cache-first-chat-service", 2026-11-26)
+Docs synced to commit 6a88d5d7 ("Merge fix/direct-call-ring: 1:1 calls ring, forwarded to voicemail", 2026-11-29)

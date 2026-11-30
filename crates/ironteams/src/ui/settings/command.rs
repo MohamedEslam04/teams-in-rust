@@ -3,6 +3,9 @@ use appearance::themes::{self, Switch, ThemeChoice};
 
 /// One command from the page. Runs on the UI thread.
 pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
+    if super::themes::command(shared, w, name, arg) {
+        return;
+    }
     let g = w.global::<SettingsStore>();
     let parts: Vec<&str> = arg.split('\u{1f}').collect();
     match name {
@@ -24,6 +27,9 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             }
             if arg == "storage" {
                 open_storage(w, shared);
+            }
+            if arg == "appearance" {
+                push_font_families(w);
             }
         }
         "close" => {
@@ -139,6 +145,42 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                 Ok(()) if name == "reset-theme" => notice(w, "Theme reset."),
                 r => saved(w, r),
             }
+        }
+        // A family name, or "" for the default font.
+        "font-code" | "font-ui" => {
+            let mut c = shared.borrow_mut();
+            let family = Some(arg.to_string()).filter(|f| !f.is_empty());
+            if name == "font-code" {
+                c.local.themes.font_code = family;
+            } else {
+                c.local.themes.font_ui = family;
+            }
+            let r = c.local.save_themes();
+            look_changed(w, &mut c);
+            push_themes(w, &c);
+            saved(w, r);
+        }
+        // The theme of one account (label, id or "" for the app's) and of the call screen (id or "").
+        // The active account's theme shows at once; another account's at its next start.
+        "account-theme" | "call-theme" => {
+            let mut c = shared.borrow_mut();
+            if name == "call-theme" {
+                c.local.themes.call = if arg.is_empty() {
+                    appearance::CallChoice::SameAsApp
+                } else {
+                    appearance::CallChoice::Fixed(arg.to_string())
+                };
+            } else {
+                let id = parts.get(1).copied().unwrap_or("");
+                c.local
+                    .themes
+                    .set_account(parts[0], (!id.is_empty()).then_some(id));
+            }
+            let r = c.local.save_themes();
+            look_changed(w, &mut c);
+            push_themes(w, &c);
+            push_accounts(w, &c);
+            saved(w, r);
         }
         "accent" | "density" | "font-step" | "font-scale" | "message-style" | "show-avatars"
         | "show-timestamps" | "show-reactions" => {
@@ -723,7 +765,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             push_accounts(w, &c);
         }
         "remove-account" => {
-            let c = shared.borrow();
+            let mut c = shared.borrow_mut();
             // An account of a kind this version does not know is not listed and never removed.
             let Some(acct) = config(&c)
                 .and_then(|cfg| cfg.account_by_label(arg).filter(|a| a.is_usable()).cloned())
@@ -740,6 +782,15 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             match r {
                 Ok(()) => {
                     remove_account_cache(&c.env.paths, &acct);
+                    // Its AI access settings go with it: a later account of the same name starts
+                    // Blocked.
+                    crate::backend::purge_ai_access(&c.env.paths, arg);
+                    // Its theme goes with it.
+                    if c.local.themes.remove_account(arg)
+                        && let Err(e) = c.local.save_themes()
+                    {
+                        tracing::warn!(error = %e, "settings: could not save themes.json");
+                    }
                     // The engine runs on the account that was active at start: when that one is
                     // gone, IronTeams has to start again on another.
                     if was_active {
@@ -951,14 +1002,22 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             };
             g.set_profile_open(false);
             let tokens = c.env.tokens.clone();
+            let paths = c.env.paths.clone();
             if c.env.background {
                 let weak = w.as_weak();
                 std::thread::spawn(move || {
                     let r = session::forget_account_tokens(&*tokens, &acct);
+                    // Signed out: the account's AI access settings go with its token.
+                    if r.is_ok() {
+                        crate::backend::purge_ai_access(&paths, &acct.label);
+                    }
                     let _ = weak.upgrade_in_event_loop(move |w| signed_out(&w, r));
                 });
             } else {
                 let r = session::forget_account_tokens(&*tokens, &acct);
+                if r.is_ok() {
+                    crate::backend::purge_ai_access(&paths, &acct.label);
+                }
                 drop(c);
                 signed_out(w, r);
             }

@@ -26,6 +26,7 @@ mod logging;
 mod loop_compose;
 mod malloc_arenas;
 mod markdown;
+mod mcp_access_data;
 mod media_data;
 mod mention;
 #[cfg(not(target_os = "linux"))]
@@ -53,6 +54,8 @@ mod update_check;
 mod updater;
 mod window_state;
 mod window_watch;
+#[cfg(target_os = "linux")]
+mod x11_window;
 
 slint::include_modules!();
 
@@ -498,7 +501,13 @@ fn configure_fonts() {
 /// before any window exists so it works even when the UI is what is broken.
 fn report_problem(args: &[String]) -> anyhow::Result<()> {
     let paths = session::Paths::new()?;
-    let out = diag::report_from_args(&paths, env!("CARGO_PKG_VERSION"), args)?;
+    let mcp_section = mcp::bundle_text(&paths.config_dir, &paths.data_dir, 50);
+    let out = diag::report_from_args_with(
+        &paths,
+        env!("CARGO_PKG_VERSION"),
+        args,
+        &[("mcp.txt", mcp_section)],
+    )?;
     println!("Wrote {}", out.display());
     let _ = notify_rust::Notification::new()
         .appname("IronTeams")
@@ -510,6 +519,28 @@ fn report_problem(args: &[String]) -> anyhow::Result<()> {
         .icon("dialog-information")
         .show();
     Ok(())
+}
+
+/// `ironteams --mcp-serve --account <label>` runs the MCP server on stdio, and
+/// `ironteams --mcp-setup --account <label>` prints the lines that connect an AI app. Both run
+/// before any window or Slint code, so an AI app can start the binary with pipes (docs/mcp.md).
+#[cfg(feature = "mcp")]
+fn mcp_mode(args: &[String]) -> anyhow::Result<()> {
+    if args.first().map(String::as_str) == Some("--mcp-setup") {
+        return mcp::server::setup_main(&args[1..]);
+    }
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(mcp::server::serve_main(
+            &args[1..],
+            env!("CARGO_PKG_VERSION"),
+        ))
+}
+
+#[cfg(not(feature = "mcp"))]
+fn mcp_mode(_args: &[String]) -> anyhow::Result<()> {
+    anyhow::bail!("this IronTeams build has no MCP server (see docs/mcp.md)")
 }
 
 fn main() -> anyhow::Result<()> {
@@ -527,6 +558,12 @@ fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--report-problem") {
         return report_problem(&args[1..]);
+    }
+    if matches!(
+        args.first().map(String::as_str),
+        Some("--mcp-serve" | "--mcp-setup")
+    ) {
+        return mcp_mode(&args);
     }
     if args.first().map(String::as_str) == Some("--self-check") {
         return updater::self_check::run(args.iter().any(|a| a == "--packaged"));
@@ -605,6 +642,13 @@ fn main() -> anyhow::Result<()> {
     // desktop file, and nothing installs one for a cargo run or the AppImage.
     #[cfg(target_os = "linux")]
     desktop_entry::ensure(APP_ID);
+    // Voice messages and video clips use an ffmpeg the user downloaded (Linux), when there is one.
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(paths) = session::Paths::new() {
+            voice::set_downloaded_ffmpeg(backend::ffmpeg_tool::installed_path(&paths.data_dir));
+        }
+    }
     // Before anything opens the store or the config: a new version backs up the old data, and
     // the crash-loop guard counts this start. Demo mode keeps its hands off the real data.
     let data_dir = session::Paths::new()
@@ -625,6 +669,13 @@ fn main() -> anyhow::Result<()> {
             if let Ok(cfg) = paths.load_config() {
                 backend::migrate_shared_cache(&paths.cache_dir, &cfg.active_token_key());
             }
+            // The old MCP allowlist enables nothing in the new model: it moves away, and the
+            // engine tells the user once (backend::mcp_access).
+            match mcp::migrate_legacy_allowlist(&paths.config_dir) {
+                Ok(Some(labels)) => backend::set_migrated(labels),
+                Ok(None) => {}
+                Err(e) => tracing::warn!(error = %e, "could not move the old MCP allowlist"),
+            }
             paths.data_dir
         });
 
@@ -633,10 +684,13 @@ fn main() -> anyhow::Result<()> {
     // software one runs (renderer.rs).
     let wanted = renderer::wanted(support::quiet::load_prefs().renderer);
     renderer::record(renderer::start(wanted, |name| {
-        slint::BackendSelector::new()
+        let selector = slint::BackendSelector::new()
             .backend_name("winit".into())
-            .renderer_name(name.into())
-            .select()
+            .renderer_name(name.into());
+        // A Wayland session gets an X11 window by default, for file drag and drop (x11_window.rs).
+        #[cfg(target_os = "linux")]
+        let selector = x11_window::with_x11_if_wanted(selector);
+        selector.select()
     })?);
     // The desktop file is named after the app id (inside Flatpak too), so the window uses it.
     let _ = slint::set_xdg_app_id(std::env::var("FLATPAK_ID").unwrap_or_else(|_| APP_ID.into()));
@@ -689,6 +743,7 @@ fn main() -> anyhow::Result<()> {
     cmd!(on_search, |q| Cmd::Search(q.into()));
     cmd!(on_typing_tick, || Cmd::TypingTick);
     cmd!(on_load_older, || Cmd::LoadOlder);
+    cmd!(on_load_newer, || Cmd::LoadNewer);
     cmd!(on_rows_shown, |top, bottom| Cmd::RowsShown(
         top.into(),
         bottom.into()
@@ -761,6 +816,8 @@ fn main() -> anyhow::Result<()> {
     cmd!(on_discard_send, |id| Cmd::DiscardSend(id.into()));
     cmd!(on_mark_chat_unread, |id| Cmd::MarkChatUnread(id.into()));
     cmd!(on_mark_all_read, || Cmd::MarkAllRead);
+    // "Jump to newest" (the button, End in a window anchored on an older message).
+    cmd!(on_jump_to_newest, || Cmd::JumpNewest);
     ui::install_local(&window);
     cmd!(on_activity_refresh, || Cmd::Activity(ActivityCmd::Refresh));
     cmd!(on_activity_select, |id| Cmd::Activity(ActivityCmd::Select(
@@ -829,6 +886,7 @@ fn main() -> anyhow::Result<()> {
     #[cfg(feature = "calls")]
     ui::calls_page::install(&window, tx.clone());
     ui::install_composer_apps(&window, tx.clone());
+    ui::mcp_access::install(&window, tx.clone());
     ui::install_voice(&window, tx.clone());
     ui::install_clip(&window, tx.clone());
     loop_compose::wire(&window, tx.clone());
@@ -890,7 +948,14 @@ fn main() -> anyhow::Result<()> {
     }
     {
         let tx = tx.clone();
+        let weak = window.as_weak();
         window.global::<MediaStore>().on_command(move |name, arg| {
+            // "Preview" on a theme chip in a message (a chat popout forwards its commands here).
+            if let Some(w) = weak.upgrade()
+                && ui::settings::route_theme_preview(&w, &name, &arg)
+            {
+                return;
+            }
             if let Some(c) = backend::MediaCmd::parse(&name, &arg) {
                 let _ = tx.send(Cmd::Media(c));
             }
@@ -935,6 +1000,7 @@ fn main() -> anyhow::Result<()> {
             if let Some(w) = weak.upgrade() {
                 w.set_banner(slint::SharedString::new());
                 w.set_banner_action(slint::SharedString::new());
+                w.set_banner_browser_help(false);
                 w.set_banner_info(false);
             }
         });
@@ -961,7 +1027,8 @@ fn main() -> anyhow::Result<()> {
     }
 
     // Files dropped on the window become attachments. winit reports one event per file. Wayland has
-    // no drop events in winit 0.30, so this only fires on X11, Windows and macOS. Right clicks are
+    // no drop events in winit 0.30, so this only fires on X11, Windows and macOS (on a Wayland
+    // session the window runs on X11 by default, `x11_window.rs`). Right clicks are
     // counted for the message under the pointer (`right_click_released`); a press first closes
     // the menus it is outside of (`pointer_pressed`).
     {

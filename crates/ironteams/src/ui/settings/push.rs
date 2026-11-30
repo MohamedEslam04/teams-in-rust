@@ -48,7 +48,7 @@ pub(crate) fn portal_changed(w: &AppWindow, change: PortalChange) {
 }
 
 /// The Slint `Tokens` of one region.
-fn ui_tokens(p: &appearance::Tokens) -> crate::Tokens {
+pub(super) fn ui_tokens(p: &appearance::Tokens) -> crate::Tokens {
     crate::Tokens {
         bg: rgba(p.bg),
         surface: rgba(p.surface),
@@ -114,6 +114,10 @@ pub(crate) fn apply_look(t: &Theme<'_>, lk: &Look) {
     t.set_high_contrast(lk.high_contrast);
     t.set_reduced_motion(lk.reduced_motion);
     t.set_h24(lk.h24);
+    // A saved family that is no longer installed is ignored: the default font is drawn.
+    let font = |f: &Option<String>| f.as_deref().filter(|f| fonts::installed(f)).map(s);
+    t.set_font_code(font(&lk.font_code).unwrap_or_else(|| s("monospace")));
+    t.set_font_ui(font(&lk.font_ui).unwrap_or_default());
 }
 
 /// Works out the look from the preferences and the portal and, when it differs from the one
@@ -230,6 +234,7 @@ pub(super) fn push_themes(w: &AppWindow, c: &Ctl) {
     g.set_themes_light_first(model(kind_first("light")));
     g.set_themes_dark_first(model(kind_first("dark")));
     g.set_themes(model(tiles));
+    g.set_themes_full(c.local.themes.custom.len() >= appearance::themes::MAX_CUSTOM);
     let (mode, id, light, dark, times) = match c.local.theme_choice() {
         ThemeChoice::Fixed(id) => (
             "one",
@@ -263,6 +268,26 @@ pub(super) fn push_themes(w: &AppWindow, c: &Ctl) {
     g.set_theme_dark(s(dark));
     g.set_theme_light_from(s(appearance::formats::clock(i32::from(light_from))));
     g.set_theme_dark_from(s(appearance::formats::clock(i32::from(dark_from))));
+    g.set_call_theme(s(match &c.local.themes.call {
+        appearance::CallChoice::Fixed(id) => id.as_str(),
+        appearance::CallChoice::SameAsApp => "",
+    }));
+    let t = &c.local.themes;
+    g.set_font_code(s(t.font_code.clone().unwrap_or_default()));
+    g.set_font_ui(s(t.font_ui.clone().unwrap_or_default()));
+}
+
+/// The families the font pickers offer after "Default". Listed when the Appearance page first
+/// opens, not at start, and set once listed (`fonts::families`).
+pub(super) fn push_font_families(w: &AppWindow) {
+    let weak = w.as_weak();
+    fonts::families(move |list| {
+        if let Some(w) = weak.upgrade() {
+            let families: Vec<SharedString> = list.iter().map(|f| s(f.as_str())).collect();
+            w.global::<SettingsStore>()
+                .set_font_families(model(families));
+        }
+    });
 }
 
 /// The times a new schedule starts with: light from 08:00, dark from 19:00.
@@ -635,7 +660,7 @@ pub(super) fn push_accounts(w: &AppWindow, c: &Ctl) {
         return;
     };
     g.set_accounts(model(
-        st::account_rows(&cfg)
+        st::account_rows(&cfg, &c.local.themes)
             .into_iter()
             .map(|a| SAccount {
                 initials: crate::data::initials(if a.name.is_empty() { &a.label } else { &a.name })
@@ -645,6 +670,7 @@ pub(super) fn push_accounts(w: &AppWindow, c: &Ctl) {
                 upn: a.upn.into(),
                 active: a.active,
                 unread: i32::try_from(a.unread).unwrap_or(i32::MAX),
+                theme: a.theme.into(),
             })
             .collect(),
     ));

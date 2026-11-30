@@ -112,7 +112,7 @@ pub struct CallData {
     pub camera: bool,
     /// Who else shares a screen (their name), or empty.
     pub presenter: String,
-    /// Remote control is offered (`IRONTEAMS_REMOTE_CONTROL=1`).
+    /// Remote control is offered (on by default; `IRONTEAMS_REMOTE_CONTROL=0` turns it off).
     pub remote_control: bool,
     /// "" | requested | incoming | controlling | controlled, and the other person's name.
     pub control_mode: String,

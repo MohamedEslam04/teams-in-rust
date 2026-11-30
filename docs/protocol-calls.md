@@ -808,6 +808,15 @@ precede `UpdateMediaDescriptions` (IronTeams waits up to 5 s); the leave body.
 
 ## Remote control (2026-11-20): what is known, what is guessed, what needs a capture
 
+**On by default since 2026-11-29** (it was opt-in with `IRONTEAMS_REMOTE_CONTROL=1`): nobody
+should have to set a variable for a feature to appear. `IRONTEAMS_REMOTE_CONTROL=0` (`false`, `no`,
+`off`) is the kill switch. The consent steps did not change: a viewer's request shows "<name> wants
+control of your screen" (Allow / Deny), and the desktop's own input consent comes before any input
+is injected. What did not change either: **the wire format below is still a guess and was never
+seen on the wire**, so against a real Teams client "Give control" and "Request control" may do
+nothing or be refused. First live check, with your own second account: one meeting, share a
+screen, request control from the other side, and read the log lines of the control channel.
+
 "Give control" (the presenter hands mouse and keyboard to a participant) and "Request control"
 (a viewer asks for it). **The protocol is not known.** Searched: teams-lite (notes, `src/`,
 `web/`), rusty-teams (MIT: `ROADMAP.md`, `crates/calling`, `docs/research`), mautrix-teams
@@ -932,6 +941,29 @@ sign-in name is read too); a `tenantId` in the answer, if the service sends one 
 a call label another organization's user external. The lookup answers asynchronously: the label
 appears when it lands. A failed lookup is not retried in the same call or session.
 
+## Participants on hold in a meeting (2026-11-29, the roster signal is UNVERIFIED)
+
+Someone who joins another meeting or call is put on hold in the first one by Teams. They stay in
+the roster, so IronTeams showed them like anyone else (seen live in a stand-up, two people).
+
+- **Guess:** the participant's endpoint in the call has every `call.mediaStreams[].direction`
+  `inactive`, as a held IronTeams call offers every line `a=inactive` (see the 1:1 hold above).
+  `RosterEndpoint::held` is that and a stream list that is not empty; `RosterParticipant::held`
+  needs every endpoint in the call held (one device on hold, the other not, is not on hold). Our
+  own row is never held in the UI (our hold has the "On hold" bar). The tile is dimmed and says
+  "On hold"; the People row shows a pause icon.
+- **No capture exists** of a held participant's roster entry. `[⚠️ UNVERIFIED]` that a muted
+  participant keeps an audio stream `sendrecv`, that a participant who joined without audio does
+  not show every stream `inactive`, and that Teams keeps the `call` leg of a held participant.
+  A participant still negotiating media may flash "On hold" (accepted).
+- **How to verify:** in a real meeting where someone is on hold, read `ironteams.log` for lines
+  starting `roster hold:`. Each says, per participant whose hold state or stream layout is new or
+  changed: the last 6 characters of the MRI (no name), `held`, `self_muted`, the endpoint count,
+  and per endpoint `in_call`, `held`, the `type:direction` of every stream, and the key names (no
+  values) of the endpoint and of its `call` object. Pass: the held person has every stream
+  `inactive` and no control (muted, camera off, joined without audio) does. Otherwise the key
+  names show where the signal is. Remove this UNVERIFIED note, or fix the guess, with that line.
+
 ## Audio-only fallback of a meeting join (2026-11-21, UNVERIFIED live)
 
 Meeting joins declare their video lines by default (`IRONTEAMS_MEETING_VIDEO_DESCRIBE=0` goes back
@@ -989,3 +1021,20 @@ Captured live on a scheduled meeting's chat (`19:meeting_…@thread.v2`) with it
   (`"true"`/`"false"`), which non-meeting chats carry too, so it is no sign of a call. Channel
   threads (`@thread.tacv2`) carry `threadProperties.rosterSummary` (shape not captured).
 - Not yet seen: the live state of a group chat's call, a 1:1 call or a channel's Meet now.
+
+## A 1:1 call that never rang the callee (2026-11-29, live check pending)
+
+- Symptom: a 1:1 call from IronTeams to a colleague in the same tenant rang none of the callee's
+  devices. After about 30.5 s the controller sent `call/progress` with `status: forwarded`, the
+  callee's rule for unanswered calls sending it to voicemail. The same person called from Teams web
+  rang at once. Other callees sometimes rang, so the effect depends on the callee.
+- Cause (the likeliest one): the official 1:1 ring carries the 1:1 chat as
+  `groupChat {threadId: 19:<a>_<b>@unq.gbl.spaces}` (`crates/calling/tests/fixtures/signaling/call_invitation.json`),
+  and IronTeams sent `groupChat: null` for a direct call.
+- Fix: `place_call_body` sends `groupChat {threadId, messageId: null}` whenever a thread is given,
+  for a direct call too, and the 1:1 call passes its 1:1 chat id (callees outside `8:orgid` have
+  none and still get `null`). A `forwardingDestinationType: voicemail` progress is logged and the
+  ringing screen shows "Forwarded to voicemail" instead of "Ringing…".
+- Live check pending: call the same colleague from IronTeams; the call should ring within ~2 s.
+- Next suspects if it still does not ring (all unverified, unchanged): no `tenantId` on our
+  `participants.to`, the `clientEndpointCapabilities` of a direct call, and G.711 offered after Opus.

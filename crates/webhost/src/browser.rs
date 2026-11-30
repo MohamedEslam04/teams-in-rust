@@ -55,7 +55,8 @@ fn is_executable(p: &Path) -> bool {
 }
 
 /// Where the browsers install themselves when they are not on `PATH` (always on Windows and
-/// macOS), in the order of [`CANDIDATES`].
+/// macOS; on Linux the vendor packages under `/opt`, snap and Flatpak exports), in the order of
+/// [`CANDIDATES`].
 pub fn installed_browsers() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
@@ -94,23 +95,115 @@ pub fn installed_browsers() -> Vec<PathBuf> {
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        Vec::new()
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        linux_install_paths(Path::new("/"), home.as_deref())
     }
 }
 
-/// Resolves the browser: an explicit path, else `$IRONTEAMS_BROWSER`, else the first candidate on
-/// `PATH`.
-pub fn find_browser(explicit: Option<&Path>) -> Option<PathBuf> {
-    if let Some(p) = explicit {
+/// The Linux places a browser hides from `PATH`, native packages first: the vendor packages under
+/// `/opt`, snap, then the launcher scripts Flatpak exports (system wide, then in `home`).
+/// `root` is `/`; a test passes a temp dir. A Flatpak launcher is an executable script, so it
+/// counts like a binary.
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+fn linux_install_paths(root: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = [
+        "opt/google/chrome/chrome",
+        "opt/microsoft/msedge/msedge",
+        "opt/brave.com/brave/brave",
+        "snap/bin/chromium",
+    ]
+    .into_iter()
+    .map(|rel| root.join(rel))
+    .collect();
+    let mut export_dirs = vec![root.join("var/lib/flatpak/exports/bin")];
+    export_dirs.extend(home.map(|h| h.join(".local/share/flatpak/exports/bin")));
+    for app in [
+        "org.chromium.Chromium",
+        "com.google.Chrome",
+        "com.microsoft.Edge",
+        "com.brave.Browser",
+    ] {
+        for dir in &export_dirs {
+            paths.push(dir.join(app));
+        }
+    }
+    paths
+}
+
+/// Where a browser path can come from, tried in this order by [`resolve`].
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Sources<'a> {
+    /// A path the caller insists on (`ironteams-cli web --browser`).
+    pub explicit: Option<&'a Path>,
+    /// `$IRONTEAMS_BROWSER`: an override for people who know what they are doing.
+    pub env: Option<&'a OsStr>,
+    /// The browser the user chose in the app.
+    pub saved: Option<&'a Path>,
+    /// A `PATH` value, searched for [`CANDIDATES`].
+    pub path_var: Option<&'a OsStr>,
+    /// Places browsers install themselves ([`installed_browsers`]).
+    pub installed: &'a [PathBuf],
+}
+
+/// Picks the browser from `src`: explicit, else the environment override, else the saved choice,
+/// else the first candidate on `PATH`, else the first installed browser. Pure but for the file
+/// checks. An explicit or environment path that is not executable does not fall back (the caller
+/// asked for that one). A saved path that is gone or not executable is ignored, with a log line,
+/// and detection goes on.
+pub fn resolve(src: &Sources<'_>) -> Option<PathBuf> {
+    if let Some(p) = src.explicit {
         return is_executable(p).then(|| p.to_path_buf());
     }
-    if let Some(p) = compat::var_os(BROWSER_ENV).filter(|p| !p.is_empty()) {
+    if let Some(p) = src.env.filter(|p| !p.is_empty()) {
         let p = PathBuf::from(p);
         return is_executable(&p).then_some(p);
     }
-    std::env::var_os("PATH")
-        .and_then(|path| find_in_path(&path, CANDIDATES))
-        .or_else(|| installed_browsers().into_iter().find(|p| is_executable(p)))
+    if let Some(p) = src.saved.filter(|p| !p.as_os_str().is_empty()) {
+        if is_executable(p) {
+            return Some(p.to_path_buf());
+        }
+        tracing::warn!(
+            path = %p.display(),
+            "the browser chosen earlier is gone or cannot run; looking for another"
+        );
+    }
+    src.path_var
+        .and_then(|path| find_in_path(path, CANDIDATES))
+        .or_else(|| src.installed.iter().find(|p| is_executable(p)).cloned())
+}
+
+/// Resolves the browser: an explicit path, else `$IRONTEAMS_BROWSER`, else the first candidate on
+/// `PATH`, else an installed browser.
+pub fn find_browser(explicit: Option<&Path>) -> Option<PathBuf> {
+    find_browser_saved(explicit, None)
+}
+
+/// [`find_browser`] with the browser the user chose in the app (`saved`), which comes after the
+/// environment override and before detection.
+pub fn find_browser_saved(explicit: Option<&Path>, saved: Option<&Path>) -> Option<PathBuf> {
+    let env = compat::var_os(BROWSER_ENV);
+    let path_var = std::env::var_os("PATH");
+    let installed = installed_browsers();
+    resolve(&Sources {
+        explicit,
+        env: env.as_deref(),
+        saved,
+        path_var: path_var.as_deref(),
+        installed: &installed,
+    })
+}
+
+/// The program to run for a path the user picked in a file dialog: the file itself, or for a
+/// macOS app bundle (`Google Chrome.app`) the program inside it. `None` when it cannot run.
+pub fn chosen_executable(picked: &Path) -> Option<PathBuf> {
+    if is_executable(picked) {
+        return Some(picked.to_path_buf());
+    }
+    if picked.is_dir() && picked.extension().is_some_and(|e| e == "app") {
+        let inner = picked.join("Contents/MacOS").join(picked.file_stem()?);
+        return is_executable(&inner).then_some(inner);
+    }
+    None
 }
 
 /// Command-line arguments for a host window. The window starts on [`START_URL`]; the page is
@@ -271,6 +364,186 @@ mod tests {
         let p = d.path().join("my-chrome");
         assert_eq!(find_browser(Some(&p)), Some(p));
         assert_eq!(find_browser(Some(&d.path().join("missing"))), None);
+    }
+
+    /// A directory holding the given executable files, for [`Sources`].
+    fn bin_dir(names: &[&str]) -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        for n in names {
+            touch_exe(d.path(), n, 0o755);
+        }
+        d
+    }
+
+    #[test]
+    fn the_environment_override_beats_the_saved_choice_and_detection() {
+        let env = bin_dir(&["env-browser"]);
+        let saved = bin_dir(&["saved-browser"]);
+        let on_path = bin_dir(&[CANDIDATES[0]]);
+        let path = std::env::join_paths([on_path.path()]).unwrap();
+        let env_exe = env.path().join("env-browser");
+        let saved_exe = saved.path().join("saved-browser");
+        let src = Sources {
+            env: Some(env_exe.as_os_str()),
+            saved: Some(&saved_exe),
+            path_var: Some(&path),
+            ..Sources::default()
+        };
+        assert_eq!(resolve(&src), Some(env_exe.clone()));
+        // An override that does not exist is not replaced by anything else.
+        let missing = env.path().join("missing");
+        let src = Sources {
+            env: Some(missing.as_os_str()),
+            ..src
+        };
+        assert_eq!(resolve(&src), None);
+        // An empty variable counts as unset.
+        let src = Sources {
+            env: Some(OsStr::new("")),
+            ..src
+        };
+        assert_eq!(resolve(&src), Some(saved_exe.clone()));
+    }
+
+    #[test]
+    fn an_explicit_path_beats_the_environment_override() {
+        let a = bin_dir(&["explicit-browser", "env-browser"]);
+        let explicit = a.path().join("explicit-browser");
+        let env = a.path().join("env-browser");
+        let src = Sources {
+            explicit: Some(&explicit),
+            env: Some(env.as_os_str()),
+            ..Sources::default()
+        };
+        assert_eq!(resolve(&src), Some(explicit.clone()));
+    }
+
+    #[test]
+    fn the_saved_choice_beats_detection() {
+        let saved = bin_dir(&["my-chrome"]);
+        let on_path = bin_dir(&[CANDIDATES[0]]);
+        let installed = bin_dir(&["chrome"]);
+        let path = std::env::join_paths([on_path.path()]).unwrap();
+        let installed_list = [installed.path().join("chrome")];
+        let saved_exe = saved.path().join("my-chrome");
+        let src = Sources {
+            saved: Some(&saved_exe),
+            path_var: Some(&path),
+            installed: &installed_list,
+            ..Sources::default()
+        };
+        assert_eq!(resolve(&src), Some(saved_exe.clone()));
+        // Without a saved choice, PATH comes first and the install places last.
+        let src = Sources { saved: None, ..src };
+        assert_eq!(resolve(&src), Some(on_path.path().join(CANDIDATES[0])));
+        let src = Sources {
+            path_var: None,
+            ..src
+        };
+        assert_eq!(resolve(&src), Some(installed_list[0].clone()));
+        assert_eq!(resolve(&Sources::default()), None);
+    }
+
+    #[test]
+    fn a_stale_saved_choice_is_ignored_and_detection_goes_on() {
+        let on_path = bin_dir(&[CANDIDATES[0]]);
+        let path = std::env::join_paths([on_path.path()]).unwrap();
+        let gone = on_path.path().join("uninstalled-browser");
+        let no_exec = bin_dir(&[]);
+        touch_exe(no_exec.path(), "was-chrome", 0o644);
+        let not_runnable = no_exec.path().join("was-chrome");
+        let a_dir = no_exec.path().to_path_buf();
+        let empty = PathBuf::new();
+        for stale in [&gone, &not_runnable, &a_dir, &empty] {
+            let src = Sources {
+                saved: Some(stale),
+                path_var: Some(&path),
+                ..Sources::default()
+            };
+            assert_eq!(
+                resolve(&src),
+                Some(on_path.path().join(CANDIDATES[0])),
+                "{}",
+                stale.display()
+            );
+        }
+        // Nothing else to find: no browser, not an error.
+        let src = Sources {
+            saved: Some(&gone),
+            ..Sources::default()
+        };
+        assert_eq!(resolve(&src), None);
+    }
+
+    #[test]
+    fn the_linux_install_places_are_found_where_the_browsers_put_them() {
+        let root = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let in_root = |rel: &str| root.path().join(rel);
+        let in_home = |rel: &str| home.path().join(rel);
+        let made = [
+            in_root("opt/google/chrome/chrome"),
+            in_root("opt/microsoft/msedge/msedge"),
+            in_root("opt/brave.com/brave/brave"),
+            in_root("snap/bin/chromium"),
+            in_root("var/lib/flatpak/exports/bin/org.chromium.Chromium"),
+            in_root("var/lib/flatpak/exports/bin/com.google.Chrome"),
+            in_home(".local/share/flatpak/exports/bin/com.microsoft.Edge"),
+            in_home(".local/share/flatpak/exports/bin/com.brave.Browser"),
+        ];
+        for p in &made {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            touch_exe(
+                p.parent().unwrap(),
+                p.file_name().unwrap().to_str().unwrap(),
+                0o755,
+            );
+        }
+        // A launcher that is not executable is not a browser.
+        let no_exec = in_root("var/lib/flatpak/exports/bin/com.microsoft.Edge");
+        touch_exe(no_exec.parent().unwrap(), "com.microsoft.Edge", 0o644);
+
+        let candidates = linux_install_paths(root.path(), Some(home.path()));
+        let found: Vec<&PathBuf> = candidates.iter().filter(|p| is_executable(p)).collect();
+        assert_eq!(found.len(), made.len(), "{found:?}");
+        for p in &made {
+            assert!(found.contains(&p), "{} not found", p.display());
+        }
+        assert!(!found.contains(&&no_exec));
+        // Native packages come before Flatpak, and the whole list is found through `Sources`.
+        assert_eq!(found[0], &made[0]);
+        let src = Sources {
+            installed: &candidates,
+            ..Sources::default()
+        };
+        assert_eq!(resolve(&src), Some(made[0].clone()));
+        // No home: the user Flatpak exports are not looked for.
+        let no_home = linux_install_paths(root.path(), None);
+        assert!(no_home.iter().all(|p| !p.starts_with(home.path())));
+        assert!(no_home.contains(&made[4]));
+    }
+
+    #[test]
+    fn a_picked_file_or_app_bundle_becomes_the_program_to_run() {
+        let d = tempfile::tempdir().unwrap();
+        touch_exe(d.path(), "chrome", 0o755);
+        touch_exe(d.path(), "notes.txt", 0o644);
+        let exe = d.path().join("chrome");
+        assert_eq!(chosen_executable(&exe), Some(exe.clone()));
+        assert_eq!(chosen_executable(&d.path().join("notes.txt")), None);
+        assert_eq!(chosen_executable(&d.path().join("missing")), None);
+        // A macOS bundle: the program is Contents/MacOS/<bundle name>.
+        let bundle = d.path().join("Google Chrome.app");
+        let macos = bundle.join("Contents/MacOS");
+        std::fs::create_dir_all(&macos).unwrap();
+        assert_eq!(chosen_executable(&bundle), None, "nothing inside yet");
+        touch_exe(&macos, "Google Chrome", 0o755);
+        assert_eq!(
+            chosen_executable(&bundle),
+            Some(macos.join("Google Chrome"))
+        );
+        // A plain folder is not a browser.
+        assert_eq!(chosen_executable(d.path()), None);
     }
 
     #[test]

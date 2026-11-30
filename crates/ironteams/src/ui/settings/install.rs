@@ -84,6 +84,9 @@ pub fn install(
         update_url: None,
         updater: updater::Core::new(Instant::now()),
         _update_timer: None,
+        update_dl_since: None,
+        update_failed_shown: false,
+        update_chip_timer: slint::Timer::default(),
         banner_action: BannerAction::None,
         open_chat_at,
         status_until: None,
@@ -93,6 +96,7 @@ pub fn install(
         account,
         logged_fallbacks: HashSet::new(),
         schedule_timer: None,
+        editor: None,
     }));
     CTL.with(|c| *c.borrow_mut() = Some(shared.clone()));
     {
@@ -123,9 +127,15 @@ pub fn install(
                     (c.env.hooks.open_url)(url);
                 }
             }
-            BannerAction::RestartToUpdate => restart_to_update(&w, &mut banner_shared.borrow_mut()),
             BannerAction::GoBack(version) => {
                 start_update(&w, &mut banner_shared.borrow_mut(), Some(version))
+            }
+            BannerAction::DownloadFfmpeg => {
+                // The banner shows the progress from here on.
+                w.set_banner_action(SharedString::new());
+                if let Some(tx) = &banner_shared.borrow().tx {
+                    let _ = tx.send(Cmd::Voice(crate::backend::VoiceCmd::DownloadFfmpeg));
+                }
             }
         }
     });

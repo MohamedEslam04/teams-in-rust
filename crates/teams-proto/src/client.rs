@@ -104,6 +104,25 @@ fn build_http() -> Result<reqwest::Client> {
 /// Wait before a read that got no answer is sent again.
 const RESEND_DELAY: Duration = Duration::from_millis(300);
 
+/// The wait a `Retry-After` header asks for, when it is a number of seconds. The other form
+/// (an HTTP date), an empty or a broken value give none.
+fn retry_after_header(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    let value = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
+    retry_after_secs(value)
+}
+
+fn retry_after_secs(value: &str) -> Option<Duration> {
+    value.trim().parse::<u64>().ok().map(Duration::from_secs)
+}
+
+/// An answer of [`Client::request_answer`]: what the callers of [`Client::request`] read.
+struct Answer {
+    status: u16,
+    text: String,
+    location: Option<String>,
+    retry_after: Option<Duration>,
+}
+
 /// True when a request that failed with `err` may be sent again as it is: a read (GET or HEAD)
 /// whose connection failed or broke before an answer. A timeout is not resent: the server may be
 /// slow, and a second wait doubles the delay.
@@ -572,9 +591,12 @@ impl Client {
         url: &str,
         body: Option<&Value>,
     ) -> Result<Value> {
-        let (status, text) = self.request_as(aud, method, url, body, &[]).await?;
-        if !(200..300).contains(&status) {
-            return Err(Error::status(context, status, &text));
+        let body = body.map_or(RawBody::None, RawBody::Json);
+        let r = self.request_raw_as(aud, method, url, body, &[]).await?;
+        let text = String::from_utf8_lossy(&r.body).into_owned();
+        if !(200..300).contains(&r.status) {
+            let wait = retry_after_header(&r.headers);
+            return Err(Error::status_retry(context, r.status, &text, wait));
         }
         if text.trim().is_empty() {
             Ok(Value::Null)
@@ -668,6 +690,18 @@ impl Client {
         body: Option<&Value>,
         extra: &[(&str, &str)],
     ) -> Result<(u16, String, Option<String>)> {
+        let a = self.request_answer(method, url, body, extra).await?;
+        Ok((a.status, a.text, a.location))
+    }
+
+    /// [`Client::request_location`] that also keeps the `Retry-After` header.
+    async fn request_answer(
+        &self,
+        method: Method,
+        url: &str,
+        body: Option<&Value>,
+        extra: &[(&str, &str)],
+    ) -> Result<Answer> {
         // Before the refresh: a URL built on a service host that is not known yet has none, and
         // refreshing here would only start a second refresh beside the one that is running.
         let parsed = match Url::parse(url) {
@@ -718,7 +752,14 @@ impl Client {
                 .get(reqwest::header::LOCATION)
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned);
-            return Ok((status, resp.text().await?, location));
+            let retry_after = retry_after_header(resp.headers());
+            let text = resp.text().await?;
+            return Ok(Answer {
+                status,
+                text,
+                location,
+                retry_after,
+            });
         }
     }
 
@@ -730,10 +771,16 @@ impl Client {
         url: &str,
         body: Option<&Value>,
     ) -> Result<Value> {
-        let (status, text) = self.request(method, url, body, &[]).await?;
-        if !(200..300).contains(&status) {
-            return Err(Error::status(context, status, &text));
+        let a = self.request_answer(method, url, body, &[]).await?;
+        if !(200..300).contains(&a.status) {
+            return Err(Error::status_retry(
+                context,
+                a.status,
+                &a.text,
+                a.retry_after,
+            ));
         }
+        let text = a.text;
         if text.trim().is_empty() {
             Ok(Value::Null)
         } else {
@@ -747,6 +794,20 @@ impl Client {
         url: &str,
         extra: &[(&str, String)],
         max_bytes: usize,
+    ) -> Result<Vec<u8>> {
+        self.bytes_ending_at(url, extra, max_bytes, |_| true).await
+    }
+
+    /// [`Client::bytes`] for a caller that takes an answer only from an address `ends_at`
+    /// accepts: an answer that redirects brought from anywhere else is an error, and its body is
+    /// never read. An answer whose stated length is over `max_bytes` is refused before its body
+    /// is read.
+    pub(crate) async fn bytes_ending_at(
+        &self,
+        url: &str,
+        extra: &[(&str, String)],
+        max_bytes: usize,
+        ends_at: fn(&str) -> bool,
     ) -> Result<Vec<u8>> {
         let parsed = match Url::parse(url) {
             Ok(parsed) => parsed,
@@ -762,15 +823,22 @@ impl Client {
             req = req.header(*k, v);
         }
         let resp = req.send().await?;
+        if !ends_at(resp.url().as_str()) {
+            return Err(Error::Protocol(
+                "a download was redirected off its allowed hosts".into(),
+            ));
+        }
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
             return Err(Error::status("download", status, ""));
         }
+        let too_large = || Error::Protocol(format!("{DOWNLOAD_TOO_LARGE} {max_bytes} bytes"));
+        if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
+            return Err(too_large());
+        }
         let data = resp.bytes().await?;
         if data.len() > max_bytes {
-            return Err(Error::Protocol(format!(
-                "{DOWNLOAD_TOO_LARGE} {max_bytes} bytes"
-            )));
+            return Err(too_large());
         }
         Ok(data.to_vec())
     }
@@ -829,6 +897,28 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_after_is_read_as_seconds_only() {
+        assert_eq!(retry_after_secs("7"), Some(Duration::from_secs(7)));
+        assert_eq!(retry_after_secs(" 120 "), Some(Duration::from_secs(120)));
+        assert_eq!(retry_after_secs("0"), Some(Duration::ZERO));
+        // The date form, junk and an empty value give none: the caller's own delays apply.
+        assert_eq!(retry_after_secs("Wed, 21 Oct 2026 07:28:00 GMT"), None);
+        assert_eq!(retry_after_secs("soon"), None);
+        assert_eq!(retry_after_secs("-3"), None);
+        assert_eq!(retry_after_secs(""), None);
+
+        let mut headers = reqwest::header::HeaderMap::new();
+        assert_eq!(retry_after_header(&headers), None, "no header");
+        headers.insert(reqwest::header::RETRY_AFTER, "30".parse().unwrap());
+        assert_eq!(retry_after_header(&headers), Some(Duration::from_secs(30)));
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            "Wed, 21 Oct 2026 07:28:00 GMT".parse().unwrap(),
+        );
+        assert_eq!(retry_after_header(&headers), None);
+    }
 
     #[tokio::test]
     async fn only_a_read_whose_connection_failed_is_sent_again() {

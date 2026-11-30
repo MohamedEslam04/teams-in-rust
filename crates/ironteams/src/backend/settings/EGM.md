@@ -13,9 +13,9 @@ Files:
 - `rows.rs`: Pure builders of settings-page rows (toggles, notify, privacy, sound, meeting chat) from prefs/Teams settings, plus dry-run builders that clone settings, apply one change and return a PlannedRequest without sending.
 
 ## Interface
-- `[accounts.rs:AccountRow]` pub struct {label,name,upn,active}
+- `[accounts.rs:AccountRow]` pub struct {label,name,upn,active,unread,theme} (theme: id from ThemesFile.accounts, "" for the app's)
 - `[rows.rs:ToggleRow]` pub struct {key,label,hint: String; on,enabled: bool}; Debug/Clone/PartialEq/Eq
-- `[accounts.rs:account_rows]` pub fn(&session::Config) -> Vec<AccountRow>; syncs active on a clone
+- `[accounts.rs:account_rows]` pub fn(&session::Config, &appearance::ThemesFile) -> Vec<AccountRow>; syncs active on a clone; theme from themes.accounts
 - `[rows.rs:toggle]` pub(super) fn toggle(key,label,hint:&str,on,enabled:bool)->ToggleRow
 - `[accounts.rs:OrgRow]` pub struct {tenant,name,home,active}
 - `[rows.rs:startup_rows]` pub fn startup_rows(&GeneralPrefs)->Vec<ToggleRow> (keys auto-start, open-in-background, keep-running)
@@ -90,7 +90,7 @@ Files:
 - `[rows.rs:dry_run_pause]` until=None ends the pause; dry-run builders never send
 - `[prefs.rs:write_json]` atomic write: temp file .name.pid.tmp in same dir then rename; temp removed on rename error
 - `[prefs.rs:Local::set_grant]` re-reads app-grants.json before change so Store-saved grants are kept (both write the whole file)
-- `[prefs.rs:Local::save_general]` overrides focus_until_ms with quiet::focus_override() because tray may have changed Focus mode
+- `[prefs.rs:Local::save_general]` overrides focus_until_ms with quiet::focus_override() because tray may have changed Focus mode, and keeps browser_path as the file has it (the browser is chosen from the no-browser notice, not from Settings)
 
 ## Side Effects
 - `[prefs.rs:write_json/Local::save_*]` creates config dir and writes/renames JSON prefs files (devices, files, calls, sounds, permissions, appearance, general, a11y)

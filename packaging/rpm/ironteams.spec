@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.1.11
+Version:        0.1.13
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -43,6 +43,7 @@ Requires:       libglvnd-glx
 Recommends:     google-noto-emoji-fonts
 Recommends:     xdg-desktop-portal
 # Voice messages are encoded to AAC by running ffmpeg (any build with its native `aac` encoder).
+# Without it the app offers a one-click download of a pinned static build into its data folder.
 Recommends:     /usr/bin/ffmpeg
 # Screen sharing in calls runs `gst-launch-1.0 pipewiresrc` on the ScreenCast portal's stream.
 Recommends:     gstreamer1
@@ -120,6 +121,12 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Thu Nov 26 2026 IronTeams contributors - 0.1.13-1
+- 0.1.13: custom themes with editor, import and share, a theme for each account and for calls, code and interface font choice, fixes
+
+* Thu Nov 26 2026 IronTeams contributors - 0.1.12-1
+- 0.1.12: next unread chat shortcut, Later inbox, split view, message styles, shortcut and app bar customisation, theme gallery with light and dark schedule, fixes
+
 * Thu Nov 26 2026 IronTeams contributors - 0.1.11-1
 - 0.1.11
 

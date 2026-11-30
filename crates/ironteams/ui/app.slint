@@ -98,6 +98,7 @@ export { PeopleStore } from "molecules/people.slint";
 export { ListStore, SectionRow, SectionChoice } from "organisms/lists.slint";
 export { RemindStore, ReminderRow, SnoozedRow, LaterRow } from "organisms/remind.slint";
 export { ChatNoteStore } from "organisms/chat_note.slint";
+export { AiAccessRow, AiAccessStore } from "organisms/ai_access.slint";
 export { ChannelStore, PostItem, Replier } from "organisms/channel_posts.slint";
 export { FindStore, HitRow, PickRow, SharedRow } from "stores/find_store.slint";
 export { MediaStore } from "organisms/media.slint";
@@ -125,10 +126,11 @@ import { MessagePane } from "organisms/message_pane.slint";
 import { ProfileCardLayer, ParticipantsLayer, ForwardLayer, ReactionPickerLayer, SeenByLayer, MessageMenuLayer } from "organisms/chat_overlays.slint";
 import { AppKeys } from "organisms/app_keys.slint";
 import { NoticeBanner } from "organisms/notice_banner.slint";
-import { DrivePickerLayer, SectionDialogLayer, RemindLayer, LeaveChannelLayer, AddTabLayer, RemoveHistoryLayer, LeaveChatLayer } from "organisms/app_dialogs.slint";
+import { DrivePickerLayer, SectionDialogLayer, RemindLayer, LeaveChannelLayer, AddTabLayer, RemoveHistoryLayer, LeaveChatLayer, AiOverviewLayer, AiExplainerLayer, AiConnectLayer, AiBulkLayer } from "organisms/app_dialogs.slint";
+import { AiAccessStore } from "organisms/ai_access.slint";
 export { WebParityStore } from "organisms/web_parity.slint";
 export { AppsStore, TasksStore, FlowsStore, NotesStore, ListsStore, RecapsStore, AppCard, AppNav, RailApp, RailFixed, PermRow, AppRow, BoardColumn, TableRow } from "stores/apps_store.slint";
-export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SDevice, SAppPerm, SFind } from "pages/settings.slint";
+export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted } from "pages/settings.slint";
 export { TopBarStore, TopRow } from "organisms/topbar.slint";
 
 export component AppWindow inherits Window {
@@ -140,6 +142,8 @@ export component AppWindow inherits Window {
     min-height: 560px;
     background: Theme.main;
     default-font-size: 14px * Theme.font-scale;
+    // The interface font (Settings > Appearance > Text); "" keeps the default chain.
+    default-font-family: Theme.font-ui;
     // "Auto collapse app bar" needs the window's width (AppsStore.narrow-width is the
     // `single-pane` breakpoint below).
     init => { AppsStore.window-width = root.width; }
@@ -160,6 +164,8 @@ export component AppWindow inherits Window {
     // An info notice (update available) instead of an error toast, with one action link.
     in property <bool> banner-info: false;
     in property <string> banner-action;
+    // The "no browser found" notice: its text and its two buttons are drawn by NoticeBanner.
+    in property <bool> banner-browser-help: false;
 
     in-out property <string> view: "chat"; // chat | teams | activity | calendar | onedrive
     // Any other page (an app, search, a notification) shrinks a running call to its floating bar.
@@ -245,6 +251,13 @@ export component AppWindow inherits Window {
     in property <bool> loading-older;
     // Messages a jump (to the first message, to a date) has read so far: the loading line counts them.
     in property <int> loading-progress;
+    // A jump stopped because a page could not be read, after this many messages (-1: no error).
+    in property <int> nav-error: -1;
+    // "Jump to first" has nowhere to go: the chat's first message is the list's top row.
+    in property <bool> at-first;
+    // The list holds a window around an older message (a jump's target), not the newest rows: it
+    // asks for newer rows near its bottom edge (`load-newer`) and is never at the newest message.
+    in property <bool> window-anchored;
     // The open chat or channel is reading its newest page (what the store had already shows).
     in property <bool> loading-latest;
     // The open chat is one the user is not a member of (a meeting they have not joined): the pane
@@ -395,6 +408,8 @@ export component AppWindow inherits Window {
     callback typing-tick();
     callback draft-edited(string);
     callback load-older();
+    // A list anchored on an older message nears its bottom edge (`Cmd::LoadNewer`).
+    callback load-newer();
     // The rows at the message or posts list's top and bottom edges (`Cmd::RowsShown`).
     callback rows-shown(string, string);
     callback react(string, string);
@@ -560,6 +575,10 @@ export component AppWindow inherits Window {
         if cmd == "previous-unread-wrap" { root.leave-settings(); root.catch-up(-2); root.palette-done(); }
         if cmd == "settings" { SettingsStore.show(arg); }
         if cmd == "toggle-theme" { SettingsStore.command("theme", SettingsStore.theme-shown == "dark" ? "light" : "dark"); root.palette-done(); }
+        // AI access (the entries are hidden while the build has none).
+        if cmd == "ai-review" { AiAccessStore.overview-open = true; AiAccessStore.command("overview", ""); root.palette-done(); }
+        if cmd == "ai-pause" { AiAccessStore.command("master", AiAccessStore.master-paused ? "active" : "paused"); root.palette-done(); }
+        if cmd == "ai-connect" { AiAccessStore.connect-open = true; AiAccessStore.command("connect", ""); root.palette-done(); }
         if cmd == "reset-theme" { SettingsStore.command("reset-theme", ""); root.palette-done(); }
         if cmd == "shortcuts" { root.shortcuts-open = true; root.palette-done(); }
         if cmd == "report-problem" { SettingsStore.command("report-problem", ""); root.palette-done(); }
@@ -792,6 +811,9 @@ export component AppWindow inherits Window {
                                 banner: root.banner;
                                 banner-action: root.banner-action;
                                 banner-action-clicked => { root.banner-action-clicked(); }
+                                browser-help: root.banner-browser-help && root.banner-action == "";
+                                choose-browser => { AppsStore.command("browser-choose", ""); }
+                                get-browser => { AppsStore.command("browser-get", ""); }
                                 banner-info: root.banner-info;
                                 dismiss-banner => { root.dismiss-banner(); }
                                 area-width: parent.width;
@@ -854,10 +876,14 @@ export component AppWindow inherits Window {
                                     jump-to-message(a0) => { PeopleStore.command("quote-jump", a0); }
                                     jump-to-newest => { root.jump-to-newest(); }
                                     load-older => { root.load-older(); }
+                                    load-newer => { root.load-newer(); }
                                     rows-shown(a0, a1) => { root.rows-shown(a0, a1); }
                                     loading-latest: root.loading-latest;
                                     loading-older: root.loading-older;
                                     loading-progress: root.loading-progress;
+                                    nav-error: root.nav-error;
+                                    at-first: root.at-first;
+                                    window-anchored: root.window-anchored;
                                     menu-msg <=> root.menu-msg;
                                     menu-open <=> root.menu-open;
                                     menu-preview <=> root.menu-preview;
@@ -1253,6 +1279,31 @@ export component AppWindow inherits Window {
     }
 
     if root.login-state == "ready" && ChatHeaderStore.remove-history != "": RemoveHistoryLayer {
+        width: root.width;
+        height: root.height;
+    }
+
+    // AI access: the explainer is last, so it covers the others. The bulk confirmation comes
+    // from the Team menu, which the Teams page (z 40) also shows, so it and the explainer it may
+    // lead to sit over that page, like the Teams dialogs (z 50).
+    if root.login-state == "ready" && AiAccessStore.available && AiAccessStore.overview-open: AiOverviewLayer {
+        width: root.width;
+        height: root.height;
+    }
+
+    if root.login-state == "ready" && AiAccessStore.available && AiAccessStore.connect-open: AiConnectLayer {
+        width: root.width;
+        height: root.height;
+    }
+
+    if root.login-state == "ready" && AiAccessStore.available && AiAccessStore.bulk-open: AiBulkLayer {
+        z: 50;
+        width: root.width;
+        height: root.height;
+    }
+
+    if root.login-state == "ready" && AiAccessStore.available && AiAccessStore.explainer-open: AiExplainerLayer {
+        z: 51;
         width: root.width;
         height: root.height;
     }

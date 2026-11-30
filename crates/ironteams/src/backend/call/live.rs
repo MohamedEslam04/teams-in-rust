@@ -216,7 +216,7 @@ struct Call {
     camera: Camera,
     /// Other people's video: the 1:1 camera, a shared screen, the meeting gallery.
     video: RemoteVideo,
-    /// Remote control of a shared screen (`IRONTEAMS_REMOTE_CONTROL=1`).
+    /// Remote control of a shared screen (on by default; `IRONTEAMS_REMOTE_CONTROL=0` turns it off).
     control: RemoteControl,
 }
 

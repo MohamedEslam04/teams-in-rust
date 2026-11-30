@@ -685,6 +685,22 @@ msgstr "جارٍ تحميل الرسائل الأقدم…"
 msgid "Loading older messages… ({} read)"
 msgstr "جارٍ تحميل الرسائل الأقدم… (تمت قراءة {})"
 
+msgid "Couldn't read older messages ({} read)"
+msgstr "تعذّرت قراءة الرسائل الأقدم (تمت قراءة {})"
+
+# The same line in a channel's Posts tab.
+msgid "Loading older posts…"
+msgstr "جارٍ تحميل المنشورات الأقدم…"
+
+msgid "Loading older posts… ({} read)"
+msgstr "جارٍ تحميل المنشورات الأقدم… (تمت قراءة {})"
+
+msgid "Couldn't read older posts ({} read)"
+msgstr "تعذّرت قراءة المنشورات الأقدم (تمت قراءة {})"
+
+msgid "Stop"
+msgstr "إيقاف"
+
 msgid "↑ New messages · {}"
 msgstr "↑ رسائل جديدة · {}"
 
@@ -810,6 +826,19 @@ msgstr "لون تمييز النص"
 
 msgid "Font size"
 msgstr "حجم الخط"
+
+# Appearance > Text: the code and interface font pickers.
+msgid "Code font"
+msgstr "خط التعليمات البرمجية"
+
+msgid "Code blocks and other fixed-width text. Inline code in messages keeps the default font."
+msgstr "كتل التعليمات البرمجية والنصوص الأخرى ذات العرض الثابت. تحتفظ التعليمات البرمجية المضمّنة في الرسائل بالخط الافتراضي."
+
+msgid "Interface font"
+msgstr "خط الواجهة"
+
+msgid "Text in every window. Emoji and Arabic keep their own fonts where this one has no letters for them."
+msgstr "النص في كل النوافذ. تحتفظ الرموز التعبيرية والعربية بخطوطها الخاصة عندما لا يحتوي هذا الخط على حروفها."
 
 msgid "Bullet list"
 msgstr "قائمة نقطية"
@@ -1731,6 +1760,14 @@ msgstr "متوقف افتراضيًا. عند تشغيله يسأل IronTeams م
 msgid "Check for updates"
 msgstr "التحقق من التحديثات"
 
+# The update download in the top bar before it reports a percent.
+
+msgid "Updating…"
+msgstr "جارٍ التحديث…"
+
+msgid "Downloading IronTeams…"
+msgstr "جارٍ تنزيل IronTeams…"
+
 msgid "Check now"
 msgstr "التحقق الآن"
 
@@ -2008,6 +2045,9 @@ msgstr "لا رد"
 
 msgid "Declined"
 msgstr "مرفوضة"
+
+msgid "Forwarded to voicemail"
+msgstr "تم التحويل إلى البريد الصوتي"
 
 msgid "Voicemail"
 msgstr "البريد الصوتي"
@@ -2651,11 +2691,196 @@ msgstr "الجرافيت"
 msgid "Orchard"
 msgstr "البستان"
 
+msgid "Aubergine"
+msgstr "الباذنجان"
+
+msgid "Aubergine Night"
+msgstr "ليل الباذنجان"
+
 msgid "Theme: {}"
 msgstr "السمة: {}"
 
 msgid "Low contrast"
 msgstr "تباين منخفض"
+
+msgid "Lightness"
+msgstr "السطوع"
+
+msgid "Chroma"
+msgstr "التشبّع"
+
+msgid "Hue"
+msgstr "الصبغة"
+
+msgid "IronTeams theme"
+msgstr "سمة IronTeams"
+
+msgid "Nav background"
+msgstr "خلفية الشريط الجانبي"
+
+msgid "Nav text"
+msgstr "نص الشريط الجانبي"
+
+msgid "Nav selected item"
+msgstr "العنصر المحدد في الشريط الجانبي"
+
+msgid "Content background"
+msgstr "خلفية المحتوى"
+
+msgid "Content text"
+msgstr "نص المحتوى"
+
+msgid "Accent"
+msgstr "لون التمييز"
+
+msgid "Mention highlight"
+msgstr "تمييز الإشارة"
+
+msgid "Unread badge"
+msgstr "شارة غير المقروء"
+
+msgid "{}: hex colour"
+msgstr "{}: اللون بالنظام السداسي عشر"
+
+msgid "Theme preview"
+msgstr "معاينة السمة"
+
+msgid "Design team"
+msgstr "فريق التصميم"
+
+msgid "Alex Morgan"
+msgstr "أليكس مورغان"
+
+msgid "Project updates"
+msgstr "مستجدات المشروع"
+
+msgid "Are you around?"
+msgstr "هل أنت متاح؟"
+
+msgid "yes, one minute"
+msgstr "نعم، دقيقة واحدة"
+
+# The theme editor preview: the other sample chat and messages, and what each colour changes.
+
+msgid "Sam Lee"
+msgstr "سام لي"
+
+msgid "@Alex"
+msgstr "@أليكس"
+
+msgid "Here is the plan:"
+msgstr "هذه هي الخطة:"
+
+msgid "can you check"
+msgstr "هل يمكنك المراجعة"
+
+msgid "{}: mainly changes {}"
+msgstr "{}: يغيّر أساسًا {}"
+
+msgid "the rail and chat list background"
+msgstr "خلفية الشريط الجانبي وقائمة الدردشات"
+
+msgid "the chat list names and the rail labels"
+msgstr "أسماء قائمة الدردشات وتسميات الشريط الجانبي"
+
+msgid "the selected chat"
+msgstr "الدردشة المحددة"
+
+msgid "the content area, the top bar and the message box"
+msgstr "منطقة المحتوى والشريط العلوي ومربع الرسالة"
+
+msgid "the messages, the chat name and the message box text"
+msgstr "الرسائل واسم الدردشة ونص مربع الرسالة"
+
+msgid "the Send button, links, the active app, the logo and your messages"
+msgstr "زر الإرسال والروابط والتطبيق النشط والشعار ورسائلك"
+
+msgid "the @mention text"
+msgstr "نص الإشارة @"
+
+msgid "the unread badges"
+msgstr "شارات غير المقروء"
+
+msgid "Import theme"
+msgstr "استيراد سمة"
+
+msgid "Edit theme"
+msgstr "تعديل السمة"
+
+msgid "New custom theme"
+msgstr "سمة مخصصة جديدة"
+
+msgid "Theme line"
+msgstr "سطر السمة"
+
+msgid "Problem"
+msgstr "مشكلة"
+
+msgid "Contrast"
+msgstr "التباين"
+
+msgid "All contrast checks pass."
+msgstr "نجحت كل فحوص التباين."
+
+msgid "Contrast report"
+msgstr "تقرير التباين"
+
+msgid "{} on {}: {}, needs {}"
+msgstr "{} على {}: {}، والمطلوب {}"
+
+msgid "Colours moved to be readable (picked, then drawn):"
+msgstr "ألوان عُدّلت لتصبح مقروءة (المختار ثم المرسوم):"
+
+msgid "Keep my colours"
+msgstr "احتفظ بألواني"
+
+msgid "Draw the text colours as picked, even when they are hard to read."
+msgstr "ارسم ألوان النص كما اخترتها حتى لو كانت صعبة القراءة."
+
+msgid "Paste the theme line you were sent."
+msgstr "الصق سطر السمة الذي وصلك."
+
+msgid "Rename theme"
+msgstr "إعادة تسمية السمة"
+
+msgid "Theme options: {}"
+msgstr "خيارات السمة: {}"
+
+msgid "Copy theme"
+msgstr "نسخ السمة"
+
+msgid "Delete \"{}\"?"
+msgstr "حذف «{}»؟"
+
+msgid "Import"
+msgstr "استيراد"
+
+msgid "The line is longer than 200 characters."
+msgstr "السطر أطول من 200 حرف."
+
+msgid "This is not an IronTeams theme line."
+msgstr "هذا ليس سطر سمة من IronTeams."
+
+msgid "This theme line comes from a newer IronTeams."
+msgstr "سطر السمة هذا من إصدار أحدث من IronTeams."
+
+msgid "The theme has no name."
+msgstr "السمة بلا اسم."
+
+msgid "The name is longer than 40 characters."
+msgstr "الاسم أطول من 40 حرفًا."
+
+msgid "The name may not contain a colon."
+msgstr "لا يجوز أن يحتوي الاسم على نقطتين رأسيتين."
+
+msgid "The name contains hidden or control characters."
+msgstr "يحتوي الاسم على أحرف مخفية أو أحرف تحكم."
+
+msgid "The line must hold exactly 8 colours written as #rrggbb."
+msgstr "يجب أن يحتوي السطر على 8 ألوان بالضبط مكتوبة بصيغة #rrggbb."
+
+msgid "You have 50 custom themes, the most IronTeams keeps. Delete one first."
+msgstr "لديك 50 سمة مخصصة، وهذا أقصى ما يحتفظ به IronTeams. احذف واحدة أولًا."
 
 msgid "Same as app"
 msgstr "مثل التطبيق"
@@ -2863,3 +3088,39 @@ msgstr "انقل أيقونات شريط التطبيقات لأعلى أو لأ
 
 msgid "Show"
 msgstr "إظهار"
+
+# Settings: a theme for each account and for calls.
+
+msgid "Theme for each account"
+msgstr "سمة لكل حساب"
+
+msgid "Give an account its own theme to tell the accounts apart. Same as app uses the theme chosen in Appearance. The theme of the account in use shows at once; another account's shows when IronTeams starts with it."
+msgstr "امنح الحساب سمة خاصة به لتميّز بين الحسابات. «مثل التطبيق» يستخدم السمة المختارة في المظهر. تظهر سمة الحساب المستخدم فورًا، وتظهر سمة أي حساب آخر عند تشغيل IronTeams به."
+
+msgid "Calls and meetings"
+msgstr "المكالمات والاجتماعات"
+
+msgid "The call screen and the menus opened from it."
+msgstr "شاشة المكالمة والقوائم التي تُفتح منها."
+
+# No browser found for Teams apps (the notice over the conversation).
+
+msgid "Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer."
+msgstr "تُفتح تطبيقات Teams في Chrome أو Edge أو متصفح آخر مبني على Chromium، ولم يُعثر على أي منها على هذا الجهاز."
+
+msgid "Choose browser…"
+msgstr "اختيار متصفح…"
+
+msgid "Get Chrome"
+msgstr "الحصول على Chrome"
+
+# The update download in the top bar.
+
+msgid "Updating {}%"
+msgstr "جارٍ التحديث {}%"
+
+msgid "Update failed"
+msgstr "فشل التحديث"
+
+msgid "Downloading IronTeams {}"
+msgstr "جارٍ تنزيل IronTeams {}"

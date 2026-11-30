@@ -5,7 +5,7 @@ Small shared helpers: turning failed-command errors into readable text (`error_t
 
 Files:
 - `error_text.rs`: Turns failed-command errors and raw 'HTTP nnn' status lines into short banner sentences.
-- `quiet.rs`: Pure banner decision (pause, quiet hours, Focus, keyword alerts), Arabic-aware keyword matching, and process-global Focus state with prefs persistence.
+- `quiet.rs`: Pure banner decision (pause, quiet hours, Focus, keyword alerts), Arabic-aware keyword matching, and process-global Focus state with prefs persistence, and `persist_browser` (the browser chosen for Teams apps, written into `general.json`).
 - `meter.rs`: `Probe`: opens a microphone and reads its level on a worker thread (the sound server can be slow), so the Slint timers of the call window's mic menu and Settings' mic test never block; one worker per probe, newest reading only.
 - `inline_images.rs`: The draft text of images placed between the composer's lines: an image is a line holding one Private Use marker (`U+E100` + slot); insertion at the cursor, cleaning and the `U+FFFC` placeholders the send fills with the uploaded images (docs/designs/composer-inline-images.md).
 - `watchdog.rs`: Freeze watchdog: the UI thread and the async runtime beat every second; a thread of its own logs a warning when one has not beaten for over 5 s (again every 30 s, info once it runs again) and an "alive" line every 60 s.

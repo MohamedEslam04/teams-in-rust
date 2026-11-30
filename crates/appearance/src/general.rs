@@ -454,6 +454,10 @@ pub struct GeneralPrefs {
     /// The page IronTeams opens on at start.
     #[serde(deserialize_with = "lenient")]
     pub start_page: StartPage,
+    /// The Chromium-family browser the user picked for Teams apps ("Choose browser…"), when
+    /// none was found. `IRONTEAMS_BROWSER` still wins; a path that is gone is ignored at launch.
+    #[serde(deserialize_with = "lenient")]
+    pub browser_path: Option<String>,
 }
 
 impl Default for GeneralPrefs {
@@ -482,6 +486,7 @@ impl Default for GeneralPrefs {
             wheel_speed: WHEEL_SPEED_DEFAULT,
             quick_reactions: default_quick_reactions(),
             start_page: StartPage::default(),
+            browser_path: None,
         }
     }
 }
@@ -717,6 +722,23 @@ mod tests {
                 serde_json::from_str(&format!(r#"{{"start_page":{bad},"auto_start":true}}"#))
                     .unwrap();
             assert_eq!(p.start_page, StartPage::Chat, "{bad}");
+            assert!(p.auto_start, "a bad value only resets its own field");
+        }
+    }
+
+    #[test]
+    fn the_chosen_browser_is_kept_and_a_bad_value_resets_only_it() {
+        assert_eq!(GeneralPrefs::default().browser_path, None);
+        let old: GeneralPrefs = serde_json::from_str(r#"{"language":"ar"}"#).unwrap();
+        assert_eq!(old.browser_path, None, "a file from before it");
+        let p: GeneralPrefs =
+            serde_json::from_str(r#"{"browser_path":"/usr/bin/chromium"}"#).unwrap();
+        assert_eq!(p.browser_path.as_deref(), Some("/usr/bin/chromium"));
+        for bad in ["3", r#"["x"]"#, "true"] {
+            let p: GeneralPrefs =
+                serde_json::from_str(&format!(r#"{{"browser_path":{bad},"auto_start":true}}"#))
+                    .unwrap();
+            assert_eq!(p.browser_path, None, "{bad}");
             assert!(p.auto_start, "a bad value only resets its own field");
         }
     }
@@ -975,6 +997,7 @@ mod tests {
             wheel_speed: 4.0,
             quick_reactions: vec!["fire".into(), "like".into()],
             start_page: StartPage::Last,
+            browser_path: Some("/opt/google/chrome/chrome".into()),
         };
         p.save_to(&path).unwrap();
         assert_eq!(GeneralPrefs::load_from(&path), p);

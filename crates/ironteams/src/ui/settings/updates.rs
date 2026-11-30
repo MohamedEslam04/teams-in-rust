@@ -63,6 +63,25 @@ pub(super) fn banner(w: &AppWindow, c: &mut Ctl, text: String, button: &str, act
     c.banner_action = action;
 }
 
+/// The ffmpeg download offer and its progress: an info banner that stays; its button, unless
+/// `button` is empty, starts the download.
+pub fn ffmpeg_banner(w: &AppWindow, text: String, button: &str) {
+    match ctl() {
+        Some(shared) => banner(
+            w,
+            &mut shared.borrow_mut(),
+            text,
+            button,
+            BannerAction::DownloadFfmpeg,
+        ),
+        None => {
+            w.set_banner(s(text));
+            w.set_banner_action(SharedString::new());
+            w.set_banner_info(true);
+        }
+    }
+}
+
 /// The line under the update switches. Fixed sentences: errors only go to the log.
 pub fn update_line(phase: &Phase) -> String {
     match phase {
@@ -75,8 +94,20 @@ pub fn update_line(phase: &Phase) -> String {
     }
 }
 
-/// Shows the self-update state on the About page.
-pub(super) fn push_update(w: &AppWindow, c: &Ctl) {
+/// A download shows in the top bar once it has lasted this long, so a delta that finishes at
+/// once does not flash.
+const CHIP_DELAY: Duration = Duration::from_secs(1);
+/// "Update failed" stays in the top bar this long.
+const FAILED_SHOWN: Duration = Duration::from_secs(10);
+
+/// Whether the download that started at `since` is shown yet. Without a background (tests) it is
+/// shown at once.
+fn download_shown(background: bool, since: Instant, now: Instant) -> bool {
+    !background || now.saturating_duration_since(since) >= CHIP_DELAY
+}
+
+/// Shows the self-update state on the About page and in the top bar.
+pub(super) fn push_update(w: &AppWindow, c: &mut Ctl) {
     if c.env.hooks.updates.is_none() {
         return;
     }
@@ -84,6 +115,69 @@ pub(super) fn push_update(w: &AppWindow, c: &Ctl) {
     g.set_update_checking(c.updater.busy());
     g.set_update_ready(c.updater.ready().is_some());
     g.set_update_status(s(update_line(&c.updater.phase)));
+    push_update_chip(w, c);
+}
+
+/// The top bar chip: the download's percent (after `CHIP_DELAY`), or "Update failed" for
+/// `FAILED_SHOWN` (a failed download or apply, not a failed check). Ready is `update-ready`;
+/// every other phase shows nothing.
+fn push_update_chip(w: &AppWindow, c: &mut Ctl) {
+    let g = w.global::<SettingsStore>();
+    let now = Instant::now();
+    match c.updater.phase {
+        Phase::Downloading(p) => {
+            if std::mem::take(&mut c.update_failed_shown) {
+                c.update_chip_timer.stop();
+            }
+            g.set_update_failed(false);
+            let since = *c.update_dl_since.get_or_insert(now);
+            if download_shown(c.env.background, since, now) {
+                c.update_chip_timer.stop();
+                g.set_update_progress(i32::from(p));
+            } else {
+                g.set_update_progress(-1);
+                if !c.update_chip_timer.running() {
+                    let weak = w.as_weak();
+                    c.update_chip_timer.start(
+                        slint::TimerMode::SingleShot,
+                        CHIP_DELAY.saturating_sub(now.saturating_duration_since(since)),
+                        move || {
+                            let (Some(w), Some(shared)) = (weak.upgrade(), ctl()) else {
+                                return;
+                            };
+                            if let Phase::Downloading(p) = shared.borrow().updater.phase {
+                                w.global::<SettingsStore>()
+                                    .set_update_progress(i32::from(p));
+                            }
+                        },
+                    );
+                }
+            }
+        }
+        Phase::Failed => {
+            // A failed check shows nothing: only an update that got as far as a download (or the
+            // apply step, `restart_to_update`) did, and that is what `update_dl_since` records.
+            let attempted = c.update_dl_since.take().is_some();
+            g.set_update_progress(-1);
+            if attempted && !std::mem::replace(&mut c.update_failed_shown, true) {
+                g.set_update_failed(true);
+                let weak = w.as_weak();
+                c.update_chip_timer
+                    .start(slint::TimerMode::SingleShot, FAILED_SHOWN, move || {
+                        if let Some(w) = weak.upgrade() {
+                            w.global::<SettingsStore>().set_update_failed(false);
+                        }
+                    });
+            }
+        }
+        _ => {
+            c.update_dl_since = None;
+            c.update_failed_shown = false;
+            c.update_chip_timer.stop();
+            g.set_update_progress(-1);
+            g.set_update_failed(false);
+        }
+    }
 }
 
 /// Self-updates at the start: an update an earlier run downloaded is ready at once, the
@@ -94,7 +188,6 @@ pub(super) fn install_self_update(w: &AppWindow, c: &mut Ctl) {
     };
     if let Some(found) = src.pending() {
         c.updater.restore_pending(found);
-        ready_banner(w, c);
     } else if c.env.crash_loop.paused {
         let text =
             "IronTeams did not start properly the last 3 times. Automatic updates are paused."
@@ -127,20 +220,6 @@ pub(super) fn install_self_update(w: &AppWindow, c: &mut Ctl) {
         c._update_timer = Some(timer);
     }
     push_update(w, c);
-}
-
-pub(super) fn ready_banner(w: &AppWindow, c: &mut Ctl) {
-    let Some(found) = c.updater.ready() else {
-        return;
-    };
-    let text = format!("IronTeams {} is ready", found.version);
-    banner(
-        w,
-        c,
-        text,
-        "Restart to update",
-        BannerAction::RestartToUpdate,
-    );
 }
 
 /// Checks for an update and downloads it (or, with `back_to`, downloads that older version).
@@ -183,13 +262,10 @@ pub(super) fn start_update(w: &AppWindow, c: &mut Ctl, back_to: Option<String>) 
 pub(super) fn update_event(w: &AppWindow, c: &mut Ctl, e: Event) {
     let was_ready = c.updater.ready().is_some();
     c.updater.event(e);
-    if !was_ready && c.updater.ready().is_some() {
-        if c.updater.ready().is_some_and(|f| f.downgrade) {
-            // The user asked to go back: install the older version now.
-            restart_to_update(w, c);
-            return;
-        }
-        ready_banner(w, c);
+    if !was_ready && c.updater.ready().is_some_and(|f| f.downgrade) {
+        // The user asked to go back: install the older version now.
+        restart_to_update(w, c);
+        return;
     }
     push_update(w, c);
 }
@@ -207,10 +283,8 @@ pub(super) fn restart_to_update(w: &AppWindow, c: &mut Ctl) {
         Ok(()) => (c.env.hooks.quit)(),
         Err(e) => {
             c.updater.apply_failed(&e);
-            if c.banner_action == BannerAction::RestartToUpdate {
-                banner(w, c, String::new(), "", BannerAction::None);
-                w.set_banner_info(false);
-            }
+            // The failure is shown like a failed download.
+            c.update_dl_since = Some(Instant::now());
             push_update(w, c);
         }
     }
@@ -228,5 +302,34 @@ pub fn apply_update_on_quit() {
         && let Err(e) = src.apply_on_exit(&found, false)
     {
         c.updater.apply_failed(&e);
+    }
+}
+
+/// Reports one updater step as the background thread would, for the tests that need to stop
+/// halfway through a download (the fake source runs inline and ends in Ready or Failed).
+#[cfg(test)]
+pub fn report_update_event(w: &AppWindow, e: Event) {
+    if let Some(shared) = ctl() {
+        update_event(w, &mut shared.borrow_mut(), e);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_shows_once_it_has_lasted_a_second() {
+        let t = Instant::now();
+        assert!(!download_shown(true, t, t));
+        assert!(!download_shown(true, t, t + Duration::from_millis(999)));
+        assert!(download_shown(true, t, t + CHIP_DELAY));
+        assert!(download_shown(true, t, t + Duration::from_secs(30)));
+    }
+
+    #[test]
+    fn without_a_background_the_download_shows_at_once() {
+        let t = Instant::now();
+        assert!(download_shown(false, t, t));
     }
 }

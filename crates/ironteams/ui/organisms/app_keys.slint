@@ -188,9 +188,14 @@ export component AppKeys inherits FocusScope {
                 FindStore.chat-find-tick += 1;
             }
         }
-        // Ctrl+Alt+Home: the open chat's very first message (a channel's posts have their own list).
-        if a == "jump-first" && root.conversation-open() && !root.posts-mode {
-            PeopleStore.command("jump-first", "");
+        // Ctrl+Alt+Home: the open chat's very first message, or in the Posts tab the channel's
+        // first post.
+        if a == "jump-first" && root.conversation-open() {
+            if root.posts-mode {
+                ChannelStore.command("jump-first", "");
+            } else {
+                PeopleStore.command("jump-first", "");
+            }
         }
     }
     // A chat or channel is open in the window (not one of its threads).

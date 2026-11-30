@@ -181,7 +181,13 @@ fn settings_pages_to_png() {
     let find = |label: &str| {
         ElementHandle::find_by_accessible_label(&app, label)
             .find(|e| e.size().height > 0. && e.accessible_role() != Some(AccessibleRole::Text))
-            .unwrap_or_else(|| panic!("{label:?} on screen"))
+            .unwrap_or_else(|| {
+                // What the page does show, to tell a page opened scrolled from a label that changed.
+                let radios: Vec<_> = ElementHandle::find_by_element_type_name(&app, "SRadio")
+                    .filter_map(|e| e.accessible_label())
+                    .collect();
+                panic!("{label:?} on screen; radio buttons shown: {radios:?}")
+            })
     };
     let click = |label: &str| {
         let e = find(label);
@@ -237,6 +243,10 @@ fn settings_pages_to_png() {
         window.set_size(PhysicalSize::new(900, 1080));
         settle();
         if !row.is_empty() {
+            // The page's rows are made when the tree is next read: read it, or no row exists yet
+            // to answer `target` with its place, and the page never scrolls.
+            let _ = ElementHandle::find_by_accessible_label(&app, "Settings page").count();
+            settle();
             g.set_target(row.into());
             settle();
             settle();

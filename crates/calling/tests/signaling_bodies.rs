@@ -135,8 +135,11 @@ fn place_call_rings_one_person_directly() {
     assert_eq!(to.len(), 1);
     assert_eq!(to[0]["id"], "8:orgid:00000000-0000-0000-0000-0000000000a1");
     assert!(to[0]["participantId"].as_str().is_some());
-    // A call between two people is direct: no group chat, and the web client's direct caps.
-    assert_eq!(b["groupChat"], Value::Null);
+    // A call between two people is direct: the web client's direct caps, and the 1:1 chat as
+    // `groupChat`, as the official ring carries it (fixtures/signaling/call_invitation.json).
+    // Without it the callee's devices never rang and the call went to voicemail (live 2026-11-29).
+    assert_eq!(b["groupChat"]["threadId"], "19:a1_b2@unq.gbl.spaces");
+    assert_eq!(b["groupChat"]["messageId"], Value::Null);
     assert_eq!(b["endpointCapabilities"], 73463);
     assert_eq!(b["clientEndpointCapabilities"], 47150826);
     assert_eq!(b["meetingInfo"], Value::Null);
@@ -176,6 +179,7 @@ fn a_direct_video_call_names_video_among_the_modalities() {
     let inv = &b["callInvitation"];
     assert_eq!(inv["callModalities"], json!(["Audio", "Video"]));
     assert_eq!(inv["mediaContent"]["requiredFeatures"], "nonByPass");
+    // No chat id known (a callee outside `8:orgid`): no `groupChat`.
     assert_eq!(b["groupChat"], Value::Null);
 }
 
