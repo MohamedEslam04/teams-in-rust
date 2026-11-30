@@ -231,8 +231,7 @@ whisper.cpp. New in 0.2.0-beta.4 (beta). The design is in
   downloads the model once (about 874 MB) and times it, so the page can say how long a message takes
   on this machine. Nothing is downloaded without your click, and Remove deletes the files.
 - **Teams' preview.** Where Teams already made a transcript of a voice message, it shows at once,
-  labelled as Teams' text; Transcribe replaces it with Whisper's, and a switch on the message shows
-  either text.
+  labelled as Teams' text; Transcribe replaces it with Whisper's.
 - **AI apps.** The MCP server can hand the same text to an AI app, only for conversations where you
   turned on "Let AI open images, files and voice messages".
 - **Platforms.** Linux, Windows and macOS (Apple silicon and Intel), on the CPU, or on the GPU where
