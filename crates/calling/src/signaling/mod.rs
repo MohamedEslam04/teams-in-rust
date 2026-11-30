@@ -696,9 +696,37 @@ impl NgcClient {
         muted: bool,
     ) -> Result<()> {
         let (url, body) = controls.mute_request(s, links, controller, muted);
-        self.post("update_endpoint_state", s, &url, &body)
+        self.post_mute_state("set", s, &url, &body, controls).await
+    }
+
+    /// Posts an `updateEndpointState` and logs what we told the service: the app logged no mute
+    /// change at all, so a live mismatch (others saw us muted while we talked, 2026-11-30) left
+    /// no trace of what was sent.
+    async fn post_mute_state(
+        &self,
+        why: &'static str,
+        s: &CallSession,
+        url: &str,
+        body: &Value,
+        controls: &Controls,
+    ) -> Result<()> {
+        let (muted, sequence) = (controls.muted(), controls.endpoint_sequence());
+        let r = self
+            .post("update_endpoint_state", s, url, body)
             .await
-            .map(drop)
+            .inspect_err(|e| {
+                tracing::info!(why, muted, sequence, sent_to = %url, %e, "mute state: refused");
+            })?;
+        tracing::info!(
+            why,
+            muted,
+            sequence,
+            sent_to = %url,
+            status = r.status,
+            endpoint = %s.me.endpoint_id,
+            "mute state"
+        );
+        Ok(())
     }
 
     /// Publishes our current mute state again (after joining, and after the lobby admits us).
@@ -710,9 +738,8 @@ impl NgcClient {
         controls: &mut Controls,
     ) -> Result<()> {
         let (url, body) = controls.repeat_mute_request(s, links, controller);
-        self.post("update_endpoint_state", s, &url, &body)
+        self.post_mute_state("repeat", s, &url, &body, controls)
             .await
-            .map(drop)
     }
 
     /// Raises our hand (`publishState`). Returns the service's receipt, also kept in `controls`.

@@ -17,6 +17,7 @@ use opus::{Application, Channels};
 use rtc::peer_connection::configuration::media_engine::{
     MIME_TYPE_OPUS, MIME_TYPE_PCMA, MIME_TYPE_PCMU, MIME_TYPE_TELEPHONE_EVENT,
 };
+use rtc::rtp::extension::audio_level_extension::AudioLevelExtension;
 use rtc::rtp_transceiver::rtp_sender::{RTCRtpCodec, RTCRtpCodecParameters};
 
 use crate::audio::{alaw_decode, alaw_encode, ulaw_decode, ulaw_encode};
@@ -32,6 +33,13 @@ const G711_RATE: u32 = 8_000;
 /// 20 ms at 8 kHz.
 const G711_FRAME: usize = 160;
 const MAX_OPUS_PACKET: usize = 1_275;
+/// The longest Opus packet (120 ms) at 8 kHz.
+const MAX_FRAME_8K: usize = 960;
+/// RFC 6464's level of digital silence (-127 dBov).
+const SILENT_LEVEL: u8 = 127;
+/// Louder than -50 dBov counts as voice in the level's V flag. Speech after the capture's AGC
+/// sits around -20 to -35 dBov; what noise suppression leaves is well below -60.
+pub const VOICE_LEVEL: u8 = 50;
 
 /// An audio codec IronTeams sends and receives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -216,6 +224,55 @@ impl ToG711 {
             .decode(packet, &mut pcm, false)
             .map_err(opus_err("decode (8 kHz)"))?;
         Ok(compand(self.codec, &pcm[..n]))
+    }
+}
+
+/// RFC 6464 level of one frame: its RMS in -dBov, from 0 (full scale) to 127 (digital silence),
+/// against a full scale of 32768 as WebRTC measures it.
+pub fn audio_level(pcm: &[i16]) -> u8 {
+    if pcm.is_empty() {
+        return SILENT_LEVEL;
+    }
+    let mean_square = pcm.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>() / pcm.len() as f64;
+    if mean_square <= 0.0 {
+        return SILENT_LEVEL;
+    }
+    let dbov = 10.0 * (mean_square / (32768.0 * 32768.0)).log10();
+    (-dbov).round().clamp(0.0, f64::from(SILENT_LEVEL)) as u8
+}
+
+/// The RFC 6464 level (`urn:ietf:params:rtp-hdrext:ssrc-audio-level`) that goes out with each of
+/// our packets. It is measured on the packet itself, decoded at 8 kHz (enough for loudness), so it
+/// can never be the microphone's while we send [`crate::audio::OPUS_SILENCE`] (muted). A media
+/// server can pick the speakers it shows from this level (UNVERIFIED that Teams' does); the web
+/// client sends it, and IronTeams sent none until a muted IronTeams showed the speaking ring in a
+/// meeting (live 2026-11-30).
+pub struct LevelMeter {
+    decoder: opus::Decoder,
+}
+
+impl LevelMeter {
+    pub fn new() -> Result<Self> {
+        let decoder = opus::Decoder::new(G711_RATE, Channels::Mono)
+            .map_err(opus_err("level decoder init (8 kHz)"))?;
+        Ok(Self { decoder })
+    }
+
+    /// The level of `packet`, with the voice flag set for anything louder than
+    /// [`VOICE_LEVEL`]. An empty packet (nothing is sent) or one that does not decode counts as
+    /// silence.
+    pub fn level(&mut self, packet: &[u8]) -> AudioLevelExtension {
+        let mut pcm = [0i16; MAX_FRAME_8K];
+        let decoded = if packet.is_empty() {
+            None
+        } else {
+            self.decoder.decode(packet, &mut pcm, false).ok()
+        };
+        let level = decoded.map_or(SILENT_LEVEL, |n| audio_level(&pcm[..n]));
+        AudioLevelExtension {
+            level,
+            voice: level <= VOICE_LEVEL,
+        }
     }
 }
 

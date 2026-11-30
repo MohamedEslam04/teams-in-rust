@@ -9,6 +9,31 @@ pub(super) fn log_hold(before: &Roster, after: &Roster, body: &serde_json::Value
     }
 }
 
+/// Our own device's mute state as the roster shows it to everyone: what others see, which our
+/// window never shows (it draws our tile from the local state). Logged on each change so a live
+/// mismatch can be read from the log (others saw us muted while we talked, 2026-11-30).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ServiceMute {
+    pub(super) self_muted: bool,
+    pub(super) server_muted: bool,
+    /// The last `endpointStateSequenceNumber` the service took from us.
+    pub(super) sequence: Option<u64>,
+    /// Our account's devices in the call (another one is muted or not on its own).
+    pub(super) devices: usize,
+}
+
+/// Our device (`endpoint_id`) of our account (`me`) in `roster`, when it is listed.
+pub(super) fn service_mute(roster: &Roster, me: &str, endpoint_id: &str) -> Option<ServiceMute> {
+    let p = roster.get(me)?;
+    let e = p.endpoints.iter().find(|e| e.id == endpoint_id)?;
+    Some(ServiceMute {
+        self_muted: e.self_muted,
+        server_muted: e.server_muted,
+        sequence: e.state_sequence,
+        devices: p.devices(),
+    })
+}
+
 /// Who is heard: the participants whose audio `sourceId`s the latest packets name, and the order
 /// people last spoke in (the floating call shows the latest speakers first).
 #[derive(Debug, Default)]
