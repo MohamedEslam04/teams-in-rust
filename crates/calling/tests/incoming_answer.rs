@@ -4,8 +4,9 @@
 use calling::incoming::{Answering, NoOffer, OfferVia, Step, answer_error_text};
 use calling::invitation::{CallEvent, EndReason, NgcPush, classify, parse_call_event};
 use calling::signaling::bodies::{
-    Attached, attach_body, attach_offer_body, mediafree_acceptance_body, negotiation_body,
-    offer_acceptance_body, parse_acceptance_answer, parse_attach, parse_inline_answer,
+    Attached, acceptance_body, attach_body, attach_offer_body, mediafree_acceptance_body,
+    negotiation_body, offer_acceptance_body, parse_acceptance_answer, parse_attach,
+    parse_inline_answer,
 };
 use calling::signaling::{CallSession, CallbackLinks, LocalEndpoint};
 use calling::{CallInvitation, Links, Modality, SdpBlob};
@@ -157,6 +158,25 @@ fn an_offer_acceptance_names_where_the_answer_goes() {
         s.callbacks.call("mediaAcknowledgement")
     );
     assert!(c["links"]["mediaRenegotiation"].is_string());
+}
+
+#[test]
+fn the_acceptance_answers_a_native_offer_in_its_ngc_version() {
+    // A native caller's offer (`sdp-ngc-0.5`): our `sdp-ngc-1.0` answers were refused live
+    // (406/4122 `FinalAnswerError`, 2026-11-25 and 2026-11-30).
+    let s = session();
+    let offer = SdpBlob {
+        content_type: "application/sdp-ngc-0.5".into(),
+        blob: "v=0\r\ncaller-offer\r\n".into(),
+    };
+    let answer = SdpBlob::ngc_answer(&offer, "v=0\r\nour-answer\r\n");
+    let b = acceptance_body(&s, &[Modality::Audio], &answer);
+    let m = &b["callAcceptance"]["mediaContent"];
+    assert_eq!(m["contentType"], "application/sdp-ngc-0.5");
+    assert_eq!(m["blob"], "v=0\r\nour-answer\r\n");
+    assert_eq!(m["mediaLegId"], "LEG1");
+    // An answer: `nonByPass` goes with a direct offer only.
+    assert!(m.get("requiredFeatures").is_none());
 }
 
 #[test]

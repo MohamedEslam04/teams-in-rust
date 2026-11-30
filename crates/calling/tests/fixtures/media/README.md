@@ -32,3 +32,8 @@ credentials, SDES keys, fingerprints and TURN ids are dummies.
   `89004-89103`), nine declined `main-video` lines, `applicationsharing-video` (mid 3,
   `89104-89203`, stream id 854) and a declined `x-data`. Scrubbed: addresses, ICE credentials,
   fingerprint and TURN id replaced.
+- `teams_native_ngc05_offer.sdp`: a native Teams caller's 1:1 offer in the shape every refused
+  answer was given (406/4122 `FinalAnswerError`, live 2026-11-25 and 2026-11-30): labelled
+  `application/sdp-ngc-0.5`, named mids `audio_0`/`video_1`, `main-video` `recvonly` with a
+  100-SSRC range, SDES and a fingerprint, no `a=setup`, a 4-character ufrag, the candidate kinds
+  the live log listed. `teams_p2p_offer.sdp` with those values; every value invented.
