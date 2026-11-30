@@ -3,7 +3,8 @@
 //! without one, every state of a Whisper transcription (the button with and without the model,
 //! waiting, running with part of the text, done with a mark and the warning, no speech, failed),
 //! a message being sent without a button, and a mark that plays the message from its start. The
-//! row is drawn again when any of it changes. The fixtures are synthetic English sentences.
+//! row is drawn again when any of it changes, and with both texts the reader switches between
+//! them (D7c). The fixtures are synthetic English sentences.
 
 use super::*;
 use crate::data::{SegmentData, VoiceData};
@@ -526,4 +527,94 @@ fn a_mark_plays_the_message_from_its_start() {
         *seeks.borrow(),
         [format!("0-voice-m {} {want:.4}", audio_url("0-voice-m"))]
     );
+}
+
+const SHOW_WHISPER: &str = "Show Whisper's transcript";
+const SHOW_TEAMS: &str = "Show Teams' transcript";
+
+/// The buttons labelled `label` in a voice player (a button and its text share the label).
+fn player_buttons(h: &Harness, label: &str) -> Vec<ElementHandle> {
+    in_player(h, label)
+        .into_iter()
+        .filter(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .collect()
+}
+
+/// A row with both Teams' text and a finished Whisper transcript.
+fn both_texts(id: &str, key: &str) -> Harness {
+    open_after(
+        voice_row(id, key, false),
+        key,
+        &[(0, "Teams heard this.")],
+        |e| e.test_speech_stored(key, 0.9, &[(0, "Whisper heard that.", false)]),
+    )
+}
+
+#[test]
+fn no_toggle_when_only_one_text_exists() {
+    // Teams' text only: Whisper not run.
+    let h = open_with(
+        voice_row("7201", "0-voice-n", false),
+        "0-voice-n",
+        &[(0, "Teams heard this.")],
+    );
+    assert!(player_buttons(&h, SHOW_WHISPER).is_empty());
+    assert!(player_buttons(&h, SHOW_TEAMS).is_empty());
+    // Whisper's text only: Teams has none.
+    let h = open_after(
+        voice_row("7202", "0-voice-o", false),
+        "0-voice-o",
+        &[],
+        |e| e.test_speech_stored("0-voice-o", 0.9, &[(0, "Whisper heard that.", false)]),
+    );
+    assert!(player_buttons(&h, SHOW_WHISPER).is_empty());
+    assert!(player_buttons(&h, SHOW_TEAMS).is_empty());
+    // Both known but Whisper still running: Whisper's text replaces Teams', no choice yet.
+    let h = open_after(
+        voice_row("7203", "0-voice-p", false),
+        "0-voice-p",
+        &[(0, "Teams heard this.")],
+        |e| {
+            e.test_speech_installed(true);
+            e.test_speech_running("0-voice-p", 40, &[(0, 1_500, "The first sentence.")]);
+        },
+    );
+    assert!(player_buttons(&h, SHOW_WHISPER).is_empty());
+    assert!(player_buttons(&h, SHOW_TEAMS).is_empty());
+}
+
+#[test]
+fn both_texts_show_a_toggle_with_whisper_selected() {
+    let h = both_texts("7204", "0-voice-q");
+    assert_eq!(player_buttons(&h, SHOW_WHISPER).len(), 1);
+    assert_eq!(player_buttons(&h, SHOW_TEAMS).len(), 1);
+    let v = voice_of(&h, "7204");
+    assert!(v.has_teams);
+    assert!(!v.show_teams, "Whisper is the default");
+    assert_eq!(find_label(&h.app, WHISPER_LABEL).len(), 1);
+    assert!(
+        find_label(&h.app, LABEL).is_empty(),
+        "Teams' label is hidden"
+    );
+}
+
+#[test]
+fn the_toggle_switches_to_teams_text_and_label_and_back() {
+    let h = both_texts("7205", "0-voice-r");
+    // The backend is not involved: the choice is the window's own.
+    click(&player_buttons(&h, SHOW_TEAMS)[0]);
+    assert!(voice_of(&h, "7205").show_teams);
+    assert_eq!(find_label(&h.app, LABEL).len(), 1, "Teams' label");
+    assert!(find_label(&h.app, WHISPER_LABEL).is_empty());
+    assert!(find_label(&h.app, WARNING).is_empty());
+    assert!(
+        ElementHandle::find_by_element_id(&h.app, "VoicePlayer::whisper-text")
+            .next()
+            .is_none(),
+        "Whisper's text is gone"
+    );
+    click(&player_buttons(&h, SHOW_WHISPER)[0]);
+    assert!(!voice_of(&h, "7205").show_teams);
+    assert_eq!(find_label(&h.app, WHISPER_LABEL).len(), 1);
+    assert!(find_label(&h.app, LABEL).is_empty());
 }

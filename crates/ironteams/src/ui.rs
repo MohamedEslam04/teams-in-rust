@@ -225,13 +225,16 @@ fn transcript_markdown(segments: &[SegmentData]) -> String {
 }
 
 /// A voice message of a chat row. Whisper's text, while it runs or once done, is shown instead
-/// of Teams' (D7b), so the direction follows the text shown.
+/// of Teams' (D7b) unless the reader picked Teams' once Whisper is done (D7c), so the direction
+/// follows the text shown.
 fn voice_item(v: crate::data::VoiceData) -> VoiceItem {
-    let shown = if matches!(v.stt_state, "running" | "done") {
-        &v.whisper
-    } else {
-        &v.teams
-    };
+    let show_teams = voice::teams_picked(v.key.as_str());
+    let shown =
+        if matches!(v.stt_state, "running" | "done") && !(show_teams && v.stt_state == "done") {
+            &v.whisper
+        } else {
+            &v.teams
+        };
     let plain: Vec<&str> = shown.iter().map(|s| s.text.trim()).collect();
     VoiceItem {
         key: v.key.into(),
@@ -249,6 +252,7 @@ fn voice_item(v: crate::data::VoiceData) -> VoiceItem {
         has_teams: !v.teams.is_empty(),
         rtl: render::base_direction(&plain.join(" ")) == render::Dir::Rtl,
         can_transcribe: v.can_transcribe,
+        show_teams,
     }
 }
 
@@ -577,6 +581,7 @@ fn emoji_model(items: Vec<reactions::PickerItem>) -> ModelRc<EmojiItem> {
 pub fn install_local(window: &AppWindow) {
     crate::support::watchdog::start_ui();
     crate::loop_compose::install_local(window);
+    voice::wire_local(window);
     palette::wire(window);
     find::wire(window);
     message_toast::install_local(window);

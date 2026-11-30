@@ -23,7 +23,8 @@ timed run measures the real speed.
 
 Teams already made a transcript for some voice messages (see Alternative Z). Release 1 shows that
 text at once, labelled as Teams' transcript. When the user clicks Transcribe, Whisper runs and its
-text is shown instead.
+text is shown instead. When a message has both texts, a small Whisper / Teams switch lets the user
+pick which one to read (D7c).
 
 This document covers release 1:
 
@@ -273,7 +274,7 @@ All goals are release 1.
 | GPU | CPU and Vulkan builds; the speed test picks per length band; CPU retry after a GPU failure | D1. |
 | Platforms | Linux x86_64, Windows x86_64, macOS arm64 and x86_64 | D2. |
 | Uncertainty | Fixed label, per-message warning, marks from fixed rules; nothing hidden | D4, D5. |
-| Teams' transcript | Instant preview; Whisper replaces it on click | D7, D7b; Open Question 1. |
+| Teams' transcript | Instant preview; Whisper replaces it on click; with both texts, a Whisper / Teams switch (Whisper by default, per row, in memory) | D7, D7b, D7c; Open Question 1. |
 | When Whisper runs | Only on a click | Probe plan line 87. |
 | MCP | In release 1: Whisper's text, else Teams' text, else "not transcribed yet" | D9. |
 | Search, dictation | Their own design documents | D6. |
@@ -602,6 +603,10 @@ Every component below is release 1.
     Settings > Speech to text (`SettingsStore.show("speech")`). Teams' text shows as above.
   - **Queued.** "Waiting…" and Cancel.
   - **Running.** A progress bar, the segments received so far, and Cancel.
+  - **Both texts (D7c).** With Teams' text and Whisper done (or no speech), a two-option switch
+    "Whisper" / "Teams" shows above the text (accessible labels "Show Whisper's transcript" /
+    "Show Teams' transcript"). Whisper is selected by default; Teams shows Teams' text with its
+    label. The pick is per row, in memory only (`VoiceStore.pick-text(key, teams)`).
   - **Done.** Whisper's text, the fixed label, and the warning line when `stt-warn` is true. A link
     in the text plays from its start, through the existing `VoiceStore.seek(key, url, t0 /
     duration)`.

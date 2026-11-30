@@ -3,13 +3,15 @@
 // button while it plays, and a dot until it has been played once. Under it, its transcript
 // (docs/designs/speech-to-text.md, section 9): Teams' own transcript with its label until
 // Whisper's text runs or is done, then Whisper's text, whose unsure parts are links that play the
-// message from there; and the button or line of the transcription's state.
+// message from there (a message with both texts offers a switch between them once Whisper is
+// done, D7c); and the button or line of the transcription's state.
 //
 // One message plays at a time. What plays lives in `VoiceStore` (filled by `src/ui/voice.rs`
 // about every 50 ms while something plays); a row only knows its own `VoiceItem`.
 import { Theme } from "../tokens/theme.slint";
 import { VoiceItem, Tokens } from "../tokens/types.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
+import { Pill, PillVariant } from "../atoms/chip.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
 
 export global VoiceStore {
@@ -28,6 +30,8 @@ export global VoiceStore {
     callback cycle-speed();
     // Speech to text is set up: a row offers "Transcribe", else "Set up transcription".
     in property <bool> stt-installed;
+    // The reader picked Teams' text (`teams` true) or Whisper's of `key`, when it has both.
+    callback pick-text(/* key */ string, /* teams */ bool);
     // Transcribe `key` (its `url` is the media object) with Whisper, or queue it.
     callback transcribe(/* key */ string, /* url */ string);
     // Stop the transcription of `key`, or take it out of the queue.
@@ -124,7 +128,10 @@ export component VoicePlayer inherits Rectangle {
     property <float> progress: active && item.duration-ms > 0 ? VoiceStore.position-ms / item.duration-ms : 0;
     // Whisper's text is shown instead of Teams' once it runs or is done (D7b).
     property <bool> whisper-shown: item.stt-state == "running" || item.stt-state == "done";
-    property <bool> teams-shown: item.has-teams && (item.stt-state == "none" || item.stt-state == "queued" || item.stt-state == "failed");
+    // Both texts exist and Whisper is finished: the reader can switch between them (D7c).
+    property <bool> can-switch: item.has-teams && (item.stt-state == "done" || item.stt-state == "no-speech");
+    property <bool> teams-picked: can-switch && item.show-teams;
+    property <bool> teams-shown: item.has-teams && (item.stt-state == "none" || item.stt-state == "queued" || item.stt-state == "failed" || teams-picked);
     min-width: 240px;
     max-width: 360px;
     accessible-role: groupbox;
@@ -202,7 +209,31 @@ export component VoicePlayer inherits Rectangle {
                 }
             }
         }
-        // Teams' own transcript: a preview until Whisper's text runs or is done.
+        // Which of the two texts is shown; Whisper's is the default.
+        if root.can-switch: HorizontalLayout {
+            spacing: 4px;
+            alignment: start;
+            Pill {
+                c: root.c;
+                variant: PillVariant.toggle;
+                label: @tr("Whisper");
+                a11y-label: @tr("Show Whisper's transcript");
+                active: !root.teams-picked;
+                width: self.natural-width;
+                clicked => { VoiceStore.pick-text(root.item.key, false); }
+            }
+            Pill {
+                c: root.c;
+                variant: PillVariant.toggle;
+                label: @tr("Teams");
+                a11y-label: @tr("Show Teams' transcript");
+                active: root.teams-picked;
+                width: self.natural-width;
+                clicked => { VoiceStore.pick-text(root.item.key, true); }
+            }
+        }
+        // Teams' own transcript: a preview until Whisper's text runs or is done, or the reader's
+        // pick over Whisper's.
         if root.teams-shown: VerticalLayout {
             spacing: 2px;
             StyledText {
@@ -252,7 +283,7 @@ export component VoicePlayer inherits Rectangle {
             }
         }
         // Whisper's text: an unsure part is a link to its start, which plays the message from there.
-        if root.whisper-shown: VerticalLayout {
+        if root.whisper-shown && !root.teams-picked: VerticalLayout {
             spacing: 2px;
             whisper-text := StyledText {
                 text: root.item.whisper-text;
@@ -281,7 +312,7 @@ export component VoicePlayer inherits Rectangle {
                 horizontal-alignment: Theme.start-align;
             }
         }
-        if root.item.stt-state == "no-speech": Text {
+        if root.item.stt-state == "no-speech" && !root.teams-picked: Text {
             text: @tr("No speech found");
             color: root.c.fg-subtle;
             font-size: Theme.font-small;

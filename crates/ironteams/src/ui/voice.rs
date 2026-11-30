@@ -2,12 +2,51 @@
 //! `VoiceRecStore` (the recorder in the composer), and wires their callbacks to `Cmd::Voice`; a
 //! row's Transcribe and Cancel go to `Cmd::Speech`.
 
-use super::{UiHandle, model};
+use super::{MESSAGES, UiHandle, model};
 use crate::backend::{Cmd, SpeechCmd, VoiceCmd};
 use crate::ui_api::{PlayerView, RecorderView};
 use crate::{AppWindow, VoiceRecStore, VoiceStore};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
+use std::{cell::RefCell, collections::HashSet};
 use tokio::sync::mpsc::UnboundedSender;
+
+thread_local! {
+    /// The voice messages whose reader picked Teams' transcript over Whisper's (D7c), by key. In
+    /// memory only: a row drawn again keeps the pick, a restart forgets it.
+    static TEAMS_PICKED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+}
+
+/// The reader picked Teams' transcript of `key`.
+pub(super) fn teams_picked(key: &str) -> bool {
+    TEAMS_PICKED.with(|p| p.borrow().contains(key))
+}
+
+/// Wires what the UI thread answers by itself: the switch between a message's two transcripts.
+pub fn wire_local(window: &AppWindow) {
+    window.global::<VoiceStore>().on_pick_text(|key, teams| {
+        TEAMS_PICKED.with(|p| {
+            let mut p = p.borrow_mut();
+            if teams {
+                p.insert(key.to_string());
+            } else {
+                p.remove(key.as_str());
+            }
+        });
+        // The rows showing the message take the pick now; a row built later reads the set.
+        MESSAGES.with(|cell| {
+            let cell = cell.borrow();
+            let Some(rows) = cell.as_ref() else { return };
+            for row in rows.iter() {
+                for (j, mut v) in row.voices.iter().enumerate() {
+                    if v.key == key && v.show_teams != teams {
+                        v.show_teams = teams;
+                        row.voices.set_row_data(j, v);
+                    }
+                }
+            }
+        });
+    });
+}
 
 impl UiHandle {
     pub fn voice_player(&self, v: PlayerView) {

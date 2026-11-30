@@ -138,7 +138,7 @@ it), the chat list's channel and team pictures and the Teams page's team tiles.
 ### `atoms/chip.slint`: `Pill`, `Badge`
 
 - `Pill` (`.filter` was `Pill`, `.toggle` was `KitPill`; the toggle's owner sets
-  `width: self.natural-width`).
+  `width: self.natural-width`; `a11y-label` replaces the label for screen readers when set).
 - `Badge` (`.status` was `KitBadge`, tone "", ok, bad, warn; `.tag` was the Teams page's `Chip`,
   tone "", warn, accent).
 
