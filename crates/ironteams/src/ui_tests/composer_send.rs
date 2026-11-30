@@ -643,6 +643,13 @@ fn the_date_label_opens_a_month_calendar_for_today_through_sixty_days() {
     let now = Local::now();
     click(&button(&app, &day_label(1, now)));
     assert!(ss(&app).get_cal_open());
+    // The calendar opens on the picked day's month. The picked day is tomorrow, which on the last
+    // day of a month is in the next one; this month is then one step back.
+    let start = crate::send_options::month_of_day(1, now);
+    assert!(!find_label(&app, &month_title(start, now)).is_empty());
+    for _ in 0..start {
+        click(&button(&app, "Previous month"));
+    }
     assert!(!find_label(&app, &month_title(0, now)).is_empty());
     assert!(
         buttons(&app, "Previous month").is_empty(),
@@ -676,8 +683,12 @@ fn the_date_label_opens_a_month_calendar_for_today_through_sixty_days() {
     assert!(!ss(&app).get_cal_open());
     assert_eq!(ss(&app).get_pick_day(), 1);
 
-    // Pick a day: three days from now.
+    // Pick a day: three days from now, a month on when tomorrow and that day are in two.
     click(&button(&app, &day_label(1, now)));
+    let shown = crate::send_options::month_of_day(1, now);
+    for _ in shown..crate::send_options::month_of_day(3, now) {
+        click(&button(&app, "Next month"));
+    }
     click(&button(&app, &day_label(3, now)));
     assert_eq!(ss(&app).get_pick_day(), 3);
     assert!(!ss(&app).get_cal_open(), "the calendar closes");
