@@ -10,11 +10,13 @@
 //! writes them.
 
 use crate::backend::Cmd;
-use crate::{AppWindow, QuickViewsStore};
+use crate::{AppWindow, CallStore, QuickViewsStore};
+use appearance::general::StartPage;
 use session::window_state::WindowState;
 use slint::{ComponentHandle, LogicalSize, Model, PhysicalPosition, Timer, TimerMode};
 use std::collections::HashSet;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// At most one write per this interval.
@@ -84,12 +86,18 @@ pub struct Observed {
     /// Physical position; `None` where the platform does not report one (Wayland).
     pub position: Option<(i32, i32)>,
     pub maximized: bool,
+    /// The call is in immersive full screen: the window fills the monitor, so nothing of this
+    /// observation is saved (it would persist the monitor size as the normal geometry).
+    pub fullscreen: bool,
 }
 
 /// Folds what the window looks like into the state. While maximized the size and position are
 /// not touched, so the restored geometry survives. Without a position (Wayland) the stored one is
-/// left alone.
+/// left alone. While full screen nothing is saved at all.
 pub fn apply_observed(s: &mut WindowState, o: &Observed) {
+    if o.fullscreen {
+        return;
+    }
     s.set_maximized(o.maximized);
     if o.maximized {
         return;
@@ -155,6 +163,28 @@ pub fn restore_target(id: &str, list: &[ListEntry]) -> Option<RestoreTarget> {
     })
 }
 
+/// The page to open at start: the one chosen in Settings, or for "Where I left off" the one
+/// that was open when IronTeams last closed (Chat when none was remembered).
+pub fn start_view(pref: StartPage, last_view: Option<&str>) -> &'static str {
+    match pref {
+        StartPage::Activity => "activity",
+        StartPage::Chat => "chat",
+        StartPage::Teams => "teams",
+        StartPage::Calendar => "calendar",
+        StartPage::Last => session::window_state::START_VIEWS
+            .into_iter()
+            .find(|v| Some(*v) == last_view)
+            .unwrap_or("chat"),
+    }
+}
+
+/// Whether the last chat is opened (as a message list, marked read) at start. Not on the Teams
+/// page: it opens the last channel instead, and a chat opened there would replace it. The Chat
+/// page still shows the last chat when the user goes back to it.
+pub fn opens_last_chat(view: &str) -> bool {
+    view != "teams"
+}
+
 /// Section id of a collapsed team.
 fn team_section(team_id: &str) -> String {
     format!("{TEAM_PREFIX}{team_id}")
@@ -163,6 +193,7 @@ fn team_section(team_id: &str) -> String {
 /// Replaces the collapsed teams in `s` with `teams`, leaving other sections alone.
 pub fn set_collapsed_teams(s: &mut WindowState, teams: &HashSet<String>) {
     let old: Vec<String> = s
+        .active_view()
         .collapsed_sections
         .iter()
         .filter(|x| x.starts_with(TEAM_PREFIX))
@@ -188,7 +219,8 @@ pub fn set_quick_views_open(s: &mut WindowState, open: bool) {
 
 /// The team ids collapsed in `s`.
 pub fn collapsed_teams_of(s: &WindowState) -> HashSet<String> {
-    s.collapsed_sections
+    s.active_view()
+        .collapsed_sections
         .iter()
         .filter_map(|x| x.strip_prefix(TEAM_PREFIX))
         .map(str::to_owned)
@@ -228,6 +260,10 @@ impl Shared {
 }
 
 static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
+
+/// The page the window shows is only remembered once the start page was applied: before that it
+/// is the Chat page the window starts on, not what the user was looking at.
+static VIEW_SETTLED: AtomicBool = AtomicBool::new(false);
 
 fn with_shared<R>(f: impl FnOnce(&mut Shared) -> R) -> Option<R> {
     SHARED.lock().ok()?.as_mut().map(f)
@@ -307,7 +343,14 @@ fn observe(window: &slint::Window) -> Option<Observed> {
         size: Some(size),
         position,
         maximized: window.is_maximized(),
+        fullscreen: false,
     })
+}
+
+/// The filmstrip position to persist: the chosen one, or `None` for the "auto" default (and for
+/// anything unexpected), so a default install writes nothing to pin.
+fn filmstrip_to_save(pos: &str) -> Option<String> {
+    matches!(pos, "right" | "bottom" | "hidden").then(|| pos.to_owned())
 }
 
 /// Folds whether the Quick views section is open into `s`.
@@ -341,15 +384,25 @@ pub(crate) fn remember_open_chat(w: &AppWindow, s: &mut WindowState) {
 
 /// Folds the live window and the open chat into the shared state.
 fn capture(w: &AppWindow) {
-    let obs = observe(w.window());
+    let call = w.global::<CallStore>();
+    let fullscreen = call.get_fullscreen();
+    let filmstrip = filmstrip_to_save(&call.get_filmstrip_pos());
+    let obs = observe(w.window()).map(|mut o| {
+        o.fullscreen = fullscreen;
+        o
+    });
     let list = sidebar_width_to_save(w.get_sidebar_width());
     with_shared(|s| {
         if let Some(o) = obs {
             apply_observed(&mut s.state, &o);
         }
         s.state.sidebar_width = list;
+        s.state.filmstrip_pos = filmstrip;
         remember_quick_views(w, &mut s.state);
         remember_open_chat(w, &mut s.state);
+        if VIEW_SETTLED.load(Ordering::Relaxed) {
+            s.state.set_last_view(Some(w.get_view().as_str()));
+        }
     });
 }
 
@@ -429,24 +482,53 @@ pub fn restore_command(w: &AppWindow, id: &str) -> Option<Cmd> {
     })
 }
 
-/// Loads the saved state, applies it to `window`, starts the save timer and the restore of the
-/// last chat. `persist` is false in demo mode: the state is neither restored nor written.
-/// Returns the restore timer; keep it alive for the life of the app. The save timer lives in
-/// [`set_autosave`]'s hands.
+/// The key of the account the config makes active ([`session::Config::active_token_key`]): what
+/// the per-account part of the window state is stored under. `default` (the first account's
+/// label) when the config cannot be read.
+pub fn active_account_key() -> String {
+    session::Paths::new()
+        .and_then(|p| p.load_config())
+        .map(|c| c.active_token_key())
+        .unwrap_or_else(|_| "default".to_owned())
+}
+
+/// Loads the saved state for the account `key`, applies it to `window`, starts the save timer
+/// and the restore of that account's last chat. `persist` is false in demo mode: the state is
+/// neither restored nor written. Returns the restore timer; keep it alive for the life of the
+/// app. The save timer lives in [`set_autosave`]'s hands.
 pub fn install(
     window: &AppWindow,
     persist: bool,
+    key: &str,
     tx: tokio::sync::mpsc::UnboundedSender<Cmd>,
 ) -> Vec<Timer> {
     let state = if persist {
-        WindowState::load()
+        WindowState::load_for(key)
     } else {
         WindowState::default()
     };
+    let start_page = if persist {
+        appearance::GeneralPrefs::load().start_page
+    } else {
+        StartPage::default()
+    };
+    install_state(window, persist, state, start_page, tx)
+}
+
+/// [`install`] with the state already loaded (for the account `state` was loaded for).
+fn install_state(
+    window: &AppWindow,
+    persist: bool,
+    state: WindowState,
+    start_page: StartPage,
+    tx: tokio::sync::mpsc::UnboundedSender<Cmd>,
+) -> Vec<Timer> {
     let plan = restore_plan(&state);
-    let last_chat = state.last_chat.clone();
-    let last_channel = state.last_channel.clone();
+    let view = start_view(start_page, state.active_view().last_view.as_deref());
+    let last_chat = state.active_view().last_chat.clone();
+    let last_channel = state.active_view().last_channel.clone();
     let sidebar = state.sidebar_width;
+    let filmstrip = state.filmstrip_pos.clone();
     if persist {
         restore_quick_views(window, &state);
     }
@@ -465,8 +547,12 @@ pub fn install(
     if let Some(id) = last_channel {
         window.set_last_channel_id(id.into());
     }
+    VIEW_SETTLED.store(view == "chat", Ordering::Relaxed);
     if let Some(w) = sidebar_width_to_restore(sidebar) {
         window.set_sidebar_width(w);
+    }
+    if let Some(pos) = filmstrip {
+        window.global::<CallStore>().set_filmstrip_pos(pos.into());
     }
 
     let mut timers = Vec::new();
@@ -486,38 +572,79 @@ pub fn install(
     SAVE_TIMER.with(|t| *t.borrow_mut() = Some(save));
 
     // IRONTEAMS_OPEN is a development aid that opens its own chat.
-    if let Some(id) = last_chat.filter(|_| compat::var_os("IRONTEAMS_OPEN").is_none()) {
-        let restore = Timer::default();
-        let weak = window.as_weak();
-        let mut ticks = 0;
-        let mut finished = false;
-        restore.start(TimerMode::Repeated, RESTORE_POLL, move || {
-            let Some(w) = weak.upgrade() else { return };
-            if finished {
-                return;
-            }
-            // Wait for sign-in, and for the window to be shown: a chat opened behind a hidden
-            // window would count as read.
-            if w.get_login_state() != "ready" || !w.window().is_visible() {
-                return;
-            }
-            let done = !w.get_current_id().is_empty()
-                || match restore_command(&w, &id) {
-                    Some(cmd) => {
-                        let _ = tx.send(cmd);
-                        true
-                    }
-                    None => {
-                        ticks += 1;
-                        ticks > RESTORE_TICKS
-                    }
-                };
-            // A timer cannot stop itself from inside; it only does nothing from now on.
-            finished = done;
-        });
-        timers.push(restore);
+    let dev_open = compat::var_os("IRONTEAMS_OPEN").is_some();
+    if let Some(id) = last_chat {
+        if !opens_last_chat(view) {
+            // Going to the Chat page later opens it.
+            window.set_last_chat_id(id.into());
+        } else if !dev_open {
+            timers.push(start_restore(window, id, tx));
+        }
+    }
+    if view != "chat" && !dev_open {
+        timers.push(start_page_restore(window, view));
     }
     timers
+}
+
+/// Opens the page `view` once the app is signed in and shown (the same wait as
+/// [`start_restore`]), unless the user already went elsewhere. From then on the page the window
+/// shows is remembered.
+pub(crate) fn start_page_restore(window: &AppWindow, view: &'static str) -> Timer {
+    let timer = Timer::default();
+    let weak = window.as_weak();
+    let mut finished = false;
+    timer.start(TimerMode::Repeated, RESTORE_POLL, move || {
+        let Some(w) = weak.upgrade() else { return };
+        if finished || w.get_login_state() != "ready" || !w.window().is_visible() {
+            return;
+        }
+        if w.get_view() == "chat" {
+            w.invoke_navigate(view.into());
+        }
+        VIEW_SETTLED.store(true, Ordering::Relaxed);
+        finished = true;
+    });
+    timer
+}
+
+/// Opens the chat `id` once the app is signed in, shown, and has it in the sidebar; gives up
+/// after [`RESTORE_TICKS`] polls. A cache-first start has the saved chats on screen at once, so
+/// the chat is found before the network answers.
+pub(crate) fn start_restore(
+    window: &AppWindow,
+    id: String,
+    tx: tokio::sync::mpsc::UnboundedSender<Cmd>,
+) -> Timer {
+    let restore = Timer::default();
+    let weak = window.as_weak();
+    let mut ticks = 0;
+    let mut finished = false;
+    restore.start(TimerMode::Repeated, RESTORE_POLL, move || {
+        let Some(w) = weak.upgrade() else { return };
+        if finished {
+            return;
+        }
+        // Wait for sign-in, and for the window to be shown: a chat opened behind a hidden
+        // window would count as read.
+        if w.get_login_state() != "ready" || !w.window().is_visible() {
+            return;
+        }
+        let done = !w.get_current_id().is_empty()
+            || match restore_command(&w, &id) {
+                Some(cmd) => {
+                    let _ = tx.send(cmd);
+                    true
+                }
+                None => {
+                    ticks += 1;
+                    ticks > RESTORE_TICKS
+                }
+            };
+        // A timer cannot stop itself from inside; it only does nothing from now on.
+        finished = done;
+    });
+    restore
 }
 
 thread_local! {
@@ -560,6 +687,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_start_page_picks_the_view_and_where_i_left_off_follows_the_last_one() {
+        use StartPage::*;
+        assert_eq!(start_view(Activity, Some("teams")), "activity");
+        assert_eq!(start_view(Chat, Some("calendar")), "chat");
+        assert_eq!(start_view(Teams, None), "teams");
+        assert_eq!(start_view(Calendar, Some("chat")), "calendar");
+        for v in ["chat", "teams", "activity", "calendar"] {
+            assert_eq!(start_view(Last, Some(v)), v);
+        }
+        assert_eq!(start_view(Last, None), "chat", "nothing remembered yet");
+        assert_eq!(
+            start_view(Last, Some("onedrive")),
+            "chat",
+            "not a start page"
+        );
+        assert_eq!(
+            start_view(StartPage::default(), None),
+            "chat",
+            "the default is how IronTeams started before the setting"
+        );
+    }
+
+    #[test]
+    fn only_the_teams_start_skips_opening_the_last_chat() {
+        assert!(opens_last_chat("chat"));
+        assert!(opens_last_chat("activity"));
+        assert!(opens_last_chat("calendar"));
+        assert!(!opens_last_chat("teams"));
+    }
+
+    #[test]
     fn the_chat_list_width_is_remembered_within_its_range() {
         assert_eq!(
             sidebar_width_to_save(320.),
@@ -584,7 +742,7 @@ mod tests {
         assert!(collapsed_teams_of(&s).is_empty());
         set_quick_views_open(&mut s, true);
         assert!(quick_views_open(&s));
-        assert!(s.collapsed_sections.is_empty());
+        assert!(s.active_view().collapsed_sections.is_empty());
     }
 
     fn saved() -> WindowState {
@@ -647,6 +805,7 @@ mod tests {
                 size: Some((900, 600)),
                 position: Some((10, 20)),
                 maximized: false,
+                fullscreen: false,
             },
         );
         assert_eq!(
@@ -659,6 +818,7 @@ mod tests {
                 size: Some((1920, 1080)),
                 position: Some((0, 0)),
                 maximized: true,
+                fullscreen: false,
             },
         );
         assert!(s.maximized);
@@ -672,6 +832,7 @@ mod tests {
                 size: Some((900, 600)),
                 position: Some((10, 20)),
                 maximized: false,
+                fullscreen: false,
             },
         );
         assert!(!s.maximized);
@@ -686,10 +847,47 @@ mod tests {
                 size: Some((1000, 700)),
                 position: None,
                 maximized: false,
+                fullscreen: false,
             },
         );
         assert_eq!((s.x, s.y), (None, None));
         assert_eq!((s.width, s.height), (1000, 700));
+    }
+
+    #[test]
+    fn full_screen_geometry_is_never_persisted() {
+        // Immersive full screen fills the monitor; that size must not overwrite the saved window
+        // geometry, so exiting full screen restores the window as it was.
+        let mut s = saved();
+        apply_observed(
+            &mut s,
+            &Observed {
+                size: Some((3840, 2160)),
+                position: Some((0, 0)),
+                maximized: false,
+                fullscreen: true,
+            },
+        );
+        assert_eq!(
+            (s.width, s.height, s.x, s.y),
+            (1280, 800, Some(100), Some(60)),
+            "the monitor size is not saved while full screen"
+        );
+        assert!(
+            !s.maximized,
+            "full screen does not mark the window maximized"
+        );
+    }
+
+    #[test]
+    fn only_a_chosen_filmstrip_position_is_persisted() {
+        assert_eq!(filmstrip_to_save("right"), Some("right".to_owned()));
+        assert_eq!(filmstrip_to_save("bottom"), Some("bottom".to_owned()));
+        assert_eq!(filmstrip_to_save("hidden"), Some("hidden".to_owned()));
+        // "auto" is the default; nothing is pinned for it or for anything unexpected.
+        assert_eq!(filmstrip_to_save("auto"), None);
+        assert_eq!(filmstrip_to_save(""), None);
+        assert_eq!(filmstrip_to_save("sideways"), None);
     }
 
     #[test]

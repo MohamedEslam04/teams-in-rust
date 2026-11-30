@@ -115,6 +115,9 @@ pub struct Person {
     pub mri: String,
     pub name: String,
     pub muted: bool,
+    /// On hold: they are in another meeting or call (every device of theirs in this call).
+    /// Never set for us: our own hold has the "On hold" bar.
+    pub held: bool,
     pub hand: bool,
     /// Waiting in the lobby.
     pub lobby: bool,

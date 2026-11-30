@@ -86,13 +86,19 @@ impl Engine {
             PeopleCmd::JumpFirst => self.jump_to_first().await,
             PeopleCmd::JumpDate(day) => self.jump_to_date(&day).await,
             PeopleCmd::QuoteJump(id) => self.jump_to_quote(&id).await,
+            PeopleCmd::NavStop => {
+                self.begin_nav();
+                Ok(())
+            }
+            PeopleCmd::NavRetry => self.nav_retry().await,
         }
     }
 
     /// Called when a chat is opened: drops what belonged to the previous one and starts loading
     /// members, pins and read receipts of the new one.
     pub(in super::super) fn on_chat_opened(self: &Arc<Self>, conv: &str) {
-        // A jump still reading the previous chat's history stops.
+        // A jump still reading the previous chat's history stops, and the error line of one that
+        // failed goes.
         self.begin_nav();
         {
             let mut p = self.people.lock().unwrap();
@@ -112,10 +118,15 @@ impl Engine {
                 .cloned()
                 .unwrap_or_default(),
         );
+        self.read_chat_extras(conv);
+    }
+
+    /// Reads the open chat's members, receipts, channel tabs and pins from the service, in the
+    /// background. Members, tabs and pins do not depend on each other: read together, not one
+    /// after the other (a channel's tabs waited for its members before).
+    fn read_chat_extras(self: &Arc<Self>, conv: &str) {
         let e = self.clone();
         let conv = conv.to_string();
-        // Members, tabs and pins do not depend on each other: read together, not one after the
-        // other (a channel's tabs waited for its members before).
         tokio::spawn(async move {
             tokio::join!(
                 async {
@@ -127,6 +138,23 @@ impl Engine {
                 e.refresh_pins(&conv),
             );
         });
+    }
+
+    /// The engine is online (the session was refreshed after a cache-first start, or the live
+    /// connection is back): the open chat reads what it could not before. A chat restored by a
+    /// cache-first start opens while the client has no service host, so its reads from the
+    /// service (members, receipts, channel tabs, and the account's scheduled list) failed or were
+    /// skipped then. The live call state is not here: it is read again every few seconds.
+    pub(crate) fn chat_online_reads(self: &Arc<Self>) {
+        let (conv, deferred) = {
+            let mut v = self.view.lock().unwrap();
+            (v.current.clone(), std::mem::take(&mut v.reads_deferred))
+        };
+        let Some(conv) = conv else { return };
+        self.load_scheduled_once();
+        if deferred {
+            self.read_chat_extras(&conv);
+        }
     }
 
     /// Remembers the members the aggregator snapshot lists for each chat.

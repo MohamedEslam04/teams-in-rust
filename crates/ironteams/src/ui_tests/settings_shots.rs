@@ -20,7 +20,7 @@ use slint::{PhysicalSize, Rgb8Pixel};
 use std::time::Duration;
 use teams_proto::user_settings::PrivacySettings;
 
-const PAGES: [&str; 13] = [
+const PAGES: [&str; 14] = [
     "general",
     "chats",
     "accounts",
@@ -28,6 +28,7 @@ const PAGES: [&str; 13] = [
     "notifications",
     "appearance",
     "accessibility",
+    "shortcuts",
     "devices",
     "calls",
     "files",
@@ -39,7 +40,7 @@ const PAGES: [&str; 13] = [
 /// A whole page is drawn into a window this tall, then cut below its last row.
 const TALL: u32 = 6000;
 
-struct ShotPlatform(Rc<MinimalSoftwareWindow>);
+pub(super) struct ShotPlatform(pub(super) Rc<MinimalSoftwareWindow>);
 
 impl Platform for ShotPlatform {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
@@ -51,7 +52,7 @@ impl Platform for ShotPlatform {
     }
 }
 
-fn settle() {
+pub(super) fn settle() {
     for _ in 0..20 {
         testing::mock_elapsed_time(Duration::from_millis(50));
         slint::platform::update_timers_and_animations();
@@ -59,7 +60,13 @@ fn settle() {
 }
 
 /// Draws the window at `w` x `h` and saves it; `whole` cuts the rows below the page's content.
-fn shoot(window: &MinimalSoftwareWindow, w: u32, h: u32, whole: bool, path: &std::path::Path) {
+pub(super) fn shoot(
+    window: &MinimalSoftwareWindow,
+    w: u32,
+    h: u32,
+    whole: bool,
+    path: &std::path::Path,
+) {
     window.set_size(PhysicalSize::new(w, h));
     settle();
     let mut buf = vec![Rgb8Pixel::default(); (w * h) as usize];
@@ -174,7 +181,13 @@ fn settings_pages_to_png() {
     let find = |label: &str| {
         ElementHandle::find_by_accessible_label(&app, label)
             .find(|e| e.size().height > 0. && e.accessible_role() != Some(AccessibleRole::Text))
-            .unwrap_or_else(|| panic!("{label:?} on screen"))
+            .unwrap_or_else(|| {
+                // What the page does show, to tell a page opened scrolled from a label that changed.
+                let radios: Vec<_> = ElementHandle::find_by_element_type_name(&app, "SRadio")
+                    .filter_map(|e| e.accessible_label())
+                    .collect();
+                panic!("{label:?} on screen; radio buttons shown: {radios:?}")
+            })
     };
     let click = |label: &str| {
         let e = find(label);
@@ -205,15 +218,39 @@ fn settings_pages_to_png() {
             key(&app, Key::Shift, false);
         }
     };
-    for (page, first, back, name) in [
-        ("notifications", "Show the sender's photo", false, "switch"),
-        ("appearance", "Message density: Comfy", false, "pill"),
-        ("appearance", "Reset font size", true, "button"),
-        ("devices", "Speaker: System default", false, "radio"),
+    // `row`: a row to scroll to first, as a Find result does (the Appearance page starts with the
+    // theme gallery, so its text and layout rows are below the window). Two `settle`s let the
+    // row's short tint end before the picture.
+    for (page, row, first, back, name) in [
+        (
+            "notifications",
+            "",
+            "Show the sender's photo",
+            false,
+            "switch",
+        ),
+        (
+            "appearance",
+            "Font size",
+            "Message density: Comfy",
+            false,
+            "pill",
+        ),
+        ("appearance", "Font size", "Reset font size", true, "button"),
+        ("devices", "", "Speaker: System default", false, "radio"),
     ] {
         g.invoke_show(page.into());
         window.set_size(PhysicalSize::new(900, 1080));
         settle();
+        if !row.is_empty() {
+            // The page's rows are made when the tree is next read: read it, or no row exists yet
+            // to answer `target` with its place, and the page never scrolls.
+            let _ = ElementHandle::find_by_accessible_label(&app, "Settings page").count();
+            settle();
+            g.set_target(row.into());
+            settle();
+            settle();
+        }
         click(first);
         // A switch was flipped by the click: Tab, then put it back with the mouse after the shot.
         tab(back);

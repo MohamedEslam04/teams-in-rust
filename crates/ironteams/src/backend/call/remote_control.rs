@@ -1,5 +1,5 @@
 //! Remote control of a shared screen in a live call: "Give control" / "Request control" (see
-//! `docs/protocol-calls.md`, Remote control). Only with `IRONTEAMS_REMOTE_CONTROL=1`.
+//! `docs/protocol-calls.md`, Remote control). On by default (`IRONTEAMS_REMOTE_CONTROL=0` turns it off).
 //!
 //! - We share: sharing itself never asks for control (the plain ScreenCast picker). Input consent
 //!   is asked when control is granted, once per share ([`Machine::needs_input_consent`], then
@@ -25,7 +25,7 @@ use calling::video::remote_input::InputInjector;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-/// Whether calls offer remote control (`IRONTEAMS_REMOTE_CONTROL` set to anything but `0`).
+/// Whether calls offer remote control (on unless `IRONTEAMS_REMOTE_CONTROL=0`).
 pub fn wanted() -> bool {
     super::remote_control_wanted()
 }

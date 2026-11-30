@@ -14,14 +14,13 @@
 
 use super::share;
 use super::{Device, EventSink, VideoSlot};
+use calling::Links;
 use calling::media::MediaSession;
-use calling::signaling::video::{negotiation_tag, parse_sender_controls, video_modalities};
-use calling::signaling::{CallSession, NgcClient};
+use calling::signaling::video::parse_sender_controls;
 use calling::video::camera::{CameraCapture, CameraChoice, CameraSettings, open_choice};
 use calling::video::effects;
 use calling::video::h264::{EncoderSettings, H264Encoder};
 use calling::video::{I420Frame, RgbFrame, VideoRole, i420_to_rgb, pump, step_for, tap};
-use calling::{Links, SdpBlob};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -225,13 +224,24 @@ pub fn preview(sink: EventSink, camera: Option<String>) -> Option<Preview> {
 
 /// What the red bar says when the camera did not open: `e` is the media error (logged in full).
 pub fn open_error_text(e: &str) -> String {
-    if e.contains("camera access refused") {
+    if in_use(e) {
+        IN_USE.into()
+    } else if e.contains("camera access refused") {
         "Camera access wasn't allowed.".into()
     } else if share::gstreamer_missing(e) {
         "Your camera needs GStreamer, which isn't installed on this computer.".into()
     } else {
         "Couldn't turn on your camera.".into()
     }
+}
+
+/// Said (calmly, as a notice) when another app holds the camera.
+pub const IN_USE: &str = "Your camera is being used by another app.";
+
+/// Whether the camera did not open because another app holds it: V4L2's "Device '/dev/video0' is
+/// busy" (`EBUSY`, "Device or resource busy"), as GStreamer reports it.
+pub fn in_use(e: &str) -> bool {
+    e.contains("is busy") || e.contains("Device or resource busy")
 }
 
 /// The device path of the camera on bus `chosen`, else of the first camera.
@@ -266,13 +276,34 @@ impl Camera {
         self.capture.is_some()
     }
 
+    /// Whether the camera is opening (the portal, the device): a capture that arrives once it
+    /// was turned off again is not started.
+    pub fn opening(&self) -> bool {
+        self.opening
+    }
+
+    /// Turned on and not yet off: opening or sending. The camera button shows this, so it says
+    /// "on" from the click on (opening and the re-offer take seconds) and the next click turns it
+    /// off; the menu's preview never opens the device the call's camera is opening.
+    pub fn wanted(&self) -> bool {
+        self.opening || self.on()
+    }
+
+    /// Starts opening; false when it is already opening or on.
+    fn begin_open(&mut self) -> bool {
+        if self.wanted() {
+            return false;
+        }
+        self.opening = true;
+        true
+    }
+
     /// Opens the camera without blocking the call (the portal may ask the user); the result
     /// comes as [`CameraMsg::Opened`].
     pub fn open(&mut self, tx: &mpsc::UnboundedSender<CameraMsg>) {
-        if self.opening || self.on() {
+        if !self.begin_open() {
             return;
         }
-        self.opening = true;
         let tx = tx.clone();
         tokio::spawn(async move {
             let (choice, fallback) =
@@ -356,9 +387,9 @@ impl Camera {
         }
     }
 
-    /// The state to show, when it changed since last shown.
+    /// The state to show (on: [`Self::wanted`]), when it changed since last shown.
     pub fn changed(&mut self, available: bool) -> Option<(bool, bool)> {
-        let now = (available, self.on());
+        let now = (available, self.wanted());
         (self.shown.replace(now) != Some(now)).then_some(now)
     }
 }
@@ -374,45 +405,6 @@ pub async fn available(media: &MediaSession, links: &Links, meeting: Option<&[St
 /// `recvonly` while it is off (the other side's camera still comes in; UNVERIFIED).
 pub fn direct_direction(on: bool) -> &'static str {
     if on { "sendrecv" } else { "recvonly" }
-}
-
-/// Re-offers a 1:1 call's media with the camera on or off, keeping the sharing line as it is
-/// (`sharing`). Returns the answer when it came inline; otherwise it arrives on
-/// `call/mediaAnswer/`.
-pub async fn reoffer_direct(
-    ngc: &NgcClient,
-    s: &CallSession,
-    links: &Links,
-    media: &MediaSession,
-    on: bool,
-    sharing: bool,
-) -> anyhow::Result<Option<SdpBlob>> {
-    let offer = media.create_offer().await?;
-    let mut offer = calling::media::sdp::with_role_direction(&offer, ROLE, direct_direction(on));
-    if media.video_sender(VideoRole::ApplicationSharing).is_some() {
-        offer = calling::media::sdp::with_role_direction(
-            &offer,
-            VideoRole::ApplicationSharing,
-            if sharing { "sendonly" } else { "inactive" },
-        );
-    }
-    let mut sending = Vec::new();
-    if on {
-        sending.push(ROLE);
-    }
-    if sharing {
-        sending.push(VideoRole::ApplicationSharing);
-    }
-    let answer = ngc
-        .renegotiate_video(
-            s,
-            links,
-            &video_modalities(&sending),
-            &SdpBlob::ngc(offer),
-            &negotiation_tag(s, ROLE, on),
-        )
-        .await?;
-    Ok(answer)
 }
 
 #[cfg(test)]
@@ -516,6 +508,40 @@ mod tests {
         assert_eq!(c.changed(false), Some((false, false)));
         assert_eq!(c.changed(false), None);
         assert_eq!(c.changed(true), Some((true, false)));
+    }
+
+    // Live 2026-11-26: the camera opened, but the button said "off" for the ~10 s the device and
+    // the re-offer took, so the toggle read a stale state and the camera went off again.
+    #[tokio::test]
+    async fn the_camera_shows_on_from_the_click_and_a_cancelled_open_is_dropped() {
+        let mut c = Camera::default();
+        assert_eq!(c.changed(true), Some((true, false)));
+        assert!(c.begin_open());
+        assert_eq!(c.changed(true), Some((true, true)), "on while opening");
+        assert!(
+            !c.begin_open(),
+            "a second click while opening opens nothing more"
+        );
+        let sink = EventSink {
+            shared: std::sync::Weak::new(),
+            generation: 0,
+        };
+        assert!(!c.stop(&sink).await, "nothing was sending yet");
+        assert!(
+            !c.opening(),
+            "the capture that still arrives is not started"
+        );
+        assert_eq!(c.changed(true), Some((true, false)));
+    }
+
+    #[test]
+    fn a_camera_another_app_holds_says_so_calmly() {
+        let busy = "media: camera did not start: ERROR: from element /GstPipeline:pipeline0/GstV4l2Src:v4l2src0: Device '/dev/video0' is busy";
+        assert!(in_use(busy));
+        assert_eq!(open_error_text(busy), IN_USE);
+        assert!(!in_use(
+            "media: camera did not start: stream error: target not found"
+        ));
     }
 
     #[test]

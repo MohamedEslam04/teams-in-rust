@@ -2,7 +2,8 @@ use super::*;
 
 impl Call {
     /// Camera on / off: the portal opens without blocking the call (its answer comes as a
-    /// [`CameraMsg`]); turning it off tells the service at once.
+    /// [`CameraMsg`]); turning it off tells a meeting at once. A 1:1 call is told by the run loop
+    /// ([`Call::sync_reoffer`]), one re-offer at a time.
     pub(super) async fn camera_control(
         &mut self,
         on: bool,
@@ -20,7 +21,7 @@ impl Call {
                 return;
             }
             self.camera.open(tx);
-        } else if self.camera.stop(sink).await {
+        } else if self.camera.stop(sink).await && self.meeting {
             self.tell_camera(false, sink).await;
         }
     }
@@ -32,9 +33,15 @@ impl Call {
         sink: &EventSink,
     ) {
         match m {
+            // Turned off again while it opened: not started.
+            CameraMsg::Opened(Ok(capture)) if !self.camera.opening() => {
+                tracing::info!("camera opened after it was turned off: not started");
+                (*capture).stop().await;
+            }
             CameraMsg::Opened(Ok(capture)) => {
                 match self.camera.start(*capture, &self.media, tx, sink) {
-                    Ok(()) => self.tell_camera(true, sink).await,
+                    Ok(()) if self.meeting => self.tell_camera(true, sink).await,
+                    Ok(()) => {}
                     Err(e) => {
                         tracing::warn!(%e, "camera not started");
                         self.camera.stop(sink).await;
@@ -45,50 +52,30 @@ impl Call {
             CameraMsg::Opened(Err(e)) => {
                 self.camera.open_failed();
                 tracing::warn!(%e, "camera not opened");
-                sink.send(Event::Error(camera::open_error_text(&e)));
+                // Another app holds it: a calm notice, the button back off, no retry.
+                let text = camera::open_error_text(&e);
+                sink.send(if camera::in_use(&e) {
+                    Event::Notice(text)
+                } else {
+                    Event::Error(text)
+                });
             }
             CameraMsg::Ended => {
-                if self.camera.stop(sink).await {
+                if self.camera.stop(sink).await && self.meeting {
                     self.tell_camera(false, sink).await;
                 }
             }
         }
     }
 
-    /// Tells the service our camera sends (or stopped): `UpdateMediaDescriptions` in a meeting,
-    /// a re-offer in a 1:1 call.
+    /// Tells a meeting our camera sends (or stopped): `UpdateMediaDescriptions`. A 1:1 call is
+    /// told by the run loop's re-offer ([`Call::sync_reoffer`]).
     pub(super) async fn tell_camera(&mut self, on: bool, sink: &EventSink) {
-        let r = if self.meeting {
-            let lines = Sending {
-                camera: on,
-                share: self.share.sharing(),
-            };
-            self.tell_meeting(camera::ROLE, lines, on).await
-        } else {
-            // The answer comes inline or on `call/mediaAnswer/`, which `apply_answer` takes.
-            self.answered = false;
-            let sharing = self.share.sharing();
-            match camera::reoffer_direct(&self.ngc, &self.s, &self.links, &self.media, on, sharing)
-                .await
-            {
-                Ok(Some(a)) => {
-                    self.apply_answer(&a).await;
-                    Ok(())
-                }
-                Ok(None) => {
-                    self.reoffer = Some(Reoffer::Camera(on));
-                    Ok(())
-                }
-                Err(e) => {
-                    self.answered = true;
-                    if let Err(e) = self.media.rollback_offer().await {
-                        tracing::warn!(%e, "unsent re-offer not rolled back");
-                    }
-                    Err(e)
-                }
-            }
+        let lines = Sending {
+            camera: on,
+            share: self.share.sharing(),
         };
-        if let Err(e) = r {
+        if let Err(e) = self.tell_meeting(camera::ROLE, lines, on).await {
             tracing::warn!("camera not signalled: {e:#}");
             if on {
                 self.camera.stop(sink).await;
@@ -111,8 +98,9 @@ impl Call {
     /// media server: new mids and ufrags) is refused by the connected session and answered on a
     /// fresh one, which waits in [`Call::next`] and takes over once connected (the run loop); a
     /// follow-up offer for that one is answered on it. It supersedes our pending re-offer (hold,
-    /// resume, camera, share): the answer says what that asked for, `held` included, and its own
-    /// answer or rejection, should one still come, changes nothing.
+    /// resume, camera, share): the answer says the hold, camera and share as they are now
+    /// ([`Reoffers::told`]), and that re-offer's own answer or rejection, should one still come,
+    /// changes nothing.
     pub(super) async fn renegotiate(
         &mut self,
         offer: &SdpBlob,
@@ -136,18 +124,16 @@ impl Call {
         // Their offer met our pending re-offer (glare): theirs wins, and our answer says what
         // ours asked for (the hold, camera and share as they are now). A restart leaves ours on
         // the old session; otherwise ours is withdrawn so the session can answer.
-        if self.reoffer.is_some() {
+        if self.reoffers.pending.is_some() {
             if !restarts
                 && !for_next
                 && let Err(e) = self.media.rollback_offer().await
             {
                 tracing::warn!(%e, "pending re-offer not rolled back");
             }
-            self.pending_offer = None;
-            self.answered = true;
-            supersede(&mut self.reoffer, &mut self.superseded);
+            self.reoffers.supersede();
             tracing::info!(
-                superseded = ?self.superseded,
+                superseded = ?self.reoffers.superseded.as_ref().map(|s| s.to),
                 restarts,
                 "their offer superseded our pending re-offer"
             );
@@ -162,9 +148,16 @@ impl Call {
         // the sharing line only while we share (webrtc-rs would say both send).
         let answer = answer.map(|(ans, to_next)| {
             if self.meeting {
+                self.reoffers.told.held = held;
                 return (ans, to_next);
             }
             let ans = direct_reanswer(&ans, &sdp, self.camera.on(), self.share.sharing(), held);
+            // Our answer says the hold, camera and share as they are: no re-offer needed for them.
+            self.reoffers.told = Said {
+                held,
+                camera: self.camera.on(),
+                share: self.share.sharing(),
+            };
             tracing::info!(
                 held,
                 to_next,

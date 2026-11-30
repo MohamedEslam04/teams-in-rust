@@ -15,18 +15,21 @@ Files:
 - `composer_apps.rs`: Fills the ComposerApps global from PickerData and wires its command callback to Cmd::ComposerApps.
 - `drive.rs`: Maps OneDrive backend view data (rows, cards, share, picker, versions, preview, info dialogs) into DriveStore; keeps rows in a thread-local VecModel updated in place.
 - `engage.rs`: Fills EngageStore (Viva Engage feed) and StorylineStore (profile, counts, posts) from backend data.
-- `find.rs`: Fills FindStore for search results/filters/picks, quick views, in-chat find, channel tabs, Shared/Files tab and chat-tab state.
+- `find.rs`: Fills FindStore for search results/filters/picks, quick views, in-chat find, channel tabs, Shared/Files tab and chat-tab state. Also the Unreads view's keyboard helpers (`unreads_step`, `unreads_index`, wired as pure FindStore callbacks).
 - `gifs.rs`: Fills GifStore items and status from GifRow results.
 - `lists.rs`: Fills ListStore (chat sections, move-to choices, list options, fixed sections open, channel menu) and switches the rail view.
+- `mcp_access.rs`: `UiHandle::ai_access` fills `AiAccessStore` (switches, target and its `target-attachments`, meeting chat and its `meeting-attachments`, overview rows with `attachments`/`channel`, connect text, the bulk change's `bulk-team`/`bulk-names`/`bulk-count` and `can-undo-bulk`) from `AiAccessData`; `ai_access_explainer` opens the first-time dialog; `ai_access_bulk` opens the Team menu's bulk confirmation (`bulk-open`); `install` wires the store's `command` to `Cmd::McpAccess` and sets `available` only with the `mcp` cargo feature (without it every AI access control stays hidden).
 - `media.rs`: Fills MediaStore picture viewer state (open, index, count, title, image, failed, status).
 - `message_toast.rs`: Maintains the bottom-right message card stack (max 3, thread-local VecModel), wires card actions to engine commands, and shows Settings pages from desktop cards.
-- `model_sync.rs`: Updates a list model in place: `patch` writes only the rows whose fingerprint changed, inserts older rows above and adds newer ones below; `is_shown`, `Synced`, `Print`. Used by `channels.rs`, `popout.rs` and the chat lists in `ui.rs`.
+- `model_sync.rs`: Updates a list model in place: `patch` writes only the rows whose fingerprint changed, inserts older rows above and adds newer ones below; `is_shown`, `Synced`, `Print`. Used by `channels.rs`, `popout.rs`, `split.rs` and the chat lists in `ui.rs`.
 - `motion.rs`: Sets TypingStore names and chats models for the typing indicator and list-row dots.
 - `palette.rs`: Command palette ranking (score/rank), recent-actions list, row building with list geometry, wired to PaletteApi callbacks.
 - `ongoing_call.rs`: `UiHandle::ongoing_call` and `ongoing_call_elapsed` fill `OngoingCallStore`, the header's live-call strip.
 - `people.rs`: UiHandle methods filling the PeopleStore global: mention picker, new chat, participants, profile card, org chart, own presence, pins, receipts.
-- `popout.rs`: Single pop-out ChatWindow (thread-local) sharing the main window's callbacks; copies Theme, shows/updates messages.
-- `remind.rs`: UiHandle::reminders fills RemindStore reminders and snoozed chats models.
+- `popout.rs`: Single pop-out ChatWindow (thread-local) sharing the main window's callbacks; follows the look Settings applies (popout_apply_look), shows/updates messages; `patch_rows` (shared with `split.rs`).
+- `split.rs`: Split view: a second chat in the main window's pane right of the open one (`SplitStore`); open, messages, close.
+- `chat_note.rs`: UiHandle::set_chat_note fills ChatNoteStore.text (the open chat's private note).
+- `remind.rs`: UiHandle::reminders fills RemindStore reminders and snoozed chats models; UiHandle::later fills `RemindStore.later` (the Later page rows).
 - `row_fingerprint.rs`: `of`, `of_chat`, `of_post`: hash of every drawn field of a `MsgData`, `ChatData` or `PostData`, used as the row print for `model_sync`.
 - `settings.rs`: Settings UI controller root: Ctl state, thread-local CTL, submodule declarations/re-exports, MicPoll/OpenMic types, command list docs.
 - `teams.rs`: UiHandle methods converting TeamsData/DialogData into the TeamsStore global models and opening dialogs.
@@ -53,6 +56,7 @@ Files:
 - `[palette.rs:wire]` pub fn wire(window:&AppWindow); installs PaletteApi on_results and on_push_recent
 - `[appstore.rs:UiHandle::apps_rail]` pub fn apps_rail(&self, RailData)
 - `[channels.rs:UiHandle::posts_inactive]` pub fn(&self) - ChannelStore.active=false
+- `[channels.rs:UiHandle::posts_land]` pub fn(&self, index: usize) - a jump landed on that card: sets ChannelStore.land-index and bumps land-tick (the Posts list scrolls to it)
 - `[people.rs:UiHandle::mention_items]` pub fn(&self,Vec<PersonData>)
 - `[appstore.rs:UiHandle::apps_store]` pub fn apps_store(&self, StoreData)
 - `[clip.rs:UiHandle::clip_recorder]` pub fn(&self, v:ClipView) - fills ClipStore, validates picture buffer size
@@ -96,7 +100,10 @@ Files:
 - `[people.rs:UiHandle::receipts_on]` pub fn(&self,bool)
 - `[call.rs:UiHandle::video_fx]` pub fn video_fx(&self, FxView) [feature calls] effects panel choices/prefs
 - `[find.rs:UiHandle::search_results]` pub fn(&self, rows:Vec<HitData>, searching, searched, more:bool)
-- `[popout.rs:UiHandle::popout_open]` pub fn(&self,conv:String,title:String); creates/reuses the pop-out window; copies the Theme (including code_bg) and SettingsStore.wheel_speed from the main window
+- `[ui/organisms/ai_access.slint:AiAccessStore]` the contract of AI access (docs/designs/mcp-access-control.md): `available` (false by default: every AI access control, dialog and palette entry is hidden), `master-paused`, `account-paused`, `calendar-people`, `target-id`/`target-level`/`target-attachments` (the open chat, or the list row whose menu opened after command "open"; the last is its "AI may open attachments" switch), `meeting-id`/`meeting-level`/`meeting-attachments` (the meeting chat of the calendar's full event view, set by command "open-meeting"; apart from the target so a meeting never moves the header chip), `rows`, `connect-text`, `account-label`, `bulk-team`/`bulk-names`/`bulk-count` (the Team menu's "Let AI read all channels…" waiting for its answer), `can-undo-bulk`, in-out `overview-open`/`explainer-open`/`connect-open`/`bulk-open` (Rust opens the explainer and the bulk confirmation; the UI opens the overview and the connect dialog itself and sends `overview`/`connect` for fresh data), and `command(name, arg)` with open, open-meeting, set-level (`<id>\t<level>`; a channel takes blocked|read), set-attachments (`<id>\t<on|off>`), master, account-pause, calendar-people, block, block-all, overview, connect, explainer-confirm, explainer-cancel, team-channels (team id), team-channels-confirm, team-channels-cancel, team-channels-undo. Rust fills it (`mcp_access.rs`) only in a build with the `mcp` feature
+- `[popout.rs:ChatWindow ai-*]` the pop-out has stores of its own, so Rust copies the main window's AI access into the window: `ai-available` (= AiAccessStore.available and the chat is not a channel), `ai-level` (the pop-out chat's level), `ai-paused-text` (empty, "Paused by master switch" or "Paused for this account"); `ai-set-level(level)` is forwarded as AiAccessStore command "set-level" with `<conv id>\t<level>`
+- `[popout.rs:UiHandle::popout_open]` pub fn(&self,conv:String,title:String); creates/reuses the pop-out window; applies the last look (thread-local LOOK) through settings::apply_look and copies SettingsStore.wheel_speed from the main window
+- `[split.rs:UiHandle::split_open]` pub fn(&self,conv:String,title:String); `[split.rs:UiHandle::split_messages]` pub fn(&self,msgs:Vec<MsgData>); `[split.rs:UiHandle::split_close]` pub fn(&self)
 
 ## Invariants
 - `[activity.rs:fill]` rows updated in place via set_row_data when id sequence and length are unchanged (keeps scroll position); otherwise set_vec
@@ -117,15 +124,19 @@ Files:
 - `[appstore.rs:set_recaps]` query written only when it differs from the search box text
 - `[message_toast.rs:MAX_CARDS]` at most 3 cards; a new card removes the oldest first
 - `[popout.rs:popout_open]` switching conv clears draft and sets an empty messages model (so the retained ROWS model is no longer the one shown and `popout_messages` restarts it); scroll_tick bumped to land on newest
-- `[popout.rs:popout_messages]` messages are patched into the thread-local ROWS model through `model_sync::patch` (fingerprint per row) instead of a new model each time; scroll_tick bumped only for the first fill of a chat
+- `[popout.rs:popout_messages]` messages are patched into the thread-local ROWS model through `patch_rows` / `model_sync::patch` (fingerprint per row) instead of a new model each time; scroll_tick bumped only for the first fill of a chat
+- `[split.rs:split_open]` switching conv clears the draft and messages; sets active, open, scroll_tick and focus_tick; shows a "make the window wider" banner when AppWindow.split_fits is false (the pane then shows once the window is wide enough)
+- `[split.rs:split_messages]` ignored while SplitStore.open is false; same patching as the pop-out (own thread-local ROWS)
+- `[split.rs:split_close]` clears SplitStore (open, active, conv, draft, messages) and drops ROWS
 - `[channels.rs:posts]` the POSTS model is replaced only when `model_sync::is_shown` is false (a test or the store default is shown); the thread post is written only when its fingerprint or id changed
 - `[row_fingerprint.rs:of]` MsgData is destructured without `..`, so a new field fails to compile until the fingerprint covers it
 - `[model_sync.rs:patch]` rows both lists share stay and only those whose print changed are written; a list that is mostly reordered is written row by row; returns the number of rows written
 - `[call.rs:set]` also fills the People panel: `invited` and `chat_people` models of CallAbsent rows (`call_absent`), a per-row `listed` flag from `backend::call::matches_query` with CallData.people_filter, plus prejoin_audio, sound_off, other_device, can_share_invite and the thread-local MIC_ID; `video_fx` also sets teams_note and each background's `loading`
-- `[call.rs:watch]` every 150 ms (`start_watch`): while the camera menu is open CallStore.command("video-preview", "on"|"off") is invoked on open/close; while the devices menu is open a microphone level meter (`devices::mic_level`) is opened and CallStore.mic_level written; any other menu drops the meter and zeroes the level; a mic that failed to open is not retried until the menu closes
+- `[call.rs:watch]` every 150 ms (`start_watch`): in a connected/reconnecting call, `view_plan::visible_roles` of the view state (view-mode, pinned, filmstrip-pos, gallery-page, gallery-per-page, fullscreen, someone else's share) over the last people goes through `ViewSend`, and a settled, changed plan is sent as CallStore.command("video-view", encoded lines `role mri`); while the camera menu is open CallStore.command("video-preview", "on"|"off") is invoked on open/close; while the devices menu is open a microphone level meter (`devices::mic_level`) is opened and CallStore.mic_level written; any other menu drops the meter and zeroes the level; a mic that failed to open is not retried until the menu closes
 - `[call.rs:set]` phase empty or prejoin resets minimized, menu, view_mode=gallery, gallery_page=0, pinned; panel cleared only when phase empty
 - `[message_toast.rs:TOASTS]` toast model set by install_local; message_toast silently returns if install_local has not run
-- `[popout.rs:copy_theme]` pop-out has its own Theme global, copied from main on each open (not live)
+- `[popout.rs:popout_apply_look]` pub(crate) fn(&Look); stores the look in thread-local LOOK and applies it to the open pop-out's own Theme global, so the pop-out follows every look change live (colours, regions, h24)
+- `[popout.rs:set_popout_for_test]` cfg(test) pub(crate) fn(ChatWindow); puts a window in POPOUT
 - `[call.rs:set]` feedback_open decided once, on the transition into phase ended (sampled by settings ask, roll, demo suppression); false in any other phase
 - `[message_toast.rs:NEXT_ID]` AtomicI32 starting at 1 gives unique, increasing card ids (Relaxed)
 - `[people.rs:card_details]` fill only if card or profile open and get_card().id equals c.person.id
@@ -136,6 +147,8 @@ Files:
 - `[call.rs:shared]` someone else's share = !sharing && (presenter set || has_content); view switches to content on start, back to gallery on end only if mode was content
 - `[find.rs:chat_find]` closing find also clears chat_find_query; index is 1-based, 0 for none
 - `[topbar.rs:Ctl/pending]` commands arriving during a borrowed command are dropped (try_borrow_mut); FindStore command deferred via pending until borrow released
+
+- `[ui/organisms/ai_access.slint]` AiAccessChip, AiAccessMenu and the overview, explainer and connect dialogs show only behind `AiAccessStore.available` (header, chat list menu "AI access…", the three palette entries, the layers in app.slint, "Let AI read all channels…" in `team_menu.slint`'s `TeamMenuItems`); a channel's header chip is `read-only` (`AiAccessHeaderChip`/`AiAccessControl`/`AiAccessMenu`/`AiAccessLevels` offer Blocked and Can read only, with channel notes); `AiBulkCard` (in `AiBulkLayer`, z 50, over the Teams page) asks "Let AI read N channels of <team>?" with the names and sends team-channels-confirm/-cancel and closes; the overview offers "Undo last change" (team-channels-undo) only while `can-undo-bulk`; the explainer layer sits at z 51 so it also covers the Teams page; `AiMeetingAccess` in `calendar_event.slint` (`EventFull`) shows the chip for the meeting chat, or "AI access: not available for this meeting (no Teams chat)" for an event with a join link but no chat, and nothing for an event with no join link; the chat list menu sets a row's level by its own id, not by `target-id`; `AiAttachmentsToggle` ("Let AI open images, files and voice messages", role switch, the one-line warning "Images and files can hold secrets, such as passwords or other chats." as its description, label and warning wrap) shows only above Blocked and never for a channel: in the main window's popover (`AiAccessMenu.show-attachments` = `full` and not `read-only` and not blocked; it keeps the popover open and sends set-attachments for `target-id`), in the chat list menu's AI view (for the row's id, then closes) and in `AiMeetingAccess` (for the meeting chat); the overview has a switch per chat row (`"<label>: <title>"`, none for a `channel` row) under a one-line legend with the same warning; the pop-out's chip has none
 
 ## Side Effects
 - `[activity.rs:UiHandle::badges]` calls tray_wiring::unread_changed with unread_total (tray update)

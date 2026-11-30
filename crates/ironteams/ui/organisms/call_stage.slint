@@ -6,8 +6,38 @@ import { Avatar } from "../atoms/avatar.slint";
 import { CallStore, CallPerson } from "../stores/call_store.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
+import { Tokens } from "../tokens/types.slint";
+import { Fixed } from "../tokens/fixed.slint";
+
+// A video (or photo) drawn to fit its box: `contain` by default (letterboxed, never cropped),
+// `cover` for the self-view. It exposes where the picture is actually drawn inside the box
+// (draw-x/y/w/h), so the content stage's remote-control pointer mapping keeps mapping correctly
+// when the stage region shrinks to make room for the filmstrip.
+export component FitImage inherits Rectangle {
+    in property <image> source;
+    // Fill the box (crop) instead of fitting inside it (letterbox). Only the self-view uses it.
+    in property <bool> cover: false;
+    in property <string> label;
+    clip: true;
+    property <float> iw: max(1, root.source.width);
+    property <float> ih: max(1, root.source.height);
+    property <float> fit-scale: min(root.width / 1px / root.iw, root.height / 1px / root.ih);
+    out property <length> draw-w: root.cover ? root.width : root.iw * root.fit-scale * 1px;
+    out property <length> draw-h: root.cover ? root.height : root.ih * root.fit-scale * 1px;
+    out property <length> draw-x: (root.width - root.draw-w) / 2;
+    out property <length> draw-y: (root.height - root.draw-h) / 2;
+    Image {
+        source: root.source;
+        width: root.width;
+        height: root.height;
+        image-fit: root.cover ? ImageFit.cover : ImageFit.contain;
+        accessible-role: image;
+        accessible-label: root.label;
+    }
+}
 
 export component Tile inherits Rectangle {
+    in property <Tokens> c: Theme.call;
     in property <CallPerson> p;
     // The avatar's size, at most (the speaker view's large tile has a bigger one).
     in property <length> avatar-size: 96px;
@@ -28,24 +58,26 @@ export component Tile inherits Rectangle {
     property <bool> card-enabled: root.menu-enabled && root.p.id != "" && !root.p.id.starts-with("28:");
     border-radius: 8px;
     clip: true;
-    background: Theme.surface;
+    background: root.c.surface;
     // Under everything: tells whether the pointer is over the tile, and takes a click on it.
     hover := TouchArea {
         enabled: root.menu-enabled;
         mouse-cursor: root.card-enabled ? pointer : default;
         clicked => { root.open-card(self.mouse-x, self.mouse-y); }
     }
-    if root.self-view || root.gallery || root.remote: Image {
+    if root.self-view || root.gallery || root.remote: FitImage {
         source: root.self-view ? CallStore.self-view
             : root.gallery ? CallStore.slot-videos[root.p.gallery-slot - 1].frame
             : CallStore.remote-video;
         width: root.width;
         height: root.height;
-        image-fit: root.self-view ? ImageFit.cover : ImageFit.contain;
-        accessible-role: image;
-        accessible-label: root.self-view ? "Your video" : root.p.name + "'s video";
+        // Only the self-view fills its tile; the remote camera and gallery slots letterbox, so a
+        // 4:3 or portrait camera is never cropped.
+        cover: root.self-view;
+        label: root.self-view ? "Your video" : root.p.name + "'s video";
     }
     if !root.self-view && !root.gallery && !root.remote: Avatar {
+        c: root.c;
         initials: root.p.initials;
         img: root.p.photo;
         has-img: root.p.has-photo;
@@ -53,23 +85,33 @@ export component Tile inherits Rectangle {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
     }
-    // The name in a dark pill at the bottom left: the name, then pinned, muted, then the raised hand.
+    // Someone on hold (in another meeting or call) is dimmed; the pill says "On hold".
+    if root.p.held: Rectangle {
+        background: root.c.surface.with-alpha(0.55);
+    }
+    // The name in a dark pill at the bottom left: the name, then on hold, pinned, muted, then the raised hand.
     pill := Rectangle {
         x: 8px;
         y: root.height - self.height - 8px;
         height: 24px;
         width: max(0px, min(row.preferred-width, root.width - 16px));
         border-radius: 4px;
-        background: #00000099;
+        background: Fixed.black-99;
         row := HorizontalLayout {
             padding-left: 8px;
             padding-right: 8px;
             spacing: 6px;
             Text {
                 text: CallStore.tagged-name(root.p) + (root.p.me ? " (You)" : "");
-                color: Theme.fg;
+                color: root.c.fg;
                 font-size: 12px * Theme.font-scale;
                 overflow: elide;
+                vertical-alignment: center;
+            }
+            if root.p.held: Text {
+                text: @tr("On hold");
+                color: root.c.fg-subtle;
+                font-size: 12px * Theme.font-scale;
                 vertical-alignment: center;
             }
             if root.pinned: Rectangle {
@@ -77,16 +119,18 @@ export component Tile inherits Rectangle {
                 accessible-role: image;
                 accessible-label: @tr("Pinned");
                 Icon {
+                    c: root.c;
                     source: @image-url("../icons/pin.svg");
-                    tint: Theme.fg;
+                    tint: root.c.fg;
                     width: 16px;
                     height: 16px;
                     y: (parent.height - self.height) / 2;
                 }
             }
-            if root.p.muted: Rectangle {
+            if root.p.muted && !root.p.held: Rectangle {
                 width: 16px;
                 Icon {
+                    c: root.c;
                     source: @image-url("../icons/mic-off.svg");
                     width: 16px;
                     height: 16px;
@@ -96,8 +140,9 @@ export component Tile inherits Rectangle {
             if root.p.hand: Rectangle {
                 width: 16px;
                 Icon {
+                    c: root.c;
                     source: @image-url("../icons/hand.svg");
-                    tint: Theme.accent;
+                    tint: root.c.accent;
                     width: 16px;
                     height: 16px;
                     y: (parent.height - self.height) / 2;
@@ -114,14 +159,15 @@ export component Tile inherits Rectangle {
         width: 24px;
         height: 24px;
         border-radius: 4px;
-        background: more-touch.has-hover ? #000000cc : #00000099;
+        background: more-touch.has-hover ? Fixed.black-cc : Fixed.black-99;
         opacity: hover.has-hover || more-touch.has-hover ? 1 : 0;
         accessible-role: button;
         accessible-label: @tr("More options for {}", root.p.name);
         accessible-action-default => { root.open-more(); }
         Icon {
+            c: root.c;
             source: @image-url("../icons/more.svg");
-            tint: Theme.fg;
+            tint: root.c.fg;
             width: 16px;
             height: 16px;
             x: (parent.width - self.width) / 2;
@@ -162,13 +208,14 @@ export component Tile inherits Rectangle {
         height: root.height;
         border-radius: root.border-radius;
         border-width: root.p.speaking || root.p.hand ? 2px : 0px;
-        border-color: Theme.accent;
+        border-color: root.c.accent;
     }
 }
 
 // One row of a tile's "…" menu: a 16px icon and a label. The keyboard-focused row has a white
 // outline.
 component TileMenuRow inherits Rectangle {
+    in property <Tokens> c: Theme.call;
     in property <image> icon;
     in property <string> label;
     in property <string> why;
@@ -179,8 +226,8 @@ component TileMenuRow inherits Rectangle {
     height: 36px;
     border-radius: 4px;
     border-width: root.ring && root.enabled ? 1px : 0px;
-    border-color: #ffffff;
-    background: touch.has-hover && root.enabled ? Theme.surface-hover : transparent;
+    border-color: root.c.fg-strong;
+    background: touch.has-hover && root.enabled ? root.c.surface-hover : transparent;
     accessible-role: list-item;
     accessible-label: root.label;
     accessible-description: root.why;
@@ -196,15 +243,16 @@ component TileMenuRow inherits Rectangle {
         spacing: 10px;
         opacity: root.enabled ? 1 : 0.4;
         Icon {
+            c: root.c;
             source: root.icon;
-            tint: Theme.fg;
+            tint: root.c.fg;
             width: 16px;
             height: 16px;
             y: (root.height - self.height) / 2;
         }
         Text {
             text: root.label;
-            color: Theme.fg;
+            color: root.c.fg;
             font-size: 13px * Theme.font-scale;
             vertical-alignment: center;
             overflow: elide;
@@ -224,6 +272,7 @@ component TileMenuRow inherits Rectangle {
 // Spotlight for everyone. Mute and Spotlight stay disabled: the calling crate has no request for
 // them yet (see `signaling/controls.rs`). Our own tile only offers Pin. No Report: no API.
 component TileMenu inherits Rectangle {
+    in property <Tokens> c: Theme.call;
     in property <CallPerson> p;
     callback close();
     // Set by the first arrow or Tab key, so the outline shows for keyboard users only.
@@ -238,10 +287,10 @@ component TileMenu inherits Rectangle {
     }
     border-radius: 8px;
     border-width: 1px;
-    border-color: Theme.border;
-    background: Theme.surface;
+    border-color: root.c.border;
+    background: root.c.surface;
     drop-shadow-blur: 12px;
-    drop-shadow-color: #00000080;
+    drop-shadow-color: Fixed.black-80;
     accessible-role: groupbox;
     accessible-label: @tr("Options for {}", root.p.name);
     scope := FocusScope {
@@ -264,12 +313,14 @@ component TileMenu inherits Rectangle {
         VerticalLayout {
             padding: 4px;
             if !root.p.me: TileMenuRow {
+                c: root.c;
                 icon: @image-url("../icons/mic-off.svg");
                 label: @tr("Mute participant");
                 why: @tr("Not available yet");
                 enabled: false;
             }
             TileMenuRow {
+                c: root.c;
                 icon: @image-url("../icons/pin.svg");
                 label: root.pinned ? @tr("Unpin") : @tr("Pin for me");
                 enabled: root.can-pin;
@@ -277,6 +328,7 @@ component TileMenu inherits Rectangle {
                 activated => { root.pin(); }
             }
             if !root.p.me: TileMenuRow {
+                c: root.c;
                 icon: @image-url("../icons/star.svg");
                 label: @tr("Spotlight for everyone");
                 why: @tr("Not available yet");
@@ -289,6 +341,7 @@ component TileMenu inherits Rectangle {
 // A shared screen on the whole stage, and who presents it. While we control it, our pointer,
 // wheel and keys over the picture go to the presenter as points of the picture (0..1).
 component ContentStage inherits Rectangle {
+    in property <Tokens> c: Theme.call;
     property <string> who: CallStore.presenter != "" ? CallStore.presenter
         : CallStore.kind == "direct" ? CallStore.title : "Someone";
     property <bool> controlling: CallStore.control-mode == "controlling";
@@ -296,36 +349,45 @@ component ContentStage inherits Rectangle {
         padding: 16px;
         spacing: 8px;
         screen := Rectangle {
-            // Where the picture is drawn inside (image-fit contain), for normalized points.
-            property <float> iw: max(1, CallStore.content-video.width);
-            property <float> ih: max(1, CallStore.content-video.height);
-            property <float> scale: min(self.width / 1px / iw, self.height / 1px / ih);
-            property <length> dw: iw * scale * 1px;
-            property <length> dh: ih * scale * 1px;
-            property <length> ox: (self.width - dw) / 2;
-            property <length> oy: (self.height - dh) / 2;
             vertical-stretch: 1;
             border-radius: 8px;
             clip: true;
-            background: #000000;
+            background: Fixed.black;
             border-width: root.controlling ? 2px : 0px;
-            border-color: Theme.accent;
-            if CallStore.has-content: Image {
+            border-color: root.c.accent;
+            // The shared screen, letterboxed. `fit` exposes where it is actually drawn (draw-x/y/
+            // w/h), so the remote-control pointer mapping below stays correct when this region
+            // shrinks to make room for the filmstrip.
+            fit := FitImage {
                 source: CallStore.content-video;
+                label: @tr("{}'s shared screen", root.who);
                 width: parent.width;
                 height: parent.height;
-                image-fit: ImageFit.contain;
-                accessible-role: image;
-                accessible-label: @tr("{}'s shared screen", root.who);
+                visible: CallStore.has-content;
             }
             if !CallStore.has-content: Text {
                 text: "Waiting for the shared screen…";
-                color: Theme.fg-muted;
+                color: root.c.fg-muted;
                 font-size: 14px * Theme.font-scale;
             }
             if root.controlling && CallStore.has-content: keys := FocusScope {
                 init => { self.focus(); }
                 key-pressed(e) => {
+                    // Esc leaves immersive full screen first; otherwise every key goes to the
+                    // presenter. This scope holds the focus while controlling, so the in-call
+                    // chords are handled here too (the call window's capture does not reach a key
+                    // a focused child FocusScope takes) — the chords win over the presenter.
+                    if e.text == Key.Escape && CallStore.fullscreen {
+                        CallStore.fullscreen = false;
+                        return accept;
+                    }
+                    if e.modifiers.control && e.modifiers.shift {
+                        if e.text == "M" || e.text == "m" { CallStore.command("mute", ""); return accept; }
+                        if (e.text == "O" || e.text == "o") { if CallStore.can-camera || CallStore.camera { CallStore.command("camera", ""); } return accept; }
+                        if e.text == "K" || e.text == "k" { CallStore.command("hand", ""); return accept; }
+                        if e.text == "H" || e.text == "h" || e.text == "B" || e.text == "b" { CallStore.command("leave", ""); return accept; }
+                        if (e.text == "E" || e.text == "e") { if CallStore.can-share || CallStore.sharing { CallStore.command("share", ""); } return accept; }
+                    }
                     CallStore.command("control-input", "key-down " + e.text);
                     accept
                 }
@@ -338,8 +400,8 @@ component ContentStage inherits Rectangle {
                     pointer-event(e) => {
                         if e.kind == PointerEventKind.move {
                             CallStore.command("control-input", "move "
-                                + ((self.mouse-x - screen.ox) / screen.dw) + " "
-                                + ((self.mouse-y - screen.oy) / screen.dh));
+                                + ((self.mouse-x - fit.draw-x) / fit.draw-w) + " "
+                                + ((self.mouse-y - fit.draw-y) / fit.draw-h));
                         } else if e.kind == PointerEventKind.down || e.kind == PointerEventKind.up {
                             keys.focus();
                             CallStore.command("control-input", (e.kind == PointerEventKind.down ? "down " : "up ")
@@ -359,31 +421,32 @@ component ContentStage inherits Rectangle {
             alignment: start;
             spacing: 8px;
             Icon {
+                c: root.c;
                 source: @image-url("../icons/screen-share.svg");
-                tint: Theme.accent;
+                tint: root.c.accent;
                 width: 16px;
                 height: 16px;
                 y: 2px;
             }
             Text {
                 text: @tr("{} is presenting", root.who);
-                color: Theme.fg;
+                color: root.c.fg;
                 font-size: 13px * Theme.font-scale;
                 font-weight: 600;
                 overflow: elide;
                 accessible-role: text;
                 horizontal-stretch: 1;
             }
-            // Remote control (IRONTEAMS_REMOTE_CONTROL=1): ask the presenter, or give it back.
-            if CallStore.remote-control && CallStore.presenter != "" && CallStore.control-mode == "": Button { variant: ButtonVariant.action;
+            // Remote control (on by default): ask the presenter, or give it back.
+            if CallStore.remote-control && CallStore.presenter != "" && CallStore.control-mode == "": Button { c: root.c; variant: ButtonVariant.action;
                 label: "Request control";
                 clicked => { CallStore.command("control-request", ""); }
             }
-            if CallStore.control-mode == "requested": Button { variant: ButtonVariant.action;
+            if CallStore.control-mode == "requested": Button { c: root.c; variant: ButtonVariant.action;
                 label: "Cancel request";
                 clicked => { CallStore.command("control-release", ""); }
             }
-            if root.controlling: Button { variant: ButtonVariant.action;
+            if root.controlling: Button { c: root.c; variant: ButtonVariant.action;
                 label: "Release control";
                 clicked => { CallStore.command("control-release", ""); }
             }
@@ -394,14 +457,16 @@ component ContentStage inherits Rectangle {
 // While we present: the people stay in view, and this says so (our own screen is never shown
 // back to us, as Teams does).
 component SharingBanner inherits Rectangle {
+    in property <Tokens> c: Theme.call;
     height: 44px;
     border-radius: Theme.radius;
     border-width: 1px;
-    border-color: Theme.border;
-    background: Theme.surface;
+    border-color: root.c.border;
+    background: root.c.surface;
     Icon {
+        c: root.c;
         source: @image-url("../icons/screen-share.svg");
-        tint: Theme.accent;
+        tint: root.c.accent;
         x: 14px;
         y: (root.height - self.height) / 2;
         width: 16px;
@@ -409,7 +474,7 @@ component SharingBanner inherits Rectangle {
     }
     Text {
         text: @tr("You're sharing your screen");
-        color: Theme.fg;
+        color: root.c.fg;
         font-size: 13px * Theme.font-scale;
         font-weight: 600;
         overflow: elide;
@@ -420,7 +485,7 @@ component SharingBanner inherits Rectangle {
         height: root.height;
         width: max(0px, stop.x - self.x - 8px);
     }
-    stop := Button { variant: ButtonVariant.action;
+    stop := Button { c: root.c; variant: ButtonVariant.action;
         x: root.width - self.width - 5px;
         y: (root.height - self.height) / 2;
         label: @tr("Stop presenting");
@@ -430,6 +495,7 @@ component SharingBanner inherits Rectangle {
 
 // The small arrows of the gallery pager.
 component PagerArrow inherits Rectangle {
+    in property <Tokens> c: Theme.call;
     in property <image> icon;
     in property <string> label;
     in property <bool> enabled: true;
@@ -437,7 +503,7 @@ component PagerArrow inherits Rectangle {
     width: 28px;
     height: 28px;
     border-radius: 4px;
-    background: touch.has-hover && root.enabled ? Theme.surface-hover : transparent;
+    background: touch.has-hover && root.enabled ? root.c.surface-hover : transparent;
     opacity: root.enabled ? 1 : 0.35;
     accessible-role: button;
     accessible-label: root.label;
@@ -448,8 +514,9 @@ component PagerArrow inherits Rectangle {
         }
     }
     Icon {
+        c: root.c;
         source: root.icon;
-        tint: Theme.fg;
+        tint: root.c.fg;
         width: 16px;
         height: 16px;
         x: (parent.width - self.width) / 2;
@@ -464,18 +531,20 @@ component PagerArrow inherits Rectangle {
 
 // A round arrow button over the speaker view's strip.
 component StripArrow inherits Rectangle {
+    in property <Tokens> c: Theme.call;
     in property <image> icon;
     in property <string> label;
     callback clicked();
     width: 32px;
     height: 32px;
     border-radius: 16px;
-    background: Theme.surface;
+    background: root.c.surface;
     border-width: 1px;
-    border-color: Theme.border;
+    border-color: root.c.border;
     drop-shadow-blur: 8px;
-    drop-shadow-color: #00000080;
+    drop-shadow-color: Fixed.black-80;
     PagerArrow {
+        c: root.c;
         icon: root.icon;
         label: root.label;
         x: (parent.width - self.width) / 2;
@@ -486,6 +555,7 @@ component StripArrow inherits Rectangle {
 
 // "‹ 1/2 ›" under the gallery when it has more than one page.
 component GalleryPager inherits Rectangle {
+    in property <Tokens> c: Theme.call;
     in property <int> page;
     in property <int> pages;
     width: row.preferred-width;
@@ -493,6 +563,7 @@ component GalleryPager inherits Rectangle {
     row := HorizontalLayout {
         spacing: 6px;
         PagerArrow {
+            c: root.c;
             icon: @image-url("../icons/chevron-left.svg");
             label: @tr("Previous page");
             enabled: root.page > 0;
@@ -500,11 +571,12 @@ component GalleryPager inherits Rectangle {
         }
         Text {
             text: @tr("{}/{}", root.page + 1, root.pages);
-            color: Theme.fg;
+            color: root.c.fg;
             font-size: 13px * Theme.font-scale;
             vertical-alignment: center;
         }
         PagerArrow {
+            c: root.c;
             icon: @image-url("../icons/chevron-right.svg");
             label: @tr("Next page");
             enabled: root.page < root.pages - 1;
@@ -513,9 +585,58 @@ component GalleryPager inherits Rectangle {
     }
 }
 
+// The people beside a shared screen: a scrollable strip of 16:9 camera tiles, down the right side
+// (`vertical`) or along the bottom. The tiles that do not fit scroll (drag or trackpad). The share
+// is its own region (ContentStage); a camera tile is always a camera, never the share.
+component Filmstrip inherits Rectangle {
+    in property <Tokens> c: Theme.call;
+    in property <[CallPerson]> people;
+    in property <bool> vertical;
+    callback more-clicked(CallPerson, length, length);
+    property <length> pad: 8px;
+    property <length> gap: 8px;
+    property <int> n: root.people.length;
+    property <length> cross: (root.vertical ? root.width : root.height) - 2 * root.pad;
+    property <length> tile-w: root.vertical ? root.cross : root.cross * 16 / 9;
+    property <length> tile-h: root.vertical ? root.cross * 9 / 16 : root.cross;
+    property <length> step: (root.vertical ? root.tile-h : root.tile-w) + root.gap;
+    property <length> content-len: max(0px, root.n * root.step - root.gap);
+    strip := Flickable {
+        x: root.pad;
+        y: root.pad;
+        width: parent.width - 2 * root.pad;
+        height: parent.height - 2 * root.pad;
+        content-width: root.vertical ? self.width : root.content-len;
+        content-height: root.vertical ? root.content-len : self.height;
+        interactive: true;
+        for p[i] in root.people: Rectangle {
+            x: root.vertical ? 0px : i * root.step;
+            y: root.vertical ? i * root.step : 0px;
+            width: root.tile-w;
+            height: root.tile-h;
+            Tile {
+                c: root.c;
+                p: p;
+                menu-enabled: true;
+                more-clicked(who, ax, ay) => { root.more-clicked(who, ax, ay); }
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+    }
+}
+
 // What fills the middle: the lobby, connecting, the participants' tiles, or a shared screen.
 export component Stage inherits Rectangle {
+    in property <Tokens> c: Theme.call;
     property <bool> content: CallStore.view-mode == "content" && CallStore.content-shared();
+    // While a share holds the stage, the people show in a filmstrip beside it. Its resolved
+    // position ("auto" is right while sharing); an unknown stored value falls back to right.
+    property <string> strip-pos: (CallStore.filmstrip-pos == "right" || CallStore.filmstrip-pos == "bottom" || CallStore.filmstrip-pos == "hidden")
+        ? CallStore.filmstrip-pos : "right";
+    property <bool> content-strip: root.strip-pos != "hidden" && CallStore.speaker-people.length > 0;
+    property <length> strip-right-w: min(220px, root.width * 0.28);
+    property <length> strip-bottom-h: min(132px, root.height * 0.26);
     // The gallery's pages of `gallery-per-page` tiles: the page shown (never past the last one)
     // and the people on it. A pinned person makes it the speaker view.
     property <int> pages: max(1, Math.ceil(CallStore.in-call / CallStore.gallery-per-page));
@@ -546,7 +667,7 @@ export component Stage inherits Rectangle {
     property <length> strip-w: strip-h * 16 / 9;
     property <length> strip-content: max(0px, strip-n * strip-w + (strip-n - 1) * gap);
     property <length> strip-view-w: min(strip-content, root.width - 32px);
-    background: Theme.main;
+    background: root.c.bg;
     // A tile's "…" menu: whose, where its button is in the stage, and where the menu goes: under
     // the button, above it when that does not fit.
     property <bool> menu-open: false;
@@ -571,18 +692,18 @@ export component Stage inherits Rectangle {
         spacing: 14px;
         HorizontalLayout {
             alignment: center;
-            Avatar { initials: CallStore.my-initials; size: 88px; }
+            Avatar { c: root.c; initials: CallStore.my-initials; size: 88px; }
         }
         Text {
             text: CallStore.phase == "lobby" ? "Someone in the meeting should let you in soon" : "Connecting…";
-            color: Theme.fg;
+            color: root.c.fg;
             font-size: 16px * Theme.font-scale;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
         if CallStore.phase == "lobby": Text {
             text: "You're in the lobby of " + CallStore.title;
-            color: Theme.fg-subtle;
+            color: root.c.fg-subtle;
             font-size: 13px * Theme.font-scale;
             horizontal-alignment: center;
             wrap: word-wrap;
@@ -591,16 +712,46 @@ export component Stage inherits Rectangle {
     if CallStore.phase == "connected" || CallStore.phase == "reconnecting": Rectangle {
         if CallStore.in-call == 0: Text {
             text: CallStore.kind == "direct" ? CallStore.title : "You're the only one here";
-            color: Theme.fg-muted;
+            color: root.c.fg-muted;
             font-size: 15px * Theme.font-scale;
             width: parent.width;
             overflow: elide;
         }
-        if root.content: ContentStage {
+        // A share holds the Content stage, and the people show in a filmstrip beside it (right or
+        // bottom, or hidden). The share is its own region; the strip's tiles are cameras.
+        if root.content: content-area := Rectangle {
             width: root.width;
             height: root.height;
+            ContentStage {
+                c: root.c;
+                x: 0;
+                y: 0;
+                width: root.content-strip && root.strip-pos == "right" ? parent.width - root.strip-right-w : parent.width;
+                height: root.content-strip && root.strip-pos == "bottom" ? parent.height - root.strip-bottom-h : parent.height;
+            }
+            if root.content-strip && root.strip-pos == "right": Filmstrip {
+                c: root.c;
+                vertical: true;
+                people: CallStore.speaker-people;
+                x: parent.width - root.strip-right-w;
+                y: 0;
+                width: root.strip-right-w;
+                height: parent.height;
+                more-clicked(who, ax, ay) => { root.open-menu(who, ax, ay); }
+            }
+            if root.content-strip && root.strip-pos == "bottom": Filmstrip {
+                c: root.c;
+                vertical: false;
+                people: CallStore.speaker-people;
+                x: 0;
+                y: parent.height - root.strip-bottom-h;
+                width: parent.width;
+                height: root.strip-bottom-h;
+                more-clicked(who, ax, ay) => { root.open-menu(who, ax, ay); }
+            }
         }
         if CallStore.sharing: SharingBanner {
+            c: root.c;
             x: 16px;
             y: 12px;
             width: root.width - 32px;
@@ -609,6 +760,7 @@ export component Stage inherits Rectangle {
         if !root.content && !root.speaker: Rectangle {
             for p[i] in CallStore.people: Rectangle {
                 if i >= root.page-start && i < root.page-start + root.count && i < CallStore.in-call: Tile {
+                    c: root.c;
                     p: p;
                     menu-enabled: true;
                     more-clicked(who, ax, ay) => { root.open-menu(who, ax, ay); }
@@ -623,6 +775,7 @@ export component Stage inherits Rectangle {
             }
         }
         if !root.content && !root.speaker && root.pages > 1: GalleryPager {
+            c: root.c;
             x: (root.width - self.width) / 2;
             y: root.height - self.height - 4px;
             page: root.page;
@@ -630,6 +783,7 @@ export component Stage inherits Rectangle {
         }
         if !root.content && root.speaker && CallStore.speaker-people.length > 0: Rectangle {
             Tile {
+                c: root.c;
                 p: CallStore.speaker-people[0];
                 avatar-size: 128px;
                 menu-enabled: true;
@@ -657,6 +811,7 @@ export component Stage inherits Rectangle {
                         width: root.strip-w;
                         height: root.strip-h;
                         if i > 0: Tile {
+                            c: root.c;
                             p: p;
                             menu-enabled: true;
                             more-clicked(who, ax, ay) => { root.open-menu(who, ax, ay); }
@@ -665,6 +820,7 @@ export component Stage inherits Rectangle {
                 }
                 // Arrows over the strip's ends while there are people out of sight.
                 if root.strip-content > root.strip-view-w + 1px && strip.content-x < -1px: StripArrow {
+                    c: root.c;
                     x: 4px;
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("../icons/chevron-left.svg");
@@ -675,6 +831,7 @@ export component Stage inherits Rectangle {
                 }
                 if root.strip-content > root.strip-view-w + 1px
                     && strip.content-x > root.strip-view-w - root.strip-content + 1px: StripArrow {
+                        c: root.c;
                     x: parent.width - self.width - 4px;
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("../icons/chevron-right.svg");
@@ -694,6 +851,7 @@ export component Stage inherits Rectangle {
         clicked => { root.menu-open = false; }
     }
     if root.menu-open && CallStore.phase == "connected": TileMenu {
+        c: root.c;
         p: root.menu-p;
         x: root.menu-x;
         y: root.menu-y;
@@ -705,14 +863,17 @@ export component Stage inherits Rectangle {
 
 // The View button's dropdown: how the stage lays out the people.
 export component ViewMenu inherits Rectangle {
+    in property <Tokens> c: Theme.call;
     width: 220px;
     height: card.preferred-height;
+    // The filmstrip position to show as selected ("auto" resolves to right).
+    property <string> fs-pos: CallStore.filmstrip-pos == "auto" ? "right" : CallStore.filmstrip-pos;
     border-radius: Theme.radius;
     border-width: 1px;
-    border-color: Theme.border;
-    background: Theme.surface;
+    border-color: root.c.border;
+    background: root.c.surface;
     drop-shadow-blur: 12px;
-    drop-shadow-color: #00000080;
+    drop-shadow-color: Fixed.black-80;
     card := VerticalLayout {
         padding: 6px;
         for item[i] in [
@@ -723,7 +884,7 @@ export component ViewMenu inherits Rectangle {
             property <bool> enabled: item.why == "";
             height: 32px;
             border-radius: 3px;
-            background: touch.has-hover && self.enabled ? Theme.surface-hover : transparent;
+            background: touch.has-hover && self.enabled ? root.c.surface-hover : transparent;
             accessible-role: list-item;
             accessible-label: item.label;
             accessible-description: item.why;
@@ -744,13 +905,13 @@ export component ViewMenu inherits Rectangle {
                 Text {
                     text: CallStore.view-mode == item.mode ? "✓" : "";
                     width: 12px;
-                    color: Theme.accent;
+                    color: root.c.accent;
                     font-size: 13px * Theme.font-scale;
                     vertical-alignment: center;
                 }
                 Text {
                     text: item.label;
-                    color: Theme.fg;
+                    color: root.c.fg;
                     font-size: 13px * Theme.font-scale;
                     vertical-alignment: center;
                 }
@@ -764,6 +925,86 @@ export component ViewMenu inherits Rectangle {
                         CallStore.menu = "";
                     }
                 }
+            }
+        }
+        Rectangle { height: 1px; background: root.c.border; }
+        // Where the filmstrip of people goes while someone shares (persisted).
+        HorizontalLayout {
+            padding-left: 8px;
+            height: 24px;
+            Text {
+                text: "Filmstrip";
+                color: root.c.fg-subtle;
+                font-size: 12px * Theme.font-scale;
+                vertical-alignment: center;
+            }
+        }
+        for strip[j] in [
+            { pos: "right", label: "Right", aria: "Filmstrip on the right" },
+            { pos: "bottom", label: "Bottom", aria: "Filmstrip at the bottom" },
+            { pos: "hidden", label: "Hidden", aria: "Hide the filmstrip" },
+        ]: Rectangle {
+            height: 32px;
+            border-radius: 3px;
+            background: striptouch.has-hover ? root.c.surface-hover : transparent;
+            accessible-role: list-item;
+            accessible-label: strip.aria;
+            accessible-item-selectable: true;
+            accessible-item-selected: root.fs-pos == strip.pos;
+            accessible-action-default => { CallStore.filmstrip-pos = strip.pos; CallStore.menu = ""; }
+            HorizontalLayout {
+                padding-left: 8px;
+                spacing: 8px;
+                Text {
+                    text: root.fs-pos == strip.pos ? "✓" : "";
+                    width: 12px;
+                    color: root.c.accent;
+                    font-size: 13px * Theme.font-scale;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: strip.label;
+                    color: root.c.fg;
+                    font-size: 13px * Theme.font-scale;
+                    vertical-alignment: center;
+                }
+            }
+            striptouch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { CallStore.filmstrip-pos = strip.pos; CallStore.menu = ""; }
+            }
+        }
+        Rectangle { height: 1px; background: root.c.border; }
+        // Immersive full screen (Esc exits).
+        Rectangle {
+            height: 32px;
+            border-radius: 3px;
+            background: fstouch.has-hover ? root.c.surface-hover : transparent;
+            accessible-role: list-item;
+            accessible-label: CallStore.fullscreen ? "Exit full screen" : "Full screen";
+            accessible-item-selectable: true;
+            accessible-item-selected: CallStore.fullscreen;
+            accessible-action-default => { CallStore.fullscreen = !CallStore.fullscreen; CallStore.menu = ""; }
+            HorizontalLayout {
+                padding-left: 8px;
+                spacing: 8px;
+                Text {
+                    text: CallStore.fullscreen ? "✓" : "";
+                    width: 12px;
+                    color: root.c.accent;
+                    font-size: 13px * Theme.font-scale;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: CallStore.fullscreen ? "Exit full screen" : "Full screen";
+                    color: root.c.fg;
+                    font-size: 13px * Theme.font-scale;
+                    vertical-alignment: center;
+                }
+            }
+            fstouch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { CallStore.fullscreen = !CallStore.fullscreen; CallStore.menu = ""; }
             }
         }
     }

@@ -61,6 +61,8 @@ impl Call {
         let mut hang_up = false;
         let (share_tx, mut share_rx) = mpsc::unbounded_channel();
         let (camera_tx, mut camera_rx) = mpsc::unbounded_channel();
+        // Our re-offers' requests run off the loop; their results come back here.
+        let (posted_tx, mut posted_rx) = mpsc::unbounded_channel();
         // Who the roster leaves unlabelled is looked up once per person (profile lookups run
         // off the loop and come back here).
         let (standing_tx, mut standing_rx) = mpsc::unbounded_channel::<Vec<Profile>>();
@@ -68,18 +70,31 @@ impl Call {
         let mut standing_asked: HashSet<String> = HashSet::new();
         // Joined with the camera on: it starts once the call can send it.
         let mut camera_wanted = opts.camera;
+        // Looks each second whether the service took the role-sized subscriptions
+        // (`RemoteVideo::check_fallback`).
+        let mut video_check = tokio::time::interval(std::time::Duration::from_secs(1));
+        video_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let ended: Option<String> = loop {
             let mut roster_changed = false;
             let mut standing_changed = false;
+            // The window shows other people, or the same ones at other sizes (it sends a
+            // settled view, already coalesced: `view_plan::ViewSend`).
+            let mut view_changed = false;
             tokio::select! {
                 c = ctl.recv() => match c {
                     None | Some(Control::Leave) => break None,
                     Some(Control::Share(on)) => self.share_control(on, &share_tx, &sink).await,
                     Some(Control::Camera(on)) => self.camera_control(on, &camera_tx, &sink).await,
                     Some(Control::Remote(a)) => self.control_action(a, &share_tx, &sink).await,
+                    Some(Control::VideoView(view)) => view_changed = self.video.set_view(view),
                     Some(c) => self.control(c, &mut audio, &sink).await,
                 },
                 Some(m) = share_rx.recv() => self.share_msg(m, &share_tx, &sink).await,
+                // Role sizes refused or a resized line stalled: the slots go back to the gallery
+                // size, re-planned below like a view change.
+                _ = video_check.tick() => {
+                    view_changed = self.video.check_fallback(std::time::Instant::now());
+                }
                 Some(frame) = data_rx.recv() => {
                     if let Some(msg) = depacketizer.push(&frame) {
                         if msg.data_id == CONTROL_DATA_ID {
@@ -96,6 +111,9 @@ impl Call {
                     }
                 }
                 Some(m) = camera_rx.recv() => self.camera_msg(m, &camera_tx, &sink).await,
+                Some(p) = posted_rx.recv() => {
+                    roster_changed |= self.reoffer_posted(p, &audio, &sink).await;
+                }
                 Some(found) = standing_rx.recv() => {
                     for p in &found {
                         standing.insert(p.mri.clone(), Standing::from(p));
@@ -141,8 +159,11 @@ impl Call {
                                 share::leave_session(&self.ngc, &self.s, &mut self.share).await;
                                 sink.send(Event::Error("Screen sharing stopped: the call's media restarted.".into()));
                             }
-                            // So was the camera: it comes back on the new session's line.
+                            // So was the camera: it comes back on the new session's line (and
+                            // is offered there again).
                             camera_wanted |= self.camera.stop(&sink).await;
+                            self.reoffers.told.camera = false;
+                            self.reoffers.told.share = false;
                             let _ = old.close().await;
                             self.video.negotiated(&self.media, &offer, remote_video::Phase::Restart).await;
                             self.video.show(ev.video, &sink);
@@ -196,19 +217,21 @@ impl Call {
                             }
                             self.start_keep_alive(keep_alive_interval_s);
                         }
-                        // The answer to a re-offer their offer superseded: its session moved on.
-                        CallEvent::MediaAnswer { links, .. }
-                            if self.reoffer.is_none() && self.superseded.is_some() =>
-                        {
-                            let superseded = self.superseded.take();
-                            tracing::info!(?superseded, "answer to a superseded re-offer ignored");
-                            self.links.0.extend(links.0);
-                        }
+                        // Applied to the re-offer it answers (by its tag, when it names one); the
+                        // answer to one their offer superseded changes nothing.
                         CallEvent::MediaAnswer { answer, links } => {
-                            self.reoffer = None;
-                            match self.pending_offer.take() {
-                                Some(ours) => self.apply_reoffer_answer(&answer, &ours, &links, &sink).await,
-                                None => roster_changed |= self.apply_answer(&answer).await,
+                            let tag = answer_tag(&p.body);
+                            match self.reoffers.answer(tag.as_deref()) {
+                                Answered::Pending(sent) => {
+                                    roster_changed |= self.apply_reoffer(&sent, &answer, &links, &sink).await;
+                                }
+                                Answered::Superseded(sent) => {
+                                    tracing::info!(to = ?sent.to, "answer to a superseded re-offer ignored");
+                                }
+                                Answered::Unknown => {
+                                    tracing::info!(?tag, "answer to none of our re-offers ignored");
+                                }
+                                Answered::Call => roster_changed |= self.apply_answer(&answer).await,
                             }
                             self.links.0.extend(links.0);
                         }
@@ -227,13 +250,15 @@ impl Call {
                         // other side's recovery offer comes as `call/mediaRenegotiation`. One their
                         // offer superseded (live 2026-11-23: a resume met a media restart, then was
                         // refused) puts nothing back: the answer to theirs said what it asked for.
-                        CallEvent::Rejected(r) if self.reoffer.is_some() || self.superseded.is_some() => {
+                        CallEvent::Rejected(r)
+                            if self.reoffers.pending.is_some() || self.reoffers.superseded.is_some() =>
+                        {
                             tracing::warn!(code = r.code, sub = r.sub_code, phrase = %r.phrase, "re-offer refused");
-                            match refused_reoffer(&mut self.superseded, &mut self.reoffer) {
-                                Some(Refused::Pending(reoffer)) => self.refused(reoffer, &audio, &sink).await,
-                                Some(Refused::Superseded(reoffer)) => tracing::info!(
-                                    ?reoffer,
-                                    "the refused re-offer was for the session the media restart replaced: nothing undone"
+                            match self.reoffers.rejected() {
+                                Some(Refused::Pending(sent)) => self.refused(&sent, &audio, &sink).await,
+                                Some(Refused::Superseded(sent)) => tracing::info!(
+                                    to = ?sent.to,
+                                    "the refused re-offer was one their offer superseded: nothing undone"
                                 ),
                                 None => {}
                             }
@@ -253,13 +278,21 @@ impl Call {
                             break Some(self.ended_text());
                         }
                         CallEvent::RosterUpdate(delta) => {
+                            let before = self.roster.clone();
                             roster_changed = self.roster.apply(&delta);
+                            if roster_changed {
+                                talk::log_hold(&before, &self.roster, &delta);
+                            }
                             self.bots.roster(&delta);
                             self.step_bots(&sink).await;
                         }
                         CallEvent::ConversationUpdate(body) => {
                             if let Some(snapshot) = roster_snapshot(&body) {
+                                let before = self.roster.clone();
                                 roster_changed = self.roster.apply_snapshot(snapshot);
+                                if roster_changed {
+                                    talk::log_hold(&before, &self.roster, snapshot);
+                                }
                                 self.bots.roster(snapshot);
                             }
                             if let Some(on) = recording_state(&body) {
@@ -344,8 +377,25 @@ impl Call {
             }
             // Our own share changes who the stage may show (never our own screen).
             let own_share_changed = self.video.set_own_share(self.share.sharing());
+            // Only the view changed: the slots follow it (the roster change below does the same
+            // with the view it keeps), and the tiles learn their new slots.
+            if view_changed && !roster_changed && !own_share_changed && self.video.subscribes() {
+                let spoke = |m: &str| talk.last.get(m).copied().unwrap_or(0);
+                self.video
+                    .reselect(&self.ngc, &self.s, &self.links, &self.roster, spoke, &sink);
+                sink.send(Event::Roster(people(
+                    &self.roster,
+                    &me,
+                    own_tenant.as_deref(),
+                    &standing,
+                    &talk,
+                    &self.video,
+                )));
+            }
             if roster_changed || own_share_changed {
-                if self.meeting {
+                // A meeting, or a 1:1 call whose media a server took over: its lines carry
+                // only what we subscribe to.
+                if self.video.subscribes() {
                     let spoke = |m: &str| talk.last.get(m).copied().unwrap_or(0);
                     self.video.reselect(
                         &self.ngc,
@@ -414,6 +464,9 @@ impl Call {
             if can_camera && std::mem::take(&mut camera_wanted) {
                 self.camera.open(&camera_tx);
             }
+            // The other side learns the hold, and a 1:1 call's camera and share, one re-offer at
+            // a time.
+            self.sync_reoffer(&audio, &posted_tx, &sink).await;
             if let Some((available, on)) = self.camera.changed(can_camera) {
                 sink.send(Event::Camera { available, on });
             }

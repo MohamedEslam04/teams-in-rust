@@ -30,12 +30,17 @@ fn note(id: &str, ms: i64, html: &str) -> MessageRow {
 
 /// The demo cache plus `rows`; every `PeopleStore` and `FindStore` command is recorded and run.
 fn harness(rows: &[MessageRow]) -> (Harness, Log) {
+    harness_with(rows, Harness::with_store)
+}
+
+/// [`harness`] with the harness `make` builds on the store.
+fn harness_with(rows: &[MessageRow], make: impl FnOnce(Store) -> Harness) -> (Harness, Log) {
     let store = Store::open_in_memory().unwrap();
     demo::seed(&store, teams_proto::time::now_ms()).unwrap();
     for r in rows {
         store.upsert_message(r).unwrap();
     }
-    let h = Harness::with_store(store);
+    let h = make(store);
     let log = Log::default();
     let (run, l) = (h.runner(), log.clone());
     h.app.global::<PeopleStore>().on_command(move |name, arg| {
@@ -174,6 +179,102 @@ fn ctrl_alt_home_and_ctrl_home_in_the_message_pane_ask_for_the_first_message() {
     assert_eq!(log.borrow().len(), before, "Home and End only scroll");
     chord(&h.app, &[Key::Control], Key::Home);
     assert_eq!(log.borrow().last().unwrap(), "jump-first ");
+}
+
+// ---- a jump whose pages cannot be read --------------------------------------------
+
+/// [`harness`] whose service never answers: the client has no service host yet (as before the
+/// first refresh of a cache-first start), so every page a jump asks for fails with "not ready",
+/// an error that passes by itself: the page is asked for again, then the jump gives up.
+fn harness_without_service(rows: &[MessageRow]) -> (Harness, Log) {
+    harness_with(rows, |store| {
+        let client = Client::restore(teams_proto::Session {
+            tenant: String::new(),
+            refresh_token: String::new(),
+            epid: "test".into(),
+        })
+        .unwrap();
+        Harness::with_client(store, client, false)
+    })
+}
+
+/// The jump line's button with this element id (`retry-touch`, `stop-touch`), if it shows.
+fn line_button(app: &AppWindow, id: &str) -> Option<ElementHandle> {
+    ElementHandle::find_by_element_id(app, &format!("MessagePane::{id}")).next()
+}
+
+#[test]
+fn a_jump_whose_pages_fail_offers_retry_instead_of_a_banner() {
+    let now = teams_proto::time::now_ms();
+    let rows: Vec<_> = (0..150)
+        .map(|i| {
+            note(
+                &format!("{}", 7000 + i),
+                now - 7_200_000 + i,
+                &format!("<p>old note {i}</p>"),
+            )
+        })
+        .collect();
+    let (h, log) = harness_without_service(&rows);
+    h.select(NOTES);
+    let shown = h.app.get_messages().row_count();
+
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+
+    assert_eq!(
+        h.app.get_nav_error(),
+        0,
+        "the error line says how many messages were read"
+    );
+    assert!(
+        !h.app.get_loading_older(),
+        "the loading line gave way to the error line"
+    );
+    let banner = h.app.get_banner();
+    assert!(
+        !banner.contains("older messages"),
+        "no red banner: {banner}"
+    );
+    assert_eq!(
+        h.app.get_messages().row_count(),
+        shown,
+        "the list stays where it was"
+    );
+    let retry = line_button(&h.app, "retry-touch").expect("Retry on the error line");
+    assert_eq!(retry.accessible_label().as_deref(), Some("Retry"));
+    let dismiss = line_button(&h.app, "stop-touch").expect("Dismiss on the error line");
+    assert_eq!(dismiss.accessible_label().as_deref(), Some("Dismiss"));
+
+    // Retry runs the jump again; the service still does not answer.
+    click(&retry);
+    assert_eq!(log.borrow().last().unwrap(), "nav-retry ");
+    assert_eq!(h.app.get_nav_error(), 0);
+    assert!(line_button(&h.app, "retry-touch").is_some());
+
+    // Dismiss takes the error line away.
+    click(&line_button(&h.app, "stop-touch").unwrap());
+    assert_eq!(log.borrow().last().unwrap(), "nav-stop ");
+    assert_eq!(h.app.get_nav_error(), -1);
+    assert!(line_button(&h.app, "retry-touch").is_none());
+    assert!(line_button(&h.app, "stop-touch").is_none());
+}
+
+#[test]
+fn the_loading_line_of_a_jump_has_a_stop_button() {
+    let (h, log) = harness(&[]);
+    h.select(NOTES);
+    assert!(line_button(&h.app, "stop-touch").is_none());
+
+    h.app.set_loading_older(true);
+    h.app.set_loading_progress(120);
+    let stop = line_button(&h.app, "stop-touch").expect("Stop on the loading line");
+    assert_eq!(stop.accessible_label().as_deref(), Some("Stop"));
+    assert!(
+        line_button(&h.app, "retry-touch").is_none(),
+        "no Retry while it reads"
+    );
+    click(&stop);
+    assert_eq!(log.borrow().last().unwrap(), "nav-stop ");
 }
 
 // ---- a date ---------------------------------------------------------------------
@@ -398,6 +499,333 @@ fn the_buttons_never_cover_the_newest_message() {
     assert!(
         newest_bottom <= top,
         "the newest message ends at y={newest_bottom}, under the button at y={top}"
+    );
+}
+
+// ---- the window around a jump's target (docs/designs/conversation-navigation.md) ------
+
+/// The most rows a window anchored on a message holds (`backend::WINDOW_ROWS`).
+const ROW_BUDGET: usize = 240;
+
+/// `n` notes two hours ago, 1 ms apart: with the demo's two notes, a chat longer than
+/// [`ROW_BUDGET`] when `n` is.
+fn old_notes(n: i64) -> Vec<MessageRow> {
+    let now = teams_proto::time::now_ms();
+    (0..n)
+        .map(|i| {
+            note(
+                &format!("{}", 20000 + i),
+                now - 7_200_000 + i,
+                &format!("<p>old note {i}</p>"),
+            )
+        })
+        .collect()
+}
+
+/// The ids of the rows the list holds, in order.
+fn listed(app: &AppWindow) -> Vec<String> {
+    app.get_messages()
+        .iter()
+        .map(|m| m.id.to_string())
+        .collect()
+}
+
+/// The ids of the notes chat's rows as the list draws them, oldest first.
+fn drawn_ids(h: &Harness) -> Vec<String> {
+    drawn_rows(h).into_iter().map(|r| r.id).collect()
+}
+
+/// Where the list's rows start among all of the chat's rows, after checking they are a run of
+/// them in order (no row left out, none from elsewhere).
+fn run_start(rows: &[String], all: &[String]) -> usize {
+    let at = all
+        .iter()
+        .position(|id| *id == rows[0])
+        .expect("the first row is stored");
+    assert_eq!(rows, &all[at..at + rows.len()], "a run of the chat's rows");
+    at
+}
+
+#[test]
+fn a_jump_to_the_first_message_of_a_long_chat_holds_a_window_around_it() {
+    let (h, _) = harness(&old_notes(400));
+    h.select(NOTES);
+    let all = drawn_ids(&h);
+    assert!(all.len() > ROW_BUDGET);
+
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+
+    let rows = listed(&h.app);
+    assert!(rows.len() <= ROW_BUDGET, "{} rows held", rows.len());
+    assert_eq!(rows[0], all[0], "the first message is the first row");
+    assert_eq!(run_start(&rows, &all), 0);
+    assert!(
+        !rows.contains(all.last().unwrap()),
+        "the newest message is not loaded with it"
+    );
+    assert_eq!(flashed(&h.app), vec![all[0].clone()]);
+    // The list it tells is never pinned there and shows Jump to newest (drawn in
+    // `list_stability::an_anchored_window_sliding_newer_keeps_the_rows_in_view_still_in_every_frame`).
+    assert!(h.app.get_window_anchored(), "the window is anchored");
+}
+
+#[test]
+fn jump_to_newest_goes_back_to_the_newest_page_at_once() {
+    let (h, _) = harness(&old_notes(400));
+    h.select(NOTES);
+    let all = drawn_ids(&h);
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+    assert!(h.app.get_window_anchored());
+    // As `main.rs` wires the window's callback (the button and End call it).
+    let run = h.runner();
+    h.app.on_jump_to_newest(move || run(Cmd::JumpNewest));
+    let ticks = h.app.get_scroll_tick();
+
+    h.app.invoke_jump_to_newest();
+
+    assert!(!h.app.get_window_anchored());
+    let rows = listed(&h.app);
+    assert_eq!(rows.len(), 60, "the newest page, nothing in between");
+    assert_eq!(rows.last(), all.last(), "down to the newest message");
+    assert!(
+        h.app.get_scroll_tick() > ticks,
+        "the list goes to the newest message"
+    );
+}
+
+#[test]
+fn newer_rows_slide_the_window_within_its_budget_back_to_the_newest_rows() {
+    let (h, _) = harness(&old_notes(400));
+    h.select(NOTES);
+    let all = drawn_ids(&h);
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+    let mut start = 0;
+    let mut steps = 0;
+    while h.app.get_window_anchored() {
+        h.runner()(Cmd::LoadNewer);
+        steps += 1;
+        assert!(steps < 20, "the window reaches the newest rows");
+        let rows = listed(&h.app);
+        assert!(
+            rows.len() <= ROW_BUDGET,
+            "step {steps}: {} rows",
+            rows.len()
+        );
+        let at = run_start(&rows, &all);
+        assert!(at >= start, "step {steps}: the window only moves newer");
+        start = at;
+    }
+    assert!(steps > 1, "it took more than one step ({steps})");
+    let rows = listed(&h.app);
+    assert!(rows.len() <= ROW_BUDGET);
+    assert_eq!(
+        rows.last(),
+        all.last(),
+        "the newest message is the last row"
+    );
+    run_start(&rows, &all);
+}
+
+#[test]
+fn older_rows_above_a_jump_target_keep_the_window_within_its_budget() {
+    let notes = old_notes(400);
+    let target = notes[150].id.clone();
+    let (h, _) = harness(&notes);
+    h.select(NOTES);
+    let all = drawn_ids(&h);
+    // The start of the history is known (the server has nothing older): the stored rows above
+    // the next jump's target still come in.
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+
+    h.runner()(Cmd::People(PeopleCmd::QuoteJump(target.clone())));
+
+    assert!(h.app.get_window_anchored());
+    let rows = listed(&h.app);
+    assert_eq!(rows[20], target, "the target, with 20 rows above it");
+    assert!(rows.len() <= ROW_BUDGET);
+    run_start(&rows, &all);
+    for step in 0..6 {
+        h.runner()(Cmd::LoadOlder);
+        let rows = listed(&h.app);
+        assert!(rows.len() <= ROW_BUDGET, "step {step}: {} rows", rows.len());
+        run_start(&rows, &all);
+    }
+    assert_eq!(listed(&h.app)[0], all[0], "up to the first message");
+}
+
+#[test]
+fn at_first_tells_when_the_first_message_is_the_top_row() {
+    let (h, _) = harness(&old_notes(400));
+    h.select(NOTES);
+    let all = drawn_ids(&h);
+    let top = listed(&h.app)[0].clone();
+    h.runner()(Cmd::RowsShown(top, String::new()));
+    assert!(
+        !h.app.get_at_first(),
+        "the newest page does not start the chat"
+    );
+
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+    h.runner()(Cmd::RowsShown(all[0].clone(), all[5].clone()));
+    assert!(h.app.get_at_first(), "the first message is the top row");
+    h.runner()(Cmd::RowsShown(all[3].clone(), all[9].clone()));
+    assert!(!h.app.get_at_first(), "scrolled down from it");
+    h.runner()(Cmd::RowsShown(all[0].clone(), all[5].clone()));
+    assert!(h.app.get_at_first());
+    h.runner()(Cmd::JumpNewest);
+    assert!(!h.app.get_at_first(), "back at the newest page");
+}
+
+#[test]
+fn a_jump_never_shows_rows_across_a_hole_in_the_cache() {
+    let now = teams_proto::time::now_ms();
+    let note_at = |id: i64, ms: i64| note(&format!("{id}"), ms, &format!("<p>note {id}</p>"));
+    let older: Vec<_> = (0..100)
+        .map(|i| note_at(30000 + i, now - 36_000_000 + i))
+        .collect();
+    let newer: Vec<_> = (0..100)
+        .map(|i| note_at(40000 + i, now - 3_600_000 + i))
+        .collect();
+    let (h, _) = harness(&[older.clone(), newer.clone()].concat());
+    // The messages between the two runs were never read.
+    h.engine.test_store(|s| {
+        s.add_history_gap(NOTES, newer[0].compose_ms, older[99].compose_ms)
+            .unwrap()
+    });
+    h.select(NOTES);
+    let all = drawn_ids(&h);
+
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+
+    let rows = listed(&h.app);
+    assert!(
+        h.app.get_window_anchored(),
+        "the newest rows are beyond the hole"
+    );
+    assert_eq!(
+        rows.last(),
+        Some(&older[99].id),
+        "the window stops at the hole"
+    );
+    assert!(
+        newer.iter().all(|n| !rows.contains(&n.id)),
+        "no row from beyond the hole"
+    );
+    // Without the network the hole stays: newer rows do not cross it.
+    h.runner()(Cmd::LoadNewer);
+    assert_eq!(listed(&h.app), rows);
+    // Jump to newest still goes to the newest rows.
+    h.runner()(Cmd::JumpNewest);
+    assert_eq!(listed(&h.app).last(), all.last());
+}
+
+/// A message pushed live into the notes chat at `ms`.
+fn live_note(id: &str, from: &str, ms: i64) -> teams_proto::model::Message {
+    teams_proto::model::Message {
+        id: id.into(),
+        conversation_id: NOTES.into(),
+        parent_id: None,
+        sender_mri: from.into(),
+        sender_name: "Sara".into(),
+        compose_ms: ms,
+        edited_ms: None,
+        deleted: false,
+        message_type: "RichText/Html".into(),
+        content: "<p>just now</p>".into(),
+        client_message_id: None,
+        reactions: vec![],
+        files: vec![],
+        subject: None,
+        mentions: vec![],
+        card: None,
+        importance: Default::default(),
+        announcement: None,
+        language_stamp: None,
+        links: vec![],
+    }
+}
+
+#[test]
+fn a_message_arriving_while_the_window_is_anchored_is_counted_and_moves_nothing() {
+    let (h, _) = harness(&old_notes(400));
+    h.select(NOTES);
+    h.runner()(Cmd::People(PeopleCmd::JumpFirst));
+    let rows = listed(&h.app);
+    let now = teams_proto::time::now_ms();
+    h.rt.block_on(async {
+        h.engine
+            .test_live_message(live_note("live-1", "8:orgid:sara", now + 1000));
+        h.engine.render_dirty();
+    });
+    assert_eq!(listed(&h.app), rows, "the window did not move");
+    assert!(h.app.get_window_anchored());
+    assert_eq!(h.app.get_new_count(), 1, "counted on Jump to newest");
+
+    // My own message (sent from another device) goes back to the newest rows, as it always
+    // scrolls into view.
+    h.rt.block_on(async {
+        h.engine
+            .test_live_message(live_note("live-2", demo::ME, now + 2000));
+        h.engine.render_dirty();
+    });
+    assert!(!h.app.get_window_anchored());
+    assert_eq!(listed(&h.app).last().map(String::as_str), Some("live-2"));
+}
+
+// ---- the button bar ------------------------------------------------------------------
+
+/// The buttons sit in a bar under the list, in the layout flow: the list ends above the bar and
+/// keeps its height whether or not a button shows.
+#[test]
+fn the_button_bar_is_under_the_list_and_the_list_keeps_its_height() {
+    let msgs: Vec<Msg> = (0..80)
+        .map(|i| msg(&format!("m{i}"), &format!("message {i}"), false))
+        .collect();
+    let app = app_with_messages(msgs);
+    app.set_scroll_tick(app.get_scroll_tick() + 1);
+    settle();
+    let pane = ElementHandle::find_by_element_type_name(&app, "MessagePane")
+        .next()
+        .expect("the message pane");
+    let pane_bottom = pane.absolute_position().y + pane.size().height;
+    let l = list(&app);
+    let list_bottom = l.absolute_position().y + l.size().height;
+    assert!(
+        (pane_bottom - list_bottom - 44.).abs() < 0.5,
+        "the list ends 44px above the pane's bottom: pane {pane_bottom}, list {list_bottom}"
+    );
+
+    // At the newest message only "Jump to first" shows, below the list.
+    assert!(find_label(&app, "↓ Jump to newest").is_empty());
+    let first = find_label(&app, "↑ Jump to first");
+    assert_eq!(
+        first.len(),
+        1,
+        "Jump to first shows in a chat with messages"
+    );
+    assert!(
+        first[0].absolute_position().y >= list_bottom,
+        "Jump to first is over the list"
+    );
+    let height = l.size().height;
+
+    // Away from it Jump to newest joins: the same bar, the same list.
+    app.set_at_bottom(false);
+    let newest = find_label(&app, "↓ Jump to newest");
+    assert_eq!(newest.len(), 1);
+    assert!(
+        newest[0].absolute_position().y >= list_bottom,
+        "Jump to newest is over the list"
+    );
+    assert_eq!(
+        list(&app).size().height,
+        height,
+        "a button came: the list moved"
+    );
+    let (a, b) = (&first[0], &newest[0]);
+    assert!(
+        a.absolute_position().x + a.size().width <= b.absolute_position().x,
+        "Jump to first, then Jump to newest, side by side"
     );
 }
 

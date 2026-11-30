@@ -1,10 +1,11 @@
 //! Initial sync, conversation history fetching and store writes.
 
 use super::util::*;
-use super::{Engine, PAGE};
+use super::{Engine, PAGE, WINDOW_ROWS, Window};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::Arc;
-use store::{ConvFilter, ConvKind, ConversationRow, HistoryGap, TeamRow, UserRow};
+use store::{ConvFilter, ConvKind, ConversationRow, HistoryGap, MessageRow, TeamRow, UserRow};
 use teams_proto::model::Message;
 use teams_proto::time::now_ms;
 
@@ -251,10 +252,12 @@ impl Engine {
         }
     }
 
-    /// Reads the holes in the cache that a window of the newest `limit + PAGE` rows reaches into,
-    /// each from its newer edge down (a few pages at most per call). Returns false when the
-    /// network read failed: the window must not grow over a hole.
-    pub(super) async fn fill_history_gaps(self: &Arc<Self>, conv: &str, limit: usize) -> bool {
+    /// Reads the holes in the cache that the rows of `range` reach into, each from its newer edge
+    /// down (a few pages at most per call). Returns false when the network read failed, or when
+    /// there is no network (demo mode): the window must not grow over a hole. A hole above the
+    /// anchor of an anchored window that a call does not close stays a hole; the window stops at
+    /// it ([`window_rows`]) and the next call reads on.
+    pub(super) async fn fill_history_gaps(self: &Arc<Self>, conv: &str, range: GapRange) -> bool {
         for _ in 0..GAP_PAGES {
             let gap = {
                 let st = self.store.lock().unwrap();
@@ -262,11 +265,33 @@ impl Engine {
                 if gaps.is_empty() {
                     return true;
                 }
-                let rows = st.messages_before(conv, None, limit + PAGE);
-                let oldest = rows.ok().and_then(|r| r.first().map(|m| m.compose_ms));
-                oldest.and_then(|oldest| gap_to_fill(&gaps, oldest))
+                match range {
+                    GapRange::Newest(rows) => {
+                        let rows = st.messages_before(conv, None, rows);
+                        let oldest = rows.ok().and_then(|r| r.first().map(|m| m.compose_ms));
+                        oldest.and_then(|oldest| gap_to_fill(&gaps, oldest))
+                    }
+                    GapRange::Around {
+                        anchor_ms,
+                        before,
+                        after,
+                    } => {
+                        let rows = st
+                            .messages_around(conv, anchor_ms, before, after)
+                            .unwrap_or_default();
+                        match (rows.first(), rows.last()) {
+                            (Some(first), Some(last)) => {
+                                gap_in_window(&gaps, first.compose_ms, anchor_ms, last.compose_ms)
+                            }
+                            _ => None,
+                        }
+                    }
+                }
             };
             let Some(gap) = gap else { return true };
+            if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
+                return false;
+            }
             self.ui.loading_older(true);
             let page = self
                 .client
@@ -340,6 +365,7 @@ impl Engine {
         let marker = row.filter(|c| c.unread).map(|c| c.read_horizon_ms);
         let open_at = self.cfg.lock().unwrap().open_chat_at;
         self.flush_draft();
+        self.flush_chat_note();
         {
             let mut v = self.view.lock().unwrap();
             if v.current.as_deref() == Some(id.as_str()) && v.thread_root.is_none() && !v.not_member
@@ -350,9 +376,12 @@ impl Engine {
             v.current_title = title.unwrap_or_default();
             v.thread_root = None;
             v.limit = PAGE;
+            v.window = Window::Newest;
             v.older_done = false;
             v.reply_to = None;
-            v.editing = None;
+            if v.editing.take().is_some() {
+                self.ui.inline_edit(String::new(), String::new());
+            }
             v.selected.clear();
             v.fresh.clear();
             v.forward = None;
@@ -360,6 +389,7 @@ impl Engine {
             v.unread_marker = marker;
             v.open_at = open_at;
             v.opening = true;
+            v.reads_deferred = !self.connected.load(std::sync::atomic::Ordering::Relaxed);
             v.loaded = false;
             v.not_member = false;
             v.at_bottom = true;
@@ -370,6 +400,8 @@ impl Engine {
         self.ui.unavailable(String::new(), String::new());
         // Shows the chat's stored draft and reply target (or clears the reply bar).
         self.restore_draft(&id);
+        // And its private note.
+        self.restore_chat_note(&id);
         self.push_attachments();
         self.on_chat_opened(&id);
         // The header (title, avatar and member count) switches to this chat at once, from its
@@ -401,6 +433,14 @@ impl Engine {
                     d.teams = true;
                 });
                 anyhow::bail!("This conversation was deleted.");
+            }
+            // The session is not refreshed yet (a cache-first start): the saved messages stay on
+            // screen without a note, and the sync that runs once online reads the newest page.
+            Err(teams_proto::Error::NotReady) => {
+                tracing::debug!("chat history waits for the session refresh, showing the cache");
+                self.view.lock().unwrap().loaded = true;
+                self.mark(|d| d.messages = true);
+                return Ok(());
             }
             // No answer (a dropped connection, a suspend, no network): the saved messages are
             // already on screen, so say so quietly and try again instead of a red error.
@@ -496,23 +536,46 @@ impl Engine {
     }
 
     pub(super) async fn load_older(self: &Arc<Self>) -> anyhow::Result<()> {
-        let (conv, thread, limit, done) = {
+        let (conv, thread, limit, done, window) = {
             let v = self.view.lock().unwrap();
             (
                 v.current.clone(),
                 v.thread_root.clone(),
                 v.limit,
                 v.older_done,
+                v.window,
             )
         };
         let Some(conv) = conv else { return Ok(()) };
-        // The list asks near the top, and now from 1.5 screens away: history that already ended
-        // is not asked for again.
-        if thread.is_some() || done {
+        if thread.is_some() {
             return Ok(());
         }
+        // `done`: the server has nothing older than the oldest stored row (for a channel: its
+        // first post was read). A window a jump left short of that row still takes the stored rows
+        // above it.
+        if window.is_anchored() {
+            let done = done || self.history_started(&conv);
+            return self.load_older_anchored(&conv, window, done).await;
+        }
+        // The list asks near the top, and now from 1.5 screens away: history that already ended
+        // is not asked for again.
+        if done {
+            let stored_above = self
+                .store
+                .lock()
+                .unwrap()
+                .messages_before(&conv, None, limit + 1)?
+                .len()
+                > limit;
+            if !stored_above {
+                return Ok(());
+            }
+        }
         // A window reaching a hole in the cache reads it first (chats and channels alike).
-        if !self.fill_history_gaps(&conv, limit).await {
+        if !self
+            .fill_history_gaps(&conv, GapRange::Newest(limit + PAGE))
+            .await
+        {
             return Ok(());
         }
         let (cached, is_channel) = {
@@ -534,7 +597,7 @@ impl Engine {
                 self.older_posts(&conv, oldest).await;
                 self.ui.loading_older(false);
             }
-        } else if cached.len() < limit + PAGE {
+        } else if cached.len() < limit + PAGE && !done {
             let oldest = cached.first().map(|m| m.compose_ms);
             if let Some(oldest) = oldest {
                 self.ui.loading_older(true);
@@ -565,6 +628,363 @@ impl Engine {
         self.mark(|d| d.messages = true);
         Ok(())
     }
+
+    /// [`Self::load_older`] for a window anchored on a message: `PAGE` more rows above it from
+    /// the store (holes in them read first), one page from the server when the store has nothing
+    /// older and the server may have more (not `done`; a channel reads on past pages of replies
+    /// only, `older_posts`), and the newest rows go past [`WINDOW_ROWS`]. The row that was first
+    /// stays in place (in a Posts tab, the post at the view's top: with the newest posts on top
+    /// the newest rows that go are above it).
+    async fn load_older_anchored(
+        self: &Arc<Self>,
+        conv: &str,
+        window: Window,
+        done: bool,
+    ) -> anyhow::Result<()> {
+        let Window::Anchored {
+            anchor_ms,
+            before,
+            after,
+        } = window
+        else {
+            return Ok(());
+        };
+        let grown = Window::Anchored {
+            anchor_ms,
+            before: before + PAGE,
+            after,
+        };
+        let range = GapRange::Around {
+            anchor_ms,
+            before: before + PAGE,
+            after,
+        };
+        if !self.fill_history_gaps(conv, range).await {
+            return Ok(());
+        }
+        let (mut rows, store_start) = {
+            let st = self.store.lock().unwrap();
+            let start = st.oldest_compose_ms(conv).ok().flatten();
+            (window_rows(&st, conv, 0, grown), start)
+        };
+        let above = rows.iter().filter(|r| r.compose_ms < anchor_ms).count();
+        let oldest_read = rows.first().map(|r| r.compose_ms);
+        let offline = self.offline.load(std::sync::atomic::Ordering::Relaxed);
+        let channel = self.is_channel(conv);
+        // The store has nothing older than the window (no hole stopped it): the server's next page,
+        // as the newest window reads it.
+        if above < before + PAGE
+            && !offline
+            && !done
+            && let Some(oldest) = oldest_read.filter(|ms| Some(*ms) == store_start)
+        {
+            self.ui.loading_older(true);
+            if channel {
+                self.older_posts(conv, oldest).await;
+                self.ui.loading_older(false);
+                rows = window_rows(&self.store.lock().unwrap(), conv, 0, grown);
+            } else {
+                let page = self.client.messages(conv, Some(oldest), PAGE as u32).await;
+                self.ui.loading_older(false);
+                match page {
+                    Ok(page) if page.messages.is_empty() => {
+                        self.view.lock().unwrap().older_done = true;
+                    }
+                    Ok(page) => {
+                        self.store_messages(&page.messages, None);
+                        rows = window_rows(&self.store.lock().unwrap(), conv, 0, grown);
+                    }
+                    Err(err) => tracing::warn!(%err, "reading older messages failed"),
+                }
+            }
+        }
+        let last_is_newest = self.is_newest_row(conv, rows.last());
+        let times: Vec<i64> = rows.iter().map(|r| r.compose_ms).collect();
+        let Some(next) = next_window(&times, anchor_ms, false, last_is_newest) else {
+            return Ok(());
+        };
+        let keep = {
+            let mut v = self.view.lock().unwrap();
+            if v.current.as_deref() != Some(conv) || v.window != window || next.window == window {
+                return Ok(());
+            }
+            // The row that was first stays where it is once the older rows are above it.
+            v.older_anchor = v.shown_order.first().cloned();
+            if next.window == Window::Newest {
+                v.limit = next.limit;
+            }
+            v.window = next.window;
+            channel.then(|| shown_top(&v, conv)).flatten()
+        };
+        if let Some(id) = keep {
+            self.keep_post_in_view(id);
+        }
+        self.mark(|d| d.messages = true);
+        Ok(())
+    }
+
+    /// The list of a window anchored on a message nears its newer end: `PAGE` more rows below it
+    /// from the store (holes in them read first; the window stops at one that is still open), the
+    /// oldest rows go past [`WINDOW_ROWS`] with the row at the top of the view kept in place, and
+    /// once the rows reach the newest stored one the window is the newest window again.
+    pub(super) async fn load_newer(self: &Arc<Self>) -> anyhow::Result<()> {
+        let (conv, window) = {
+            let v = self.view.lock().unwrap();
+            (v.current.clone(), v.window)
+        };
+        let (
+            Some(conv),
+            Window::Anchored {
+                anchor_ms,
+                before,
+                after,
+            },
+        ) = (conv, window)
+        else {
+            return Ok(());
+        };
+        let range = GapRange::Around {
+            anchor_ms,
+            before,
+            after: after + PAGE,
+        };
+        // A hole left open (no network) is not crossed: `window_rows` stops at it.
+        self.fill_history_gaps(&conv, range).await;
+        let grown = Window::Anchored {
+            anchor_ms,
+            before,
+            after: after + PAGE,
+        };
+        let rows = window_rows(&self.store.lock().unwrap(), &conv, 0, grown);
+        let last_is_newest = self.is_newest_row(&conv, rows.last());
+        let times: Vec<i64> = rows.iter().map(|r| r.compose_ms).collect();
+        let Some(next) = next_window(&times, anchor_ms, true, last_is_newest) else {
+            return Ok(());
+        };
+        let channel = self.is_channel(&conv);
+        let keep = {
+            let mut v = self.view.lock().unwrap();
+            if v.current.as_deref() != Some(conv.as_str())
+                || v.window != window
+                || next.window == window
+            {
+                return Ok(());
+            }
+            if next.kept.start > 0 {
+                // The oldest rows went: the row at the top of the view stays where it is (the
+                // list keeps the row it shows there; this one when that is gone).
+                v.older_anchor = rows.get(next.kept.start).map(|r| r.id.clone());
+            }
+            if next.window == Window::Newest {
+                v.limit = next.limit;
+            }
+            v.window = next.window;
+            // The Posts tab keeps the post at the view's top in place: the newer rows come in
+            // above it with the newest posts on top, and the oldest go above it without.
+            channel.then(|| shown_top(&v, &conv)).flatten()
+        };
+        if let Some(id) = keep {
+            self.keep_post_in_view(id);
+        }
+        self.mark(|d| d.messages = true);
+        Ok(())
+    }
+
+    /// The window a jump to the row composed at `anchor_ms` lands in: [`LAND_BEFORE`] rows above
+    /// it and the rest of [`WINDOW_ROWS`] from it on, stopping at a hole in the cache; or, when
+    /// that reaches the newest stored row, the newest window of those rows (the list follows the
+    /// chat again once it is at the bottom). Returns the window and, for a newest one, its
+    /// `limit`. A channel's Posts tab lands the same way (its rows are its posts).
+    pub(super) fn landing_window(&self, conv: &str, anchor_ms: i64) -> (Window, usize) {
+        let st = self.store.lock().unwrap();
+        let target = Window::Anchored {
+            anchor_ms,
+            before: LAND_BEFORE,
+            after: WINDOW_ROWS - LAND_BEFORE,
+        };
+        let rows = window_rows(&st, conv, 0, target);
+        let newest = newest_row_id(&st, conv);
+        let last_is_newest = rows.last().map(|r| &r.id) == newest.as_ref();
+        let times: Vec<i64> = rows.iter().map(|r| r.compose_ms).collect();
+        match next_window(&times, anchor_ms, true, last_is_newest) {
+            Some(next) => (next.window, next.limit),
+            None => (Window::Newest, PAGE),
+        }
+    }
+
+    /// Whether `row` is the newest stored top-level row of `conv`.
+    fn is_newest_row(&self, conv: &str, row: Option<&MessageRow>) -> bool {
+        let newest = newest_row_id(&self.store.lock().unwrap(), conv);
+        row.is_some_and(|r| Some(&r.id) == newest.as_ref())
+    }
+}
+
+/// The row at the top of the open list `conv` as the list last reported it (`Cmd::RowsShown`).
+fn shown_top(v: &super::View, conv: &str) -> Option<String> {
+    match &v.shown {
+        Some((c, top, _)) if c == conv && !top.is_empty() => Some(top.clone()),
+        _ => None,
+    }
+}
+
+/// How many rows above its target a jump's window holds (`Engine::landing_window`).
+pub(super) const LAND_BEFORE: usize = 20;
+
+/// The rows whose holes [`Engine::fill_history_gaps`] reads.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum GapRange {
+    /// The newest this many rows.
+    Newest(usize),
+    /// The rows of a window anchored on `anchor_ms` with this many rows on each side.
+    Around {
+        anchor_ms: i64,
+        before: usize,
+        after: usize,
+    },
+}
+
+/// The id of the newest stored top-level row of `conv`.
+fn newest_row_id(st: &store::Store, conv: &str) -> Option<String> {
+    st.messages_before(conv, None, 1)
+        .ok()
+        .and_then(|mut r| r.pop())
+        .map(|r| r.id)
+}
+
+/// The rows of `conv` a window shows, ascending: the newest `limit`, or for a window anchored on
+/// a message the rows around it out to the first hole in the cache on each side ([`contiguous`]),
+/// so rows on both sides of a hole are never drawn as neighbours.
+pub(super) fn window_rows(
+    st: &store::Store,
+    conv: &str,
+    limit: usize,
+    window: Window,
+) -> Vec<MessageRow> {
+    match window {
+        Window::Newest => st.messages_before(conv, None, limit).unwrap_or_default(),
+        Window::Anchored {
+            anchor_ms,
+            before,
+            after,
+        } => {
+            let mut rows = st
+                .messages_around(conv, anchor_ms, before, after)
+                .unwrap_or_default();
+            let gaps = st.history_gaps(conv).unwrap_or_default();
+            if !gaps.is_empty() {
+                let times: Vec<i64> = rows.iter().map(|r| r.compose_ms).collect();
+                let keep = contiguous(&times, &gaps, anchor_ms);
+                rows.truncate(keep.end);
+                rows.drain(..keep.start);
+            }
+            rows
+        }
+    }
+}
+
+/// What a window becomes after it read rows (their compose times `times`, ascending, without a
+/// hole between them).
+#[derive(Debug, PartialEq)]
+struct Next {
+    window: Window,
+    /// The rows of `times` the window keeps.
+    kept: Range<usize>,
+    /// For a newest window: its `limit` (how many rows were kept).
+    limit: usize,
+}
+
+/// The window that holds the rows read (`times`): at most [`WINDOW_ROWS`] of them, without the
+/// oldest when it grew at its newer end (`grew_newer`) or the newest when it grew at its older
+/// end, anchored on `anchor_ms` (or the nearest row kept). When the rows kept end with the newest
+/// stored row (`last_is_newest`: the last row read is it, and it is kept) it is the newest window
+/// again. `None` when nothing was read.
+fn next_window(
+    times: &[i64],
+    anchor_ms: i64,
+    grew_newer: bool,
+    last_is_newest: bool,
+) -> Option<Next> {
+    let len = times.len();
+    if len == 0 {
+        return None;
+    }
+    let extra = len.saturating_sub(WINDOW_ROWS);
+    let kept = if grew_newer {
+        extra..len
+    } else {
+        0..len - extra
+    };
+    let limit = kept.len();
+    if last_is_newest && kept.end == len {
+        return Some(Next {
+            window: Window::Newest,
+            kept,
+            limit,
+        });
+    }
+    let rows = &times[kept.clone()];
+    let anchor_ms = anchor_ms.clamp(rows[0], rows[rows.len() - 1]);
+    let before = rows.partition_point(|&t| t < anchor_ms);
+    Some(Next {
+        window: Window::Anchored {
+            anchor_ms,
+            before,
+            after: rows.len() - before,
+        },
+        kept,
+        limit,
+    })
+}
+
+/// The rows of an anchored window that can be shown together (`times`, their compose times,
+/// ascending): from the anchor's row (the first at or after `anchor_ms`, else the last) out to
+/// each side, up to the first hole in the cache (`gaps`) between two neighbouring rows.
+fn contiguous(times: &[i64], gaps: &[HistoryGap], anchor_ms: i64) -> Range<usize> {
+    if times.is_empty() {
+        return 0..0;
+    }
+    let apart = |older: i64, newer: i64| {
+        gaps.iter()
+            .any(|g| older <= g.older_ms && g.newer_ms <= newer)
+    };
+    let pivot = times
+        .partition_point(|&t| t < anchor_ms)
+        .min(times.len() - 1);
+    let mut lo = pivot;
+    while lo > 0 && !apart(times[lo - 1], times[lo]) {
+        lo -= 1;
+    }
+    let mut hi = pivot + 1;
+    while hi < times.len() && !apart(times[hi - 1], times[hi]) {
+        hi += 1;
+    }
+    lo..hi
+}
+
+/// The hole a window anchored on `anchor_ms` with rows from `oldest` to `newest` reaches into:
+/// first one below the anchor (read from its newer edge down, the rows next to the anchor come
+/// first), then one above it ([`gap_to_fill_after`]).
+fn gap_in_window(
+    gaps: &[HistoryGap],
+    oldest: i64,
+    anchor_ms: i64,
+    newest: i64,
+) -> Option<HistoryGap> {
+    let below: Vec<HistoryGap> = gaps
+        .iter()
+        .filter(|g| g.newer_ms <= anchor_ms)
+        .copied()
+        .collect();
+    gap_to_fill(&below, oldest).or_else(|| gap_to_fill_after(gaps, anchor_ms, newest))
+}
+
+/// The hole a window of cached rows from `anchor_ms` up to `through_ms` crosses (it has rows on
+/// both sides of it): the oldest such, the first the window meets going newer.
+fn gap_to_fill_after(gaps: &[HistoryGap], anchor_ms: i64, through_ms: i64) -> Option<HistoryGap> {
+    gaps.iter()
+        .filter(|g| g.older_ms >= anchor_ms && g.newer_ms <= through_ms)
+        .min_by_key(|g| g.older_ms)
+        .copied()
 }
 
 /// Whether a conversation belongs in the lists: a channel only while its team lists it (once
@@ -799,6 +1219,151 @@ mod gap_tests {
         assert_eq!(gap_step(&gap(2000, 10), &[]), GapStep::Close);
         // A page that does not go below the anchor cannot loop forever.
         assert_eq!(gap_step(&gap(800, 10), &full_page(800)), GapStep::Close);
+    }
+
+    #[test]
+    fn a_window_growing_newer_meets_the_oldest_hole_above_its_anchor() {
+        let gaps = [gap(900, 700), gap(500, 300)];
+        assert_eq!(gap_to_fill_after(&gaps, 100, 1000), Some(gap(500, 300)));
+        assert_eq!(gap_to_fill_after(&gaps, 100, 600), Some(gap(500, 300)));
+        // Rows on both sides of a hole: its edges are rows, so they count.
+        assert_eq!(gap_to_fill_after(&gaps, 300, 500), Some(gap(500, 300)));
+        // The rows end below the hole's newer edge: not across it yet.
+        assert_eq!(gap_to_fill_after(&gaps, 100, 450), None);
+        // A hole below the anchor is not this side's.
+        assert_eq!(gap_to_fill_after(&gaps, 400, 1000), Some(gap(900, 700)));
+        assert_eq!(gap_to_fill_after(&gaps, 950, 2000), None);
+        assert_eq!(gap_to_fill_after(&[], 0, 1000), None);
+    }
+
+    #[test]
+    fn a_window_reads_the_hole_below_its_anchor_before_the_one_above() {
+        let gaps = [gap(900, 700), gap(200, 100)];
+        assert_eq!(gap_in_window(&gaps, 50, 500, 1000), Some(gap(200, 100)));
+        // Nothing below reached: the hole above.
+        assert_eq!(gap_in_window(&gaps, 250, 500, 1000), Some(gap(900, 700)));
+        // Neither reached.
+        assert_eq!(gap_in_window(&gaps, 250, 500, 800), None);
+        // A hole whose newer edge is the anchor's row is below it.
+        assert_eq!(gap_in_window(&gaps, 50, 200, 300), Some(gap(200, 100)));
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    fn gap(newer_ms: i64, older_ms: i64) -> HistoryGap {
+        HistoryGap { newer_ms, older_ms }
+    }
+
+    /// Compose times of `n` rows, 10 ms apart from 0.
+    fn times(n: usize) -> Vec<i64> {
+        (0..n as i64).map(|i| i * 10).collect()
+    }
+
+    fn anchored(anchor_ms: i64, before: usize, after: usize) -> Window {
+        Window::Anchored {
+            anchor_ms,
+            before,
+            after,
+        }
+    }
+
+    #[test]
+    fn an_anchored_window_never_holds_more_than_its_budget() {
+        for n in [1, 59, 60, 239, 240, 241, 300, 480, 2000] {
+            let t = times(n);
+            for grew_newer in [true, false] {
+                for anchor in [i64::MIN, 0, t[n / 2], t[n - 1], i64::MAX] {
+                    let next = next_window(&t, anchor, grew_newer, false).unwrap();
+                    assert!(next.kept.len() <= WINDOW_ROWS, "{n} rows kept {next:?}");
+                    assert_eq!(next.kept.len(), n.min(WINDOW_ROWS));
+                    let Window::Anchored { before, after, .. } = next.window else {
+                        panic!("the newest row was not read: {next:?}");
+                    };
+                    assert_eq!(
+                        before + after,
+                        next.kept.len(),
+                        "the window holds exactly the rows kept ({n}, {anchor})"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn growing_newer_drops_the_oldest_rows_and_the_anchor_follows_when_its_row_goes() {
+        let t = times(300);
+        // The anchor's row (row 100) is kept: it stays, with the rows kept above it.
+        let next = next_window(&t, 1000, true, false).unwrap();
+        assert_eq!(next.kept, 60..300);
+        assert_eq!(next.window, anchored(1000, 40, 200));
+        // The anchor's row went: the window starts at the oldest row kept.
+        let next = next_window(&t, 0, true, false).unwrap();
+        assert_eq!(next.kept, 60..300);
+        assert_eq!(next.window, anchored(600, 0, 240));
+    }
+
+    #[test]
+    fn growing_older_drops_the_newest_rows() {
+        let t = times(300);
+        let next = next_window(&t, 2000, false, false).unwrap();
+        assert_eq!(next.kept, 0..240);
+        assert_eq!(next.window, anchored(2000, 200, 40));
+        // The anchor's row went: the window ends at the newest row kept.
+        let next = next_window(&t, 2900, false, false).unwrap();
+        assert_eq!(next.window, anchored(2390, 239, 1));
+        // Under the budget nothing goes.
+        let next = next_window(&times(100), 500, false, false).unwrap();
+        assert_eq!(next.kept, 0..100);
+        assert_eq!(next.window, anchored(500, 50, 50));
+    }
+
+    #[test]
+    fn a_window_whose_rows_reach_the_newest_row_is_the_newest_window_again() {
+        let next = next_window(&times(100), 0, true, true).unwrap();
+        assert_eq!(next.window, Window::Newest);
+        assert_eq!((next.kept, next.limit), (0..100, 100));
+        // Over the budget: the newest rows stay, within it.
+        let next = next_window(&times(300), 0, true, true).unwrap();
+        assert_eq!(next.window, Window::Newest);
+        assert_eq!((next.kept, next.limit), (60..300, 240));
+        // Grown older past the budget, the newest row went again: still anchored.
+        let next = next_window(&times(300), 1000, false, true).unwrap();
+        assert!(next.window.is_anchored(), "{next:?}");
+        // Grown older within the budget, still down to the newest row.
+        let next = next_window(&times(100), 500, false, true).unwrap();
+        assert_eq!(next.window, Window::Newest);
+    }
+
+    #[test]
+    fn nothing_read_is_no_window() {
+        assert_eq!(next_window(&[], 0, true, true), None);
+        assert_eq!(next_window(&[], 0, false, false), None);
+    }
+
+    #[test]
+    fn a_window_stops_at_the_first_hole_on_each_side_of_its_anchor() {
+        let t = [10, 20, 30, 40, 50, 60];
+        // A hole between the rows at 30 and 40 (its edges are those rows).
+        let gaps = [gap(40, 30)];
+        assert_eq!(contiguous(&t, &gaps, 10), 0..3);
+        assert_eq!(contiguous(&t, &gaps, 30), 0..3);
+        assert_eq!(contiguous(&t, &gaps, 50), 3..6);
+        // An anchor between rows: its row is the first after it.
+        assert_eq!(contiguous(&t, &gaps, 35), 3..6);
+        // Newer than every row: the newest row is the anchor's.
+        assert_eq!(contiguous(&t, &gaps, 100), 3..6);
+        // A hole whose edges lie between two rows still parts them.
+        assert_eq!(contiguous(&t, &[gap(38, 33)], 10), 0..3);
+        // Two holes: the rows between them.
+        assert_eq!(contiguous(&t, &[gap(30, 20), gap(50, 40)], 30), 2..4);
+        // No hole among the rows: all of them.
+        assert_eq!(contiguous(&t, &[], 30), 0..6);
+        assert_eq!(contiguous(&t, &[gap(100, 70)], 30), 0..6);
+        assert_eq!(contiguous(&t, &[gap(5, 1)], 30), 0..6);
+        assert_eq!(contiguous(&[], &gaps, 30), 0..0);
     }
 }
 

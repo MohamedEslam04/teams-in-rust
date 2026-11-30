@@ -9,7 +9,7 @@ use crate::ui_api::UiHandle;
 use byte_lru::{AVATAR_BUDGET, ByteLru, IMAGE_BUDGET};
 use drafts::reply_preview;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use store::{MessageRow, Store};
@@ -38,6 +38,7 @@ pub(crate) mod calls_page;
 mod cards;
 mod channel_tabs;
 mod channels;
+mod chat_note;
 mod clip_capture;
 pub(crate) mod composer_apps;
 mod dirty_stats;
@@ -45,13 +46,16 @@ mod drafts;
 pub(crate) mod drive;
 pub(crate) mod engage;
 pub(crate) mod expiry;
+pub(crate) mod ffmpeg_tool;
 mod find;
 mod gifs;
 mod in_order;
+pub(crate) mod inflight;
 mod lists;
 mod live;
 mod loop_paragraph;
 mod manage;
+mod mcp_access;
 mod media;
 pub(crate) mod meeting_cards;
 mod mentions;
@@ -61,6 +65,7 @@ mod notify_available;
 mod ongoing_call;
 mod outbox;
 pub(crate) mod outsider;
+mod page_fetch;
 mod people;
 mod people_card;
 #[cfg(test)]
@@ -92,7 +97,7 @@ pub use activity::ActivityCmd;
 #[cfg(test)]
 pub(crate) use activity::{State as ActivityState, row_data as activity_row_data};
 pub use appstore::AppsCmd;
-pub(crate) use cache::CacheSizes;
+pub(crate) use cache::{CacheSizes, migrate_shared_cache, remove_account_dirs};
 #[cfg(test)]
 pub use cal::{
     AttendeeRow, Ctx, DEFAULT_PREFS, Prefs, ProposalRow, SuggestRow, build, build_split,
@@ -113,6 +118,7 @@ pub use drive::DriveCmd;
 pub use engage::EngageCmd;
 pub use find::FindCmd;
 pub use gifs::{GifCmd, GifRow};
+pub use inflight::InFlight;
 pub use lists::ListsCmd;
 #[cfg(test)]
 pub use lists::MANAGE_APPS_NOTE;
@@ -120,12 +126,14 @@ pub use manage::{
     CommunityData, DeletedData, DialogData, DiscoverData, PersonData as TeamsPersonData, PostData,
     SettingData, TagData, TeamRowData, TeamsCmd, TeamsData,
 };
+pub use mcp_access::McpAccessCmd;
+pub(crate) use mcp_access::{purge_ai_access, set_migrated};
 pub use media::MediaCmd;
 #[cfg(test)]
 pub(crate) use media::decode_for_test;
 pub use people::PeopleCmd;
 pub use quit::{QUIT_WITHIN, QuitDone};
-pub use remind::{RemindCmd, ReminderData, SnoozedData};
+pub use remind::{LaterData, RemindCmd, ReminderData, SnoozedData};
 pub use scheduled::ScheduledCmd;
 #[cfg(test)]
 pub(crate) use video_clips::RecordedClip;
@@ -148,13 +156,23 @@ pub enum Cmd {
     QuickReply(String, String),
     TypingTick,
     LoadOlder,
+    /// The list of a window anchored on a message (`Window::Anchored`) nears its newer end: the
+    /// next newer rows come in (`Engine::load_newer`).
+    LoadNewer,
+    /// "Jump to newest" (the button, End): the window goes back to the newest page at once and
+    /// the list follows the newest message, without reading through the history in between.
+    JumpNewest,
     /// The rows at the top and bottom of the message list or the posts list (ids; the bottom is
     /// empty when the list ends on screen): the pictures around them are decoded.
     RowsShown(String, String),
     React(String, String),
     Reply(String),
     CancelReply,
+    /// Edit one of my messages: its row shows an editor with the message's text.
     Edit(String),
+    /// Save in that editor: the edit goes out like the composer's, and the editor closes. Ignored
+    /// when the edit was dropped meanwhile (Esc, another chat), so it never sends a new message.
+    SaveEdit(String),
     Delete(String),
     OpenUrl(String),
     OpenThread(String),
@@ -228,9 +246,16 @@ pub enum Cmd {
     ClearAllCache,
     /// The composer text changed.
     DraftEdited(String),
+    /// The text of the open chat's private note changed (`chat_note`).
+    NoteEdited(String),
+    /// Per-conversation AI access: the chip, popover, overview and connect dialog (`mcp_access`).
+    McpAccess(McpAccessCmd),
     /// IronTeams is quitting: write what is pending, end every live call (a connected one, one
     /// ringing out or being answered) and leave presence, then say so through the token.
     Quit(QuitDone),
+    /// Before an account switch: what it would cut short (a call, a recording, unsent messages,
+    /// uploads). Answered on the UI thread with `UiHandle::switch_in_flight`.
+    InFlight,
     /// An emoji was inserted from the panel or the `:name` popup.
     EmojiUsed(String),
     SetSkinTone(u8),
@@ -254,7 +279,11 @@ struct View {
     thread_root: Option<String>,
     filter: String,
     search: String,
+    /// How many of the newest rows a `Window::Newest` window holds.
     limit: usize,
+    /// Which rows of the open chat the list holds: the newest `limit`, or a window anchored on a
+    /// message a jump landed on.
+    window: Window,
     reply_to: Option<MessageRow>,
     editing: Option<String>,
     /// The reply and forward quote blocks of the message being edited, as received: they stood
@@ -299,6 +328,13 @@ struct View {
     /// The server had nothing older than the oldest message shown: scrolling near the top asks
     /// for no more pages (reset when another conversation or thread opens).
     older_done: bool,
+    /// The last render of the open chat began with its oldest stored row (`render_messages`).
+    holds_first: bool,
+    /// What the window last showed as `at-first` ("Jump to first" has nowhere to go).
+    at_first: bool,
+    /// The last render showed a channel's Posts tab: whether its newest posts are on top (then
+    /// its first post is at the list's bottom). `None` for a chat.
+    posts_newest_top: Option<bool>,
     /// New messages that arrived while scrolled up; shown on the jump button.
     new_count: usize,
     /// The delivery option of the next message: "Mark as important" or "Set delivery options"
@@ -308,6 +344,9 @@ struct View {
     scheduled: Vec<teams_proto::scheduled::ScheduledMessage>,
     /// `scheduled` was read from the account once.
     scheduled_loaded: bool,
+    /// The open chat was opened before the engine was online, so its reads from the service (its
+    /// members, receipts and channel tabs) did not happen: `chat_online_reads` runs them.
+    reads_deferred: bool,
     /// Latest composer text of the current chat as the engine knows it.
     draft_text: String,
     /// `draft_text` (or the reply target) changed since it was last written to the store.
@@ -315,6 +354,40 @@ struct View {
     draft_gen: u64,
     /// Attachments waiting to be sent, by chat.
     attachments: HashMap<String, Vec<attach::Attachment>>,
+}
+
+/// Which rows of the open chat the list holds (docs/designs/conversation-navigation.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Window {
+    /// The newest `View.limit` rows: the list follows the newest message.
+    #[default]
+    Newest,
+    /// Around a message a jump landed on: up to `before` rows composed before `anchor_ms` and
+    /// `after` rows from it on (`Store::messages_around`), never more than [`WINDOW_ROWS`] in all.
+    /// The newest rows are not in it, so the list is never at the newest message.
+    Anchored {
+        anchor_ms: i64,
+        before: usize,
+        after: usize,
+    },
+}
+
+impl Window {
+    fn is_anchored(&self) -> bool {
+        matches!(self, Window::Anchored { .. })
+    }
+}
+
+impl View {
+    /// Back to the newest page, following the newest message ("Jump to newest", my own message
+    /// sent from a window anchored on an older one).
+    fn back_to_newest(&mut self) {
+        self.window = Window::Newest;
+        self.limit = PAGE;
+        self.older_done = false;
+        self.older_anchor = None;
+        self.at_bottom = true;
+    }
 }
 
 #[derive(Default)]
@@ -390,6 +463,9 @@ pub struct Engine {
     engage: Mutex<engage::State>,
     lists: Mutex<lists::State>,
     remind: Mutex<remind::State>,
+    chat_note: Mutex<chat_note::State>,
+    /// The AI access settings' files and pending change (`mcp_access`).
+    mcp_access: Mutex<mcp_access::State>,
     voice: Mutex<voice_messages::State>,
     clips: Mutex<video_clips::State>,
     channels: Mutex<channels::State>,
@@ -425,9 +501,15 @@ pub struct Engine {
     pub focused: Arc<AtomicBool>,
     /// Demo mode: no network, so network errors are not shown.
     pub offline: AtomicBool,
+    /// The unread total the badges showed last (activity plus unread chats), saved to
+    /// `Account.last_unread` when quitting. `u32::MAX` until the first count.
+    last_unread: AtomicU32,
     /// Tests: the error the next newest-page read of an opened chat answers with.
     #[cfg(test)]
     history_error: Mutex<Option<teams_proto::Error>>,
+    /// Tests: how many times the account's scheduled-message list was read.
+    #[cfg(test)]
+    scheduled_reads: AtomicU32,
     /// The live connection is up; while it is not, the outbox waits.
     connected: AtomicBool,
     /// One outbox flush at a time keeps messages in order.
@@ -454,6 +536,9 @@ const MEETING_START_ROWS: usize = 300;
 /// at the newest message again (the older rows come back from the store as the user scrolls up),
 /// so a long session in one chat does not keep rebuilding hundreds of rows on every update.
 const TRIM_ABOVE: usize = PAGE * 4;
+/// The most rows a window anchored on a message holds (`Window::Anchored`): as it grows at one
+/// end, rows at the other end go, so a jump far back never loads the whole history.
+const WINDOW_ROWS: usize = 240;
 
 impl Engine {
     /// A window of `rows` newest rows, as paging back that far leaves it (tests cannot page back
@@ -488,6 +573,15 @@ impl Engine {
                 .flatten()
                 .as_deref(),
         );
+        let activity = activity::State::load(
+            store
+                .get_kv(&activity::kv_key(&me))
+                .ok()
+                .flatten()
+                .as_deref(),
+        );
+        // The helpers with no engine at hand (voice, clips, notifications, Drive) use its folder.
+        cache::set_active_key(&cfg.active_token_key());
         let upkeep = cache_ops::Upkeep::new(cfg.media_cache_mb);
         let engine = Arc::new(Engine {
             calls: call::CallManager::new(ui.clone(), client.clone(), my_name.clone()),
@@ -515,7 +609,7 @@ impl Engine {
             mark_stats: Mutex::new(dirty_stats::MarkStats::new(Instant::now())),
             render_wake: tokio::sync::Notify::new(),
             msg_memo: Mutex::default(),
-            activity: Mutex::new(activity::State::default()),
+            activity: Mutex::new(activity),
             people: Mutex::new(people::State::default()),
             find: Mutex::new(find::State::default()),
             manage: Mutex::new(manage::State::default()),
@@ -523,6 +617,8 @@ impl Engine {
             engage: Mutex::new(engage::State::default()),
             lists: Mutex::new(lists::State::default()),
             remind: Mutex::new(remind::State::default()),
+            chat_note: Mutex::default(),
+            mcp_access: Mutex::default(),
             voice: Mutex::default(),
             clips: Mutex::default(),
             channels: Mutex::new(channels::State::default()),
@@ -543,8 +639,11 @@ impl Engine {
             name_requests: Mutex::new(HashSet::new()),
             focused: Arc::new(AtomicBool::new(true)),
             offline: AtomicBool::new(false),
+            last_unread: AtomicU32::new(u32::MAX),
             #[cfg(test)]
             history_error: Mutex::new(None),
+            #[cfg(test)]
+            scheduled_reads: AtomicU32::new(0),
             connected: AtomicBool::new(true),
             flush_lock: tokio::sync::Mutex::new(()),
             retry_pending: AtomicBool::new(false),
@@ -634,18 +733,26 @@ impl Engine {
         self.start_online();
     }
 
-    /// Starts from the saved chats while the sign-in could not reach Microsoft: only the render
-    /// loop and the saved calendar. Sends wait in the outbox, as when the connection drops later;
-    /// [`Engine::go_online`] starts the rest once the session is refreshed.
+    /// Starts from the saved chats, before the session is refreshed: only the render loop and
+    /// the saved calendar. This is the start of every account that has run before (the window
+    /// paints from its database while the tokens are refreshed in the background), and of a
+    /// start that could not reach Microsoft. Sends wait in the outbox, as when the connection
+    /// drops later; [`Engine::go_online`] starts the rest once the session is refreshed. A
+    /// non-empty `notice` is shown as an info banner (an empty one is a normal start, not a
+    /// failure).
     pub fn start_cached(self: &Arc<Self>, notice: &str) {
         self.connected.store(false, Ordering::Relaxed);
         self.ui.connected(false);
-        self.ui.info(notice.into());
+        if !notice.is_empty() {
+            self.ui.info(notice.into());
+        }
         self.start_local();
     }
 
     /// The session was refreshed after a [`Engine::start_cached`]: saves the (rotated) token and
-    /// runs the normal start-up (outbox, sync, live connection, ...).
+    /// runs the online start-up (outbox, sync, live connection, ...). What `start_cached`
+    /// started (render loop, saved calendar) is not started again: [`Engine::start`] is the
+    /// local part followed by the same online part.
     pub async fn go_online(self: &Arc<Self>) {
         let cfg = self.cfg.lock().unwrap().clone();
         if let Err(err) = session::persist(&cfg, &self.client).await {
@@ -654,12 +761,23 @@ impl Engine {
         self.connected.store(true, Ordering::Relaxed);
         self.ui.connected(true);
         self.start_online();
+        // The chat restored before the refresh could not read from the service yet.
+        self.chat_online_reads();
+        // Photos asked for before the refresh were forgotten (`fetch_avatar`): drawing the
+        // views again asks for them again.
+        self.mark(|d| {
+            d.chats = true;
+            d.messages = true;
+            d.header = true;
+        });
+        crate::start_timing::mark(crate::start_timing::Stage::Online);
     }
 
     /// What needs no network: preferences, the render loop and the saved calendar.
     fn start_local(self: &Arc<Self>) {
         crate::support::watchdog::start_runtime();
         self.push_prefs();
+        self.mcp_access_start();
         self.load_saved_calendar();
         let e = self.clone();
         tokio::spawn(async move { e.render_loop().await });
@@ -680,6 +798,7 @@ impl Engine {
         self.start_my_presence();
         self.start_people_presence();
         self.start_reminders();
+        self.start_mute_expiry();
         self.start_ongoing_calls();
         let e = self.clone();
         tokio::spawn(async move { e.live_loop().await });
@@ -733,6 +852,9 @@ impl Engine {
     pub fn dispatch(self: &Arc<Self>, cmd: Cmd) {
         match cmd {
             Cmd::DraftEdited(text) => self.draft_edited(text),
+            Cmd::NoteEdited(text) => self.note_edited(text),
+            // Only reads, and the switch waits for it: answered at once.
+            Cmd::InFlight => self.answer_in_flight(),
             // Its own task: it waits on the calls' hang-ups.
             Cmd::Quit(done) => {
                 let e = self.clone();
@@ -824,6 +946,21 @@ impl Engine {
                 }
             }
             Cmd::LoadOlder => self.load_older().await?,
+            Cmd::LoadNewer => self.load_newer().await?,
+            Cmd::JumpNewest => {
+                let had_new = {
+                    let mut v = self.view.lock().unwrap();
+                    v.back_to_newest();
+                    std::mem::take(&mut v.new_count) > 0
+                };
+                if had_new {
+                    self.ui.new_count(0);
+                }
+                self.mark(|d| {
+                    d.messages = true;
+                    d.scroll = true;
+                });
+            }
             Cmd::RowsShown(top, bottom) => self.rows_shown(top, bottom),
             Cmd::React(id, key) => self.react(&id, &key).await?,
             Cmd::Reply(id) => {
@@ -832,7 +969,9 @@ impl Engine {
                     self.ui
                         .reply_bar(self.sender_display_name(&r), reply_preview(&r), false);
                     let mut v = self.view.lock().unwrap();
-                    v.editing = None;
+                    if v.editing.take().is_some() {
+                        self.ui.inline_edit(String::new(), String::new());
+                    }
                     v.reply_to = Some(r);
                     drop(v);
                     self.schedule_draft_save();
@@ -843,31 +982,37 @@ impl Engine {
                 let row = self.store.lock().unwrap().message(&id)?;
                 if let Some(r) = row.filter(|r| r.sender_mri == self.me) {
                     // Only the author's own text is edited; a forwarded or quoted message is kept.
+                    // The text comes back in the composer's own source (bold, lists, links), so
+                    // sending it again gives the same message.
                     let split = ::render::split_quote_blocks(&r.content_html);
-                    let text = ::render::plain_text(&::render::parse_teams_html(&split.body));
+                    let text = ::render::composer_source(&::render::parse_rich_html(&split.body));
                     let text = self.restore_edit_mentions(&r, text);
-                    let banner = if text.is_empty() {
-                        reply_preview(&r)
-                    } else {
-                        text.chars().take(120).collect()
-                    };
-                    self.ui.reply_bar(String::new(), banner, true);
-                    self.ui.set_draft(text);
+                    // The editor is in the message's row; a reply bar over the composer would
+                    // be for a reply this edit drops.
+                    self.ui.reply_bar(String::new(), String::new(), false);
+                    self.ui.inline_edit(r.id.clone(), text);
                     let mut v = self.view.lock().unwrap();
                     v.reply_to = None;
                     v.editing = Some(r.id);
                     v.edit_quotes = (split.before, split.after);
                 }
-                self.ui.focus();
+            }
+            Cmd::SaveEdit(text) => {
+                if self.view.lock().unwrap().editing.is_some() {
+                    self.send(text, String::new()).await?;
+                } else {
+                    self.ui.inline_edit(String::new(), String::new());
+                }
             }
             Cmd::CancelReply => {
                 let mut v = self.view.lock().unwrap();
                 v.reply_to = None;
-                if v.editing.take().is_some() {
-                    // Back to the draft that was in the composer before the edit.
-                    self.ui.set_draft(v.draft_text.clone());
-                }
+                let was_editing = v.editing.take().is_some();
                 drop(v);
+                if was_editing {
+                    // The composer was left as it was; only the editor in the row goes.
+                    self.ui.inline_edit(String::new(), String::new());
+                }
                 self.ui.reply_bar(String::new(), String::new(), false);
                 self.schedule_draft_save();
             }
@@ -896,6 +1041,7 @@ impl Engine {
                     let mut v = self.view.lock().unwrap();
                     v.thread_root = Some(root.clone());
                     v.limit = PAGE;
+                    v.window = Window::Newest;
                     v.older_done = false;
                     v.at_bottom = true;
                 }
@@ -955,6 +1101,10 @@ impl Engine {
             Cmd::SelectCancel => self.select_cancel(),
             Cmd::AtBottom(at_bottom) => {
                 let mut v = self.view.lock().unwrap();
+                // The end of a window anchored on an older message is not the newest message: the
+                // window is left as it is (only "Jump to newest" or its newer end reaching the
+                // newest row turns it back), and messages arriving meanwhile are still counted.
+                let at_bottom = at_bottom && !v.window.is_anchored();
                 v.at_bottom = at_bottom;
                 // Back at the newest message after paging far back: the window shrinks to the
                 // newest page (the rows above the view go; the view does not move).
@@ -1010,7 +1160,10 @@ impl Engine {
             Cmd::AddFile(path) => self.add_file(path).await?,
             Cmd::RemoveAttachment(i) => self.remove_attachment(i),
             Cmd::DraftEdited(text) => self.draft_edited(text),
+            Cmd::NoteEdited(text) => self.note_edited(text),
+            Cmd::McpAccess(c) => self.mcp_access_cmd(c),
             Cmd::Quit(done) => self.quit(done).await,
+            Cmd::InFlight => self.answer_in_flight(),
             Cmd::SetEnterSends(on) => {
                 self.cfg.lock().unwrap().enter_sends = on;
                 self.save_cfg();

@@ -3,6 +3,9 @@ use super::*;
 /// Plays the test sound on an output (`None`: the default one).
 pub type PlaySound = Arc<dyn Fn(Option<String>) -> Result<(), String> + Send + Sync>;
 
+/// Puts text on the clipboard.
+pub type CopyText = Box<dyn Fn(&str) -> Result<(), String>>;
+
 /// Turns the autostart entry on or off, and says whether it is on.
 pub struct Autostart {
     pub set: Box<dyn Fn(bool) -> Result<(), String>>,
@@ -44,8 +47,13 @@ pub struct Hooks {
     pub autostart: Autostart,
     pub test_notification: Box<dyn Fn()>,
     pub open_url: Box<dyn Fn(&str)>,
-    /// Starts IronTeams again and quits this one.
+    /// Puts text on the clipboard (Copy theme).
+    pub copy_text: CopyText,
+    /// Quits this process; `main` then starts IronTeams again (`relaunch`).
     pub restart: Box<dyn Fn()>,
+    /// The account switch: quits this process, and `main` starts IronTeams again on the
+    /// account `label[@tenant]` (already written to the config).
+    pub relaunch: Box<dyn Fn(String)>,
     /// Runs after the tokens were removed: the app closes.
     pub signed_out: Box<dyn Fn()>,
     pub report_problem: Arc<dyn Fn() -> Result<String, String> + Send + Sync>,
@@ -81,7 +89,23 @@ pub struct SettingsEnv {
     pub apply_globals: bool,
     /// What the crash-loop guard found at this start.
     pub crash_loop: updater::guard::Verdict,
+    /// The local time in minutes after midnight, for a theme schedule. Tests set the clock.
+    pub now_min: Rc<dyn Fn() -> u16>,
     pub hooks: Hooks,
+}
+
+/// The local time in minutes after midnight: in the time zone of Settings > General when one is
+/// set, else the computer's.
+fn local_minute() -> u16 {
+    use chrono::Timelike;
+    let (h, m) = match appearance::formats::local_now() {
+        Some(t) => (t.hour(), t.minute()),
+        None => {
+            let t = chrono::Local::now();
+            (t.hour(), t.minute())
+        }
+    };
+    (h * 60 + m) as u16
 }
 
 impl SettingsEnv {
@@ -96,6 +120,7 @@ impl SettingsEnv {
             background: true,
             apply_globals: true,
             crash_loop: updater::guard::verdict(),
+            now_min: Rc::new(local_minute),
             hooks: Hooks {
                 autostart: Autostart::desktop(None),
                 test_notification: Box::new(|| {
@@ -125,19 +150,37 @@ impl SettingsEnv {
                 open_url: Box::new(|u| {
                     let _ = crate::external::open(u);
                 }),
+                copy_text: Box::new(|t| {
+                    arboard::Clipboard::new()
+                        .and_then(|mut c| c.set_text(t.to_string()))
+                        .map_err(|e| e.to_string())
+                }),
+                // `main` starts the new process after the full shutdown (`relaunch`).
                 restart: Box::new(|| {
-                    if let Ok(exe) = std::env::current_exe() {
-                        let _ = std::process::Command::new(exe).spawn();
-                    }
+                    crate::relaunch::request(crate::relaunch::Relaunch::default());
+                    let _ = slint::quit_event_loop();
+                }),
+                relaunch: Box::new(|account| {
+                    crate::relaunch::request(crate::relaunch::Relaunch {
+                        hidden: false,
+                        account: Some(account),
+                    });
                     let _ = slint::quit_event_loop();
                 }),
                 signed_out: Box::new(|| {
                     let _ = slint::quit_event_loop();
                 }),
                 report_problem: Arc::new(move || {
-                    diag::report_from_args(&report_paths, env!("CARGO_PKG_VERSION"), &[])
-                        .map(|p| p.display().to_string())
-                        .map_err(|e| e.to_string())
+                    let mcp_section =
+                        mcp::bundle_text(&report_paths.config_dir, &report_paths.data_dir, 50);
+                    diag::report_from_args_with(
+                        &report_paths,
+                        env!("CARGO_PKG_VERSION"),
+                        &[],
+                        &[("mcp.txt", mcp_section)],
+                    )
+                    .map(|p| p.display().to_string())
+                    .map_err(|e| e.to_string())
                 }),
                 enumerate: Arc::new(|| {
                     let mut l = DeviceLists::default();

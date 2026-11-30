@@ -7,13 +7,17 @@
 import { Theme } from "../tokens/theme.slint";
 import { Space } from "../tokens/space.slint";
 import { SettingsStore, SOption, SNotify } from "../stores/settings_store.slint";
+import { EmojiItem } from "../tokens/types.slint";
 import { PeopleStore } from "../molecules/people.slint";
-import { SRadio, SRadioList } from "../molecules/settings_widgets.slint";
-import { SettingsBlock, SettingsButtonRow, SettingsChoiceRow, SettingsMetrics, SettingsNote, SettingsRow, SettingsSection, SettingsSections, SettingsSwitchRow, SPersonRow } from "../molecules/settings_kit.slint";
+import { SRadio, SRadioList, ThemeTile, ThemeTileMetrics } from "../molecules/settings_widgets.slint";
+import { FontChoiceRow, SettingsBlock, SettingsButtonRow, SettingsChoiceRow, SettingsMetrics, SettingsNote, SettingsOrderRow, SettingsRow, SettingsSection, SettingsSections, SettingsSwitchRow, SPersonRow, ThemeChoiceRow } from "../molecules/settings_kit.slint";
 import { SnippetsSection } from "settings_snippets.slint";
-import { AppsStore } from "../stores/apps_store.slint";
+import { ListStore } from "../organisms/lists.slint";
+import { AppsStore, RailItems } from "../stores/apps_store.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Field, FieldVariant } from "../atoms/field.slint";
+import { Fixed } from "../tokens/fixed.slint";
+import { IconButton } from "../atoms/widgets.slint";
 
 // The Teams changes that were only planned, so the user sees exactly what was not sent.
 component DryRuns inherits SettingsSection {
@@ -34,7 +38,7 @@ component DryRuns inherits SettingsSection {
                 text: d;
                 color: Theme.fg-muted;
                 font-size: Theme.font-small;
-                font-family: "monospace";
+                font-family: Theme.font-code;
                 wrap: word-wrap;
                 vertical-alignment: center;
             }
@@ -83,6 +87,16 @@ export component GeneralPage inherits SettingsSections {
                 committed(t) => { SettingsStore.command("time-zone", t); }
             }
             SettingsNote { text: @tr("An IANA name such as Africa/Cairo. Leave it empty to follow the system. Chat times, the calendar, OneDrive and Store dates use it. A name that is not a time zone is ignored and the system zone is used."); }
+        }
+    }
+    SettingsSection {
+        title: @tr("Start");
+        SettingsChoiceRow {
+            label: @tr("When IronTeams starts, open");
+            description: @tr("Where I left off opens the page and the chat you had open when you closed IronTeams.");
+            options: [{v: "activity", l: @tr("Activity")}, {v: "chat", l: @tr("Chat")}, {v: "teams", l: @tr("Teams")}, {v: "calendar", l: @tr("Calendar")}, {v: "last", l: @tr("Where I left off")}];
+            value: SettingsStore.start-page;
+            picked(v) => { SettingsStore.start-page = v; SettingsStore.command("start-page", v); }
         }
     }
     SettingsSection {
@@ -201,6 +215,37 @@ export component ChatsPage inherits SettingsSections {
     // The composer's own setting (it is also in the composer's "more" menu).
     in property <bool> enter-sends: true;
     callback set-enter-sends(bool);
+    // A quick reaction slot was chosen: its index, and the window position under it.
+    callback pick-quick-reaction(int, length, length);
+    // The chat list's display options, also in the list's "... > Customize view" menu (the same
+    // `ListStore` state and commands).
+    SettingsSection {
+        title: @tr("Chat list");
+        SettingsSwitchRow {
+            label: @tr("Show message previews");
+            description: @tr("Off: each chat takes one line, with the name only.");
+            checked: ListStore.show-previews;
+            toggled(on) => { ListStore.command("option", "previews\u{9}" + (on ? "on" : "off")); }
+        }
+        SettingsSwitchRow {
+            label: @tr("Show time stamps");
+            description: @tr("The time of the last message at the end of each chat.");
+            checked: ListStore.show-times;
+            toggled(on) => { ListStore.command("option", "times\u{9}" + (on ? "on" : "off")); }
+        }
+        SettingsSwitchRow {
+            label: @tr("Chats and channels together");
+            description: @tr("Channels are listed in the Chats section instead of their own.");
+            checked: ListStore.combined;
+            toggled(on) => { ListStore.command("option", "combined\u{9}" + (on ? "on" : "off")); }
+        }
+        SettingsButtonRow {
+            label: @tr("Sections");
+            description: @tr("Group chats in a section of your own in the chat list.");
+            button-label: @tr("New section");
+            clicked => { ListStore.open-new-section(); }
+        }
+    }
     SettingsSection {
         title: @tr("Opening a chat");
         SettingsChoiceRow {
@@ -218,6 +263,49 @@ export component ChatsPage inherits SettingsSections {
             description: @tr("Off: Enter starts a new line and Ctrl+Enter sends.");
             checked: root.enter-sends;
             toggled(on) => { root.set-enter-sends(on); }
+        }
+    }
+    SettingsSection {
+        title: @tr("Reactions");
+        SettingsRow {
+            label: @tr("Quick reactions");
+            description: @tr("The reactions shown when you point at a message. Choose one to replace it with any reaction Teams offers; an empty slot adds one.");
+            stacked: true;
+            HorizontalLayout {
+                spacing: Space.xs;
+                alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                for i in 6: Rectangle {
+                    property <bool> filled: i < SettingsStore.quick-reactions.length;
+                    property <EmojiItem> item: SettingsStore.quick-reactions[i];
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: slot.has-hover ? Theme.accent : Theme.border;
+                    background: slot.has-hover ? Theme.surface-hover : transparent;
+                    accessible-role: button;
+                    accessible-label: self.filled ? @tr("Quick reaction {}: {}", i + 1, self.item.name) : @tr("Quick reaction {}: empty", i + 1);
+                    accessible-action-default => { root.pick-quick-reaction(i, self.absolute-position.x, self.absolute-position.y + self.height + 4px); }
+                    Text {
+                        text: parent.filled ? parent.item.emoji : "+";
+                        color: parent.filled ? Theme.fg : Theme.fg-subtle;
+                        font-size: parent.filled ? 18px * Theme.font-scale : Theme.font-heading;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        accessible-role: none;
+                    }
+                    slot := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.pick-quick-reaction(i, parent.absolute-position.x, parent.absolute-position.y + parent.height + 4px); }
+                    }
+                }
+            }
+        }
+        SettingsButtonRow {
+            label: @tr("Reset quick reactions");
+            description: @tr("Back to Like, Heart, Laugh and Surprised.");
+            button-label: @tr("Reset to default");
+            clicked => { SettingsStore.command("quick-reaction-reset", ""); }
         }
     }
     SettingsSection {
@@ -323,6 +411,17 @@ export component AccountsPage inherits SettingsSections {
                 checked: o.active;
                 picked => { SettingsStore.command("switch-org", o.tenant); }
             }
+        }
+    }
+    SettingsSection {
+        title: @tr("Theme for each account");
+        description: @tr("Give an account its own theme to tell the accounts apart. Same as app uses the theme chosen in Appearance. The theme of the account in use shows at once; another account's shows when IronTeams starts with it.");
+        for a in SettingsStore.accounts: ThemeChoiceRow {
+            label: a.name != "" ? a.name : a.label;
+            themes: SettingsStore.themes;
+            with-same: true;
+            value: a.theme;
+            picked(id) => { SettingsStore.command("account-theme", SettingsStore.j2(a.label, id)); }
         }
     }
     SettingsSection {
@@ -649,44 +748,147 @@ export component NotificationsPage inherits SettingsSections {
     if SettingsStore.dry-runs.length > 0: DryRuns { }
 }
 
+// The "..." on a custom theme's tile. It only opens ThemeTileMenuLayer (the page draws it over
+// everything): a popup here sat inside the scrolled page and its rows did not take clicks.
+component ThemeTileMenu inherits Rectangle {
+    in property <bool> custom;
+    in property <string> id;
+    in property <string> name;
+    width: 28px;
+    height: 28px;
+    if root.custom: IconButton {
+        size: 28px;
+        icon: @image-url("../icons/more.svg");
+        tooltip: @tr("Theme options: {}", root.name);
+        clicked => {
+            SettingsStore.tile-menu-confirm = false;
+            SettingsStore.tile-menu-name = root.name;
+            SettingsStore.tile-menu-x = root.absolute-position.x;
+            SettingsStore.tile-menu-y = root.absolute-position.y + root.height + 2px;
+            SettingsStore.tile-menu-id = root.id;
+        }
+    }
+}
+
 export component AppearancePage inherits SettingsSections {
     SettingsSection {
         title: @tr("Theme");
-        SettingsChoiceRow {
+        // The gallery: built-in themes, then custom ones, as many to a line as fit.
+        SettingsRow {
             label: @tr("Theme");
-            description: @tr("Now showing: {}.", SettingsStore.theme-shown);
-            options: [{v: "light", l: @tr("Light")}, {v: "dark", l: @tr("Dark")}, {v: "system", l: @tr("Use system setting")}];
-            value: SettingsStore.theme;
-            picked(v) => { SettingsStore.theme = v; SettingsStore.command("theme", v); }
+            description: @tr("Now showing: {}.", SettingsStore.theme-name(SettingsStore.theme-active, SettingsStore.theme-active-name));
+            stacked: true;
+            gallery := Rectangle {
+                property <int> cols: max(1, Math.floor((self.width + 12px) / (ThemeTileMetrics.width + 12px)));
+                min-height: max(0px, Math.ceil(SettingsStore.themes.length / self.cols) * (ThemeTileMetrics.height + 12px) - 12px);
+                for t[i] in SettingsStore.themes: ThemeTile {
+                    property <int> tile-col: Math.mod(i, gallery.cols);
+                    x: Theme.rtl ? gallery.width - self.width - self.tile-col * (ThemeTileMetrics.width + 12px) : self.tile-col * (ThemeTileMetrics.width + 12px);
+                    y: Math.floor(i / gallery.cols) * (ThemeTileMetrics.height + 12px);
+                    t: t;
+                    checked: SettingsStore.theme-mode == "one" && SettingsStore.theme-id == t.id;
+                    clicked => { SettingsStore.command("theme-pick", t.id); }
+                }
+                for t[i] in SettingsStore.themes: ThemeTileMenu {
+                    property <int> tile-col: Math.mod(i, gallery.cols);
+                    property <length> tile-x: Theme.rtl ? gallery.width - ThemeTileMetrics.width - self.tile-col * (ThemeTileMetrics.width + 12px) : self.tile-col * (ThemeTileMetrics.width + 12px);
+                    x: Theme.rtl ? self.tile-x + 6px : self.tile-x + ThemeTileMetrics.width - 6px - self.width;
+                    y: Math.floor(i / gallery.cols) * (ThemeTileMetrics.height + 12px) + 6px;
+                    custom: t.custom;
+                    id: t.id;
+                    name: t.name;
+                }
+            }
+        }
+        // New and imported themes. Both stop at 50 custom themes.
+        SettingsBlock {
+            VerticalLayout {
+                spacing: Space.s;
+                HorizontalLayout {
+                    spacing: Space.m;
+                    alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                    Button { variant: ButtonVariant.settings; label: @tr("New custom theme"); enabled: !SettingsStore.themes-full; clicked => { SettingsStore.command("theme-new", ""); } }
+                    Button { variant: ButtonVariant.settings; label: @tr("Import"); enabled: !SettingsStore.themes-full; clicked => { SettingsStore.editor-error = ""; SettingsStore.import-open = true; } }
+                }
+                if SettingsStore.themes-full: SettingsNote { text: SettingsStore.share-error("limit"); }
+            }
+        }
+        SettingsChoiceRow {
+            label: @tr("Switch");
+            options: [{v: "one", l: @tr("One theme")}, {v: "system", l: @tr("Follow the system")}, {v: "schedule", l: @tr("On a schedule")}];
+            value: SettingsStore.theme-mode;
+            picked(v) => { SettingsStore.theme-mode = v; SettingsStore.command("theme-mode", v); }
+        }
+        if SettingsStore.theme-mode != "one": ThemeChoiceRow {
+            label: @tr("Light theme");
+            themes: SettingsStore.themes-light-first;
+            value: SettingsStore.theme-light;
+            picked(id) => { SettingsStore.command("theme-slot", SettingsStore.j2("light", id)); }
+        }
+        if SettingsStore.theme-mode != "one": ThemeChoiceRow {
+            label: @tr("Dark theme");
+            themes: SettingsStore.themes-dark-first;
+            value: SettingsStore.theme-dark;
+            picked(id) => { SettingsStore.command("theme-slot", SettingsStore.j2("dark", id)); }
+        }
+        if SettingsStore.theme-mode == "schedule": SettingsBlock {
+            HorizontalLayout {
+                spacing: Space.m;
+                alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                Field { variant: FieldVariant.settings; label: @tr("Light from"); text: SettingsStore.theme-light-from; width: 120px; committed(t) => { SettingsStore.command("theme-time", SettingsStore.j2("light", t)); } }
+                Field { variant: FieldVariant.settings; label: @tr("Dark from"); text: SettingsStore.theme-dark-from; width: 120px; committed(t) => { SettingsStore.command("theme-time", SettingsStore.j2("dark", t)); } }
+            }
         }
         SettingsRow {
             label: @tr("Accent colour");
-            description: @tr("Now: {}.", SettingsStore.accent-shown);
+            description: @tr("For IronTeams Dark and IronTeams Light. Now: {}.", SettingsStore.accent-shown)
+                + (SettingsStore.accent-enabled ? "" : " " + @tr("The active theme has its own accent; edit the theme to change it."));
+            enabled: SettingsStore.accent-enabled;
             stacked: true;
             HorizontalLayout {
                 spacing: Space.s;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
-                for a in [{v: "", l: @tr("Desktop accent"), c: Theme.accent}, {v: "#5b5fc7", l: @tr("Purple"), c: #5b5fc7}, {v: "#0f6cbd", l: @tr("Blue"), c: #0f6cbd}, {v: "#038387", l: @tr("Teal"), c: #038387}, {v: "#107c10", l: @tr("Green"), c: #107c10}, {v: "#ca5010", l: @tr("Orange"), c: #ca5010}, {v: "#c239b3", l: @tr("Pink"), c: #c239b3}]: Rectangle {
+                for a in [{v: "", l: @tr("Desktop accent"), c: Theme.accent}]: Rectangle {
                     width: 32px;
                     height: 32px;
                     border-radius: 16px;
+                    opacity: SettingsStore.accent-enabled ? 1 : 0.4;
                     border-width: SettingsStore.accent == a.v ? 3px : 1px;
                     border-color: SettingsStore.accent == a.v ? Theme.fg : Theme.border;
                     background: a.v == "" ? transparent : a.c;
                     accessible-role: radio-button;
                     accessible-label: @tr("Accent colour: {}", a.l);
                     accessible-checked: SettingsStore.accent == a.v;
-                    accessible-action-default => { SettingsStore.accent = a.v; SettingsStore.command("accent", a.v); }
+                    accessible-enabled: SettingsStore.accent-enabled;
+                    accessible-action-default => { if SettingsStore.accent-enabled { SettingsStore.accent = a.v; SettingsStore.command("accent", a.v); } }
                     if a.v == "": Text { text: "A"; color: Theme.accent; font-size: Theme.font-body; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                    TouchArea { mouse-cursor: pointer; clicked => { SettingsStore.accent = a.v; SettingsStore.command("accent", a.v); } }
+                    TouchArea { enabled: SettingsStore.accent-enabled; mouse-cursor: pointer; clicked => { SettingsStore.accent = a.v; SettingsStore.command("accent", a.v); } }
+                }
+                for a in Fixed.accent-choices: Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 16px;
+                    opacity: SettingsStore.accent-enabled ? 1 : 0.4;
+                    border-width: SettingsStore.accent == a.v ? 3px : 1px;
+                    border-color: SettingsStore.accent == a.v ? Theme.fg : Theme.border;
+                    background: a.v == "" ? transparent : a.c;
+                    accessible-role: radio-button;
+                    accessible-label: @tr("Accent colour: {}", a.l);
+                    accessible-checked: SettingsStore.accent == a.v;
+                    accessible-enabled: SettingsStore.accent-enabled;
+                    accessible-action-default => { if SettingsStore.accent-enabled { SettingsStore.accent = a.v; SettingsStore.command("accent", a.v); } }
+                    if a.v == "": Text { text: "A"; color: Theme.accent; font-size: Theme.font-body; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { enabled: SettingsStore.accent-enabled; mouse-cursor: pointer; clicked => { SettingsStore.accent = a.v; SettingsStore.command("accent", a.v); } }
                 }
             }
         }
-        SettingsSwitchRow {
-            label: @tr("Always use dark theme for calls and meetings");
-            description: @tr("IronTeams's call window follows the theme above. A separate call theme is not available yet.");
-            enabled: false;
-            checked: false;
+        ThemeChoiceRow {
+            label: @tr("Calls and meetings");
+            description: @tr("The call screen and the menus opened from it.");
+            themes: SettingsStore.themes;
+            with-same: true;
+            value: SettingsStore.call-theme;
+            picked(id) => { SettingsStore.command("call-theme", id); }
         }
     }
     SettingsSection {
@@ -715,6 +917,20 @@ export component AppearancePage inherits SettingsSections {
             button-label: @tr("Reset font size");
             clicked => { SettingsStore.command("font-scale", "1"); }
         }
+        FontChoiceRow {
+            label: @tr("Code font");
+            description: @tr("Code blocks and other fixed-width text. Inline code in messages keeps the default font.");
+            families: SettingsStore.font-families;
+            value: SettingsStore.font-code;
+            picked(v) => { SettingsStore.font-code = v; SettingsStore.command("font-code", v); }
+        }
+        FontChoiceRow {
+            label: @tr("Interface font");
+            description: @tr("Text in every window. Emoji and Arabic keep their own fonts where this one has no letters for them.");
+            families: SettingsStore.font-families;
+            value: SettingsStore.font-ui;
+            picked(v) => { SettingsStore.font-ui = v; SettingsStore.command("font-ui", v); }
+        }
     }
     SettingsSection {
         title: @tr("Layout");
@@ -733,6 +949,34 @@ export component AppearancePage inherits SettingsSections {
         }
     }
     SettingsSection {
+        title: @tr("Messages");
+        SettingsChoiceRow {
+            label: @tr("Message style");
+            description: @tr("Bubbles is the usual look. Flat and Compact draw every message, yours too, as a line with the photo and name on the left. Compact also tightens the spacing.");
+            options: [{v: "bubbles", l: @tr("Bubbles")}, {v: "flat", l: @tr("Flat")}, {v: "compact", l: @tr("Compact")}];
+            value: SettingsStore.message-style;
+            picked(v) => { SettingsStore.message-style = v; SettingsStore.command("message-style", v); }
+        }
+        SettingsSwitchRow {
+            label: @tr("Show avatars");
+            description: @tr("The sender's photo beside each message. The name still opens the profile.");
+            checked: SettingsStore.show-avatars;
+            toggled(on) => { SettingsStore.command("show-avatars", on ? "1" : "0"); }
+        }
+        SettingsSwitchRow {
+            label: @tr("Show time stamps");
+            description: @tr("The time beside the sender's name. Resting the pointer on a message shows it.");
+            checked: SettingsStore.show-timestamps;
+            toggled(on) => { SettingsStore.command("show-timestamps", on ? "1" : "0"); }
+        }
+        SettingsSwitchRow {
+            label: @tr("Show reactions");
+            description: @tr("The reactions under a message. Hiding them keeps them; you can still react from the message's hover bar.");
+            checked: SettingsStore.show-reactions;
+            toggled(on) => { SettingsStore.command("show-reactions", on ? "1" : "0"); }
+        }
+    }
+    SettingsSection {
         title: @tr("App bar");
         SettingsSwitchRow {
             label: @tr("Show app names");
@@ -742,9 +986,23 @@ export component AppearancePage inherits SettingsSections {
         }
         SettingsSwitchRow {
             label: @tr("Auto collapse app bar");
-            description: @tr("Not available in IronTeams yet.");
-            enabled: false;
-            checked: false;
+            description: @tr("Shows only the icons while the window is narrow.");
+            checked: AppsStore.auto-collapse;
+            toggled(on) => { AppsStore.auto-collapse = on; SettingsStore.command("rail-auto", on ? "1" : "0"); }
+        }
+    }
+    SettingsSection {
+        title: @tr("App bar order");
+        description: @tr("Move the app bar's icons up or down and hide the ones you do not use. Chat always stays. Apps pinned from Teams are moved with a right click on their icon.");
+        for f[i] in AppsStore.rail-fixed: SettingsOrderRow {
+            label: RailItems.label(f.key);
+            shown: f.shown;
+            can-hide: !f.locked;
+            first: i == 0;
+            last: i == AppsStore.rail-fixed.length - 1;
+            up => { SettingsStore.command("rail-move", f.key + "\u{1f}up"); }
+            down => { SettingsStore.command("rail-move", f.key + "\u{1f}down"); }
+            toggled(on) => { SettingsStore.command("rail-show", f.key + "\u{1f}" + (on ? "1" : "0")); }
         }
     }
 }

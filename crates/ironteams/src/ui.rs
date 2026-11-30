@@ -8,16 +8,18 @@ pub use composer_apps::wire as install_composer_apps;
 pub use voice::wire as install_voice;
 
 use crate::data::{
-    AttachmentData, ChatData, HeaderData, MeetingCardData, MsgData, Pixels, RecipientData, Scroll,
-    TeamData,
+    AttachmentData, ChatData, HeaderData, InlineImageData, MeetingCardData, MsgData, Pixels,
+    RecipientData, Scroll, TeamData,
 };
 use crate::markdown::{PostKind, Segment};
 use crate::reactions;
+use crate::support::inline_images;
 use crate::ui_api::UiHandle;
 use crate::{
     AppWindow, BodyPart, ChannelRow, ChatRow, ComposerEmoji, EmojiItem, FileItem, ImageItem,
-    LinkCard, LoopCard, MeetingCard, MeetingPerson, Msg, PendingAttachment, PostBlock, QuoteItem,
-    ReactionItem, Reactor, ReaderItem, Recipient, TeamRow, VideoClipItem, VoiceItem,
+    InlineImage, InlineImageStore, LinkCard, LoopCard, MeetingCard, MeetingPerson, Msg,
+    PendingAttachment, PostBlock, QuoteItem, ReactionItem, Reactor, ReaderItem, Recipient, TeamRow,
+    VideoClipItem, VoiceItem,
 };
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, StyledText, VecModel};
 use std::cell::RefCell;
@@ -31,6 +33,7 @@ pub(crate) mod call_direct;
 #[cfg(feature = "calls")]
 pub(crate) mod calls_page;
 mod channels;
+mod chat_note;
 mod clip;
 mod composer_apps;
 pub(crate) mod drive;
@@ -38,6 +41,7 @@ mod engage;
 mod find;
 mod gifs;
 mod lists;
+pub(crate) mod mcp_access;
 mod media;
 pub(crate) mod message_toast;
 mod model_sync;
@@ -49,6 +53,7 @@ pub(crate) mod popout;
 mod remind;
 pub(crate) mod row_fingerprint;
 pub(crate) mod settings;
+mod split;
 mod teams;
 pub(crate) mod topbar;
 mod voice;
@@ -112,6 +117,11 @@ fn rgb(c: u32) -> Color {
     Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
+/// A theme token colour, `0xRRGGBBAA`.
+fn rgba(c: u32) -> Color {
+    Color::from_argb_u8(c as u8, (c >> 24) as u8, (c >> 16) as u8, (c >> 8) as u8)
+}
+
 fn img(p: &Option<Pixels>) -> (Image, bool) {
     match p {
         Some(px) => (Image::from_rgba8(px.clone()), true),
@@ -170,6 +180,7 @@ fn chat_row(c: ChatData) -> ChatRow {
         mention: c.mention,
         group: c.group,
         muted: c.muted,
+        muted_until: c.muted_until.into(),
         channel: c.channel,
         presence: c.presence.into(),
         person: c.person.into(),
@@ -265,6 +276,21 @@ fn msg(m: MsgData) -> Msg {
     let (avatar, has_avatar) = img(&m.avatar);
     let readers = readers(&m.receipt_readers);
     let subject_rtl = render::text_direction(&m.subject) == Some(render::Dir::Rtl);
+    // A message that is only a theme share line gets a chip with a Preview button.
+    let (theme_name, theme_nav, theme_content, theme_accent, theme_line) =
+        match crate::markdown::theme_chip(&m.plain) {
+            Some(t) => {
+                let chip_colour = |c: appearance::Rgb| Color::from_rgb_u8(c.r, c.g, c.b);
+                (
+                    SharedString::from(t.name),
+                    chip_colour(t.nav),
+                    chip_colour(t.content),
+                    chip_colour(t.accent),
+                    SharedString::from(t.line),
+                )
+            }
+            None => Default::default(),
+        };
     Msg {
         id: m.id.into(),
         sender: m.sender.into(),
@@ -438,6 +464,11 @@ fn msg(m: MsgData) -> Msg {
                 .collect(),
         ),
         meeting: model(m.meeting.into_iter().map(meeting_card).collect()),
+        theme_name,
+        theme_nav,
+        theme_content,
+        theme_accent,
+        theme_line,
     }
 }
 
@@ -474,9 +505,18 @@ fn recipient(r: RecipientData) -> Recipient {
     }
 }
 
-fn picker_model(query: &str) -> ModelRc<EmojiItem> {
+/// The "More reactions" rows for `query`, in the saved skin tone `tone`.
+fn picker_model(query: &str, tone: i32) -> ModelRc<EmojiItem> {
+    emoji_model(reactions::picker_items(
+        query,
+        u8::try_from(tone).unwrap_or(0),
+    ))
+}
+
+/// Reaction cells as the UI's `EmojiItem` rows.
+fn emoji_model(items: Vec<reactions::PickerItem>) -> ModelRc<EmojiItem> {
     model(
-        reactions::picker_items(query)
+        items
             .into_iter()
             .map(|i| EmojiItem {
                 key: i.key.into(),
@@ -492,12 +532,13 @@ pub fn install_local(window: &AppWindow) {
     crate::support::watchdog::start_ui();
     crate::loop_compose::install_local(window);
     palette::wire(window);
+    find::wire(window);
     message_toast::install_local(window);
-    window.set_picker_items(picker_model(""));
+    window.set_picker_items(picker_model("", window.get_skin_tone()));
     let weak = window.as_weak();
     window.on_picker_search(move |q| {
         if let Some(w) = weak.upgrade() {
-            w.set_picker_items(picker_model(&q));
+            w.set_picker_items(picker_model(&q, w.get_skin_tone()));
         }
     });
 }
@@ -542,10 +583,33 @@ impl UiHandle {
         self.transient(text, true);
     }
 
+    /// The "no browser found" notice with its two buttons, "Choose browser…" and "Get Chrome"
+    /// (drawn by `NoticeBanner`, which shows its own translated copy of `text`). It stays until
+    /// closed or replaced: the user needs time to pick.
+    pub fn banner_browser_help(&self, text: String) {
+        self.run(move |w| {
+            w.set_banner_action(SharedString::new());
+            w.set_banner_info(false);
+            w.set_banner(text.into());
+            w.set_banner_browser_help(true);
+        });
+    }
+
+    /// The ffmpeg download offer and its progress (Linux): an info banner that stays until it is
+    /// replaced or closed. Its `button`, unless empty, starts the download.
+    pub fn ffmpeg_banner(&self, text: String, button: String) {
+        self.run(move |w| {
+            // The browser notice has its own buttons and text: it must not stay on top of this one.
+            w.set_banner_browser_help(false);
+            settings::ffmpeg_banner(&w, text, &button);
+        });
+    }
+
     fn transient(&self, text: String, info: bool) {
         let text = crate::support::error_text::plain_banner(&text);
         self.run(move |w| {
             let shown: SharedString = text.into();
+            w.set_banner_browser_help(false);
             w.set_banner_action(SharedString::new());
             w.set_banner_info(info);
             w.set_banner(shown.clone());
@@ -584,6 +648,25 @@ impl UiHandle {
         self.run(move |w| w.set_loading_progress(read.min(i32::MAX as usize) as i32));
     }
 
+    /// A jump stopped because a page could not be read, after `read` messages (`None`: no
+    /// error): the loading line becomes "Couldn't read older messages (N read)" with Retry.
+    pub fn nav_error(&self, read: Option<usize>) {
+        let read = read.map_or(-1, |r| r.min(i32::MAX as usize) as i32);
+        self.run(move |w| w.set_nav_error(read));
+    }
+
+    /// "Jump to first" has nowhere to go: the open chat's first message is the list's top row.
+    pub fn at_first(&self, on: bool) {
+        self.run(move |w| w.set_at_first(on));
+    }
+
+    /// The list holds a window anchored on an older message (a jump's target), not the newest
+    /// rows: it asks for newer rows near its bottom edge (`load-newer`) and is never at the
+    /// newest message.
+    pub fn window_anchored(&self, on: bool) {
+        self.run(move |w| w.set_window_anchored(on));
+    }
+
     /// The open chat or channel is reading its newest page.
     pub fn loading_latest(&self, on: bool) {
         self.run(move |w| w.set_loading_latest(on));
@@ -620,6 +703,44 @@ impl UiHandle {
                     })
                     .collect(),
             ));
+        });
+    }
+
+    /// The images placed between the composer's lines, by slot.
+    pub fn inline_images(&self, images: Vec<InlineImageData>) {
+        self.run(move |w| {
+            w.global::<InlineImageStore>().set_images(model(
+                images
+                    .into_iter()
+                    .map(|i| InlineImage {
+                        preview: img(&i.thumb).0,
+                        live: i.live,
+                    })
+                    .collect(),
+            ));
+        });
+    }
+
+    /// Puts the line of the image in `slot` into the composer at its cursor, and the cursor after
+    /// it (docs/designs/composer-inline-images.md). The engine hears of the new text as of any
+    /// edit, once this update is done (it may be running inside the engine's own command).
+    pub fn insert_inline_image(&self, slot: u32) {
+        self.run(move |w| {
+            let store = w.global::<InlineImageStore>();
+            let caret = usize::try_from(store.get_caret()).unwrap_or(0);
+            let (text, caret) = inline_images::insert(&w.get_draft(), caret, slot);
+            let caret = i32::try_from(caret).unwrap_or(i32::MAX);
+            w.set_draft(text.into());
+            // Read by the next image at once, before the composer reports its cursor.
+            store.set_caret(caret);
+            store.set_place(caret);
+            store.set_place_tick(store.get_place_tick() + 1);
+            let weak = w.as_weak();
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                if let Some(w) = weak.upgrade() {
+                    w.invoke_draft_edited(w.get_draft());
+                }
+            });
         });
     }
 
@@ -665,17 +786,33 @@ impl UiHandle {
     /// Saved composer preferences: Enter behavior, emoji skin tone and the recent emoji row.
     pub fn prefs(&self, enter_sends: bool, skin_tone: u8, recent: Vec<String>) {
         self.run(move |w| {
+            let recent: Vec<ComposerEmoji> = recent
+                .into_iter()
+                .map(|ch| ComposerEmoji {
+                    ch: ch.into(),
+                    name: SharedString::new(),
+                })
+                .collect();
             w.set_enter_sends(enter_sends);
             w.set_skin_tone(skin_tone.into());
-            w.set_recent_emoji(model(
-                recent
-                    .into_iter()
-                    .map(|ch| ComposerEmoji {
-                        ch: ch.into(),
-                        name: SharedString::new(),
-                    })
-                    .collect(),
-            ));
+            w.set_recent_emoji(model(recent.clone()));
+            // The editor of a sent message is a composer too, and follows the same settings.
+            let edit = w.global::<crate::EditStore>();
+            edit.set_enter_sends(enter_sends);
+            edit.set_skin_tone(skin_tone.into());
+            edit.set_recent_emoji(model(recent));
+        });
+    }
+
+    /// The editor of a sent message opens in its row (`id`) with `text`, or closes (`id` empty).
+    pub fn inline_edit(&self, id: String, text: String) {
+        self.run(move |w| {
+            let edit = w.global::<crate::EditStore>();
+            edit.set_draft(text.into());
+            if id.is_empty() {
+                edit.set_focused(false);
+            }
+            edit.set_id(id.into());
         });
     }
 
@@ -996,7 +1133,29 @@ impl UiHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::readers;
+    use super::{msg, readers};
+    use crate::ui::row_fingerprint::sample_row;
+
+    #[test]
+    fn a_theme_line_gets_a_chip_and_a_malformed_line_none() {
+        const LINE: &str = "ironteams-theme:1:Night shift:#1d2b45,#e6ecf5,#2f4a75,#ffffff,#1c2430,#2f6fd6,#1f57b8,#d93f3f";
+        let chip = msg(sample_row("1", LINE));
+        assert_eq!(chip.theme_name, "Night shift");
+        assert_eq!(chip.theme_line, LINE);
+        assert_eq!(chip.theme_nav, slint::Color::from_rgb_u8(0x1d, 0x2b, 0x45));
+        assert_eq!(
+            chip.theme_accent,
+            slint::Color::from_rgb_u8(0x2f, 0x6f, 0xd6)
+        );
+        let inside = format!("look: {LINE}");
+        for text in [
+            "plain words",
+            inside.as_str(),
+            "ironteams-theme:1:Night shift:#1d2b45",
+        ] {
+            assert_eq!(msg(sample_row("2", text)).theme_name, "", "{text}");
+        }
+    }
 
     #[test]
     fn every_reader_reaches_the_model_with_a_full_name() {

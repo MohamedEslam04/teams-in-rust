@@ -7,6 +7,109 @@ import { Pill } from "../atoms/chip.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
 import { Theme } from "../tokens/theme.slint";
 
+// The self-update in the top bar, on every screen: "Updating 45%" with a thin bar while it
+// downloads, "Restart to update" once it is ready, "Update failed" for a few seconds. A narrow
+// window keeps the icon and the bar; the accessible text carries the words. The two kinds below
+// differ in their accessible role, which cannot change while the chip lives.
+component UpdateChipBody inherits Rectangle {
+    in property <bool> narrow;
+    // The download's percent, or -1 when it is not downloading.
+    in property <int> progress: -1;
+    in property <bool> ready;
+    in property <bool> failed;
+    callback clicked();
+    property <bool> downloading: root.progress >= 0;
+    property <length> pad: 10px;
+    // No percent until the download reports one: a download that has not moved says "Updating…".
+    out property <string> label: root.ready ? @tr("Restart to update")
+        : root.failed ? @tr("Update failed")
+        : root.progress > 0 ? @tr("Updating {}%", root.progress)
+        : @tr("Updating…");
+    height: 28px;
+    width: root.pad * 2 + 14px + (root.narrow ? 0px : 6px + lbl.preferred-width);
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    // The pill clips the progress bar to its rounded corners; the tooltip below must not be clipped.
+    Rectangle {
+        border-radius: 14px;
+        clip: true;
+        background: root.ready ? (touch.has-hover ? Theme.accent-strong : Theme.accent)
+            : root.failed ? Theme.danger-soft
+            : (touch.has-hover ? Theme.accent-muted : Theme.accent-soft);
+        HorizontalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            spacing: root.narrow ? 0px : 6px;
+            Image {
+                source: root.downloading ? @image-url("../icons/download.svg") : @image-url("../icons/sync.svg");
+                colorize: root.ready ? Theme.on-accent : root.failed ? Theme.danger-text : Theme.accent;
+                width: 14px;
+                height: 14px;
+                y: 7px;
+            }
+            lbl := Text {
+                visible: !root.narrow;
+                // The layout gives it no room when narrow, so it does not stick out of the pill.
+                max-width: root.narrow ? 0px : 10000px;
+                text: root.label;
+                color: root.ready ? Theme.on-accent : root.failed ? Theme.danger-text : Theme.fg;
+                font-size: 12px * Theme.font-scale;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+        // The download's progress, from the start edge of the chip.
+        Rectangle {
+            visible: root.downloading;
+            height: 3px;
+            y: root.height - self.height;
+            width: root.width * max(root.progress, 0) / 100;
+            x: Theme.rtl ? root.width - self.width : 0px;
+            background: Theme.accent;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    // A narrow chip has no words: a tooltip beside it carries them while the pointer rests on it.
+    // It sits inside the bar's height, since the page below is drawn over anything lower.
+    if root.narrow && touch.has-hover: Rectangle {
+        y: (root.height - self.height) / 2;
+        x: Theme.rtl ? root.width + 6px : -self.width - 6px;
+        z: 100;
+        width: tip.preferred-width + 16px;
+        height: tip.preferred-height + 10px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Theme.content.border;
+        background: Theme.content.surface;
+        tip := Text {
+            text: root.label;
+            color: Theme.content.fg;
+            font-size: 12px * Theme.font-scale;
+        }
+    }
+}
+
+// While downloading: a progress indicator whose value is the percent; a click opens About.
+component UpdateProgressChip inherits UpdateChipBody {
+    progress: SettingsStore.update-progress;
+    accessible-role: progress-indicator;
+    accessible-description: root.progress > 0 ? @tr("Downloading IronTeams {}", "\{root.progress}%") : @tr("Downloading IronTeams…");
+    accessible-value: "\{root.progress}";
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    clicked => { SettingsStore.show("about"); }
+}
+
+// Once ready, "Restart to update"; after a failure, "Update failed" (a click opens About).
+component UpdateActionChip inherits UpdateChipBody {
+    ready: SettingsStore.update-ready;
+    failed: !SettingsStore.update-ready;
+    accessible-role: button;
+    clicked => {
+        if SettingsStore.update-ready { SettingsStore.command("restart-update", ""); } else { SettingsStore.show("about"); }
+    }
+}
+
 export component AppTopBar inherits Rectangle {
     in property <bool> connected;
     in property <string> me-initials;
@@ -31,7 +134,7 @@ export component AppTopBar inherits Rectangle {
         NavButtons { }
         top-search := TopSearch { }
         Rectangle { horizontal-stretch: 1; }
-        if !root.connected: Text { text: @tr("Reconnecting…"); color: #ffb900; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+        if !root.connected: Text { text: @tr("Reconnecting…"); color: Theme.warning; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
         // Focus mode (banners held back, this device only): click to turn it off.
         if SettingsStore.focus-on: Pill {
             y: 11px;
@@ -39,6 +142,15 @@ export component AppTopBar inherits Rectangle {
             active: true;
             accessible-description: SettingsStore.focus-label();
             clicked => { SettingsStore.command("focus", "0"); }
+        }
+        // Only a copy that updates itself has anything to show.
+        if SettingsStore.update-progress >= 0 && !SettingsStore.update-ready: UpdateProgressChip {
+            y: 10px;
+            narrow: root.window-width < 1000px;
+        }
+        if SettingsStore.update-ready || (SettingsStore.update-failed && SettingsStore.update-progress < 0): UpdateActionChip {
+            y: 10px;
+            narrow: root.window-width < 1000px;
         }
         MoreButton { y: 9px; }
         Avatar { initials: root.me-initials; img: SettingsStore.me-photo; has-img: SettingsStore.me-has-photo; presence: SettingsStore.me-presence; size: 30px; y: 9px;

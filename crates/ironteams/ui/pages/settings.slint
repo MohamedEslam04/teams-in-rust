@@ -10,12 +10,17 @@ import { SettingsStore, SFind } from "../stores/settings_store.slint";
 import { SNavItem, SRadio } from "../molecules/settings_widgets.slint";
 import { SettingsLinkRow, SettingsMetrics, SettingsNote, SettingsSection } from "../molecules/settings_kit.slint";
 import { Space } from "../tokens/space.slint";
+import { ShortcutsPage } from "settings_shortcuts.slint";
 import { AboutPage, AccessibilityPage, AccountsPage, AppearancePage, CallsSettingsPage, ChatsPage, DevicesPage, FilesPage, GeneralPage, NotificationsPage, PermissionsPage, PrivacyPage, StoragePage } from "settings_pages.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Field, FieldVariant } from "../atoms/field.slint";
 import { Switch, SwitchVariant } from "../atoms/check.slint";
+import { CountBadge } from "../atoms/chip.slint";
+import { EmojiPanel } from "../organisms/composer_popups.slint";
+import { Fixed } from "../tokens/fixed.slint";
+import { ImportThemeLayer, RenameThemeLayer, ThemeEditorLayer, ThemeTileMenuLayer } from "../organisms/theme_editor.slint";
 
-export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, SOrg, SDevice, SAppPerm, SFind } from "../stores/settings_store.slint";
+export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted } from "../stores/settings_store.slint";
 
 export component SettingsPage inherits Rectangle {
     background: Theme.main;
@@ -24,14 +29,29 @@ export component SettingsPage inherits Rectangle {
     // Chats › "Press Enter to send": the composer's own setting, kept by the window.
     in property <bool> enter-sends: true;
     callback set-enter-sends(bool);
+    // Chats > Quick reactions: the slot, and where under it the picker opens.
+    callback pick-quick-reaction(int, length, length);
     // A Find result opened a page: the row of that setting reports its place (settings_widgets),
     // and the page scrolls it into view.
     property <length> want-y: SettingsStore.target-y;
     changed want-y => {
         if self.want-y >= 0 {
             sv.content-y = -clamp(self.want-y - sv.absolute-position.y - sv.content-y - 24px, 0px, max(0px, sv.content-height - sv.height));
+            root.scrolled-page = SettingsStore.page;
             SettingsStore.target-y = -1px;
         }
+    }
+    // A page opens at its top: the column would keep the scroll of the page before (Appearance
+    // scrolled to a row, then Devices opens with its Speaker rows above the window). Not when
+    // a Find result has just scrolled the new page to its row (both changes can be handled in
+    // one go, in either order).
+    property <string> scrolled-page;
+    property <string> shown-page: SettingsStore.page;
+    changed shown-page => {
+        if root.scrolled-page != SettingsStore.page {
+            sv.content-y = 0px;
+        }
+        root.scrolled-page = "";
     }
     // Swallow clicks so the views underneath do not get them.
     TouchArea { }
@@ -56,7 +76,7 @@ export component SettingsPage inherits Rectangle {
             // The page list.
             Rectangle {
                 width: root.narrow ? 200px : 260px;
-                background: Theme.sidebar;
+                background: Theme.panel;
                 VerticalLayout {
                     padding: 12px;
                     spacing: 4px;
@@ -109,6 +129,7 @@ export component SettingsPage inherits Rectangle {
                         {key: "notifications", label: @tr("Notifications and activity"), icon: @image-url("../icons/activity.svg")},
                         {key: "appearance", label: @tr("Appearance"), icon: @image-url("../icons/eye.svg")},
                         {key: "accessibility", label: @tr("Accessibility"), icon: @image-url("../icons/people.svg")},
+                        {key: "shortcuts", label: @tr("Keyboard shortcuts"), icon: @image-url("../icons/shortcut.svg")},
                         {key: "devices", label: @tr("Devices"), icon: @image-url("../icons/video.svg")},
                         {key: "calls", label: @tr("Calls"), icon: @image-url("../icons/call-direct.svg")},
                         {key: "files", label: @tr("Files and links"), icon: @image-url("../icons/file.svg")},
@@ -158,7 +179,7 @@ export component SettingsPage inherits Rectangle {
                             }
                             if SettingsStore.query == "": Text {
                                 horizontal-alignment: Theme.start-align;
-                                text: SettingsStore.page == "general" ? @tr("General") : SettingsStore.page == "chats" ? @tr("Chats and channels") : SettingsStore.page == "accounts" ? @tr("Accounts and orgs") : SettingsStore.page == "privacy" ? @tr("Privacy") : SettingsStore.page == "notifications" ? @tr("Notifications and activity") : SettingsStore.page == "appearance" ? @tr("Appearance") : SettingsStore.page == "accessibility" ? @tr("Accessibility") : SettingsStore.page == "devices" ? @tr("Devices") : SettingsStore.page == "calls" ? @tr("Calls") : SettingsStore.page == "files" ? @tr("Files and links") : SettingsStore.page == "storage" ? @tr("Storage") : SettingsStore.page == "permissions" ? @tr("App permissions") : @tr("About");
+                                text: SettingsStore.page == "general" ? @tr("General") : SettingsStore.page == "chats" ? @tr("Chats and channels") : SettingsStore.page == "accounts" ? @tr("Accounts and orgs") : SettingsStore.page == "privacy" ? @tr("Privacy") : SettingsStore.page == "notifications" ? @tr("Notifications and activity") : SettingsStore.page == "appearance" ? @tr("Appearance") : SettingsStore.page == "accessibility" ? @tr("Accessibility") : SettingsStore.page == "shortcuts" ? @tr("Keyboard shortcuts") : SettingsStore.page == "devices" ? @tr("Devices") : SettingsStore.page == "calls" ? @tr("Calls") : SettingsStore.page == "files" ? @tr("Files and links") : SettingsStore.page == "storage" ? @tr("Storage") : SettingsStore.page == "permissions" ? @tr("App permissions") : @tr("About");
                                 color: Theme.fg;
                                 font-size: Theme.font-title;
                                 font-weight: 700;
@@ -170,12 +191,14 @@ export component SettingsPage inherits Rectangle {
                             if SettingsStore.query == "" && SettingsStore.page == "chats": ChatsPage {
                                 enter-sends: root.enter-sends;
                                 set-enter-sends(on) => { root.set-enter-sends(on); }
+                                pick-quick-reaction(slot, x, y) => { root.pick-quick-reaction(slot, x, y); }
                             }
                             if SettingsStore.query == "" && SettingsStore.page == "accounts": AccountsPage { }
                             if SettingsStore.query == "" && SettingsStore.page == "privacy": PrivacyPage { }
                             if SettingsStore.query == "" && SettingsStore.page == "notifications": NotificationsPage { }
                             if SettingsStore.query == "" && SettingsStore.page == "appearance": AppearancePage { }
                             if SettingsStore.query == "" && SettingsStore.page == "accessibility": AccessibilityPage { }
+                            if SettingsStore.query == "" && SettingsStore.page == "shortcuts": ShortcutsPage { }
                             if SettingsStore.query == "" && SettingsStore.page == "devices": DevicesPage { }
                             if SettingsStore.query == "" && SettingsStore.page == "calls": CallsSettingsPage { }
                             if SettingsStore.query == "" && SettingsStore.page == "files": FilesPage { }
@@ -207,6 +230,16 @@ export component SettingsPage inherits Rectangle {
             }
         }
     }
+    // The custom theme dialogs, above the page.
+    if SettingsStore.editor-open: ThemeEditorLayer { width: root.width; height: root.height; }
+    if SettingsStore.import-open: ImportThemeLayer { width: root.width; height: root.height; }
+    if SettingsStore.rename-id != "": RenameThemeLayer { width: root.width; height: root.height; }
+    // The "..." menu of a theme tile.
+    if SettingsStore.tile-menu-id != "": ThemeTileMenuLayer {
+        width: root.width;
+        height: root.height;
+        close => { SettingsStore.tile-menu-id = ""; keys.focus(); }
+    }
     init => { keys.focus(); }
 }
 
@@ -232,7 +265,7 @@ component PresenceIcon inherits Rectangle {
     // Available: a white check.
     if root.status == "Available" || root.status == "AvailableIdle": Icon {
         source: @image-url("../icons/check.svg");
-        tint: #ffffff;
+        tint: Fixed.white;
         width: root.size * 0.72;
         height: root.size * 0.72;
         x: root.size * 0.14;
@@ -253,7 +286,7 @@ component PresenceIcon inherits Rectangle {
         y: root.size * 0.43;
         width: root.size * 0.56;
         height: root.size * 0.14;
-        background: #ffffff;
+        background: Fixed.white;
     }
     // A clock: its hands.
     if root.clock: Rectangle {
@@ -261,14 +294,14 @@ component PresenceIcon inherits Rectangle {
         y: root.size * 0.22;
         width: root.size * 0.14;
         height: root.size * 0.35;
-        background: #ffffff;
+        background: Fixed.white;
     }
     if root.clock: Rectangle {
         x: root.size * 0.43;
         y: root.size * 0.43;
         width: root.size * 0.33;
         height: root.size * 0.14;
-        background: #ffffff;
+        background: Fixed.white;
     }
 }
 
@@ -341,13 +374,72 @@ component FlyPanel inherits Rectangle {
     border-width: 1px;
     border-color: Theme.border;
     drop-shadow-blur: 8px;
-    drop-shadow-color: #00000080;
+    drop-shadow-color: Fixed.black-80;
     // Keeps clicks on the flyout from closing the menu.
     TouchArea { }
     lay := VerticalLayout {
         padding: FlyMetrics.padding;
         spacing: 0px;
         @children
+    }
+}
+
+// A row of the card's Accounts section: the photo or initials, the name and sign-in name, the
+// unread count the account had when it last ran, and a check mark on the active one. `indent`
+// makes it an organisation row under the active account (no photo, no sign-in name).
+component AccountMenuRow inherits Rectangle {
+    in property <string> name;
+    in property <string> detail;
+    in property <string> initials;
+    in property <image> img;
+    in property <bool> has-img: false;
+    in property <int> unread: 0;
+    in property <bool> active: false;
+    in property <bool> indent: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: root.indent ? 30px : 44px;
+    border-radius: 4px;
+    background: t.has-hover && root.enabled && !root.active ? Theme.surface-hover : transparent;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-enabled: root.enabled;
+    accessible-value: root.unread > 0 ? @tr("{} unread", root.unread) : "";
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " { root.clicked(); return accept; }
+            reject
+        }
+    }
+    t := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: root.indent ? 52px : 12px;
+        padding-right: 10px;
+        spacing: 10px;
+        if !root.indent: Avatar {
+            initials: root.initials;
+            img: root.img;
+            has-img: root.has-img;
+            size: 28px;
+            y: (parent.height - self.height) / 2;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.name; color: Theme.fg; font-size: Theme.font-body; font-weight: root.active ? 700 : 400; overflow: elide; accessible-role: none; }
+            if root.detail != "": Text { text: root.detail; color: Theme.fg-muted; font-size: Theme.font-small; overflow: elide; accessible-role: none; }
+        }
+        if root.unread > 0: CountBadge { count: root.unread; y: (parent.height - self.height) / 2; accessible-role: none; }
+        if root.active: Icon { source: @image-url("../icons/check.svg"); tint: Theme.accent; width: 16px; height: 16px; y: (parent.height - self.height) / 2; }
+    }
+    Rectangle {
+        border-radius: 4px;
+        border-width: focus.has-focus ? 1px : 0px;
+        border-color: Theme.fg;
     }
 }
 
@@ -365,6 +457,10 @@ export component ProfileMenu inherits Rectangle {
     // flyout is SettingsStore.status-open and the duration one opens from it.
     property <string> flyout: "";
     property <bool> duration-open: false;
+    // The emoji picker of the status message editor.
+    property <bool> note-emoji-open: false;
+    property <string> note-emoji-query;
+    property <int> note-emoji-tab;
     property <bool> any-flyout: root.flyout != "" || SettingsStore.status-open;
     // Where a flyout of height `h` starts: level with the row `row-y` that opened it, but inside
     // the window.
@@ -414,7 +510,7 @@ export component ProfileMenu inherits Rectangle {
             border-width: 1px;
             border-color: Theme.border;
             drop-shadow-blur: 8px;
-            drop-shadow-color: #00000080;
+            drop-shadow-color: Fixed.black-80;
             accessible-role: groupbox;
             accessible-label: @tr("Your profile");
             clip: true;
@@ -480,9 +576,9 @@ export component ProfileMenu inherits Rectangle {
                                 width: 48px;
                                 height: 48px;
                                 border-radius: 24px;
-                                background: #00000099;
+                                background: Fixed.black-99;
                                 opacity: photo-touch.has-hover || root.flyout == "photo" ? 1 : 0;
-                                Icon { source: @image-url("../icons/camera.svg"); tint: #ffffff; width: 20px; height: 20px; x: 14px; y: 14px; }
+                                Icon { source: @image-url("../icons/camera.svg"); tint: Fixed.white; width: 20px; height: 20px; x: 14px; y: 14px; }
                             }
                             photo-touch := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-flyout("photo"); } }
                         }
@@ -571,9 +667,43 @@ export component ProfileMenu inherits Rectangle {
                         padding-top: 4px;
                         spacing: 6px;
                         Text { text: SettingsStore.me-status != "" ? SettingsStore.me-status : @tr("No status message"); color: SettingsStore.me-status != "" ? Theme.fg : Theme.fg-subtle; font-size: Theme.font-body; wrap: word-wrap; accessible-role: text; accessible-label: @tr("Status message"); accessible-value: SettingsStore.me-status; }
-                        note := Field { variant: FieldVariant.settings; label: @tr("New status message"); text: SettingsStore.me-status; }
+                        if SettingsStore.me-status != "" && SettingsStore.me-status-ends != "": Text {
+                            text: @tr("Clears at {}", SettingsStore.me-status-ends);
+                            color: Theme.fg-subtle;
+                            font-size: Theme.font-small;
+                            wrap: word-wrap;
+                            accessible-role: text;
+                            accessible-label: @tr("Status message clears");
+                            accessible-value: self.text;
+                        }
+                        // The emoji goes first in the text: the button opens the picker under the field
+                        // and puts the pick at the start.
+                        HorizontalLayout {
+                            spacing: 6px;
+                            note := Field { variant: FieldVariant.settings; label: @tr("New status message"); text: SettingsStore.me-status; horizontal-stretch: 1; }
+                            VerticalLayout {
+                                alignment: end;
+                                horizontal-stretch: 0;
+                                Button {
+                                    variant: ButtonVariant.settings;
+                                    label: "🙂";
+                                    active: root.note-emoji-open;
+                                    accessible-label: @tr("Add emoji to status message");
+                                    clicked => { root.note-emoji-query = ""; root.note-emoji-open = !root.note-emoji-open; }
+                                }
+                            }
+                        }
+                        if root.note-emoji-open: EmojiPanel {
+                            height: 320px;
+                            emoji-query <=> root.note-emoji-query;
+                            emoji-tab <=> root.note-emoji-tab;
+                            skin-tone <=> SettingsStore.skin-tone;
+                            skin-tone-changed(t) => { SettingsStore.command("skin-tone", "\{t}"); }
+                            pick-emoji(ch) => { note.text = note.text == "" ? ch : ch + " " + note.text; }
+                            close-popup => { root.note-emoji-open = false; }
+                        }
                         Text { text: @tr("Clear message after"); color: Theme.fg-muted; font-size: Theme.font-small; }
-                        for d in [{v: "never", l: @tr("Never")}, {v: "today", l: @tr("Today")}, {v: "1h", l: @tr("1 hour")}, {v: "4h", l: @tr("4 hours")}, {v: "week", l: @tr("This week")}]: SRadio {
+                        for d in [{v: "never", l: @tr("Never")}, {v: "30m", l: @tr("30 minutes")}, {v: "1h", l: @tr("1 hour")}, {v: "4h", l: @tr("4 hours")}, {v: "today", l: @tr("Today")}, {v: "week", l: @tr("This week")}]: SRadio {
                             group: @tr("Clear message after");
                             label: d.l;
                             checked: SettingsStore.note-clear-after == d.v;
@@ -589,6 +719,59 @@ export component ProfileMenu inherits Rectangle {
                             Button { variant: ButtonVariant.settings; label: @tr("Save message"); clicked => { SettingsStore.command("status-note", note.text); } }
                             Button { variant: ButtonVariant.settings; label: @tr("Clear message"); clicked => { SettingsStore.command("status-note", ""); } }
                         }
+                    }
+                    // Accounts: one click switches (IronTeams starts again on the account, after
+                    // asking when a call or unsent messages would be cut short). The active
+                    // account's organisations sit under it; Add account and Manage accounts
+                    // open Settings > Accounts.
+                    FlySeparator { }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        Text { text: @tr("Accounts"); color: Theme.fg-muted; font-size: Theme.font-small; font-weight: 700; horizontal-stretch: 1; accessible-role: none; }
+                        if SettingsStore.switch-busy: Text {
+                            text: @tr("Switching…");
+                            color: Theme.fg-muted;
+                            font-size: Theme.font-small;
+                            accessible-role: text;
+                            accessible-label: @tr("Account switch");
+                            accessible-value: self.text;
+                        }
+                    }
+                    for a in SettingsStore.accounts: VerticalLayout {
+                        spacing: 0px;
+                        AccountMenuRow {
+                            name: a.name != "" ? a.name : a.label;
+                            detail: a.upn;
+                            initials: a.initials;
+                            img: SettingsStore.me-photo;
+                            has-img: a.active && SettingsStore.me-has-photo;
+                            unread: a.active ? 0 : a.unread;
+                            active: a.active;
+                            enabled: !SettingsStore.switch-busy;
+                            accessible-label: @tr("Switch to {}", self.name);
+                            clicked => { SettingsStore.command("switch-account", a.label); }
+                        }
+                        if a.active && SettingsStore.orgs.length > 1: VerticalLayout {
+                            for o in SettingsStore.orgs: AccountMenuRow {
+                                indent: true;
+                                name: o.name;
+                                active: o.active;
+                                enabled: !SettingsStore.switch-busy;
+                                accessible-label: @tr("Switch to organisation {}", o.name);
+                                clicked => { SettingsStore.command("switch-org", o.tenant); }
+                            }
+                        }
+                    }
+                    StatusMenuRow {
+                        label: @tr("Add account");
+                        icon: @image-url("../icons/plus.svg");
+                        clicked => { SettingsStore.show("accounts"); }
+                    }
+                    StatusMenuRow {
+                        label: @tr("Manage accounts");
+                        icon: @image-url("../icons/people.svg");
+                        clicked => { SettingsStore.show("accounts"); }
                     }
                     if SettingsStore.confirm-sign-out: VerticalLayout {
                         padding-left: 12px;
@@ -711,4 +894,56 @@ export component ProfileMenu inherits Rectangle {
         }
     }
     init => { menu-keys.focus(); }
+}
+
+// The account switch's question: what switching now would cut short (a call, a recording,
+// unsent messages, uploads), over a scrim. Switch goes on; Cancel leaves everything as it was.
+export component SwitchConfirmLayer inherits Rectangle {
+    background: Theme.scrim;
+    TouchArea { }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { SettingsStore.command("switch-cancel", ""); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: max(8px, (root.height - self.height) / 2);
+        width: min(400px, root.width - 32px);
+        height: box.preferred-height;
+        border-radius: 8px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: Theme.scrim;
+        accessible-role: groupbox;
+        accessible-label: @tr("Switch account?");
+        // Keeps clicks on the dialog from reaching the scrim.
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Text { text: @tr("Switch account?"); color: Theme.fg; font-size: Theme.font-heading; font-weight: 700; accessible-role: none; }
+            Text { text: @tr("IronTeams restarts on the other account. Your drafts are saved."); color: Theme.fg-muted; font-size: Theme.font-small; wrap: word-wrap; accessible-role: none; }
+            for line in SettingsStore.switch-confirm-lines: Text {
+                text: "• " + line;
+                color: Theme.fg;
+                font-size: Theme.font-body;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: @tr("Will happen");
+                accessible-value: line;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                padding-top: 4px;
+                Button { variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.command("switch-cancel", ""); } }
+                Button { variant: ButtonVariant.settings; label: @tr("Switch"); primary: true; clicked => { SettingsStore.command("switch-confirm", ""); } }
+            }
+        }
+    }
+    init => { keys.focus(); }
 }

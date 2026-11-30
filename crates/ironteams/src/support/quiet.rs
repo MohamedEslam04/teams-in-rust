@@ -14,7 +14,7 @@
 //! 3. a message the Teams settings already banner shows a normal banner; one that would not
 //!    (muted chat, type switched off) still shows if a keyword matched.
 
-use appearance::general::{FOCUS_FOREVER, FocusDuration, GeneralPrefs, QuietHoursPrefs};
+use appearance::general::{FOCUS_FOREVER, FocusDuration, GeneralPrefs, QuietHoursPrefs, in_window};
 use chrono::{Datelike, NaiveDateTime, Timelike};
 use std::sync::Mutex;
 
@@ -94,17 +94,18 @@ pub fn should_banner<'a>(
 /// Saturday if Friday is ticked). Equal start and end mean no window.
 pub fn in_quiet_hours(now: NaiveDateTime, q: &QuietHoursPrefs) -> bool {
     let (start, end) = (q.start_min.min(1439), q.end_min.min(1439));
-    if !q.enabled || start == end {
+    let minute = (now.hour() * 60 + now.minute()) as u16;
+    if !q.enabled || !in_window(start, end, minute) {
         return false;
     }
     let day = now.weekday().num_days_from_monday() as usize;
-    let minute = (now.hour() * 60 + now.minute()) as u16;
-    let on = |d: usize| q.days[d % 7];
-    if start < end {
-        on(day) && (start..end).contains(&minute)
+    // An over-midnight window belongs to the day it starts on.
+    let owner = if start < end || minute >= start {
+        day
     } else {
-        (on(day) && minute >= start) || (on(day + 6) && minute < end)
-    }
+        day + 6
+    };
+    q.days[owner % 7]
 }
 
 /// Focus mode is on while its end time is in the future.
@@ -225,6 +226,26 @@ pub fn persist_focus(until_ms: Option<i64>) {
     if let Err(err) = prefs.save_to(&path) {
         tracing::warn!(%err, "could not save Focus mode");
     }
+}
+
+/// Saves the browser the user chose for Teams apps (`None` forgets it) into the general
+/// preferences file. Done like [`persist_focus`], on the file itself: the Settings copy of the
+/// preferences keeps whatever the file says (`Local::save_general`).
+pub fn persist_browser(browser: Option<&std::path::Path>) -> anyhow::Result<()> {
+    let paths = session::Paths::new()?;
+    persist_browser_to(
+        &paths.config_dir.join(appearance::general::FILE_NAME),
+        browser,
+    )
+}
+
+fn persist_browser_to(
+    path: &std::path::Path,
+    browser: Option<&std::path::Path>,
+) -> anyhow::Result<()> {
+    let mut prefs = GeneralPrefs::load_from(path);
+    prefs.browser_path = browser.map(|b| b.to_string_lossy().into_owned());
+    Ok(prefs.save_to(path)?)
 }
 
 /// The general preferences as saved on disk (defaults when there is no config dir).
@@ -574,5 +595,39 @@ mod tests {
         set_focus(None);
         assert_eq!(focus_until(&saved), None);
         assert_eq!(focus_override(), Some(None));
+    }
+
+    #[test]
+    fn the_chosen_browser_is_saved_next_to_the_other_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(appearance::general::FILE_NAME);
+        let before = GeneralPrefs {
+            language: Some("ar".into()),
+            keyword_alerts: vec!["deploy".into()],
+            ..Default::default()
+        };
+        before.save_to(&file).unwrap();
+        let chrome = std::path::Path::new("/opt/google/chrome/chrome");
+        persist_browser_to(&file, Some(chrome)).unwrap();
+        let saved = GeneralPrefs::load_from(&file);
+        assert_eq!(saved.browser_path.as_deref(), chrome.to_str());
+        assert_eq!(
+            GeneralPrefs {
+                browser_path: None,
+                ..saved
+            },
+            before,
+            "the other preferences are untouched"
+        );
+        // Forgetting it.
+        persist_browser_to(&file, None).unwrap();
+        assert_eq!(GeneralPrefs::load_from(&file), before);
+        // A folder that does not exist yet is created.
+        let nested = dir
+            .path()
+            .join("new/config")
+            .join(appearance::general::FILE_NAME);
+        persist_browser_to(&nested, Some(chrome)).unwrap();
+        assert!(GeneralPrefs::load_from(&nested).browser_path.is_some());
     }
 }

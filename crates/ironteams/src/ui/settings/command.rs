@@ -1,7 +1,11 @@
 use super::*;
+use appearance::themes::{self, Switch, ThemeChoice};
 
 /// One command from the page. Runs on the UI thread.
 pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
+    if super::themes::command(shared, w, name, arg) {
+        return;
+    }
     let g = w.global::<SettingsStore>();
     let parts: Vec<&str> = arg.split('\u{1f}').collect();
     match name {
@@ -24,6 +28,9 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             if arg == "storage" {
                 open_storage(w, shared);
             }
+            if arg == "appearance" {
+                push_font_families(w);
+            }
         }
         "close" => {
             let mut c = shared.borrow_mut();
@@ -32,6 +39,8 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
         "profile" => {
             let mut c = shared.borrow_mut();
             push_profile(w, &c);
+            // The menu's Accounts section, with the unread counts saved since.
+            push_accounts(w, &c);
             request_load(&mut c, false);
         }
         "query" => {
@@ -47,17 +56,137 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             ));
         }
         // --- Appearance ---
-        "theme" | "accent" | "density" | "font-step" | "font-scale" => {
+        "theme" | "theme-pick" | "theme-mode" | "theme-slot" | "theme-time" | "reset-theme" => {
+            let mut c = shared.borrow_mut();
+            let current = c.local.theme_choice();
+            let slot = parts.first().copied().unwrap_or("");
+            let value = parts.get(1).copied().unwrap_or("");
+            let choice = match name {
+                // The palette's "Toggle dark/light theme" and the screenshot tests.
+                "theme" => match arg {
+                    "light" => Some(ThemeChoice::Fixed(themes::LIGHT_ID.into())),
+                    "dark" => Some(ThemeChoice::Fixed(themes::DARK_ID.into())),
+                    _ => Some(themes::default_choice()),
+                },
+                "theme-pick" => Some(ThemeChoice::Fixed(arg.to_string())),
+                "theme-mode" => {
+                    let drawn = c
+                        .last_look
+                        .as_ref()
+                        .map(|l| l.theme_id.clone())
+                        .unwrap_or_else(|| themes::DARK_ID.into());
+                    Some(mode_choice(&current, arg, drawn, &c.local.themes))
+                }
+                "theme-slot" => match current {
+                    ThemeChoice::Pair {
+                        light,
+                        dark,
+                        switch,
+                    } => Some(match slot {
+                        "light" => ThemeChoice::Pair {
+                            light: value.to_string(),
+                            dark,
+                            switch,
+                        },
+                        _ => ThemeChoice::Pair {
+                            light,
+                            dark: value.to_string(),
+                            switch,
+                        },
+                    }),
+                    fixed => Some(fixed),
+                },
+                "theme-time" => {
+                    let Some(m) = crate::send_options::parse_time(value).map(|m| m as u16) else {
+                        push_themes(w, &c);
+                        notice(w, "Write the time like 8:00 AM or 08:00.");
+                        return;
+                    };
+                    match current {
+                        ThemeChoice::Pair {
+                            light,
+                            dark,
+                            switch:
+                                Switch::Schedule {
+                                    light_from,
+                                    dark_from,
+                                },
+                        } => Some(ThemeChoice::Pair {
+                            light,
+                            dark,
+                            switch: if slot == "light" {
+                                Switch::Schedule {
+                                    light_from: m,
+                                    dark_from,
+                                }
+                            } else {
+                                Switch::Schedule {
+                                    light_from,
+                                    dark_from: m,
+                                }
+                            },
+                        }),
+                        other => Some(other),
+                    }
+                }
+                _ => None,
+            };
+            match choice {
+                Some(choice) => c.local.themes.choice = Some(choice),
+                None => {
+                    let account = c.account.clone();
+                    c.local.themes.reset(account.as_deref());
+                }
+            }
+            let r = c.local.save_themes();
+            look_changed(w, &mut c);
+            push_themes(w, &c);
+            match r {
+                Ok(()) if name == "reset-theme" => notice(w, "Theme reset."),
+                r => saved(w, r),
+            }
+        }
+        // A family name, or "" for the default font.
+        "font-code" | "font-ui" => {
+            let mut c = shared.borrow_mut();
+            let family = Some(arg.to_string()).filter(|f| !f.is_empty());
+            if name == "font-code" {
+                c.local.themes.font_code = family;
+            } else {
+                c.local.themes.font_ui = family;
+            }
+            let r = c.local.save_themes();
+            look_changed(w, &mut c);
+            push_themes(w, &c);
+            saved(w, r);
+        }
+        // The theme of one account (label, id or "" for the app's) and of the call screen (id or "").
+        // The active account's theme shows at once; another account's at its next start.
+        "account-theme" | "call-theme" => {
+            let mut c = shared.borrow_mut();
+            if name == "call-theme" {
+                c.local.themes.call = if arg.is_empty() {
+                    appearance::CallChoice::SameAsApp
+                } else {
+                    appearance::CallChoice::Fixed(arg.to_string())
+                };
+            } else {
+                let id = parts.get(1).copied().unwrap_or("");
+                c.local
+                    .themes
+                    .set_account(parts[0], (!id.is_empty()).then_some(id));
+            }
+            let r = c.local.save_themes();
+            look_changed(w, &mut c);
+            push_themes(w, &c);
+            push_accounts(w, &c);
+            saved(w, r);
+        }
+        "accent" | "density" | "font-step" | "font-scale" | "message-style" | "show-avatars"
+        | "show-timestamps" | "show-reactions" => {
             let mut c = shared.borrow_mut();
             let a = &mut c.local.appearance;
             match name {
-                "theme" => {
-                    a.theme = match arg {
-                        "light" => ThemeChoice::Light,
-                        "dark" => ThemeChoice::Dark,
-                        _ => ThemeChoice::System,
-                    }
-                }
                 "accent" => a.accent = Rgb::from_hex(arg),
                 "density" => {
                     a.density = if arg == "compact" {
@@ -66,6 +195,12 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                         Density::Comfy
                     }
                 }
+                "message-style" => {
+                    a.message_style = MessageStyle::from_slug(arg).unwrap_or_default();
+                }
+                "show-avatars" => a.show_avatars = bit(arg),
+                "show-timestamps" => a.show_timestamps = bit(arg),
+                "show-reactions" => a.show_reactions = bit(arg),
                 "font-step" => {
                     let v = st::step_font_scale(a.font_scale, arg.parse().unwrap_or(0));
                     a.set_font_scale(v);
@@ -73,7 +208,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                 _ => a.set_font_scale(arg.parse().unwrap_or(1.0)),
             }
             let r = c.local.save_appearance();
-            apply_look(w, &c);
+            look_changed(w, &mut c);
             push_local(w, &c);
             saved(w, r);
         }
@@ -116,6 +251,8 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                 // Rows already drawn show the old format until the engine draws them again.
                 let _ = tx.send(Cmd::Settings(SettingsCmd::Redraw));
             }
+            // The 24-hour clock is part of the look: every window's time labels follow it.
+            look_changed(w, &mut c);
             if let Some(on) = autostart
                 && r.is_ok()
             {
@@ -130,6 +267,24 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             c.local.general.renderer = appearance::Renderer::parse(arg).unwrap_or_default();
             let r = c.local.save_general();
             push_local(w, &c);
+            saved(w, r);
+        }
+        // --- App bar: `rail-move` (key, up|down, rail), `rail-show` (key, 0|1), `rail-auto` ---
+        // "rail" after the direction: a move from the rail's menu jumps over the hidden entries.
+        "rail-move" | "rail-show" | "rail-auto" => {
+            let mut c = shared.borrow_mut();
+            let key = parts[0];
+            let arg1 = parts.get(1).copied().unwrap_or("");
+            match name {
+                "rail-move" => {
+                    let from_rail = parts.get(2) == Some(&"rail");
+                    c.local.rail.move_item(key, arg1 == "up", from_rail);
+                }
+                "rail-show" => c.local.rail.set_hidden(key, !bit(arg1)),
+                _ => c.local.rail.auto_collapse = bit(arg),
+            }
+            let r = c.local.save_rail();
+            push_rail(w, &c.local.rail);
             saved(w, r);
         }
         // --- Accessibility ---
@@ -147,7 +302,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                 }
             }
             let r = c.local.save_a11y();
-            apply_look(w, &c);
+            look_changed(w, &mut c);
             push_local(w, &c);
             saved(w, r);
         }
@@ -457,33 +612,11 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             saved(w, r);
         }
         // --- Accounts ---
-        "switch-account" | "switch-org" => {
-            let c = shared.borrow();
-            let Some(cfg) = config(&c) else { return };
-            let r = if name == "switch-account" {
-                if cfg.account == arg {
-                    return;
-                }
-                // Read, change and save under the config lock: the running engine saves its
-                // own preferences into the same file and must not overwrite the switch.
-                c.env.paths.update_config(|cfg| cfg.switch_account(arg))
-            } else {
-                let current =
-                    st::org_rows(&cfg, c.server.as_ref().and_then(|d| d.tenants.as_deref()));
-                if current.iter().any(|o| o.active && o.tenant == arg) {
-                    return;
-                }
-                c.env.paths.update_config(|cfg| cfg.switch_tenant(arg))
-            };
-            match r {
-                Ok(()) => {
-                    g.set_restart_needed(true);
-                    g.set_accounts_status(s("Saved. Restart IronTeams to switch."));
-                }
-                Err(e) => g.set_accounts_status(s(format!("Could not switch: {e}"))),
-            }
-            push_accounts(w, &c);
-        }
+        // Relaunches on the choice, after asking when something would be cut short (`switch`).
+        "switch-account" => switch::start(shared, w, Some(arg), None),
+        "switch-org" => switch::start(shared, w, None, Some(arg)),
+        "switch-confirm" => switch::confirm(shared, w),
+        "switch-cancel" => switch::cancel(shared, w),
         // --- Updates (always on; only the beta channel is a choice; local) ---
         "notification-style" => {
             let mut c = shared.borrow_mut();
@@ -632,8 +765,11 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             push_accounts(w, &c);
         }
         "remove-account" => {
-            let c = shared.borrow();
-            let Some(acct) = config(&c).and_then(|cfg| cfg.account_by_label(arg).cloned()) else {
+            let mut c = shared.borrow_mut();
+            // An account of a kind this version does not know is not listed and never removed.
+            let Some(acct) = config(&c)
+                .and_then(|cfg| cfg.account_by_label(arg).filter(|a| a.is_usable()).cloned())
+            else {
                 g.set_accounts_status(s("That account is not in the list."));
                 push_accounts(w, &c);
                 return;
@@ -646,6 +782,15 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             match r {
                 Ok(()) => {
                     remove_account_cache(&c.env.paths, &acct);
+                    // Its AI access settings go with it: a later account of the same name starts
+                    // Blocked.
+                    crate::backend::purge_ai_access(&c.env.paths, arg);
+                    // Its theme goes with it.
+                    if c.local.themes.remove_account(arg)
+                        && let Err(e) = c.local.save_themes()
+                    {
+                        tracing::warn!(error = %e, "settings: could not save themes.json");
+                    }
                     // The engine runs on the account that was active at start: when that one is
                     // gone, IronTeams has to start again on another.
                     if was_active {
@@ -774,6 +919,39 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             push_local(w, &c);
             saved(w, r);
         }
+        // `<slot>:<reaction key>` from the reaction picker Chats opened for a slot of the hover bar.
+        "quick-reaction" => {
+            let mut c = shared.borrow_mut();
+            if let Some((slot, key)) = arg.split_once(':')
+                && let Ok(slot) = slot.parse::<usize>()
+                && crate::reactions::is_accepted_key(key)
+            {
+                let next = appearance::general::with_quick_reaction(
+                    &c.local.general.quick_reactions,
+                    slot,
+                    key,
+                );
+                c.local.general.quick_reactions = next;
+                let r = c.local.save_general();
+                push_local(w, &c);
+                saved(w, r);
+            }
+        }
+        "quick-reaction-reset" => {
+            let mut c = shared.borrow_mut();
+            c.local.general.quick_reactions = appearance::general::default_quick_reactions();
+            let r = c.local.save_general();
+            push_local(w, &c);
+            saved(w, r);
+        }
+        "start-page" => {
+            let mut c = shared.borrow_mut();
+            c.local.general.start_page =
+                appearance::general::StartPage::from_slug(arg).unwrap_or_default();
+            let r = c.local.save_general();
+            push_local(w, &c);
+            saved(w, r);
+        }
         "link-previews" => {
             let mut c = shared.borrow_mut();
             c.local.general.link_previews = bit(arg);
@@ -824,14 +1002,22 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             };
             g.set_profile_open(false);
             let tokens = c.env.tokens.clone();
+            let paths = c.env.paths.clone();
             if c.env.background {
                 let weak = w.as_weak();
                 std::thread::spawn(move || {
                     let r = session::forget_account_tokens(&*tokens, &acct);
+                    // Signed out: the account's AI access settings go with its token.
+                    if r.is_ok() {
+                        crate::backend::purge_ai_access(&paths, &acct.label);
+                    }
                     let _ = weak.upgrade_in_event_loop(move |w| signed_out(&w, r));
                 });
             } else {
                 let r = session::forget_account_tokens(&*tokens, &acct);
+                if r.is_ok() {
+                    crate::backend::purge_ai_access(&paths, &acct.label);
+                }
                 drop(c);
                 signed_out(w, r);
             }
@@ -855,5 +1041,55 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             }
         }
         other => tracing::debug!(command = other, "settings: unknown command"),
+    }
+}
+
+/// The choice after "Switch" changed to `mode`. "One theme" keeps the theme drawn now (`drawn`).
+/// "Follow the system" and "On a schedule" keep the slots of a pair, or put a fixed theme in its
+/// kind's slot with the other IronTeams theme in the other; a schedule keeps its times, or starts
+/// at 08:00 and 19:00.
+fn mode_choice(
+    current: &ThemeChoice,
+    mode: &str,
+    drawn: String,
+    file: &appearance::ThemesFile,
+) -> ThemeChoice {
+    if mode == "one" {
+        return ThemeChoice::Fixed(drawn);
+    }
+    let (light, dark, times) = match current {
+        ThemeChoice::Pair {
+            light,
+            dark,
+            switch,
+        } => (
+            light.clone(),
+            dark.clone(),
+            match switch {
+                Switch::Schedule {
+                    light_from,
+                    dark_from,
+                } => Some((*light_from, *dark_from)),
+                Switch::System => None,
+            },
+        ),
+        ThemeChoice::Fixed(id) => match themes::find(file, id).map(themes::theme_kind) {
+            Some(appearance::ResolvedTheme::Light) => (id.clone(), themes::DARK_ID.into(), None),
+            Some(appearance::ResolvedTheme::Dark) => (themes::LIGHT_ID.into(), id.clone(), None),
+            None => (themes::LIGHT_ID.into(), themes::DARK_ID.into(), None),
+        },
+    };
+    let (light_from, dark_from) = times.unwrap_or(DEFAULT_SCHEDULE);
+    ThemeChoice::Pair {
+        light,
+        dark,
+        switch: if mode == "schedule" {
+            Switch::Schedule {
+                light_from,
+                dark_from,
+            }
+        } else {
+            Switch::System
+        },
     }
 }

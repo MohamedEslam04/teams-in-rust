@@ -95,16 +95,21 @@ pub fn ams_remember(used: &str) {
 
 impl Client {
     /// Gets the bytes of an AMS address, falling back to its twin when the connection fails (not
-    /// when the service answers with an error: the object is the same on both).
+    /// when the service answers with an error: the object is the same on both). An answer is
+    /// taken only from an address `ends_at` accepts (see [`Client::bytes_ending_at`]).
     async fn ams_bytes(
         &self,
         url: &str,
         extra: &[(&str, String)],
         max_bytes: usize,
+        ends_at: fn(&str) -> bool,
     ) -> Result<Vec<u8>> {
         let mut last = None;
         for (i, attempt) in ams_attempts(url).iter().enumerate() {
-            match self.bytes(attempt, extra, max_bytes).await {
+            match self
+                .bytes_ending_at(attempt, extra, max_bytes, ends_at)
+                .await
+            {
                 Ok(bytes) => {
                     if i > 0 {
                         ams_remember(attempt);
@@ -133,6 +138,29 @@ impl Client {
                 ("Accept", "image/*".into()),
             ],
             MAX_IMAGE_BYTES,
+            |_| true,
+        )
+        .await
+    }
+
+    /// Downloads an AMS image for a caller that may take bytes from AMS hosts only (the MCP
+    /// server), with its own cap: like [`Client::download_image`], and an answer that a redirect
+    /// brought from a host that is not AMS is refused without reading it.
+    pub async fn download_image_ams_only(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
+        if !is_ams_url(url) {
+            return Err(Error::Protocol(
+                "refusing to send credentials to a non-AMS image host".into(),
+            ));
+        }
+        let skype = self.tokens().await.skype.unwrap_or_default();
+        self.ams_bytes(
+            url,
+            &[
+                ("Cookie", format!("skypetoken_asm={skype}")),
+                ("Accept", "image/*".into()),
+            ],
+            max_bytes,
+            is_ams_url,
         )
         .await
     }
@@ -149,6 +177,7 @@ impl Client {
             url,
             &[("Cookie", format!("skypetoken_asm={skype}"))],
             max_bytes,
+            |_| true,
         )
         .await
     }

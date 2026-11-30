@@ -161,4 +161,13 @@ impl UiHandle {
     pub fn posts_inactive(&self) {
         self.channel_store(|s| s.set_active(false));
     }
+
+    /// A jump landed on the card at `index` of the posts just pushed ("Jump to first"): the list
+    /// scrolls to it (`land-index`, `land-tick`).
+    pub fn posts_land(&self, index: usize) {
+        self.channel_store(move |s| {
+            s.set_land_index(index as i32);
+            s.set_land_tick(s.get_land_tick() + 1);
+        });
+    }
 }

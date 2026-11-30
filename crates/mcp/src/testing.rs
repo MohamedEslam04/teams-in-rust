@@ -1,0 +1,604 @@
+//! Test support for the gateway and the server: a fake Teams backend that records every fetch,
+//! and a harness that wires it to a real state file and access log in a temp directory.
+
+use crate::access_log::AUDIT_FILE;
+use crate::audit::Audit;
+use crate::gateway::{BResult, Backend, Gateway, MAX_IMAGE_DOWNLOAD, ServiceError};
+use crate::policy::{Level, Policy, ScopeId};
+use crate::server::Server;
+use crate::server::drafts::Action;
+use crate::state::{PolicyReader, PolicyWriter, file_path};
+use async_trait::async_trait;
+use calendar::{Event, EventDetail, FindTimes, FoundTimes};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use teams_proto::activity::{ActivityItem, ActivityKind};
+use teams_proto::chatsvc::HistoryPage;
+use teams_proto::model::{Conversation, ConversationKind, FileRef, Message};
+use teams_proto::people::Person;
+use teams_proto::presence::Presence;
+use teams_proto::search::{MessageHit, MessagePage, SearchFilters};
+
+pub const ALLOWED: &str = "19:allowed@thread.v2";
+pub const BLOCKED: &str = "19:blocked@thread.v2";
+pub const NOTES: &str = "48:notes";
+/// A channel the tests may allow, and one they always leave blocked.
+pub const CHANNEL: &str = "19:chan@thread.tacv2";
+pub const CHANNEL_BLOCKED: &str = "19:hidden@thread.tacv2";
+/// The root message of a thread in each channel.
+pub const ROOT: &str = "1700000000000";
+pub const BLOCKED_ROOT: &str = "1700000000001";
+pub const CHANNEL_NAME: &str = "General";
+pub const BLOCKED_CHANNEL_NAME: &str = "SECRET mergers";
+pub const BLOCKED_CHANNEL_TEXT: &str = "acquisition of Contoso closes Friday";
+pub const BLOCKED_CHANNEL_SENDER: &str = "Eve Insider";
+/// Everything the blocked channel holds, its id included.
+pub const CHANNEL_SECRETS: [&str; 6] = [
+    CHANNEL_BLOCKED,
+    "hidden@thread",
+    BLOCKED_CHANNEL_NAME,
+    BLOCKED_CHANNEL_TEXT,
+    BLOCKED_CHANNEL_SENDER,
+    "Contoso",
+];
+
+/// `<channel>;messageid=<root>`: the id of a thread in a channel.
+pub fn thread_of(channel: &str, root: &str) -> String {
+    format!("{channel};messageid={root}")
+}
+
+/// Meeting chats, and the calendar events whose join link names them.
+pub const MEETING_ALLOWED: &str = "19:meeting_allowed@thread.v2";
+pub const MEETING_BLOCKED: &str = "19:meeting_blocked@thread.v2";
+pub const EV_ALLOWED: &str = "EV-allowed";
+pub const EV_BLOCKED: &str = "EV-blocked";
+/// A Teams meeting joined by `/meet/<code>`: no chat thread in its link.
+pub const EV_MEETCODE: &str = "EV-meetcode";
+/// An appointment with no online meeting at all.
+pub const EV_PLAIN: &str = "EV-plain";
+
+pub const ALLOWED_TITLE: &str = "Lunch plans";
+pub const BLOCKED_TITLE: &str = "SECRET devops";
+pub const BLOCKED_TEXT: &str = "password hunter2 for prod";
+pub const BLOCKED_SENDER: &str = "Mallory Blocked";
+pub const TOTAL: u64 = 98_765;
+
+/// Everything a blocked meeting (or one with no chat) holds besides its title and time.
+pub const MEETING_SECRETS: [&str; 6] = [
+    "dial-in code 99887766",
+    "Mallory Attendee",
+    "mallory@example.com",
+    "99887766",
+    "meeting_blocked",
+    "meet/9876543210",
+];
+pub const ALLOWED_AGENDA: &str = "Quarterly planning";
+pub const BLOCKED_AGENDA: &str = "SECRET budget review";
+pub const MEETCODE_AGENDA: &str = "Standup by link code";
+pub const PLAIN_AGENDA: &str = "Dentist";
+
+/// The message with attachments the fake adds to every page while `attachments` is on: its id,
+/// and the AMS objects of its images. In order, its images are: 1) an AMS picture that opens
+/// (800x600 in the tag, a 1600x800 PNG), 2) a picture on another host, 3) an AMS object over the
+/// download cap, 4) an AMS object whose bytes are no picture. It also has a file and a voice
+/// message.
+pub const ATTACHMENT_MESSAGE: &str = "6000";
+pub const IMG_OK: &str = "0-weu-d1-aaaaaaaa";
+pub const IMG_HUGE: &str = "0-weu-d1-bbbbbbbb";
+pub const IMG_JUNK: &str = "0-weu-d1-cccccccc";
+pub const EXTERNAL_HOST: &str = "evil.example.com";
+pub const IMAGE_NAME: &str = "whiteboard.png";
+/// How `read_chat` lists the attachments of that message.
+pub const ATTACHMENTS_LISTED: &str =
+    "files: 1) plan.pdf (pdf)  images: 1) 800x600 2) 10x10 3) 4000x3000 4) image  voice: 1) 0:23";
+/// The pixel size of the picture behind image 1.
+pub const IMG_OK_SIZE: (u32, u32) = (1600, 800);
+
+fn ams_img(object: &str, size: &str) -> String {
+    format!(
+        r#"<img src="https://eu-api.asm.skype.com/v1/objects/{object}/views/imgo" itemtype="http://schema.skype.com/AMSImage" {size}>"#
+    )
+}
+
+fn attachment_message(conv: &str) -> Message {
+    let html = [
+        "<p>see the pictures</p>".to_string(),
+        ams_img(IMG_OK, &format!(r#"width="800" height="600" title="{IMAGE_NAME}""#)),
+        format!(r#"<img src="https://{EXTERNAL_HOST}/tracker.png" width="10" height="10">"#),
+        ams_img(IMG_HUGE, r#"width="4000" height="3000""#),
+        ams_img(IMG_JUNK, ""),
+        r#"<p><b>🎤 Voice message · 0:23</b></p><p><a href="kelma-media:https://us-api.asm.skype.com/v1/objects/0-x/views/audio">▶ Play</a></p>"#.to_string(),
+    ]
+    .concat();
+    let mut m = msg(conv, OTHER, "", 6_000);
+    m.content = html;
+    m.files = vec![FileRef {
+        name: "plan.pdf".into(),
+        url: "https://contoso.sharepoint.com/sites/x/plan.pdf".into(),
+        file_type: "pdf".into(),
+    }];
+    m
+}
+
+/// A one-colour PNG of `w` x `h` pixels.
+pub fn png(w: u32, h: u32) -> Vec<u8> {
+    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        w,
+        h,
+        image::Rgb([30, 120, 200]),
+    ));
+    let mut out = Vec::new();
+    img.write_to(std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
+    out
+}
+
+const ME: &str = "8:orgid:oid-1";
+const OTHER: &str = "8:orgid:other";
+
+pub type Hook = Box<dyn FnOnce() + Send>;
+
+/// A fake Teams. Every fetch is recorded as one string; a call that is never made leaves nothing.
+#[derive(Default)]
+pub struct Fake {
+    calls: Mutex<Vec<String>>,
+    /// Run once, inside the next `messages` fetch, before it answers (a setting changing while
+    /// the request is in flight).
+    pub during_messages: Mutex<Option<Hook>>,
+    /// Whether global search says more pages exist.
+    pub search_more: std::sync::atomic::AtomicBool,
+    /// Leave the blocked chat out of the account's list (an account with nothing blocked).
+    pub no_blocked_chat: std::sync::atomic::AtomicBool,
+    /// Add the message with attachments ([`ATTACHMENT_MESSAGE`]) to every page of messages.
+    pub attachments: std::sync::atomic::AtomicBool,
+    /// Run once, inside the next image download, before it answers.
+    pub during_image: Mutex<Option<Hook>>,
+}
+
+impl Fake {
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    pub fn fetched(&self, needle: &str) -> bool {
+        self.calls().iter().any(|c| c.contains(needle))
+    }
+
+    fn note(&self, s: String) {
+        self.calls.lock().unwrap().push(s);
+    }
+}
+
+pub fn msg(conv: &str, sender: &str, text: &str, at: i64) -> Message {
+    Message {
+        id: format!("{at}"),
+        conversation_id: conv.into(),
+        parent_id: None,
+        sender_mri: sender.into(),
+        sender_name: if sender == ME {
+            "Me".into()
+        } else {
+            "Sam Example".into()
+        },
+        compose_ms: at,
+        edited_ms: None,
+        deleted: false,
+        message_type: "RichText/Html".into(),
+        content: format!("<p>{text}</p>"),
+        client_message_id: None,
+        reactions: vec![],
+        files: vec![],
+        subject: None,
+        mentions: vec![],
+        card: None,
+        importance: Default::default(),
+        announcement: None,
+        language_stamp: None,
+        links: vec![],
+    }
+}
+
+fn conv(id: &str, kind: ConversationKind, topic: &str, text: &str, at: i64) -> Conversation {
+    Conversation {
+        id: id.into(),
+        kind,
+        topic: Some(topic.into()),
+        last_message: Some(msg(id, OTHER, text, at)),
+        read_horizon_ms: 0,
+        last_activity_ms: at,
+        unread_bookmark: None,
+    }
+}
+
+fn mention(thread: &str, topic: &str, preview: &str, actor: &str, at: i64) -> ActivityItem {
+    ActivityItem {
+        id: format!("n{at}"),
+        kind: ActivityKind::Mention,
+        source_thread_id: thread.into(),
+        source_message_id: format!("m{at}"),
+        source_reply_chain_id: String::new(),
+        actor_mri: OTHER.into(),
+        actor_name: actor.into(),
+        thread_topic: topic.into(),
+        preview: preview.into(),
+        timestamp_ms: at,
+        is_read: false,
+    }
+}
+
+/// The join link of a Teams meeting whose chat is `thread`.
+fn join_link(thread: &str) -> String {
+    format!(
+        "https://teams.microsoft.com/l/meetup-join/{}/0?context=%7b%22Tid%22%3a%22t1%22%7d",
+        thread.replace(':', "%3a").replace('@', "%40")
+    )
+}
+
+/// One calendar event as Graph sends it. The invitation text and the attendee carry the secrets
+/// of a blocked meeting; `join` is the link, if the event has one.
+fn event_json(id: &str, subject: &str, join: Option<String>, body: &str, attendee: &str) -> Value {
+    let mut v = json!({
+        "id": id,
+        "subject": subject,
+        "start": {"dateTime": "2026-11-18T09:00:00.0000000", "timeZone": "UTC"},
+        "end": {"dateTime": "2026-11-18T10:00:00.0000000", "timeZone": "UTC"},
+        "organizer": {"emailAddress": {"name": "Olivia Organizer", "address": "olivia@example.com"}},
+        "responseStatus": {"response": "notResponded"},
+        "isOnlineMeeting": join.is_some(),
+        "bodyPreview": body,
+        "body": {"contentType": "text", "content": body},
+        "attendees": [{
+            "emailAddress": {"name": attendee, "address": format!("{}@example.com", attendee.to_lowercase().replace(' ', "."))},
+            "type": "required",
+            "status": {"response": "accepted"}
+        }],
+    });
+    if let Some(url) = join {
+        v["onlineMeeting"] = json!({ "joinUrl": url });
+    }
+    v
+}
+
+/// The fake calendar: a meeting with a chat the tests allow, one with a chat they leave blocked,
+/// a Teams meeting by `/meet/<code>` and an appointment with no meeting. `None` for any other id.
+fn fake_event(id: &str) -> Option<Value> {
+    Some(match id {
+        EV_ALLOWED => event_json(
+            id,
+            ALLOWED_AGENDA,
+            Some(join_link(MEETING_ALLOWED)),
+            "Agenda: roadmap and budget",
+            "Alex Attendee",
+        ),
+        EV_BLOCKED => event_json(
+            id,
+            BLOCKED_AGENDA,
+            Some(join_link(MEETING_BLOCKED)),
+            "dial-in code 99887766",
+            "Mallory Attendee",
+        ),
+        EV_MEETCODE => event_json(
+            id,
+            MEETCODE_AGENDA,
+            Some("https://teams.microsoft.com/meet/9876543210?p=abc".into()),
+            "dial-in code 99887766",
+            "Mallory Attendee",
+        ),
+        EV_PLAIN => event_json(
+            id,
+            PLAIN_AGENDA,
+            None,
+            "dial-in code 99887766",
+            "Mallory Attendee",
+        ),
+        _ => return None,
+    })
+}
+
+/// A search hit in `conv`; `root` is the thread root of a channel reply (empty otherwise).
+fn hit(conv: &str, root: &str, text: &str, at: i64) -> MessageHit {
+    let (sender, topic) = match conv {
+        BLOCKED => (BLOCKED_SENDER, BLOCKED_TITLE),
+        CHANNEL_BLOCKED => (BLOCKED_CHANNEL_SENDER, BLOCKED_CHANNEL_NAME),
+        CHANNEL => ("Sam Example", CHANNEL_NAME),
+        _ => ("Sam Example", ALLOWED_TITLE),
+    };
+    let channel = conv == CHANNEL || conv == CHANNEL_BLOCKED;
+    MessageHit {
+        conversation_id: conv.into(),
+        message_id: format!("{at}"),
+        root_id: root.into(),
+        sender_name: sender.into(),
+        sender_mri: OTHER.into(),
+        time_ms: at,
+        snippet: text.into(),
+        topic: topic.into(),
+        team_name: if channel {
+            "Team".into()
+        } else {
+            String::new()
+        },
+        thread_type: if channel { "topic" } else { "chat" }.into(),
+        ..Default::default()
+    }
+}
+
+#[async_trait]
+impl Backend for Fake {
+    async fn conversations(&self, since_ms: i64, page: u32) -> BResult<Vec<Conversation>> {
+        self.note(format!("conversations since={since_ms} page={page}"));
+        let mut all = vec![
+            conv(
+                ALLOWED,
+                ConversationKind::Group,
+                ALLOWED_TITLE,
+                "see you at noon",
+                4_000,
+            ),
+            conv(
+                NOTES,
+                ConversationKind::Notes,
+                "Notes",
+                "my private note",
+                2_000,
+            ),
+            conv(
+                CHANNEL,
+                ConversationKind::Channel,
+                CHANNEL_NAME,
+                "channel news",
+                1_000,
+            ),
+            conv(
+                CHANNEL_BLOCKED,
+                ConversationKind::Channel,
+                BLOCKED_CHANNEL_NAME,
+                BLOCKED_CHANNEL_TEXT,
+                1_500,
+            ),
+        ];
+        if !self
+            .no_blocked_chat
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            all.push(conv(
+                BLOCKED,
+                ConversationKind::Group,
+                BLOCKED_TITLE,
+                BLOCKED_TEXT,
+                3_000,
+            ));
+        }
+        Ok(all)
+    }
+
+    async fn messages(&self, id: &str, _before: Option<i64>, n: u32) -> BResult<HistoryPage> {
+        self.note(format!("messages {id} n={n}"));
+        let hook = self.during_messages.lock().unwrap().take();
+        if let Some(h) = hook {
+            h();
+        }
+        let mut messages = vec![msg(id, OTHER, &format!("body of {id}"), 5_000)];
+        if self.attachments.load(std::sync::atomic::Ordering::SeqCst) {
+            messages.push(attachment_message(id));
+        }
+        Ok(HistoryPage {
+            messages,
+            more: false,
+        })
+    }
+
+    async fn mentions(&self, n: u32) -> BResult<Vec<ActivityItem>> {
+        self.note(format!("mentions n={n}"));
+        let now = teams_proto::time::now_ms();
+        Ok(vec![
+            mention(BLOCKED, BLOCKED_TITLE, "token abc123", BLOCKED_SENDER, now),
+            mention(
+                &format!("{BLOCKED};messageid=7"),
+                BLOCKED_TITLE,
+                "token def456",
+                BLOCKED_SENDER,
+                now,
+            ),
+            mention(
+                &format!("{ALLOWED};messageid=7"),
+                ALLOWED_TITLE,
+                "bring the report",
+                "Alex Allowed",
+                now,
+            ),
+            mention(
+                &thread_of(CHANNEL, ROOT),
+                "Team > General",
+                "channel mention text",
+                "Chan Nel",
+                now,
+            ),
+            mention(
+                &thread_of(CHANNEL_BLOCKED, BLOCKED_ROOT),
+                BLOCKED_CHANNEL_NAME,
+                BLOCKED_CHANNEL_TEXT,
+                BLOCKED_CHANNEL_SENDER,
+                now,
+            ),
+            mention("48:calllogs", "calls", "call log text", "Cal Ler", now),
+        ])
+    }
+
+    async fn search_messages(
+        &self,
+        _self_mri: &str,
+        query: &str,
+        filters: &SearchFilters,
+        from: u32,
+        size: u32,
+    ) -> BResult<MessagePage> {
+        self.note(format!(
+            "search q={query} in={:?} from={:?} offset={from} size={size}",
+            filters.in_thread, filters.from_mri
+        ));
+        Ok(MessagePage {
+            total: TOTAL,
+            more: self.search_more.load(std::sync::atomic::Ordering::SeqCst),
+            hits: vec![
+                hit(BLOCKED, "", BLOCKED_TEXT, 9_000),
+                hit(ALLOWED, "", "lunch at noon", 8_000),
+                hit(CHANNEL, "", "channel post text", 7_000),
+                hit(CHANNEL, ROOT, "channel reply text", 6_500),
+                hit(CHANNEL_BLOCKED, "", BLOCKED_CHANNEL_TEXT, 6_000),
+                hit(CHANNEL_BLOCKED, BLOCKED_ROOT, BLOCKED_CHANNEL_TEXT, 5_500),
+            ],
+        })
+    }
+
+    async fn thread_members(&self, id: &str) -> BResult<(Vec<String>, Option<String>)> {
+        self.note(format!("thread_members {id}"));
+        Ok((vec![ME.into(), OTHER.into()], Some(ALLOWED_TITLE.into())))
+    }
+
+    async fn search_people(&self, _self_mri: &str, query: &str) -> BResult<Vec<Person>> {
+        self.note(format!("search_people {query}"));
+        Ok(vec![Person {
+            mri: OTHER.into(),
+            display_name: "Sam Example".into(),
+            email: None,
+            job_title: None,
+            department: None,
+        }])
+    }
+
+    async fn presence(&self, mris: &[String]) -> BResult<Vec<Presence>> {
+        self.note(format!("presence {}", mris.join(",")));
+        Ok(vec![])
+    }
+
+    async fn calendar_view(&self, start_ms: i64, end_ms: i64) -> BResult<Vec<Event>> {
+        self.note(format!("calendar_view {start_ms} {end_ms}"));
+        let all: Vec<Value> = [EV_ALLOWED, EV_BLOCKED, EV_MEETCODE, EV_PLAIN]
+            .into_iter()
+            .filter_map(fake_event)
+            .collect();
+        Ok(calendar::parse_events(&json!({ "value": all })))
+    }
+
+    async fn event_detail(&self, id: &str) -> BResult<EventDetail> {
+        self.note(format!("event_detail {id}"));
+        fake_event(id)
+            .and_then(|v| calendar::parse_event_detail(&v))
+            .ok_or(ServiceError::NotFound)
+    }
+
+    async fn find_times(&self, _q: &FindTimes) -> BResult<FoundTimes> {
+        self.note("find_times".into());
+        Err(ServiceError::NotFound)
+    }
+
+    async fn execute(&self, action: &Action, _display_name: &str) -> BResult<()> {
+        self.note(format!("execute {action:?}"));
+        Ok(())
+    }
+
+    /// The pictures of the attachment message. It ignores `max_bytes` on purpose: the gateway
+    /// must enforce its own cap whatever the backend hands back.
+    async fn ams_image(&self, url: &str, max_bytes: usize) -> BResult<Vec<u8>> {
+        self.note(format!("ams_image {url} max={max_bytes}"));
+        let hook = self.during_image.lock().unwrap().take();
+        if let Some(h) = hook {
+            h();
+        }
+        if url.contains(IMG_OK) {
+            Ok(png(IMG_OK_SIZE.0, IMG_OK_SIZE.1))
+        } else if url.contains(IMG_HUGE) {
+            Ok(vec![0; MAX_IMAGE_DOWNLOAD + 1])
+        } else if url.contains(IMG_JUNK) {
+            Ok(b"this is not a picture".to_vec())
+        } else {
+            Err(ServiceError::NotFound)
+        }
+    }
+}
+
+/// A gateway on the fake, with a real state file and access log under a temp directory.
+pub struct Harness {
+    pub dir: tempfile::TempDir,
+    pub fake: Arc<Fake>,
+    pub gw: Arc<Gateway>,
+    pub writer: Arc<PolicyWriter>,
+    pub scope: ScopeId,
+}
+
+pub fn scope() -> ScopeId {
+    ScopeId::from_identity("work", "tenant-1", ME).unwrap()
+}
+
+pub fn harness() -> Harness {
+    build(false)
+}
+
+/// A harness for an account that had an entry in the old allow list: its lists say when no
+/// conversation is enabled.
+pub fn harness_with_legacy_notice() -> Harness {
+    build(true)
+}
+
+fn build(legacy_notice: bool) -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config");
+    let data = dir.path().join("data");
+    let fake = Arc::new(Fake::default());
+    let gw = Arc::new(
+        Gateway::new(
+            fake.clone(),
+            PolicyReader::new(file_path(&config)),
+            scope(),
+            Audit::new(&data, "work", "9.9.9"),
+            ME.into(),
+            "Me".into(),
+        )
+        .with_legacy_notice(legacy_notice),
+    );
+    Harness {
+        writer: Arc::new(PolicyWriter::new(file_path(&config))),
+        dir,
+        fake,
+        gw,
+        scope: scope(),
+    }
+}
+
+impl Harness {
+    pub fn set(&self, f: impl FnOnce(&mut Policy)) {
+        self.writer.update(f).unwrap();
+    }
+
+    pub fn allow(&self, id: &str, level: Level) {
+        let scope = self.scope.clone();
+        self.set(|p| {
+            p.scope_entry(&scope)
+                .set_conversation(id, Some(level))
+                .unwrap()
+        });
+    }
+
+    pub fn server(&self) -> Server {
+        Server::new(self.gw.clone())
+    }
+
+    /// The access log, one JSON value per line.
+    pub fn log(&self) -> Vec<serde_json::Value> {
+        let path = self.dir.path().join("data").join(AUDIT_FILE);
+        std::fs::read_to_string(path)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    pub fn log_text(&self) -> String {
+        std::fs::read_to_string(self.dir.path().join("data").join(AUDIT_FILE)).unwrap_or_default()
+    }
+
+    pub fn state_path(&self) -> std::path::PathBuf {
+        file_path(&self.dir.path().join("config"))
+    }
+}

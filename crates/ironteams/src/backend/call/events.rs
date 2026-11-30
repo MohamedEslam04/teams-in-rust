@@ -109,8 +109,11 @@ pub enum Control {
     AdmitAll,
     /// Turn the camera on (the Camera portal may ask) or off.
     Camera(bool),
-    /// Remote control of a shared screen (`IRONTEAMS_REMOTE_CONTROL=1`).
+    /// Remote control of a shared screen (on by default; `IRONTEAMS_REMOTE_CONTROL=0` turns it off).
     Remote(ControlAction),
+    /// Who the window shows and how large ([`CallCmd::VideoView`]): the meeting's camera
+    /// subscriptions follow it.
+    VideoView(Vec<(String, view_plan::TileRole)>),
     Leave,
 }
 
@@ -184,14 +187,21 @@ impl ControlInput {
     }
 }
 
-/// Whether calls offer remote control (`IRONTEAMS_REMOTE_CONTROL` set to anything but `0`). The
-/// wire format is a guess (`docs/protocol-calls.md`, Remote control), so it is opt-in.
+/// Whether calls offer remote control. On by default, so nobody has to set anything: the
+/// presenter always sees an Allow / Deny prompt and the desktop's own input consent first.
+/// `IRONTEAMS_REMOTE_CONTROL=0` (or `false`, `no`, `off`) is the kill switch. The wire format is
+/// still a guess (`docs/protocol-calls.md`, Remote control) until a capture confirms it.
 pub fn remote_control_wanted() -> bool {
     remote_control_wanted_by(compat::var_os("IRONTEAMS_REMOTE_CONTROL").as_deref())
 }
 
 pub(super) fn remote_control_wanted_by(v: Option<&std::ffi::OsStr>) -> bool {
-    v.is_some_and(|v| !v.is_empty() && v != "0")
+    let Some(v) = v.and_then(std::ffi::OsStr::to_str) else {
+        return true;
+    };
+    !["0", "false", "no", "off"]
+        .iter()
+        .any(|off| v.trim().eq_ignore_ascii_case(off))
 }
 
 /// A person the call window's people search found (the invite box, the transfer dialog).

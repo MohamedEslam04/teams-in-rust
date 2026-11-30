@@ -419,6 +419,15 @@ impl CallManager {
                 }
                 CallCmd::VideoApply => m.apply_video(),
                 CallCmd::AudioRefresh => m.refresh_audio(),
+                // Nothing the window shows changes: no push.
+                CallCmd::VideoView(view) => {
+                    let active = m.phase.active();
+                    drop(m);
+                    if active {
+                        self.shared.control(Control::VideoView(view));
+                    }
+                    return;
+                }
                 CallCmd::Fx(c) => {
                     drop(m);
                     #[cfg(feature = "calls")]
@@ -474,6 +483,13 @@ impl CallManager {
             self.command(CallCmd::Leave);
         }
         handles
+    }
+
+    /// The title of the call that runs (the meeting, or the other person of a 1:1 call), `None`
+    /// when no call runs. An account switch asks before ending it.
+    pub fn running_call(&self) -> Option<String> {
+        let m = self.shared.model.lock().unwrap();
+        m.phase.active().then(|| m.kind.title().to_owned())
     }
 
     /// A people search starts; pass its number to [`Self::found`].

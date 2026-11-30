@@ -30,12 +30,17 @@ impl Home {
     }
 
     /// The same layout `session::Paths` uses under `IRONTEAMS_HOME`.
-    fn paths(&self) -> session::Paths {
+    pub(super) fn paths(&self) -> session::Paths {
         session::Paths {
             config_dir: self.0.join("config"),
             data_dir: self.0.join("data"),
             cache_dir: self.0.join("cache"),
         }
+    }
+
+    /// Where the preference files are.
+    pub(super) fn config_dir(&self) -> PathBuf {
+        self.paths().config_dir
     }
 
     /// A config with two fake accounts; the first is active.
@@ -64,6 +69,11 @@ impl Drop for Home {
     }
 }
 
+thread_local! {
+    /// The local time Settings reads (`SettingsEnv::now_min`), in minutes after midnight.
+    pub(super) static CLOCK: std::cell::Cell<u16> = const { std::cell::Cell::new(720) };
+}
+
 pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> SettingsEnv {
     let rec = |l: &Log, what: &'static str| {
         let l = l.clone();
@@ -71,6 +81,8 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
     };
     let l2 = log.clone();
     let l3 = log.clone();
+    let l4 = log.clone();
+    let l5 = log.clone();
     SettingsEnv {
         paths: home.paths(),
         tokens,
@@ -78,12 +90,18 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
         background: false,
         apply_globals: false,
         crash_loop: Default::default(),
+        now_min: std::rc::Rc::new(|| CLOCK.with(|c| c.get())),
         hooks: Hooks {
             // The real autostart entry, written under the temp home instead of ~/.config.
             autostart: Autostart::desktop(Some(home.0.join("xdg"))),
             test_notification: Box::new(rec(log, "test-notification")),
             open_url: Box::new(move |u| l2.borrow_mut().push(format!("open {u}"))),
+            copy_text: Box::new(move |t| {
+                l5.borrow_mut().push(format!("copy {t}"));
+                Ok(())
+            }),
             restart: Box::new(rec(log, "restart")),
+            relaunch: Box::new(move |a| l4.borrow_mut().push(format!("relaunch {a}"))),
             signed_out: Box::new(rec(log, "signed-out")),
             report_problem: Arc::new(|| Ok("/tmp/report.tar.gz".into())),
             enumerate: Arc::new(|| DeviceLists {
@@ -126,9 +144,9 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
 
 pub(super) struct Ui {
     pub(super) app: AppWindow,
-    log: Log,
+    pub(super) log: Log,
     tokens: Arc<session::MemoryStore>,
-    home: Home,
+    pub(super) home: Home,
 }
 
 pub(super) fn window(home: Home) -> Ui {
@@ -625,6 +643,90 @@ fn a_status_message_clears_after_the_chosen_time_and_can_show_when_people_messag
 }
 
 #[test]
+fn a_status_message_can_clear_after_half_an_hour() {
+    use crate::backend::settings::SettingsCmd;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("note-30m").with_accounts(), Some(tx), false);
+    let app = &ui.app;
+    app.window().set_size(LogicalSize::new(1200., 2600.));
+    press(app, "Profile menu");
+    press(app, "Set status message");
+    while rx.try_recv().is_ok() {}
+    control(app, "New status message").set_accessible_value("Quick call");
+    press(app, "Clear message after: 30 minutes");
+    press(app, "Save message");
+    let Ok(Cmd::Settings(SettingsCmd::SetStatusNote(text, Some(until), false))) = rx.try_recv()
+    else {
+        panic!("a message that clears");
+    };
+    assert_eq!(text, "Quick call");
+    let ms = teams_proto::time::parse_iso_ms(&until).unwrap();
+    assert!((ms - (teams_proto::time::now_ms() + 30 * 60_000)).abs() < 60_000);
+}
+
+#[test]
+fn an_emoji_picked_for_the_status_message_goes_first() {
+    let ui = window_with(Home::new("note-emoji").with_accounts(), None, false);
+    let app = &ui.app;
+    app.window().set_size(LogicalSize::new(1200., 2600.));
+    press(app, "Profile menu");
+    press(app, "Set status message");
+    control(app, "New status message").set_accessible_value("Heads down");
+    press(app, "Add emoji to status message");
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+    let first = app
+        .global::<crate::EmojiApi>()
+        .invoke_list(0, "".into(), 0)
+        .row_data(0)
+        .expect("an emoji")
+        .ch;
+    ids(app, "EmojiGrid::cell")[0].mock_single_click(PointerEventButton::Left);
+    assert_eq!(
+        control(app, "New status message")
+            .accessible_value()
+            .unwrap_or_default(),
+        format!("{first} Heads down")
+    );
+}
+
+#[test]
+fn the_status_editor_says_when_the_message_clears() {
+    let ui = window_with(Home::new("note-clears").with_accounts(), None, false);
+    let app = &ui.app;
+    app.window().set_size(LogicalSize::new(1200., 2600.));
+    press(app, "Profile menu");
+    press(app, "Set status message");
+    let handle = UiHandle::new(app.as_weak());
+    let none = |app: &AppWindow| {
+        ElementHandle::find_by_accessible_label(app, "Status message clears")
+            .next()
+            .is_none()
+    };
+    // No end: nothing to say.
+    handle.settings_server(ServerData {
+        me_status: Some("Heads down".into()),
+        ..Default::default()
+    });
+    assert!(none(app));
+    // An end ahead of us: the clock time.
+    handle.settings_server(ServerData {
+        me_status: Some("Heads down".into()),
+        me_status_ends: Some(teams_proto::time::now_ms() + 3_600_000),
+        ..Default::default()
+    });
+    assert!(value_of(app, "Status message clears").starts_with("Clears at "));
+    // One that has passed: gone.
+    handle.settings_server(ServerData {
+        me_status: Some("Heads down".into()),
+        me_status_ends: Some(teams_proto::time::now_ms() - 1_000),
+        ..Default::default()
+    });
+    assert!(none(app));
+}
+
+#[test]
 fn the_profile_menu_changes_and_removes_the_photo_and_shows_it() {
     use crate::backend::settings::SettingsCmd;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -830,6 +932,8 @@ fn the_chats_page_sets_where_a_chat_opens_enter_to_send_receipts_and_link_previe
     let config = home.paths().config_dir;
     let ui = window_with(home, Some(tx), false);
     let app = &ui.app;
+    // The Reactions section above Read receipts pushes it out of a window of the usual height.
+    tall_window(app);
     let enter_log = Log::default();
     {
         let l = enter_log.clone();
@@ -842,6 +946,8 @@ fn the_chats_page_sets_where_a_chat_opens_enter_to_send_receipts_and_link_previe
             .on_command(move |n, a| l.borrow_mut().push(format!("{n} {a}")));
     }
     open_page(app, "chats");
+    // The Chat list section pushes the later rows below the window.
+    tall_window(app);
     while rx.try_recv().is_ok() {}
     assert_eq!(value_of(app, "Settings page"), "Chats and channels");
     assert!(checked(app, "When I open a chat take me to: Last read"));
@@ -1005,6 +1111,7 @@ fn the_chats_page_sets_the_mouse_wheel_speed_and_keeps_it() {
     let ui = window(Home::new("wheel-speed"));
     let app = &ui.app;
     let config = ui.home.paths().config_dir;
+    tall_window(app);
     open_page(app, "chats");
     assert_eq!(store(app).get_wheel_speed(), 2.5);
     assert!(checked(app, "Mouse wheel speed: 2.5×"));
@@ -1023,6 +1130,101 @@ fn the_chats_page_sets_the_mouse_wheel_speed_and_keeps_it() {
     store(app).invoke_command("wheel-speed".into(), "0.1".into());
     assert_eq!(store(app).get_wheel_speed(), 1.0, "at least once");
     assert_eq!(Local::load(&config).general.wheel_speed, 1.0);
+}
+
+/// Chats > Reactions: a slot opens the reaction picker above Settings, the reaction picked there
+/// replaces it (an empty slot adds one) and is kept, and Reset to default brings Teams' four back.
+#[test]
+fn the_chats_page_chooses_the_quick_reactions_and_resets_them() {
+    let ui = window(Home::new("quick-reactions"));
+    let app = &ui.app;
+    let config = ui.home.paths().config_dir;
+    let keys = |app: &AppWindow| -> Vec<String> {
+        store(app)
+            .get_quick_reactions()
+            .iter()
+            .map(|i| i.key.to_string())
+            .collect()
+    };
+    let pick = |name: &str| {
+        let cell = ElementHandle::find_by_element_id(app, "ReactionPicker::cell")
+            .find(|c| label(c) == name)
+            .unwrap_or_else(|| panic!("no {name:?} in the picker"));
+        click(&cell);
+    };
+    // The Chat list section above Reactions pushes its rows out of a window of the usual height.
+    tall_window(app);
+    open_page(app, "chats");
+    assert_eq!(keys(app), ["like", "heart", "laugh", "surprised"]);
+
+    // An empty slot adds.
+    press(app, "Quick reaction 5: empty");
+    assert!(app.get_picker_open());
+    assert_eq!(app.get_picker_msg_id(), "quick-slot");
+    pick("Sad");
+    assert!(!app.get_picker_open());
+    assert_eq!(keys(app), ["like", "heart", "laugh", "surprised", "sad"]);
+    assert_eq!(
+        Local::load(&config).general.quick_reactions,
+        ["like", "heart", "laugh", "surprised", "sad"]
+    );
+
+    // A filled slot is replaced.
+    press(app, "Quick reaction 1: Like");
+    pick("Angry");
+    assert_eq!(keys(app), ["angry", "heart", "laugh", "surprised", "sad"]);
+
+    // A new window starts with the saved reactions.
+    let again = window(Home(ui.home.0.clone()));
+    assert_eq!(keys(&again.app).len(), 5);
+
+    // Only reactions Teams accepts are kept.
+    store(app).invoke_command("quick-reaction".into(), "0:follow".into());
+    store(app).invoke_command("quick-reaction".into(), "x:like".into());
+    assert_eq!(keys(app)[0], "angry");
+
+    press(app, "Reset to default");
+    assert_eq!(keys(app), ["like", "heart", "laugh", "surprised"]);
+    assert_eq!(
+        Local::load(&config).general.quick_reactions,
+        ["like", "heart", "laugh", "surprised"]
+    );
+}
+
+/// General > Start: IronTeams opens on Chat until another page is chosen; the choice is saved
+/// and read again by the next window, and a name that is not a page gives the default.
+#[test]
+fn the_general_page_sets_the_start_page_and_keeps_it() {
+    let ui = window(Home::new("start-page"));
+    let app = &ui.app;
+    let config = ui.home.paths().config_dir;
+    open_page(app, "general");
+    assert_eq!(store(app).get_start_page(), "chat");
+    assert!(checked(app, "When IronTeams starts, open: Chat"));
+    press(app, "When IronTeams starts, open: Calendar");
+    assert_eq!(store(app).get_start_page(), "calendar");
+    assert!(checked(app, "When IronTeams starts, open: Calendar"));
+    assert_eq!(
+        Local::load(&config).general.start_page,
+        appearance::general::StartPage::Calendar
+    );
+    let again = window(Home(ui.home.0.clone()));
+    assert_eq!(store(&again.app).get_start_page(), "calendar");
+    press(app, "When IronTeams starts, open: Where I left off");
+    assert_eq!(
+        Local::load(&config).general.start_page,
+        appearance::general::StartPage::Last
+    );
+    store(app).invoke_command("start-page".into(), "onedrive".into());
+    assert_eq!(
+        store(app).get_start_page(),
+        "chat",
+        "not a page: the default"
+    );
+    assert_eq!(
+        Local::load(&config).general.start_page,
+        appearance::general::StartPage::Chat
+    );
 }
 
 #[test]
@@ -1229,19 +1431,21 @@ fn theme_choice_changes_the_theme_global_live() {
     let ui = window(Home::new("theme"));
     let app = &ui.app;
     open_page(app, "appearance");
-    press(app, "Theme: Light");
+    press(app, "Theme: IronTeams Light");
     let t = app.global::<Theme>();
     assert!(!t.get_dark());
     assert_eq!(t.get_main(), slint::Color::from_rgb_u8(0xff, 0xff, 0xff));
     assert_eq!(t.get_fg(), slint::Color::from_rgb_u8(0x24, 0x24, 0x24));
-    assert!(checked(app, "Theme: Light"));
+    assert!(checked(app, "Theme: IronTeams Light"));
+    assert!(!checked(app, "Theme: IronTeams Dark"));
     assert_eq!(store(app).get_theme_shown(), "light");
 
-    press(app, "Theme: Dark");
+    press(app, "Theme: IronTeams Dark");
     assert!(t.get_dark());
     assert_eq!(t.get_main(), slint::Color::from_rgb_u8(0x14, 0x14, 0x14));
 
     // An accent colour and high contrast reach the same global.
+    tall_window(app);
     press(app, "Accent colour: Blue");
     assert_eq!(
         t.get_accent_strong(),
@@ -1252,6 +1456,93 @@ fn theme_choice_changes_the_theme_global_live() {
     assert!(t.get_high_contrast());
     assert_eq!(t.get_main(), slint::Color::from_rgb_u8(0, 0, 0));
     assert_eq!(t.get_border(), slint::Color::from_rgb_u8(0xff, 0xff, 0xff));
+}
+
+#[test]
+fn regions_default_to_the_content_colours() {
+    let ui = window(Home::new("regions"));
+    let t = ui.app.global::<Theme>();
+    assert_eq!(t.get_call(), t.get_content());
+    assert_eq!(t.get_nav().bg, t.get_content().panel);
+    // The flat colours are the content's.
+    assert_eq!(t.get_main(), t.get_content().bg);
+    assert_eq!(t.get_panel(), t.get_content().panel);
+    assert_eq!(t.get_dark(), t.get_content().dark);
+}
+
+#[test]
+fn look_reaches_an_open_popout() {
+    let ui = window(Home::new("popout-look"));
+    let app = &ui.app;
+    let cw = crate::ChatWindow::new().unwrap();
+    crate::ui::popout::set_popout_for_test(cw.clone_strong());
+    open_page(app, "appearance");
+    // The page is taller than the window: the accent row is under the theme gallery.
+    tall_window(app);
+    press(app, "Accent colour: Blue");
+    let pt = cw.global::<Theme>();
+    assert_eq!(
+        pt.get_content().accent_strong,
+        slint::Color::from_rgb_u8(0x0f, 0x6c, 0xbd)
+    );
+    assert_eq!(pt.get_content(), app.global::<Theme>().get_content());
+    assert!(!pt.get_h24());
+    open_page(app, "general");
+    // The page is taller than the window: its last sections are below it.
+    tall_window(app);
+    press(app, "Time format: 24-hour (13:30)");
+    assert!(pt.get_h24(), "the popout's time labels follow");
+    assert!(app.global::<Theme>().get_h24());
+}
+
+#[test]
+fn a_mention_colour_change_asks_for_a_redraw() {
+    use crate::backend::settings::SettingsCmd;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("mention-redraw"), Some(tx), false);
+    let app = &ui.app;
+    open_page(app, "appearance");
+    // The page is taller than the window: its last sections are below it.
+    tall_window(app);
+    while rx.try_recv().is_ok() {}
+    press(app, "Accent colour: Blue");
+    assert!(
+        matches!(rx.try_recv(), Ok(Cmd::Settings(SettingsCmd::Redraw))),
+        "the loaded messages are drawn again with the new mention colour"
+    );
+    assert!(rx.try_recv().is_err());
+    press(app, "Message density: Compact");
+    assert!(
+        rx.try_recv().is_err(),
+        "the mention colour did not change: nothing to draw again"
+    );
+}
+
+#[test]
+fn the_same_look_is_not_applied_twice() {
+    use appearance::{PortalChange, PortalScheme};
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("same-look"), Some(tx), false);
+    let app = &ui.app;
+    while rx.try_recv().is_ok() {}
+    let redraws = |rx: &mut tokio::sync::mpsc::UnboundedReceiver<Cmd>| {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .filter(|c| {
+                matches!(
+                    c,
+                    Cmd::Settings(crate::backend::settings::SettingsCmd::Redraw)
+                )
+            })
+            .count()
+    };
+    crate::ui::settings::portal_changed(app, PortalChange::ColorScheme(PortalScheme::Light));
+    assert!(
+        !app.global::<Theme>().get_dark(),
+        "the portal turned it light"
+    );
+    assert_eq!(redraws(&mut rx), 1);
+    crate::ui::settings::portal_changed(app, PortalChange::ColorScheme(PortalScheme::Light));
+    assert_eq!(redraws(&mut rx), 0, "the same look again: nothing to do");
 }
 
 #[test]
@@ -1279,6 +1570,79 @@ fn font_size_and_larger_text_scale_the_theme_font() {
         (t.get_font_scale() - 1.25).abs() < 1e-6,
         "larger text stays on"
     );
+}
+
+/// Appearance > Messages: the style starts as bubbles, the choice is saved to appearance.json and
+/// the next window starts with it; a name that is not a style gives the default.
+#[test]
+fn the_appearance_page_sets_the_message_style_and_keeps_it() {
+    let home = Home::new("message-style");
+    let dir = home.paths().config_dir;
+    let ui = window(home);
+    let app = &ui.app;
+    open_page(app, "appearance");
+    tall_window(app);
+    assert_eq!(store(app).get_message_style(), "bubbles");
+    assert!(checked(app, "Message style: Bubbles"));
+
+    press(app, "Message style: Flat");
+    assert_eq!(store(app).get_message_style(), "flat");
+    assert!(checked(app, "Message style: Flat"));
+    assert_eq!(
+        Local::load(&dir).appearance.message_style,
+        appearance::MessageStyle::Flat
+    );
+    press(app, "Message style: Compact");
+    let saved = Local::load(&dir).appearance;
+    assert_eq!(saved.message_style, appearance::MessageStyle::Compact);
+    // The density choice is a separate setting and stays as it was.
+    assert_eq!(saved.density, appearance::Density::Comfy);
+    assert!(ui.log.borrow().is_empty());
+
+    let again = window(Home(ui.home.0.clone()));
+    assert_eq!(store(&again.app).get_message_style(), "compact");
+
+    store(app).invoke_command("message-style".into(), "irc".into());
+    assert_eq!(store(app).get_message_style(), "bubbles");
+    std::mem::forget(again.home); // `ui.home` removes the directory
+}
+
+/// Appearance > Messages: photos, time stamps and reactions start on, each switch is saved to
+/// appearance.json, and the next window starts with the choices.
+#[test]
+fn the_appearance_page_switches_photos_times_and_reactions_and_keeps_them() {
+    let home = Home::new("message-switches");
+    let dir = home.paths().config_dir;
+    let ui = window(home);
+    let app = &ui.app;
+    open_page(app, "appearance");
+    tall_window(app);
+    for label in ["Show avatars", "Show time stamps", "Show reactions"] {
+        assert!(checked(app, label), "{label} starts on");
+    }
+    assert!(store(app).get_show_avatars() && store(app).get_show_timestamps());
+
+    press(app, "Show avatars");
+    assert!(!store(app).get_show_avatars());
+    assert!(!checked(app, "Show avatars"));
+    let saved = Local::load(&dir).appearance;
+    assert!(!saved.show_avatars && saved.show_timestamps && saved.show_reactions);
+
+    press(app, "Show time stamps");
+    press(app, "Show reactions");
+    assert!(!store(app).get_show_timestamps() && !store(app).get_show_reactions());
+    let saved = Local::load(&dir).appearance;
+    assert!(!saved.show_avatars && !saved.show_timestamps && !saved.show_reactions);
+    // The style is a separate setting and stays as it was.
+    assert_eq!(saved.message_style, appearance::MessageStyle::Bubbles);
+    assert!(ui.log.borrow().is_empty());
+
+    let again = window(Home(ui.home.0.clone()));
+    assert!(!store(&again.app).get_show_avatars());
+    assert!(!store(&again.app).get_show_timestamps());
+    assert!(!store(&again.app).get_show_reactions());
+
+    std::mem::forget(again.home); // `ui.home` removes the directory
 }
 
 #[test]
@@ -1438,7 +1802,7 @@ fn sign_out_removes_the_tokens_after_confirming() {
 }
 
 #[test]
-fn switching_account_or_org_saves_it_and_asks_for_a_restart() {
+fn switching_with_nothing_in_flight_writes_the_config_and_relaunches_on_the_account() {
     let home = Home::new("switch").with_accounts();
     let paths = home.paths();
     let ui = window(home);
@@ -1446,14 +1810,237 @@ fn switching_account_or_org_saves_it_and_asks_for_a_restart() {
     open_page(app, "accounts");
     assert!(checked(app, "Account: Test User"));
     assert!(checked(app, "Organization: Example Org"));
-    assert!(!store(app).get_restart_needed());
 
+    // Picking the active account does nothing.
+    press(app, "Account: Test User");
+    assert!(ui.log.borrow().is_empty());
+    assert!(!store(app).get_switch_busy());
+
+    // No engine (still signing in, say): nothing can be in flight, so it switches at once.
     press(app, "Account: second");
-    assert!(store(app).get_restart_needed());
     assert_eq!(paths.load_config().unwrap().account, "second");
-    assert!(checked(app, "Account: second"));
-    press(app, "Restart IronTeams");
-    assert_eq!(*ui.log.borrow(), ["restart"]);
+    assert_eq!(*ui.log.borrow(), ["relaunch second"]);
+    assert!(
+        !store(app).get_restart_needed(),
+        "no \"Restart needed\" for an account switch"
+    );
+    assert!(!store(app).get_switch_confirm_open());
+    assert!(
+        store(app).get_switch_busy(),
+        "Switching… until the process ends"
+    );
+}
+
+#[test]
+fn the_profile_menu_lists_the_accounts_with_their_saved_unread_counts() {
+    let home = Home::new("menu-accounts").with_accounts();
+    let paths = home.paths();
+    // The second account had 5 unread when it last ran; an account of a kind this version does
+    // not know is in the file too.
+    paths
+        .update_config(|c| {
+            c.set_last_unread("second", 5)?;
+            c.set_last_unread("default", 9)
+        })
+        .unwrap();
+    let file = paths.config_dir.join("config.json");
+    let mut raw: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let mut other = raw["accounts"][1].clone();
+    other["label"] = "home".into();
+    other["kind"] = "personal".into();
+    other["display_name"] = "Home Account".into();
+    raw["accounts"].as_array_mut().unwrap().push(other);
+    std::fs::write(&file, raw.to_string()).unwrap();
+
+    let ui = window(home);
+    let app = &ui.app;
+    press(app, "Profile menu");
+    assert!(checked(app, "Switch to Test User"));
+    assert!(!checked(app, "Switch to second"));
+    assert_eq!(value_of(app, "Switch to second"), "5 unread");
+    // The running account shows no saved count: its badges are live.
+    assert_eq!(value_of(app, "Switch to Test User"), "");
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Switch to Home Account")
+            .next()
+            .is_none(),
+        "an account of an unknown kind is not listed"
+    );
+    // One home organization: no organization rows.
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Switch to organisation Example Org")
+            .next()
+            .is_none()
+    );
+    // Add account and Manage accounts open Settings > Accounts.
+    press(app, "Add account");
+    assert!(!store(app).get_profile_open());
+    assert!(store(app).get_open());
+    assert_eq!(store(app).get_page(), "accounts");
+    store(app).invoke_close();
+    press(app, "Profile menu");
+    press(app, "Manage accounts");
+    assert_eq!(store(app).get_page(), "accounts");
+
+    // The menu switches too.
+    store(app).invoke_close();
+    press(app, "Profile menu");
+    press(app, "Switch to second");
+    assert_eq!(paths.load_config().unwrap().account, "second");
+    assert_eq!(*ui.log.borrow(), ["relaunch second"]);
+}
+
+#[test]
+fn a_call_in_progress_asks_first_and_cancel_keeps_everything() {
+    use crate::backend::InFlight;
+    use crate::backend::inflight::CallState;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let home = Home::new("switch-call").with_accounts();
+    let paths = home.paths();
+    let ui = window_with(home, Some(tx), false);
+    let app = &ui.app;
+    press(app, "Profile menu");
+    while rx.try_recv().is_ok() {}
+
+    press(app, "Switch to second");
+    assert!(matches!(rx.try_recv(), Ok(Cmd::InFlight)));
+    assert_eq!(
+        paths.load_config().unwrap().account,
+        "default",
+        "nothing is written while the engine is asked"
+    );
+    assert!(store(app).get_switch_busy());
+    // A second pick while one is decided is ignored.
+    store(app).invoke_command("switch-account".into(), "second".into());
+    assert!(rx.try_recv().is_err());
+
+    UiHandle::new(app.as_weak()).switch_in_flight(InFlight {
+        call: CallState::Active {
+            with: "Ana Example".into(),
+        },
+        ..Default::default()
+    });
+    assert!(store(app).get_switch_confirm_open());
+    assert!(!store(app).get_profile_open(), "the question stands alone");
+    assert_eq!(
+        value_of(app, "Will happen"),
+        "End the call with Ana Example"
+    );
+
+    press(app, "Cancel");
+    assert!(!store(app).get_switch_confirm_open());
+    assert!(!store(app).get_switch_busy());
+    assert_eq!(paths.load_config().unwrap().account, "default");
+    assert!(ui.log.borrow().is_empty(), "no relaunch");
+    // A late answer after Cancel changes nothing.
+    UiHandle::new(app.as_weak()).switch_in_flight(InFlight::default());
+    assert!(ui.log.borrow().is_empty());
+}
+
+#[test]
+fn unsent_messages_are_counted_and_switch_goes_on() {
+    use crate::backend::InFlight;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let home = Home::new("switch-unsent").with_accounts();
+    let paths = home.paths();
+    let ui = window_with(home, Some(tx), false);
+    let app = &ui.app;
+    open_page(app, "accounts");
+    while rx.try_recv().is_ok() {}
+    press(app, "Account: second");
+    assert!(matches!(rx.try_recv(), Ok(Cmd::InFlight)));
+    UiHandle::new(app.as_weak()).switch_in_flight(InFlight {
+        unsent: 2,
+        ..Default::default()
+    });
+    assert_eq!(
+        value_of(app, "Will happen"),
+        "2 messages will be sent the next time you use this account"
+    );
+    press(app, "Switch");
+    assert!(!store(app).get_switch_confirm_open());
+    assert_eq!(paths.load_config().unwrap().account, "second");
+    assert_eq!(*ui.log.borrow(), ["relaunch second"]);
+}
+
+#[test]
+fn an_engine_with_nothing_in_flight_or_no_answer_does_not_ask() {
+    use crate::backend::InFlight;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let home = Home::new("switch-quiet").with_accounts();
+    let paths = home.paths();
+    let ui = window_with(home, Some(tx), false);
+    let app = &ui.app;
+    open_page(app, "accounts");
+    while rx.try_recv().is_ok() {}
+    press(app, "Account: second");
+    assert!(matches!(rx.try_recv(), Ok(Cmd::InFlight)));
+    UiHandle::new(app.as_weak()).switch_in_flight(InFlight::default());
+    assert!(!store(app).get_switch_confirm_open());
+    assert_eq!(paths.load_config().unwrap().account, "second");
+    assert_eq!(*ui.log.borrow(), ["relaunch second"]);
+
+    // An engine that does not answer (signing in): after 2 s the switch goes on.
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let home = Home::new("switch-silent").with_accounts();
+    let paths = home.paths();
+    let ui = window_with(home, Some(tx), false);
+    let app = &ui.app;
+    open_page(app, "accounts");
+    while rx.try_recv().is_ok() {}
+    press(app, "Account: second");
+    assert!(matches!(rx.try_recv(), Ok(Cmd::InFlight)));
+    testing::mock_elapsed_time(std::time::Duration::from_millis(1000));
+    assert!(ui.log.borrow().is_empty(), "still waiting");
+    testing::mock_elapsed_time(std::time::Duration::from_millis(1100));
+    assert_eq!(paths.load_config().unwrap().account, "second");
+    assert_eq!(*ui.log.borrow(), ["relaunch second"]);
+}
+
+#[test]
+fn switching_back_relaunches_on_the_first_account_and_an_org_pick_names_the_tenant() {
+    let home = Home::new("switch-back").with_accounts();
+    let paths = home.paths();
+    // Account A has a guest organization besides its home one.
+    paths
+        .update_config(|c| {
+            let mut orgs = c.active_account().unwrap().orgs.clone();
+            orgs.push(session::OrgRef {
+                tenant_id: "guest-tenant".into(),
+                name: "Guest Org".into(),
+                is_home: false,
+            });
+            c.set_orgs(orgs);
+            Ok(())
+        })
+        .unwrap();
+    let ui = window(home);
+    press(&ui.app, "Profile menu");
+    press(&ui.app, "Switch to second");
+    assert_eq!(*ui.log.borrow(), ["relaunch second"]);
+    // The new process (a new window over the same data) runs B; A is picked again.
+    let Ui { home, .. } = ui;
+    let ui = window(home);
+    let app = &ui.app;
+    press(app, "Profile menu");
+    assert!(checked(app, "Switch to second"));
+    press(app, "Switch to Test User");
+    assert_eq!(paths.load_config().unwrap().account, "default");
+    assert_eq!(*ui.log.borrow(), ["relaunch default"]);
+    // And on A, its guest organization.
+    let Ui { home, .. } = ui;
+    let ui = window(home);
+    let app = &ui.app;
+    press(app, "Profile menu");
+    assert!(checked(app, "Switch to organisation Example Org"));
+    press(app, "Switch to organisation Guest Org");
+    let cfg = paths.load_config().unwrap();
+    assert_eq!(
+        (cfg.account.as_str(), cfg.tenant.as_str()),
+        ("default", "guest-tenant")
+    );
+    assert_eq!(*ui.log.borrow(), ["relaunch default@guest-tenant"]);
 }
 
 #[test]
@@ -1922,6 +2509,7 @@ fn settings_rows_stay_inside_at_the_smallest_window() {
         "notifications",
         "appearance",
         "accessibility",
+        "shortcuts",
         "devices",
         "files",
         "storage",
@@ -1983,6 +2571,7 @@ fn the_storage_page_shows_the_sizes_and_the_limit_choice_writes_the_config() {
     UiHandle::new(app.as_weak()).settings_storage(CacheSizes {
         db_bytes: 1_572_864,
         media_bytes: 1_073_741_824,
+        media_total_bytes: 1_073_741_824,
         temp_bytes: 2048,
         backups_bytes: 0,
     });
@@ -1994,6 +2583,18 @@ fn the_storage_page_shows_the_sizes_and_the_limit_choice_writes_the_config() {
     assert_eq!(value_of(app, "Temporary files size"), "2 KB");
     assert_eq!(value_of(app, "Update backups size"), "0 B");
     assert_eq!(value_of(app, "Total size"), "1.0 GB");
+
+    // With media of other accounts, the row shows this account's share and the total.
+    UiHandle::new(app.as_weak()).settings_storage(CacheSizes {
+        media_bytes: 1_048_576,
+        media_total_bytes: 3_145_728,
+        ..CacheSizes::default()
+    });
+    assert_eq!(
+        value_of(app, "Media (pictures, voice, video) size"),
+        "1.0 MB (all accounts: 3.0 MB)"
+    );
+    assert_eq!(value_of(app, "Total size"), "3.0 MB");
 
     // A limit is written to the config, and the engine sweeps to it.
     press(app, "Media cache limit: 250 MB");
@@ -2058,6 +2659,32 @@ fn self_updating(home: Home, src: &Arc<FakeSource>) -> Ui {
     })
 }
 
+/// The update chips in the top bar (none, or one): the download's or the button's.
+fn update_chip_handles(app: &AppWindow) -> Vec<ElementHandle> {
+    ["UpdateProgressChip", "UpdateActionChip"]
+        .into_iter()
+        .flat_map(|name| ElementHandle::find_by_element_type_name(app, name))
+        .collect()
+}
+
+fn update_chips(app: &AppWindow) -> usize {
+    update_chip_handles(app).len()
+}
+
+fn update_chip(app: &AppWindow) -> ElementHandle {
+    update_chip_handles(app)
+        .into_iter()
+        .next()
+        .expect("the update chip in the top bar")
+}
+
+/// The updater reports a download halfway, as its thread would.
+fn downloading(app: &AppWindow, percent: u8) {
+    use crate::updater::{Event, Found};
+    crate::ui::settings::report_update_event(app, Event::Checked(Ok(Some(Found::new("999.1.0")))));
+    crate::ui::settings::report_update_event(app, Event::Progress(percent));
+}
+
 #[test]
 fn a_copy_that_cannot_update_itself_checks_for_a_release_and_has_no_switch() {
     let ui = window(Home::new("self-update-none"));
@@ -2098,16 +2725,19 @@ fn check_now_downloads_the_update_and_restart_installs_it() {
 
     press(app, "Check now");
     assert_eq!(src.calls(), ["check beta=false", "download 999.1.0"]);
-    assert_eq!(app.get_banner().as_str(), "IronTeams 999.1.0 is ready");
-    assert_eq!(app.get_banner_action().as_str(), "Restart to update");
-    assert!(app.get_banner_info(), "a calm banner, not an error");
+    assert_eq!(
+        app.get_banner().as_str(),
+        "",
+        "the top bar chip replaces the ready banner"
+    );
     assert!(store(app).get_update_ready());
+    assert_eq!(update_chips(app), 1);
     assert_eq!(
         store(app).get_update_status().as_str(),
         "IronTeams 999.1.0 is ready. Restart to update."
     );
 
-    app.invoke_banner_action_clicked();
+    update_chip(app).invoke_accessible_default_action();
     assert_eq!(
         src.calls().last().map(String::as_str),
         Some("apply 999.1.0 restart=true")
@@ -2188,10 +2818,11 @@ fn an_update_downloaded_by_an_earlier_run_is_ready_at_the_start() {
     *src.pending.lock().unwrap() = Some("999.2.0".into());
     let ui = self_updating(Home::new("self-update-pending"), &src);
     let app = &ui.app;
-    assert_eq!(app.get_banner().as_str(), "IronTeams 999.2.0 is ready");
+    assert_eq!(app.get_banner().as_str(), "");
+    assert_eq!(update_chips(app), 1, "the chip offers the restart at once");
     open_page(app, "about");
     assert!(store(app).get_update_ready());
-    // The About page's button (the banner has one with the same label).
+    // The About page's button (the top bar chip is not a `Button`).
     let button = ElementHandle::find_by_element_type_name(app, "Button")
         .find(|b| {
             b.accessible_label()
@@ -2201,6 +2832,305 @@ fn an_update_downloaded_by_an_earlier_run_is_ready_at_the_start() {
     button.invoke_accessible_default_action();
     assert_eq!(src.calls(), ["apply 999.2.0 restart=true"]);
     assert_eq!(*ui.log.borrow(), ["quit"]);
+}
+
+#[test]
+fn a_download_shows_its_percent_in_the_top_bar() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-chip-progress"), &src);
+    let app = &ui.app;
+    assert_eq!(update_chips(app), 0, "nothing to show before a download");
+    assert_eq!(store(app).get_update_progress(), -1);
+
+    downloading(app, 45);
+    assert_eq!(store(app).get_update_progress(), 45);
+    let chip = ElementHandle::find_by_accessible_label(app, "Updating 45%")
+        .next()
+        .expect("the chip, found by its label");
+    assert_eq!(
+        chip.accessible_role(),
+        Some(AccessibleRole::ProgressIndicator)
+    );
+    assert_eq!(chip.accessible_value().as_deref(), Some("45"));
+    assert_eq!(
+        chip.accessible_description().as_deref(),
+        Some("Downloading IronTeams 45%")
+    );
+    assert_eq!(app.get_banner().as_str(), "", "no banner for a download");
+}
+
+#[test]
+fn a_finished_download_turns_the_chip_into_restart_to_update_without_a_banner() {
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    let ui = self_updating(Home::new("update-chip-ready"), &src);
+    let app = &ui.app;
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(store(app).get_update_ready());
+    assert_eq!(store(app).get_update_progress(), -1);
+    let chip = update_chip(app);
+    assert_eq!(
+        chip.accessible_label().as_deref(),
+        Some("Restart to update")
+    );
+    assert_eq!(chip.accessible_role(), Some(AccessibleRole::Button));
+    assert_eq!(app.get_banner().as_str(), "");
+    assert_eq!(app.get_banner_action().as_str(), "");
+}
+
+#[test]
+fn a_failed_download_shows_update_failed_and_a_new_check_clears_it() {
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    *src.fail_download.lock().unwrap() = true;
+    let ui = self_updating(Home::new("update-chip-failed"), &src);
+    let app = &ui.app;
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(store(app).get_update_failed());
+    assert_eq!(store(app).get_update_progress(), -1);
+    assert_eq!(
+        update_chip(app).accessible_label().as_deref(),
+        Some("Update failed")
+    );
+    assert!(!store(app).get_update_ready());
+
+    // The next check starts clean.
+    *src.fail_download.lock().unwrap() = false;
+    src.latest.lock().unwrap().take();
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(!store(app).get_update_failed());
+    assert_eq!(update_chips(app), 0);
+}
+
+#[test]
+fn a_copy_that_cannot_update_itself_never_shows_the_chip() {
+    let ui = window(Home::new("update-chip-none"));
+    let app = &ui.app;
+    // Even an update event (which only an updating copy gets) leaves the top bar alone.
+    downloading(app, 45);
+    assert_eq!(update_chips(app), 0);
+    assert_eq!(store(app).get_update_progress(), -1);
+    assert!(!store(app).get_update_failed());
+    assert!(!store(app).get_update_ready());
+}
+
+#[test]
+fn clicking_a_download_or_a_failure_opens_about() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-chip-about"), &src);
+    let app = &ui.app;
+    downloading(app, 10);
+    update_chip(app).invoke_accessible_default_action();
+    assert_eq!(store(app).get_page().as_str(), "about");
+}
+
+#[test]
+fn clicking_update_failed_opens_about() {
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    *src.fail_download.lock().unwrap() = true;
+    let ui = self_updating(Home::new("update-chip-failed-about"), &src);
+    let app = &ui.app;
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(store(app).get_update_failed());
+    assert_ne!(store(app).get_page().as_str(), "about");
+    let chip = update_chip(app);
+    assert_eq!(chip.accessible_label().as_deref(), Some("Update failed"));
+    chip.invoke_accessible_default_action();
+    assert_eq!(store(app).get_page().as_str(), "about");
+}
+
+#[test]
+fn a_failed_check_shows_nothing_in_the_top_bar() {
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    *src.fail_check.lock().unwrap() = true;
+    let ui = self_updating(Home::new("update-chip-check-failed"), &src);
+    let app = &ui.app;
+    store(app).invoke_command("check-now".into(), "".into());
+    assert_eq!(src.calls(), ["check beta=false"], "no download began");
+    assert!(!store(app).get_update_failed());
+    assert_eq!(store(app).get_update_progress(), -1);
+    assert_eq!(update_chips(app), 0);
+}
+
+#[test]
+fn a_failed_apply_shows_update_failed() {
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    *src.fail_apply.lock().unwrap() = true;
+    let ui = self_updating(Home::new("update-chip-apply-failed"), &src);
+    let app = &ui.app;
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(store(app).get_update_ready());
+
+    update_chip(app).invoke_accessible_default_action();
+    assert_eq!(src.calls().last().unwrap(), "apply 999.1.0 restart=true");
+    assert!(
+        !ui.log.borrow().contains(&"quit".to_owned()),
+        "this version keeps running"
+    );
+    assert!(!store(app).get_update_ready());
+    assert!(store(app).get_update_failed());
+    assert_eq!(update_chips(app), 1);
+    assert_eq!(
+        update_chip(app).accessible_label().as_deref(),
+        Some("Update failed")
+    );
+}
+
+/// A window that went through a crash loop: updates are paused and the banner offers 0.0.9.
+fn after_a_crash_loop(home: Home, src: &Arc<FakeSource>) -> Ui {
+    let src = src.clone();
+    window_tweaked(home, move |e| {
+        e.hooks.updates = Some(src as Arc<dyn crate::updater::Source>);
+        e.crash_loop = crate::updater::guard::Verdict {
+            paused: true,
+            previous: Some("0.0.9".into()),
+        };
+    })
+}
+
+#[test]
+fn going_back_after_a_crash_loop_shows_its_download_in_the_chip() {
+    let src = Arc::new(FakeSource::default());
+    let ui = after_a_crash_loop(Home::new("update-chip-rollback"), &src);
+    let app = &ui.app;
+
+    // The older version's download is a download like any other.
+    {
+        use crate::updater::{Event, Found};
+        let older = Found {
+            downgrade: true,
+            ..Found::new("0.0.9")
+        };
+        crate::ui::settings::report_update_event(app, Event::Checked(Ok(Some(older))));
+        crate::ui::settings::report_update_event(app, Event::Progress(30));
+    }
+    assert_eq!(store(app).get_update_progress(), 30);
+    assert_eq!(
+        update_chip(app).accessible_label().as_deref(),
+        Some("Updating 30%")
+    );
+    assert!(!store(app).get_update_failed());
+}
+
+#[test]
+fn a_failed_download_of_the_older_version_shows_update_failed() {
+    let src = Arc::new(FakeSource::default());
+    src.versions.lock().unwrap().push("0.0.9".into());
+    *src.fail_download.lock().unwrap() = true;
+    let ui = after_a_crash_loop(Home::new("update-chip-rollback-failed"), &src);
+    let app = &ui.app;
+    app.invoke_banner_action_clicked();
+    assert_eq!(src.calls(), ["find 0.0.9", "download 0.0.9"]);
+    assert!(store(app).get_update_failed());
+    assert_eq!(
+        update_chip(app).accessible_label().as_deref(),
+        Some("Update failed")
+    );
+}
+
+#[test]
+fn a_download_says_updating_without_a_percent_until_it_reports_one() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-chip-no-percent"), &src);
+    let app = &ui.app;
+    use crate::updater::Event;
+    downloading(app, 0);
+    let chip = ElementHandle::find_by_accessible_label(app, "Updating…")
+        .next()
+        .expect("the chip says Updating… at 0%");
+    assert_eq!(
+        chip.accessible_description().as_deref(),
+        Some("Downloading IronTeams…")
+    );
+    assert_eq!(store(app).get_update_progress(), 0);
+
+    crate::ui::settings::report_update_event(app, Event::Progress(7));
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Updating 7%")
+            .next()
+            .is_some()
+    );
+}
+
+// The chip's timers need the app's own mode (`background`) and a clock the test moves.
+
+/// A window of a Velopack install that runs like the app: the chip waits on timers.
+fn self_updating_in_background(home: Home, src: &Arc<FakeSource>) -> Ui {
+    let src = src.clone();
+    window_tweaked(home, move |e| {
+        e.background = true;
+        e.hooks.updates = Some(src as Arc<dyn crate::updater::Source>);
+    })
+}
+
+fn pass_ms(ms: u64) {
+    testing::mock_elapsed_time(std::time::Duration::from_millis(ms));
+}
+
+#[test]
+fn a_download_shows_in_the_top_bar_only_after_a_second() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating_in_background(Home::new("update-chip-delay"), &src);
+    let app = &ui.app;
+    downloading(app, 0);
+    assert_eq!(store(app).get_update_progress(), -1, "hidden at 0%");
+    assert_eq!(update_chips(app), 0);
+
+    pass_ms(500);
+    crate::ui::settings::report_update_event(app, crate::updater::Event::Progress(30));
+    pass_ms(400);
+    assert_eq!(
+        store(app).get_update_progress(),
+        -1,
+        "still hidden at 900 ms"
+    );
+
+    pass_ms(100);
+    assert_eq!(store(app).get_update_progress(), 30, "shown at 1 s");
+    assert_eq!(update_chips(app), 1);
+}
+
+#[test]
+fn an_update_that_is_ready_within_a_second_never_shows_the_download() {
+    use crate::updater::{Event, Found};
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating_in_background(Home::new("update-chip-quick"), &src);
+    let app = &ui.app;
+    downloading(app, 20);
+    pass_ms(500);
+    crate::ui::settings::report_update_event(app, Event::Downloaded(Found::new("999.1.0"), Ok(())));
+    assert!(store(app).get_update_ready());
+    pass_ms(2_000);
+    assert_eq!(
+        store(app).get_update_progress(),
+        -1,
+        "the pending show timer was stopped"
+    );
+    assert_eq!(update_chips(app), 1);
+    assert_eq!(
+        update_chip(app).accessible_label().as_deref(),
+        Some("Restart to update"),
+        "only the restart button"
+    );
+}
+
+#[test]
+fn update_failed_leaves_the_top_bar_after_ten_seconds() {
+    use crate::updater::{Event, Found};
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating_in_background(Home::new("update-chip-failed-clears"), &src);
+    let app = &ui.app;
+    downloading(app, 20);
+    crate::ui::settings::report_update_event(
+        app,
+        Event::Downloaded(Found::new("999.1.0"), Err("checksum did not match".into())),
+    );
+    assert!(store(app).get_update_failed());
+    assert_eq!(update_chips(app), 1);
+
+    pass_ms(9_900);
+    assert!(store(app).get_update_failed(), "still there at 9.9 s");
+    pass_ms(100);
+    assert!(!store(app).get_update_failed(), "gone at 10 s");
+    assert_eq!(update_chips(app), 0);
 }
 
 #[test]
@@ -2246,13 +3176,64 @@ fn the_update_rows_stay_inside_a_narrow_window() {
     for _ in 0..3 {
         testing::mock_elapsed_time(std::time::Duration::from_millis(16));
     }
-    for kind in ["Switch", "SettingsSwitchRow", "SettingsButtonRow", "Button"] {
+    assert_eq!(
+        update_chips(app),
+        1,
+        "the ready chip is in the narrow top bar"
+    );
+    for kind in [
+        "Switch",
+        "SettingsSwitchRow",
+        "SettingsButtonRow",
+        "Button",
+        "UpdateActionChip",
+    ] {
         for row in ElementHandle::find_by_element_type_name(app, kind)
             .filter(|r| !super::overflow::texts(r).is_empty())
         {
             super::overflow::assert_texts_inside(&row, &format!("{kind} on the about page"));
         }
     }
+}
+
+#[test]
+fn the_download_chip_stays_inside_a_narrow_window_and_a_hover_names_it() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-chip-narrow"), &src);
+    let app = &ui.app;
+    app.window().set_size(LogicalSize::new(760., 700.));
+    downloading(app, 45);
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+    let chip = update_chip(app);
+    // Icon and bar only, whole inside the window; the words are not drawn.
+    let (p, s) = (chip.absolute_position(), chip.size());
+    assert!(s.width < 60., "a narrow chip is just the icon: {s:?}");
+    assert!(
+        p.x >= 0. && p.x + s.width <= 760.,
+        "the chip is inside the window: {p:?} {s:?}"
+    );
+    assert!(
+        super::overflow::texts(&chip).is_empty(),
+        "no words in a narrow chip"
+    );
+
+    // The words are not in the chip, so resting the pointer on it shows them in a tooltip.
+    let named = |app: &AppWindow| {
+        ElementHandle::find_by_element_type_name(app, "Text")
+            .filter(|t| t.accessible_label().as_deref() == Some("Updating 45%"))
+            .count()
+    };
+    let before = named(app);
+    let (p, s) = (chip.absolute_position(), chip.size());
+    app.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(p.x + s.width / 2., p.y + s.height / 2.),
+    });
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+    assert_eq!(named(app), before + 1, "the tooltip carries the words");
 }
 
 /// The options of a choice row are listed in reading order: `first` comes before each of

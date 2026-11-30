@@ -10,26 +10,39 @@
 //!
 //! The gallery slots are offered unless `IRONTEAMS_CAMERA=0` (as the camera line), the sharing
 //! line unless `IRONTEAMS_SCREEN_SHARE=0`. Everything here is UNVERIFIED live.
+//!
+//! Who the slots show follows the window ([`RemoteVideo::set_view`], from
+//! [`super::view_plan::visible_roles`]): a person on the stage is asked for at 1280x720, a gallery
+//! tile at 640x360, a strip tile at 320x180, and nobody off screen; each slot's decoder draws at
+//! its tile's width. Until the window says (and with `IRONTEAMS_VIDEO_SUBSCRIBE=static`) the
+//! latest speakers get the slots at the gallery size, as before. Should the service refuse a
+//! role-sized subscription, or a resized line stop sending, every slot goes back to the gallery
+//! size for the rest of the call ([`RemoteVideo::check_fallback`]).
 
+use super::view_plan::TileRole;
 use super::{EventSink, VideoSlot};
-use calling::media::sdp::{mid_of_role, source_stream_ids, video_mids};
+use calling::media::sdp::{live_mid_of_role, mid_of_role, source_stream_ids, video_mids};
 use calling::media::{MediaSession, VideoLayout};
 use calling::signaling::roster::Roster;
-use calling::signaling::video::{SCREEN_LIMITS, SourceRequest, TILE_LIMITS, plan_receive};
+use calling::signaling::video::{
+    ReceiveLimits, SCREEN_LIMITS, SourceRequest, TILE_LIMITS, plan_receive,
+};
 use calling::signaling::{CallSession, NgcClient};
-use calling::video::receive::{VideoPacket, spawn_decoder};
+use calling::video::receive::{VideoPacket, spawn_decoder_sized};
 use calling::video::{RgbFrame, VideoRole};
 use calling::{Links, Modality};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 /// The gallery's receive-only lines a meeting join offers (as the web client and rusty-teams).
 pub const RECEIVE_SLOTS: usize = 9;
-/// The other side's camera in a 1:1 call, in their tile: no wider than this.
-const REMOTE_WIDTH: usize = 960;
+/// The other side's camera in a 1:1 call, in their tile: no wider than this. 1280 so a 720p peer
+/// is decoded and drawn whole (a lower cap point-sampled it down and the UI upscaled the result).
+const REMOTE_WIDTH: usize = 1280;
 /// A gallery tile.
 const TILE_WIDTH: usize = 640;
 /// A shared screen, on the whole stage.
@@ -39,6 +52,11 @@ const LINE_QUEUE: usize = 512;
 /// A line that sends no picture for this long is cleared (a share that stopped, a camera that
 /// went off without a renegotiation).
 const IDLE: Duration = Duration::from_secs(10);
+/// How often a drawn line checks that its route is still the one it drew on.
+const ROUTE_CHECK: Duration = Duration::from_millis(500);
+/// A line that drew pictures and then sends none for this long after its slot was asked for a
+/// role size (720p, 180p) is taken as the size refused (UNVERIFIED live).
+const RESIZE_STALL: Duration = Duration::from_secs(5);
 
 /// The gallery slots a meeting join offers: [`RECEIVE_SLOTS`], none with `IRONTEAMS_CAMERA=0`.
 pub fn wanted_slots() -> usize {
@@ -112,6 +130,29 @@ fn layout_by(v: Option<&std::ffi::OsStr>) -> VideoLayout {
         Some("sharing-second") => VideoLayout::SharingSecond,
         _ => VideoLayout::WebClient,
     }
+}
+
+/// Whether the slots follow the window: unless `IRONTEAMS_VIDEO_SUBSCRIBE=static`, which keeps
+/// the latest speakers at the gallery size whatever is on screen (the kill switch, should a live
+/// service refuse the larger or smaller sizes).
+fn follows_view() -> bool {
+    view_switch(compat::var_os("IRONTEAMS_VIDEO_SUBSCRIBE").as_deref())
+}
+
+fn view_switch(v: Option<&std::ffi::OsStr>) -> bool {
+    v.is_none_or(|v| v != "static")
+}
+
+/// What a slot asks the media server for when its tile has `role`.
+fn limits_of(role: TileRole) -> ReceiveLimits {
+    let s = role.size();
+    ReceiveLimits::for_size(s.width, s.height, s.fps)
+}
+
+/// How wide a slot's decoder draws for a tile with `role`: the width it subscribed to, so a
+/// stage tile is not shrunk to the gallery's.
+fn width_of(role: TileRole) -> usize {
+    usize::try_from(role.size().width).unwrap_or(TILE_WIDTH)
 }
 
 /// A meeting join's `callModalities`: `Audio`, plus `ScreenViewer` (which also makes the join
@@ -191,6 +232,21 @@ pub struct RemoteVideo {
     share_line: Option<(String, u32)>,
     /// Who each slot is subscribed to: (MRI, camera MSI).
     held: Vec<Option<(String, u32)>>,
+    /// The tile role each slot's subscription asked for (its size).
+    held_roles: Vec<Option<TileRole>>,
+    /// Who the window shows and how large, in priority order ([`Self::set_view`]); `None` until
+    /// it says: the latest speakers then.
+    view: Option<Vec<(String, TileRole)>>,
+    /// How wide each gallery line's decoder draws (by mid): its subscription's tile width.
+    widths: Arc<Mutex<HashMap<String, Arc<AtomicUsize>>>>,
+    /// When each line (by mid) last drew a picture.
+    frames: Arc<Mutex<HashMap<String, Instant>>>,
+    /// The service refused a role-sized subscription (set by the sending task).
+    refused: Arc<AtomicBool>,
+    /// Role sizes given up for the rest of the call: every slot asks for the gallery size.
+    sizes_off: bool,
+    /// When each slot that had drawn pictures was asked for a role size: watched for a stall.
+    resized: Vec<Option<Instant>>,
     /// The share subscribed to: (MRI, share MSI).
     share_held: Option<(String, u32)>,
     /// The `sequenceNumber` of the last subscription.
@@ -213,6 +269,8 @@ impl RemoteVideo {
             r.abort();
         }
         let routes = Arc::clone(&self.routes);
+        let widths = Arc::clone(&self.widths);
+        let drawn_at = Arc::clone(&self.frames);
         let sink = sink.clone();
         self.router = Some(tokio::spawn(async move {
             let mut lines: HashMap<Option<Arc<str>>, mpsc::Sender<VideoPacket>> = HashMap::new();
@@ -222,11 +280,18 @@ impl RemoteVideo {
                     // Which line carries what (a meeting's unasked stream comes as `Remote`).
                     tracing::info!(mid = ?p.mid, ?slot, "remote video line started");
                     let (tx, rx) = mpsc::channel(LINE_QUEUE);
-                    let frames = spawn_decoder(rx, width_for(slot));
+                    // A gallery line draws at the width its subscription asked for, which may
+                    // change while it runs; the other lines at their fixed width.
+                    let width = match (slot, p.mid.as_deref()) {
+                        (VideoSlot::Gallery(_), Some(mid)) => line_width(&widths, mid),
+                        _ => Arc::new(AtomicUsize::new(width_for(slot))),
+                    };
+                    let frames = spawn_decoder_sized(rx, p.mid.clone(), width);
                     tokio::spawn(forward_frames(
                         frames,
                         p.mid.clone(),
                         Arc::clone(&routes),
+                        Arc::clone(&drawn_at),
                         sink.clone(),
                     ));
                     tx
@@ -258,9 +323,23 @@ impl RemoteVideo {
     /// re-offer on the same session keeps the stream ids it does not name; a fresh session
     /// ([`Phase::Restart`]) reads its own. Every subscription starts over.
     pub async fn negotiated(&mut self, media: &MediaSession, sdp: &str, phase: Phase) {
-        let ids = source_stream_ids(sdp);
-        let share = media.video_mid(VideoRole::ApplicationSharing).await;
+        let own = media.video_mid(VideoRole::ApplicationSharing).await;
         let mids = media.slot_mids().await;
+        self.place(sdp, own, mids, phase);
+    }
+
+    /// [`Self::negotiated`] with what the session says: `own`, the mid of our sharing
+    /// transceiver (the share's line only while there is no `sdp` to read it from: a direct call's
+    /// start), and `mids`, the gallery lines it placed. The sharing line is read from `sdp` every
+    /// time: the peer's share that stopped and starts again comes on a new mid, our transceiver
+    /// keeps the old one.
+    fn place(&mut self, sdp: &str, own: Option<String>, mids: Vec<String>, phase: Phase) {
+        let ids = source_stream_ids(sdp);
+        let share = if sdp.is_empty() {
+            own
+        } else {
+            live_mid_of_role(sdp, VideoRole::ApplicationSharing)
+        };
         let slot_lines = mids.len();
         let same_session = phase == Phase::Reoffer;
         let known = if same_session { &self.table[..] } else { &[] };
@@ -278,6 +357,7 @@ impl RemoteVideo {
             slots: self.table.iter().map(|(mid, _)| mid.clone()).collect(),
         };
         self.held = vec![None; self.table.len()];
+        self.held_roles = vec![None; self.table.len()];
         self.share_held = None;
         // `slots`: the gallery lines that can be subscribed (placed, with a stream id);
         // `slot_lines`: the gallery lines the negotiation placed at all.
@@ -289,6 +369,20 @@ impl RemoteVideo {
             share_mid = ?share,
             "remote video lines"
         );
+        // What receiver feedback each video line actually negotiated: is transport-cc/REMB there,
+        // and did the answer carry any bandwidth or fmtp caps? Read once per negotiation so a live
+        // run answers it from the SDP we really negotiated, not a guess (measurement only).
+        for summary in video_feedback_summary(sdp) {
+            tracing::info!(phase = %phase.name(), summary = %summary, "negotiated video feedback");
+        }
+    }
+
+    /// Whether a media server routes this session's video: its SDP gave a gallery slot or the
+    /// sharing line an `x-source-streamid`, so nothing comes on them until subscribed. A meeting,
+    /// and a 1:1 call whose media the server took over (a media restart with `x-plaza-msi-range`,
+    /// live 2026-11-25); never a person-to-person call, whose browser SDP names no stream ids.
+    pub fn subscribes(&self) -> bool {
+        !self.table.is_empty() || self.share_line.is_some()
     }
 
     /// The gallery slot showing `mri`'s camera.
@@ -298,9 +392,85 @@ impl RemoteVideo {
             .position(|h| h.as_ref().is_some_and(|(m, _)| m == mri))
     }
 
-    /// The subscriptions the roster now calls for: the others' cameras into the slots (the
-    /// latest speakers first, by `spoke`), and the share someone else presents onto the sharing
-    /// line. Slots whose person changed are cleared through `cleared`.
+    /// Who the window shows and how large ([`super::view_plan::visible_roles`]); true when the
+    /// slots should follow (it changed, and `IRONTEAMS_VIDEO_SUBSCRIBE` is not `static`).
+    pub fn set_view(&mut self, view: Vec<(String, TileRole)>) -> bool {
+        if !follows_view() || self.view.as_ref() == Some(&view) {
+            return false;
+        }
+        self.view = Some(view);
+        true
+    }
+
+    /// Whether the slots must give up role sizes now: the service refused one (the sending task
+    /// says so), or a line resized while it drew has sent nothing for [`RESIZE_STALL`] since.
+    /// True once, when it gives them up for the rest of the call; the caller then re-plans
+    /// ([`Self::reselect`]), which asks every resized slot again at the gallery size.
+    pub fn check_fallback(&mut self, now: Instant) -> bool {
+        if self.sizes_off {
+            return false;
+        }
+        let refused = self.refused.load(Ordering::Relaxed);
+        let frames = lock_frames(&self.frames);
+        let stalled = self.table.iter().zip(&self.resized).any(|((mid, _), at)| {
+            at.is_some_and(|at| {
+                let drew_since = frames.get(mid).is_some_and(|f| *f >= at);
+                !drew_since && now.saturating_duration_since(at) >= RESIZE_STALL
+            })
+        });
+        drop(frames);
+        if !refused && !stalled {
+            return false;
+        }
+        tracing::warn!(
+            refused,
+            stalled,
+            "role sizes refused; falling back to static subscriptions"
+        );
+        self.sizes_off = true;
+        self.resized.iter_mut().for_each(|r| *r = None);
+        true
+    }
+
+    /// Who the slots should show, in priority order, and at which size: the window's view (the
+    /// people on screen with a camera that sends), else the latest speakers (by `spoke`) at the
+    /// gallery size.
+    fn wanted(
+        &self,
+        roster: &Roster,
+        me: &str,
+        spoke: impl Fn(&str) -> u64,
+    ) -> Vec<((String, u32), TileRole)> {
+        let mut candidates = roster.video_candidates(me);
+        match &self.view {
+            Some(view) => view
+                .iter()
+                .filter_map(|(mri, role)| {
+                    let c = candidates.iter().find(|(m, _)| m == mri)?;
+                    // Role sizes refused: who is on screen still decides, at the gallery size.
+                    let role = if self.sizes_off {
+                        TileRole::Gallery
+                    } else {
+                        *role
+                    };
+                    Some((c.clone(), role))
+                })
+                .collect(),
+            None => {
+                // Stable: people who never spoke keep the roster's order.
+                candidates.sort_by_key(|(mri, _)| std::cmp::Reverse(spoke(mri)));
+                candidates
+                    .into_iter()
+                    .map(|c| (c, TileRole::Gallery))
+                    .collect()
+            }
+        }
+    }
+
+    /// The subscriptions the roster and the window now call for: the others' cameras into the
+    /// slots ([`Self::wanted`]: who is on screen, each at their tile's size; nobody off screen),
+    /// and the share someone else presents onto the sharing line. A slot is asked again when its
+    /// person or its size changed; slots whose person changed are cleared through `cleared`.
     fn plan(
         &mut self,
         roster: &Roster,
@@ -308,10 +478,17 @@ impl RemoteVideo {
         spoke: impl Fn(&str) -> u64,
         mut cleared: impl FnMut(usize),
     ) -> Vec<SourceRequest> {
-        let mut wanted = roster.video_candidates(me);
-        // Stable: people who never spoke keep the roster's order.
-        wanted.sort_by_key(|(mri, _)| std::cmp::Reverse(spoke(mri)));
-        let next = plan_receive(&self.held, &wanted);
+        let wanted = self.wanted(roster, me, spoke);
+        let who: Vec<(String, u32)> = wanted.iter().map(|(c, _)| c.clone()).collect();
+        let next = plan_receive(&self.held, &who);
+        let role_of = |held: &Option<(String, u32)>| {
+            let held = held.as_ref()?;
+            wanted.iter().find(|(c, _)| c == held).map(|(_, r)| *r)
+        };
+        let roles: Vec<Option<TileRole>> = next.iter().map(role_of).collect();
+        self.held_roles.resize(self.table.len(), None);
+        self.resized.resize(self.table.len(), None);
+        let now = Instant::now();
         let mut out = Vec::new();
         for (i, ((mid, msid), (before, after))) in self
             .table
@@ -319,19 +496,44 @@ impl RemoteVideo {
             .zip(self.held.iter().zip(&next))
             .enumerate()
         {
-            if before == after {
+            let role = roles[i];
+            if before == after && self.held_roles[i] == role {
                 continue;
             }
-            if before.as_ref().map(|b| &b.0) != after.as_ref().map(|a| &a.0) {
+            let same_person = before.as_ref().map(|b| &b.0) == after.as_ref().map(|a| &a.0);
+            if !same_person {
                 cleared(i);
             }
+            if let Some(role) = role {
+                set_line_width(&self.widths, mid, width_of(role));
+            }
+            // The same person asked for a role size while their line draws: if it then goes
+            // quiet, the service did not take the size ([`Self::check_fallback`]).
+            let drew = lock_frames(&self.frames).contains_key(mid);
+            self.resized[i] = (same_person
+                && after.is_some()
+                && role.is_some_and(|r| r != TileRole::Gallery)
+                && drew)
+                .then_some(now);
+            let size = role.map(TileRole::size);
+            tracing::info!(
+                slot = i,
+                mid = %mid,
+                mri = after.as_ref().map_or("", |(m, _)| m.as_str()),
+                role = role.map_or("off screen", TileRole::name),
+                width = size.map_or(0, |s| s.width),
+                height = size.map_or(0, |s| s.height),
+                fps = size.map_or(0, |s| s.fps),
+                "video subscription changed"
+            );
             out.push(SourceRequest {
                 mid: mid.clone(),
                 stream_msid: *msid,
                 source: after.as_ref().map(|(_, source)| *source),
-                limits: TILE_LIMITS,
+                limits: role.map_or(TILE_LIMITS, limits_of),
             });
         }
+        self.held_roles = roles;
         self.held = next;
         if let Some((mid, msid)) = &self.share_line {
             let sharer = if self.own_share {
@@ -352,7 +554,8 @@ impl RemoteVideo {
         out
     }
 
-    /// Follows a roster change in a meeting: sends the subscriptions it calls for.
+    /// Follows a roster change where a media server routes the video ([`Self::subscribes`]):
+    /// sends the subscriptions it calls for.
     pub fn reselect(
         &mut self,
         ngc: &NgcClient,
@@ -376,6 +579,7 @@ impl RemoteVideo {
         let queue = self.requests.get_or_insert_with(|| {
             let (tx, mut rx) = mpsc::unbounded_channel::<(String, SourceRequest, u64)>();
             let (ngc, s) = (ngc.clone(), s.clone());
+            let refused = Arc::clone(&self.refused);
             tokio::spawn(async move {
                 while let Some((url, r, n)) = rx.recv().await {
                     match ngc.apply_channel_parameters(&s, &url, &r, n).await {
@@ -386,14 +590,18 @@ impl RemoteVideo {
                             sequence = n,
                             "video subscribed"
                         ),
-                        Err(e) => tracing::warn!(
-                            %e,
-                            mid = %r.mid,
-                            source = ?r.source,
-                            stream = r.stream_msid,
-                            sequence = n,
-                            "video subscription refused"
-                        ),
+                        Err(e) => {
+                            tracing::warn!(
+                                %e,
+                                mid = %r.mid,
+                                source = ?r.source,
+                                stream = r.stream_msid,
+                                max_fs = r.limits.max_fs,
+                                sequence = n,
+                                "video subscription refused"
+                            );
+                            note_refusal(&refused, &r);
+                        }
                     }
                 }
             });
@@ -451,22 +659,142 @@ pub fn presenter_mri(roster: &Roster, me: &str, own_share: bool) -> Option<Strin
         .or_else(|| roster.content_presenter(me))
 }
 
+/// A short summary of each `m=video` line's receiver feedback in a negotiated `sdp`: its
+/// `rtcp-fb` types (nack, pli, transport-cc, remb, fir…), the extmaps present (is transport-wide-cc
+/// or abs-send-time negotiated?), and any bandwidth or fmtp caps (`b=`, `max-fs`, `max-br`,
+/// `max-fps`, `max-mbps`). One string per `m=video` line; empty for an empty `sdp` (a direct
+/// call's start). This only reads the SDP for a log line; it does not change negotiation.
+fn video_feedback_summary(sdp: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut in_video = false;
+    let mut mid = String::new();
+    let (mut fb, mut ext, mut bw, mut caps): (Vec<String>, Vec<String>, Vec<String>, Vec<String>) =
+        Default::default();
+    let push = |mid: &str, fb: &[String], ext: &[String], bw: &[String], caps: &[String]| {
+        format!(
+            "mid={} rtcp-fb=[{}] extmap=[{}] bandwidth=[{}] fmtp-caps=[{}]",
+            if mid.is_empty() { "?" } else { mid },
+            fb.join(", "),
+            ext.join(", "),
+            bw.join(", "),
+            caps.join(", "),
+        )
+    };
+    for line in sdp.split('\n').map(|l| l.trim_end_matches('\r')) {
+        if let Some(rest) = line.strip_prefix("m=") {
+            if in_video {
+                out.push(push(&mid, &fb, &ext, &bw, &caps));
+            }
+            in_video = rest.starts_with("video");
+            mid.clear();
+            fb.clear();
+            ext.clear();
+            bw.clear();
+            caps.clear();
+        } else if !in_video {
+            continue;
+        } else if let Some(m) = line.strip_prefix("a=mid:") {
+            mid = m.to_owned();
+        } else if let Some(f) = line.strip_prefix("a=rtcp-fb:") {
+            // "<pt> <type> [param]" -> keep "<type> [param]".
+            if let Some((_, typ)) = f.split_once(' ') {
+                let typ = typ.to_owned();
+                if !fb.contains(&typ) {
+                    fb.push(typ);
+                }
+            }
+        } else if let Some(e) = line.strip_prefix("a=extmap:") {
+            // The URI is the last token; keep its final path segment (abs-send-time, …).
+            if let Some(uri) = e.split_whitespace().last() {
+                let short = uri.rsplit('/').next().unwrap_or(uri).to_owned();
+                if !ext.contains(&short) {
+                    ext.push(short);
+                }
+            }
+        } else if let Some(b) = line.strip_prefix("b=") {
+            bw.push(b.to_owned());
+        } else if let Some(fmtp) = line.strip_prefix("a=fmtp:") {
+            // "<pt> key=val;key=val;…" — drop the payload type, keep the caps.
+            let params = fmtp.split_once(' ').map_or(fmtp, |(_, p)| p);
+            for part in params.split(';').map(str::trim) {
+                if ["max-fs=", "max-br=", "max-fps=", "max-mbps="]
+                    .iter()
+                    .any(|k| part.starts_with(k))
+                {
+                    caps.push(part.to_owned());
+                }
+            }
+        }
+    }
+    if in_video {
+        out.push(push(&mid, &fb, &ext, &bw, &caps));
+    }
+    out
+}
+
+/// A refused subscription that asked for a role size (not the gallery's or the share's) gives
+/// role sizes up ([`RemoteVideo::check_fallback`]); true when it did.
+fn note_refusal(refused: &AtomicBool, r: &SourceRequest) -> bool {
+    let role_sized = r.source.is_some() && r.limits != TILE_LIMITS && r.limits != SCREEN_LIMITS;
+    if role_sized {
+        refused.store(true, Ordering::Relaxed);
+    }
+    role_sized
+}
+
+fn lock_frames(
+    frames: &Mutex<HashMap<String, Instant>>,
+) -> std::sync::MutexGuard<'_, HashMap<String, Instant>> {
+    frames.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The width a gallery line's decoder draws at (by mid), shared with [`RemoteVideo::plan`]: the
+/// gallery size until a subscription says otherwise.
+fn line_width(widths: &Mutex<HashMap<String, Arc<AtomicUsize>>>, mid: &str) -> Arc<AtomicUsize> {
+    let mut w = widths.lock().unwrap_or_else(|e| e.into_inner());
+    Arc::clone(
+        w.entry(mid.to_owned())
+            .or_insert_with(|| Arc::new(AtomicUsize::new(TILE_WIDTH))),
+    )
+}
+
+/// The gallery line `mid` draws `width` wide from its next picture on (and from its first, when
+/// the subscription comes before it sends).
+fn set_line_width(widths: &Mutex<HashMap<String, Arc<AtomicUsize>>>, mid: &str, width: usize) {
+    line_width(widths, mid).store(width, Ordering::Relaxed);
+}
+
 fn lock(routes: &Mutex<Routes>) -> std::sync::MutexGuard<'_, Routes> {
     routes.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Draws one line's pictures where the line's route says, until its decoder ends; a line idle
-/// for [`IDLE`] is cleared until it sends again.
+/// for [`IDLE`] is cleared until it sends again, and so is one whose route moved on (a share's
+/// line a re-offer declined: its last picture must not stay on the stage).
 async fn forward_frames(
     mut frames: mpsc::Receiver<RgbFrame>,
     mid: Option<Arc<str>>,
     routes: Arc<Mutex<Routes>>,
+    drawn_at: Arc<Mutex<HashMap<String, Instant>>>,
     sink: EventSink,
 ) {
     let mut drawn: Option<VideoSlot> = None;
+    let mut last = tokio::time::Instant::now();
+    let mut check = tokio::time::interval(ROUTE_CHECK);
     loop {
-        match tokio::time::timeout(IDLE, frames.recv()).await {
-            Ok(Some(f)) => {
+        tokio::select! {
+            f = frames.recv() => {
+                let Some(f) = f else { break };
+                last = tokio::time::Instant::now();
+                if let Some(mid) = mid.as_deref() {
+                    let mut at = lock_frames(&drawn_at);
+                    match at.get_mut(mid) {
+                        Some(t) => *t = Instant::now(),
+                        None => {
+                            at.insert(mid.to_owned(), Instant::now());
+                        }
+                    }
+                }
                 let slot = lock(&routes).slot_for(mid.as_deref());
                 if let Some(old) = drawn.filter(|old| *old != slot) {
                     sink.video(old, None);
@@ -474,9 +802,11 @@ async fn forward_frames(
                 drawn = Some(slot);
                 sink.video(slot, Some(f));
             }
-            Ok(None) => break,
-            Err(_) => {
-                if let Some(old) = drawn.take() {
+            _ = check.tick() => {
+                let slot = lock(&routes).slot_for(mid.as_deref());
+                if (drawn.is_some_and(|old| old != slot) || last.elapsed() >= IDLE)
+                    && let Some(old) = drawn.take()
+                {
                     sink.video(old, None);
                 }
             }
@@ -581,6 +911,208 @@ mod tests {
         assert_eq!(cleared, [0, 1]);
     }
 
+    /// The `controlInfo` a request posts.
+    fn control_info(r: &SourceRequest) -> serde_json::Value {
+        let body = r.body(1);
+        let inner: serde_json::Value = serde_json::from_str(
+            body["applyChannelParameters"]["multiChannelParameter"]["mediaParameter"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        inner["controlVideoStreaming"]["controlInfo"].clone()
+    }
+
+    fn three_cameras() -> Roster {
+        roster(json!({
+            "8:me": person("Me", Some(10), None),
+            "8:a": person("Ada", Some(11), None),
+            "8:b": person("Bo", Some(12), None),
+            "8:c": person("Cy", Some(13), None),
+        }))
+    }
+
+    fn width(v: &RemoteVideo, mid: &str) -> usize {
+        line_width(&v.widths, mid).load(Ordering::Relaxed)
+    }
+
+    #[test]
+    fn a_stage_tile_asks_for_720p_and_a_person_off_screen_for_nothing() {
+        let mut v = with_lines(2, false);
+        let r = three_cameras();
+        // Before the window says, the latest speakers at the gallery size.
+        let first = v.plan(&r, "8:me", |_| 0, |_| {});
+        assert_eq!(first.len(), 2);
+        assert!(first.iter().all(|q| q.limits == TILE_LIMITS));
+        assert_eq!((v.slot_of("8:a"), v.slot_of("8:b")), (Some(0), Some(1)));
+
+        // Bo is pinned: on the stage, alone on screen.
+        assert!(v.set_view(vec![("8:b".into(), TileRole::Stage)]));
+        assert!(
+            !v.set_view(vec![("8:b".into(), TileRole::Stage)]),
+            "unchanged"
+        );
+        let mut cleared = Vec::new();
+        let asked = v.plan(&r, "8:me", |_| 0, |i| cleared.push(i));
+        assert_eq!(asked.len(), 2);
+        // Ada is off screen: her slot stops.
+        assert_eq!(asked[0].mid, "3");
+        assert_eq!(control_info(&asked[0])["sourceId"], -1);
+        assert_eq!(cleared, [0]);
+        // Bo keeps his slot, asked again at 720p, and his line draws 1280 wide.
+        assert_eq!((asked[1].mid.as_str(), asked[1].source), ("4", Some(12)));
+        let c = control_info(&asked[1]);
+        assert_eq!(c["fmtParams"][0]["max-fs"], 3600);
+        assert_eq!(c["fmtParams"][0]["max-fps"], 3000);
+        assert_eq!(width(&v, "4"), 1280);
+        assert!(v.plan(&r, "8:me", |_| 0, |_| {}).is_empty(), "settled");
+    }
+
+    #[test]
+    fn strip_tiles_ask_for_180p_and_a_size_change_alone_asks_again() {
+        let mut v = with_lines(2, false);
+        let r = three_cameras();
+        v.set_view(vec![
+            ("8:c".into(), TileRole::Gallery),
+            ("8:a".into(), TileRole::Gallery),
+        ]);
+        let asked = v.plan(&r, "8:me", |_| 0, |_| {});
+        let who: Vec<_> = asked.iter().map(|q| (q.mid.as_str(), q.source)).collect();
+        assert_eq!(who, [("3", Some(13)), ("4", Some(11))]);
+        assert!(asked.iter().all(|q| q.limits == TILE_LIMITS));
+        assert_eq!(width(&v, "3"), 640);
+        // A share took the stage: the same people, now in the filmstrip.
+        v.set_view(vec![
+            ("8:c".into(), TileRole::Strip),
+            ("8:a".into(), TileRole::Strip),
+        ]);
+        let mut cleared = Vec::new();
+        let asked = v.plan(&r, "8:me", |_| 0, |i| cleared.push(i));
+        assert_eq!(asked.len(), 2, "both slots asked again");
+        assert!(cleared.is_empty(), "nobody changed slot");
+        for q in &asked {
+            let c = control_info(q);
+            assert_eq!(c["fmtParams"][0]["max-fs"], 240);
+            assert_eq!(c["fmtParams"][0]["max-fps"], 1500);
+        }
+        assert_eq!(width(&v, "3"), 320);
+        assert_eq!((v.slot_of("8:c"), v.slot_of("8:a")), (Some(0), Some(1)));
+    }
+
+    #[test]
+    fn people_on_screen_without_a_camera_take_no_slot() {
+        let mut v = with_lines(2, false);
+        let r = roster(json!({
+            "8:a": person("Ada", None, None),
+            "8:b": person("Bo", Some(12), None),
+        }));
+        v.set_view(vec![
+            ("8:a".into(), TileRole::Stage),
+            ("8:b".into(), TileRole::Strip),
+        ]);
+        let asked = v.plan(&r, "8:me", |_| 0, |_| {});
+        assert_eq!(asked.len(), 1);
+        assert_eq!((asked[0].source, asked[0].limits.max_fs), (Some(12), 240));
+    }
+
+    /// No live meeting has confirmed 720p or 180p: a refused role size puts every slot back at
+    /// the gallery size, once, for the rest of the call.
+    #[test]
+    fn a_refused_role_size_falls_back_to_the_gallery_size_for_the_rest_of_the_call() {
+        let mut v = with_lines(2, false);
+        let r = three_cameras();
+        v.set_view(vec![
+            ("8:b".into(), TileRole::Stage),
+            ("8:a".into(), TileRole::Strip),
+        ]);
+        let asked = v.plan(&r, "8:me", |_| 0, |_| {});
+        assert_eq!(asked.len(), 2);
+        let now = Instant::now();
+        assert!(!v.check_fallback(now), "nothing refused yet");
+        // A refused unsubscribe or gallery-size request is no reason to give sizes up.
+        let tile = SourceRequest {
+            limits: TILE_LIMITS,
+            ..asked[0].clone()
+        };
+        assert!(!note_refusal(&v.refused, &tile));
+        assert!(!note_refusal(
+            &v.refused,
+            &SourceRequest {
+                source: None,
+                ..asked[0].clone()
+            }
+        ));
+        assert!(!v.check_fallback(now));
+        // The 720p one is refused.
+        let stage = asked.iter().find(|q| q.limits.max_fs == 3600).unwrap();
+        assert!(note_refusal(&v.refused, stage));
+        assert!(v.check_fallback(now), "sizes given up");
+        assert!(!v.check_fallback(now), "once");
+        let again = v.plan(&r, "8:me", |_| 0, |_| {});
+        assert_eq!(again.len(), 2, "both slots asked again");
+        for q in &again {
+            assert!(q.source.is_some(), "the same people");
+            assert_eq!(control_info(q)["fmtParams"][0]["max-fs"], 920);
+        }
+        assert_eq!(width(&v, "3"), 640);
+        assert_eq!(width(&v, "4"), 640);
+        // A later view keeps the gallery size.
+        v.set_view(vec![("8:c".into(), TileRole::Stage)]);
+        let later = v.plan(&r, "8:me", |_| 0, |_| {});
+        assert!(later.iter().all(|q| q.limits == TILE_LIMITS));
+        // A new negotiation (a media restart) does not bring the sizes back.
+        v.place("", None, vec!["3".into()], Phase::Restart);
+        assert!(v.sizes_off);
+    }
+
+    #[test]
+    fn a_line_that_stops_after_a_resize_falls_back_to_the_gallery_size() {
+        let mut v = with_lines(1, false);
+        let r = three_cameras();
+        v.set_view(vec![("8:a".into(), TileRole::Gallery)]);
+        v.plan(&r, "8:me", |_| 0, |_| {});
+        // Its line draws pictures, then it is put on the stage.
+        lock_frames(&v.frames).insert("3".into(), Instant::now());
+        v.set_view(vec![("8:a".into(), TileRole::Stage)]);
+        let asked = v.plan(&r, "8:me", |_| 0, |_| {});
+        assert_eq!(asked[0].limits.max_fs, 3600);
+        let at = v.resized[0].expect("watched");
+        assert!(!v.check_fallback(at + Duration::from_secs(4)), "not yet");
+        // A picture after the resize: the size was taken.
+        lock_frames(&v.frames).insert("3".into(), at + Duration::from_millis(1));
+        assert!(!v.check_fallback(at + Duration::from_secs(6)));
+        // Nothing since the resize for 5 s: given up.
+        lock_frames(&v.frames).insert("3".into(), at - Duration::from_millis(1));
+        assert!(v.check_fallback(at + Duration::from_secs(6)));
+        let again = v.plan(&r, "8:me", |_| 0, |_| {});
+        assert_eq!(again[0].limits, TILE_LIMITS);
+    }
+
+    #[test]
+    fn a_new_person_on_a_slot_is_not_watched_for_a_stall() {
+        let mut v = with_lines(1, false);
+        v.set_view(vec![("8:a".into(), TileRole::Stage)]);
+        v.plan(&three_cameras(), "8:me", |_| 0, |_| {});
+        assert_eq!(
+            v.resized[0], None,
+            "no pictures before: a slow start is no refusal"
+        );
+    }
+
+    #[test]
+    fn the_slots_follow_the_window_unless_switched_to_static() {
+        assert!(view_switch(None));
+        assert!(view_switch(Some("".as_ref())));
+        assert!(!view_switch(Some("static".as_ref())));
+        assert_eq!(limits_of(TileRole::Gallery), TILE_LIMITS);
+        assert_eq!(limits_of(TileRole::Stage).max_fs, 3600);
+        assert_eq!(limits_of(TileRole::Strip).max_fs, 240);
+        assert_eq!(
+            [TileRole::Stage, TileRole::Gallery, TileRole::Strip].map(width_of),
+            [1280, 640, 320]
+        );
+    }
+
     #[test]
     fn a_camera_that_stops_unsubscribes_its_slot() {
         let mut v = with_lines(1, false);
@@ -610,6 +1142,41 @@ mod tests {
         assert_eq!(v.presenter_changed(&r, "8:me"), None);
         let nobody = roster(json!({"8:me": person("Me", None, None)}));
         assert_eq!(v.presenter_changed(&nobody, "8:me").as_deref(), Some(""));
+    }
+
+    /// A 1:1 call the media server took over (live 2026-11-25, scrubbed): its answer gave our
+    /// sharing line (mid 3) stream id 854, and the other side's roster entry then showed its share
+    /// `sendonly` with MSI 212. Nothing was subscribed and the share never came.
+    #[test]
+    fn a_one_to_one_call_on_a_media_server_subscribes_the_other_side_s_share() {
+        let mut v = RemoteVideo {
+            share_line: Some(("3".to_owned(), 854)),
+            ..Default::default()
+        };
+        assert!(v.subscribes());
+        let r = roster(json!({
+            "8:me": person("Me", None, None),
+            "8:peer": {"version": 1, "state": "active", "details": {"displayName": "Peer"},
+                "endpoints": {"ep": {"call": {"mediaStreams": [
+                    {"type": "audio", "label": "main-audio", "sourceId": 201, "direction": "sendrecv"},
+                    {"type": "video", "label": "main-video", "sourceId": 202, "direction": "recvonly"},
+                    {"type": "applicationsharing-video", "label": "applicationsharing-video",
+                     "sourceId": 212, "direction": "sendonly"}]}}}},
+        }));
+        let asked = v.plan(&r, "8:me", |_| 0, |_| {});
+        assert_eq!(asked.len(), 1);
+        assert_eq!(
+            (asked[0].mid.as_str(), asked[0].stream_msid, asked[0].source),
+            ("3", 854, Some(212))
+        );
+        assert_eq!(asked[0].limits, SCREEN_LIMITS);
+    }
+
+    #[test]
+    fn a_person_to_person_call_subscribes_nothing() {
+        // Its browser SDP names no stream ids: no line can be subscribed.
+        assert!(!RemoteVideo::default().subscribes());
+        assert!(with_lines(1, false).subscribes(), "a meeting's gallery");
     }
 
     #[test]
@@ -707,6 +1274,122 @@ mod tests {
         assert_eq!(slot_table(mids(), &ids, &[]), [("5".to_owned(), 5005)]);
     }
 
+    /// One m-line of a 1:1 re-offer the way the web client writes it (live 2026-11-25, scrubbed).
+    fn line(
+        port: u16,
+        mid: Option<&str>,
+        label: &str,
+        direction: &str,
+        stream: Option<u32>,
+    ) -> String {
+        let mut l = format!("m=video {port} RTP/SAVP 102\r\n");
+        if let Some(mid) = mid {
+            l += &format!("a=mid:{mid}\r\n");
+        }
+        l += &format!("a={direction}\r\na=label:{label}\r\n");
+        if let Some(id) = stream {
+            l += &format!("a=x-source-streamid:{id}\r\n");
+        }
+        l
+    }
+
+    fn reoffer(lines: &[String]) -> String {
+        format!(
+            "v=0\r\nm=audio 9 RTP/SAVP 111\r\na=mid:0\r\na=sendrecv\r\n{}",
+            lines.concat()
+        )
+    }
+
+    fn stage(v: &RemoteVideo, mid: &str) -> VideoSlot {
+        lock(&v.routes).slot_for(Some(mid))
+    }
+
+    /// Live 2026-11-25: the peer shared on mid 2, stopped (the line declined), and shared again
+    /// on a NEW mid 4. The second share was drawn in the camera tile.
+    #[test]
+    fn a_share_that_comes_back_on_a_new_mid_is_the_stage_s_content() {
+        let camera = line(9, Some("1"), "main-video", "inactive", None);
+        let mut v = RemoteVideo::default();
+        let first = reoffer(&[
+            camera.clone(),
+            line(
+                9,
+                Some("2"),
+                "applicationsharing-video",
+                "sendonly",
+                Some(3000),
+            ),
+        ]);
+        v.place(&first, Some("2".into()), vec![], Phase::Reoffer);
+        assert_eq!(stage(&v, "2"), VideoSlot::Content);
+        assert_eq!(v.share_line, Some(("2".to_owned(), 3000)));
+
+        let stopped = reoffer(&[
+            camera.clone(),
+            line(0, None, "applicationsharing-video", "sendonly", None),
+        ]);
+        // Our own sharing transceiver still reports mid 2 (it was never renegotiated).
+        v.place(&stopped, Some("2".into()), vec![], Phase::Reoffer);
+
+        let again = reoffer(&[
+            camera,
+            line(9, Some("4"), "applicationsharing-video", "sendonly", None),
+        ]);
+        v.place(&again, Some("2".into()), vec![], Phase::Reoffer);
+        assert_eq!(stage(&v, "4"), VideoSlot::Content);
+        assert_eq!(
+            stage(&v, "2"),
+            VideoSlot::Remote,
+            "the old line is no share"
+        );
+        assert_eq!(stage(&v, "1"), VideoSlot::Remote);
+        assert_eq!(
+            v.share_line, None,
+            "the old stream id is not the new line's"
+        );
+    }
+
+    #[test]
+    fn a_declined_sharing_line_is_no_share() {
+        let mut v = RemoteVideo::default();
+        let on = reoffer(&[line(
+            9,
+            Some("2"),
+            "applicationsharing-video",
+            "sendonly",
+            Some(3000),
+        )]);
+        v.place(&on, Some("2".into()), vec![], Phase::Reoffer);
+        assert!(v.subscribes());
+        // Declined with its mid kept, and declined without one.
+        for declined in [
+            line(0, Some("2"), "applicationsharing-video", "sendonly", None),
+            line(0, None, "applicationsharing-video", "sendonly", None),
+        ] {
+            v.place(
+                &reoffer(&[declined]),
+                Some("2".into()),
+                vec![],
+                Phase::Reoffer,
+            );
+            assert_eq!(stage(&v, "2"), VideoSlot::Remote);
+            assert_eq!(lock(&v.routes).share, None);
+            assert_eq!(v.share_line, None);
+            assert!(!v.subscribes());
+            v.place(&on, Some("2".into()), vec![], Phase::Reoffer);
+        }
+        // Gone from the offer altogether.
+        v.place(&reoffer(&[]), Some("2".into()), vec![], Phase::Reoffer);
+        assert_eq!(lock(&v.routes).share, None);
+    }
+
+    #[test]
+    fn a_direct_call_without_an_sdp_takes_its_sharing_transceiver_s_mid() {
+        let mut v = RemoteVideo::default();
+        v.place("", Some("3".into()), vec![], Phase::Direct);
+        assert_eq!(stage(&v, "3"), VideoSlot::Content);
+    }
+
     #[test]
     fn the_apply_link_falls_back_to_the_call_leg() {
         let mut links = Links::default();
@@ -717,6 +1400,53 @@ mod tests {
         assert_eq!(
             apply_link(&links).as_deref(),
             Some("https://cc.example.invalid/leg/7/applyChannelParameters")
+        );
+    }
+
+    #[test]
+    fn the_negotiated_video_feedback_is_summarised_per_line() {
+        let sdp = "v=0\r\n\
+            m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=rtcp-fb:111 transport-cc\r\n\
+            m=video 9 UDP/TLS/RTP/SAVPF 102\r\n\
+            a=mid:1\r\n\
+            a=rtcp-fb:102 nack\r\n\
+            a=rtcp-fb:102 nack pli\r\n\
+            a=rtcp-fb:102 transport-cc\r\n\
+            a=extmap:3 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\n\
+            a=extmap:5 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\n\
+            b=AS:2000\r\n\
+            a=fmtp:102 max-fs=3600;max-br=2000;max-fps=3000;profile-level-id=42e01f\r\n\
+            m=video 0 UDP/TLS/RTP/SAVPF 102\r\na=mid:2\r\na=rtcp-fb:102 ccm fir\r\n";
+        let s = video_feedback_summary(sdp);
+        assert_eq!(s.len(), 2, "two m=video lines, the audio skipped");
+        assert!(s[0].contains("mid=1"), "{}", s[0]);
+        assert!(
+            s[0].contains("nack") && s[0].contains("nack pli"),
+            "{}",
+            s[0]
+        );
+        assert!(s[0].contains("transport-cc"), "{}", s[0]);
+        assert!(s[0].contains("abs-send-time"), "{}", s[0]);
+        assert!(s[0].contains("transport-wide-cc"), "{}", s[0]);
+        assert!(s[0].contains("AS:2000"), "{}", s[0]);
+        assert!(
+            s[0].contains("max-fs=3600") && s[0].contains("max-br=2000"),
+            "{}",
+            s[0]
+        );
+        assert!(
+            !s[0].contains("profile-level-id"),
+            "only the caps, {}",
+            s[0]
+        );
+        assert!(
+            s[1].contains("mid=2") && s[1].contains("ccm fir"),
+            "{}",
+            s[1]
+        );
+        assert!(
+            video_feedback_summary("").is_empty(),
+            "a direct call has no sdp"
         );
     }
 }

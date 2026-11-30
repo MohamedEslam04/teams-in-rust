@@ -342,6 +342,100 @@ fn messages_with_equal_compose_ms_are_stable() {
 }
 
 #[test]
+fn messages_around_takes_rows_on_both_sides_of_the_anchor_ascending() {
+    let s = Store::open_in_memory().unwrap();
+    for i in 1..=10 {
+        s.upsert_message(&msg(&format!("m{i}"), "c", i * 10))
+            .unwrap();
+    }
+    s.upsert_message(&msg("other", "c2", 55)).unwrap();
+
+    // Up to `before` rows strictly older than the anchor, then up to `after` from it on.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 50, 2, 3).unwrap()),
+        ["m3", "m4", "m5", "m6", "m7"]
+    );
+    // The anchor row is listed once, on the `after` side.
+    assert_eq!(msg_ids(&s.messages_around("c", 50, 0, 1).unwrap()), ["m5"]);
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 50, 1, 0).unwrap()),
+        ["m4"],
+        "the anchor row is not on the `before` side"
+    );
+    // An anchor between two rows: the first row after it is the first of `after`.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 45, 1, 1).unwrap()),
+        ["m4", "m5"]
+    );
+    // Fewer rows than asked on either side: what there is.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 20, 5, 2).unwrap()),
+        ["m1", "m2", "m3"]
+    );
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 90, 1, 9).unwrap()),
+        ["m8", "m9", "m10"]
+    );
+    assert!(s.messages_around("c", 50, 0, 0).unwrap().is_empty());
+}
+
+#[test]
+fn messages_around_an_anchor_outside_the_rows_and_an_empty_conversation() {
+    let s = Store::open_in_memory().unwrap();
+    assert!(s.messages_around("c", 50, 5, 5).unwrap().is_empty());
+    for i in 1..=4 {
+        s.upsert_message(&msg(&format!("m{i}"), "c", i * 10))
+            .unwrap();
+    }
+    // Older than every row: only the `after` side has rows.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 1, 5, 2).unwrap()),
+        ["m1", "m2"]
+    );
+    // The very first row of the conversation (what a jump to the first message lands on).
+    assert_eq!(
+        msg_ids(&s.messages_around("c", i64::MIN, 0, 1).unwrap()),
+        ["m1"]
+    );
+    // Newer than every row: only the `before` side has rows.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 1000, 2, 5).unwrap()),
+        ["m3", "m4"]
+    );
+    assert!(s.messages_around("nope", 20, 5, 5).unwrap().is_empty());
+}
+
+#[test]
+fn messages_around_skips_replies_and_breaks_ties_by_id() {
+    let s = Store::open_in_memory().unwrap();
+    s.upsert_message(&msg("a", "c", 10)).unwrap();
+    for id in ["t3", "t1", "t2"] {
+        s.upsert_message(&msg(id, "c", 20)).unwrap();
+    }
+    s.upsert_message(&msg("z", "c", 30)).unwrap();
+    for (id, ms) in [("r1", 15), ("r2", 20), ("r3", 25)] {
+        let mut m = msg(id, "c", ms);
+        m.parent_id = Some("a".into());
+        s.upsert_message(&m).unwrap();
+    }
+    // Rows that share the anchor's time are all on the `after` side, in id order, as
+    // `messages_before` lists them.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 20, 9, 9).unwrap()),
+        ["a", "t1", "t2", "t3", "z"]
+    );
+    assert_eq!(
+        msg_ids(&s.messages_around("c", 20, 0, 2).unwrap()),
+        ["t1", "t2"]
+    );
+    // The window reads the same rows `messages_before` does.
+    assert_eq!(
+        msg_ids(&s.messages_around("c", i64::MIN, 0, 99).unwrap()),
+        msg_ids(&s.messages_before("c", None, 99).unwrap())
+    );
+}
+
+#[test]
 fn thread_replies_separate_from_top_level() {
     let s = Store::open_in_memory().unwrap();
     s.upsert_message(&msg("root", "ch", 10)).unwrap();
@@ -691,6 +785,61 @@ fn drafts_newest_first() {
     assert_eq!(order, ["a", "b", "c"]);
 }
 
+// ---- chat notes (migration v9) -----------------------------------------------------------
+
+#[test]
+fn a_chat_note_roundtrips_per_conversation_and_keeps_its_lines() {
+    let s = Store::open_in_memory().unwrap();
+    assert_eq!(s.chat_note("c").unwrap(), None);
+    s.set_chat_note("c", "ask about <b>the invoice</b>\nمرحبا\n\nend")
+        .unwrap();
+    s.set_chat_note("other", "second").unwrap();
+    assert_eq!(
+        s.chat_note("c").unwrap().as_deref(),
+        Some("ask about <b>the invoice</b>\nمرحبا\n\nend")
+    );
+    // Saving again replaces the note; there is still one row per conversation.
+    s.set_chat_note("c", "changed").unwrap();
+    assert_eq!(s.chat_note("c").unwrap().as_deref(), Some("changed"));
+    assert_eq!(s.chat_note("other").unwrap().as_deref(), Some("second"));
+}
+
+#[test]
+fn an_empty_chat_note_deletes_it() {
+    let s = Store::open_in_memory().unwrap();
+    s.set_chat_note("c", "x").unwrap();
+    s.set_chat_note("c", "").unwrap();
+    assert_eq!(s.chat_note("c").unwrap(), None);
+    // Deleting a note that does not exist is fine.
+    s.set_chat_note("nope", "").unwrap();
+}
+
+#[test]
+fn a_chat_note_goes_with_a_forgotten_conversation_but_stays_through_clear_cache() {
+    let s = Store::open_in_memory().unwrap();
+    s.set_chat_note("c", "mine").unwrap();
+    s.set_chat_note("d", "also mine").unwrap();
+    s.clear_cache(&[]).unwrap();
+    assert_eq!(s.chat_note("c").unwrap().as_deref(), Some("mine"));
+    s.delete_conversation("c").unwrap();
+    assert_eq!(s.chat_note("c").unwrap(), None);
+    assert_eq!(s.chat_note("d").unwrap().as_deref(), Some("also mine"));
+}
+
+#[test]
+fn a_database_from_before_chat_notes_gains_the_table() {
+    let conn = Connection::open_in_memory().unwrap();
+    fts::register(&conn).unwrap();
+    for sql in &migrations::MIGRATIONS[..8] {
+        conn.execute_batch(sql).unwrap();
+    }
+    conn.execute_batch("PRAGMA user_version = 8").unwrap();
+    let s = Store::init(conn).unwrap();
+    assert_eq!(s.chat_note("c").unwrap(), None);
+    s.set_chat_note("c", "note").unwrap();
+    assert_eq!(s.chat_note("c").unwrap().as_deref(), Some("note"));
+}
+
 // ---- outbox ------------------------------------------------------------
 
 fn item(id: &str, conv: &str, created: i64) -> OutboxItem {
@@ -738,6 +887,7 @@ fn every_outbox_kind_roundtrips() {
     for (i, k) in [
         OutboxKind::Text,
         OutboxKind::Image,
+        OutboxKind::Images,
         OutboxKind::File,
         OutboxKind::Card,
         OutboxKind::Voice,
@@ -783,6 +933,44 @@ fn outbox_sending_and_failure_leave_due() {
     assert_eq!(all[1].state, OutboxState::Failed);
     assert_eq!(all[1].attempts, 1);
     assert_eq!(all[1].last_error.as_deref(), Some("boom"));
+}
+
+#[test]
+fn outbox_count_groups_states_and_counts_sending_uploads() {
+    let s = Store::open_in_memory().unwrap();
+    assert_eq!(s.outbox_count().unwrap(), OutboxCount::default());
+    let mut file = item("file", "c", 1);
+    file.kind = OutboxKind::File;
+    file.payload_path = Some("/tmp/a.pdf".into());
+    let mut queued_file = item("queued-file", "c", 2);
+    queued_file.kind = OutboxKind::Image;
+    queued_file.payload_path = Some("/tmp/b.png".into());
+    for i in [
+        file,
+        queued_file,
+        item("text", "c", 3),
+        item("q", "c2", 4),
+        item("bad", "c", 5),
+    ] {
+        s.enqueue(&i).unwrap();
+    }
+    s.mark_sending("file").unwrap();
+    s.mark_sending("text").unwrap();
+    s.mark_sending("bad").unwrap();
+    s.mark_failed("bad", "boom").unwrap();
+    let n = s.outbox_count().unwrap();
+    assert_eq!(
+        n,
+        OutboxCount {
+            queued: 2,
+            sending: 2,
+            failed: 1,
+            with_attachments: 1,
+        }
+    );
+    assert_eq!(n.unsent(), 5);
+    s.remove("file").unwrap();
+    assert_eq!(s.outbox_count().unwrap().with_attachments, 0);
 }
 
 #[test]

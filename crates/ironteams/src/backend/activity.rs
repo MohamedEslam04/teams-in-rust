@@ -5,6 +5,7 @@ use super::Engine;
 use super::render::MsgMarks;
 use crate::data::{ActivityData, PreviewData, color_for, initials};
 use crate::markdown::reaction_emoji;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 use store::{ConvFilter, ConvKind, ConversationRow, MessageRow};
@@ -16,6 +17,23 @@ use super::util::{chat_time, row_from_message};
 
 /// How many feed items to load.
 const FEED_PAGE: u32 = 50;
+
+/// The kv key prefix the local read state is kept under, per account.
+const KV_PREFIX: &str = "activity_read:";
+
+pub(super) fn kv_key(me: &str) -> String {
+    format!("{KV_PREFIX}{me}")
+}
+
+/// The local read choices that must outlive the app: the server's answer to the mark-read calls
+/// is unverified, so after a restart the feed alone may show everything unread again.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Saved {
+    #[serde(default)]
+    all_read_until: i64,
+    #[serde(default)]
+    overrides: HashMap<String, bool>,
+}
 
 /// Commands the Activity view sends to the engine.
 #[derive(Debug, Clone)]
@@ -69,8 +87,32 @@ impl Default for State {
 }
 
 impl State {
-    /// Replaces the items with a freshly loaded feed, keeping local read choices.
-    pub(crate) fn merge(&mut self, mut fetched: Vec<ActivityItem>) {
+    /// The state saved by [`State::saved`] (`None`, or text that does not parse, starts empty).
+    pub(super) fn load(saved: Option<&str>) -> State {
+        let saved = saved
+            .and_then(|t| serde_json::from_str::<Saved>(t).ok())
+            .unwrap_or_default();
+        State {
+            all_read_until: saved.all_read_until,
+            overrides: saved.overrides,
+            ..State::default()
+        }
+    }
+
+    pub(crate) fn saved(&self) -> Saved {
+        Saved {
+            all_read_until: self.all_read_until,
+            overrides: self.overrides.clone(),
+        }
+    }
+
+    /// Replaces the items with a freshly loaded feed, keeping local read choices. Choices for
+    /// items that are no longer in the feed are dropped. Returns true when the choices changed
+    /// (worth saving).
+    pub(crate) fn merge(&mut self, mut fetched: Vec<ActivityItem>) -> bool {
+        let before = self.overrides.len();
+        self.overrides
+            .retain(|id, _| fetched.iter().any(|i| i.id == *id));
         let read_until = self.all_read_until.max(self.server_read_until);
         for item in &mut fetched {
             if let Some(&read) = self.overrides.get(&item.id) {
@@ -84,6 +126,7 @@ impl State {
             }
         }
         self.items = fetched;
+        self.overrides.len() != before
     }
 
     /// Takes the feed's read position from the server. Items at or before it count as read unless
@@ -303,10 +346,12 @@ impl Engine {
                 if self.activity.lock().unwrap().set_read(&id, read) {
                     self.mark(|d| d.activity = true);
                 }
+                self.activity_save();
                 self.push_read(&id, read).await;
             }
             ActivityCmd::MarkAllRead => {
                 self.activity.lock().unwrap().mark_all_read(now_ms());
+                self.activity_save();
                 self.mark(|d| d.activity = true);
                 if !self.offline.load(std::sync::atomic::Ordering::Relaxed) {
                     self.client.mark_all_activity_read().await?;
@@ -323,15 +368,42 @@ impl Engine {
     pub(super) async fn activity_refresh(self: &Arc<Self>) -> anyhow::Result<()> {
         let fetched = self.client.activity(FEED_PAGE).await?;
         let horizon = self.client.activity_read_horizon().await;
+        let newest_item_ms = fetched.iter().map(|i| i.timestamp_ms).max().unwrap_or(0);
         let mut st = self.activity.lock().unwrap();
         match horizon {
-            Ok(ms) => st.set_server_horizon(ms),
+            Ok(ms) => {
+                tracing::info!(
+                    server_read_ms = ms,
+                    newest_item_ms,
+                    items = fetched.len(),
+                    "activity refresh"
+                );
+                st.set_server_horizon(ms);
+            }
             Err(err) => tracing::warn!(%err, "activity read position failed"),
         }
-        st.merge(fetched);
+        let choices_changed = st.merge(fetched);
         drop(st);
+        if choices_changed {
+            self.activity_save();
+        }
         self.mark(|d| d.activity = true);
         Ok(())
+    }
+
+    /// Keeps the local read choices in the account's database, so they survive a restart.
+    fn activity_save(&self) {
+        let saved = self.activity.lock().unwrap().saved();
+        let json = match serde_json::to_string(&saved) {
+            Ok(j) => j,
+            Err(err) => {
+                tracing::warn!(%err, "saving the activity read state failed");
+                return;
+            }
+        };
+        if let Err(err) = self.store.lock().unwrap().set_kv(&kv_key(&self.me), &json) {
+            tracing::warn!(%err, "saving the activity read state failed");
+        }
     }
 
     /// Demo mode: shows the given items without a network.
@@ -374,6 +446,7 @@ impl Engine {
         };
         self.mark(|d| d.activity = true);
         if changed {
+            self.activity_save();
             self.push_read(&id, true).await;
         }
         self.load_source(&item).await;
@@ -537,6 +610,11 @@ impl Engine {
             .iter()
             .filter(|c| c.kind != ConvKind::Channel && current.as_deref() != Some(&c.id))
             .count();
+        // Kept for `Account.last_unread`, written when quitting (`quit`).
+        self.last_unread.store(
+            u32::try_from(unread + chats).unwrap_or(u32::MAX - 1),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         self.ui.badges(unread as i32, chats as i32);
     }
 
@@ -821,6 +899,114 @@ mod tests {
         assert!(s.set_read("4", false));
         s.set_server_horizon(46);
         assert_eq!(ids(filter_unread(&s)), ["4"]);
+    }
+
+    const ME: &str = "8:orgid:00000000-0000-0000-0000-000000000001";
+
+    /// The testing platform can only be set once per thread, so a test makes one window and
+    /// opens every engine of the "restart" on it.
+    fn window() -> crate::AppWindow {
+        i_slint_backend_testing::init_no_event_loop();
+        crate::AppWindow::new().unwrap()
+    }
+
+    /// An offline engine on the database file `db`, as the app opens it at start.
+    fn engine_on(db: &std::path::Path, window: &crate::AppWindow) -> Arc<Engine> {
+        let ui = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(window));
+        let e = Engine::new(
+            teams_proto::Client::offline("test").unwrap(),
+            store::Store::open(db).unwrap(),
+            session::Config::default(),
+            ui,
+            ME.into(),
+            "Me".into(),
+        );
+        e.offline.store(true, std::sync::atomic::Ordering::Relaxed);
+        e
+    }
+
+    fn run_cmd(e: &Arc<Engine>, cmd: ActivityCmd) {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(e.activity_cmd(cmd))
+            .unwrap();
+    }
+
+    /// What the server feed still says after the restart: everything unread, and no read position
+    /// (the mark-read calls are unverified).
+    fn unread_feed() -> Vec<ActivityItem> {
+        vec![
+            item("4", ActivityKind::Mention, "Alex", "x", 40, false),
+            item("3", ActivityKind::Reply, "Sam", "x", 30, false),
+            item("2", ActivityKind::TagMention, "Alex", "x", 20, false),
+        ]
+    }
+
+    #[test]
+    fn mark_all_as_read_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("account.sqlite");
+        let window = window();
+        {
+            let e = engine_on(&db, &window);
+            e.activity.lock().unwrap().merge(unread_feed());
+            assert_eq!(e.activity.lock().unwrap().unread(), 3);
+            run_cmd(&e, ActivityCmd::MarkAllRead);
+            assert_eq!(e.activity.lock().unwrap().unread(), 0);
+        }
+        let e = engine_on(&db, &window);
+        let mut feed = unread_feed();
+        feed.push(item(
+            "5",
+            ActivityKind::Reply,
+            "Kim",
+            "new",
+            i64::MAX,
+            false,
+        ));
+        e.activity.lock().unwrap().merge(feed);
+        assert_eq!(
+            ids(filter_unread(&e.activity.lock().unwrap())),
+            ["5"],
+            "what was marked read stays read; only the newer item counts"
+        );
+    }
+
+    #[test]
+    fn marking_single_items_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("account.sqlite");
+        let window = window();
+        {
+            let e = engine_on(&db, &window);
+            e.activity.lock().unwrap().merge(unread_feed());
+            run_cmd(&e, ActivityCmd::MarkRead("4".into(), true));
+            run_cmd(&e, ActivityCmd::MarkRead("2".into(), true));
+            assert_eq!(e.activity.lock().unwrap().unread(), 1);
+        }
+        let e = engine_on(&db, &window);
+        e.activity.lock().unwrap().merge(unread_feed());
+        assert_eq!(ids(filter_unread(&e.activity.lock().unwrap())), ["3"]);
+    }
+
+    #[test]
+    fn read_choices_of_items_that_left_the_feed_are_dropped() {
+        let mut s = State::default();
+        s.merge(unread_feed());
+        s.set_read("4", true);
+        s.set_read("2", true);
+        // Item 4 fell out of the feed page; item 2 is still there.
+        s.merge(vec![
+            item("3", ActivityKind::Reply, "Sam", "x", 30, false),
+            item("2", ActivityKind::TagMention, "Alex", "x", 20, false),
+        ]);
+        assert_eq!(s.saved().overrides.len(), 1);
+        assert_eq!(s.saved().overrides.get("2"), Some(&true));
+        let again = State::load(Some(&serde_json::to_string(&s.saved()).unwrap()));
+        assert_eq!(again.saved(), s.saved(), "the saved text loads back");
+        assert_eq!(State::load(Some("not json")).saved(), Saved::default());
     }
 
     fn filter_unread(s: &State) -> Vec<ActivityItem> {

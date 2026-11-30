@@ -17,25 +17,31 @@ mod desktop_entry;
 mod external;
 mod file_hover;
 mod find_data;
+mod instance;
 mod key_layout;
 mod language;
 mod lists_data;
+mod lists_sort;
 mod logging;
 mod loop_compose;
 mod malloc_arenas;
 mod markdown;
+mod mcp_access_data;
 mod media_data;
 mod mention;
 #[cfg(not(target_os = "linux"))]
 mod native_tray;
 mod offline_start;
 mod reactions;
+mod relaunch;
 mod renderer;
 mod send_options;
+mod shortcut_keys;
 mod shortcuts;
 mod sign_in_failure;
 mod snippets;
 mod spell;
+mod start_timing;
 mod suggest;
 mod support;
 mod topbar;
@@ -48,6 +54,8 @@ mod update_check;
 mod updater;
 mod window_state;
 mod window_watch;
+#[cfg(target_os = "linux")]
+mod x11_window;
 
 slint::include_modules!();
 
@@ -79,10 +87,10 @@ async fn app_main(
         }
         return;
     }
-    let (engine, offline) = loop {
+    let (engine, cached) = loop {
         match sign_in(&ui).await {
             Ok(SignedIn::Online(e)) => break (e, false),
-            Ok(SignedIn::Offline(e)) => break (e, true),
+            Ok(SignedIn::Cached(e)) => break (e, true),
             Err(err) => {
                 tracing::error!(%err, "sign-in failed");
                 show_sign_in_failure(&ui, &err);
@@ -108,14 +116,29 @@ async fn app_main(
             }
         }
     });
-    if offline {
-        engine.start_cached(offline_start::OFFLINE_NOTICE);
-        if !reconnect(&ui, &engine, &mut cmds).await {
+    if cached {
+        // Cache-first: the saved chats paint now; the session refreshes in the background and
+        // the engine goes online on success (`reconnect`).
+        engine.start_cached("");
+        let ui_ref = &ui;
+        let refreshed = reconnect(
+            ui_ref,
+            &engine,
+            &mut cmds,
+            true,
+            || engine.refresh_session(),
+            |cfg| async move { device_code(ui_ref, &cfg).await },
+        )
+        .await;
+        if !refreshed {
             return;
         }
+        start_timing::mark(start_timing::Stage::SignedIn);
         engine.go_online().await;
     } else {
+        start_timing::mark(start_timing::Stage::SignedIn);
         engine.start();
+        start_timing::mark(start_timing::Stage::Online);
     }
     // Development aid: open a conversation on startup.
     if let Ok(target) = compat::var("IRONTEAMS_OPEN") {
@@ -158,10 +181,11 @@ fn demo_engine(ui: &UiHandle) -> anyhow::Result<Arc<Engine>> {
     Ok(engine)
 }
 
-/// How [`sign_in`] ended: with fresh tokens, or with the saved chats while Microsoft is out of reach.
+/// How [`sign_in`] ended: with fresh tokens, or with the saved chats to show first (the session
+/// is refreshed afterwards, in the background: `reconnect`).
 enum SignedIn {
     Online(Arc<Engine>),
-    Offline(Arc<Engine>),
+    Cached(Arc<Engine>),
 }
 
 /// Waits for the sign-in screen's Retry, dropping other commands. False when the app quits.
@@ -174,28 +198,43 @@ async fn wait_for_retry(cmds: &mut tokio::sync::mpsc::UnboundedReceiver<Cmd>) ->
     false
 }
 
-/// Offline start: runs the commands of the saved-chats view while refreshing the session again
-/// (5 s, 10, 20, 40, then every minute) until it works. A session Microsoft rejects meanwhile
-/// goes to the sign-in screen, and the new sign-in takes over the engine's client. False when
-/// the app quits.
-async fn reconnect(
+/// Cache-first start: runs the commands of the saved-chats view while the session is refreshed
+/// (at once when `cache_first`, the first start of the process; after that, and for a start
+/// that already failed once, 5 s, 10, 20, 40, then every minute) until it works. No answer from
+/// Microsoft shows the offline notice once and keeps trying. A session Microsoft rejects goes to
+/// the sign-in screen, and the new sign-in takes over the engine's client. False when the app
+/// quits.
+///
+/// `refresh_session` refreshes the stored session; `sign_in_again` signs in from scratch with the
+/// config (the device-code flow). They are parameters so a test can answer for the network.
+async fn reconnect<R, RF, S, SF>(
     ui: &UiHandle,
     engine: &Arc<Engine>,
     cmds: &mut tokio::sync::mpsc::UnboundedReceiver<Cmd>,
-) -> bool {
+    cache_first: bool,
+    refresh_session: R,
+    sign_in_again: S,
+) -> bool
+where
+    R: Fn() -> RF,
+    RF: std::future::Future<Output = teams_proto::Result<()>>,
+    S: Fn(session::Config) -> SF,
+    SF: std::future::Future<Output = anyhow::Result<Client>>,
+{
     let mut attempt = 0;
     let mut failed_shown = false;
+    let mut offline_shown = false;
     loop {
-        let delay = offline_start::retry_delay(attempt);
-        let refresh = async {
+        let delay = offline_start::refresh_delay(attempt, cache_first);
+        let pending = async {
             tokio::time::sleep(delay).await;
-            engine.refresh_session().await
+            refresh_session().await
         };
-        tokio::pin!(refresh);
+        tokio::pin!(pending);
         // The saved chats stay usable while a refresh waits for its answer.
         let refreshed = loop {
             tokio::select! {
-                r = &mut refresh => break r,
+                r = &mut pending => break r,
                 cmd = cmds.recv() => match cmd {
                     Some(cmd) => engine.dispatch(cmd),
                     None => return false,
@@ -213,6 +252,10 @@ async fn reconnect(
         match offline_start::on_refresh_error(&err, true) {
             offline_start::OnRefreshError::Offline => {
                 tracing::info!(%err, attempt, "still offline");
+                if !offline_shown {
+                    offline_shown = true;
+                    ui.info(offline_start::OFFLINE_NOTICE.into());
+                }
                 continue;
             }
             // Not a rejected session and not a missing network (a 403 from Teams, say): the
@@ -227,10 +270,12 @@ async fn reconnect(
             }
             offline_start::OnRefreshError::SignIn => {}
         }
-        tracing::warn!(%err, "stored session rejected while offline, signing in again");
+        tracing::warn!(%err, "stored session rejected, signing in again");
+        // The saved chats give way to the sign-in screen at once, not when the code arrives.
+        ui.login_checking();
         loop {
             let cfg = engine.config();
-            match device_code(ui, &cfg).await {
+            match sign_in_again(cfg).await {
                 Ok(client) => {
                     engine.adopt_sign_in(client).await;
                     ui.ready(data::initials(engine.my_name()));
@@ -255,20 +300,34 @@ async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
     let client = match session::stored_session(&cfg)? {
         Some(sess) => {
             let client = Client::restore(sess)?;
+            // Cache-first: an account that ran here before shows its saved chats at once; the
+            // session is refreshed in the background (`reconnect`). Nothing below waits for
+            // the network on this path.
+            if offline_start::cache_first(
+                cfg.self_mri.as_deref(),
+                paths.db_path_for(&cfg).is_file(),
+            ) {
+                match saved_engine(ui, &paths, cfg.clone(), client.clone()) {
+                    Ok(engine) => {
+                        tracing::info!("starting from the saved chats");
+                        return Ok(SignedIn::Cached(engine));
+                    }
+                    Err(err) => {
+                        tracing::warn!(%err, "the saved chats do not open, signing in first");
+                    }
+                }
+            }
             match client.sign_in_stored().await {
                 Ok(()) => client,
                 Err(e) => {
-                    let has_cache = cfg.self_mri.is_some() && paths.db_path_for(&cfg).is_file();
-                    match offline_start::on_refresh_error(&e, has_cache) {
-                        offline_start::OnRefreshError::Offline => {
-                            tracing::warn!(err = %e, "Teams unreachable, starting from the saved chats");
-                            return Ok(SignedIn::Offline(saved_engine(ui, &paths, cfg, client)?));
-                        }
+                    // Nothing saved to show: a refresh that cannot reach Teams is a failure.
+                    match offline_start::on_refresh_error(&e, false) {
+                        offline_start::OnRefreshError::Offline
+                        | offline_start::OnRefreshError::Fail => return Err(e.into()),
                         offline_start::OnRefreshError::SignIn => {
                             tracing::warn!(err = %e, "stored session rejected, signing in again");
                             device_code(ui, &cfg).await?
                         }
-                        offline_start::OnRefreshError::Fail => return Err(e.into()),
                     }
                 }
             }
@@ -305,7 +364,7 @@ async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
     )))
 }
 
-/// The engine of an offline start: who the user is comes from the config, the chats from the
+/// The engine of a cache-first start: who the user is comes from the config, the chats from the
 /// account's database. `client` has the stored session, not refreshed yet.
 fn saved_engine(
     ui: &UiHandle,
@@ -367,6 +426,14 @@ const EMOJI_FONTS: [(&str, &[u8]); 2] = [
 fn right_click_released(w: &AppWindow) {
     let p = w.global::<MessagePointer>();
     p.set_right_clicks(p.get_right_clicks().wrapping_add(1));
+}
+
+/// The window saw a left button go up: the message under the pointer hands the keyboard to the
+/// window (`MessagePointer` in `message_row.slint`), so E over it edits it even when the
+/// composer had the focus.
+fn left_click_released(w: &AppWindow) {
+    let p = w.global::<MessagePointer>();
+    p.set_left_clicks(p.get_left_clicks().wrapping_add(1));
 }
 
 /// A mouse button is going down at `at`, before the window handles it: the message menu and
@@ -434,7 +501,13 @@ fn configure_fonts() {
 /// before any window exists so it works even when the UI is what is broken.
 fn report_problem(args: &[String]) -> anyhow::Result<()> {
     let paths = session::Paths::new()?;
-    let out = diag::report_from_args(&paths, env!("CARGO_PKG_VERSION"), args)?;
+    let mcp_section = mcp::bundle_text(&paths.config_dir, &paths.data_dir, 50);
+    let out = diag::report_from_args_with(
+        &paths,
+        env!("CARGO_PKG_VERSION"),
+        args,
+        &[("mcp.txt", mcp_section)],
+    )?;
     println!("Wrote {}", out.display());
     let _ = notify_rust::Notification::new()
         .appname("IronTeams")
@@ -448,7 +521,30 @@ fn report_problem(args: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `ironteams --mcp-serve --account <label>` runs the MCP server on stdio, and
+/// `ironteams --mcp-setup --account <label>` prints the lines that connect an AI app. Both run
+/// before any window or Slint code, so an AI app can start the binary with pipes (docs/mcp.md).
+#[cfg(feature = "mcp")]
+fn mcp_mode(args: &[String]) -> anyhow::Result<()> {
+    if args.first().map(String::as_str) == Some("--mcp-setup") {
+        return mcp::server::setup_main(&args[1..]);
+    }
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(mcp::server::serve_main(
+            &args[1..],
+            env!("CARGO_PKG_VERSION"),
+        ))
+}
+
+#[cfg(not(feature = "mcp"))]
+fn mcp_mode(_args: &[String]) -> anyhow::Result<()> {
+    anyhow::bail!("this IronTeams build has no MCP server (see docs/mcp.md)")
+}
+
 fn main() -> anyhow::Result<()> {
+    start_timing::init();
     // Before any thread exists: two malloc arenas instead of one per thread (`malloc_arenas`).
     malloc_arenas::limit();
     // Then Velopack's install, update and uninstall hooks run (and exit) here. A
@@ -462,6 +558,12 @@ fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--report-problem") {
         return report_problem(&args[1..]);
+    }
+    if matches!(
+        args.first().map(String::as_str),
+        Some("--mcp-serve" | "--mcp-setup")
+    ) {
+        return mcp_mode(&args);
     }
     if args.first().map(String::as_str) == Some("--self-check") {
         return updater::self_check::run(args.iter().any(|a| a == "--packaged"));
@@ -486,6 +588,19 @@ fn main() -> anyhow::Result<()> {
         unsafe { std::env::set_var("IRONTEAMS_DEMO", "1") };
         unsafe { std::env::set_var("IRONTEAMS_CALL_DEMO", "1") };
     }
+    // One IronTeams per data folder: a second launch asks the running one to raise its window
+    // and exits, or waits while the old process of an account switch lets go. Before anything
+    // reads the config, the store or the keyring. The log is not up yet; `lock_error` is
+    // reported once it is.
+    let (mut single, lock_error) = match single_instance() {
+        Ok(Some(instance::Acquired::Activated)) => return Ok(()),
+        Ok(Some(instance::Acquired::Primary(held))) => (Some(held), None),
+        Ok(None) => (None, None),
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
+            return Err(anyhow::anyhow!("IronTeams is already running: {e}"));
+        }
+        Err(e) => (None, Some(e)),
+    };
     configure_fonts();
     // Demo mode keeps its hands off the real data folder, so it logs to stdout as before.
     let logs_dir = session::Paths::new()
@@ -493,13 +608,47 @@ fn main() -> anyhow::Result<()> {
         .filter(|_| compat::var_os("IRONTEAMS_DEMO").is_none())
         .map(|paths| paths.data_dir.join("logs"));
     logging::init(logs_dir.as_deref());
+    match (&single, lock_error) {
+        (Some(_), _) => tracing::info!("instance: this is the only IronTeams on this data folder"),
+        // The data folder cannot be locked (a read-only folder, a file system without locks):
+        // start anyway, as before the lock existed.
+        (None, Some(e)) => tracing::warn!(error = %e, "instance: no lock, starting without it"),
+        (None, None) => {}
+    }
     // Before anything opens the store, the session or the preferences: the first run after the
     // rename from kelma moves the old directories.
     compat::migrate_legacy_dirs();
+    // After a relaunch the old process named the account to open: apply it to the config before
+    // anything reads the config to sign in. Demo mode never touches the real data.
+    if compat::var_os("IRONTEAMS_DEMO").is_none()
+        && let Ok(paths) = session::Paths::new()
+    {
+        relaunch::apply_args(&paths, &args);
+    }
+    // `--reset-theme`: the default theme choice, no theme for the active account, the call theme
+    // as the app's and no fonts, before any window reads them (custom themes stay). After the
+    // relaunch arguments, so the account is the one this start opens.
+    if args.iter().any(|a| a == "--reset-theme")
+        && compat::var_os("IRONTEAMS_DEMO").is_none()
+        && let Ok(paths) = session::Paths::new()
+    {
+        let account = paths.load_config().ok().map(|c| c.account);
+        match backend::settings::reset_theme_files(&paths.config_dir, account.as_deref()) {
+            Ok(()) => tracing::info!("theme reset (--reset-theme)"),
+            Err(e) => tracing::warn!(error = %e, "could not reset the theme"),
+        }
+    }
     // Before anything talks to the desktop portal: it registers the app id only for an installed
     // desktop file, and nothing installs one for a cargo run or the AppImage.
     #[cfg(target_os = "linux")]
     desktop_entry::ensure(APP_ID);
+    // Voice messages and video clips use an ffmpeg the user downloaded (Linux), when there is one.
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(paths) = session::Paths::new() {
+            voice::set_downloaded_ffmpeg(backend::ffmpeg_tool::installed_path(&paths.data_dir));
+        }
+    }
     // Before anything opens the store or the config: a new version backs up the old data, and
     // the crash-loop guard counts this start. Demo mode keeps its hands off the real data.
     let data_dir = session::Paths::new()
@@ -513,6 +662,20 @@ fn main() -> anyhow::Result<()> {
                 Err(e) => tracing::warn!(error = %e, "could not back up the data"),
             }
             updater::guard::start(&paths.data_dir, version);
+            // Before the engine: the cache older versions shared between accounts moves into
+            // the active account's folder (a rename; nothing is deleted if it fails). After the
+            // instance lock, so two processes never move it at once, and after `apply_args`, so
+            // the account a relaunch named is the one it moves into.
+            if let Ok(cfg) = paths.load_config() {
+                backend::migrate_shared_cache(&paths.cache_dir, &cfg.active_token_key());
+            }
+            // The old MCP allowlist enables nothing in the new model: it moves away, and the
+            // engine tells the user once (backend::mcp_access).
+            match mcp::migrate_legacy_allowlist(&paths.config_dir) {
+                Ok(Some(labels)) => backend::set_migrated(labels),
+                Ok(None) => {}
+                Err(e) => tracing::warn!(error = %e, "could not move the old MCP allowlist"),
+            }
             paths.data_dir
         });
 
@@ -521,10 +684,13 @@ fn main() -> anyhow::Result<()> {
     // software one runs (renderer.rs).
     let wanted = renderer::wanted(support::quiet::load_prefs().renderer);
     renderer::record(renderer::start(wanted, |name| {
-        slint::BackendSelector::new()
+        let selector = slint::BackendSelector::new()
             .backend_name("winit".into())
-            .renderer_name(name.into())
-            .select()
+            .renderer_name(name.into());
+        // A Wayland session gets an X11 window by default, for file drag and drop (x11_window.rs).
+        #[cfg(target_os = "linux")]
+        let selector = x11_window::with_x11_if_wanted(selector);
+        selector.select()
     })?);
     // The desktop file is named after the app id (inside Flatpak too), so the window uses it.
     let _ = slint::set_xdg_app_id(std::env::var("FLATPAK_ID").unwrap_or_else(|_| APP_ID.into()));
@@ -533,6 +699,16 @@ fn main() -> anyhow::Result<()> {
     calling::video::portal::set_host_app_id(APP_ID);
 
     let window = AppWindow::new()?;
+    // A second launch raises this window. The listener runs on its own thread, so the request
+    // is handed to the UI thread.
+    if let Some(held) = single.as_mut() {
+        let weak = window.as_weak();
+        if let Err(e) = held.listen(move || {
+            let _ = weak.upgrade_in_event_loop(|w| tray_wiring::show_and_raise(&w));
+        }) {
+            tracing::warn!(error = %e, "instance: not listening, a second launch cannot raise this window");
+        }
+    }
     composer::wire(&window);
     if let Ok(view) = compat::var("IRONTEAMS_VIEW") {
         window.set_view(view.into());
@@ -567,6 +743,7 @@ fn main() -> anyhow::Result<()> {
     cmd!(on_search, |q| Cmd::Search(q.into()));
     cmd!(on_typing_tick, || Cmd::TypingTick);
     cmd!(on_load_older, || Cmd::LoadOlder);
+    cmd!(on_load_newer, || Cmd::LoadNewer);
     cmd!(on_rows_shown, |top, bottom| Cmd::RowsShown(
         top.into(),
         bottom.into()
@@ -574,6 +751,31 @@ fn main() -> anyhow::Result<()> {
     cmd!(on_react, |id, key| Cmd::React(id.into(), key.into()));
     cmd!(on_reply, |id| Cmd::Reply(id.into()));
     cmd!(on_cancel_reply, || Cmd::CancelReply);
+    // The editor of a sent message, in the message's row (`EditStore`), sends what the composer's
+    // own callbacks send.
+    {
+        let edit = window.global::<EditStore>();
+        let t = tx.clone();
+        edit.on_save(move |text| {
+            let _ = t.send(Cmd::SaveEdit(text.into()));
+        });
+        let t = tx.clone();
+        edit.on_cancel(move || {
+            let _ = t.send(Cmd::CancelReply);
+        });
+        let t = tx.clone();
+        edit.on_draft_edited(move |text| {
+            let _ = t.send(Cmd::DraftEdited(text.into()));
+        });
+        let t = tx.clone();
+        edit.on_emoji_used(move |e| {
+            let _ = t.send(Cmd::EmojiUsed(e.into()));
+        });
+        let t = tx.clone();
+        edit.on_skin_tone_changed(move |tone| {
+            let _ = t.send(Cmd::SetSkinTone(tone.clamp(0, 5) as u8));
+        });
+    }
     cmd!(on_edit, |id| Cmd::Edit(id.into()));
     cmd!(on_delete, |id| Cmd::Delete(id.into()));
     // Until sign-in is done the backend loop is busy signing in and reads no commands, so a link
@@ -614,6 +816,8 @@ fn main() -> anyhow::Result<()> {
     cmd!(on_discard_send, |id| Cmd::DiscardSend(id.into()));
     cmd!(on_mark_chat_unread, |id| Cmd::MarkChatUnread(id.into()));
     cmd!(on_mark_all_read, || Cmd::MarkAllRead);
+    // "Jump to newest" (the button, End in a window anchored on an older message).
+    cmd!(on_jump_to_newest, || Cmd::JumpNewest);
     ui::install_local(&window);
     cmd!(on_activity_refresh, || Cmd::Activity(ActivityCmd::Refresh));
     cmd!(on_activity_select, |id| Cmd::Activity(ActivityCmd::Select(
@@ -675,12 +879,14 @@ fn main() -> anyhow::Result<()> {
     ui::message_toast::install(&window, tx.clone());
     ui::settings::install_system(&window, tx.clone());
     snippets::install_system(&window);
+    shortcut_keys::install_system(&window);
     ui::topbar::install(&window, session::Paths::new().ok().map(|p| p.config_dir));
     #[cfg(feature = "calls")]
     ui::call_direct::install(&window, tx.clone());
     #[cfg(feature = "calls")]
     ui::calls_page::install(&window, tx.clone());
     ui::install_composer_apps(&window, tx.clone());
+    ui::mcp_access::install(&window, tx.clone());
     ui::install_voice(&window, tx.clone());
     ui::install_clip(&window, tx.clone());
     loop_compose::wire(&window, tx.clone());
@@ -706,6 +912,12 @@ fn main() -> anyhow::Result<()> {
             if let Some(c) = backend::RemindCmd::parse(&name, &arg) {
                 let _ = tx.send(Cmd::Remind(c));
             }
+        });
+    }
+    {
+        let tx = tx.clone();
+        window.global::<ChatNoteStore>().on_edited(move |text| {
+            let _ = tx.send(Cmd::NoteEdited(text.into()));
         });
     }
     {
@@ -736,7 +948,14 @@ fn main() -> anyhow::Result<()> {
     }
     {
         let tx = tx.clone();
+        let weak = window.as_weak();
         window.global::<MediaStore>().on_command(move |name, arg| {
+            // "Preview" on a theme chip in a message (a chat popout forwards its commands here).
+            if let Some(w) = weak.upgrade()
+                && ui::settings::route_theme_preview(&w, &name, &arg)
+            {
+                return;
+            }
             if let Some(c) = backend::MediaCmd::parse(&name, &arg) {
                 let _ = tx.send(Cmd::Media(c));
             }
@@ -781,6 +1000,7 @@ fn main() -> anyhow::Result<()> {
             if let Some(w) = weak.upgrade() {
                 w.set_banner(slint::SharedString::new());
                 w.set_banner_action(slint::SharedString::new());
+                w.set_banner_browser_help(false);
                 w.set_banner_info(false);
             }
         });
@@ -807,7 +1027,8 @@ fn main() -> anyhow::Result<()> {
     }
 
     // Files dropped on the window become attachments. winit reports one event per file. Wayland has
-    // no drop events in winit 0.30, so this only fires on X11, Windows and macOS. Right clicks are
+    // no drop events in winit 0.30, so this only fires on X11, Windows and macOS (on a Wayland
+    // session the window runs on X11 by default, `x11_window.rs`). Right clicks are
     // counted for the message under the pointer (`right_click_released`); a press first closes
     // the menus it is outside of (`pointer_pressed`).
     {
@@ -842,6 +1063,15 @@ fn main() -> anyhow::Result<()> {
                 && let Some(w) = weak.upgrade()
             {
                 right_click_released(&w);
+            }
+            if let WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } = event
+                && let Some(w) = weak.upgrade()
+            {
+                left_click_released(&w);
             }
             // The mouse's own Back and Forward buttons move through the history like the arrows.
             if let WindowEvent::MouseInput {
@@ -881,15 +1111,19 @@ fn main() -> anyhow::Result<()> {
         });
     }
 
-    // Saved size, position, last chat and collapsed teams; demo mode neither restores nor saves.
+    // Saved size and position, and the active account's last chat and collapsed teams; demo mode
+    // neither restores nor saves. The account is the one the config names now, after any
+    // account chosen on the command line was applied to it.
     let _window_state_timers = window_state::install(
         &window,
         compat::var_os("IRONTEAMS_DEMO").is_none(),
+        &window_state::active_account_key(),
         tx.clone(),
     );
     let hidden = args.iter().any(|a| a == "--hidden");
     // A minute in the event loop: this start was clean (the crash-loop guard).
     let healthy_timer = slint::Timer::default();
+    let relaunch_dir = data_dir.clone();
     if let Some(dir) = data_dir {
         healthy_timer.start(
             slint::TimerMode::SingleShot,
@@ -903,6 +1137,10 @@ fn main() -> anyhow::Result<()> {
         .enable_all()
         .build()?;
     rt.spawn(app_main(ui, rx, window_status));
+    // The first turn of the event loop has the window up.
+    slint::Timer::single_shot(std::time::Duration::ZERO, || {
+        start_timing::mark(start_timing::Stage::WindowShown);
+    });
     // Tray, close-to-tray and the event loop (stays up with the window hidden).
     tray_wiring::run(&window, hidden)?;
     window_state::finish(&window);
@@ -925,7 +1163,20 @@ fn main() -> anyhow::Result<()> {
         tracing::info!(call_ended = false, "quitting");
     }
     rt.shutdown_timeout(std::time::Duration::from_millis(500));
+    // Last: the next process may take the data now. When Settings asked for a relaunch (an
+    // account switch, a restart) this also starts it, with the guard marked healthy first.
+    relaunch::run_if_requested(relaunch_dir.as_deref(), single);
     Ok(())
+}
+
+/// Takes the lock of the data folder (see `instance`). `None` in demo mode, which runs next to
+/// the real app and never touches its data.
+fn single_instance() -> std::io::Result<Option<instance::Acquired>> {
+    if compat::var_os("IRONTEAMS_DEMO").is_some() {
+        return Ok(None);
+    }
+    let paths = session::Paths::new().map_err(|e| std::io::Error::other(e.to_string()))?;
+    instance::acquire(&paths.data_dir, instance::WAIT).map(Some)
 }
 
 #[cfg(test)]

@@ -98,6 +98,7 @@ pub(super) async fn join_meeting(
     let mut bots = Bots::new(target.thread_id.clone(), true);
     if let Some(snapshot) = roster_snapshot(&conv.raw) {
         roster.apply_snapshot(snapshot);
+        talk::log_hold(&Roster::default(), &roster, snapshot);
         bots.roster(snapshot);
     }
     let mut answered = false;
@@ -131,9 +132,7 @@ pub(super) async fn join_meeting(
         video_lines: with_video,
         declared,
         keep_alive: None,
-        pending_offer: None,
-        reoffer: None,
-        superseded: None,
+        reoffers: Reoffers::default(),
         next: None,
         transferring: None,
         link: Link::New,
@@ -190,9 +189,7 @@ pub fn adopt(
             video_lines: true,
             declared: Vec::new(),
             keep_alive: None,
-            pending_offer: None,
-            reoffer: None,
-            superseded: None,
+            reoffers: Reoffers::default(),
             next: None,
             transferring: None,
             link: Link::Connected,

@@ -599,10 +599,15 @@ What IronTeams does with this (`calling::video::{camera, receive}`, `ironteams/s
 - Self-view: every second camera frame, mirrored and reduced to at most 320 px wide, drawn in our
   own tile.
 - Receiving: every remote video track's RTP goes to `MediaEvents::video`; a PLI goes out at its
-  first packet and every 2 s until a keyframe comes. The first track that sends a keyframe is
-  depacketized (single NAL, STAP-A, FU-A; a lost packet drops its access unit), decoded by
-  OpenH264 on a thread of its own and drawn in one person's tile: the other person in a 1:1 call,
-  in a meeting the person heard now, else the first other person.
+  first packet, after a decode failure, and when the depacketizer drops an access unit on a
+  sequence gap (so a concealed loss, which OpenH264 does not report as an error, still triggers a
+  fresh keyframe; the per-track request is debounced to 500 ms and the sender PLI throttled to one
+  every 2 s). The first track that sends a keyframe is depacketized (single NAL, STAP-A, FU-A; a
+  lost packet drops its access unit), decoded by OpenH264 on a thread of its own, area-average
+  downscaled to the tile's width (not point-sampled, so no aliasing; the 1:1 remote camera is
+  decoded up to 1280 wide) and drawn in one person's tile: the other person in a 1:1 call, in a
+  meeting the person heard now, else the first other person. Each line logs `remote video stats`
+  every 5 s (decoded/drawn WxH, step, fps, kbit/s, packets, lost, au_dropped, queue_full, plis).
 - "Accept with video" answers with audio (as mautrix-teams) and turns the camera on once the call
   runs. The pre-join Camera switch does the same for a meeting join.
 - Video call (a 1:1 chat header's call dropdown, Alt+Shift+V; built 2026-11-23, UNVERIFIED live):
@@ -646,6 +651,16 @@ nothing here ran against a live call yet.
    `max-fs=8160`, `max-fps=1500`); a gallery tile with `max-fs=920` (640x360).
 4. **1:1 calls** need no subscription: the other side's camera comes on the main-video line and
    its share on the sharing line after its re-offer with `ScreenSharer`.
+   Not when a media server took the call's media over (live 2026-11-25, a Teams web user in
+   the same tenant called IronTeams): its media restart offer has `a=x-plaza-msi-range`, ten
+   `main-video` lines and `a=x-source-streamid` on each line, the server's answers give our lines
+   their own SSRC ranges, the roster names the other side's share by `sourceId`, and while
+   IronTeams shared, `controlVideoStreaming` asked it for that share's MSI: the receiver
+   subscribes. IronTeams now subscribes in any call whose lines carry stream ids
+   (`RemoteVideo::subscribes`), and declares the first SSRC of each `a=x-ssrc-range` so
+   webrtc-rs (rtc 0.21.1) keeps the packets (it binds an undeclared SSRC only with a single RTP
+   line, or by a `rid`). UNVERIFIED live: that the server answers the subscription and sends from
+   the range's first SSRC.
 
 What IronTeams does (`calling::signaling::{roster, video}`, `calling::media`,
 `ironteams/src/backend/call/remote_video.rs`):
@@ -677,7 +692,10 @@ What IronTeams does (`calling::signaling::{roster, video}`, `calling::media`,
   slots=N slot_lines=N share=bool share_mid=…` (`slots`: gallery lines that can be subscribed,
   placed and with a stream id; `slot_lines`: placed at all), then per line `remote video line
   started mid=… slot=…`, and per subscription `video subscription sent`, then `video subscribed`
-  or (WARN) `video subscription refused`, each with mid, source, stream and sequence.
+  or (WARN) `video subscription refused`, each with mid, source, stream and sequence. After each
+  negotiation it also logs `negotiated video feedback` once per `m=video` line (the `rtcp-fb`
+  types, the extmaps, and any `b=`/`max-fs`/`max-br`/`max-fps`), so a live run can confirm from the
+  SDP actually negotiated whether transport-cc/REMB is present (measurement only, no SDP change).
 - A join that offers video lines is laid out as the web client's (camera mid 1, gallery 2-10,
   sharing mid 11; `IRONTEAMS_MEETING_VIDEO_LAYOUT=sharing-second` puts the sharing line at mid 2,
   IronTeams's first layout), every video line states `a=x-signaling-fb:* x-message app send:src
@@ -789,6 +807,15 @@ body without a `payload` envelope (teams-lite says it refuses one); whether the 
 precede `UpdateMediaDescriptions` (IronTeams waits up to 5 s); the leave body.
 
 ## Remote control (2026-11-20): what is known, what is guessed, what needs a capture
+
+**On by default since 2026-11-29** (it was opt-in with `IRONTEAMS_REMOTE_CONTROL=1`): nobody
+should have to set a variable for a feature to appear. `IRONTEAMS_REMOTE_CONTROL=0` (`false`, `no`,
+`off`) is the kill switch. The consent steps did not change: a viewer's request shows "<name> wants
+control of your screen" (Allow / Deny), and the desktop's own input consent comes before any input
+is injected. What did not change either: **the wire format below is still a guess and was never
+seen on the wire**, so against a real Teams client "Give control" and "Request control" may do
+nothing or be refused. First live check, with your own second account: one meeting, share a
+screen, request control from the other side, and read the log lines of the control channel.
 
 "Give control" (the presenter hands mouse and keyboard to a participant) and "Request control"
 (a viewer asks for it). **The protocol is not known.** Searched: teams-lite (notes, `src/`,
@@ -914,6 +941,29 @@ sign-in name is read too); a `tenantId` in the answer, if the service sends one 
 a call label another organization's user external. The lookup answers asynchronously: the label
 appears when it lands. A failed lookup is not retried in the same call or session.
 
+## Participants on hold in a meeting (2026-11-29, the roster signal is UNVERIFIED)
+
+Someone who joins another meeting or call is put on hold in the first one by Teams. They stay in
+the roster, so IronTeams showed them like anyone else (seen live in a stand-up, two people).
+
+- **Guess:** the participant's endpoint in the call has every `call.mediaStreams[].direction`
+  `inactive`, as a held IronTeams call offers every line `a=inactive` (see the 1:1 hold above).
+  `RosterEndpoint::held` is that and a stream list that is not empty; `RosterParticipant::held`
+  needs every endpoint in the call held (one device on hold, the other not, is not on hold). Our
+  own row is never held in the UI (our hold has the "On hold" bar). The tile is dimmed and says
+  "On hold"; the People row shows a pause icon.
+- **No capture exists** of a held participant's roster entry. `[⚠️ UNVERIFIED]` that a muted
+  participant keeps an audio stream `sendrecv`, that a participant who joined without audio does
+  not show every stream `inactive`, and that Teams keeps the `call` leg of a held participant.
+  A participant still negotiating media may flash "On hold" (accepted).
+- **How to verify:** in a real meeting where someone is on hold, read `ironteams.log` for lines
+  starting `roster hold:`. Each says, per participant whose hold state or stream layout is new or
+  changed: the last 6 characters of the MRI (no name), `held`, `self_muted`, the endpoint count,
+  and per endpoint `in_call`, `held`, the `type:direction` of every stream, and the key names (no
+  values) of the endpoint and of its `call` object. Pass: the held person has every stream
+  `inactive` and no control (muted, camera off, joined without audio) does. Otherwise the key
+  names show where the signal is. Remove this UNVERIFIED note, or fix the guess, with that line.
+
 ## Audio-only fallback of a meeting join (2026-11-21, UNVERIFIED live)
 
 Meeting joins declare their video lines by default (`IRONTEAMS_MEETING_VIDEO_DESCRIBE=0` goes back
@@ -971,3 +1021,20 @@ Captured live on a scheduled meeting's chat (`19:meeting_…@thread.v2`) with it
   (`"true"`/`"false"`), which non-meeting chats carry too, so it is no sign of a call. Channel
   threads (`@thread.tacv2`) carry `threadProperties.rosterSummary` (shape not captured).
 - Not yet seen: the live state of a group chat's call, a 1:1 call or a channel's Meet now.
+
+## A 1:1 call that never rang the callee (2026-11-29, live check pending)
+
+- Symptom: a 1:1 call from IronTeams to a colleague in the same tenant rang none of the callee's
+  devices. After about 30.5 s the controller sent `call/progress` with `status: forwarded`, the
+  callee's rule for unanswered calls sending it to voicemail. The same person called from Teams web
+  rang at once. Other callees sometimes rang, so the effect depends on the callee.
+- Cause (the likeliest one): the official 1:1 ring carries the 1:1 chat as
+  `groupChat {threadId: 19:<a>_<b>@unq.gbl.spaces}` (`crates/calling/tests/fixtures/signaling/call_invitation.json`),
+  and IronTeams sent `groupChat: null` for a direct call.
+- Fix: `place_call_body` sends `groupChat {threadId, messageId: null}` whenever a thread is given,
+  for a direct call too, and the 1:1 call passes its 1:1 chat id (callees outside `8:orgid` have
+  none and still get `null`). A `forwardingDestinationType: voicemail` progress is logged and the
+  ringing screen shows "Forwarded to voicemail" instead of "Ringing…".
+- Live check pending: call the same colleague from IronTeams; the call should ring within ~2 s.
+- Next suspects if it still does not ring (all unverified, unchanged): no `tenantId` on our
+  `participants.to`, the `clientEndpointCapabilities` of a direct call, and G.711 offered after Opus.

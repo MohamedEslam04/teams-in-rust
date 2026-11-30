@@ -7,15 +7,15 @@ Files:
 - `accounts.rs`: Account/org row builders, ServerData (Teams-side settings snapshot), SettingsCmd enum, app-permission rows.
 - `engine.rs`: impl Engine: runs SettingsCmd, reloads/reads Teams settings, sets presence/work location, license refresh, 10-min notification-prefs poller.
 - `index.rs`: Settings page list, 'Find in Settings' keyword INDEX and find(), device list types and audio/camera row builders.
-- `look.rs`: Theme palettes (dark/light/high-contrast), accent mixing, Look resolution from local prefs + portal, font-scale stepping, slug converters.
+- `look.rs`: Theme palettes (dark/light/high-contrast) holding the full token set, accent mixing, Look resolution (content, nav and call regions, h24) from local prefs + portal, font-scale stepping, slug converters.
 - `notifications.rs`: Global remembered notification settings/priority people, incoming message kind classification, banner decision (mute/pause/delivery/preview), work-location pin helpers.
 - `prefs.rs`: Files/Calls prefs, link-previews flag, atomic JSON read/write, Local struct loading and saving every local preference file.
 - `rows.rs`: Pure builders of settings-page rows (toggles, notify, privacy, sound, meeting chat) from prefs/Teams settings, plus dry-run builders that clone settings, apply one change and return a PlannedRequest without sending.
 
 ## Interface
-- `[accounts.rs:AccountRow]` pub struct {label,name,upn,active}
+- `[accounts.rs:AccountRow]` pub struct {label,name,upn,active,unread,theme} (theme: id from ThemesFile.accounts, "" for the app's)
 - `[rows.rs:ToggleRow]` pub struct {key,label,hint: String; on,enabled: bool}; Debug/Clone/PartialEq/Eq
-- `[accounts.rs:account_rows]` pub fn(&session::Config) -> Vec<AccountRow>; syncs active on a clone
+- `[accounts.rs:account_rows]` pub fn(&session::Config, &appearance::ThemesFile) -> Vec<AccountRow>; syncs active on a clone; theme from themes.accounts
 - `[rows.rs:toggle]` pub(super) fn toggle(key,label,hint:&str,on,enabled:bool)->ToggleRow
 - `[accounts.rs:OrgRow]` pub struct {tenant,name,home,active}
 - `[rows.rs:startup_rows]` pub fn startup_rows(&GeneralPrefs)->Vec<ToggleRow> (keys auto-start, open-in-background, keep-running)
@@ -47,7 +47,7 @@ Files:
 - `[rows.rs:meeting_chat_slug]` pub fn meeting_chat_slug(Option<&NotificationSettings>)->&'static str ("" if unknown)
 - `[engine.rs:Engine::refresh_license]` pub(super) async fn -> Result<()>
 - `[rows.rs:dry_run_meeting_chat]` pub fn dry_run_meeting_chat(chat_service,&NotificationSettings,MeetingChatMode)->PlannedRequest
-- `[index.rs:PAGES]` pub const [(&str,&str);13] settings pages (a `storage` page sits between `files` and `permissions`)
+- `[index.rs:PAGES]` pub const [(&str,&str);14] settings pages (a `storage` page sits between `files` and `permissions`; the `shortcuts` page, Keyboard shortcuts, follows `accessibility`)
 - `[rows.rs:dry_run_text]` pub fn dry_run_text(&PlannedRequest)->String (PlannedRequest::dry_run)
 - `[index.rs:page_title]` pub fn(&str) -> &'static str; falls back to "Settings"
 - `[rows.rs:dry_run_notify]` pub fn dry_run_notify(chat_service,&NotificationSettings,Kind,Delivery)->PlannedRequest
@@ -61,9 +61,11 @@ Files:
 - `[index.rs:DeviceRow]` pub type (id,name)
 - `[index.rs:audio_rows]` pub fn(&[AudioDevice], all, chosen) -> Vec<DeviceRow>; hides raw ALSA hw ids unless all/chosen
 - `[index.rs:camera_rows]` pub fn(&[Camera]) -> Vec<DeviceRow> (bus,name)
-- `[look.rs:Palette/DARK/LIGHT/CONTRAST_DARK/CONTRAST_LIGHT]` pub 0xrrggbb palette struct and constants; fields include `code_bg` (code block background)
-- `[look.rs:palette]` pub fn(ResolvedTheme, high_contrast, Option<Rgb>) -> Palette
-- `[look.rs:Look/look]` pub struct and fn(&Local, Option<&PortalSettings>) -> Look
+- `[look.rs:Look/look]` pub struct (Clone, PartialEq) {content, nav, call: appearance::Tokens, theme_id, accent_applies, schedule, report: appearance::Report, fallbacks: Vec<appearance::Fallback>, font_ui, font_code, font_scale, compact, high_contrast, reduced_motion, h24, accent} and fn(&Local, Option<&PortalSettings>, account: Option<&str>, now_min: u16) -> Look; the colours come from `appearance::resolve_look(&local.appearance, &local.themes, account, portal, high_contrast, now_min)` (the token values of the literal palettes are `appearance::tokens::{DARK, LIGHT, CONTRAST_DARK, CONTRAST_LIGHT}`), h24 from general.time_format == H24
+- `[prefs.rs:Local.themes]` pub appearance::ThemesFile, loaded from `themes.json` in `Local::load` (`load_themes` logs skipped entries or a renamed `.bad` file once with tracing::warn)
+- `[prefs.rs:Local::theme_choice]` pub fn(&self) -> appearance::ThemeChoice; themes.choice, or the old appearance.json theme mapped by `choice_from_legacy`
+- `[prefs.rs:Local::save_themes]` pub fn(&mut self) -> anyhow::Result<()>; writes themes.json, then appearance.json with `theme` = `legacy_theme(theme_choice, themes)` (Light/Dark for a fixed theme of that kind, System for a pair)
+- `[prefs.rs:reset_theme_files]` pub fn(dir: &Path, account: Option<&str>) -> anyhow::Result<()>; Local::load, ThemesFile::reset(account), save_themes; used by `--reset-theme` before any window opens
 - `[look.rs:step_font_scale/FONT_STEP]` pub fn(f32,i32)->f32 and 0.05 step; plus pub slug fns switch_slug/switch_from_slug/date_slug/date_from_slug/time_slug/time_from_slug
 - `[notifications.rs:remember_notification_settings/remember_priority_people/is_priority_person]` pub store/query of global settings; plus pub(in super::super) remembered_notification_settings
 
@@ -88,7 +90,7 @@ Files:
 - `[rows.rs:dry_run_pause]` until=None ends the pause; dry-run builders never send
 - `[prefs.rs:write_json]` atomic write: temp file .name.pid.tmp in same dir then rename; temp removed on rename error
 - `[prefs.rs:Local::set_grant]` re-reads app-grants.json before change so Store-saved grants are kept (both write the whole file)
-- `[prefs.rs:Local::save_general]` overrides focus_until_ms with quiet::focus_override() because tray may have changed Focus mode
+- `[prefs.rs:Local::save_general]` overrides focus_until_ms with quiet::focus_override() because tray may have changed Focus mode, and keeps browser_path as the file has it (the browser is chosen from the no-browser notice, not from Settings)
 
 ## Side Effects
 - `[prefs.rs:write_json/Local::save_*]` creates config dir and writes/renames JSON prefs files (devices, files, calls, sounds, permissions, appearance, general, a11y)

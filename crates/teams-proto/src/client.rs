@@ -104,6 +104,25 @@ fn build_http() -> Result<reqwest::Client> {
 /// Wait before a read that got no answer is sent again.
 const RESEND_DELAY: Duration = Duration::from_millis(300);
 
+/// The wait a `Retry-After` header asks for, when it is a number of seconds. The other form
+/// (an HTTP date), an empty or a broken value give none.
+fn retry_after_header(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    let value = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
+    retry_after_secs(value)
+}
+
+fn retry_after_secs(value: &str) -> Option<Duration> {
+    value.trim().parse::<u64>().ok().map(Duration::from_secs)
+}
+
+/// An answer of [`Client::request_answer`]: what the callers of [`Client::request`] read.
+struct Answer {
+    status: u16,
+    text: String,
+    location: Option<String>,
+    retry_after: Option<Duration>,
+}
+
 /// True when a request that failed with `err` may be sent again as it is: a read (GET or HEAD)
 /// whose connection failed or broke before an answer. A timeout is not resent: the server may be
 /// slow, and a second wait doubles the delay.
@@ -333,21 +352,31 @@ impl Client {
         })
     }
 
-    /// Refreshes every access token and the skypetoken.
+    /// Refreshes every access token and the skypetoken. The Spaces token is requested first, with
+    /// the stored refresh token; then the CSA, Presence and Graph tokens are requested at the same
+    /// time, each with the refresh token Spaces returned, and the skypetoken exchange (which needs
+    /// only the Spaces token) overlaps them.
     pub async fn refresh_all(&self) -> Result<()> {
-        let rt = self.state.lock().await.refresh_token.clone();
-        let spaces = auth::refresh(&self.http, &self.tenant, &rt, RESOURCE_SPACES).await?;
-        let rt = spaces.refresh_token.clone().unwrap_or(rt);
-        let csa = auth::refresh(&self.http, &self.tenant, &rt, RESOURCE_CSA).await?;
-        // Presence is optional: some tenants do not grant it. Fall back to the skypetoken.
-        let presence = auth::refresh(&self.http, &self.tenant, &rt, RESOURCE_PRESENCE)
-            .await
-            .ok();
-        // Graph is optional too: only file upload needs it.
-        let graph = auth::refresh(&self.http, &self.tenant, &rt, RESOURCE_GRAPH)
-            .await
-            .ok();
-        let sky: SkypeToken = auth::skypetoken(&self.http, &spaces.access_token).await?;
+        let stored = self.state.lock().await.refresh_token.clone();
+        let http = &self.http;
+        let Fetched {
+            spaces,
+            csa,
+            presence,
+            graph,
+            sky,
+            rt,
+        } = Box::pin(fetch_tokens(
+            stored,
+            |resource, rt| async move { auth::refresh(http, &self.tenant, &rt, resource).await },
+            |spaces_token| async move { auth::skypetoken(http, &spaces_token).await },
+        ))
+        // Boxed: four requests in flight at once make a large future, and this one is awaited
+        // from nearly every request the app sends (`ensure_fresh`); inline it would grow every
+        // caller's stack frame (the engine's test threads overflowed their stacks).
+        .await?;
+        // The newest refresh token: CSA's, else the one Spaces returned (else the stored one).
+        let rt = csa.refresh_token.clone().unwrap_or(rt);
         let min_s = [
             Some(spaces.expires_in_s),
             Some(csa.expires_in_s),
@@ -361,7 +390,7 @@ impl Client {
         .unwrap_or(3600);
         let now = SystemTime::now();
         let mut st = self.state.lock().await;
-        st.refresh_token = csa.refresh_token.clone().unwrap_or(rt);
+        st.refresh_token = rt;
         st.cache.clear();
         st.cache.put(
             &Audience::Spaces,
@@ -506,7 +535,10 @@ impl Client {
         body: RawBody<'_>,
         extra: &[(&str, &str)],
     ) -> Result<RawResponse> {
-        let parsed = Url::parse(url).map_err(|e| Error::Protocol(format!("bad url {url}: {e}")))?;
+        let parsed = match Url::parse(url) {
+            Ok(parsed) => parsed,
+            Err(e) => return Err(self.bad_url(&e, Some(url)).await),
+        };
         if !audience_owns(aud, &parsed) {
             return Err(Error::Protocol(format!(
                 "{url} is not a host of {}",
@@ -559,9 +591,12 @@ impl Client {
         url: &str,
         body: Option<&Value>,
     ) -> Result<Value> {
-        let (status, text) = self.request_as(aud, method, url, body, &[]).await?;
-        if !(200..300).contains(&status) {
-            return Err(Error::status(context, status, &text));
+        let body = body.map_or(RawBody::None, RawBody::Json);
+        let r = self.request_raw_as(aud, method, url, body, &[]).await?;
+        let text = String::from_utf8_lossy(&r.body).into_owned();
+        if !(200..300).contains(&r.status) {
+            let wait = retry_after_header(&r.headers);
+            return Err(Error::status_retry(context, r.status, &text, wait));
         }
         if text.trim().is_empty() {
             Ok(Value::Null)
@@ -582,6 +617,24 @@ impl Client {
     /// Endpoint id of this client.
     pub fn epid(&self) -> &str {
         &self.epid
+    }
+
+    /// The error for a request URL that does not parse. A URL with no host at all is what a
+    /// service host that the first token refresh has not set yet leaves behind
+    /// (`chat_service()`, `middle_tier()` and `presence_service()` are empty until then, and every
+    /// URL is formatted from one of them): that is [`Error::NotReady`], and nothing was sent.
+    /// After the refresh the same URL is a bug of the caller, so it stays a protocol error. `url`
+    /// is left out of the text where it may carry a secret (`None`).
+    async fn bad_url(&self, e: &url::ParseError, url: Option<&str>) -> Error {
+        if matches!(e, url::ParseError::RelativeUrlWithoutBase)
+            && self.state.lock().await.chat_service.is_empty()
+        {
+            return Error::NotReady;
+        }
+        match url {
+            Some(url) => Error::Protocol(format!("bad url {url}: {e}")),
+            None => Error::Protocol(format!("bad url: {e}")),
+        }
     }
 
     /// Chat service base URL for this user's region.
@@ -637,12 +690,28 @@ impl Client {
         body: Option<&Value>,
         extra: &[(&str, &str)],
     ) -> Result<(u16, String, Option<String>)> {
+        let a = self.request_answer(method, url, body, extra).await?;
+        Ok((a.status, a.text, a.location))
+    }
+
+    /// [`Client::request_location`] that also keeps the `Retry-After` header.
+    async fn request_answer(
+        &self,
+        method: Method,
+        url: &str,
+        body: Option<&Value>,
+        extra: &[(&str, &str)],
+    ) -> Result<Answer> {
+        // Before the refresh: a URL built on a service host that is not known yet has none, and
+        // refreshing here would only start a second refresh beside the one that is running.
+        let parsed = match Url::parse(url) {
+            Ok(parsed) => parsed,
+            Err(e) => return Err(self.bad_url(&e, Some(url)).await),
+        };
         self.ensure_fresh().await?;
         let mut refreshed = false;
         let mut resent = false;
         loop {
-            let parsed =
-                Url::parse(url).map_err(|e| Error::Protocol(format!("bad url {url}: {e}")))?;
             let tokens = self.tokens().await;
             let mut req = self.http.request(method.clone(), parsed.clone());
             for (k, v) in headers_for(&parsed, &tokens, &self.epid) {
@@ -683,7 +752,14 @@ impl Client {
                 .get(reqwest::header::LOCATION)
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned);
-            return Ok((status, resp.text().await?, location));
+            let retry_after = retry_after_header(resp.headers());
+            let text = resp.text().await?;
+            return Ok(Answer {
+                status,
+                text,
+                location,
+                retry_after,
+            });
         }
     }
 
@@ -695,10 +771,16 @@ impl Client {
         url: &str,
         body: Option<&Value>,
     ) -> Result<Value> {
-        let (status, text) = self.request(method, url, body, &[]).await?;
-        if !(200..300).contains(&status) {
-            return Err(Error::status(context, status, &text));
+        let a = self.request_answer(method, url, body, &[]).await?;
+        if !(200..300).contains(&a.status) {
+            return Err(Error::status_retry(
+                context,
+                a.status,
+                &a.text,
+                a.retry_after,
+            ));
         }
+        let text = a.text;
         if text.trim().is_empty() {
             Ok(Value::Null)
         } else {
@@ -713,8 +795,25 @@ impl Client {
         extra: &[(&str, String)],
         max_bytes: usize,
     ) -> Result<Vec<u8>> {
+        self.bytes_ending_at(url, extra, max_bytes, |_| true).await
+    }
+
+    /// [`Client::bytes`] for a caller that takes an answer only from an address `ends_at`
+    /// accepts: an answer that redirects brought from anywhere else is an error, and its body is
+    /// never read. An answer whose stated length is over `max_bytes` is refused before its body
+    /// is read.
+    pub(crate) async fn bytes_ending_at(
+        &self,
+        url: &str,
+        extra: &[(&str, String)],
+        max_bytes: usize,
+        ends_at: fn(&str) -> bool,
+    ) -> Result<Vec<u8>> {
+        let parsed = match Url::parse(url) {
+            Ok(parsed) => parsed,
+            Err(e) => return Err(self.bad_url(&e, None).await),
+        };
         self.ensure_fresh().await?;
-        let parsed = Url::parse(url).map_err(|e| Error::Protocol(format!("bad url: {e}")))?;
         let tokens = self.tokens().await;
         let mut req = self.http.get(parsed.clone());
         for (k, v) in headers_for(&parsed, &tokens, &self.epid) {
@@ -724,15 +823,22 @@ impl Client {
             req = req.header(*k, v);
         }
         let resp = req.send().await?;
+        if !ends_at(resp.url().as_str()) {
+            return Err(Error::Protocol(
+                "a download was redirected off its allowed hosts".into(),
+            ));
+        }
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
             return Err(Error::status("download", status, ""));
         }
+        let too_large = || Error::Protocol(format!("{DOWNLOAD_TOO_LARGE} {max_bytes} bytes"));
+        if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
+            return Err(too_large());
+        }
         let data = resp.bytes().await?;
         if data.len() > max_bytes {
-            return Err(Error::Protocol(format!(
-                "{DOWNLOAD_TOO_LARGE} {max_bytes} bytes"
-            )));
+            return Err(too_large());
         }
         Ok(data.to_vec())
     }
@@ -742,9 +848,77 @@ impl Client {
 /// A larger answer stays larger: callers use this to tell it from a failure worth a retry.
 pub const DOWNLOAD_TOO_LARGE: &str = "download larger than";
 
+/// What one token refresh got from the network.
+struct Fetched {
+    spaces: auth::TokenResponse,
+    csa: auth::TokenResponse,
+    /// Optional: some tenants do not grant it (the skypetoken stands in).
+    presence: Option<auth::TokenResponse>,
+    /// Optional: only file upload needs it.
+    graph: Option<auth::TokenResponse>,
+    sky: SkypeToken,
+    /// The refresh token the CSA, Presence and Graph requests used: Spaces', else the stored one.
+    rt: String,
+}
+
+/// Requests the Spaces token with the `stored` refresh token (`refresh` sends one request for a
+/// resource and a refresh token). Then the CSA, Presence and Graph tokens are requested
+/// concurrently, each with the refresh token Spaces returned (the stored one if it returned none),
+/// and the skypetoken (`authz`, given the Spaces access token) is requested alongside them.
+/// Errors are reported in the order the requests used to run one after the other: Spaces, CSA,
+/// then the skypetoken; Presence and Graph failures are dropped.
+async fn fetch_tokens<R, RF, A, AF>(stored: String, refresh: R, authz: A) -> Result<Fetched>
+where
+    R: Fn(&'static str, String) -> RF,
+    RF: std::future::Future<Output = Result<auth::TokenResponse>>,
+    A: FnOnce(String) -> AF,
+    AF: std::future::Future<Output = Result<SkypeToken>>,
+{
+    let spaces = refresh(RESOURCE_SPACES, stored.clone()).await?;
+    let rt = spaces.refresh_token.clone().unwrap_or(stored);
+    let (csa, presence, graph, sky) = tokio::join!(
+        refresh(RESOURCE_CSA, rt.clone()),
+        refresh(RESOURCE_PRESENCE, rt.clone()),
+        refresh(RESOURCE_GRAPH, rt.clone()),
+        authz(spaces.access_token.clone()),
+    );
+    let csa = csa?;
+    let sky = sky?;
+    Ok(Fetched {
+        spaces,
+        csa,
+        presence: presence.ok(),
+        graph: graph.ok(),
+        sky,
+        rt,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_after_is_read_as_seconds_only() {
+        assert_eq!(retry_after_secs("7"), Some(Duration::from_secs(7)));
+        assert_eq!(retry_after_secs(" 120 "), Some(Duration::from_secs(120)));
+        assert_eq!(retry_after_secs("0"), Some(Duration::ZERO));
+        // The date form, junk and an empty value give none: the caller's own delays apply.
+        assert_eq!(retry_after_secs("Wed, 21 Oct 2026 07:28:00 GMT"), None);
+        assert_eq!(retry_after_secs("soon"), None);
+        assert_eq!(retry_after_secs("-3"), None);
+        assert_eq!(retry_after_secs(""), None);
+
+        let mut headers = reqwest::header::HeaderMap::new();
+        assert_eq!(retry_after_header(&headers), None, "no header");
+        headers.insert(reqwest::header::RETRY_AFTER, "30".parse().unwrap());
+        assert_eq!(retry_after_header(&headers), Some(Duration::from_secs(30)));
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            "Wed, 21 Oct 2026 07:28:00 GMT".parse().unwrap(),
+        );
+        assert_eq!(retry_after_header(&headers), None);
+    }
 
     #[tokio::test]
     async fn only_a_read_whose_connection_failed_is_sent_again() {
@@ -990,5 +1164,224 @@ mod tests {
         assert!(refresh_due(exp, t0 + Duration::from_secs(3600 - 300)));
         // Eight hours of suspend: wall clock moved on, so the tokens are due.
         assert!(refresh_due(exp, t0 + Duration::from_secs(8 * 3600)));
+    }
+
+    fn token(access: &str, rotated: Option<&str>) -> auth::TokenResponse {
+        auth::TokenResponse {
+            access_token: access.into(),
+            refresh_token: rotated.map(str::to_owned),
+            expires_in_s: 3600,
+        }
+    }
+
+    fn skype() -> SkypeToken {
+        SkypeToken {
+            token: "sky".into(),
+            expires_in_s: 3600,
+            chat_service: String::new(),
+            middle_tier: String::new(),
+            presence: String::new(),
+            mcp_service: None,
+            geo: None,
+            region: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn spaces_comes_first_and_the_other_three_are_in_flight_together() {
+        // CSA, Presence and Graph wait until all three are pending, as a server that answers
+        // only then would: one after the other, none would ever be answered. Spaces is answered
+        // alone and first, with a rotated refresh token that the other three must use.
+        let gate = Arc::new(tokio::sync::Barrier::new(3));
+        let spaces_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let refresh = |resource: &'static str, rt: String| {
+            let gate = gate.clone();
+            let spaces_done = spaces_done.clone();
+            async move {
+                if resource == RESOURCE_SPACES {
+                    assert_eq!(rt, "STORED", "Spaces gets the stored refresh token");
+                    spaces_done.store(true, std::sync::atomic::Ordering::SeqCst);
+                    return Ok(token(resource, Some("FROM-SPACES")));
+                }
+                assert!(
+                    spaces_done.load(std::sync::atomic::Ordering::SeqCst),
+                    "{resource} was requested before Spaces answered"
+                );
+                assert_eq!(rt, "FROM-SPACES", "{resource} gets Spaces' refresh token");
+                gate.wait().await;
+                Ok(token(resource, None))
+            }
+        };
+        let authz = |spaces: String| async move {
+            assert_eq!(
+                spaces, RESOURCE_SPACES,
+                "the skypetoken gets the Spaces token"
+            );
+            Ok(skype())
+        };
+        let got = tokio::time::timeout(
+            Duration::from_secs(5),
+            fetch_tokens("STORED".into(), refresh, authz),
+        )
+        .await
+        .expect("the three requests were sent one after the other")
+        .unwrap();
+        assert_eq!(got.spaces.access_token, RESOURCE_SPACES);
+        assert_eq!(got.csa.access_token, RESOURCE_CSA);
+        assert_eq!(got.presence.unwrap().access_token, RESOURCE_PRESENCE);
+        assert_eq!(got.graph.unwrap().access_token, RESOURCE_GRAPH);
+        assert_eq!(got.sky.token, "sky");
+        assert_eq!(got.rt, "FROM-SPACES");
+    }
+
+    #[tokio::test]
+    async fn without_a_rotated_token_from_spaces_the_stored_one_is_used() {
+        let refresh = |resource: &'static str, rt: String| async move {
+            assert_eq!(rt, "STORED");
+            Ok(token(resource, None))
+        };
+        let authz = |_: String| async { Ok(skype()) };
+        let got = fetch_tokens("STORED".into(), refresh, authz).await.unwrap();
+        assert_eq!(got.rt, "STORED");
+    }
+
+    #[tokio::test]
+    async fn presence_and_graph_are_optional_and_the_others_are_not() {
+        let only = |bad: &'static str| {
+            move |resource: &'static str, _rt: String| async move {
+                if resource == bad {
+                    Err(Error::Auth("no access_token".into()))
+                } else {
+                    Ok(token(resource, None))
+                }
+            }
+        };
+        let authz = |_: String| async { Ok(skype()) };
+        let got = fetch_tokens("RT".into(), only(RESOURCE_PRESENCE), authz)
+            .await
+            .unwrap();
+        assert!(got.presence.is_none() && got.graph.is_some());
+        let got = fetch_tokens("RT".into(), only(RESOURCE_GRAPH), authz)
+            .await
+            .unwrap();
+        assert!(got.presence.is_some() && got.graph.is_none());
+        assert!(
+            fetch_tokens("RT".into(), only(RESOURCE_SPACES), authz)
+                .await
+                .is_err()
+        );
+        assert!(
+            fetch_tokens("RT".into(), only(RESOURCE_CSA), authz)
+                .await
+                .is_err()
+        );
+        let sky_fails = |_: String| async { Err(Error::NotSignedIn) };
+        assert!(
+            matches!(
+                fetch_tokens("RT".into(), only(RESOURCE_GRAPH), sky_fails).await,
+                Err(Error::NotSignedIn)
+            ),
+            "a failed skypetoken exchange fails the refresh"
+        );
+    }
+
+    #[tokio::test]
+    async fn failures_are_reported_in_the_order_the_requests_used_to_run() {
+        // Spaces is asked first and a failure stops the rest, as when the requests ran in turn.
+        let refresh = |resource: &'static str, _rt: String| async move {
+            Err::<auth::TokenResponse, _>(Error::Auth(format!("bad {resource}")))
+        };
+        let authz = |_: String| async { Ok(skype()) };
+        let err = fetch_tokens("RT".into(), refresh, authz)
+            .await
+            .err()
+            .unwrap();
+        assert!(
+            matches!(&err, Error::Auth(m) if m.contains(RESOURCE_SPACES)),
+            "{err}"
+        );
+    }
+
+    /// A client restored from the saved session whose first refresh has not answered: no service
+    /// host yet, as between a cache-first start and `go_online`. Its refresh token is empty, so a
+    /// request that reached the token service would fail with an `Auth` or `Http` error instead.
+    fn before_the_first_refresh() -> Client {
+        Client::restore(Session {
+            tenant: String::new(),
+            refresh_token: String::new(),
+            epid: "test".into(),
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn scheduled_messages_before_the_first_refresh_is_not_ready_and_sends_nothing() {
+        let c = before_the_first_refresh();
+        assert_eq!(c.chat_service().await, "", "no host before the refresh");
+        let err = c.scheduled_messages().await.err().unwrap();
+        assert!(matches!(err, Error::NotReady), "{err:?}");
+        assert!(err.is_transient());
+    }
+
+    #[tokio::test]
+    async fn every_request_built_on_a_service_host_is_not_ready_before_the_first_refresh() {
+        // The guard is in the shared request path, not in one feature's call: the chat service,
+        // middle tier and presence hosts are all empty until the refresh answers.
+        let c = before_the_first_refresh();
+        let err = c.messages("48:notes", None, 30).await.err().unwrap();
+        assert!(matches!(err, Error::NotReady), "messages: {err:?}");
+        let err = c
+            .consumption_horizons("19:a@thread.v2")
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(err, Error::NotReady), "horizons: {err:?}");
+        let err = c
+            .conversation_live_call("19:a@thread.v2")
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(err, Error::NotReady), "live call: {err:?}");
+        let err = c.bytes("/v1/objects/x", &[], 1024).await.err().unwrap();
+        assert!(matches!(err, Error::NotReady), "bytes: {err:?}");
+        let err = c
+            .request_raw_as(
+                &Audience::Graph,
+                Method::GET,
+                "/v1.0/me",
+                RawBody::None,
+                &[],
+            )
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(err, Error::NotReady), "raw: {err:?}");
+    }
+
+    #[tokio::test]
+    async fn only_a_missing_host_before_the_refresh_is_not_ready() {
+        let relative = Url::parse("/v1/users/ME/drafts").unwrap_err();
+        let empty_host = Url::parse("https://").unwrap_err();
+        let before = before_the_first_refresh();
+        assert!(matches!(
+            before.bad_url(&relative, Some("/x")).await,
+            Error::NotReady
+        ));
+        assert!(matches!(
+            before.bad_url(&relative, None).await,
+            Error::NotReady
+        ));
+        // Another way a URL can be bad stays a protocol error, with or without the URL in it.
+        assert!(
+            matches!(before.bad_url(&empty_host, Some("https://")).await, Error::Protocol(m) if m.starts_with("bad url https://"))
+        );
+        assert!(
+            matches!(before.bad_url(&empty_host, None).await, Error::Protocol(m) if m.starts_with("bad url:"))
+        );
+        // After the refresh a URL with no host is a bug of the caller, not a start-up gap.
+        let after = Client::offline("test").unwrap();
+        assert!(
+            matches!(after.bad_url(&relative, Some("/x")).await, Error::Protocol(m) if m.starts_with("bad url /x"))
+        );
     }
 }

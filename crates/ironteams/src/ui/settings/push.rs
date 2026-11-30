@@ -40,47 +40,151 @@ pub(super) fn watch_portal(weak: slint::Weak<AppWindow>) {
         .ok();
 }
 
-pub(super) fn portal_changed(w: &AppWindow, change: PortalChange) {
+pub(crate) fn portal_changed(w: &AppWindow, change: PortalChange) {
     let Some(shared) = ctl() else { return };
     let mut c = shared.borrow_mut();
     c.portal.get_or_insert_with(Default::default).apply(change);
-    apply_look(w, &c);
+    look_changed(w, &mut c);
 }
 
-/// Sets the `Theme` global from the preferences and the portal.
-pub(super) fn apply_look(w: &AppWindow, c: &Ctl) {
-    let lk: Look = st::look(&c.local, c.portal.as_ref());
-    let t = w.global::<Theme>();
-    let p = lk.palette;
-    t.set_rail(rgb(p.rail));
-    t.set_sidebar(rgb(p.sidebar));
-    t.set_main(rgb(p.main));
-    t.set_topbar(rgb(p.topbar));
-    t.set_surface(rgb(p.surface));
-    t.set_surface_hover(rgb(p.surface_hover));
-    t.set_selected(rgb(p.selected));
-    t.set_border(rgb(p.border));
-    t.set_accent(rgb(p.accent));
-    t.set_accent_strong(rgb(p.accent_strong));
-    t.set_fg(rgb(p.fg));
-    t.set_fg_muted(rgb(p.fg_muted));
-    t.set_fg_subtle(rgb(p.fg_subtle));
-    t.set_bubble_mine(rgb(p.bubble_mine));
-    t.set_bubble_other(rgb(p.bubble_other));
-    t.set_mention(rgb(p.mention));
-    t.set_code_bg(rgb(p.code_bg));
-    // Rows drawn from now on show mentions in this colour (`markdown::spans_md`).
-    crate::markdown::set_mention_color(p.mention);
-    t.set_danger(rgb(p.danger));
-    t.set_unread_badge(rgb(p.unread_badge));
-    t.set_dark(lk.dark);
+/// The Slint `Tokens` of one region.
+pub(super) fn ui_tokens(p: &appearance::Tokens) -> crate::Tokens {
+    crate::Tokens {
+        bg: rgba(p.bg),
+        surface: rgba(p.surface),
+        surface_hover: rgba(p.surface_hover),
+        selected: rgba(p.selected),
+        border: rgba(p.border),
+        panel: rgba(p.panel),
+        rail: rgba(p.rail),
+        topbar: rgba(p.topbar),
+        bg_alt: rgba(p.bg_alt),
+        bg_sunk: rgba(p.bg_sunk),
+        grid_line: rgba(p.grid_line),
+        grid_line_soft: rgba(p.grid_line_soft),
+        fg: rgba(p.fg),
+        fg_muted: rgba(p.fg_muted),
+        fg_subtle: rgba(p.fg_subtle),
+        fg_strong: rgba(p.fg_strong),
+        accent: rgba(p.accent),
+        accent_strong: rgba(p.accent_strong),
+        on_accent: rgba(p.on_accent),
+        accent_soft: rgba(p.accent_soft),
+        accent_subtle: rgba(p.accent_subtle),
+        accent_muted: rgba(p.accent_muted),
+        accent_faint: rgba(p.accent_faint),
+        accent_wash: rgba(p.accent_wash),
+        accent_tint: rgba(p.accent_tint),
+        bubble_mine: rgba(p.bubble_mine),
+        bubble_other: rgba(p.bubble_other),
+        bubble_mention: rgba(p.bubble_mention),
+        mention: rgba(p.mention),
+        code_bg: rgba(p.code_bg),
+        danger: rgba(p.danger),
+        danger_hover: rgba(p.danger_hover),
+        on_danger: rgba(p.on_danger),
+        danger_text: rgba(p.danger_text),
+        danger_soft: rgba(p.danger_soft),
+        warning: rgba(p.warning),
+        warning_soft: rgba(p.warning_soft),
+        success: rgba(p.success),
+        success_soft: rgba(p.success_soft),
+        info_soft: rgba(p.info_soft),
+        unread_badge: rgba(p.unread_badge),
+        on_badge: rgba(p.on_badge),
+        presence_available: rgba(p.presence_available),
+        presence_busy: rgba(p.presence_busy),
+        presence_away: rgba(p.presence_away),
+        presence_offline: rgba(p.presence_offline),
+        scrim: rgba(p.scrim),
+        overlay_soft: rgba(p.overlay_soft),
+        shimmer: rgba(p.shimmer),
+        dark: p.dark,
+    }
+}
+
+/// Sets every property of a window's `Theme` global from a look. The main window and each chat
+/// popout get it, so a new token needs no change in window code beyond `ui_tokens`.
+pub(crate) fn apply_look(t: &Theme<'_>, lk: &Look) {
+    t.set_content(ui_tokens(&lk.content));
+    t.set_nav(ui_tokens(&lk.nav));
+    t.set_call(ui_tokens(&lk.call));
     t.set_font_scale(lk.font_scale);
     t.set_compact(lk.compact);
     t.set_high_contrast(lk.high_contrast);
     t.set_reduced_motion(lk.reduced_motion);
+    t.set_h24(lk.h24);
+    // A saved family that is no longer installed is ignored: the default font is drawn.
+    let font = |f: &Option<String>| f.as_deref().filter(|f| fonts::installed(f)).map(s);
+    t.set_font_code(font(&lk.font_code).unwrap_or_else(|| s("monospace")));
+    t.set_font_ui(font(&lk.font_ui).unwrap_or_default());
+}
 
+/// Works out the look from the preferences and the portal and, when it differs from the one
+/// applied last, applies it to the main window and the popout. A new mention colour makes the
+/// engine draw the loaded messages again, so they do not keep the old one.
+pub(super) fn look_changed(w: &AppWindow, c: &mut Ctl) {
+    let lk: Look = st::look(
+        &c.local,
+        c.portal.as_ref(),
+        c.account.as_deref(),
+        (c.env.now_min)(),
+    );
+    for f in &lk.fallbacks {
+        if c.logged_fallbacks.insert(f.clone()) {
+            tracing::warn!(fallback = ?f, "settings: a theme was not found, another one is used");
+        }
+    }
+    // A schedule is checked once a minute (and so after a resume too) while it picks the theme.
+    if !lk.schedule {
+        c.schedule_timer = None;
+    } else if c.schedule_timer.is_none() {
+        let timer = slint::Timer::default();
+        let weak = w.as_weak();
+        timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_secs(60),
+            move || {
+                let (Some(w), Some(shared)) = (weak.upgrade(), ctl()) else {
+                    return;
+                };
+                if let Ok(mut c) = shared.try_borrow_mut() {
+                    look_changed(&w, &mut c);
+                }
+            },
+        );
+        c.schedule_timer = Some(timer);
+    }
+    show_look(w, c, &lk);
+    if c.last_look.as_ref() == Some(&lk) {
+        return;
+    }
+    apply_look(&w.global::<Theme>(), &lk);
+    crate::ui::popout::popout_apply_look(&lk);
+    let before = c.last_look.as_ref().map(|l| l.content.mention);
+    if before != Some(lk.content.mention) {
+        // Rows drawn from now on show mentions in this colour (`markdown::spans_md`).
+        crate::markdown::set_mention_color(lk.content.mention >> 8);
+        // The rows already drawn have the old one baked in; the engine's message memo includes
+        // the mention colour (`backend/render.rs`), so a redraw builds them again. The first look
+        // is set before anything is drawn.
+        if before.is_some()
+            && let Some(tx) = &c.tx
+        {
+            let _ = tx.send(Cmd::Settings(SettingsCmd::Redraw));
+        }
+    }
+    c.last_look = Some(lk);
+}
+
+/// The Settings page's readouts of the look in use.
+fn show_look(w: &AppWindow, c: &Ctl, lk: &Look) {
     let g = w.global::<SettingsStore>();
-    g.set_theme_shown(s(if lk.dark { "dark" } else { "light" }));
+    g.set_theme_shown(s(if lk.content.dark { "dark" } else { "light" }));
+    g.set_theme_active(s(&lk.theme_id));
+    let active = appearance::themes::find(&c.local.themes, &lk.theme_id);
+    g.set_theme_active_name(s(active.map_or("", |d| d.name.as_str())));
+    g.set_accent_enabled(lk.accent_applies);
     g.set_accent_shown(s(match (c.local.appearance.accent, lk.accent) {
         (Some(a), _) => a.to_hex(),
         (None, Some(a)) => format!("desktop accent {}", a.to_hex()),
@@ -93,6 +197,101 @@ pub(super) fn apply_look(w: &AppWindow, c: &Ctl) {
         (lk.font_scale * 100.0).round()
     )));
 }
+
+/// The theme gallery and the switch: the tiles (built-in, then custom), the slot lists (that
+/// kind first), and the choice as the page shows it.
+pub(super) fn push_themes(w: &AppWindow, c: &Ctl) {
+    use appearance::themes::{Switch, ThemeChoice, builtins, theme_kind, theme_tokens};
+    let g = w.global::<SettingsStore>();
+    let accent = c.last_look.as_ref().and_then(|l| l.accent);
+    let tiles: Vec<STheme> = builtins()
+        .iter()
+        .chain(&c.local.themes.custom)
+        .map(|def| {
+            let (set, report) = theme_tokens(def, accent);
+            STheme {
+                id: s(&def.id),
+                name: s(&def.name),
+                kind: s(match theme_kind(def) {
+                    appearance::ResolvedTheme::Light => "light",
+                    appearance::ResolvedTheme::Dark => "dark",
+                }),
+                nav: rgba(set.nav.bg),
+                content: rgba(set.content.bg),
+                accent: rgba(set.content.accent),
+                bubble: rgba(set.content.bubble_mine),
+                custom: def.id.starts_with("custom:"),
+                low_contrast: report.low_contrast,
+            }
+        })
+        .collect();
+    let kind_first = |kind: &str| -> Vec<STheme> {
+        let (mut first, rest): (Vec<STheme>, Vec<STheme>) =
+            tiles.iter().cloned().partition(|t| t.kind.as_str() == kind);
+        first.extend(rest);
+        first
+    };
+    g.set_themes_light_first(model(kind_first("light")));
+    g.set_themes_dark_first(model(kind_first("dark")));
+    g.set_themes(model(tiles));
+    g.set_themes_full(c.local.themes.custom.len() >= appearance::themes::MAX_CUSTOM);
+    let (mode, id, light, dark, times) = match c.local.theme_choice() {
+        ThemeChoice::Fixed(id) => (
+            "one",
+            id,
+            appearance::themes::LIGHT_ID.to_string(),
+            appearance::themes::DARK_ID.to_string(),
+            None,
+        ),
+        ThemeChoice::Pair {
+            light,
+            dark,
+            switch,
+        } => match switch {
+            Switch::System => ("system", String::new(), light, dark, None),
+            Switch::Schedule {
+                light_from,
+                dark_from,
+            } => (
+                "schedule",
+                String::new(),
+                light,
+                dark,
+                Some((light_from, dark_from)),
+            ),
+        },
+    };
+    let (light_from, dark_from) = times.unwrap_or(DEFAULT_SCHEDULE);
+    g.set_theme_mode(s(mode));
+    g.set_theme_id(s(id));
+    g.set_theme_light(s(light));
+    g.set_theme_dark(s(dark));
+    g.set_theme_light_from(s(appearance::formats::clock(i32::from(light_from))));
+    g.set_theme_dark_from(s(appearance::formats::clock(i32::from(dark_from))));
+    g.set_call_theme(s(match &c.local.themes.call {
+        appearance::CallChoice::Fixed(id) => id.as_str(),
+        appearance::CallChoice::SameAsApp => "",
+    }));
+    let t = &c.local.themes;
+    g.set_font_code(s(t.font_code.clone().unwrap_or_default()));
+    g.set_font_ui(s(t.font_ui.clone().unwrap_or_default()));
+}
+
+/// The families the font pickers offer after "Default". Listed when the Appearance page first
+/// opens, not at start, and set once listed (`fonts::families`).
+pub(super) fn push_font_families(w: &AppWindow) {
+    let weak = w.as_weak();
+    fonts::families(move |list| {
+        if let Some(w) = weak.upgrade() {
+            let families: Vec<SharedString> = list.iter().map(|f| s(f.as_str())).collect();
+            w.global::<SettingsStore>()
+                .set_font_families(model(families));
+        }
+    });
+}
+
+/// The times a new schedule starts with: light from 08:00, dark from 19:00.
+pub(super) const DEFAULT_SCHEDULE: (u16, u16) = (480, 1140);
 
 /// Hands the general preferences to what reads them outside Settings: the date and time helpers
 /// and the tray's close-to-tray decision, plus the interface language (translation and direction).
@@ -117,23 +316,42 @@ pub(super) fn toggles(rows: Vec<st::ToggleRow>) -> ModelRc<SToggle> {
     )
 }
 
+/// Pushes the app bar's order, hidden entries and auto collapse into `AppsStore`.
+pub(super) fn push_rail(w: &AppWindow, rail: &appearance::RailPrefs) {
+    let a = w.global::<AppsStore>();
+    a.set_rail_fixed(model(
+        rail.items()
+            .into_iter()
+            .map(|i| RailFixed {
+                key: s(i.key),
+                shown: !i.hidden,
+                locked: i.locked,
+                menu_up: i.shown_above,
+                menu_down: i.shown_below,
+            })
+            .collect(),
+    ));
+    a.set_auto_collapse(rail.auto_collapse);
+}
+
 /// Pushes every local preference into `SettingsStore`.
 pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
+    push_rail(w, &c.local.rail);
     let g = w.global::<SettingsStore>();
     let l = &c.local;
     let a = &l.appearance;
-    g.set_theme(s(match a.theme {
-        ThemeChoice::Light => "light",
-        ThemeChoice::Dark => "dark",
-        ThemeChoice::System => "system",
-    }));
     g.set_accent(s(a.accent.map(Rgb::to_hex).unwrap_or_default()));
     g.set_density(s(match a.density {
         Density::Comfy => "comfy",
         Density::Compact => "compact",
     }));
     g.set_font_scale(a.font_scale);
+    g.set_message_style(s(a.message_style.slug()));
+    g.set_show_avatars(a.show_avatars);
+    g.set_show_timestamps(a.show_timestamps);
+    g.set_show_reactions(a.show_reactions);
     g.set_skin_tone(w.get_skin_tone());
+    push_themes(w, c);
 
     let gp = &l.general;
     let system = appearance::system_language()
@@ -152,8 +370,6 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     g.set_language_shown(s(appearance::effective_language(gp).english_name));
     g.set_date_format(s(st::date_slug(gp.date_format)));
     g.set_time_format(s(st::time_slug(gp.time_format)));
-    w.global::<Theme>()
-        .set_h24(gp.time_format == appearance::TimeFormat::H24);
     g.set_time_zone(s(gp.time_zone.clone().unwrap_or_default()));
     g.set_system_time_zone(s(iana_time_zone::get_timezone().unwrap_or_default()));
     g.set_startup(toggles(st::startup_rows(gp)));
@@ -187,6 +403,10 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     ));
     g.set_link_previews(gp.link_previews);
     g.set_wheel_speed(appearance::general::clamp_wheel_speed(gp.wheel_speed));
+    g.set_quick_reactions(emoji_model(crate::reactions::quick_items(
+        &gp.quick_reactions,
+    )));
+    g.set_start_page(s(gp.start_page.slug()));
     g.set_open_chat_at(s(match c.open_chat_at {
         OpenChatAt::FirstUnread => "last-read",
         OpenChatAt::Newest => "newest",
@@ -409,6 +629,13 @@ pub(super) fn push_profile(w: &AppWindow, c: &Ctl) {
     g.set_me_name(s(name));
     g.set_me_email(s(email));
     g.set_me_status(s(d.and_then(|d| d.me_status.clone()).unwrap_or_default()));
+    // "Clears at 14:30" under the message: only for a message that has an end still ahead.
+    g.set_me_status_ends(s(d
+        .filter(|d| d.me_status.is_some())
+        .and_then(|d| d.me_status_ends)
+        .filter(|end| *end > teams_proto::time::now_ms())
+        .map(expiry::at_label)
+        .unwrap_or_default()));
     let presence = d.and_then(|d| d.me_presence.clone()).unwrap_or_default();
     let activity = d.and_then(|d| d.me_activity.clone()).unwrap_or_default();
     g.set_me_presence_until(s(status_until_line(c, &presence)));
@@ -433,13 +660,17 @@ pub(super) fn push_accounts(w: &AppWindow, c: &Ctl) {
         return;
     };
     g.set_accounts(model(
-        st::account_rows(&cfg)
+        st::account_rows(&cfg, &c.local.themes)
             .into_iter()
             .map(|a| SAccount {
+                initials: crate::data::initials(if a.name.is_empty() { &a.label } else { &a.name })
+                    .into(),
                 label: a.label.into(),
                 name: a.name.into(),
                 upn: a.upn.into(),
                 active: a.active,
+                unread: i32::try_from(a.unread).unwrap_or(i32::MAX),
+                theme: a.theme.into(),
             })
             .collect(),
     ));
@@ -484,12 +715,22 @@ impl UiHandle {
         self.run(move |w| {
             let g = w.global::<SettingsStore>();
             g.set_storage_db(s(size_label(sizes.db_bytes)));
-            g.set_storage_media(s(size_label(sizes.media_bytes)));
+            // This account's share, and the total when other accounts have media too.
+            let media = if sizes.media_total_bytes > sizes.media_bytes {
+                format!(
+                    "{} (all accounts: {})",
+                    size_label(sizes.media_bytes),
+                    size_label(sizes.media_total_bytes)
+                )
+            } else {
+                size_label(sizes.media_bytes)
+            };
+            g.set_storage_media(s(media));
             g.set_storage_temp(s(size_label(sizes.temp_bytes)));
             g.set_storage_backups(s(size_label(sizes.backups_bytes)));
             let total = [
                 sizes.db_bytes,
-                sizes.media_bytes,
+                sizes.media_bytes.max(sizes.media_total_bytes),
                 sizes.temp_bytes,
                 sizes.backups_bytes,
             ]

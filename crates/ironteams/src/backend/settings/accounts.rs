@@ -9,18 +9,26 @@ pub struct AccountRow {
     pub name: String,
     pub upn: String,
     pub active: bool,
+    /// The unread total the account had when it last quit (`Account.last_unread`); 0 when
+    /// unknown.
+    pub unread: u32,
+    /// The id of the theme set for this account (`ThemesFile.accounts`); "" for the app's.
+    pub theme: String,
 }
 
-pub fn account_rows(cfg: &session::Config) -> Vec<AccountRow> {
+/// The usable accounts (an account of a kind this version does not know is left out), each with
+/// the unread count it had when it last ran and the theme set for it.
+pub fn account_rows(cfg: &session::Config, themes: &appearance::ThemesFile) -> Vec<AccountRow> {
     let mut cfg = cfg.clone();
     cfg.sync_active();
-    cfg.accounts
-        .iter()
+    cfg.usable_accounts()
         .map(|a| AccountRow {
             label: a.label.clone(),
             name: a.display_name.clone().unwrap_or_default(),
             upn: a.upn.clone().unwrap_or_default(),
             active: a.label == cfg.account,
+            unread: a.last_unread.unwrap_or(0),
+            theme: themes.accounts.get(&a.label).cloned().unwrap_or_default(),
         })
         .collect()
 }
@@ -91,6 +99,8 @@ pub struct ServerData {
     pub me_name: String,
     pub me_email: Option<String>,
     pub me_status: Option<String>,
+    /// When my status message clears (ms), `None` for never.
+    pub me_status_ends: Option<i64>,
     pub me_presence: Option<String>,
     /// What I am doing (`InACall`, `InAMeeting`, `OffWork`, …), for the words of my status.
     pub me_activity: Option<String>,

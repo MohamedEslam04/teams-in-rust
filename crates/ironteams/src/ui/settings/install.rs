@@ -56,11 +56,10 @@ pub fn install(
     env: SettingsEnv,
 ) {
     let mut local = Local::load(&env.paths.config_dir);
-    let open_chat_at = env
-        .paths
-        .load_config()
-        .map(|c| c.open_chat_at)
-        .unwrap_or_default();
+    let config = env.paths.load_config().ok();
+    let open_chat_at = config.as_ref().map(|c| c.open_chat_at).unwrap_or_default();
+    // The active account: its own theme (themes.json `accounts`) wins over the app choice.
+    let account = config.map(|c| c.account).filter(|a| !a.is_empty());
     // The autostart entry is the truth: it may have been added or removed outside ironteams.
     local.general.auto_start = (env.hooks.autostart.get)();
     let portal = if env.portal { read_portal() } else { None };
@@ -85,15 +84,24 @@ pub fn install(
         update_url: None,
         updater: updater::Core::new(Instant::now()),
         _update_timer: None,
+        update_dl_since: None,
+        update_failed_shown: false,
+        update_chip_timer: slint::Timer::default(),
         banner_action: BannerAction::None,
         open_chat_at,
         status_until: None,
         status_before: None,
+        switching: None,
+        last_look: None,
+        account,
+        logged_fallbacks: HashSet::new(),
+        schedule_timer: None,
+        editor: None,
     }));
     CTL.with(|c| *c.borrow_mut() = Some(shared.clone()));
     {
-        let c = shared.borrow();
-        apply_look(window, &c);
+        let mut c = shared.borrow_mut();
+        look_changed(window, &mut c);
         push_local(window, &c);
         push_server(window, &c);
         push_accounts(window, &c);
@@ -119,9 +127,15 @@ pub fn install(
                     (c.env.hooks.open_url)(url);
                 }
             }
-            BannerAction::RestartToUpdate => restart_to_update(&w, &mut banner_shared.borrow_mut()),
             BannerAction::GoBack(version) => {
                 start_update(&w, &mut banner_shared.borrow_mut(), Some(version))
+            }
+            BannerAction::DownloadFfmpeg => {
+                // The banner shows the progress from here on.
+                w.set_banner_action(SharedString::new());
+                if let Some(tx) = &banner_shared.borrow().tx {
+                    let _ = tx.send(Cmd::Voice(crate::backend::VoiceCmd::DownloadFfmpeg));
+                }
             }
         }
     });

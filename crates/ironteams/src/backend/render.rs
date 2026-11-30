@@ -115,6 +115,10 @@ impl Engine {
             }
             self.release_held_render();
             self.render_dirty();
+            // A cache-first start draws the saved chats while not yet connected.
+            if !self.connected.load(std::sync::atomic::Ordering::Relaxed) {
+                crate::start_timing::mark(crate::start_timing::Stage::CachedChatsPainted);
+            }
             let (typing, lapse) = {
                 let mut v = self.view.lock().unwrap();
                 v.typing.expire(Instant::now());
@@ -165,6 +169,7 @@ impl Engine {
         let d = std::mem::take(&mut *self.dirty.lock().unwrap());
         if d.chats {
             self.render_chats();
+            self.refresh_unreads();
         }
         if d.teams {
             self.render_teams();
@@ -180,6 +185,7 @@ impl Engine {
         }
         if d.messages {
             self.render_popout();
+            self.render_split();
         }
     }
 
@@ -283,7 +289,20 @@ impl Engine {
 
     /// Downloads a person's photo into the cache and the store, and marks the views showing it.
     async fn fetch_avatar(self: Arc<Self>, mri: String, size: u32) {
-        if let Ok(bytes) = self.client.avatar(&self.me, &mri).await
+        let fetched = self.client.avatar(&self.me, &mri).await;
+        // Not ready (before the first refresh of a cache-first start), a timeout, a dropped
+        // connection: the empty entry of the lookup goes, so the next draw asks again instead of
+        // the person showing initials for the whole run. A refusal (no photo: 404) keeps it.
+        if let Err(err) = &fetched
+            && err.is_transient()
+        {
+            let key = avatar_key(&mri, size);
+            let mut cache = self.avatars.lock().unwrap();
+            if matches!(cache.get(&*key), Some(None)) {
+                cache.remove(&*key);
+            }
+        }
+        if let Ok(bytes) = fetched
             && self.is_photo(&mri, &bytes)
             && let Some((px, bytes)) =
                 decode_limited(move || decode_image(&bytes, size, size).map(|px| (px, bytes)))
@@ -350,6 +369,19 @@ impl Engine {
     #[cfg(test)]
     pub(crate) fn test_avatar_cached(&self, mri: &str) -> bool {
         matches!(self.avatars.lock().unwrap().get(mri), Some(Some(_)))
+    }
+
+    /// Whether the avatar cache holds the empty entry of a lookup (in progress or failed) for
+    /// `key` (`avatar_key` of the list size, or a team's `team_key`).
+    #[cfg(test)]
+    pub(crate) fn test_avatar_placeholder(&self, key: &str) -> bool {
+        matches!(self.avatars.lock().unwrap().get(key), Some(None))
+    }
+
+    /// Tests: the chat list's lookup of a person's photo (`avatar_deferred`).
+    #[cfg(test)]
+    pub(crate) fn test_avatar_lookup(self: &Arc<Self>, mri: &str) {
+        let _ = self.avatar_deferred(mri);
     }
 
     /// Puts a decoded photo in the avatar cache, as a finished lookup would.
@@ -584,7 +616,12 @@ impl Engine {
             .drafts()
             .unwrap_or_default()
             .into_iter()
-            .map(|d| (d.conversation_id, d.text))
+            .map(|d| {
+                (
+                    d.conversation_id,
+                    crate::support::inline_images::readable(&d.text),
+                )
+            })
             .collect();
         self.ui.quick_drafts(drafts.len());
         let ov = self.lists_overlay();
@@ -626,6 +663,8 @@ impl Engine {
         let mut meetings = vec![];
         let mut chans = vec![];
         let mut by_section: HashMap<String, Vec<ChatData>> = HashMap::new();
+        // The last message time of each chat, for the sections' sort order.
+        let mut activity: HashMap<String, i64> = HashMap::new();
         let mut partners: Vec<String> = vec![];
         for r in rows {
             if r.kind == ConvKind::Channel && r.last_activity_ms == 0 {
@@ -635,6 +674,7 @@ impl Engine {
                 continue;
             }
             let placement = ov.placement(&r.id, r.favorite);
+            activity.insert(r.id.clone(), r.last_activity_ms);
             let draft = drafts.get(&r.id);
             // Kept: a favorite or sectioned one, one with a draft, and the open one.
             if hide_empty_meetings
@@ -746,6 +786,13 @@ impl Engine {
                 unread,
                 favorite: placement == super::lists::Placement::Favorites,
                 muted: ov.is_muted(&r.id),
+                muted_until: ov
+                    .mute_ends(&r.id)
+                    .filter(|_| ov.is_muted(&r.id))
+                    .map(|t| {
+                        super::lists::until_label(t, teams_proto::time::now_ms(), &chrono::Local)
+                    })
+                    .unwrap_or_default(),
                 channel: r.kind == ConvKind::Channel,
                 section: match &placement {
                     super::lists::Placement::Favorites => "favorites",
@@ -776,12 +823,21 @@ impl Engine {
                 _ => main.push(data),
             }
         }
+        // Each section's own "Sort by"; Meetings keeps the recent-activity order.
+        super::lists::sort_chats(&mut fav, ov.sort_of("favorites"), &activity);
+        super::lists::sort_chats(&mut main, ov.sort_of("chats"), &activity);
+        super::lists::sort_chats(&mut chans, ov.sort_of("channels"), &activity);
         // The Meetings section's rows end the main list (see `UiHandle::chats`).
         main.extend(meetings);
         let shown = fav.len() + main.len() + chans.len();
         self.ui.chats(fav, main, chans);
         self.want_standing(partners);
-        self.push_sections(by_section);
+        self.ui.fixed_sorts(
+            ov.sort_of("favorites").name(),
+            ov.sort_of("chats").name(),
+            ov.sort_of("channels").name(),
+        );
+        self.push_sections(by_section, &activity);
         // The chat list draws first after sign-in: our own photo opens our card from then on.
         self.ui.me_id(self.me.clone());
         tracing::debug!(
@@ -855,6 +911,8 @@ impl Engine {
                 v.current_title.clone(),
             )
         };
+        // The AI access chip follows the open chat.
+        self.mcp_header_changed(cur.as_deref());
         let Some(id) = cur else {
             self.ui.header(HeaderData::default());
             return;
@@ -930,22 +988,26 @@ impl Engine {
         // whose arrival evicted another one on screen, forever.
         self.images.lock().unwrap().begin_pass();
         self.media.lock().unwrap().begin_thumb_pass();
-        let (cur, thread, limit, pending, selected) = {
+        let (cur, thread, limit, window, pending, selected) = {
             let v = self.view.lock().unwrap();
             (
                 v.current.clone(),
                 v.thread_root.clone(),
                 v.limit,
+                v.window,
                 v.pending.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>(),
                 v.selected.clone(),
             )
         };
+        // A window anchored on an older message (a jump's target) does not reach the newest rows.
+        let anchored = thread.is_none() && window.is_anchored();
+        self.ui.window_anchored(anchored);
         let Some(conv) = cur else {
             self.ui.messages(vec![], Scroll::Keep);
             self.ui.unread_mark(None, 0);
             return;
         };
-        let (rows, is_channel, reply_counts, marker, failed, saved) = {
+        let (rows, is_channel, reply_counts, marker, failed, saved, holds_first) = {
             let st = self.store.lock().unwrap();
             let saved: HashSet<String> = st
                 .saved_ids(&conv)
@@ -971,26 +1033,35 @@ impl Engine {
                     r.extend(st.thread_replies(root, 500).unwrap_or_default());
                     r
                 }
-                None => st.messages_before(&conv, None, limit).unwrap_or_default(),
+                None => super::sync::window_rows(&st, &conv, limit, window),
             };
-            // Sent messages still waiting for their echo, then the outbox (queued, sending,
-            // failed), oldest first.
-            rows.extend(
-                pending
-                    .into_iter()
-                    .filter(|p| p.conversation_id == conv && p.parent_id == thread),
-            );
-            let target = match &thread {
-                Some(root) => format!("{conv};messageid={root}"),
-                None => conv.clone(),
-            };
+            // The list (a chat's, or the Posts tab's) starts with its oldest stored row ("Jump to
+            // first" may have nowhere to go, `push_at_first`).
+            let holds_first = thread.is_none()
+                && rows.first().is_some_and(|r| {
+                    st.oldest_compose_ms(&conv).ok().flatten() == Some(r.compose_ms)
+                });
             let mut failed: HashSet<String> = HashSet::new();
-            for item in st.outbox_for(&target).unwrap_or_default() {
-                let row = row_from_outbox(&item, &self.me, &self.my_name);
-                if item.state == OutboxState::Failed {
-                    failed.insert(row.id.clone());
+            // Sent messages still waiting for their echo, then the outbox (queued, sending,
+            // failed), oldest first: they follow the newest message, which an anchored window
+            // does not hold.
+            if !anchored {
+                rows.extend(
+                    pending
+                        .into_iter()
+                        .filter(|p| p.conversation_id == conv && p.parent_id == thread),
+                );
+                let target = match &thread {
+                    Some(root) => format!("{conv};messageid={root}"),
+                    None => conv.clone(),
+                };
+                for item in st.outbox_for(&target).unwrap_or_default() {
+                    let row = row_from_outbox(&item, &self.me, &self.my_name);
+                    if item.state == OutboxState::Failed {
+                        failed.insert(row.id.clone());
+                    }
+                    rows.push(row);
                 }
-                rows.push(row);
             }
             let counts: HashMap<String, usize> = if is_channel && thread.is_none() {
                 rows.iter()
@@ -999,11 +1070,20 @@ impl Engine {
             } else {
                 HashMap::new()
             };
-            (rows, is_channel, counts, marker, failed, saved)
+            (rows, is_channel, counts, marker, failed, saved, holds_first)
         };
+        // The Posts tab's order: with the newest posts on top its first post is at the bottom.
+        let posts_newest_top = (is_channel && thread.is_none()).then(|| self.newest_top());
+        {
+            let mut v = self.view.lock().unwrap();
+            v.holds_first = holds_first;
+            v.posts_newest_top = posts_newest_top;
+        }
         // Meeting events another row says again are left out (backend/meeting_cards.rs).
         let (visible, plan) = super::meeting_cards::visible_rows(&rows);
-        if thread.is_none() {
+        // A window anchored on an older message holds old call events: whether a call is going on
+        // stays as the newest rows last said.
+        if thread.is_none() && !anchored {
             self.ui
                 .meeting_live(super::meeting_cards::is_live(&visible, &plan));
             // Every row: `visible` leaves out a call's end (its card sits at the start).
@@ -1050,13 +1130,15 @@ impl Engine {
                 near,
             },
         );
+        // A jump from the pinned banner scrolls to its row like the unread divider does; in the
+        // Posts tab the list scrolls to the post's card.
+        let jump = self.take_jump(&mut out);
         if is_channel && thread.is_none() {
-            self.render_posts(&conv, &rows, &out);
+            let land = jump.map(|i| out[i].id.clone());
+            self.render_posts(&conv, &rows, &out, land.as_deref());
         } else {
             self.ui.posts_inactive();
         }
-        // A jump from the pinned banner scrolls to its row like the unread divider does.
-        let jump = self.take_jump(&mut out);
         let mode = {
             let mut v = self.view.lock().unwrap();
             let anchor = v
@@ -1073,7 +1155,7 @@ impl Engine {
                 divider.filter(|_| v.opening && open_at_divider(v.open_at, divider))
             {
                 Scroll::Divider(i)
-            } else if v.at_bottom || v.opening {
+            } else if (v.at_bottom || v.opening) && !anchored {
                 Scroll::Bottom
             } else {
                 Scroll::Keep
@@ -1091,6 +1173,7 @@ impl Engine {
         };
         let rows = out.len();
         self.ui.messages(out, mode);
+        self.push_at_first();
         // The "↑ New messages" button: where the divider is and how many follow it.
         self.ui
             .unread_mark(divider, divider.map_or(0, |i| unread_after(&info, i)));

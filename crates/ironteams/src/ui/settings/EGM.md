@@ -1,15 +1,16 @@
 # ui/settings
 
 ## Overview
-Settings UI controller parts: a single command dispatcher for every SettingsStore command (`command.rs`), injectable side-effect seams (`hooks.rs`), wiring into the AppWindow (`install.rs`), command-handler helpers (`misc.rs`), pushing prefs/theme/server data/accounts into Slint (`push.rs`) and the update check and self-update flow (`updates.rs`).
+Settings UI controller parts: a single command dispatcher for every SettingsStore command (`command.rs`), injectable side-effect seams (`hooks.rs`), wiring into the AppWindow (`install.rs`), command-handler helpers (`misc.rs`), pushing prefs/theme/server data/accounts into Slint (`push.rs`), the account switch by relaunch (`switch.rs`) and the update check and self-update flow (`updates.rs`).
 
 Files:
 - `command.rs`: Single `command(shared, window, name, arg)` dispatcher for every SettingsStore command (appearance, general, a11y, notifications/privacy dry runs, devices, sounds, accounts, updates, focus/quiet hours, profile status, sign-out, report), U+001F-separated args.
-- `hooks.rs`: Injectable side-effect seams: Autostart (desktop entry), Hooks (notification, open_url, restart, sign-out, report, device enumeration, sounds, mic, update check, quit), SettingsEnv with real `system()` wiring.
+- `hooks.rs`: Injectable side-effect seams: Autostart (desktop entry), Hooks (notification, open_url, restart, relaunch, sign-out, report, device enumeration, sounds, mic, update check, quit), SettingsEnv with real `system()` wiring.
 - `install.rs`: Wires Settings into the AppWindow: loads Local prefs, builds the shared Ctl, registers SettingsStore.on_command, banner/activity callbacks, update checks and portal watcher; also show_focus, focus_slug, bit helpers.
 - `misc.rs`: Helpers for command handlers: notice/saved, Teams write (write_or_plan/dry_run), request_load throttle, background device listing, mic test timer, sound file picker, account cache removal, license/report/sign-out completions.
 - `push.rs`: Pushes local prefs, portal theme, server (Teams) data, profile, accounts and devices into the Slint Theme/SettingsStore globals; portal read/watch; UiHandle settings_* notices.
-- `updates.rs`: Update-check (About page notice) and self-update flow: check, download thread, banners, restart-to-update, apply on quit.
+- `switch.rs`: The account/organisation switch: loss check through the engine (`Cmd::InFlight`), the confirmation, the config write and the relaunch hook.
+- `updates.rs`: Update-check (About page notice) and self-update flow: check, download thread, the top bar update chip (download percent, "Update failed"), banners, restart-to-update, apply on quit.
 
 ## Interface
 - `[command.rs:command]` pub(super) fn command(&Shared, &AppWindow, name:&str, arg:&str); the SettingsStore command dispatcher, UI thread only
@@ -17,12 +18,21 @@ Files:
 - `[hooks.rs:PlaySound]` pub type Arc<dyn Fn(Option<String>)->Result<(),String>+Send+Sync>
 - `[push.rs:watch_portal]` pub(super) fn(Weak<AppWindow>); spawns thread 'ironteams-portal' streaming portal changes to portal_changed
 - `[hooks.rs:Autostart]` pub struct { set: Box<dyn Fn(bool)->Result<(),String>>, get: Box<dyn Fn()->bool> }
-- `[push.rs:portal_changed]` pub(super) fn(&AppWindow, PortalChange); applies change to ctl().portal then apply_look
+- `[push.rs:portal_changed]` pub(crate) fn(&AppWindow, PortalChange); applies change to ctl().portal then look_changed (re-exported under cfg(test) for the UI tests)
 - `[hooks.rs:Autostart::desktop]` pub fn(config_home: Option<PathBuf>) -> Autostart; XDG autostart entry launching with --hidden, or under config_home (tests)
-- `[push.rs:apply_look]` pub(super) fn(&AppWindow, &Ctl); sets Theme global colors/flags and SettingsStore theme/accent/a11y 'shown' strings
-- `[hooks.rs:Hooks]` pub struct of seams: autostart, test_notification, open_url, restart, signed_out, report_problem, enumerate, test_sound, play_sound, pick_sound_file, mic_level, check_update, updates, quit
+- `[push.rs:apply_look]` pub(crate) fn(&Theme, &Look); sets every property of one window's Theme global: content, nav and call Tokens (ui_tokens, one rgba per field), font_scale, compact, high_contrast, reduced_motion, h24, font_code (the saved family when fonts::installed, else "monospace") and font_ui (likewise, else "": the default chain). Used for the main window and the chat popout
+- `[push.rs:look_changed]` pub(super) fn(&AppWindow, &mut Ctl); computes st::look(local, portal, Ctl.account, (env.now_min)()), logs each new fallback once (Ctl.logged_fallbacks, tracing::warn), starts Ctl.schedule_timer (slint::Timer, Repeated, 60 s, calls look_changed again) while look.schedule and drops it otherwise, updates the SettingsStore theme/accent/a11y 'shown' strings, returns when the look equals Ctl.last_look; otherwise apply_look on the main window, popout::popout_apply_look, and on a new mention colour markdown::set_mention_color plus SettingsCmd::Redraw (only when a look was applied before and tx is set); stores last_look
+- `[hooks.rs:Hooks]` pub struct of seams: autostart, test_notification, open_url, restart, relaunch (Box<dyn Fn(String)>, the account `label[@tenant]`), signed_out, report_problem, enumerate, test_sound, play_sound, pick_sound_file, mic_level, check_update, updates, quit
 - `[push.rs:apply_general]` pub(super) fn(&GeneralPrefs); sets date/time formats, language, tray keep_running, link previews
-- `[hooks.rs:SettingsEnv]` pub struct { paths, tokens, portal, background, apply_globals, crash_loop, hooks }
+- `[hooks.rs:SettingsEnv]` pub struct { paths, tokens, portal, background, apply_globals, crash_loop, now_min: Rc<dyn Fn() -> u16>, hooks }; now_min is the local minute after midnight for a theme schedule (`local_minute` in `system()`: the Settings > General time zone, else the computer's; the UI tests pass a Cell clock)
+- `[push.rs:push_themes]` pub(super) fn(&AppWindow, &Ctl); fills SettingsStore themes (built-ins then custom; STheme from theme_tokens: nav = nav.bg, content = content.bg, accent, bubble = content.bubble-mine, kind, custom, low-contrast), themes-light-first, themes-dark-first, theme-mode (one | system | schedule), theme-id, theme-light, theme-dark, theme-light-from, theme-dark-from (formats::clock), font-code and font-ui (the saved families, "" for the default); called from push_local and the theme commands. theme-active, theme-active-name and accent-enabled are set by show_look on every look_changed
+- `[command.rs:theme commands]` theme (light | dark | other: Fixed(builtin:light), Fixed(builtin:dark), the default; the palette's toggle and the screenshot tests), theme-pick (id: Fixed(id)), theme-mode (one: Fixed(the theme drawn now); system | schedule: a Pair keeping the slots, or a fixed theme in its kind's slot with the other IronTeams theme, times kept or 08:00/19:00), theme-slot (light|dark U+001F id), theme-time (light|dark U+001F text, parse_time; a bad time pushes the old one back with a notice), reset-theme (ThemesFile::reset(Ctl.account), which also clears both fonts; notice "Theme reset."); each saves with Local::save_themes, then look_changed and push_themes
+- `[command.rs:font commands]` font-code and font-ui (a family, "" for the default) set ThemesFile.font_code / font_ui, save with Local::save_themes, then look_changed and push_themes. "page"/"open" with appearance calls push_font_families
+- `[push.rs:push_font_families]` pub(super) fn(&AppWindow); fonts::families hands the list to a callback that sets SettingsStore.font-families on the UI thread (at once when listed, else from the worker through slint::invoke_from_event_loop)
+- `[fonts.rs]` the only user of slint::fontique_012 (feature unstable-fontique-012). families(ready): lists once per run (static OnceLock) on a "font-list" thread with a fontique::Collection of its own (system fonts); list() keeps families whose default face maps A-Z and a-z (covers_latin, from the face's charmap) and usable(name, covers_latin) (no "emoji" in the name), sorted case-insensitively, deduplicated. installed(name): shared_collection().family_id(name) on the UI thread. The font spike found outcome (a): a named family is followed by Slint's system-ui and sans-serif chain (on Linux the SLINT_FONT_PATH chain with the bundled emoji fonts), so nothing is registered
+- `[themes.rs:command]` pub(super) fn(&Shared, &AppWindow, &str, &str) -> bool, offered every command first by command.rs; false for names it does not own. theme-new (Editor { mode New } from the IronTeams Dark base, name "My theme" through ThemesFile::unique_name), theme-edit (id), theme-import (share::parse; a refusal opens the editor in import mode with Editor.error = the share code and Save off), editor-hex (index U+001F #rrggbb), editor-lch (index U+001F l U+001F c U+001F h in slider units; L = v/100, C = v*0.004, h = v*3.6 degrees through from_oklch, and the slider shows the colour stored, so an out-of-gamut value snaps back), editor-name (share::clean_name), editor-keep (0|1); each runs derive + adjust and pushes SettingsStore editor-* (rows updated in place, editor-content/editor-nav through ui_tokens, editor-failing, editor-adjusted, editor-low-contrast, editor-can-save). editor-save (New/Import: ThemesFile::add; Edit: update + rename; then choice = Fixed(id), save_themes, look_changed, push_themes), editor-cancel, theme-copy (Hooks.copy_text of the share line, notice "Theme copied."), theme-rename (id U+001F name; a bad name pushes editor-error), theme-delete. Ctl.editor holds the Editor
+- `[themes.rs:route_theme_preview]` pub fn(&AppWindow, &str, &str) -> bool; for "theme-preview" (a chat chip's Preview, which main.rs offers every MediaStore command first) shows Settings on appearance, runs theme-import with the line, shows the window, returns true; false for any other name
+- `[command.rs:account-theme|call-theme]` account-theme (label U+001F id, "" clears: ThemesFile::set_account) and call-theme (id, "": CallChoice::Fixed or SameAsApp); each saves, then look_changed (the active account's theme and the call region show at once; another account's at its next start), push_themes (sets call-theme) and push_accounts (SAccount.theme). remove-account also calls ThemesFile::remove_account and saves
 - `[push.rs:toggles]` pub(super) fn(Vec<st::ToggleRow>) -> ModelRc<SToggle>
 - `[hooks.rs:SettingsEnv::system]` pub fn() -> Option<SettingsEnv>; real environment (None if no config dir)
 - `[push.rs:push_local]` pub(super) fn(&AppWindow, &Ctl); pushes every local preference into SettingsStore, then push_devices/push_perms
@@ -41,7 +51,10 @@ Files:
 - `[misc.rs:SoundFor]` pub(super) enum { Message, Ringtone }
 - `[push.rs:push_profile]` pub(super) fn(&AppWindow, &Ctl); name/email/status/presence/work location/initials
 - `[misc.rs:choose_sound_file]` pub(super) fn(&Shared,&AppWindow,SoundFor); picker, validates with sounds::check_file, saves Custom choice
-- `[push.rs:push_accounts]` pub(super) fn(&AppWindow, &Ctl); accounts and orgs lists, or error status if config unreadable
+- `[push.rs:push_accounts]` pub(super) fn(&AppWindow, &Ctl); accounts (SAccount with `unread` from `Account.last_unread` and `initials`; Unknown-kind accounts left out by `account_rows`) and orgs lists, or error status if config unreadable; also run by the "profile" command so the menu's Accounts section is fresh
+- `[switch.rs:start]` pub(super) fn(&Shared, &AppWindow, label: Option<&str>, tenant: Option<&str>); "switch-account" (label) and "switch-org" (tenant in the active account). Ignored while a switch is pending or when the choice is already active; an unlisted/Unknown-kind label sets accounts_status. Sets switch_busy, then sends `Cmd::InFlight` (no tx: goes on at once) and starts a 2 s single-shot timer (`ANSWER_WITHIN`) after which nothing counts as in flight
+- `[switch.rs:UiHandle::switch_in_flight]` pub fn(&self, InFlight); the engine's answer. First answer only: empty goes on, otherwise switch_confirm_lines (`InFlight::lines`) + switch_confirm_open and the profile menu closes
+- `[switch.rs:confirm|cancel]` "switch-confirm" goes on only while the confirmation is up; "switch-cancel" drops the pending switch and clears busy, the dialog and its lines (config untouched)
 - `[misc.rs:notice]` pub(super) fn(&AppWindow, impl Into<SharedString>); sets SettingsStore.notice
 - `[push.rs:UiHandle::settings_notice]` pub fn(&self, String); shows notice on UI thread
 - `[misc.rs:write_or_plan]` pub(super) fn(&AppWindow,&mut Ctl,PlannedRequest); sends SettingsCmd::Apply via tx, else dry_run
@@ -62,18 +75,21 @@ Files:
 - `[updates.rs:update_checked]` pub(super) fn(&AppWindow, &mut Ctl, Result<Release,String>); shows status and info banner if newer
 - `[misc.rs:stop_mic]` pub(super) fn(&AppWindow,&mut Ctl); drops timer, resets mic_testing/mic_level
 - `[updates.rs:banner]` pub(super) fn(&AppWindow, &mut Ctl, String, &str, BannerAction); sets info banner and banner_action
+- `[updates.rs:ffmpeg_banner]` pub fn(&AppWindow, String, button: &str); info banner with BannerAction::DownloadFfmpeg (no button when Settings is not installed); `install.rs` sends `Cmd::Voice(VoiceCmd::DownloadFfmpeg)` on its click and hides the button
 - `[misc.rs:with_server_note]` pub(super) fn(&Ctl)->Option<(String,NotificationSettings)>; chat_service + notification settings if read
 - `[updates.rs:update_line]` pub fn(&Phase) -> String; fixed status sentences per updater phase
-- `[misc.rs:remove_account_cache]` pub(super) fn(&Paths,&Account); deletes db file + -wal/-shm unless the active account shares it
-- `[updates.rs:push_update]` pub(super) fn(&AppWindow, &Ctl); shows self-update state (no-op without hooks.updates)
+- `[misc.rs:remove_account_cache]` pub(super) fn(&Paths,&Account); deletes the account's cache folders (`cache/accounts/<label>` and `<label>@<tenant>`, never the one the active account uses) and its db file + -wal/-shm unless the active account shares it
+- `[updates.rs:push_update]` pub(super) fn(&AppWindow, &mut Ctl); shows self-update state on the About page (update-checking, update-ready, update-status from update_line) and calls push_update_chip for the top bar (no-op without hooks.updates)
+- `[updates.rs:push_update_chip]` fn(&AppWindow, &mut Ctl); the top bar chip from c.updater.phase: Downloading(p) sets update-progress to p once the download has lasted CHIP_DELAY (1 s; at once when !env.background), -1 before that and arms Ctl.update_chip_timer (single shot) to show it (the chip reads "Updating…" until the percent is above 0); Failed sets update-failed for FAILED_SHOWN (10 s) once per failure, but only when a download began (Ctl.update_dl_since is set) or the apply failed (restart_to_update sets it); a failed check shows nothing; every other phase clears update-progress (-1), update-failed and the timer. Ready is shown by update-ready, not here
+- `[updates.rs:download_shown]` fn(background: bool, since: Instant, now: Instant) -> bool; true when !background or now - since >= CHIP_DELAY
 - `[misc.rs:license_done]` pub(super) fn(&AppWindow,Result<(),String>); on Ok calls hooks.restart
 - `[updates.rs:install_self_update]` pub(super) fn(&AppWindow, &mut Ctl); startup: restore pending update, crash-loop banner, 30s due-timer
 - `[misc.rs:report_done]` pub(super) fn(&AppWindow,Result<String,String>); notice with report path
-- `[updates.rs:ready_banner]` pub(super) fn(&AppWindow, &mut Ctl); 'Restart to update' banner if an update is ready
+- `[updates.rs:report_update_event]` pub fn(&AppWindow, Event), cfg(test) only; calls update_event on the shared Ctl as the background thread would, so a test can stop halfway through a download (the fake source runs inline and ends in Ready or Failed)
 - `[misc.rs:signed_out]` pub(super) fn(&AppWindow,session::Result<()>); on Ok calls hooks.signed_out, else reopens profile with error
 - `[updates.rs:start_update]` pub(super) fn(&AppWindow, &mut Ctl, Option<String>); check+download (or rollback to given version) on a thread
-- `[updates.rs:update_event]` pub(super) fn(&AppWindow, &mut Ctl, Event); applies one updater event; downgrade ready triggers restart_to_update
-- `[updates.rs:restart_to_update]` pub(super) fn(&AppWindow, &mut Ctl); apply_on_exit(true) then hooks.quit, else apply_failed and clear banner
+- `[updates.rs:update_event]` pub(super) fn(&AppWindow, &mut Ctl, Event); applies one updater event, then push_update; a downgrade that becomes ready triggers restart_to_update instead
+- `[updates.rs:restart_to_update]` pub(super) fn(&AppWindow, &mut Ctl); apply_on_exit(true) then hooks.quit, else apply_failed and push_update (the top bar then shows Update failed). There is no ready banner: a ready update is the update-ready button in the top bar and on the About page
 - `[updates.rs:apply_update_on_quit]` pub fn(); called from main after event loop; hands a ready update to apply_on_exit(false)
 
 ## Invariants
@@ -81,16 +97,18 @@ Files:
 - `[push.rs:portal_changed]` Runs on UI thread via upgrade_in_event_loop; ctl() may be None (early return); borrows Ctl RefCell mutably
 - `[command.rs:"open"|"page"]` Mic test is stopped on any page other than "devices"; "close" also stops it; changing the mic device stops a running test
 - `[push.rs:read_portal]` Portal read bounded by 400ms timeout so first frame is never blocked long; failure yields None (default theme)
-- `[command.rs:"switch-account"|"remove-account"|"add-account"]` Config changes go through paths.update_config (config lock) because the running engine saves its own prefs to the same file; they only set restart_needed, never switch live
+- `[command.rs:"remove-account"|"add-account"]` Config changes go through paths.update_config (config lock) because the running engine saves its own prefs to the same file; they only set restart_needed, never switch live
+- `[switch.rs:go]` The switch writes `switch_account` (when the label differs) and `switch_tenant` (when given) in one paths.update_config, then calls hooks.relaunch with `AccountArg{label, tenant}` (the tenant left out when it is `organizations`) and closes the menu; it never sets restart_needed. A config error shows in accounts_status and the notice, clears busy and quits nothing. The process never switches live: the relaunch isolates accounts
 - `[push.rs:push_server]` Status text: None server -> 'Reading your Teams settings…', offline -> offline message; shown only when notifications/privacy missing or errors present
 - `[command.rs:"remove-account"]` Tokens are forgotten first (session::forget_account_tokens), then config updated; message cache removed only on success
-- `[push.rs:push_local]` Enabling check_spelling triggers spell::ensure_loaded; time format also mirrored to Theme.h24
+- `[push.rs:push_local]` Enabling check_spelling triggers spell::ensure_loaded; Theme.h24 is not set here (it comes with the look)
 - `[command.rs:"notify"|"pause"|"privacy"|"unblock"]` Teams settings writes require server data to have been read (with_server_note / privacy.is_some()); otherwise refused with a notice
 - `[push.rs:settings_status_failed]` c.status_until cleared and status_before taken (restored) on refusal
 - `[command.rs:"open"|"page"]` page `storage` calls open_storage; `check-updates-menu` (top bar) opens About and runs a forced check (or start_update when self-updating); `check-now` does the same without opening About
 - `[command.rs:"general" arm]` autostart entry is set only if saving general prefs succeeded (r.is_ok())
 - `[updates.rs:check_updates]` No check if hooks.updates is Some (self-updating), one already running (c.checking), or auto check already done and !force; there is no on/off switch
 - `[command.rs:"date-format"|"time-format"|"link-previews"]` Engine Redraw is sent so already drawn rows pick up the change; globals applied only when env.apply_globals
+- `[command.rs:"theme"|"accent"|"density"|"font-*"|"high-contrast"|"reduced-motion"|"larger-text"|"a11y"|"language"|"date-format"|"time-format"|"time-zone"|"startup"]` Call look_changed after saving, so a changed look (colours, h24) reaches the main window and the popout; an unchanged look is not applied again
 - `[updates.rs:check_updates]` update_auto_done set only for non-forced (automatic) checks, so at most one automatic check per start
 - `[command.rs:"pause"]` Legacy args "0"/"" mean off and "1" means tomorrow; unknown expiry returns an error notice and re-pushes server state
 - `[updates.rs:update_checked]` The answer is always applied (status text, info banner when newer); a failed check only sets "Could not check for updates"
@@ -102,14 +120,15 @@ Files:
 - `[updates.rs:start_update]` updater.begin(Instant) gates concurrent runs; if refused only push_update; background thread else inline (tests)
 - `[misc.rs:start_mic]` Mic test timeout is 15 s, poll interval 50 ms; [list_devices] only one enumeration at a time (lists/listing guards)
 - `[updates.rs:apply_update_on_quit]` take_for_apply ensures an update is handed over once; failure goes to updater.apply_failed
+- `[updates.rs:push_update_chip]` Ctl.update_dl_since (when the download started, not when it was shown; restart_to_update also sets it on an apply failure so that Failed shows), Ctl.update_failed_shown (this failure already shown, so later pushes do not restart the 10 s) and Ctl.update_chip_timer (single shot: shows a download after CHIP_DELAY, or hides update-failed after FAILED_SHOWN; stopped when the phase changes) belong to it; a new download clears update-failed at once; only the show timer's callback re-reads c.updater.phase through ctl() (and does nothing when the window or Ctl is gone); the failed timer's callback only clears update-failed
 
 ## Side Effects
 - `[hooks.rs:Autostart::desktop]` Writes/removes the XDG autostart .desktop entry (tray::autostart) pointing to current_exe with --hidden
 - `[push.rs:read_portal]` Builds a tokio current-thread runtime and does an xdg desktop portal (D-Bus) read
 - `[hooks.rs:SettingsEnv::system test_notification]` Spawns a thread showing a desktop card (desktop_cards client) or notify_rust notification
 - `[push.rs:watch_portal]` Spawns thread 'ironteams-portal' with its own runtime subscribing to portal D-Bus change stream
-- `[hooks.rs:SettingsEnv::system restart]` Spawns a new process of current_exe and quits the Slint event loop; signed_out and quit also quit the event loop
-- `[push.rs:apply_look]` Writes Theme (including code_bg) and SettingsStore Slint globals (UI state) and sets the process-global mention colour with crate::markdown::set_mention_color, which affects rows drawn afterwards
+- `[hooks.rs:SettingsEnv::system restart|relaunch]` restart calls `relaunch::request(Relaunch::default())`, relaunch calls `relaunch::request(Relaunch { hidden: false, account: Some(label[@tenant]) })`; both quit the Slint event loop and spawn nothing themselves: `main` starts the new process after the full shutdown (`relaunch::run_if_requested`). signed_out and quit only quit the event loop
+- `[push.rs:look_changed]` Writes Theme and SettingsStore Slint globals (UI state) of the main window and the popout and sets the process-global mention colour with crate::markdown::set_mention_color; a changed mention colour sends SettingsCmd::Redraw so the engine draws the loaded rows again (its message memo version includes the mention colour)
 - `[hooks.rs:SettingsEnv::system open_url]` Opens URLs via crate::external::open; [command.rs:"view-account"] opens myaccount.microsoft.com
 - `[push.rs:apply_general]` Sets global state: appearance::formats, language, tray keep_running, link previews
 - `[hooks.rs:SettingsEnv::system pick_sound_file]` Blocking rfd native file dialog
@@ -126,7 +145,7 @@ Files:
 - `[updates.rs:start_update]` Spawns std::thread running updater::run_cycle/run_rollback (network download)
 - `[command.rs:"test-sound"|"sign-out"|"report-problem"]` Spawn std threads when env.background, reply via weak.upgrade_in_event_loop; sign-out deletes stored tokens from the keyring
 - `[updates.rs:install_self_update]` Starts repeating 30s slint::Timer; reads pending update from disk via src.pending()
-- `[misc.rs:remove_account_cache]` Deletes the account's SQLite db files; [write_or_plan/request_load] send Cmd::Settings to the engine channel (network writes to Teams); [install.rs:install] apply_general sets process-wide date/time format settings
+- `[misc.rs:remove_account_cache]` Deletes the account's media cache folders and SQLite db files; [write_or_plan/request_load] send Cmd::Settings to the engine channel (network writes to Teams); [install.rs:install] apply_general sets process-wide date/time format settings
 - `[updates.rs:restart_to_update]` apply_on_exit(true) schedules installer/relaunch, then invokes hooks.quit to quit the process; apply_update_on_quit does likewise on exit
 
 ## Verification

@@ -15,7 +15,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 pub use fts::{MARK_END, MARK_START};
 pub use model::{
     ConvFilter, ConvKind, ConversationRow, Draft, HistoryGap, LocalFilters, LocalHit, MessageRow,
-    OutboxItem, OutboxKind, OutboxState, SavedMessage, TeamRow, UserRow,
+    OutboxCount, OutboxItem, OutboxKind, OutboxState, SavedMessage, TeamRow, UserRow,
 };
 
 #[derive(thiserror::Error, Debug)]
@@ -246,12 +246,13 @@ impl Store {
         Ok(tx.commit()?)
     }
 
-    /// Forgets a conversation (after leaving a group chat): its row, cached messages, draft and
+    /// Forgets a conversation (after leaving a group chat): its row, cached messages, draft, note and
     /// unread mark. Queued outbox items are left alone.
     pub fn delete_conversation(&self, id: &str) -> Result<()> {
         for sql in [
             "DELETE FROM messages WHERE conversation_id = ?1",
             "DELETE FROM drafts WHERE conversation_id = ?1",
+            "DELETE FROM chat_notes WHERE conversation_id = ?1",
             "DELETE FROM history_gaps WHERE conversation_id = ?1",
             "DELETE FROM conversations WHERE id = ?1",
         ] {
@@ -461,6 +462,40 @@ impl Store {
             )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         out.reverse();
+        Ok(out)
+    }
+
+    /// Top-level messages around `anchor_ms`: up to `before` composed strictly before it (the
+    /// newest of those) and up to `after` composed at or after it (the oldest of those), in one
+    /// ascending list, ordered as [`Store::messages_before`] orders them (compose time, then id).
+    /// Either count may be 0. A window anchored on a message (a jump's target) reads its rows
+    /// with this instead of the newest `limit`.
+    pub fn messages_around(
+        &self,
+        conversation_id: &str,
+        anchor_ms: i64,
+        before: usize,
+        after: usize,
+    ) -> Result<Vec<MessageRow>> {
+        let mut out = if before > 0 {
+            self.messages_before(conversation_id, Some(anchor_ms), before)?
+        } else {
+            Vec::new()
+        };
+        if after > 0 {
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT {MSG_COLS} FROM messages \
+                 WHERE conversation_id = ?1 AND parent_id IS NULL AND compose_ms >= ?2 \
+                 ORDER BY compose_ms ASC, id ASC LIMIT ?3"
+            ))?;
+            let newer = stmt
+                .query_map(
+                    params![conversation_id, anchor_ms, limit_i64(after)],
+                    msg_from_row,
+                )?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            out.extend(newer);
+        }
         Ok(out)
     }
 
@@ -964,6 +999,37 @@ impl Store {
         Ok(out)
     }
 
+    // ---- chat notes ----------------------------------------------------
+
+    /// Saves the user's private note on a conversation. A note is plain text and stays on this
+    /// computer. Empty text deletes it.
+    pub fn set_chat_note(&self, conversation_id: &str, text: &str) -> Result<()> {
+        if text.is_empty() {
+            self.conn
+                .prepare_cached("DELETE FROM chat_notes WHERE conversation_id = ?1")?
+                .execute([conversation_id])?;
+        } else {
+            self.conn
+                .prepare_cached(
+                    "INSERT INTO chat_notes (conversation_id, text, updated_ms) \
+                     VALUES (?1, ?2, ?3) \
+                     ON CONFLICT(conversation_id) DO UPDATE SET \
+                         text = excluded.text, updated_ms = excluded.updated_ms",
+                )?
+                .execute(params![conversation_id, text, now_ms()])?;
+        }
+        Ok(())
+    }
+
+    /// The note on a conversation, if it has one.
+    pub fn chat_note(&self, conversation_id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT text FROM chat_notes WHERE conversation_id = ?1")?
+            .query_row([conversation_id], |r| r.get(0))
+            .optional()?)
+    }
+
     // ---- outbox --------------------------------------------------------
 
     /// Queues a message for sending. Whatever state, attempts and error the
@@ -1002,6 +1068,31 @@ impl Store {
             ),
             [],
         )
+    }
+
+    /// How many rows are queued, sending and failed, and how many of the sending ones upload a
+    /// file. One grouped `SELECT`.
+    pub fn outbox_count(&self) -> Result<OutboxCount> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT state, COUNT(*), SUM(payload_path IS NOT NULL) FROM outbox GROUP BY state",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut out = OutboxCount::default();
+        while let Some(r) = rows.next()? {
+            let state: String = r.get(0)?;
+            let n = u32::try_from(r.get::<_, i64>(1)?).unwrap_or(u32::MAX);
+            let files = u32::try_from(r.get::<_, Option<i64>>(2)?.unwrap_or(0)).unwrap_or(0);
+            match OutboxState::from_db(&state) {
+                Some(OutboxState::Queued) => out.queued = n,
+                Some(OutboxState::Sending) => {
+                    out.sending = n;
+                    out.with_attachments = files;
+                }
+                Some(OutboxState::Failed) => out.failed = n,
+                None => {}
+            }
+        }
+        Ok(out)
     }
 
     /// Every queued, sending and failed item of a conversation, oldest

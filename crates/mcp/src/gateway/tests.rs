@@ -1,0 +1,1101 @@
+use super::*;
+use crate::access_log::hash_id;
+use crate::policy::{
+    Level, Master, REFUSAL_ACCOUNT_PAUSED, REFUSAL_CALENDAR_PEOPLE, REFUSAL_MASTER_PAUSED,
+    REFUSAL_MEETING, REFUSAL_UNREADABLE,
+};
+use crate::testing::*;
+use calendar::Rsvp;
+use std::sync::atomic::Ordering;
+
+fn chat(id: &str) -> Resource {
+    Resource::Chat(id.into())
+}
+
+fn decisions(h: &Harness) -> Vec<String> {
+    h.log()
+        .iter()
+        .map(|l| l["decision"].as_str().unwrap().to_string())
+        .collect()
+}
+
+// --- permits ---
+
+#[test]
+fn an_allowed_chat_gets_a_permit_and_one_log_line() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    let p = h.gw.conversation("read_chat", ALLOWED).unwrap();
+    assert_eq!(p.chat_id(), Some(ALLOWED));
+    assert_eq!(p.need(), Need::Read);
+    let log = h.log();
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0]["tool"], "read_chat");
+    assert_eq!(log[0]["decision"], "allowed");
+    assert_eq!(log[0]["generation"], 1);
+    assert_eq!(log[0]["count"], 1);
+    assert_eq!(log[0]["hashes"][0], hash_id(ALLOWED));
+}
+
+#[test]
+fn a_blocked_unknown_or_malformed_id_gets_the_one_refusal() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    h.allow(CHANNEL, Level::Read);
+    let blocked_thread = thread_of(CHANNEL_BLOCKED, BLOCKED_ROOT);
+    for id in [
+        BLOCKED,
+        "19:nobody@thread.v2",
+        "not an id",
+        "",
+        "   ",
+        "48:calllogs",
+        CHANNEL_BLOCKED,
+        blocked_thread.as_str(),
+        "../etc/passwd",
+    ] {
+        let err = h.gw.conversation("read_chat", id).unwrap_err();
+        assert_eq!(err, REFUSAL, "{id:?}");
+    }
+    assert!(decisions(&h).iter().all(|d| d == "blocked"));
+    assert!(!h.fake.fetched("messages"), "nothing was fetched");
+}
+
+/// Ids with a thread suffix that is not exactly `;messageid=<digits>` on a channel.
+fn bad_thread_ids() -> Vec<String> {
+    vec![
+        format!("{CHANNEL};messageid=abc"),
+        format!("{CHANNEL};messageid="),
+        format!("{CHANNEL};messageid=1;messageid=2"),
+        format!("{CHANNEL};messageid={ROOT};messageid={ROOT}"),
+        format!("{CHANNEL};messageid=12a"),
+        format!("{CHANNEL};messageid=-1"),
+        format!("{CHANNEL};messageid=1 2"),
+        format!("{CHANNEL};messageid=+1"),
+        format!("{CHANNEL};messageid={}", "1".repeat(25)),
+        format!("{CHANNEL};MESSAGEID={ROOT}"),
+        format!("{CHANNEL};foo={ROOT}"),
+        format!("{CHANNEL};"),
+        // A thread suffix on a chat id: chats have no threads.
+        format!("{ALLOWED};messageid={ROOT}"),
+        format!("{NOTES};messageid={ROOT}"),
+    ]
+}
+
+#[test]
+fn a_thread_suffix_is_validated_strictly_and_a_bad_one_gets_the_one_refusal() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    h.allow(NOTES, Level::ReadDraft);
+    h.allow(CHANNEL, Level::Read);
+    for id in bad_thread_ids() {
+        assert_eq!(
+            h.gw.conversation("read_chat", &id).unwrap_err(),
+            REFUSAL,
+            "{id:?}"
+        );
+        let call = h.gw.begin("search_messages").unwrap();
+        assert_eq!(
+            h.gw.call_conversation(&call, &id).unwrap_err(),
+            REFUSAL,
+            "search filter {id:?}"
+        );
+    }
+    assert!(decisions(&h).iter().all(|d| d == "blocked"));
+    assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
+}
+
+#[tokio::test]
+async fn an_allowed_channel_and_its_threads_are_read_on_the_channels_permit() {
+    let h = harness();
+    h.allow(CHANNEL, Level::Read);
+    let p = h.gw.conversation("read_chat", CHANNEL).unwrap();
+    assert_eq!(p.resource(), &Resource::Channel(CHANNEL.into()));
+    assert_eq!(p.conversation_id(), Some(CHANNEL));
+    assert_eq!(
+        p.chat_id(),
+        None,
+        "a channel is no chat for the write tools"
+    );
+    h.gw.messages(&p, None, 5).await.unwrap();
+    assert!(h.fake.fetched(&format!("messages {CHANNEL} n=5")));
+    // A thread: decided on the channel's key, fetched as the thread.
+    let thread = thread_of(CHANNEL, ROOT);
+    let t =
+        h.gw.conversation("read_chat", &format!(" {thread} "))
+            .unwrap();
+    assert_eq!(t.resource(), &Resource::Channel(CHANNEL.into()));
+    h.gw.messages(&t, None, 7).await.unwrap();
+    assert!(h.fake.fetched(&format!("messages {thread} n=7")));
+    // Both access lines name the channel by its hash, never the thread and never in clear.
+    let log = h.log();
+    assert_eq!(decisions(&h), ["allowed", "allowed"]);
+    for line in &log {
+        assert_eq!(line["count"], 1);
+        assert_eq!(line["hashes"][0], hash_id(CHANNEL));
+    }
+    assert!(!h.log_text().contains("chan@thread"));
+    assert!(!h.fake.fetched(CHANNEL_BLOCKED));
+}
+
+#[tokio::test]
+async fn a_thread_permit_stops_when_its_channel_is_blocked_again() {
+    let h = harness();
+    h.allow(CHANNEL, Level::Read);
+    let t =
+        h.gw.conversation("read_chat", &thread_of(CHANNEL, ROOT))
+            .unwrap();
+    let scope = h.scope.clone();
+    h.set(|p| {
+        p.scope_entry(&scope)
+            .set_conversation(CHANNEL, None)
+            .unwrap()
+    });
+    assert_eq!(h.gw.messages(&t, None, 5).await.err().unwrap(), REFUSAL);
+    assert!(!h.fake.fetched("messages"));
+}
+
+#[test]
+fn a_channel_never_gets_a_draft_permit_whatever_the_file_holds() {
+    let h = harness();
+    // Only a hand-edited file can hold `read_draft` for a channel; it still reads only.
+    h.allow(CHANNEL, Level::ReadDraft);
+    for tool in ["draft_message", "draft_reaction", "draft_mark_read"] {
+        for id in [CHANNEL.to_string(), thread_of(CHANNEL, ROOT)] {
+            assert_eq!(
+                h.gw.conversation(tool, &id).unwrap_err(),
+                REFUSAL,
+                "{tool} {id}"
+            );
+        }
+    }
+    assert!(h.gw.conversation("read_chat", CHANNEL).is_ok());
+    assert!(
+        h.gw.permit("send_draft", Resource::Channel(CHANNEL.into()))
+            .is_err()
+    );
+    assert!(
+        h.gw.permit("send_draft", Resource::Chat(CHANNEL.into()))
+            .is_err(),
+        "a channel key named as a chat is still read-only"
+    );
+}
+
+#[test]
+fn the_refusal_log_line_holds_only_a_hash() {
+    let h = harness();
+    let _ = h.gw.conversation("read_chat", BLOCKED);
+    let text = h.log_text();
+    assert!(!text.contains("blocked@thread"));
+    assert!(text.contains(&hash_id(BLOCKED)));
+}
+
+#[test]
+fn a_read_level_does_not_permit_a_draft_tool() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    assert_eq!(
+        h.gw.conversation("draft_message", ALLOWED).unwrap_err(),
+        REFUSAL
+    );
+    h.allow(ALLOWED, Level::ReadDraft);
+    let p = h.gw.conversation("draft_message", ALLOWED).unwrap();
+    assert_eq!(p.need(), Need::Draft);
+}
+
+#[test]
+fn a_tool_missing_from_the_table_or_asking_for_the_wrong_kind_is_refused() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    assert_eq!(
+        h.gw.permit("no_such_tool", chat(ALLOWED)).unwrap_err(),
+        REFUSAL
+    );
+    // read_chat is a chat tool; the calendar is not a chat.
+    assert_eq!(
+        h.gw.permit("read_chat", Resource::Calendar).unwrap_err(),
+        REFUSAL
+    );
+    // send_draft takes a chat, calendar or status resource, never a channel.
+    assert!(
+        h.gw.permit("send_draft", Resource::Channel(CHANNEL.into()))
+            .is_err()
+    );
+}
+
+#[test]
+fn the_pause_switches_and_a_bad_file_refuse_every_permit_with_their_own_text() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    h.set(|p| p.master = Master::Paused);
+    assert_eq!(
+        h.gw.conversation("read_chat", ALLOWED).unwrap_err(),
+        REFUSAL_MASTER_PAUSED
+    );
+    assert_eq!(
+        h.gw.conversation("read_chat", "garbage id").unwrap_err(),
+        REFUSAL_MASTER_PAUSED
+    );
+    assert_eq!(h.gw.begin("list_chats").unwrap_err(), REFUSAL_MASTER_PAUSED);
+    h.set(|p| p.master = Master::Active);
+    let scope = h.scope.clone();
+    h.set(|p| p.scope_entry(&scope).paused = true);
+    assert_eq!(
+        h.gw.conversation("read_chat", ALLOWED).unwrap_err(),
+        REFUSAL_ACCOUNT_PAUSED
+    );
+    assert_eq!(h.gw.begin("catch_up").unwrap_err(), REFUSAL_ACCOUNT_PAUSED);
+    std::fs::write(h.state_path(), b"{broken").unwrap();
+    assert_eq!(
+        h.gw.conversation("read_chat", ALLOWED).unwrap_err(),
+        REFUSAL_UNREADABLE
+    );
+    assert_eq!(h.gw.begin("list_chats").unwrap_err(), REFUSAL_UNREADABLE);
+    let d = decisions(&h);
+    for want in ["master_paused", "account_paused", "settings_unreadable"] {
+        assert!(d.iter().any(|x| x == want), "{want} in {d:?}");
+    }
+    assert!(h.fake.calls().is_empty(), "a refused call fetches nothing");
+}
+
+#[test]
+fn a_log_that_cannot_be_written_refuses_the_call() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    std::fs::create_dir_all(h.dir.path().join("data").join(crate::audit::FILE)).unwrap();
+    assert_eq!(
+        h.gw.conversation("read_chat", ALLOWED).unwrap_err(),
+        REFUSAL_LOG
+    );
+    assert_eq!(h.gw.begin("list_chats").unwrap().tool, "list_chats");
+    // `begin` logs nothing when it succeeds; the call's own line is written by `finish`.
+    let call = h.gw.begin("list_chats").unwrap();
+    assert_eq!(h.gw.finish(call, &[]).unwrap_err(), REFUSAL_LOG);
+}
+
+// --- one conversation: checked before and after the fetch ---
+
+#[tokio::test]
+async fn a_permit_that_no_longer_holds_fetches_nothing() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    let permit = h.gw.conversation("read_chat", ALLOWED).unwrap();
+    let scope = h.scope.clone();
+    h.set(|p| {
+        p.scope_entry(&scope)
+            .set_conversation(ALLOWED, None)
+            .unwrap()
+    });
+    assert_eq!(
+        h.gw.messages(&permit, None, 30).await.err().unwrap(),
+        REFUSAL
+    );
+    assert!(!h.fake.fetched("messages"));
+    assert_eq!(
+        decisions(&h).last().unwrap(),
+        "blocked",
+        "the refusal is logged too"
+    );
+}
+
+#[tokio::test]
+async fn content_fetched_while_the_setting_changed_is_dropped() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    let permit = h.gw.conversation("read_chat", ALLOWED).unwrap();
+    let (writer, scope) = (h.writer.clone(), h.scope.clone());
+    *h.fake.during_messages.lock().unwrap() = Some(Box::new(move || {
+        writer
+            .update(|p| {
+                p.scope_entry(&scope)
+                    .set_conversation(ALLOWED, None)
+                    .unwrap()
+            })
+            .unwrap();
+    }));
+    let r = h.gw.messages(&permit, None, 30).await;
+    assert_eq!(r.err().unwrap(), REFUSAL);
+    assert!(
+        h.fake.fetched("messages"),
+        "the request did go out; its answer was dropped"
+    );
+}
+
+#[tokio::test]
+async fn a_permit_for_one_chat_cannot_fetch_another() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    let permit = h.gw.conversation("read_chat", ALLOWED).unwrap();
+    h.gw.messages(&permit, None, 5).await.unwrap();
+    assert!(h.fake.fetched(&format!("messages {ALLOWED}")));
+    assert!(!h.fake.fetched(BLOCKED));
+    // A calendar permit cannot read a chat, and a chat permit cannot read the directory.
+    h.set(|p| p.scope_entry(&scope()).calendar_people = true);
+    let cal = h.gw.permit("calendar_agenda", Resource::Calendar).unwrap();
+    assert_eq!(h.gw.messages(&cal, None, 5).await.err().unwrap(), REFUSAL);
+    assert_eq!(
+        h.gw.search_people(&permit, "x").await.err().unwrap(),
+        REFUSAL
+    );
+    assert_eq!(
+        h.gw.calendar_view(&permit, 0, 1).await.err().unwrap(),
+        REFUSAL
+    );
+}
+
+// --- sending ---
+
+fn note_action(chat: &str) -> Action {
+    Action::Message {
+        chat_id: chat.into(),
+        html: "<p>hi</p>".into(),
+        quote: None,
+        client_message_id: "1".into(),
+    }
+}
+
+#[tokio::test]
+async fn a_draft_permit_sends_only_what_it_covers() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    h.allow(BLOCKED, Level::Read);
+    let permit = h.gw.permit("send_draft", chat(ALLOWED)).unwrap();
+    // The action touches another chat than the permit covers.
+    assert_eq!(
+        h.gw.execute(&permit, &note_action(BLOCKED))
+            .await
+            .unwrap_err(),
+        REFUSAL
+    );
+    assert!(!h.fake.fetched("execute"));
+    h.gw.execute(&permit, &note_action(ALLOWED)).await.unwrap();
+    assert!(h.fake.fetched("execute"));
+    // A chat at Read cannot even get a send permit.
+    assert_eq!(
+        h.gw.permit("send_draft", chat(BLOCKED)).unwrap_err(),
+        REFUSAL
+    );
+}
+
+#[tokio::test]
+async fn a_send_is_refused_when_the_level_dropped_after_the_permit() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    let permit = h.gw.permit("send_draft", chat(ALLOWED)).unwrap();
+    h.allow(ALLOWED, Level::Read);
+    assert_eq!(
+        h.gw.execute(&permit, &note_action(ALLOWED))
+            .await
+            .unwrap_err(),
+        REFUSAL
+    );
+    assert!(!h.fake.fetched("execute"), "nothing was sent");
+}
+
+// --- meetings ---
+
+fn meeting(thread: &str) -> Resource {
+    Resource::Meeting(thread.into())
+}
+
+fn calendar_switch(h: &Harness, on: bool) {
+    h.set(|p| p.scope_entry(&scope()).calendar_people = on);
+}
+
+#[test]
+fn a_meeting_permit_needs_the_calendar_switch_and_the_chats_level() {
+    let h = harness();
+    h.allow(MEETING_ALLOWED, Level::Read);
+    // The chat's level alone is not enough while the calendar switch is off.
+    assert_eq!(
+        h.gw.permit("meeting_detail", meeting(MEETING_ALLOWED))
+            .unwrap_err(),
+        REFUSAL_MEETING
+    );
+    calendar_switch(&h, true);
+    let p =
+        h.gw.permit("meeting_detail", meeting(MEETING_ALLOWED))
+            .unwrap();
+    assert_eq!(p.resource(), &meeting(MEETING_ALLOWED));
+    assert_eq!(p.need(), Need::Read);
+    // Read does not let the AI answer for the user; ReadDraft does.
+    assert_eq!(
+        h.gw.permit("draft_meeting_response", meeting(MEETING_ALLOWED))
+            .unwrap_err(),
+        REFUSAL_MEETING
+    );
+    h.allow(MEETING_ALLOWED, Level::ReadDraft);
+    assert!(
+        h.gw.permit("draft_meeting_response", meeting(MEETING_ALLOWED))
+            .is_ok()
+    );
+    // A meeting whose chat has no entry stays blocked.
+    assert_eq!(
+        h.gw.permit("meeting_detail", meeting(MEETING_BLOCKED))
+            .unwrap_err(),
+        REFUSAL_MEETING
+    );
+    // The wrong kind of resource for a tool is never a grant.
+    assert_eq!(
+        h.gw.permit("meeting_detail", Resource::Calendar)
+            .unwrap_err(),
+        REFUSAL
+    );
+    assert_eq!(
+        h.gw.permit("calendar_agenda", meeting(MEETING_ALLOWED))
+            .unwrap_err(),
+        REFUSAL
+    );
+}
+
+#[tokio::test]
+async fn a_meeting_is_checked_against_the_calendar_switch_before_anything_is_fetched() {
+    let h = harness();
+    h.allow(MEETING_ALLOWED, Level::ReadDraft);
+    for tool in ["meeting_detail", "draft_meeting_response"] {
+        assert_eq!(
+            h.gw.meeting(tool, EV_ALLOWED).await.unwrap_err(),
+            REFUSAL_CALENDAR_PEOPLE,
+            "{tool}"
+        );
+    }
+    assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
+    assert_eq!(decisions(&h), ["blocked", "blocked"]);
+}
+
+#[tokio::test]
+async fn an_allowed_meeting_returns_its_event_and_logs_the_calendar_check_then_the_meeting() {
+    let h = harness();
+    h.allow(MEETING_ALLOWED, Level::Read);
+    calendar_switch(&h, true);
+    let (permit, detail) = h.gw.meeting("meeting_detail", EV_ALLOWED).await.unwrap();
+    assert_eq!(permit.resource(), &meeting(MEETING_ALLOWED));
+    assert_eq!(permit.need(), Need::Read);
+    assert_eq!(detail.event.subject, ALLOWED_AGENDA);
+    assert_eq!(h.fake.calls(), [format!("event_detail {EV_ALLOWED}")]);
+    let log = h.log();
+    assert_eq!(decisions(&h), ["allowed", "allowed"]);
+    assert_eq!(
+        log[0]["count"], 0,
+        "the calendar check names no conversation"
+    );
+    assert_eq!(log[1]["hashes"][0], hash_id(MEETING_ALLOWED));
+    assert!(!h.log_text().contains("meeting_allowed"), "hashes only");
+}
+
+#[tokio::test]
+async fn a_blocked_meeting_and_one_with_no_chat_get_the_same_refusal_and_return_nothing() {
+    let h = harness();
+    calendar_switch(&h, true);
+    h.allow(MEETING_ALLOWED, Level::ReadDraft);
+    for id in [EV_BLOCKED, EV_MEETCODE, EV_PLAIN] {
+        for tool in ["meeting_detail", "draft_meeting_response"] {
+            assert_eq!(
+                h.gw.meeting(tool, id).await.unwrap_err(),
+                REFUSAL_MEETING,
+                "{tool} {id}"
+            );
+        }
+    }
+    // Every call logged the calendar check, then the refused meeting.
+    assert_eq!(decisions(&h).len(), 12);
+    for pair in decisions(&h).chunks(2) {
+        assert_eq!(pair, ["allowed", "blocked"]);
+    }
+    let log = h.log_text();
+    for secret in MEETING_SECRETS {
+        assert!(!log.contains(secret), "{secret:?} in the access log");
+    }
+    // An event Teams does not know is Teams' fixed text, naming nothing.
+    assert_eq!(
+        h.gw.meeting("meeting_detail", "E1").await.unwrap_err(),
+        ServiceError::NotFound.text()
+    );
+}
+
+#[tokio::test]
+async fn a_meeting_answer_is_sent_only_with_a_draft_permit_for_its_own_meeting() {
+    let h = harness();
+    h.allow(MEETING_ALLOWED, Level::ReadDraft);
+    calendar_switch(&h, true);
+    let answer = |chat: &str| Action::MeetingResponse {
+        event_id: EV_ALLOWED.into(),
+        meeting_chat: chat.into(),
+        rsvp: Rsvp::Accept,
+        comment: String::new(),
+    };
+    let permit = h.gw.permit("send_draft", meeting(MEETING_ALLOWED)).unwrap();
+    // An answer that names another meeting than the permit covers.
+    assert_eq!(
+        h.gw.execute(&permit, &answer(MEETING_BLOCKED))
+            .await
+            .unwrap_err(),
+        REFUSAL
+    );
+    assert!(!h.fake.fetched("execute"));
+    h.gw.execute(&permit, &answer(MEETING_ALLOWED))
+        .await
+        .unwrap();
+    assert!(h.fake.fetched("execute"));
+    // The calendar switch turned off after the permit: refused at send time.
+    calendar_switch(&h, false);
+    assert_eq!(
+        h.gw.execute(&permit, &answer(MEETING_ALLOWED))
+            .await
+            .unwrap_err(),
+        REFUSAL_MEETING
+    );
+    // A chat draft permit never covers a meeting answer.
+    calendar_switch(&h, true);
+    h.allow(ALLOWED, Level::ReadDraft);
+    let chat_permit = h.gw.permit("send_draft", chat(ALLOWED)).unwrap();
+    assert_eq!(
+        h.gw.execute(&chat_permit, &answer(MEETING_ALLOWED))
+            .await
+            .unwrap_err(),
+        REFUSAL
+    );
+}
+
+// --- many conversations ---
+
+#[tokio::test]
+async fn a_list_holds_only_allowed_chats_and_channels() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    let call = h.gw.begin("list_chats").unwrap();
+    let ids = |got: Vec<Conversation>| got.into_iter().map(|c| c.id).collect::<Vec<_>>();
+    assert_eq!(ids(h.gw.chats(&call, 0).await.unwrap()), [ALLOWED]);
+    h.allow(CHANNEL, Level::Read);
+    let call = h.gw.begin("list_chats").unwrap();
+    assert_eq!(ids(h.gw.chats(&call, 0).await.unwrap()), [ALLOWED, CHANNEL]);
+}
+
+#[tokio::test]
+async fn the_footer_counts_the_chats_and_channels_not_shared_and_nothing_else() {
+    let h = harness();
+    let call = h.gw.begin("list_chats").unwrap();
+    // Nothing allowed: the three chats and two channels of the fake account.
+    h.gw.chats(&call, 0).await.unwrap();
+    assert_eq!(h.gw.footer(&call).await.unwrap(), footer(5, false));
+    h.allow(ALLOWED, Level::Read);
+    assert_eq!(h.gw.footer(&call).await.unwrap(), footer(4, false));
+    h.allow(CHANNEL, Level::Read);
+    assert_eq!(h.gw.footer(&call).await.unwrap(), footer(3, false));
+    h.allow(BLOCKED, Level::Read);
+    h.allow(NOTES, Level::ReadDraft);
+    assert_eq!(h.gw.footer(&call).await.unwrap(), footer(1, false));
+    h.allow(CHANNEL_BLOCKED, Level::Read);
+    assert_eq!(h.gw.footer(&call).await.unwrap(), footer(0, false));
+}
+
+#[tokio::test]
+async fn the_footer_comes_from_a_cached_list_that_is_read_again_only_when_old() {
+    let h = harness();
+    let call = h.gw.begin("catch_up").unwrap();
+    h.gw.footer(&call).await.unwrap();
+    h.gw.footer(&call).await.unwrap();
+    let lists = h
+        .fake
+        .calls()
+        .iter()
+        .filter(|c| c.starts_with("conversations"))
+        .count();
+    assert_eq!(lists, 1, "the second footer reused the list");
+}
+
+#[tokio::test]
+async fn a_failed_list_read_is_an_error_when_there_is_no_cached_list() {
+    struct Down;
+    #[async_trait]
+    impl Backend for Down {
+        async fn conversations(&self, _: i64, _: u32) -> BResult<Vec<Conversation>> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn messages(&self, _: &str, _: Option<i64>, _: u32) -> BResult<HistoryPage> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn mentions(&self, _: u32) -> BResult<Vec<ActivityItem>> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn search_messages(
+            &self,
+            _: &str,
+            _: &str,
+            _: &SearchFilters,
+            _: u32,
+            _: u32,
+        ) -> BResult<MessagePage> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn thread_members(&self, _: &str) -> BResult<(Vec<String>, Option<String>)> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn search_people(&self, _: &str, _: &str) -> BResult<Vec<Person>> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn presence(&self, _: &[String]) -> BResult<Vec<Presence>> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn calendar_view(&self, _: i64, _: i64) -> BResult<Vec<Event>> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn event_detail(&self, _: &str) -> BResult<EventDetail> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn find_times(&self, _: &FindTimes) -> BResult<FoundTimes> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn execute(&self, _: &Action, _: &str) -> BResult<()> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn ams_image(&self, _: &str, _: usize) -> BResult<Vec<u8>> {
+            Err(ServiceError::Unavailable)
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let gw = Gateway::new(
+        Arc::new(Down),
+        PolicyReader::new(file_path(dir.path())),
+        scope(),
+        Audit::new(dir.path(), "work", "1"),
+        "8:orgid:oid-1".into(),
+        String::new(),
+    );
+    let call = gw.begin("list_chats").unwrap();
+    assert_eq!(
+        gw.footer(&call).await.err().unwrap(),
+        ServiceError::Unavailable.text()
+    );
+}
+
+#[tokio::test]
+async fn a_mention_of_a_blocked_chat_or_channel_or_an_unknown_id_is_dropped_whole() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    let call = h.gw.begin("catch_up").unwrap();
+    let got = h.gw.mentions(&call, 30).await.unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].actor_name, "Alex Allowed");
+    assert!(
+        got[0].source_thread_id.starts_with(ALLOWED),
+        "a thread maps to its chat"
+    );
+    // An allowed channel's thread mention is kept; the blocked channel's is dropped whole.
+    h.allow(CHANNEL, Level::Read);
+    let call = h.gw.begin("catch_up").unwrap();
+    let got = h.gw.mentions(&call, 30).await.unwrap();
+    let actors: Vec<_> = got.iter().map(|m| m.actor_name.as_str()).collect();
+    assert_eq!(actors, ["Alex Allowed", "Chan Nel"]);
+    assert_eq!(got[1].source_thread_id, thread_of(CHANNEL, ROOT));
+}
+
+#[tokio::test]
+async fn search_with_nothing_allowed_asks_teams_nothing() {
+    let h = harness();
+    let call = h.gw.begin("search_messages").unwrap();
+    let req = SearchRequest {
+        query: "x",
+        in_chat: None,
+        from_mri: None,
+        limit: 10,
+    };
+    assert!(h.gw.search(&call, req).await.unwrap().is_empty());
+    assert!(h.fake.calls().is_empty());
+}
+
+#[tokio::test]
+async fn search_in_a_few_allowed_chats_searches_each_one_and_keeps_only_their_hits() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    let call = h.gw.begin("search_messages").unwrap();
+    let req = SearchRequest {
+        query: "lunch",
+        in_chat: None,
+        from_mri: Some("8:orgid:other"),
+        limit: 10,
+    };
+    let hits = h.gw.search(&call, req).await.unwrap();
+    let calls = h.fake.calls();
+    assert_eq!(calls.len(), 1);
+    assert!(
+        calls[0].contains(&format!("in=Some({ALLOWED:?})")),
+        "{calls:?}"
+    );
+    assert!(calls[0].contains("from=Some(\"8:orgid:other\")"));
+    assert_eq!(
+        hits.len(),
+        1,
+        "the blocked chat's and the channel's hits are dropped"
+    );
+    assert_eq!(hits[0].conversation_id, ALLOWED);
+    assert!(
+        !h.fake.fetched(BLOCKED),
+        "the blocked chat was never searched by itself"
+    );
+}
+
+#[tokio::test]
+async fn search_over_many_allowed_chats_reads_at_most_three_global_pages() {
+    let h = harness();
+    for n in 0..11 {
+        h.allow(&format!("19:many{n}@thread.v2"), Level::Read);
+    }
+    h.fake
+        .search_more
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let call = h.gw.begin("search_messages").unwrap();
+    let req = SearchRequest {
+        query: "x",
+        in_chat: None,
+        from_mri: None,
+        limit: 10,
+    };
+    let hits = h.gw.search(&call, req).await.unwrap();
+    assert!(
+        hits.is_empty(),
+        "the fake only has hits in chats that are not allowed"
+    );
+    let searches = h
+        .fake
+        .calls()
+        .iter()
+        .filter(|c| c.starts_with("search"))
+        .count();
+    assert_eq!(searches, 3);
+}
+
+#[tokio::test]
+async fn search_in_a_few_allowed_channels_keeps_their_posts_and_replies_only() {
+    let h = harness();
+    h.allow(CHANNEL, Level::Read);
+    let call = h.gw.begin("search_messages").unwrap();
+    let req = SearchRequest {
+        query: "x",
+        in_chat: None,
+        from_mri: None,
+        limit: 10,
+    };
+    let hits = h.gw.search(&call, req).await.unwrap();
+    let calls = h.fake.calls();
+    assert_eq!(calls.len(), 1);
+    assert!(
+        calls[0].contains(&format!("in=Some({CHANNEL:?})")),
+        "{calls:?}"
+    );
+    let got: Vec<_> = hits
+        .iter()
+        .map(|h| (h.conversation_id.as_str(), h.root_id.as_str()))
+        .collect();
+    assert_eq!(got, [(CHANNEL, ""), (CHANNEL, ROOT)], "a post and a reply");
+    assert!(!h.fake.fetched(CHANNEL_BLOCKED));
+}
+
+#[tokio::test]
+async fn global_search_keeps_allowed_channels_and_drops_blocked_ones() {
+    let h = harness();
+    for n in 0..11 {
+        h.allow(&format!("19:many{n}@thread.v2"), Level::Read);
+    }
+    h.allow(CHANNEL, Level::Read);
+    let call = h.gw.begin("search_messages").unwrap();
+    let req = SearchRequest {
+        query: "x",
+        in_chat: None,
+        from_mri: None,
+        limit: 10,
+    };
+    let hits = h.gw.search(&call, req).await.unwrap();
+    assert!(
+        h.fake.calls().iter().all(|c| c.contains("in=None")),
+        "{:?}",
+        h.fake.calls()
+    );
+    assert_eq!(hits.len(), 2);
+    assert!(
+        hits.iter().all(|h| h.conversation_id == CHANNEL),
+        "{hits:?}"
+    );
+}
+
+#[tokio::test]
+async fn search_in_one_channel_or_thread_searches_the_channel() {
+    let h = harness();
+    h.allow(CHANNEL, Level::Read);
+    let call = h.gw.begin("search_messages").unwrap();
+    assert_eq!(
+        h.gw.call_conversation(&call, CHANNEL_BLOCKED).unwrap_err(),
+        REFUSAL
+    );
+    assert!(h.fake.calls().is_empty(), "refused before any network call");
+    for id in [CHANNEL.to_string(), thread_of(CHANNEL, ROOT)] {
+        let p = h.gw.call_conversation(&call, &id).unwrap();
+        let req = SearchRequest {
+            query: "x",
+            in_chat: Some(&p),
+            from_mri: None,
+            limit: 10,
+        };
+        let hits = h.gw.search(&call, req).await.unwrap();
+        assert_eq!(hits.len(), 2, "{id}");
+        assert!(hits.iter().all(|h| h.conversation_id == CHANNEL));
+    }
+    let calls = h.fake.calls();
+    assert_eq!(calls.len(), 2);
+    assert!(
+        calls
+            .iter()
+            .all(|c| c.contains(&format!("in=Some({CHANNEL:?})"))),
+        "the thread searches its channel: {calls:?}"
+    );
+}
+
+#[tokio::test]
+async fn search_in_one_chat_needs_its_permit_and_stays_in_it() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    let call = h.gw.begin("search_messages").unwrap();
+    assert_eq!(h.gw.call_conversation(&call, BLOCKED).unwrap_err(), REFUSAL);
+    assert!(h.fake.calls().is_empty(), "refused before any network call");
+    let p = h.gw.call_conversation(&call, ALLOWED).unwrap();
+    let req = SearchRequest {
+        query: "x",
+        in_chat: Some(&p),
+        from_mri: None,
+        limit: 10,
+    };
+    let hits = h.gw.search(&call, req).await.unwrap();
+    assert!(hits.iter().all(|h| h.conversation_id == ALLOWED));
+}
+
+// --- fixed error texts ---
+
+#[test]
+fn a_service_error_becomes_one_of_a_few_fixed_texts() {
+    use teams_proto::Error as E;
+    let status = |s: u16| E::Status {
+        context: "chat",
+        status: s,
+        body: "SECRET BODY 19:blocked@thread.v2".into(),
+        retry_after: None,
+    };
+    assert_eq!(service_error(&status(429)), ServiceError::Throttled);
+    assert_eq!(service_error(&status(401)), ServiceError::SignedOut);
+    assert_eq!(service_error(&status(403)), ServiceError::NotAllowed);
+    assert_eq!(service_error(&status(404)), ServiceError::NotFound);
+    assert_eq!(service_error(&status(500)), ServiceError::Unavailable);
+    assert_eq!(service_error(&E::NotSignedIn), ServiceError::SignedOut);
+    assert_eq!(
+        service_error(&E::NotMember { context: "x" }),
+        ServiceError::NotAllowed
+    );
+    assert_eq!(
+        service_error(&E::Protocol("19:blocked@thread.v2".into())),
+        ServiceError::Unavailable
+    );
+    // A download over its cap (the text `Client::bytes` gives) is its own fixed text.
+    assert_eq!(
+        service_error(&E::Protocol(format!(
+            "{} 10485760 bytes",
+            teams_proto::client::DOWNLOAD_TOO_LARGE
+        ))),
+        ServiceError::TooLarge
+    );
+    for e in [
+        ServiceError::SignedOut,
+        ServiceError::Throttled,
+        ServiceError::NotAllowed,
+        ServiceError::NotFound,
+        ServiceError::Unavailable,
+        ServiceError::TooLarge,
+    ] {
+        let t = e.text();
+        assert!(!t.contains("SECRET") && !t.contains("19:"), "{t}");
+    }
+}
+
+#[test]
+fn the_service_error_texts_are_pinned() {
+    assert_eq!(
+        ServiceError::SignedOut.text(),
+        "Teams did not accept the saved sign-in. Ask the user to sign in again in IronTeams."
+    );
+    assert_eq!(
+        ServiceError::Throttled.text(),
+        "Teams is limiting requests. Wait a moment and try again."
+    );
+    assert_eq!(
+        ServiceError::NotAllowed.text(),
+        "Teams did not allow this request."
+    );
+    assert_eq!(
+        ServiceError::NotFound.text(),
+        "Teams does not have that item."
+    );
+    assert_eq!(
+        ServiceError::Unavailable.text(),
+        "Teams could not be reached or gave an unexpected answer. Try again later."
+    );
+    assert_eq!(
+        REFUSAL_LOG,
+        "The access log could not be written, so this call was not run. Ask the user to check the IronTeams data folder."
+    );
+    assert_eq!(ServiceError::TooLarge.text(), ATTACHMENT_TOO_LARGE);
+}
+
+#[test]
+fn the_attachment_texts_are_pinned_and_name_nothing() {
+    assert_eq!(
+        ATTACHMENT_TOO_LARGE,
+        "The attachment is too large for IronTeams to give to AI."
+    );
+    assert_eq!(ATTACHMENT_UNREADABLE, "The attachment could not be opened.");
+    assert_eq!(
+        ATTACHMENT_LATER,
+        "Opening files and voice messages is not available in this version of IronTeams; only images can be opened."
+    );
+    assert_eq!(AttachmentFailure::TooLarge.text(), ATTACHMENT_TOO_LARGE);
+    assert_eq!(AttachmentFailure::Unreadable.text(), ATTACHMENT_UNREADABLE);
+}
+
+// --- attachments ---
+
+#[test]
+fn the_attachments_permit_is_for_a_chat_only() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    h.allow(CHANNEL, Level::Read);
+    let scope = h.scope.clone();
+    h.set(|p| {
+        let s = p.scope_entry(&scope);
+        assert!(s.set_attachments(ALLOWED, true).unwrap());
+        // Only a hand-edited file holds this for a channel: still refused in this version.
+        assert!(s.set_attachments(CHANNEL, true).unwrap());
+    });
+    let p = h.gw.chat_attachments("read_attachment", ALLOWED).unwrap();
+    assert_eq!(p.need(), Need::Attachments);
+    assert_eq!(p.chat_id(), Some(ALLOWED));
+    assert!(h.gw.attachments_shared(&chat(ALLOWED)));
+    let thread = thread_of(CHANNEL, ROOT);
+    for id in [CHANNEL, thread.as_str()] {
+        assert_eq!(
+            h.gw.chat_attachments("read_attachment", id).unwrap_err(),
+            REFUSAL,
+            "{id}"
+        );
+    }
+    assert!(!h.gw.attachments_shared(&Resource::Channel(CHANNEL.into())));
+    // The channel refusals are logged as blocked, by the channel's hash.
+    let log = h.log();
+    assert_eq!(log.len(), 3);
+    assert_eq!(log[0]["decision"], "allowed");
+    for l in &log[1..] {
+        assert_eq!(l["decision"], "blocked");
+        assert_eq!(l["hashes"][0], hash_id(CHANNEL));
+    }
+    assert!(h.fake.calls().is_empty());
+}
+
+#[test]
+fn a_read_permit_does_not_open_attachments() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    let p = h.gw.conversation("read_chat", ALLOWED).unwrap();
+    assert!(!h.gw.attachments_shared(p.resource()));
+    assert_eq!(
+        h.gw.attachment_not_available(&p, AttachmentKind::File, "6000"),
+        REFUSAL
+    );
+}
+
+#[tokio::test]
+async fn image_takes_an_attachments_permit_only() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    h.fake.attachments.store(true, Ordering::SeqCst);
+    let p = h.gw.conversation("read_chat", ALLOWED).unwrap();
+    let out = h.gw.image(&p, ATTACHMENT_MESSAGE, 1, |b| Ok(b.len())).await;
+    assert_eq!(out.unwrap_err(), REFUSAL);
+    assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
+}
+
+#[test]
+fn a_message_id_is_digits_only() {
+    assert_eq!(message_time("1700000000000"), Some(1_700_000_000_000));
+    for bad in [
+        "",
+        "abc",
+        "12a",
+        "-5",
+        " 12",
+        "123456789012345678901",
+        "1;2",
+    ] {
+        assert_eq!(message_time(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn the_start_up_message_counts_enabled_conversations() {
+    let h = harness();
+    assert_eq!(h.gw.enabled_count(), Some(0));
+    h.allow(ALLOWED, Level::Read);
+    h.allow(NOTES, Level::Read);
+    assert_eq!(h.gw.enabled_count(), Some(2));
+    std::fs::write(h.state_path(), b"{broken").unwrap();
+    assert_eq!(h.gw.enabled_count(), None);
+}
+
+// --- the notice for an account that had a legacy allow-list entry ---
+
+#[test]
+fn the_nothing_enabled_text_is_pinned() {
+    assert_eq!(
+        NOTHING_ENABLED,
+        "AI access is active, but no conversation is enabled."
+    );
+}
+
+#[test]
+fn only_an_account_with_a_legacy_entry_gets_the_note_and_only_while_nothing_is_enabled() {
+    let plain = harness();
+    assert_eq!(plain.gw.nothing_enabled_note(), None, "no legacy entry");
+
+    let h = harness_with_legacy_notice();
+    assert_eq!(
+        h.gw.nothing_enabled_note(),
+        Some(NOTHING_ENABLED),
+        "no state file yet"
+    );
+    h.allow(ALLOWED, Level::Read);
+    assert_eq!(h.gw.nothing_enabled_note(), None);
+    let scope = h.scope.clone();
+    h.set(|p| {
+        p.scope_entry(&scope)
+            .set_conversation(ALLOWED, None)
+            .unwrap();
+    });
+    assert_eq!(
+        h.gw.nothing_enabled_note(),
+        Some(NOTHING_ENABLED),
+        "a scope with an empty list"
+    );
+    // The notice speaks of the account's own scope: another user's scope under the same key is
+    // not it.
+    let other = ScopeId::new("work", "tenant-1", "someone-else");
+    h.set(|p| {
+        p.scope_entry(&other)
+            .set_conversation(ALLOWED, Some(Level::Read))
+            .unwrap();
+    });
+    assert_eq!(h.gw.nothing_enabled_note(), Some(NOTHING_ENABLED));
+}
+
+#[test]
+fn unreadable_settings_give_no_note_because_the_call_is_refused_anyway() {
+    let h = harness_with_legacy_notice();
+    // No policy was written yet, so the config directory does not exist.
+    std::fs::create_dir_all(h.state_path().parent().unwrap()).unwrap();
+    std::fs::write(h.state_path(), b"{broken").unwrap();
+    assert_eq!(h.gw.nothing_enabled_note(), None);
+}

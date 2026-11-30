@@ -35,6 +35,8 @@ impl Engine {
                     let e = self.clone();
                     tokio::spawn(async move { e.flush_outbox(true).await });
                     if was_disconnected {
+                        // A chat opened while offline reads what it waited for.
+                        self.chat_online_reads();
                         // Catch up on anything missed while offline.
                         self.on_activity_event();
                         let e = self.clone();
@@ -59,6 +61,12 @@ impl Engine {
                 TrouterEvent::Event(ev) => self.on_event(*ev),
             }
         }
+    }
+
+    /// Tests: a message pushed live, as the live connection delivers it.
+    #[cfg(test)]
+    pub(crate) fn test_live_message(self: &Arc<Self>, m: Message) {
+        self.on_message(m);
     }
 
     fn on_event(self: &Arc<Self>, ev: Event) {
@@ -144,8 +152,14 @@ impl Engine {
             }
             v.typing.stop(&m.conversation_id, &m.sender_mri);
             let follow = follow_new_message(v.at_bottom, mine);
-            if follow {
-                v.at_bottom = true;
+            if !v.window.is_anchored() {
+                if follow {
+                    v.at_bottom = true;
+                }
+            } else if follow && v.current.as_deref() == Some(m.conversation_id.as_str()) {
+                // My own message, in a chat whose window is anchored on an older one: back to the
+                // newest rows (others' messages are counted on the jump button instead).
+                v.back_to_newest();
             }
             (
                 v.current.as_deref() == Some(m.conversation_id.as_str()),
