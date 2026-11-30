@@ -58,7 +58,7 @@ export component ChatFindBar inherits Rectangle {
                 accessible-role: text;
                 accessible-label: self.text;
             }
-            IconButton { icon: @image-url("../icons/chevron-down.svg"); tooltip: "Previous match"; y: 6px; size: 32px; clicked => { FindStore.command("find-prev", ""); } }
+            IconButton { icon: @image-url("../icons/chevron-up.svg"); tooltip: "Previous match"; y: 6px; size: 32px; clicked => { FindStore.command("find-prev", ""); } }
             IconButton { icon: @image-url("../icons/chevron-down.svg"); tooltip: "Next match"; y: 6px; size: 32px; clicked => { FindStore.command("find-next", ""); } }
             IconButton { icon: @image-url("../icons/close.svg"); tooltip: "Close find"; y: 6px; size: 32px; clicked => { FindStore.command("find-close", ""); } }
         }

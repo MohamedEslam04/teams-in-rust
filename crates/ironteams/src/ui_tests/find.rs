@@ -262,6 +262,32 @@ fn find_in_chat_steps_through_the_matches_and_highlights_each() {
     assert!(!fs(&h.app).get_chat_find_open());
 }
 
+/// The two step buttons of the find bar must not look alike: "Previous match" points up and
+/// "Next match" down. Both once used the down chevron (the window offers no way to read an
+/// icon back, so the bar's source is checked).
+#[test]
+fn the_find_bar_step_buttons_point_up_and_down() {
+    let bar = include_str!("../../ui/organisms/chat_find_bar.slint");
+    let icon_of = |tooltip: &str| {
+        let line = bar
+            .lines()
+            .find(|l| l.contains(&format!("tooltip: \"{tooltip}\"")))
+            .unwrap_or_else(|| panic!("no button with the tooltip {tooltip}"));
+        let from = line.find("icons/").expect("an icon") + "icons/".len();
+        let end = line[from..].find(".svg").expect("an svg") + from;
+        line[from..end].to_string()
+    };
+    assert_eq!(icon_of("Previous match"), "chevron-up");
+    assert_eq!(icon_of("Next match"), "chevron-down");
+    assert!(
+        std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/ui/icons/chevron-up.svg"
+        ))
+        .exists()
+    );
+}
+
 #[test]
 fn find_in_channel_has_its_own_label_and_finds_posts() {
     let h = Harness::new();
@@ -275,6 +301,151 @@ fn find_in_channel_has_its_own_label_and_finds_posts() {
         flashed(&h.app)[0].contains("all-hands"),
         "{:?}",
         flashed(&h.app)
+    );
+}
+
+const TECH: &str = "19:tech@thread.tacv2";
+
+/// The tech channel with 30 posts by "Poster 0" (the oldest) to "Poster 29"; the oldest holds
+/// `text`.
+fn long_channel(text: &str) -> Harness {
+    let store = Store::open_in_memory().unwrap();
+    demo::seed(&store, teams_proto::time::now_ms()).unwrap();
+    let now = teams_proto::time::now_ms();
+    for i in 0..30i64 {
+        store
+            .upsert_message(&MessageRow {
+                id: format!("{}", 3000 + i),
+                conversation_id: TECH.into(),
+                parent_id: None,
+                sender_mri: format!("8:orgid:00000000-0000-0000-0000-0000000001{i:02}"),
+                sender_name: format!("Poster {i}"),
+                compose_ms: now - 600_000 + i * 1000,
+                edited_ms: None,
+                deleted: false,
+                message_type: "RichText/Html".into(),
+                content_html: if i == 0 {
+                    format!("<p>{text}</p>")
+                } else {
+                    format!("<p>post number {i}</p>")
+                },
+                client_message_id: None,
+                reactions_json: "{}".into(),
+            })
+            .unwrap();
+    }
+    let h = Harness::with_store(store);
+    h.runner()(Cmd::SelectChannel(
+        TECH.into(),
+        "Contoso Ltd. › tech only".into(),
+    ));
+    h
+}
+
+/// Whether the post card by `name` is drawn inside the Posts tab.
+fn post_on_screen(app: &AppWindow, name: &str) -> bool {
+    let posts = ElementHandle::find_by_element_type_name(app, "ChannelPosts")
+        .next()
+        .expect("the Posts tab");
+    let (top, bottom) = (
+        posts.absolute_position().y,
+        posts.absolute_position().y + posts.size().height,
+    );
+    posts
+        .query_descendants()
+        .match_accessible_label(format!("Open profile of {name}"))
+        .find_all()
+        .iter()
+        .any(|e| {
+            let y = e.absolute_position().y;
+            y >= top && y < bottom
+        })
+}
+
+fn settle_posts() {
+    for ms in [16, 16, 200, 16, 50, 16] {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(ms));
+    }
+}
+
+/// Find in channel scrolls the Posts tab to the post that holds the match and highlights its
+/// card, with the newest posts at the bottom and with "See new posts at top". The jump once moved
+/// only the chat list, which the Posts tab hides, so "1 of 1" showed over posts without the word.
+#[test]
+fn find_in_channel_scrolls_the_posts_to_the_post_with_the_match() {
+    for newest_top in [false, true] {
+        let h = long_channel("the zebrafish archive");
+        wire(&h);
+        if newest_top {
+            h.runner()(Cmd::Channels(crate::backend::ChannelCmd::Order(true)));
+        }
+        settle_posts();
+        assert!(
+            !post_on_screen(&h.app, "Poster 0"),
+            "newest_top {newest_top}: the oldest post starts out of view"
+        );
+        click(&labelled(&h.app, "Find in channel"));
+        h.runner()(Cmd::Find(FindCmd::FindQuery("zebrafish".into())));
+        settle_posts();
+        assert_eq!(fs(&h.app).get_chat_find_count(), 1);
+        assert!(
+            post_on_screen(&h.app, "Poster 0"),
+            "newest_top {newest_top}: the card of the match is scrolled into view"
+        );
+        let lit: Vec<String> = h
+            .app
+            .global::<crate::ChannelStore>()
+            .get_posts()
+            .iter()
+            .filter(|p| p.post.flash)
+            .map(|p| p.post.id.to_string())
+            .collect();
+        assert_eq!(
+            lit,
+            ["3000"],
+            "newest_top {newest_top}: the card is highlighted"
+        );
+    }
+}
+
+/// From a reply's match (shown in its thread) back to a post's: the Posts tab is built again in
+/// the render that lands on the post, after the jump was sent, and still scrolls to the card.
+#[test]
+fn find_in_channel_from_a_reply_back_to_a_post_scrolls_the_posts() {
+    let h = long_channel("the zebrafish archive");
+    h.engine.test_store(|st| {
+        st.upsert_message(&MessageRow {
+            id: "4000".into(),
+            conversation_id: TECH.into(),
+            parent_id: Some("3029".into()),
+            sender_mri: "8:orgid:00000000-0000-0000-0000-000000000003".into(),
+            sender_name: "Sara Hassan".into(),
+            compose_ms: teams_proto::time::now_ms() - 1000,
+            edited_ms: None,
+            deleted: false,
+            message_type: "RichText/Html".into(),
+            content_html: "<p>a zebrafish reply</p>".into(),
+            client_message_id: None,
+            reactions_json: "{}".into(),
+        })
+        .unwrap();
+    });
+    wire(&h);
+    settle_posts();
+    click(&labelled(&h.app, "Find in channel"));
+    h.runner()(Cmd::Find(FindCmd::FindQuery("zebrafish".into())));
+    settle_posts();
+    assert_eq!(fs(&h.app).get_chat_find_count(), 2);
+    assert_eq!(
+        fs(&h.app).get_chat_find_index(),
+        2,
+        "the reply, the newest match, comes first"
+    );
+    h.runner()(Cmd::Find(FindCmd::FindPrev));
+    settle_posts();
+    assert!(
+        post_on_screen(&h.app, "Poster 0"),
+        "the card of the post's match is scrolled into view"
     );
 }
 

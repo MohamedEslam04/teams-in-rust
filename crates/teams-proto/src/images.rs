@@ -283,6 +283,33 @@ pub fn message_images(html: &str, files: &[FileRef]) -> Vec<ImageRef> {
     out
 }
 
+/// Whether an attached file is a picture the chat draws inline: a type the app can decode (the
+/// posted file type, else the extension of its name) on a OneDrive or SharePoint address. Other
+/// hosts are not fetched on their own, and other formats keep the plain file card.
+pub fn is_previewable_file(name: &str, file_type: &str, url: &str) -> bool {
+    let decodable = |ext: &str| {
+        matches!(
+            ext.to_ascii_lowercase().as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"
+        )
+    };
+    (decodable(file_type) || decodable(extension_of(name))) && is_sharepoint_url(url)
+}
+
+/// The reference [`fetch`] needs for the file at a OneDrive or SharePoint address (Graph
+/// `shares`), `None` for any other address.
+pub fn shared_file_ref(url: &str) -> Option<ImageRef> {
+    let host = classify(url).filter(|h| matches!(h, ImageHost::SharePoint(_)))?;
+    Some(ImageRef {
+        url: url.to_string(),
+        host,
+        object_id: None,
+        width: None,
+        height: None,
+        name: None,
+    })
+}
+
 fn extension_of(name: &str) -> &str {
     name.rsplit_once('.').map_or("", |(_, e)| e)
 }
@@ -1157,6 +1184,51 @@ mod tests {
             graph_share_content_url("https://contoso.sharepoint.com/a b"),
             "https://graph.microsoft.com/v1.0/shares/u!aHR0cHM6Ly9jb250b3NvLnNoYXJlcG9pbnQuY29tL2EgYg/driveItem/content"
         );
+    }
+
+    #[test]
+    fn image_files_on_sharepoint_get_an_inline_preview() {
+        let sp = "https://contoso-my.sharepoint.com/personal/ann/Documents/Microsoft%20Teams%20Chat%20Files/Screenshot_20261130_103346.png";
+        // The posted type, or the name's extension when the type is empty; any case.
+        assert!(is_previewable_file(
+            "Screenshot_20261130_103346.png",
+            "png",
+            sp
+        ));
+        assert!(is_previewable_file("Photo.JPG", "", sp));
+        assert!(is_previewable_file("a.bin", "jpeg", sp));
+        for ext in ["png", "jpg", "jpeg", "gif", "webp", "bmp"] {
+            assert!(is_previewable_file(&format!("x.{ext}"), ext, sp), "{ext}");
+        }
+        // Documents and formats the app cannot decode keep the file card.
+        assert!(!is_previewable_file("plan.docx", "docx", sp));
+        assert!(!is_previewable_file("logo.svg", "svg", sp));
+        assert!(!is_previewable_file("scan.heic", "heic", sp));
+        assert!(!is_previewable_file("noext", "", sp));
+        // Only files of OneDrive and SharePoint are fetched with our credential.
+        assert!(!is_previewable_file(
+            "a.png",
+            "png",
+            "https://example.com/a.png"
+        ));
+        assert!(!is_previewable_file(
+            "a.png",
+            "png",
+            "http://contoso.sharepoint.com/a.png"
+        ));
+    }
+
+    #[test]
+    fn a_shared_file_reference_exists_for_sharepoint_addresses_only() {
+        let url = "https://contoso.sharepoint.com/sites/t/Shared%20Documents/a.png";
+        let r = shared_file_ref(url).expect("a SharePoint file");
+        assert_eq!(r.url, url);
+        assert_eq!(
+            r.host,
+            ImageHost::SharePoint("contoso.sharepoint.com".into())
+        );
+        assert_eq!(shared_file_ref("https://example.com/a.png"), None);
+        assert_eq!(shared_file_ref(AMS), None);
     }
 
     #[test]

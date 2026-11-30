@@ -24,7 +24,7 @@ diag = { version = "0.0.0", path = "../diag" }
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 emoji = { version = "0.0.0", path = "../emoji" }
 iana-time-zone = "0.1.65"
-image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 notify-rust = "4.19.0"
 onedrive = { version = "0.0.0", path = "../onedrive" }
 open = "5.4.5"

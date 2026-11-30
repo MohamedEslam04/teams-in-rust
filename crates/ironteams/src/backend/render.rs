@@ -28,6 +28,28 @@ const RENDER_DEBOUNCE: Duration = Duration::from_millis(120);
 /// Tries at one inline image, the first included, before the message keeps its fallback.
 const INLINE_ATTEMPTS: u32 = 3;
 
+/// The addresses of a message's attached files that are pictures drawn inline (the stored `f`
+/// list of its properties), in order.
+fn preview_files(props: &Value) -> Vec<String> {
+    let text = |f: &Value, key: &str| {
+        f.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    props
+        .get("f")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|f| {
+            let url = f.get("url")?.as_str()?;
+            teams_proto::images::is_previewable_file(&text(f, "name"), &text(f, "type"), url)
+                .then(|| url.to_string())
+        })
+        .collect()
+}
+
 /// Whether a download failed because the answer is over the size cap.
 fn is_too_large(err: &teams_proto::Error) -> bool {
     matches!(err, teams_proto::Error::Protocol(m) if m.starts_with(teams_proto::client::DOWNLOAD_TOO_LARGE))
@@ -560,6 +582,18 @@ impl Engine {
     async fn fetch_inline_image(&self, url: &str) -> teams_proto::Result<Vec<u8>> {
         if teams_proto::ams::is_ams_url(url) {
             self.client.download_image(url).await
+        } else if let Some(file) = teams_proto::images::shared_file_ref(url) {
+            // An image file attached from OneDrive or SharePoint: the plain download below sends no
+            // credential to that host. The viewer's fetch (Graph `shares`, then the SharePoint
+            // bearer) opens the same file with the token the Files view already uses.
+            let bytes = teams_proto::images::fetch(&self.client, &file).await?.bytes;
+            if bytes.len() > INLINE_MAX_BYTES {
+                return Err(teams_proto::Error::Protocol(format!(
+                    "{} {INLINE_MAX_BYTES} bytes",
+                    teams_proto::client::DOWNLOAD_TOO_LARGE
+                )));
+            }
+            Ok(bytes)
         } else {
             self.client.bytes(url, &[], INLINE_MAX_BYTES).await
         }
@@ -1334,18 +1368,27 @@ impl Engine {
                     self.grid_images(&pics, close)
                 })
                 .collect();
-            let (images, grid_w, grid_h) = if image_runs.is_empty() {
-                self.grid_images(&parsed.images, close)
-            } else {
-                let rest: Vec<_> = parsed
-                    .images
-                    .iter()
-                    .zip(&under)
-                    .filter(|(_, left)| **left)
-                    .map(|(pic, _)| pic.clone())
-                    .collect();
-                self.grid_images(&rest, close)
-            };
+            let mut shown: Vec<_> = parsed
+                .images
+                .iter()
+                .zip(&under)
+                .filter(|(_, left)| **left)
+                .map(|(pic, _)| pic.clone())
+                .collect();
+            // An image file (a PNG sent as a file, not pasted) is drawn like a pasted picture,
+            // after them in the grid under the text, in the order the viewer lists them. It joins
+            // the grid only once it has decoded: a file that cannot be read (no access, too large)
+            // keeps just its file card instead of a placeholder that never fills. The card stays
+            // for the file actions.
+            for url in preview_files(props) {
+                if close {
+                    self.inline_image(&url);
+                }
+                if self.image_dims(&url).is_some() {
+                    shown.push((url, None, None));
+                }
+            }
+            let (images, grid_w, grid_h) = self.grid_images(&shown, close);
             let has_text = !r.deleted && system.is_none() && !parsed.plain.trim().is_empty();
             let tr = self.translate_view(
                 &r.id,
@@ -1529,6 +1572,23 @@ mod tests {
         )));
         assert!(!is_permanent(&Error::NotSignedIn));
         assert!(!is_permanent(&Error::Protocol("something else".into())));
+    }
+
+    #[test]
+    fn only_image_files_on_sharepoint_are_previewed_inline() {
+        let sp = "https://contoso-my.sharepoint.com/personal/ann/Documents/";
+        let props = serde_json::json!({"f": [
+            {"name": "Screenshot_20261130_103346.png", "url": format!("{sp}shot.png"), "type": "png"},
+            {"name": "plan.docx", "url": format!("{sp}plan.docx"), "type": "docx"},
+            {"name": "photo.JPG", "url": format!("{sp}photo.jpg"), "type": ""},
+            {"name": "web.png", "url": "https://example.com/web.png", "type": "png"},
+            {"name": "no url", "type": "png"},
+        ]});
+        assert_eq!(
+            preview_files(&props),
+            vec![format!("{sp}shot.png"), format!("{sp}photo.jpg")]
+        );
+        assert!(preview_files(&serde_json::json!({})).is_empty());
     }
 
     #[test]
