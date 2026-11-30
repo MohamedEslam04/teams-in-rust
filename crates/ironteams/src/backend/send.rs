@@ -491,7 +491,7 @@ mod tests {
         let conv = "48:notes";
         let (e, window) = engine(ConvKind::Notes, conv);
         let voice = r#"<p><b>🎤 Voice message · 0:13</b></p><p><a href="kelma-media:https://x.example/v1/objects/0-a/views/audio">▶ Play</a></p>"#;
-        let clip = r#"<p>clip</p><video src="https://x.example/v.mp4"></video>"#;
+        let clip = r#"<p><b>🎬 Video · 0:05</b></p><p><a href="kelma-media:https://x.example/v1/objects/0-b/views/video">▶ Play</a></p>"#;
         for (id, html) in [("v1", voice), ("c1", clip), ("t1", "<p>words</p>")] {
             e.store
                 .lock()
