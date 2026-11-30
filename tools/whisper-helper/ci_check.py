@@ -142,10 +142,10 @@ def check(args):
     print(r.stdout.decode("utf-8", "replace"))
     expect(r.returncode == 0, "--self-test exits 0")
 
-    # 3. --list-devices: 0 (devices, then done) or 4 (no GPU runtime), within 30 s
+    # 3. --list-devices: 0 (devices, then done) or 4 (no GPU runtime), within 30 s (--list-timeout)
     t = time.monotonic()
     try:
-        r = run("--list-devices", timeout=30)
+        r = run("--list-devices", timeout=args.list_timeout)
     except subprocess.TimeoutExpired:
         # Diagnose: how long does it really take, and what does it say?
         t = time.monotonic()
@@ -157,7 +157,7 @@ def check(args):
         print(f"--list-devices without a time limit: {msg}")
         print("stdout:", (r.stdout or b"").decode("utf-8", "replace"))
         print("stderr:", (r.stderr or b"").decode("utf-8", "replace")[-4000:])
-        raise Failed("--list-devices took more than 30 s")
+        raise Failed(f"--list-devices took more than {args.list_timeout} s")
     print(f"--list-devices: {time.monotonic() - t:.1f} s")
     objs = parse_lines(r.stdout)
     print(json.dumps(objs, ensure_ascii=False))
@@ -179,14 +179,17 @@ def check(args):
     segs, done = check_job(code, parsed, "silence")
     expect(not segs and done["speech_ms"] == 0, "silence: no segment, speech_ms 0")
 
-    # 5. The ~60 s fixture: segments before done, the first before half of the total time
+    # 5. The ~60 s fixture: segments before done, the first before half of the total time. Times
+    #    count from `ready`: model loading is reported apart (load_ms), and on a Metal build it
+    #    includes compiling the Metal library, which takes 30+ s on a paravirtual CI GPU.
     code, parsed = run_job(args, fx("long.f32"))
     segs, done = check_job(code, parsed, "long")
     expect(len(segs) > 0 and done["speech_ms"] > 0, "long: segments and speech")
     expect("".join(s["text"] for s in segs).strip() != "", "long: some text")
-    t_first = next(t for t, o in parsed if o["t"] == "segment")
-    t_done = parsed[-1][0]
-    expect(t_first < t_done / 2, f"long: first segment at {t_first:.1f} s, before half of {t_done:.1f} s")
+    t_ready = parsed[0][0]
+    t_first = next(t for t, o in parsed if o["t"] == "segment") - t_ready
+    t_done = parsed[-1][0] - t_ready
+    expect(t_first < t_done / 2, f"long: first segment at {t_first:.1f} s after ready, before half of {t_done:.1f} s")
     chunk_ends = sum(1 for _, o in parsed if o["t"] == "progress")
     expect(chunk_ends >= 2, f"long: chunked ({chunk_ends} chunks)")
 
@@ -212,6 +215,7 @@ def main():
     c.add_argument("--fixtures", required=True)
     c.add_argument("--version", required=True)
     c.add_argument("--language", default="en")
+    c.add_argument("--list-timeout", type=int, default=30)
     args = p.parse_args()
     if args.cmd == "fixtures":
         fixtures(args.wav, args.out)
