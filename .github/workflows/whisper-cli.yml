@@ -1,0 +1,39 @@
+# Builds whisper.cpp's whisper-cli (CPU only, AVX2) for the local speech-to-text probe
+# (docs/egm/stt_probe_plan.md). Not part of the product build.
+name: whisper-cli probe
+
+on:
+  push:
+    branches: ['ci/whisper-cli-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ggml-org/whisper.cpp
+          # v1.9.6
+          ref: 96ec4d9823e9d0211944172da35f9f29134af990
+      # GGML_NATIVE off: the runner's CPU may have AVX-512, the target (i5-12450HX) does not.
+      - run: >
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
+          -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON
+          -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF
+      - run: cmake --build build -j --target whisper-cli
+      - run: |
+          strip build/bin/whisper-cli
+          ldd build/bin/whisper-cli
+          build/bin/whisper-cli --help 2>&1 | head -3
+          (cd build/bin && sha256sum whisper-cli) | tee build/bin/whisper-cli.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: whisper-cli-linux-x64-avx2
+          path: |
+            build/bin/whisper-cli
+            build/bin/whisper-cli.sha256
