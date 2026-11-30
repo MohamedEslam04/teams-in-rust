@@ -11,6 +11,8 @@ publish = false
 # Never name teams-proto, store, session, voice, ironteams or slint here: scripts/check-stt-layers.sh
 # fails the build (docs/designs/speech-to-text.md, slice 3).
 rubato = { version = "5.1.0", optional = true }
+# The version `store` uses, so one SQLite is linked.
+rusqlite = { version = "0.43", features = ["bundled"], optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
@@ -24,7 +26,9 @@ libc = { version = "0.2.191", optional = true }
 tempfile = "3.27.0"
 
 [features]
-default = ["engine"]
+default = ["db", "engine"]
+# The transcripts database (`db`); needs only `rusqlite`, so `crates/mcp` can take it alone.
+db = ["dep:rusqlite"]
 # The helper runner, the resampler, the pinned downloads table, the rules and the speed test.
 engine = ["dep:rubato", "dep:libc"]
 
