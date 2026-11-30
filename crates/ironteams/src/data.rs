@@ -115,8 +115,16 @@ pub struct VoiceData {
     pub unplayed: bool,
     /// Fetching or decoding it failed.
     pub failed: bool,
-    /// Its transcription: `none` while it has no Whisper transcript.
+    /// Its transcription: `none`, `queued`, `running`, `done`, `no-speech` or `failed`.
     pub stt_state: &'static str,
+    /// Whisper's transcript: the segments so far while it runs, every one once done.
+    pub whisper: Vec<SegmentData>,
+    /// Whisper was unsure about the whole message (`stt::warn`).
+    pub stt_warn: bool,
+    /// How much of a running transcription is done, 0 to 100.
+    pub stt_progress: i32,
+    /// Why the last transcription failed (`stt_state` "failed").
+    pub stt_error: String,
     /// Teams' own transcript, shown as a preview while there is no Whisper transcript. Empty when
     /// Teams has none, the message is still being sent or it was deleted.
     pub teams: Vec<SegmentData>,

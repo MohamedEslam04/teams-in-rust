@@ -172,11 +172,18 @@ pub(super) fn with_server_note(c: &Ctl) -> Option<(String, NotificationSettings)
 }
 
 /// Deletes the cache folders of a removed account (`cache/accounts/<label>` and one per guest
-/// organisation), and its message cache unless the account that is active afterwards uses the
-/// same file (removing the only account leaves a fresh `default`).
+/// organisation), its transcripts files, and its message cache, each unless the account that is
+/// active afterwards uses the same file (removing the only account leaves a fresh `default`).
 pub(super) fn remove_account_cache(paths: &session::Paths, removed: &session::Account) {
-    let active = paths.load_config().ok().map(|c| c.active_token_key());
+    let now = paths.load_config().ok();
+    let active = now.as_ref().map(|c| c.active_token_key());
     crate::backend::remove_account_dirs(&paths.cache_dir, &removed.label, active.as_deref());
+    let transcripts = now.as_ref().map(|c| c.transcripts_file_name());
+    crate::backend::remove_account_transcripts(
+        &paths.data_dir,
+        &removed.label,
+        transcripts.as_deref(),
+    );
     let gone = session::Config {
         account: removed.label.clone(),
         tenant: removed.tenant.clone(),

@@ -95,6 +95,16 @@ pub(super) struct Install {
 }
 
 impl Install {
+    /// Every file is in place, so a voice message can be transcribed.
+    pub(super) fn installed(&self) -> bool {
+        self.installed
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_installed(&mut self, installed: bool) {
+        self.installed = installed;
+    }
+
     fn shown(&self) -> SpeechStatus {
         self.live
             .clone()
@@ -631,18 +641,35 @@ fn speed_test(layout: &Layout, builds: &[Build], cancel: &AtomicBool) -> Result<
 }
 
 impl Engine {
-    fn speech_layout(&self) -> Option<Layout> {
+    pub(super) fn speech_layout(&self) -> Option<Layout> {
         self.cache_paths().map(|p| Layout::new(p.data_dir))
     }
 
-    /// Draws the page from the state.
+    /// Draws the page from the state, and tells the voice-message rows whether they can
+    /// transcribe.
     fn push_speech(&self) {
-        let v = {
+        let (v, installed) = {
             let st = self.speech.lock().unwrap();
             let i = &st.install;
-            view(&i.shown(), i.installed, i.transcripts)
+            (view(&i.shown(), i.installed, i.transcripts), i.installed)
         };
         self.ui.settings_speech(v);
+        self.ui.speech_installed(installed);
+    }
+
+    /// At start: whether every file is in place, for the rows' Transcribe button. The page reads
+    /// the rest when it opens.
+    pub(super) async fn speech_read_installed(self: &Arc<Self>) {
+        let Some(layout) = self.speech_layout() else {
+            return;
+        };
+        let complete = tokio::task::spawn_blocking(move || {
+            Files::read(&layout, &helpers_here(), &pins::MODEL, &pins::VAD_MODEL).complete()
+        })
+        .await
+        .unwrap_or(false);
+        self.speech.lock().unwrap().install.installed = complete;
+        self.ui.speech_installed(complete);
     }
 
     fn set_live(&self, live: Option<SpeechStatus>) {

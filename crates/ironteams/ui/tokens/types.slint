@@ -75,10 +75,13 @@ export struct LinkCard { url: string, title: string, description: string, domain
 
 // A voice message in a chat row. `key` identifies it for the player (the media object id);
 // `peaks` is its waveform (placeholder bars until the recording has been fetched).
-// `stt-state` is its transcription ("none": no Whisper transcript). `teams-text` is Teams' own
-// transcript (shown while `has-teams` and `stt-state` is "none"); `rtl` runs the shown text right to
-// left. `can-transcribe` is false while the message is being sent.
-export struct VoiceItem { key: string, url: string, duration-ms: int, peaks: [float], unplayed: bool, failed: bool, stt-state: string, teams-text: styled-text, has-teams: bool, rtl: bool, can-transcribe: bool }
+// `stt-state` is its transcription: "none" (no Whisper transcript), "queued", "running", "done",
+// "no-speech" or "failed". `whisper-text` is Whisper's text (the segments so far while running),
+// `stt-warn` the warning that Whisper was unsure, `stt-progress` 0..100 while running and
+// `stt-error` why it failed. `teams-text` is Teams' own transcript (shown while `has-teams` and
+// Whisper's text is neither running nor done); `rtl` runs the shown text right to left.
+// `can-transcribe` is false while the message is being sent.
+export struct VoiceItem { key: string, url: string, duration-ms: int, peaks: [float], unplayed: bool, failed: bool, stt-state: string, whisper-text: styled-text, stt-warn: bool, stt-progress: int, stt-error: string, teams-text: styled-text, has-teams: bool, rtl: bool, can-transcribe: bool }
 
 // A video clip in a chat row (ui/organisms/video_clip.slint): `url` is its AMS video view, `thumb` its first
 // picture when known.

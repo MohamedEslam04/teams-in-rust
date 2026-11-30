@@ -139,6 +139,7 @@ pub use quit::{QUIT_WITHIN, QuitDone};
 pub use remind::{LaterData, RemindCmd, ReminderData, SnoozedData};
 pub use scheduled::ScheduledCmd;
 pub use speech::SpeechCmd;
+pub(crate) use speech::remove_account_transcripts;
 #[cfg(test)]
 pub(crate) use video_clips::RecordedClip;
 pub use video_clips::{ClipCamera, ClipCmd, ClipDevices};
@@ -787,6 +788,7 @@ impl Engine {
         crate::support::watchdog::start_runtime();
         self.push_prefs();
         self.mcp_access_start();
+        self.speech_start();
         self.load_saved_calendar();
         let e = self.clone();
         tokio::spawn(async move { e.render_loop().await });

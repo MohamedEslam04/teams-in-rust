@@ -29,8 +29,13 @@ pub enum Outcome {
 }
 
 /// Files of the data dir that belong in a backup: the caches and their WAL and SHM files.
+/// A message cache to back up and restore. The transcripts files are left out: a downgrade keeps
+/// them (an older IronTeams ignores them), and they are slow to rebuild.
 fn is_db_file(name: &str) -> bool {
-    name.ends_with(".sqlite") || name.ends_with(".sqlite-wal") || name.ends_with(".sqlite-shm")
+    !name.starts_with("transcripts")
+        && (name.ends_with(".sqlite")
+            || name.ends_with(".sqlite-wal")
+            || name.ends_with(".sqlite-shm"))
 }
 
 fn files(dir: &Path, keep: impl Fn(&str) -> bool) -> io::Result<Vec<PathBuf>> {
@@ -280,5 +285,34 @@ mod tests {
         let saved = p.data_dir.join("backup-2.0.0");
         assert_eq!(on_start(&p, "1.0.0").unwrap(), Outcome::BackedUp(saved));
         assert_eq!(read(p.data_dir.join("cache.sqlite")), "v2 schema");
+    }
+
+    #[test]
+    fn transcripts_files_are_neither_backed_up_nor_deleted_by_a_restore() {
+        for name in [
+            "transcripts.sqlite",
+            "transcripts-work.sqlite-wal",
+            "transcripts-work-00000000-0000-0000-0000-000000000001.sqlite-shm",
+        ] {
+            assert!(!is_db_file(name), "{name}");
+        }
+        for name in ["cache.sqlite", "cache-work.sqlite-wal", "cache.sqlite-shm"] {
+            assert!(is_db_file(name), "{name}");
+        }
+
+        let h = Home::new("transcripts");
+        let p = h.paths();
+        write(&p.data_dir, "cache.sqlite", "v1 schema");
+        on_start(&p, "1.0.0").unwrap();
+        on_start(&p, "1.1.0").unwrap();
+        write(&p.data_dir, "transcripts.sqlite", "made by 1.1.0");
+        write(&p.data_dir, "transcripts.sqlite-wal", "its wal");
+        let own = p.data_dir.join("backup-1.0.0");
+        assert_eq!(on_start(&p, "1.0.0").unwrap(), Outcome::Restored(own));
+        let newer = p.data_dir.join("backup-1.1.0/data");
+        assert!(newer.join("cache.sqlite").exists());
+        assert!(!newer.join("transcripts.sqlite").exists(), "not backed up");
+        assert_eq!(read(p.data_dir.join("transcripts.sqlite")), "made by 1.1.0");
+        assert_eq!(read(p.data_dir.join("transcripts.sqlite-wal")), "its wal");
     }
 }

@@ -21,10 +21,12 @@ pub mod speed;
 #[cfg(all(feature = "db", feature = "engine"))]
 pub mod summary;
 
-/// A message whose `mean_p` is below this shows one warning. Zero never warns: the real value
-/// comes from the D8 accuracy run (slice 7). Here rather than in `rules` so the `db`-only build
-/// (the MCP server) shows the same warning.
-pub const MEAN_P_WARN: f32 = 0.0;
+/// A message whose `mean_p` is below this shows one warning. A starting value, set in slice 7
+/// after gate D8 passed (docs/egm/stt_probe_plan.md, "Gate D8 results"): that run rated every clip
+/// usable and gave no threshold of its own, so the value is revisited once real messages show
+/// how `mean_p` spreads. Here rather than in `rules` so the `db`-only build (the MCP server)
+/// shows the same warning.
+pub const MEAN_P_WARN: f32 = 0.5;
 
 /// Whether a message's `mean_p` earns the one warning for the whole message.
 pub fn warn(mean_p: f32) -> bool {

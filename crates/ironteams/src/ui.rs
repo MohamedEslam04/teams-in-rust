@@ -224,9 +224,15 @@ fn transcript_markdown(segments: &[SegmentData]) -> String {
         .join(" ")
 }
 
-/// A voice message of a chat row.
+/// A voice message of a chat row. Whisper's text, while it runs or once done, is shown instead
+/// of Teams' (D7b), so the direction follows the text shown.
 fn voice_item(v: crate::data::VoiceData) -> VoiceItem {
-    let plain: Vec<&str> = v.teams.iter().map(|s| s.text.trim()).collect();
+    let shown = if matches!(v.stt_state, "running" | "done") {
+        &v.whisper
+    } else {
+        &v.teams
+    };
+    let plain: Vec<&str> = shown.iter().map(|s| s.text.trim()).collect();
     VoiceItem {
         key: v.key.into(),
         url: v.url.into(),
@@ -235,6 +241,10 @@ fn voice_item(v: crate::data::VoiceData) -> VoiceItem {
         unplayed: v.unplayed,
         failed: v.failed,
         stt_state: v.stt_state.into(),
+        whisper_text: styled(&transcript_markdown(&v.whisper)),
+        stt_warn: v.stt_warn,
+        stt_progress: v.stt_progress,
+        stt_error: v.stt_error.into(),
         teams_text: styled(&transcript_markdown(&v.teams)),
         has_teams: !v.teams.is_empty(),
         rtl: render::base_direction(&plain.join(" ")) == render::Dir::Rtl,
@@ -1207,6 +1217,10 @@ mod tests {
             unplayed: false,
             failed: false,
             stt_state: "none",
+            whisper: vec![],
+            stt_warn: false,
+            stt_progress: 0,
+            stt_error: String::new(),
             teams: vec![],
             can_transcribe: true,
         });
@@ -1250,6 +1264,10 @@ mod tests {
             unplayed: false,
             failed: false,
             stt_state: "none",
+            whisper: vec![],
+            stt_warn: false,
+            stt_progress: 0,
+            stt_error: String::new(),
             teams,
             can_transcribe: true,
         };
@@ -1270,6 +1288,48 @@ mod tests {
         let none = voice_item(voice(vec![]));
         assert!(!none.has_teams);
         assert!(!none.rtl);
+    }
+
+    #[test]
+    fn whispers_text_once_running_or_done_sets_the_direction_and_carries_its_state() {
+        use crate::data::VoiceData;
+        let seg = |text: &str, low| SegmentData {
+            text: text.into(),
+            low,
+            t0_ms: 1_200,
+        };
+        let voice = |state: &'static str| VoiceData {
+            key: "0-a".into(),
+            url: "https://x.example/v1/objects/0-a/views/audio".into(),
+            duration_ms: 13_000,
+            peaks: vec![],
+            unplayed: false,
+            failed: false,
+            stt_state: state,
+            whisper: vec![seg("مرحبا بكم", false), seg("maybe", true)],
+            stt_warn: true,
+            stt_progress: 40,
+            stt_error: "Transcription failed.".into(),
+            teams: vec![seg("Hello there.", false)],
+            can_transcribe: true,
+        };
+        for state in ["running", "done"] {
+            let v = voice_item(voice(state));
+            assert!(v.rtl, "{state}: Whisper's Arabic text is shown");
+            assert_eq!(v.stt_state, state);
+            let drawn = format!("{:?}", v.whisper_text);
+            assert!(drawn.contains("مرحبا بكم"), "{drawn}");
+        }
+        for state in ["none", "queued", "failed"] {
+            assert!(
+                !voice_item(voice(state)).rtl,
+                "{state}: Teams' text is shown"
+            );
+        }
+        let v = voice_item(voice("failed"));
+        assert!(v.stt_warn);
+        assert_eq!(v.stt_progress, 40);
+        assert_eq!(v.stt_error, "Transcription failed.");
     }
 
     #[test]

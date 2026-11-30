@@ -1,8 +1,9 @@
 //! UI-thread side of voice messages: fills `VoiceStore` (the player in chat rows) and
-//! `VoiceRecStore` (the recorder in the composer), and wires their callbacks to `Cmd::Voice`.
+//! `VoiceRecStore` (the recorder in the composer), and wires their callbacks to `Cmd::Voice`; a
+//! row's Transcribe and Cancel go to `Cmd::Speech`.
 
 use super::{UiHandle, model};
-use crate::backend::{Cmd, VoiceCmd};
+use crate::backend::{Cmd, SpeechCmd, VoiceCmd};
 use crate::ui_api::{PlayerView, RecorderView};
 use crate::{AppWindow, VoiceRecStore, VoiceStore};
 use slint::ComponentHandle;
@@ -17,6 +18,13 @@ impl UiHandle {
             s.set_position_ms(v.position_ms);
             s.set_loading_key(v.loading_key.into());
             s.set_speed(v.speed);
+        });
+    }
+
+    /// Speech to text is installed: the rows offer Transcribe instead of "Set up transcription".
+    pub fn speech_installed(&self, installed: bool) {
+        self.run(move |w: AppWindow| {
+            w.global::<VoiceStore>().set_stt_installed(installed);
         });
     }
 
@@ -35,10 +43,25 @@ impl UiHandle {
 
 /// Connects the two stores' callbacks to the backend.
 pub fn wire(window: &AppWindow, tx: UnboundedSender<Cmd>) {
+    let player = window.global::<VoiceStore>();
+    {
+        let tx = tx.clone();
+        player.on_transcribe(move |key, url| {
+            let _ = tx.send(Cmd::Speech(SpeechCmd::Transcribe {
+                key: key.into(),
+                url: url.into(),
+            }));
+        });
+    }
+    {
+        let tx = tx.clone();
+        player.on_cancel_transcribe(move |key| {
+            let _ = tx.send(Cmd::Speech(SpeechCmd::CancelJob { key: key.into() }));
+        });
+    }
     let send = move |c: VoiceCmd| {
         let _ = tx.send(Cmd::Voice(c));
     };
-    let player = window.global::<VoiceStore>();
     {
         let send = send.clone();
         player.on_toggle(move |key, url| send(VoiceCmd::Toggle(key.into(), url.into())));

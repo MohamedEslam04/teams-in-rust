@@ -119,6 +119,10 @@ fn voice(h: &mut impl Hasher, v: &VoiceData) {
         unplayed,
         failed,
         stt_state,
+        whisper,
+        stt_warn,
+        stt_progress,
+        stt_error,
         teams,
         can_transcribe,
     } = v;
@@ -129,12 +133,16 @@ fn voice(h: &mut impl Hasher, v: &VoiceData) {
         unplayed,
         failed,
         stt_state,
+        stt_warn,
+        stt_progress,
+        stt_error,
         can_transcribe,
     )
         .hash(h);
     for p in peaks {
         float(h, *p);
     }
+    segments(h, whisper);
     segments(h, teams);
 }
 
