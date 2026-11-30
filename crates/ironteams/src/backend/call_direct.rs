@@ -1963,6 +1963,44 @@ mod tests {
         assert_eq!(s.on(OutgoingEvent::Ended), OutgoingState::Ended);
     }
 
+    /// The voicemail answering is told from the person answering (live 2026-11-25/29: forwarded
+    /// after ~30 s, then accepted by the callee's own MRI with `endpointType: voicemail`), so the
+    /// call window does not pass the voicemail off as the person.
+    #[test]
+    fn an_answer_by_the_voicemail_is_told_from_the_person() {
+        let accepted = |endpoint_type: Option<&str>| CallEvent::Accepted {
+            answer: None,
+            links: Default::default(),
+            accepted_by: Some(Participant {
+                mri: "8:orgid:b2".into(),
+                endpoint_type: endpoint_type.map(Into::into),
+                ..Participant::default()
+            }),
+            keep_alive_interval_s: None,
+        };
+        let ringing = OutgoingState::Ringing;
+        let forwarded = OutgoingState::Voicemail;
+        assert!(answered_by_voicemail(
+            &accepted(Some("voicemail")),
+            &ringing
+        ));
+        assert!(answered_by_voicemail(
+            &accepted(Some("Voicemail")),
+            &forwarded
+        ));
+        // No endpoint type named: forwarded to voicemail before, so the voicemail answered.
+        assert!(answered_by_voicemail(&accepted(None), &forwarded));
+        assert!(!answered_by_voicemail(&accepted(None), &ringing));
+        // The answer names another endpoint type: that wins over the earlier forward.
+        assert!(!answered_by_voicemail(
+            &accepted(Some("default")),
+            &forwarded
+        ));
+        // Not an acceptance at all.
+        assert!(!answered_by_voicemail(&ended(0), &forwarded));
+        assert_eq!(voicemail_title("Ada Example"), "Ada Example (voicemail)");
+    }
+
     #[test]
     fn a_cancel_must_name_the_ringing_call() {
         let body = json!({"callEnd": {"code": 487}, "debugContent": {"callId": "abc-123"}});
