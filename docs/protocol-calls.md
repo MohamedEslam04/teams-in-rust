@@ -971,6 +971,54 @@ the roster, so IronTeams showed them like anyone else (seen live in a stand-up, 
   `inactive` and no control (muted, camera off, joined without audio) does. Otherwise the key
   names show where the signal is. Remove this UNVERIFIED note, or fix the guess, with that line.
 
+## Our mute state as others see it (2026-11-30, fix UNVERIFIED live)
+
+Live report, "Velents All-Hands" meeting, 2026-11-30 ~16:08 UTC: the user watched their own
+tile from Teams mobile while IronTeams was in the meeting. With IronTeams muted (the toolbar said
+"Unmute"), the tile showed the muted-mic icon and the speaking ring at once; while talking
+unmuted, the tile showed the muted icon. The log held no mute line at all.
+
+What IronTeams sent, from the code:
+
+- **Signalled mute**: `POST updateEndpointState` with `endpointState.state.isMuted` on every
+  toggle, unmute included (`isMuted: false`, never inverted), with an
+  `endpointStateSequenceNumber` that rises from 1 (the join announced 0). Only the answer to an
+  admission re-offer repeats it. Nothing about this logged unless the POST failed.
+- **Audio while muted**: every captured packet is replaced by `OPUS_SILENCE` (`F8 FF FE`, a 20 ms
+  CELT silence frame), on every path (meeting, 1:1, AEC on or off, after a device change: one send
+  task, one `muted` flag). No microphone audio leaves while muted.
+- **Audio level**: **none**. The audio line offered no `urn:ietf:params:rtp-hdrext:ssrc-audio-level`
+  (the web client's offer has it at `extmap:1`), so no RFC 6464 level, from the microphone or
+  otherwise, ever went out, and the media server could not read our silence from a level.
+- **Marker bit**: set on **every** audio packet (a leftover of the sample packetizer). RFC 3551
+  §4.1 sets it on the first packet of a talkspurt only; our steady stream of silence claimed a new
+  talkspurt 50 times a second.
+
+The media server picks the speakers it shows (the ring) itself, and which signal it reads is not
+known. A browser's muted stream differs from ours in exactly the two last points, so IronTeams now
+does what a browser does: the audio line offers the audio-level extension and each packet carries
+the level of what it carries (measured by decoding the sent packet, so the silence sent while
+muted is level 127 with no voice flag), and only a talkspurt's first packet is marked.
+
+The muted icon while talking is not explained by the code: the unmute goes out. The log's
+`roster hold:` lines for our own account show the service had IronTeams `self_muted=true` right
+after each join (16:06:50 and 16:07:57: the joined-muted update was taken), and the phone joining
+at 16:09:36 (`endpoints=2`, both muted); IronTeams left at 16:10:10, so the screenshot falls in
+those 34 seconds with the account in the meeting twice. The roster's mute state is per device
+(`endpoints.<id>.endpointState`), and a tile drawn per account may show the phone's mute. And the service may have muted IronTeams itself (`serverMuted` on our
+audio stream: an all-hands organizer's "mute all"), which IronTeams neither shows on its own tile
+(the window draws it from the local state) nor follows. The log now says which:
+
+- `mute state why=set|repeat muted=… sequence=… sent_to=<updateEndpointState> status=…` for each
+  update we post (`mute state: refused` when it fails);
+- `mute state as the service shows it self_muted=… server_muted=… sequence=… devices=…
+  signalled_muted=… sending_silence=…` whenever our own device's roster entry changes.
+
+**How to verify:** join a meeting with IronTeams only (no second device of the same account),
+watch from another account. Muted: no ring while you talk, muted icon. Unmuted: ring while you
+talk, no muted icon. Then read the two log lines: `self_muted` must follow `muted` within a
+roster update; `server_muted=true` or a service `sequence` above ours names the next fix.
+
 ## Audio-only fallback of a meeting join (2026-11-21, UNVERIFIED live)
 
 Meeting joins declare their video lines by default (`IRONTEAMS_MEETING_VIDEO_DESCRIBE=0` goes back

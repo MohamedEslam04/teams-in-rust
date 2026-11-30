@@ -9,7 +9,7 @@ One WebRTC peer per call, built on webrtc-rs. `MediaSession` speaks Opus audio, 
   - Config: `MediaOptions {udp_addrs, relay_only, video, data_channel, receive_slots, layout}` (with `Default`), `VideoLayout {WebClient, SharingSecond}`.
   - Events: `MediaState {New, Connecting, Connected, Disconnected, Failed, Closed}`, `MediaEvents {state, audio, speakers, data, video}`.
   - `MediaSession`: `new(ice_servers)`, `with_options(ice_servers, options) -> (Self, MediaEvents)`, `create_offer`, `rollback_offer`, `set_answer`, `offer_restarts`, `accept_offer`, `video_roles`, `slot_mids`, `set_answered`/`answered` (the caller's offer and our wire answer, kept for the log of a refusal), `data_sender`, `audio_sender`, `video_mid`, `live_video_mid`, `live_video_mids`, `video_sender`, `send_audio`, `close`.
-  - Senders: `DataSender::send`, `AudioSender::send` (one 20 ms Opus packet), `VideoSender::{role, send}` (Annex-B H.264 access unit and duration).
+  - Senders: `DataSender::send`, `AudioSender::send` (one 20 ms Opus packet, with its RFC 6464 audio level), `VideoSender::{role, send}` (Annex-B H.264 access unit and duration).
 - `media/sdp.rs`
   - Constants `CONTENT_TYPE_SDP` (`application/sdp`), `CONTENT_TYPE_NGC` (`application/sdp-ngc-1.0`).
   - `SdpBlob::{sdp, ngc, ngc_answer, decode, decode_with_dictionary}`; `ngc_answer(offer, sdp)` labels an answer with the offer's `application/sdp-ngc-*` version (else `sdp-ngc-1.0`).
@@ -19,6 +19,8 @@ One WebRTC peer per call, built on webrtc-rs. `MediaSession` speaks Opus audio, 
 
 ## Invariants
 - Opus is registered at payload type 111, 48 kHz, 2 channels, fmtp `minptime=10;useinbandfec=1`; each packet is one 20 ms sample [mod.rs:OPUS_FMTP, FRAME, AudioSender::send].
+- The audio line offers `urn:ietf:params:rtp-hdrext:ssrc-audio-level` (as the web client does); every audio packet carries the level of what it carries, measured by decoding the sent packet (`codec::LevelMeter`, -dBov, V flag above -50 dBov), so the silence sent while muted says 127 (silence) [mod.rs:with_options, AudioSender::packetize, codec.rs:LevelMeter, audio_level].
+- Only the first audio packet of a talkspurt (the stream's first, and the first after an unsent empty frame) has the RTP marker bit (RFC 3551 §4.1); every packet had it before 2026-11-30 [mod.rs:AudioSender::packetize].
 - Keying is DTLS-SRTP only; mDNS is disabled and a fingerprint is written per section. A remote SDP with no `a=fingerprint` is rejected [mod.rs:with_options, sdp.rs:from_teams_with_data].
 - A remote SDP that states no `a=setup` (a native client's 1:1 offer) takes the RFC 4145 default role: `active` in an offer, `passive` in an answer. We answer such an offer `a=setup:passive` and are the DTLS server [sdp.rs:OFFER_DEFAULT_SETUP, from_teams_with_data, to_teams].
 - An answer goes out in the offer's NGC version: a native caller's `sdp-ngc-0.5` offer is answered `sdp-ngc-0.5`, `sdp-ngc-1.0` and anything else `sdp-ngc-1.0` [sdp.rs:SdpBlob::ngc_answer].

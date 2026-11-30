@@ -4,10 +4,13 @@
 mod audio_common;
 use audio_common::*;
 
-use calling::audio::{OpusDecoder, OpusEncoder};
-use calling::media::codec::{AudioCodec, AudioFormat, FromG711, RtpClock, ToG711, incoming_codec};
+use calling::audio::{OPUS_SILENCE, OpusDecoder, OpusEncoder};
+use calling::media::codec::{
+    AudioCodec, AudioFormat, FromG711, LevelMeter, RtpClock, ToG711, audio_level, incoming_codec,
+};
 use calling::media::sdp::{audio_format, audio_formats, from_teams};
 use calling::{FRAME_SAMPLES, SAMPLE_RATE};
+use rtc::rtp::extension::audio_level_extension::AudioLevelExtension;
 
 const P2P_OFFER: &str = include_str!("fixtures/media/teams_p2p_offer.sdp");
 const MEETING_ANSWER: &str = include_str!("fixtures/media/teams_meeting_answer.sdp");
@@ -276,4 +279,46 @@ fn g711_packets_of_other_lengths_are_regrouped_into_20_ms() {
             .len(),
         1
     );
+}
+
+/// RFC 6464 levels are -dBov: 0 is full scale, 127 digital silence.
+#[test]
+fn the_audio_level_is_the_frames_loudness_in_minus_dbov() {
+    assert_eq!(audio_level(&[0i16; 160]), 127);
+    assert_eq!(audio_level(&[]), 127);
+    assert_eq!(audio_level(&[i16::MAX, i16::MIN].repeat(80)), 0);
+    // A sine at a tenth of full scale: RMS 0.0707, -23 dBov.
+    assert_eq!(audio_level(&sine(1000.0, 8000.0, 0.1, 160)), 23);
+}
+
+/// The level that goes out with a packet is measured on the packet itself, so it can never be
+/// the microphone's while we send silence (muted).
+#[test]
+fn the_level_of_a_sent_packet_follows_what_it_carries() {
+    let mut meter = LevelMeter::new().unwrap();
+    assert_eq!(
+        meter.level(&OPUS_SILENCE),
+        AudioLevelExtension {
+            level: 127,
+            voice: false
+        },
+        "the silence sent while muted"
+    );
+
+    let mut enc = OpusEncoder::new().unwrap();
+    let tone = sine(440.0, 48_000.0, 0.3, FRAME_SAMPLES);
+    let mut loud = AudioLevelExtension::default();
+    for _ in 0..10 {
+        loud = meter.level(&enc.encode(&tone).unwrap());
+    }
+    // A sine at 0.3 of full scale is about -13.5 dBov.
+    assert!((10..=17).contains(&loud.level), "{loud:?}");
+    assert!(loud.voice, "{loud:?}");
+
+    let quiet = vec![0i16; FRAME_SAMPLES];
+    let mut after = AudioLevelExtension::default();
+    for _ in 0..25 {
+        after = meter.level(&enc.encode(&quiet).unwrap());
+    }
+    assert!(after.level > 90 && !after.voice, "{after:?}");
 }

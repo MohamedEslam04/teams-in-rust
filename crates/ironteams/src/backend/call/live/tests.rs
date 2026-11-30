@@ -9,6 +9,38 @@ fn muted_sends_silence_never_the_microphone() {
     assert_ne!(sent, mic);
 }
 
+/// What others see of our mute state is our own device's entry in the roster, not the account's:
+/// the account may also be in the call on a phone (live 2026-11-30, the user watched their own
+/// tile from Teams mobile), whose state is its own.
+#[test]
+fn the_service_view_of_our_mute_is_our_own_devices() {
+    let mut roster = Roster::default();
+    roster.apply(&json!({"participants": {"8:orgid:me": {
+        "version": 1, "state": "active",
+        "endpoints": {
+            "laptop": {
+                "endpointState": {"endpointStateSequenceNumber": 3, "state": {"isMuted": true}},
+                "call": {"mediaStreams": [{"type": "audio", "direction": "sendrecv", "serverMuted": false}]}
+            },
+            "phone": {
+                "endpointState": {"endpointStateSequenceNumber": 1, "state": {"isMuted": false}},
+                "call": {"mediaStreams": [{"type": "audio", "direction": "sendrecv", "serverMuted": true}]}
+            }
+        }
+    }}}));
+    assert_eq!(
+        service_mute(&roster, "8:orgid:me", "laptop"),
+        Some(ServiceMute {
+            self_muted: true,
+            server_muted: false,
+            sequence: Some(3),
+            devices: 2,
+        })
+    );
+    assert_eq!(service_mute(&roster, "8:orgid:me", "gone"), None);
+    assert_eq!(service_mute(&roster, "8:orgid:other", "laptop"), None);
+}
+
 #[test]
 fn unmuted_sends_the_microphone_and_hold_sends_nothing() {
     let mic = vec![0x78, 0x01, 0x02, 0x03];

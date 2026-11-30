@@ -261,6 +261,11 @@ impl Controls {
         self.muted
     }
 
+    /// The `endpointStateSequenceNumber` of the last mute request built (0 before any).
+    pub fn endpoint_sequence(&self) -> u64 {
+        self.endpoint_sequence
+    }
+
     /// The `stateId` of the hand we raised, while it is up.
     pub fn hand_state_id(&self) -> Option<&str> {
         self.hand.as_deref()
