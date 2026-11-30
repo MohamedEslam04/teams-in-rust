@@ -66,6 +66,14 @@ zbus = { version = "5.19.0", default-features = false, features = ["async-io"] }
 # winit's clipboard already brings in.
 smithay-client-toolkit = "0.20.0"
 
+# Free disk space before a pinned download (`backend/pinned_download.rs`). Same versions as the
+# webhost's libc and the tray's windows-sys.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+
 [features]
 default = ["calls"]
 calls = ["dep:calling"]
