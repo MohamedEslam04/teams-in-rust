@@ -390,3 +390,44 @@ fn a_ring_summary_tells_the_caller_kind_tenants_offer_and_links() {
     assert!(s.contains(" tenants=same "), "{s}");
     assert!(!s.contains("https://"), "{s}");
 }
+
+/// The callee's voicemail answering an unanswered 1:1 call, as live 2026-11-25 (ids redacted):
+/// `acceptedBy` is the callee's own MRI, so only its `endpointType` tells the voicemail from the
+/// person. The acceptance carries it, and its log line names it.
+#[test]
+fn an_acceptance_by_the_voicemail_names_its_endpoint_type() {
+    let body = json!({"callAcceptance": {
+        "acceptedBy": {
+            "id": "8:orgid:00000000-0000-0000-0000-0000000000b2",
+            "displayName": "Callee Example",
+            "endpointId": "00000000-0000-0000-0000-0000000000e9",
+            "endpointType": "voicemail",
+            "region": "amer",
+        },
+        "acceptedCallModalities": ["audio"],
+        "callKeepAliveInterval": 2700,
+        "mediaContent": {
+            "contentType": "application/sdp-ngc-1.0",
+            "blob": "v=0\r\nm=audio 50528 RTP/SAVP 0 8 101\r\n",
+        },
+        "links": {"callLeg": "https://cc-example.cc.skype.com/cc/v1/active/6/a1/413?i=2"},
+    }});
+    let (_, ev) = parse_call_event(&cb("call/acceptance/"), &body).unwrap();
+    let CallEvent::Accepted { accepted_by, .. } = &ev else {
+        panic!("not accepted: {ev:?}")
+    };
+    assert_eq!(
+        accepted_by.as_ref().unwrap().endpoint_type.as_deref(),
+        Some("voicemail")
+    );
+    let s = ev.summary();
+    assert!(s.contains(" by=8:orgid endpointType=voicemail "), "{s}");
+    // A person's acceptance names no endpoint type, and its line stays as it was.
+    let (_, ev) = parse_call_event(&cb("call/acceptance/"), &fixture("cb_acceptance")).unwrap();
+    let CallEvent::Accepted { accepted_by, .. } = &ev else {
+        panic!("not accepted: {ev:?}")
+    };
+    assert_eq!(accepted_by.as_ref().unwrap().endpoint_type, None);
+    let s = ev.summary();
+    assert!(s.contains(" by=8:orgid keepAlive="), "{s}");
+}

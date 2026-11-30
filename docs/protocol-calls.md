@@ -1044,3 +1044,15 @@ Captured live on a scheduled meeting's chat (`19:meeting_…@thread.v2`) with it
 - Live check pending: call the same colleague from IronTeams; the call should ring within ~2 s.
 - Next suspects if it still does not ring (all unverified, unchanged): no `tenantId` on our
   `participants.to`, the `clientEndpointCapabilities` of a direct call, and G.711 offered after Opus.
+- The log of the 2026-11-29 calls (13:11, 14:09, both cancelled at 25-27 s) shows no callback at
+  all, yet the calling trouter was registered and delivered the same calls' later callbacks: the
+  server sends nothing until the 30 s forward when no device rings, so the retries that waited got
+  `forwarded` at 30.5 s. A callee whose devices ring sends `progress status=ringing` within ~2 s
+  (2026-11-25 13:52).
+- The voicemail answers under the callee's own MRI; only `acceptedBy.endpointType: voicemail`
+  (and `callEnd.sender.endpointType`) tells it from the person (call dump 2026-11-25). It answers
+  with `m=audio … 0 8 101` (G.711 only), which is why our Opus-only offer of 2026-11-25 11:52 and
+  13:49 ended `1000 "CannotSupportAnyMedia … Invalid SDP offer: no media acceptable"`; the offer
+  has carried `111 0 8 101` since 1b67fa86 and was taken with PCMU from 18:09 on. IronTeams now
+  titles such a call "<name> (voicemail)" and logs the endpoint type, the offered audio formats,
+  whether the 1:1 chat went with the ring and the conversation's region.

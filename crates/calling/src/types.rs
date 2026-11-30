@@ -21,6 +21,9 @@ pub struct Participant {
     pub display_name: Option<String>,
     pub endpoint_id: Option<String>,
     pub participant_id: Option<String>,
+    /// The endpoint's `endpointType` when a callback names one: `voicemail` for the callee's
+    /// voicemail, which answers and ends under the callee's own MRI (live 2026-11-25).
+    pub endpoint_type: Option<String>,
 }
 
 /// An SDP as the service carries it: `{contentType, blob}`. `content_type` is
