@@ -3664,6 +3664,7 @@ dependencies = [
  "i-slint-backend-testing",
  "iana-time-zone",
  "image",
+ "libc",
  "lzma-rust2",
  "mcp",
  "notify-rust",
@@ -3692,6 +3693,7 @@ dependencies = [
  "velopack",
  "voice",
  "webhost",
+ "windows-sys 0.61.2",
  "zbus 5.19.0",
 ]
 
