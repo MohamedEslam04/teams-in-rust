@@ -31,7 +31,6 @@ use crate::state::{PolicyReader, file_path, legacy_allowed_accounts};
 use anyhow::Context as _;
 use async_trait::async_trait;
 use calendar::{Event, EventDetail, FindTimes, FoundTimes};
-use std::collections::BTreeSet;
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::path::{Path, PathBuf};
