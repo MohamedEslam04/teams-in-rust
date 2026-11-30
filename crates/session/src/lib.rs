@@ -572,13 +572,23 @@ impl Config {
     /// (`default`) keeps the name from before accounts existed; every other account, and every
     /// guest organization, has a cache of its own so chats never mix.
     pub fn db_file_name(&self) -> String {
+        self.file_name("cache")
+    }
+
+    /// The file name of this account's transcripts database in the data dir: the same three
+    /// cases as [`Config::db_file_name`] with the prefix `transcripts`.
+    pub fn transcripts_file_name(&self) -> String {
+        self.file_name("transcripts")
+    }
+
+    fn file_name(&self, prefix: &str) -> String {
         let home = self.home_tenant();
         let guest = self.tenant != teams_proto::client_info::DEFAULT_TENANT
             && Some(self.tenant.as_str()) != home;
         match (self.account.as_str(), guest) {
-            ("default", false) => "cache.sqlite".into(),
-            (label, false) => format!("cache-{label}.sqlite"),
-            (label, true) => format!("cache-{label}-{}.sqlite", self.tenant),
+            ("default", false) => format!("{prefix}.sqlite"),
+            (label, false) => format!("{prefix}-{label}.sqlite"),
+            (label, true) => format!("{prefix}-{label}-{}.sqlite", self.tenant),
         }
     }
 }
@@ -642,6 +652,11 @@ impl Paths {
     /// The message cache of the account (and organization) `c` is on.
     pub fn db_path_for(&self, c: &Config) -> PathBuf {
         self.data_dir.join(c.db_file_name())
+    }
+
+    /// The transcripts database of the account (and organization) `c` is on.
+    pub fn transcripts_path_for(&self, c: &Config) -> PathBuf {
+        self.data_dir.join(c.transcripts_file_name())
     }
 
     /// Reads the config, lets `f` change it and saves it, all under the process-wide config
@@ -1663,6 +1678,26 @@ mod tests {
             cache_dir: "/x".into(),
         };
         assert_eq!(p.db_path_for(&c), PathBuf::from("/d/cache-work.sqlite"));
+    }
+
+    #[test]
+    fn each_account_and_guest_organization_has_its_own_transcripts_file() {
+        let mut c = old_config();
+        assert_eq!(c.transcripts_file_name(), "transcripts.sqlite");
+        c.add_account("work").unwrap();
+        c.switch_account("work").unwrap();
+        assert_eq!(c.transcripts_file_name(), "transcripts-work.sqlite");
+        c.switch_tenant("guest-1").unwrap();
+        assert_eq!(c.transcripts_file_name(), "transcripts-work-guest-1.sqlite");
+        let p = Paths {
+            config_dir: "/c".into(),
+            data_dir: "/d".into(),
+            cache_dir: "/x".into(),
+        };
+        assert_eq!(
+            p.transcripts_path_for(&c),
+            PathBuf::from("/d/transcripts-work-guest-1.sqlite")
+        );
     }
 
     // ---- account kinds and forward-compatible entries ----

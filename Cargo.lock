@@ -7606,6 +7606,7 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "rubato",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

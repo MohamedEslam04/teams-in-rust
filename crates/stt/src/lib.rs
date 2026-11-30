@@ -3,10 +3,12 @@
 //! This crate never knows about Teams, the store or the UI. It holds the pure and process-level
 //! parts of transcription: the table of pinned downloads, the 16 kHz resampler, the runner that
 //! drives the `ironteams-whisper` helper over stdin and stdout, the rules that mark uncertain
-//! text, and the setup gate and speed-test choice.
+//! text, and the setup gate and speed-test choice. The `db` feature adds the transcripts database.
 
 #[cfg(feature = "engine")]
 pub mod audio;
+#[cfg(feature = "db")]
+pub mod db;
 #[cfg(feature = "engine")]
 pub mod pins;
 #[cfg(feature = "engine")]
