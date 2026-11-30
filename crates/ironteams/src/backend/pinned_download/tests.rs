@@ -67,6 +67,8 @@ impl Server {
 
     /// A client that sends `files.test` and `cdn.test` to this server and never uses a proxy.
     fn client(&self) -> reqwest::Client {
+        // The tests build their client themselves, before `download` would install it.
+        teams_proto::client::install_crypto_provider();
         client_builder(false)
             .no_proxy()
             .resolve("files.test", self.addr)
@@ -367,6 +369,7 @@ async fn cancel_keeps_the_partial_file() {
         let _ = stream.flush();
         std::thread::sleep(Duration::from_secs(5));
     });
+    teams_proto::client::install_crypto_provider();
     let client = client_builder(false)
         .no_proxy()
         .resolve("files.test", addr)
