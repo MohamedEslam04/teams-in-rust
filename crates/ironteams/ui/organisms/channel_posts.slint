@@ -52,6 +52,10 @@ export global ChannelStore {
     // bumps the tick.
     in property <int> land-index: -1;
     in property <int> land-tick;
+    // The `land-tick` the list went to (the list sets it). A list built after the tick (the Posts
+    // tab coming back from a thread in the render that lands) finds `land-tick` ahead of it and
+    // goes to `land-index` when it is built.
+    in-out property <int> landed-tick;
     // The post whose thread the panel shows ("" when it is closed).
     in-out property <string> thread-id;
     // The thread as Rust read it: it is the open one when `thread-post.id` is `thread-id`.
@@ -607,6 +611,7 @@ export component ChannelPosts inherits Rectangle {
                 }
             }
             function land-on(i: int) {
+                ChannelStore.landed-tick = ChannelStore.land-tick;
                 posts-glide.stop();
                 self.pinned = false;
                 self.landing = true;
@@ -615,6 +620,12 @@ export component ChannelPosts inherits Rectangle {
                 self.land();
             }
             changed l-tick => { self.land-on(ChannelStore.land-index); }
+            // Built with a landing pending: the tick came before the list existed.
+            init => {
+                if ChannelStore.land-tick != ChannelStore.landed-tick && ChannelStore.land-index >= 0 {
+                    self.land-on(ChannelStore.land-index);
+                }
+            }
             // Home: the oldest post loaded (the bottom card with the newest posts on top).
             changed o-tick => { self.land-on(ChannelStore.newest-top ? ChannelStore.posts.length - 1 : 0); }
             function ask-older() {
