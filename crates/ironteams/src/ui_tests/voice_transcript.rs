@@ -122,11 +122,16 @@ fn a_row_without_teams_text_shows_only_the_button_under_the_player() {
     assert!(!v.has_teams);
     assert_eq!(v.stt_state, "none");
     assert!(find_label(&h.app, LABEL).is_empty());
-    assert_eq!(in_player(&h, "Set up transcription").len(), 1);
+    // The button and its inner text share the label, so count the button itself.
+    let buttons: Vec<ElementHandle> = in_player(&h, "Set up transcription")
+        .into_iter()
+        .filter(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .collect();
+    assert_eq!(buttons.len(), 1, "one Set up transcription button");
     let heights = player_heights(&h.app);
     assert!(!heights.is_empty(), "the player is drawn");
     // Slice 7 adds the button row under the player; nothing else is under it.
-    let button = in_player(&h, "Set up transcription")[0].size().height;
+    let button = buttons[0].size().height;
     assert!(
         heights
             .iter()
