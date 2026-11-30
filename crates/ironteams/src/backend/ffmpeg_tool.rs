@@ -301,13 +301,13 @@ fn place(pin: &Pin, archive: &Path, tmp: &Path, target: &Path) -> Result<(), Pro
 }
 
 #[cfg(unix)]
-fn make_executable(path: &Path) -> std::io::Result<()> {
+pub(super) fn make_executable(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
 }
 
 #[cfg(not(unix))]
-fn make_executable(_: &Path) -> std::io::Result<()> {
+pub(super) fn make_executable(_: &Path) -> std::io::Result<()> {
     Ok(())
 }
 

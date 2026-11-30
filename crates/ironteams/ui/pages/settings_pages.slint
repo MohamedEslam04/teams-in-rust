@@ -1275,6 +1275,84 @@ export component StoragePage inherits SettingsSections {
     }
 }
 
+// Speech to text (docs/designs/speech-to-text.md): the setup check or the measured speed, the
+// download with its progress, the speed test and the stored transcripts. The engine decides every
+// text and switch (backend/speech_install.rs); the page only shows them.
+export component SpeechPage inherits SettingsSections {
+    SettingsSection {
+        title: @tr("Status");
+        description: @tr("Voice messages are turned into text on this computer, with the Whisper speech model. No audio leaves it.");
+        SettingsBlock {
+            Text {
+                text: SettingsStore.speech-status;
+                color: Theme.fg;
+                font-size: Theme.font-body;
+                font-weight: 600;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.start-align;
+                accessible-role: text;
+                accessible-label: @tr("Speech to text status");
+                accessible-value: SettingsStore.speech-status;
+            }
+            if SettingsStore.speech-detail != "": SettingsNote { text: SettingsStore.speech-detail; }
+            if SettingsStore.speech-progress >= 0: Rectangle {
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.surface;
+                accessible-role: progress-indicator;
+                accessible-label: @tr("Download progress");
+                accessible-value: SettingsStore.speech-progress + "%";
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(SettingsStore.speech-progress, 0, 100) / 100;
+                    border-radius: 4px;
+                    background: Theme.accent;
+                }
+            }
+        }
+    }
+    SettingsSection {
+        title: @tr("Install");
+        SettingsButtonRow {
+            description: @tr("Downloads the speech model (about 900 MB) and its helper program. Each file is checked before it is used. A stopped download goes on from where it stopped.");
+            button-label: @tr("Download");
+            primary: true;
+            button-enabled: SettingsStore.speech-can-download && !SettingsStore.speech-busy;
+            clicked => { SettingsStore.command("speech-download", ""); }
+        }
+        if SettingsStore.speech-busy: SettingsButtonRow {
+            button-label: @tr("Cancel download");
+            clicked => { SettingsStore.command("speech-cancel", ""); }
+        }
+        SettingsButtonRow {
+            description: @tr("Deletes the model and the helper program. Transcripts stay.");
+            button-label: @tr("Remove speech to text");
+            danger: true;
+            button-enabled: SettingsStore.speech-installed && !SettingsStore.speech-busy;
+            clicked => { SettingsStore.command("speech-remove", ""); }
+        }
+    }
+    SettingsSection {
+        title: @tr("Speed");
+        SettingsButtonRow {
+            description: @tr("Times each helper build on a short recording and uses the fastest. It measures speed, not accuracy.");
+            button-label: @tr("Run the speed test again");
+            button-enabled: SettingsStore.speech-installed && !SettingsStore.speech-busy;
+            clicked => { SettingsStore.command("speech-test", ""); }
+        }
+    }
+    SettingsSection {
+        title: @tr("Storage");
+        SettingsButtonRow {
+            description: SettingsStore.speech-transcript-count == 1 ? @tr("1 transcript is stored on this computer.") : @tr("{} transcripts are stored on this computer.", SettingsStore.speech-transcript-count);
+            button-label: @tr("Delete transcripts");
+            danger: true;
+            button-enabled: SettingsStore.speech-transcript-count > 0;
+            clicked => { SettingsStore.command("speech-delete-transcripts", ""); }
+        }
+    }
+}
+
 export component PermissionsPage inherits SettingsSections {
     SettingsSection {
         title: @tr("App permissions");

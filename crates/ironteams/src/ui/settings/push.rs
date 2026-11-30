@@ -741,6 +741,20 @@ impl UiHandle {
         });
     }
 
+    /// Settings > Speech to text: the setup check, the download, the speed and the transcripts.
+    pub fn settings_speech(&self, view: crate::ui_api::SpeechView) {
+        self.run(move |w| {
+            let g = w.global::<SettingsStore>();
+            g.set_speech_status(s(view.status));
+            g.set_speech_detail(s(view.detail));
+            g.set_speech_progress(view.progress);
+            g.set_speech_busy(view.busy);
+            g.set_speech_installed(view.installed);
+            g.set_speech_can_download(view.can_download);
+            g.set_speech_transcript_count(view.transcript_count);
+        });
+    }
+
     /// The Teams side of Settings, read by the engine.
     pub fn settings_server(&self, data: ServerData) {
         self.run(move |w| {

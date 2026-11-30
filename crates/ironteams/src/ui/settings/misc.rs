@@ -224,6 +224,19 @@ pub(super) fn open_storage(w: &AppWindow, shared: &Shared) {
     }
 }
 
+/// The Speech to text page opened: says it is checking and asks the engine for the state.
+pub(super) fn open_speech(w: &AppWindow, shared: &Shared) {
+    let c = shared.borrow();
+    let g = w.global::<SettingsStore>();
+    if let Some(tx) = &c.tx {
+        g.set_speech_status(s("Checking this computer…"));
+        g.set_speech_detail(s(""));
+        let _ = tx.send(Cmd::Speech(crate::backend::SpeechCmd::LoadStatus));
+    } else {
+        g.set_speech_status(s("Sign in to set up speech to text."));
+    }
+}
+
 pub(super) fn license_done(w: &AppWindow, r: Result<(), String>) {
     match r {
         Ok(()) => {

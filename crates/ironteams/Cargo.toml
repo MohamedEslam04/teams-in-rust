@@ -42,6 +42,9 @@ lzma-rust2 = { version = "0.25.0", default-features = false, features = ["std", 
 tar = { version = "0.4.46", default-features = false }
 slint = { version = "~1.19", features = ["unstable-winit-030", "unstable-fontique-012"] }
 store = { version = "0.0.0", path = "../store" }
+# On-device speech-to-text: the pins, the helper runner, the speed test and the transcripts file
+# (docs/designs/speech-to-text.md, slice 5 on).
+stt = { version = "0.0.0", path = "../stt" }
 teams-proto = { version = "0.0.0", path = "../teams-proto" }
 voice = { version = "0.0.0", path = "../voice" }
 # Self-updates for Velopack installs (Setup.exe, the .pkg, the AppImage): delta downloads from the
