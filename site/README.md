@@ -36,7 +36,8 @@ Paths are relative, so the site works from the `/teams-in-rust/` sub-path and fr
 2. **Read the releases live.** `GET https://api.github.com/repos/MohamedEslam04/teams-in-rust/releases`
    without a token. The trimmed answer is cached in `sessionStorage` for 15 minutes (the limit is 60
    requests per hour per IP). If the call fails, an older cached answer is used when there is one;
-   otherwise the page shows a link to the GitHub releases page. Drafts are ignored, and
+   otherwise the page shows a link to the GitHub releases page. Drafts and releases whose tag does not start with `v` (the
+   speech-to-text helper's `whisper-helper-v*` pre-releases) are ignored, and
    pre-releases only show behind the **Show beta releases** checkbox.
 3. **Map files by name.** `ASSETS` in `releases.js` lists a pattern per download. The names come
    from `.github/workflows/release.yml` (Velopack names them per channel):
