@@ -12,6 +12,9 @@ permissions:
 
 jobs:
   build:
+    strategy:
+      matrix:
+        variant: [cpu, vulkan]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -20,11 +23,14 @@ jobs:
           repository: ggml-org/whisper.cpp
           # v1.9.6
           ref: 96ec4d9823e9d0211944172da35f9f29134af990
+      - if: matrix.variant == 'vulkan'
+        run: sudo apt-get update -q && sudo apt-get install -yq libvulkan-dev glslc
       # GGML_NATIVE off: the runner's CPU may have AVX-512, the target (i5-12450HX) does not.
       - run: >
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
           -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON
           -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF
+          ${{ matrix.variant == 'vulkan' && '-DGGML_VULKAN=ON' || '' }}
       - run: cmake --build build -j --target whisper-cli
       - run: |
           strip build/bin/whisper-cli
@@ -33,7 +39,7 @@ jobs:
           (cd build/bin && sha256sum whisper-cli) | tee build/bin/whisper-cli.sha256
       - uses: actions/upload-artifact@v7
         with:
-          name: whisper-cli-linux-x64-avx2
+          name: whisper-cli-linux-x64-avx2-${{ matrix.variant }}
           path: |
             build/bin/whisper-cli
             build/bin/whisper-cli.sha256
