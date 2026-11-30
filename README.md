@@ -51,17 +51,27 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     characters) in a box you can scroll with the wheel, also on the desktop card on Wayland, and
     the wheel over a short card scrolls the list behind it
   - image grid and viewer, link previews, translation, voice messages and videos; a forwarded
-    picture or GIF shows as a picture
+    picture or GIF shows as a picture, and so does an image attached as a OneDrive or SharePoint
+    file (png, jpg, gif, webp or bmp, up to 10 MB): the picture shows above its file card, and
+    if it cannot be fetched the file card stays alone
   - the text and every attached image go out as one message: paste (Ctrl+V), drop or attach an image
     while you type and it appears in the text at the cursor, on a line of its own with an X
-    (Backspace or Delete on it removes it), and the message is sent in that order. Files stay as
+    (Backspace or Delete on it removes it), and the message is sent in that order. A picture
+    placed between lines shows between those lines when the message is read (a message with
+    headings or lists still shows its pictures under the text, and placed pictures are hidden while
+    you edit the message). "Drop to attach" hides when a drag ends outside the window. Files stay as
     chips above the text, and an edit takes no images. A pasted image stays with its chat while
     IronTeams runs, not across a restart
   - hover one of your own messages and press E (or choose Edit) to edit it in place: the message
     turns into an editor that is the full composer (formatting, @mentions, emoji, snippets, spell
     check), opened with the message's formatting. Enter saves (Ctrl+Enter when "Enter sends" is
     off), Esc cancels. E only edits when the focus is outside text boxes or in an empty composer;
-    otherwise it types an "e"
+    otherwise it types an "e". Voice messages and video clips can't be edited, as in Teams: they
+    show no Edit, E skips them and the Up arrow edits your newest message that can be edited
+  - navigation in a long conversation: a button bar under the message list, also in the Posts tab,
+    has Jump to first and Jump to newest. A page that fails to load no longer ends a jump: it is
+    retried after the service's Retry-After, Stop ends it, and an error line offers Retry. The list
+    keeps a window of 240 rows around the message you jumped to and loads newer ones as you scroll
   - unread chats: Alt+Shift+Down and Alt+Shift+Up open the next and previous unread chat in list
     order and wrap around, never landing on the open chat (Alt+Down and Alt+Up stop at the ends); the
     Unreads view (first row of the list's Quick views, `/unreads` in the top bar, Alt+Shift+U) lists
@@ -99,8 +109,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
 - **Find:** a search page (messages, files, people, meetings), find in chat, Mentions, Followed
   threads and Saved quick views, the Shared tab and a chat details pane. Choosing a person or chat
   in the top search opens it at once, and what you type cannot reach the previous chat's draft.
-- **Activity:** the Teams activity feed with filters, a preview pane, mark all as read and badges
-  that follow what you read in other Teams clients.
+  In the find bar Previous match points up, and Find in channel scrolls the Posts tab to the post
+  with the match and highlights it.
+- **Activity:** the Teams activity feed with filters, a preview pane, mark all as read (kept across
+  restarts, per account) and badges that follow what you read in other Teams clients.
 - **Teams and channels:** posts as full-width cards (a title, headings, bullet and numbered lists,
   each line in its own direction) with replies, announcements, follow thread, channel files,
   plus a management page: discover and join, channels, members, tags, email address, notifications.
@@ -135,9 +147,18 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     people who are off screen. If the service refuses a size, or a resized picture stays empty,
     the call falls back to 360p for everyone for the rest of the call.
     `IRONTEAMS_VIDEO_SUBSCRIBE=static` keeps the older latest-speaker selection.
+  - Outgoing 1:1 calls: the ring carries the 1:1 chat, so the callee's devices ring again. A call
+    forwarded to voicemail shows "Forwarded to voicemail", and when the voicemail picks up the
+    window is titled "<name> (voicemail)" with a banner "<name> didn't answer: you're leaving a
+    voicemail." (the voicemail accepts under the callee's own address, so it is told apart by its
+    endpoint type). In a meeting, a participant who is in another call or meeting shows "On hold";
+    the roster field this reads is not confirmed against Teams.
   - 1:1 calls: Opus first, then G.711 (PCMU and PCMA) and telephone events, so voicemail and
     phone-style endpoints, which do not take Opus, are offered a codec they know; a call from a native Teams desktop client is answered
-    correctly; a peer's shared screen shows in 1:1 calls that the media server hosts and when a
+    correctly, its answer in the caller's own SDP version (such calls had dropped a second after
+    answering with "406/4122 FinalAnswerError"; not yet confirmed live, and a refusal now logs the
+    offer and the answer, keys hidden); a peer's shared screen shows in 1:1 calls that the media server hosts, in calls you
+    placed (the first offer opens the sharing line receive-only) and when a
     share starts again on a new line, and stopping your own share no longer leaves the peer's
     share waiting. Meeting gallery slots survive a media restart (lobby admission) and a camera
     picture shows only in its sender's tile. Quitting IronTeams leaves the call on the service,
@@ -184,7 +205,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   - your status message has an Emoji button, a 30 minutes option next to 1 hour, 4 hours, Today and This
     week, and shows "Clears at 14:30" (a message that has expired is hidden)
 - **Desktop:** your status follows your calls and goes Away after five idle minutes (also on
-  Wayland, where IronTeams watches the compositor's idle notification); tray icon
+  Wayland, where IronTeams watches the compositor's idle notification), and your own status dot
+  keeps up with changes made elsewhere while you are away; tray icon
   with unread badge, close to tray, autostart, window state, desktop
   notifications, a local redacted problem report (`ironteams-cli diag`).
 - **Live:** real-time updates over Teams' push channel, automatic reconnect and catch-up.
@@ -453,4 +475,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 6a88d5d7 ("Merge fix/direct-call-ring: 1:1 calls ring, forwarded to voicemail", 2026-11-29)
+Docs synced to commit 881d17d8 ("chore(release): version 0.2.0-beta.2", 2026-11-30)
