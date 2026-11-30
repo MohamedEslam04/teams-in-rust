@@ -980,6 +980,9 @@ impl Engine {
             }
             Cmd::Edit(id) => {
                 let row = self.store.lock().unwrap().message(&id)?;
+                // A voice message or video clip is not edited (Teams refuses): its editor would
+                // hold only the card's fallback text.
+                let row = row.filter(|r| !msg_memo::has_clip(&r.content_html));
                 if let Some(r) = row.filter(|r| r.sender_mri == self.me) {
                     // Only the author's own text is edited; a forwarded or quoted message is kept.
                     // The text comes back in the composer's own source (bold, lists, links), so

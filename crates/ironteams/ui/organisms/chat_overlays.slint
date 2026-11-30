@@ -252,6 +252,7 @@ export component MessageMenuLayer inherits Rectangle {
         // Esc: the window's keys do not see it (the menu is not inside them).
         close => { root.menu-open = false; root.focus-tick += 1; }
         mine: root.menu-msg.mine;
+        uneditable: root.menu-msg.uneditable;
         saved: root.menu-msg.saved;
         translate: root.menu-msg.translate;
         translate-message => { root.menu-open = false; MediaStore.command("translate", root.menu-msg.id); }

@@ -47,6 +47,13 @@ pub(super) fn version(r: &MessageRow, html: &str) -> u64 {
     h.finish()
 }
 
+/// Whether a row's HTML holds a voice message or a video clip. Teams lets neither be edited: what
+/// the editor would show is only the fallback text of the card.
+pub(super) fn has_clip(html: &str) -> bool {
+    teams_proto::cards::split_voice(html).is_some()
+        || teams_proto::video_clip::split_video(html).is_some()
+}
+
 /// Parses a row's text: `html` (the shown HTML) and `props_json` (its properties).
 pub(super) fn parse(html: &str, props_json: &str) -> Parsed {
     let props: Value = serde_json::from_str(props_json).unwrap_or_else(|_| json!({}));
@@ -273,5 +280,14 @@ mod tests {
         assert_eq!(kept.body, direct.body);
         assert_eq!(kept.videos, direct.videos);
         assert_eq!(kept.voices, direct.voices);
+    }
+
+    #[test]
+    fn a_voice_message_or_a_video_clip_is_a_clip_and_text_is_not() {
+        let voice = r#"<p><b>🎤 Voice message · 0:13</b></p><p><a href="kelma-media:https://x.example/v1/objects/0-a/views/audio">▶ Play</a></p>"#;
+        let clip = r#"<p><b>🎬 Video · 0:05</b></p><p><a href="kelma-media:https://x.example/v1/objects/0-b/views/video">▶ Play</a></p>"#;
+        assert!(has_clip(voice));
+        assert!(has_clip(clip));
+        assert!(!has_clip("<p>just words</p>"));
     }
 }

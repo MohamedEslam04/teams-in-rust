@@ -486,6 +486,26 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_voice_message_and_a_video_clip_open_no_editor() {
+        let conv = "48:notes";
+        let (e, window) = engine(ConvKind::Notes, conv);
+        let voice = r#"<p><b>🎤 Voice message · 0:13</b></p><p><a href="kelma-media:https://x.example/v1/objects/0-a/views/audio">▶ Play</a></p>"#;
+        let clip = r#"<p><b>🎬 Video · 0:05</b></p><p><a href="kelma-media:https://x.example/v1/objects/0-b/views/video">▶ Play</a></p>"#;
+        for (id, html) in [("v1", voice), ("c1", clip), ("t1", "<p>words</p>")] {
+            e.store
+                .lock()
+                .unwrap()
+                .upsert_message(&row(id, conv, "8:me", "Me", html))
+                .unwrap();
+            e.clone().handle(crate::backend::Cmd::Edit(id.into())).await;
+            let opened = window.global::<crate::EditStore>().get_id() == id;
+            assert_eq!(opened, id == "t1", "{id}");
+            assert_eq!(e.view.lock().unwrap().editing.is_some(), id == "t1", "{id}");
+            e.clone().handle(crate::backend::Cmd::CancelReply).await;
+        }
+    }
+
     /// `mri|name` of the quote block that names the author of the replied-to message.
     fn quoted_author(html: &str) -> String {
         let after = html.split(r#"itemprop="mri" itemid=""#).nth(1).unwrap();

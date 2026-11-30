@@ -291,6 +291,8 @@ fn msg(m: MsgData) -> Msg {
             }
             None => Default::default(),
         };
+    // Teams lets neither a voice message nor a video clip be edited.
+    let uneditable = !m.voices.is_empty() || !m.videos.is_empty();
     Msg {
         id: m.id.into(),
         sender: m.sender.into(),
@@ -463,6 +465,7 @@ fn msg(m: MsgData) -> Msg {
                 })
                 .collect(),
         ),
+        uneditable,
         meeting: model(m.meeting.into_iter().map(meeting_card).collect()),
         theme_name,
         theme_nav,
@@ -1155,6 +1158,31 @@ mod tests {
         ] {
             assert_eq!(msg(sample_row("2", text)).theme_name, "", "{text}");
         }
+    }
+
+    #[test]
+    fn a_voice_message_or_a_video_clip_is_marked_uneditable() {
+        use crate::data::{VideoClipData, VoiceData};
+        let text = msg(sample_row("1", "words"));
+        assert!(!text.uneditable, "a text message can be edited");
+        let mut voice = sample_row("2", "");
+        voice.voices.push(VoiceData {
+            key: "0-a".into(),
+            url: "https://x.example/v1/objects/0-a/views/audio".into(),
+            duration_ms: 13_000,
+            peaks: vec![],
+            unplayed: false,
+            failed: false,
+        });
+        assert!(msg(voice).uneditable, "a voice message");
+        let mut clip = sample_row("3", "");
+        clip.videos.push(VideoClipData {
+            key: "0-b".into(),
+            url: "https://x.example/v1/objects/0-b/views/video".into(),
+            duration_ms: 5_000,
+            thumb: None,
+        });
+        assert!(msg(clip).uneditable, "a video clip");
     }
 
     #[test]

@@ -166,6 +166,7 @@ export struct Msg {
     joins: [string],       // Teams meeting links, drawn as cards with a Join button
     voices: [VoiceItem],   // voice messages, drawn as players
     videos: [VideoClipItem], // video clips, drawn as cards
+    uneditable: bool,      // a voice message or video clip: Teams lets neither be edited, so no Edit anywhere
     meeting: [MeetingCard], // a call, recording or transcript event drawn as a card (at most one)
     theme-name: string,    // the message is a theme share line: its name ("" draws no chip)
     theme-nav: color,      // ... and the colours its chip shows

@@ -19,10 +19,11 @@ pub fn is_edit_key(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) ->
     !ctrl && !alt && !shift && !meta && matches!(key, "e" | "E" | "ث")
 }
 
-/// The newest message of mine that can be edited (sent, not deleted, not a system line).
+/// The newest message of mine that can be edited (sent, not deleted, not a system line, not a
+/// voice message or video clip).
 fn last_own(msgs: &ModelRc<Msg>) -> String {
     msgs.iter()
-        .filter(|m| m.mine && !m.system && !m.deleted && !m.pending && !m.failed)
+        .filter(|m| m.mine && !m.uneditable && !m.system && !m.deleted && !m.pending && !m.failed)
         .last()
         .map(|m| m.id.to_string())
         .unwrap_or_default()
@@ -151,5 +152,17 @@ mod tests {
         ]));
         assert_eq!(last_own(&list), "b");
         assert_eq!(last_own(&ModelRc::default()), "");
+    }
+
+    #[test]
+    fn last_own_skips_a_voice_message_or_video_clip() {
+        let m = |id: &str, uneditable: bool| Msg {
+            id: id.into(),
+            mine: true,
+            uneditable,
+            ..Default::default()
+        };
+        let list = ModelRc::new(VecModel::from(vec![m("a", false), m("b", true)]));
+        assert_eq!(last_own(&list), "a");
     }
 }

@@ -426,6 +426,75 @@ fn the_message_menus_edit_opens_the_same_editor() {
     assert!(inside(&rows[1], &boxes[0]));
 }
 
+/// A voice message of mine, as the backend builds its row (`ui::msg` sets `uneditable` from the
+/// clips): Teams lets neither a voice message nor a video clip be edited.
+fn own_voice_message(id: &str) -> Msg {
+    Msg {
+        uneditable: true,
+        voices: ModelRc::new(VecModel::from(vec![crate::VoiceItem {
+            key: "0-voice".into(),
+            url: "https://example.invalid/v1/objects/0-voice/views/audio".into(),
+            duration_ms: 13_000,
+            peaks: ModelRc::new(VecModel::from(vec![0.3; 40])),
+            unplayed: false,
+            failed: false,
+        }])),
+        ..msg(id, "", true)
+    }
+}
+
+#[test]
+fn a_voice_message_of_mine_has_no_edit_in_its_bar_or_menu_and_a_text_message_keeps_both() {
+    let app = app_with_messages(vec![msg("m1", "words", true), own_voice_message("v1")]);
+    let rows = rows(&app);
+
+    hover(&app, &rows[0]);
+    let text_bar: Vec<_> = bar_buttons(&app, &rows[0]).iter().map(label).collect();
+    assert_eq!(
+        text_bar,
+        ["More reactions", "Reply with quote", "Edit", "More actions"]
+    );
+    open_menu(&app, &rows[0]);
+    assert!(menu_labels(&app).contains(&"Edit".to_string()));
+    app.set_menu_open(false);
+
+    hover(&app, &rows[1]);
+    let voice_bar: Vec<_> = bar_buttons(&app, &rows[1]).iter().map(label).collect();
+    assert_eq!(
+        voice_bar,
+        ["More reactions", "Reply with quote", "More actions"]
+    );
+    open_menu(&app, &rows[1]);
+    let items = menu_labels(&app);
+    assert!(!items.contains(&"Edit".to_string()), "{items:?}");
+    assert!(items.contains(&"Delete".to_string()), "still deletable");
+}
+
+#[test]
+fn e_and_up_do_not_edit_a_voice_message_of_mine() {
+    let app = app_with_messages(vec![msg("m1", "words", true), own_voice_message("v1")]);
+    let log = record_actions(&app);
+    focus_messages(&app);
+    let rows = rows(&app);
+
+    hover(&app, &rows[1]);
+    settle_hover();
+    press_letter(&app, "e");
+    assert!(log.borrow().is_empty(), "E over the voice message");
+
+    // Up in an empty composer skips it and edits the newest message that can be edited.
+    focus_composer(&app);
+    press(&app, Key::UpArrow);
+    assert_eq!(*log.borrow(), vec!["edit m1"]);
+
+    // With only a voice message, Up does nothing.
+    let app = app_with_messages(vec![own_voice_message("v1")]);
+    let log = record_actions(&app);
+    focus_composer(&app);
+    press(&app, Key::UpArrow);
+    assert!(log.borrow().is_empty(), "{:?}", log.borrow());
+}
+
 #[test]
 fn the_editor_formats_like_the_composer_and_drops_what_makes_no_sense_in_an_edit() {
     let app = app_with_messages(vec![msg("m1", "first", true)]);
