@@ -7,6 +7,7 @@ use super::read::{
     CalendarAgenda, CatchUp, FindFreeTime, FindPeople, GetPresence, ListChats, MeetingDetail,
     ReadAttachment, ReadChat, SearchMessages,
 };
+use super::text::{VOICE_NO_SPEECH, VOICE_NOT_TRANSCRIBED, VOICE_TEAMS_LABEL, VOICE_WHISPER_LABEL};
 use super::write::{
     DraftId, DraftMarkRead, DraftMeetingResponse, DraftMessage, DraftPresence, DraftReaction,
     DraftStatusNote,
@@ -1510,33 +1511,115 @@ async fn an_attachment_line_that_cannot_be_written_refuses_the_image() {
 }
 
 #[tokio::test]
-async fn files_and_voice_messages_pass_the_same_gate_then_are_not_available() {
+async fn files_pass_the_same_gate_then_are_not_available() {
     let h = harness();
     share(&h, ALLOWED, Level::Read, true);
     share(&h, NOTES, Level::Read, false);
     let s = h.server();
-    for kind in [AttachmentKind::File, AttachmentKind::Voice] {
+    let kind = AttachmentKind::File;
+    assert_eq!(
+        open(&s, ALLOWED, ATTACHMENT_MESSAGE, kind, 1)
+            .await
+            .unwrap_err(),
+        ATTACHMENT_LATER
+    );
+    for id in [NOTES, BLOCKED, CHANNEL] {
         assert_eq!(
-            open(&s, ALLOWED, ATTACHMENT_MESSAGE, kind, 1)
-                .await
-                .unwrap_err(),
-            ATTACHMENT_LATER,
-            "{kind:?}"
+            open(&s, id, ATTACHMENT_MESSAGE, kind, 1).await.unwrap_err(),
+            REFUSAL,
+            "{id}"
         );
-        for id in [NOTES, BLOCKED, CHANNEL] {
+    }
+    assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
+    let lines = attachment_lines(&h);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["attachment"], "file");
+    assert_eq!(lines[0]["outcome"], "not_available");
+}
+
+// --- voice messages (docs/designs/speech-to-text.md, section 10; CUJ 5) ---
+
+async fn open_voice(s: &Server, chat: &str, index: u32) -> Result<String, String> {
+    let r = open(s, chat, ATTACHMENT_MESSAGE, AttachmentKind::Voice, index).await?;
+    assert_eq!(r.is_error, Some(false));
+    assert!(
+        r.content.iter().all(|c| c.as_text().is_some()),
+        "a voice message is text only"
+    );
+    Ok(result_text(&r))
+}
+
+#[tokio::test]
+async fn voice_messages_open_as_whispers_text_teams_text_or_not_transcribed_yet() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let s = h.server();
+    let header =
+        |n: u32| format!("attachment: voice message {n} from Sam Example, 1970-01-01T00:00Z");
+    assert_eq!(
+        open_voice(&s, ALLOWED, 1).await.unwrap(),
+        format!(
+            "{}\n{VOICE_WHISPER_LABEL}\n{WHISPER_SAID} [unsure: {WHISPER_UNSURE}]",
+            header(1)
+        )
+    );
+    assert_eq!(
+        open_voice(&s, ALLOWED, 2).await.unwrap(),
+        format!("{}\n{VOICE_NO_SPEECH}", header(2))
+    );
+    assert_eq!(
+        open_voice(&s, ALLOWED, 3).await.unwrap(),
+        format!("{}\n{VOICE_TEAMS_LABEL}\n{TEAMS_SAID}", header(3))
+    );
+    assert_eq!(
+        open_voice(&s, ALLOWED, 4).await.unwrap(),
+        format!("{}\n{VOICE_NOT_TRANSCRIBED}", header(4))
+    );
+    // Not AMS, and a number out of range: the text of a missing attachment.
+    for index in [5, 9] {
+        assert_eq!(open_voice(&s, ALLOWED, index).await.unwrap_err(), REFUSAL);
+    }
+    let lines = attachment_lines(&h);
+    let outcomes: Vec<&str> = lines
+        .iter()
+        .map(|l| l["outcome"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            "returned",
+            "no_speech",
+            "returned_teams",
+            "not_transcribed",
+            "missing",
+            "missing"
+        ]
+    );
+    assert!(lines.iter().all(|l| l["attachment"] == "voice"));
+    let log = h.log_text();
+    for no in [WHISPER_SAID, WHISPER_UNSURE, TEAMS_SAID, VOICE_WHISPER] {
+        assert!(!log.contains(no), "the log holds {no:?}");
+    }
+    // The MCP server never fetches the audio itself.
+    assert!(!h.fake.fetched("ams_image"), "{:?}", h.fake.calls());
+}
+
+#[tokio::test]
+async fn a_voice_message_in_a_chat_without_the_switch_or_level_is_refused_and_read_nowhere() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, false);
+    let s = h.server();
+    for id in [ALLOWED, BLOCKED, CHANNEL, NOTES] {
+        for index in 1..=4 {
             assert_eq!(
-                open(&s, id, ATTACHMENT_MESSAGE, kind, 1).await.unwrap_err(),
+                open_voice(&s, id, index).await.unwrap_err(),
                 REFUSAL,
-                "{kind:?} {id}"
+                "{id} {index}"
             );
         }
     }
     assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
-    let lines = attachment_lines(&h);
-    assert_eq!(lines.len(), 2);
-    assert_eq!(lines[0]["attachment"], "file");
-    assert_eq!(lines[1]["attachment"], "voice");
-    assert!(lines.iter().all(|l| l["outcome"] == "not_available"));
+    assert!(attachment_lines(&h).is_empty());
 }
 
 #[tokio::test]

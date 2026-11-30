@@ -117,7 +117,7 @@ global AiAccessWords {
         return @tr("Let AI open images, files and voice messages");
     }
     public pure function attachments-warning() -> string {
-        return @tr("Images and files can hold secrets, such as passwords or other chats.");
+        return @tr("Images and files can hold secrets, such as passwords or other chats. Voice messages are shared as their text transcripts.");
     }
     // Why the saved level does not apply right now, or "".
     public pure function paused(master: bool, account: bool) -> string {
