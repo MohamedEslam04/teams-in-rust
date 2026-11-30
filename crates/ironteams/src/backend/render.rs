@@ -1346,11 +1346,40 @@ impl Engine {
                         .collect()
                 })
                 .unwrap_or_default();
+            // Pictures placed between the text get a grid each where they stand; the grid under
+            // the text has the rest (all of them when none is placed). Each grid is decoded only
+            // for a row near the screen, at the window's scale, as the one grid was.
+            let mut under: Vec<bool> = vec![true; parsed.images.len()];
+            let image_runs: Vec<_> = parsed
+                .segments
+                .iter()
+                .filter_map(|s| match s {
+                    crate::markdown::Segment::Images(run) => Some(run),
+                    _ => None,
+                })
+                .map(|run| {
+                    let pics: Vec<_> = run
+                        .iter()
+                        .filter_map(|&i| {
+                            *under.get_mut(i)? = false;
+                            parsed.images.get(i).cloned()
+                        })
+                        .collect();
+                    self.grid_images(&pics, close)
+                })
+                .collect();
+            let mut shown: Vec<_> = parsed
+                .images
+                .iter()
+                .zip(&under)
+                .filter(|(_, left)| **left)
+                .map(|(pic, _)| pic.clone())
+                .collect();
             // An image file (a PNG sent as a file, not pasted) is drawn like a pasted picture,
-            // after them, in the order the viewer lists them. It joins the grid only once it has
-            // decoded: a file that cannot be read (no access, too large) keeps just its file card
-            // instead of a placeholder that never fills. The card stays for the file actions.
-            let mut shown = parsed.images.clone();
+            // after them in the grid under the text, in the order the viewer lists them. It joins
+            // the grid only once it has decoded: a file that cannot be read (no access, too large)
+            // keeps just its file card instead of a placeholder that never fills. The card stays
+            // for the file actions.
             for url in preview_files(props) {
                 if close {
                     self.inline_image(&url);
@@ -1426,6 +1455,7 @@ impl Engine {
                     .collect(),
                 markdown: parsed.markdown,
                 segments: parsed.segments,
+                image_runs,
                 post_blocks: parsed.post,
                 rtl: parsed.rtl,
                 images,

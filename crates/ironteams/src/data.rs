@@ -238,13 +238,16 @@ pub struct MsgData {
     /// The messages this one quotes, one card each.
     pub quotes: Vec<QuoteData>,
     pub markdown: String,
-    /// The text and code blocks of the body, in order; empty when it has no code block.
+    /// The text, code blocks and placed pictures of the body, in order (`Rendered::segments`).
     pub segments: Vec<crate::markdown::Segment>,
+    /// The grid of each `Segment::Images` of `segments`, in order: its cells and its size.
+    pub image_runs: Vec<(Vec<ImgData>, f32, f32)>,
     /// The body block by block as a channel post lays it out; empty when it has no heading and no
     /// list (`Rendered::post`).
     pub post_blocks: Vec<crate::markdown::PostBlock>,
     pub plain: String,
     pub rtl: bool,
+    /// The grid under the text: the pictures `segments` does not place.
     pub images: Vec<ImgData>,
     pub files: Vec<FileData>,
     pub reactions: Vec<ReactData>,

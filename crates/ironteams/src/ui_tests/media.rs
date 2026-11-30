@@ -117,6 +117,48 @@ fn several_pictures_form_a_grid_with_a_more_badge() {
     assert_eq!(six[0].overflow, 0);
 }
 
+/// A message with a picture between its lines (sent so by IronTeams' composer or by Teams) keeps
+/// it there: the row's parts are the text before it, the picture's own grid and the text after
+/// it, and nothing is left for the grid under the text. Pictures that only end the message stay
+/// that grid.
+#[test]
+fn a_picture_between_lines_is_a_part_of_the_text_in_its_place() {
+    let h = Harness::new();
+    wire(&h);
+    put(
+        &h,
+        "mid",
+        &format!(
+            "<p>https://a.example/x</p><p>one</p><p>two</p>{}<p>after</p>",
+            pics(1)
+        ),
+        json!({}),
+    );
+    put(&h, "end", &format!("<p>text</p>{}", pics(2)), json!({}));
+    h.select(CHAT);
+
+    let m = row(&h.app, "mid");
+    let parts: Vec<_> = m.parts.iter().collect();
+    let kinds: Vec<&str> = parts
+        .iter()
+        .map(|p| match (p.is_code, p.is_images) {
+            (true, _) => "code",
+            (_, true) => "pictures",
+            _ => "text",
+        })
+        .collect();
+    assert_eq!(kinds, ["text", "pictures", "text"]);
+    let placed: Vec<ImageItem> = parts[1].images.iter().collect();
+    assert_eq!(placed.len(), 1);
+    assert_eq!(placed[0].url, "https://pics.invalid/1.png");
+    assert!(parts[1].grid_w > 0.0 && parts[1].grid_h > 0.0);
+    assert!(m.images.iter().next().is_none(), "nothing under the text");
+
+    let end = row(&h.app, "end");
+    assert_eq!(end.parts.iter().count(), 0, "the text is one run");
+    assert_eq!(cells(&h.app, "end").len(), 2, "the grid under the text");
+}
+
 /// The pictures on screen take more than the image cache's budget (a channel post with two
 /// screenshots among other pictures): each picture is decoded once and stays, instead of every
 /// decoded picture pushing out another one on screen, which a render then asks for again, which

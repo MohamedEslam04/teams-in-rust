@@ -8,8 +8,8 @@ pub use composer_apps::wire as install_composer_apps;
 pub use voice::wire as install_voice;
 
 use crate::data::{
-    AttachmentData, ChatData, HeaderData, InlineImageData, MeetingCardData, MsgData, Pixels,
-    RecipientData, Scroll, TeamData,
+    AttachmentData, ChatData, HeaderData, ImgData, InlineImageData, MeetingCardData, MsgData,
+    Pixels, RecipientData, Scroll, TeamData,
 };
 use crate::markdown::{PostKind, Segment};
 use crate::reactions;
@@ -207,21 +207,45 @@ fn styled(markdown: &str) -> StyledText {
     StyledText::from_markdown(markdown).unwrap_or_else(|_| StyledText::from_plain_text(markdown))
 }
 
-/// A run of text or a code block of a message that has code blocks (`Msg.parts`).
-fn body_part(s: &Segment) -> BodyPart {
+/// A cell of a message's picture grid.
+fn image_item(i: ImgData) -> ImageItem {
+    let (image, loaded) = img(&i.pixels);
+    ImageItem {
+        url: i.url.into(),
+        img: image,
+        loaded,
+        x: i.x,
+        y: i.y,
+        w: i.w,
+        h: i.h,
+        overflow: i.overflow as i32,
+    }
+}
+
+/// A run of text, a code block or a run of placed pictures of a message (`Msg.parts`). A run of
+/// pictures takes the next grid of `runs` (`MsgData::image_runs`, in the same order).
+fn body_part(s: &Segment, runs: &mut impl Iterator<Item = (Vec<ImgData>, f32, f32)>) -> BodyPart {
     match s {
         Segment::Text { md, rtl } => BodyPart {
             body: styled(md),
-            code: SharedString::default(),
-            is_code: false,
             rtl: *rtl,
+            ..BodyPart::default()
         },
         Segment::Code(code) => BodyPart {
-            body: StyledText::default(),
             code: code.as_str().into(),
             is_code: true,
-            rtl: false,
+            ..BodyPart::default()
         },
+        Segment::Images(_) => {
+            let (cells, grid_w, grid_h) = runs.next().unwrap_or_default();
+            BodyPart {
+                is_images: true,
+                images: model(cells.into_iter().map(image_item).collect()),
+                grid_w,
+                grid_h,
+                ..BodyPart::default()
+            }
+        }
     }
 }
 
@@ -322,29 +346,15 @@ fn msg(m: MsgData) -> Msg {
                 .collect(),
         ),
         body: styled(&m.markdown),
-        parts: model(m.segments.iter().map(body_part).collect()),
+        parts: {
+            let mut runs = m.image_runs.into_iter();
+            model(m.segments.iter().map(|s| body_part(s, &mut runs)).collect())
+        },
         // Filled for channel posts only (`channels::post`): a chat bubble draws `body` or `parts`.
         blocks: ModelRc::default(),
         plain: m.plain.into(),
         rtl: m.rtl,
-        images: model(
-            m.images
-                .into_iter()
-                .map(|i| {
-                    let (image, loaded) = img(&i.pixels);
-                    ImageItem {
-                        url: i.url.into(),
-                        img: image,
-                        loaded,
-                        x: i.x,
-                        y: i.y,
-                        w: i.w,
-                        h: i.h,
-                        overflow: i.overflow as i32,
-                    }
-                })
-                .collect(),
-        ),
+        images: model(m.images.into_iter().map(image_item).collect()),
         files: model(
             m.files
                 .into_iter()

@@ -1010,6 +1010,34 @@ mod tests {
         );
     }
 
+    /// The report: a link, two lines, the picture, more text. The sent HTML has the picture
+    /// there (so Teams draws it there); and IronTeams, reading that HTML back, places it there.
+    #[test]
+    fn a_picture_after_a_link_and_two_lines_is_sent_and_read_back_in_its_place() {
+        let m = inline_images::marker;
+        let draft = format!("https://a.example/x\none\ntwo\n{}\nafter", m(0));
+        let (body, _) = inline_images::to_placeholders(&draft);
+        let uploaded = vec![("0-a".to_string(), 10, 10)];
+        let html = images_message_html(&render::markdown_to_composer_html(&body), &uploaded);
+        let at = |needle: &str| {
+            html.find(needle)
+                .unwrap_or_else(|| panic!("{needle} in {html}"))
+        };
+        assert!(at("two") < at("<img"), "{html}");
+        assert!(at("<img") < at("after"), "{html}");
+        let shown = crate::markdown::render_blocks(&render::parse_teams_html(&html));
+        let kinds: Vec<&str> = shown
+            .segments
+            .iter()
+            .map(|s| match s {
+                crate::markdown::Segment::Text { .. } => "text",
+                crate::markdown::Segment::Code(_) => "code",
+                crate::markdown::Segment::Images(_) => "pictures",
+            })
+            .collect();
+        assert_eq!(kinds, ["text", "pictures", "text"], "{html}");
+    }
+
     #[tokio::test]
     async fn images_in_the_text_have_slots_and_images_without_a_line_are_forgotten() {
         let e = engine();

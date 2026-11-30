@@ -4,13 +4,17 @@
 use render::{Block, Dir, RichBlock, RichDoc, RichList, RichTable, RichText, Span};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// A run of a message body: text drawn as `StyledText`, or a code block drawn as a box of its own.
+/// A run of a message body: text drawn as `StyledText`, a code block drawn as a box of its own, or
+/// pictures placed between the text.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Segment {
     /// Markdown for `StyledText`, and whether its lines run right to left.
     Text { md: String, rtl: bool },
     /// The code as written, without the trailing line break.
     Code(String),
+    /// Pictures with no text between them (their indexes in `Rendered::images`), drawn as a grid
+    /// of their own where they stand, as Teams draws them.
+    Images(Vec<usize>),
 }
 
 /// One block of a body as a channel post lays it out (`Rendered::post`): a heading that stands
@@ -59,11 +63,13 @@ pub struct Rendered {
     pub quotes: Vec<QuoteCard>,
     /// The whole body as Markdown; a code block is flattened to inline code here.
     pub markdown: String,
-    /// The body as text and code blocks, in order. Empty when it has no code block (then
-    /// `markdown` is the whole body).
+    /// The body as text, code blocks and pictures, in order. Empty when it has no code block, no
+    /// lines of the other direction and no picture with text after it (then `markdown` is the
+    /// whole body, and the pictures are one grid under it).
     pub segments: Vec<Segment>,
     pub plain: String,
     pub rtl: bool,
+    /// Every picture of the body, in order. The ones in a `Segment::Images` are drawn there.
     pub images: Vec<(String, Option<u32>, Option<u32>)>,
     /// The body as a channel post lays it out, block by block. Empty when it has no heading and
     /// no list (then the post draws `markdown` or `segments` as a chat bubble does).
@@ -187,6 +193,8 @@ struct Piece {
     /// How a post lays the piece out when that is not as one block of text (or code): a heading,
     /// or the items of a list.
     post: Vec<PostBlock>,
+    /// A picture (its index in `Rendered::images`): the piece has no text of its own.
+    image: Option<usize>,
 }
 
 impl Piece {
@@ -196,6 +204,14 @@ impl Piece {
             code: None,
             rtl: false,
             post: Vec::new(),
+            image: None,
+        }
+    }
+
+    fn image(index: usize) -> Self {
+        Piece {
+            image: Some(index),
+            ..Piece::text(String::new())
         }
     }
 
@@ -243,6 +259,7 @@ impl Piece {
             code: (!code.trim().is_empty()).then(|| code.to_string()),
             rtl: false,
             post: Vec::new(),
+            image: None,
         }
     }
 }
@@ -289,8 +306,9 @@ fn direction_runs(spans: &[Span], dir: &mut Dir) -> Vec<(Vec<Span>, Dir)> {
 }
 
 /// Sets `r.markdown`, `r.segments` and `r.rtl` from the blocks of a body. A body that has code
-/// blocks or lines of both directions is cut into segments, each text segment aligned by its own
-/// direction; any other body is one run of text aligned by `r.rtl`.
+/// blocks, lines of both directions or a picture with text after it is cut into segments, each
+/// text segment aligned by its own direction; any other body is one run of text aligned by
+/// `r.rtl`, its pictures one grid under it.
 fn set_body(r: &mut Rendered, pieces: Vec<Piece>) {
     r.post = if pieces.iter().any(|p| !p.post.is_empty()) {
         pieces.iter().flat_map(Piece::post_blocks).collect()
@@ -309,12 +327,31 @@ fn set_body(r: &mut Rendered, pieces: Vec<Piece>) {
         .filter(|p| p.code.is_none() && !p.md.trim().is_empty());
     r.rtl = texts.clone().next().is_some_and(|p| p.rtl);
     let mixed = texts.any(|p| p.rtl != r.rtl);
-    if !mixed && pieces.iter().all(|p| p.code.is_none()) {
+    // A picture placed between lines of text (the composer's image lines, a picture pasted in
+    // Teams) stays there: drawn under all the text, it lost its place. Pictures that only end the
+    // body keep the one grid under the text. A post laid out block by block (`r.post`) draws its
+    // blocks without pictures, so there they stay under the text too.
+    let placed = r.post.is_empty()
+        && pieces
+            .iter()
+            .skip_while(|p| p.image.is_none())
+            .any(|p| p.code.is_some() || !p.md.trim().is_empty());
+    if !mixed && !placed && pieces.iter().all(|p| p.code.is_none()) {
         return;
     }
     let mut text: Vec<&str> = Vec::new();
     let mut text_rtl = false;
     for p in &pieces {
+        if let Some(index) = p.image {
+            if placed && index < r.images.len() {
+                flush_text(&mut text, text_rtl, &mut r.segments);
+                match r.segments.last_mut() {
+                    Some(Segment::Images(run)) => run.push(index),
+                    _ => r.segments.push(Segment::Images(vec![index])),
+                }
+            }
+            continue;
+        }
         match &p.code {
             Some(code) => {
                 flush_text(&mut text, text_rtl, &mut r.segments);
@@ -353,7 +390,7 @@ pub fn render_blocks(rt: &RichText) -> Rendered {
     for b in &rt.blocks {
         match b {
             // A Teams reply quote and each message of a forward is a card wherever it stands; a
-            // plain blockquote only when it opens the message.
+            // plain blockquote only when it opens the message (a picture before it does not count).
             Block::Quote {
                 message_id,
                 author_mri,
@@ -366,7 +403,7 @@ pub fn render_blocks(rt: &RichText) -> Rendered {
             } if message_id.is_some()
                 || author.is_some()
                 || *forwarded
-                || (r.quotes.is_empty() && md.is_empty()) =>
+                || (r.quotes.is_empty() && md.iter().all(|p| p.image.is_some())) =>
             {
                 r.quotes.push(QuoteCard {
                     author: author.clone().unwrap_or_default(),
@@ -419,7 +456,10 @@ pub fn render_blocks(rt: &RichText) -> Rendered {
                 md.push(Piece::code(text));
                 plain.push(text.clone());
             }
-            Block::Image { url, width, height } => r.images.push((url.clone(), *width, *height)),
+            Block::Image { url, width, height } => {
+                md.push(Piece::image(r.images.len()));
+                r.images.push((url.clone(), *width, *height));
+            }
         }
     }
     set_body(&mut r, md);
@@ -575,6 +615,8 @@ pub fn upgrade_rich(r: &mut Rendered, html: &str) {
     // The reply quotes are drawn as cards: leave out as many quote blocks as there are cards.
     let mut cards = r.quotes.len();
     let mut dir = Dir::Ltr;
+    // The pictures are the ones the plain parse found (`r.images`), in the same order.
+    let mut next_image = 0;
     for b in &doc.blocks {
         match b {
             RichBlock::Quote(_) if cards > 0 => cards -= 1,
@@ -625,7 +667,12 @@ pub fn upgrade_rich(r: &mut Rendered, html: &str) {
             RichBlock::Code { text, .. } => md.push(Piece::code(text)),
             RichBlock::Table(t) => md.push(Piece::text(table_md(t)).rtl(dir)),
             RichBlock::Rule => md.push(Piece::text("──────────".into()).rtl(dir)),
-            RichBlock::Image { .. } => {}
+            RichBlock::Image { url, .. } => {
+                if let Some(at) = r.images[next_image..].iter().position(|(u, ..)| u == url) {
+                    md.push(Piece::image(next_image + at));
+                    next_image += at + 1;
+                }
+            }
         }
     }
     set_body(r, md);
@@ -994,6 +1041,74 @@ mod tests {
             )]
         );
         assert_eq!(x.markdown, "");
+    }
+
+    fn pic(n: u32) -> String {
+        format!(r#"<p><img src="https://pics.invalid/{n}.png" width="40" height="30"></p>"#)
+    }
+
+    #[test]
+    fn a_picture_between_paragraphs_stays_between_them() {
+        // What IronTeams sends for a draft with an image line in the middle, and what Teams
+        // sends for a picture pasted between two lines.
+        let x = r(&format!(
+            "<p><a href=\"https://a.example/x\">https://a.example/x</a></p><p>one</p><p>two</p>{}<p>after</p>",
+            pic(1)
+        ));
+        assert_eq!(x.images.len(), 1);
+        assert_eq!(
+            x.segments,
+            vec![
+                text_segment(
+                    "[https://a.example/x](https://a.example/x)\n\none\n\ntwo",
+                    false
+                ),
+                Segment::Images(vec![0]),
+                text_segment("after", false),
+            ]
+        );
+    }
+
+    #[test]
+    fn pictures_side_by_side_between_text_are_one_run() {
+        let x = r(&format!(
+            "{}<p>a</p>{}{}<p>b</p>{}",
+            pic(1),
+            pic(2),
+            pic(3),
+            pic(4)
+        ));
+        assert_eq!(
+            x.segments,
+            vec![
+                Segment::Images(vec![0]),
+                text_segment("a", false),
+                Segment::Images(vec![1, 2]),
+                text_segment("b", false),
+                Segment::Images(vec![3]),
+            ]
+        );
+    }
+
+    #[test]
+    fn pictures_that_only_follow_the_text_stay_one_grid_under_it() {
+        let x = r(&format!("<p>a</p><p>b</p>{}{}", pic(1), pic(2)));
+        assert!(x.segments.is_empty(), "{:?}", x.segments);
+        assert_eq!(x.images.len(), 2);
+        assert!(r(&pic(1)).segments.is_empty(), "a picture alone");
+    }
+
+    #[test]
+    fn a_rich_message_keeps_its_pictures_in_place() {
+        let x = rich(&format!("<p><u>a</u></p>{}<p>b</p>", pic(1)));
+        assert_eq!(
+            x.segments,
+            vec![
+                text_segment("<u>a</u>", false),
+                Segment::Images(vec![0]),
+                text_segment("b", false),
+            ]
+        );
     }
 
     #[test]
