@@ -17,6 +17,8 @@ export component Pill inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <PillVariant> variant: PillVariant.filter;
     in property <string> label;
+    // What a screen reader says when it must say more than the label.
+    in property <string> a11y-label;
     in property <bool> active;
     callback clicked();
     property <bool> toggle: root.variant == PillVariant.toggle;
@@ -31,7 +33,7 @@ export component Pill inherits Rectangle {
     animate background { duration: root.toggle ? 0ms : Motion.quick; }
     animate border-color { duration: root.toggle ? 0ms : Motion.quick; }
     accessible-role: button;
-    accessible-label: root.label;
+    accessible-label: root.a11y-label != "" ? root.a11y-label : root.label;
     accessible-checked: root.toggle ? root.active : false;
     accessible-action-default => { root.clicked(); }
     HorizontalLayout {
