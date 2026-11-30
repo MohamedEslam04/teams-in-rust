@@ -218,6 +218,27 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
 - **Live:** real-time updates over Teams' push channel, automatic reconnect and catch-up.
 
 
+## Speech to text
+
+IronTeams can turn a voice message into text on your computer, with OpenAI's Whisper model run by
+whisper.cpp. It is planned, not in a release yet; the design is in
+[`docs/designs/speech-to-text.md`](docs/designs/speech-to-text.md).
+
+- **On your computer, on a click.** Speech recognition sends no audio or transcript over the network,
+  and it uses no CPU or battery until you click Transcribe under a voice message. The text appears
+  under the message, labelled as automatic and possibly wrong, with a warning where Whisper was unsure.
+- **One download, in Settings.** Settings › Speech to text checks that the computer can run it, then
+  downloads the model once (about 874 MB) and times it, so the page can say how long a message takes
+  on this machine. Nothing is downloaded without your click, and Remove deletes the files.
+- **Teams' preview.** Where Teams already made a transcript of a voice message, it shows at once,
+  labelled as Teams' text; Transcribe replaces it with Whisper's.
+- **AI apps.** The MCP server can hand the same text to an AI app, only for conversations where you
+  turned on "Let AI open images, files and voice messages".
+- **Platforms.** Linux, Windows and macOS (Apple silicon and Intel), on the CPU, or on the GPU where
+  that is faster (Vulkan on Linux and Windows, Metal on macOS).
+- **Problem report.** The report has a `speech.txt` with the installed files, the speed test and
+  counts, and no transcript text.
+
 ## Install
 
 You need Rust (via [rustup](https://rustup.rs)) and the development headers for fontconfig,
@@ -316,6 +337,7 @@ has been tried on real Windows or macOS hardware yet.
 | Spell check | system Hunspell | bundled en_US and ar | bundled en_US and ar, `~/Library/Spelling` |
 | Voice messages: record, play | works | compile-only (cpal/WASAPI) | compile-only (cpal/CoreAudio) |
 | Voice messages: encode | ffmpeg (a one-click download when it is missing) | Media Foundation (tested in CI), else ffmpeg | AudioToolbox (tested in CI) |
+| Voice messages: transcripts | on a click, Whisper on the CPU or a Vulkan GPU (planned) | on a click, Whisper on the CPU or a Vulkan GPU (planned) | on a click, Whisper on the CPU or Metal (planned) |
 | Call audio | works | compile-only | compile-only |
 | Camera | Camera portal / V4L2 through GStreamer | compile-only: GStreamer `mfvideosrc`, needs the GStreamer runtime | compile-only: GStreamer `avfvideosrc`, needs the GStreamer runtime |
 | Screen sharing | ScreenCast portal through GStreamer | compile-only: main screen via `d3d11screencapturesrc`, no picker, needs GStreamer | compile-only: main screen via `avfvideosrc`, no picker, needs GStreamer |
@@ -388,7 +410,9 @@ ironteams-cli diag                      # the same bundle from the terminal; --l
 The `.tar.gz` goes to your Downloads folder (`--out PATH` changes that). It holds the IronTeams
 version, OS and desktop facts, the non-secret config and the logs (the app keeps its own in the data folder). Tokens, cookies,
 e-mail addresses, MRIs, conversation ids, GUIDs (tenant ids included), tenant domains and
-user names are replaced by placeholders. The keyring and the message cache are never read.
+user names are replaced by placeholders. The keyring and the message cache are never read. A `speech.txt`
+entry (from the desktop app) lists the speech-to-text files, the speed test and transcript counts, never
+transcript text.
 
 ## Memory
 
@@ -481,4 +505,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 60d482a3 ("chore(release): version 0.2.0-beta.3", 2026-11-30)
+Docs synced to commit ec69f6fb ("Merge pull request #147 from MohamedEslam04/release/0.2.0-beta.3", 2026-11-30)

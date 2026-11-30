@@ -1,7 +1,9 @@
 # On-device speech-to-text with Whisper
 
 - **Author:** Mohamed Eslam
-- **Status:** Proposed
+- **Status:** Accepted
+- **Progress (2026-11-30):** slices 1 to 4 are merged into `dev`; slices 5 to 9 are in review;
+  slice 10 waits for the helper release. Gate D8 has not run yet, so its result below is still open.
 - **Date:** 2026-11-30
 - **Revised:** 2026-11-30 after EGM review. Decisions D1–D9:
   [stt_review_decisions.md](../egm/stt_review_decisions.md). Findings:
@@ -1179,6 +1181,18 @@ Decisions made here, which the author can override at review:
 - **Why**: A10, A15 (D2), A33, A37, A38. Velopack check: before slice 10 merges, an installed
   beta-channel IronTeams checks for updates and must not offer the helper release (it has no
   `releases.<channel>.json` asset); the result is recorded in this item.
+  - **Result (2026-11-30, release `whisper-helper-v1.9.6-1`, workflow run 46471690538).** The
+    release is a pre-release (not "latest") with 7 `.tar.xz` assets and `pins.txt`, and no
+    `releases.<channel>.json`, `.nupkg` or `RELEASES*` asset. Checked in the code, not on an
+    installed copy: `updater/installed.rs` uses Velopack 1.2.161 `GithubSource` with
+    `prerelease` = the beta switch. Its `get_git_release_feed` looks for `releases.<channel>.json`
+    in each of the 10 newest releases and skips a release without it (`Skipping release`), so the
+    helper release adds nothing to the feed, beta on or off. Rollback and delta downloads search
+    by the feed's own file names, which the helper assets never match. The notice for copies that
+    cannot self-update (`update_check.rs`) reads `/releases/latest`, which never returns a
+    pre-release. Remaining caveat: the helper release counts against that 10-release window
+    (sorted by `published_at`), so ten newer helper releases in a row would push the app releases
+    out of it; helper releases are rare, so this is accepted.
 
 ##### 5. `site/js/releases.js` (Modify)
 

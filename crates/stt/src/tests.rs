@@ -685,15 +685,59 @@ fn the_pins_have_the_values_of_the_design() {
     assert_eq!(pins::HELPER_VERSION, "1.9.6-1");
 }
 
+const TARGETS: [pins::Target; 4] = [
+    pins::Target::LinuxX64,
+    pins::Target::WindowsX64,
+    pins::Target::MacArm64,
+    pins::Target::MacX64,
+];
+
 #[test]
-fn no_helper_is_published_yet() {
-    for t in [
-        pins::Target::LinuxX64,
-        pins::Target::WindowsX64,
-        pins::Target::MacArm64,
-        pins::Target::MacX64,
-    ] {
-        assert_eq!(pins::helpers_for(t).count(), 0);
+fn every_helper_pin_is_well_formed() {
+    let prefix = format!(
+        "https://github.com/MohamedEslam04/teams-in-rust/releases/download/whisper-helper-v{}/",
+        pins::HELPER_VERSION
+    );
+    assert_eq!(pins::HELPERS.len(), 7);
+    for h in pins::HELPERS {
+        let p = &h.pin;
+        assert_eq!(p.sha256.len(), 64, "{}", p.name);
+        assert!(
+            p.sha256
+                .bytes()
+                .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')),
+            "{}",
+            p.name
+        );
+        assert!(p.bytes > 0, "{}", p.name);
+        assert_eq!(p.url, format!("{prefix}{}", p.name));
+        assert!(
+            p.name
+                .starts_with(&format!("ironteams-whisper-{}-", pins::HELPER_VERSION))
+                && p.name.ends_with(".tar.xz"),
+            "{}",
+            p.name
+        );
+    }
+}
+
+#[test]
+fn every_target_has_a_cpu_helper_and_no_pin_is_listed_twice() {
+    for t in TARGETS {
+        // Apple Silicon is published as Metal only; every other target has a CPU build.
+        let want = if t == pins::Target::MacArm64 {
+            Build::Metal
+        } else {
+            Build::Cpu
+        };
+        assert!(
+            pins::helpers_for(t).any(|h| h.build == want),
+            "{t:?} has no {want:?} helper"
+        );
+        for h in pins::helpers_for(t) {
+            let same = pins::helpers_for(t).filter(|o| o.build == h.build).count();
+            assert_eq!(same, 1, "{t:?} lists {:?} twice", h.build);
+        }
     }
 }
 

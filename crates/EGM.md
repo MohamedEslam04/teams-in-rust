@@ -89,4 +89,4 @@ flowchart TD
 - Run: `cargo test --workspace` (or `cargo test -p <crate>` for one crate; package names match folder names).
 
 ---
-Docs synced to commit c7516012 ("Merge fix/release-0.1.9: version 0.1.9", 2026-11-24). All contracts under `crates/` were checked against this commit; start the next drift check from `git log c7516012..HEAD`.
+Docs synced to commit ec69f6fb ("Merge pull request #147 from MohamedEslam04/release/0.2.0-beta.3", 2026-11-30). All contracts under `crates/` were checked against this commit; start the next drift check from `git log ec69f6fb..HEAD`.

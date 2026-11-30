@@ -90,6 +90,8 @@ Teams gives no transcript for chat voice messages. Options, in order of preferen
 
 Recommendation: ship 1 now, spike 2 as its own slice, skip 3.
 
+*Superseded by [speech-to-text.md](speech-to-text.md), which transcribes on the device and replaces this section.*
+
 ### Meeting transcripts
 
 Two sources in `recaps.rs`: the meeting content service (MCPS) and a `.vtt` in the user's OneDrive `Recordings` folder (Graph `/drives/<d>/items/<i>/content`, known to work). The tenant must have transcription on for the meeting (a Teams policy plus the organizer turning it on). The company subscription decides that, so **A0 below checks it live before any code**. Premium-only AI notes stay out.
@@ -103,7 +105,7 @@ Each is its own PR, stacked, CI only, merge only on the user's go-ahead (same ru
 - **A2: images.** `text.rs` numbering, `Gateway::attachment` for AMS images, `read_attachment(kind=image)`, caps and downscale, audit rows, tests with the fake gateway in `testing.rs`.
 - **A3: files.** Graph/SharePoint download, text extraction (pdf, docx, xlsx, plain), caps, tests with small fixtures. Needs the A0(c) answer.
 - **A4: transcripts.** `meeting_transcript`, VTT to text with speakers, `Resource::Meeting` plus the switch, tests with a fixture VTT. Needs A0(a); if the SharePoint path is unverified, ship the OneDrive `.vtt` source first.
-- **A5: voice.** Voicemail transcript tool path; separate spike PR for local whisper behind a feature.
+- **A5: voice.** ~~Voicemail transcript tool path; separate spike PR for local whisper behind a feature.~~ Superseded by [speech-to-text.md](speech-to-text.md): voice messages are transcribed on the device, on the user's click, with the text stored in a transcripts database that the MCP server reads (slices 7 and 8 there).
 - **A6: docs and release.** `docs/mcp.md` (remove "Files and images" from "Not in this version", add the switch and the secrets warning), README paragraph, `crates/mcp/EGM.md`, PLAN.md checkboxes, docs-sync marker, then `v0.1.14-beta.2`.
 
 ## Risks
@@ -118,5 +120,5 @@ Each is its own PR, stacked, CI only, merge only on the user's go-ahead (same ru
 
 1. Should the switch be one for all attachment kinds, or separate for transcripts?
 2. Max file size and which file types (default proposal: 10 MB; pdf, docx, xlsx, txt, md, csv, images).
-3. Is local whisper acceptable (~150 MB model download), or voicemail-only for now?
+3. ~~Is local whisper acceptable (~150 MB model download), or voicemail-only for now?~~ Superseded by [speech-to-text.md](speech-to-text.md): local Whisper, a one-time download of about 874 MB from Settings, run only when the user clicks Transcribe.
 4. Do channels get attachments in this round, or after the personal-account live tests?

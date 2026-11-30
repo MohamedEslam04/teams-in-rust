@@ -173,11 +173,17 @@ impl SettingsEnv {
                 report_problem: Arc::new(move || {
                     let mcp_section =
                         mcp::bundle_text(&report_paths.config_dir, &report_paths.data_dir, 50);
+                    let transcripts = report_paths
+                        .load_config()
+                        .ok()
+                        .map(|c| report_paths.transcripts_path_for(&c));
+                    let speech_section =
+                        stt::summary::bundle_text(&report_paths.data_dir, transcripts.as_deref());
                     diag::report_from_args_with(
                         &report_paths,
                         env!("CARGO_PKG_VERSION"),
                         &[],
-                        &[("mcp.txt", mcp_section)],
+                        &[("mcp.txt", mcp_section), ("speech.txt", speech_section)],
                     )
                     .map(|p| p.display().to_string())
                     .map_err(|e| e.to_string())

@@ -502,11 +502,16 @@ fn configure_fonts() {
 fn report_problem(args: &[String]) -> anyhow::Result<()> {
     let paths = session::Paths::new()?;
     let mcp_section = mcp::bundle_text(&paths.config_dir, &paths.data_dir, 50);
+    let transcripts = paths
+        .load_config()
+        .ok()
+        .map(|c| paths.transcripts_path_for(&c));
+    let speech_section = stt::summary::bundle_text(&paths.data_dir, transcripts.as_deref());
     let out = diag::report_from_args_with(
         &paths,
         env!("CARGO_PKG_VERSION"),
         args,
-        &[("mcp.txt", mcp_section)],
+        &[("mcp.txt", mcp_section), ("speech.txt", speech_section)],
     )?;
     println!("Wrote {}", out.display());
     let _ = notify_rust::Notification::new()
