@@ -297,3 +297,34 @@ fn a_device_counts_while_in_the_call_or_the_lobby_not_after_it_left_both() {
     }}}));
     assert_eq!(roster.get(ME).unwrap().devices(), 2);
 }
+
+/// The same account on two devices (IronTeams and a phone, as in a live check where the user
+/// watched their own tile from Teams mobile): each device's mute state, the service's mute and
+/// the endpoint state's sequence number are read per device, so our own device's state as the
+/// service holds it can be told apart from the account's.
+#[test]
+fn each_device_keeps_its_own_mute_state_and_sequence() {
+    let mut roster = Roster::default();
+    roster.apply(&json!({"participants": {ME: {
+        "version": 1, "state": "active",
+        "endpoints": {
+            "laptop": {
+                "endpointState": {"endpointStateSequenceNumber": 7, "state": {"isMuted": false}},
+                "call": {"mediaStreams": [{"type": "audio", "direction": "sendrecv", "serverMuted": true}]}
+            },
+            "phone": {
+                "endpointState": {"endpointStateSequenceNumber": 2, "state": {"isMuted": true}},
+                "call": {"mediaStreams": [{"type": "audio", "direction": "sendrecv", "serverMuted": false}]}
+            }
+        }
+    }}}));
+    let me = roster.get(ME).unwrap();
+    let laptop = me.endpoints.iter().find(|e| e.id == "laptop").unwrap();
+    let phone = me.endpoints.iter().find(|e| e.id == "phone").unwrap();
+    assert!(!laptop.self_muted && laptop.server_muted);
+    assert_eq!(laptop.state_sequence, Some(7));
+    assert!(phone.self_muted && !phone.server_muted);
+    assert_eq!(phone.state_sequence, Some(2));
+    // The account is muted only when every device is.
+    assert!(!me.self_muted);
+}

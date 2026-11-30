@@ -8,6 +8,7 @@ use crate::markdown::reaction_emoji;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use store::{ConvFilter, ConvKind, ConversationRow, MessageRow};
 use teams_proto::activity::{ActivityFilter, ActivityItem, ActivityKind, filter};
 use teams_proto::model::split_thread;
@@ -17,6 +18,50 @@ use super::util::{chat_time, row_from_message};
 
 /// How many feed items to load.
 const FEED_PAGE: u32 = 50;
+
+/// The least time between two feed fetches started by pushes. The server sends `48:notifications`
+/// pushes in bursts (several a second, repeating every few seconds during a meeting) that change
+/// nothing, and each one used to cost a full feed fetch plus a read-position fetch.
+const MIN_REFRESH_GAP: Duration = Duration::from_secs(10);
+
+/// Coalesces push-triggered feed reloads: at most one runner at a time, a push that arrives while
+/// it runs (or waits) only marks the feed dirty, and the runner then reloads once more at most
+/// every [`MIN_REFRESH_GAP`]. A push after a quiet spell still reloads at once.
+#[derive(Debug, Default)]
+pub(crate) struct RefreshGate {
+    running: bool,
+    dirty: bool,
+    last_run: Option<Instant>,
+}
+
+impl RefreshGate {
+    /// A push arrived. `Some(delay)`: the caller becomes the runner, waits `delay`, reloads and
+    /// calls [`RefreshGate::finished`]. `None`: a runner is active and will reload again.
+    pub(crate) fn request(&mut self, now: Instant) -> Option<Duration> {
+        if self.running {
+            self.dirty = true;
+            return None;
+        }
+        self.running = true;
+        self.dirty = false;
+        Some(self.last_run.map_or(Duration::ZERO, |t| {
+            MIN_REFRESH_GAP.saturating_sub(now.saturating_duration_since(t))
+        }))
+    }
+
+    /// The runner's reload is done. `Some(delay)`: pushes came in meanwhile, reload once more
+    /// after `delay`. `None`: the runner is finished.
+    pub(crate) fn finished(&mut self, now: Instant) -> Option<Duration> {
+        self.last_run = Some(now);
+        if self.dirty {
+            self.dirty = false;
+            Some(MIN_REFRESH_GAP)
+        } else {
+            self.running = false;
+            None
+        }
+    }
+}
 
 /// The kv key prefix the local read state is kept under, per account.
 const KV_PREFIX: &str = "activity_read:";
@@ -69,6 +114,8 @@ pub(crate) struct State {
     /// The feed's read position on the server: everything at or before this time was read, in any
     /// Teams client. The other clients move this instead of flagging each item.
     server_read_until: i64,
+    /// Coalesces the reloads that pushes ask for.
+    gate: RefreshGate,
 }
 
 impl Default for State {
@@ -82,6 +129,7 @@ impl Default for State {
             overrides: HashMap::new(),
             all_read_until: 0,
             server_read_until: 0,
+            gate: RefreshGate::default(),
         }
     }
 }
@@ -413,12 +461,26 @@ impl Engine {
     }
 
     /// A trouter event arrived on `48:notifications` (a new item, or a read position moved by
-    /// another client): reload the feed.
+    /// another client), or a timer or reconnect asks for a catch-up: reload the feed. Requests
+    /// are coalesced by [`RefreshGate`], so a burst of pushes costs one fetch, not one each.
     pub(crate) fn on_activity_event(self: &Arc<Self>) {
+        let Some(mut delay) = self.activity.lock().unwrap().gate.request(Instant::now()) else {
+            return;
+        };
         let e = self.clone();
         tokio::spawn(async move {
-            if let Err(err) = e.activity_refresh().await {
-                tracing::warn!(%err, "activity refresh failed");
+            loop {
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
+                if let Err(err) = e.activity_refresh().await {
+                    tracing::warn!(%err, "activity refresh failed");
+                }
+                let next = e.activity.lock().unwrap().gate.finished(Instant::now());
+                match next {
+                    Some(d) => delay = d,
+                    None => break,
+                }
             }
         });
     }
@@ -673,6 +735,40 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_burst_of_pushes_costs_one_fetch_and_one_trailing_fetch() {
+        let t0 = Instant::now();
+        let mut gate = RefreshGate::default();
+        // The first push after a quiet spell fetches at once ...
+        assert_eq!(gate.request(t0), Some(Duration::ZERO));
+        // ... and the rest of the burst, while it runs, start nothing.
+        for _ in 0..5 {
+            assert_eq!(gate.request(t0), None);
+        }
+        // They are served by one trailing fetch after the gap, not five.
+        assert_eq!(gate.finished(t0), Some(MIN_REFRESH_GAP));
+        assert_eq!(gate.request(t0), None);
+        assert_eq!(gate.finished(t0 + MIN_REFRESH_GAP), Some(MIN_REFRESH_GAP));
+        // Quiet after that: the runner stops.
+        assert_eq!(gate.finished(t0 + MIN_REFRESH_GAP * 2), None);
+    }
+
+    #[test]
+    fn a_push_soon_after_a_fetch_waits_out_the_gap_but_a_late_one_is_prompt() {
+        let t0 = Instant::now();
+        let mut gate = RefreshGate::default();
+        assert!(gate.request(t0).is_some());
+        assert_eq!(gate.finished(t0), None);
+        let soon = t0 + Duration::from_secs(3);
+        assert_eq!(
+            gate.request(soon),
+            Some(MIN_REFRESH_GAP - Duration::from_secs(3))
+        );
+        assert_eq!(gate.finished(t0 + MIN_REFRESH_GAP), None);
+        let late = t0 + MIN_REFRESH_GAP * 3;
+        assert_eq!(gate.request(late), Some(Duration::ZERO));
+    }
 
     #[test]
     fn a_reply_goes_to_the_post_thread_or_to_the_chat() {

@@ -37,11 +37,14 @@ use rtc::peer_connection::configuration::interceptor_registry::register_default_
 use rtc::peer_connection::configuration::media_engine::MIME_TYPE_H264;
 use rtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
 use rtc::rtp;
+use rtc::rtp::extension::HeaderExtension;
+use rtc::rtp::extension::audio_level_extension::AudioLevelExtension;
 use rtc::rtp_transceiver::rtp_sender::{
     RTCPFeedback, RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters,
-    RTCRtpEncodingParameters, RtpCodecKind,
+    RTCRtpEncodingParameters, RTCRtpHeaderExtensionCapability, RtpCodecKind,
 };
 use rtc::rtp_transceiver::{RTCRtpTransceiverDirection, RTCRtpTransceiverInit};
+use rtc::sdp::extmap::AUDIO_LEVEL_URI;
 use tokio::sync::{mpsc, watch};
 use webrtc::data_channel::{DataChannel, DataChannelEvent, RTCDataChannelInit};
 use webrtc::media_stream::track_local::TrackLocal;
@@ -55,7 +58,9 @@ use webrtc::peer_connection::{
 };
 use webrtc::rtp_transceiver::{RtpSender, RtpTransceiver};
 
-use self::codec::{AudioCodec, AudioFormat, FromG711, RtpClock, ToG711, incoming_codec};
+use self::codec::{
+    AudioCodec, AudioFormat, FromG711, LevelMeter, RtpClock, ToG711, incoming_codec,
+};
 use crate::video::receive::{KeyframeRequest, VideoPacket};
 use crate::video::{VideoRole, h264};
 use crate::{Error, IceServer, OpusPacket, Result};
@@ -218,11 +223,14 @@ pub struct AudioSender {
     outgoing: Arc<Mutex<Outgoing>>,
 }
 
-/// Our outgoing audio stream: its RTP clock, and the Opus-to-G.711 transcoder once G.711 is
-/// negotiated.
+/// Our outgoing audio stream: its RTP clock, the Opus-to-G.711 transcoder once G.711 is
+/// negotiated, the meter of each packet's audio level, and whether the next packet starts a
+/// talkspurt.
 struct Outgoing {
     clock: RtpClock,
     g711: Option<ToG711>,
+    meter: Option<LevelMeter>,
+    talkspurt: bool,
 }
 
 /// Sends encoded video (Annex-B H.264 access units) on the session's line for one [`VideoRole`].
@@ -269,6 +277,17 @@ impl MediaSession {
                 .register_codec(audio_codec, RtpCodecKind::Audio)
                 .map_err(media_err("register audio codec"))?;
         }
+        // RFC 6464 audio levels on the audio line, as the web client offers them: what a media
+        // server can read who speaks from ([`AudioSender::send`] writes each packet's level).
+        media_engine
+            .register_header_extension(
+                RTCRtpHeaderExtensionCapability {
+                    uri: AUDIO_LEVEL_URI.to_owned(),
+                },
+                RtpCodecKind::Audio,
+                None,
+            )
+            .map_err(media_err("register audio level"))?;
         if !options.video.is_empty() || options.receive_slots > 0 {
             for (payload_type, profile) in h264::PAYLOADS {
                 media_engine
@@ -350,15 +369,7 @@ impl MediaSession {
                     .map_err(media_err("audio codecs"))?;
             }
         }
-        let sender = AudioSender {
-            track,
-            ssrc,
-            formats: Arc::clone(&formats),
-            outgoing: Arc::new(Mutex::new(Outgoing {
-                clock: RtpClock::random(),
-                g711: None,
-            })),
-        };
+        let sender = AudioSender::new(track, ssrc, Arc::clone(&formats));
         // The web client's join puts the sharing line after the gallery (see `VideoLayout`).
         let sharing_last = options.receive_slots > 0 && options.layout == VideoLayout::WebClient;
         let after_slots = |role: VideoRole| sharing_last && role == VideoRole::ApplicationSharing;
@@ -695,26 +706,48 @@ fn audio_track(ssrc: u32, codec: AudioCodec) -> Arc<TrackLocalStaticRTP> {
 }
 
 impl AudioSender {
-    /// Sends one Opus packet as one 20 ms frame, transcoded when G.711 was negotiated. Before
-    /// the session is negotiated this is an error; before the connection is up the packet goes
+    fn new(track: Arc<TrackLocalStaticRTP>, ssrc: u32, formats: Formats) -> Self {
+        Self {
+            track,
+            ssrc,
+            formats,
+            outgoing: Arc::new(Mutex::new(Outgoing {
+                clock: RtpClock::random(),
+                g711: None,
+                meter: None,
+                talkspurt: true,
+            })),
+        }
+    }
+
+    /// Sends one Opus packet as one 20 ms frame, transcoded when G.711 was negotiated, with its
+    /// RFC 6464 audio level (written only when the other side took the extension). Before the
+    /// session is negotiated this is an error; before the connection is up the packet goes
     /// nowhere.
     pub async fn send(&self, packet: OpusPacket) -> Result<()> {
-        let Some(rtp) = self.packetize(packet)? else {
+        let Some((rtp, level)) = self.packetize(packet)? else {
             return Ok(());
         };
         self.track
-            .write_rtp_with_extensions(rtp, &[])
+            .write_rtp_with_extensions(rtp, &[HeaderExtension::AudioLevel(level)])
             .await
             .map_err(media_err("send audio"))
     }
 
-    /// The RTP packet that carries `packet` in the negotiated format, as a sample track's
-    /// packetizer makes it for Opus (one packet per frame, marker set); `None` for an empty frame,
-    /// whose time passes unsent.
-    fn packetize(&self, packet: OpusPacket) -> Result<Option<rtp::Packet>> {
+    /// The RTP packet that carries `packet` in the negotiated format, and the audio level of what
+    /// it carries; `None` for an empty frame, whose time passes unsent. Only the first packet of
+    /// a talkspurt has the marker bit (RFC 3551 §4.1: the first after a time nothing was sent):
+    /// IronTeams marked every packet, the silence it sends while muted included, so each one
+    /// told the media server a talkspurt began.
+    fn packetize(&self, packet: OpusPacket) -> Result<Option<(rtp::Packet, AudioLevelExtension)>> {
         let format = AudioFormat::preferred(&lock(&self.formats))
             .ok_or_else(|| Error::Media("audio is not negotiated yet".into()))?;
         let mut out = lock(&self.outgoing);
+        let meter = match out.meter.take() {
+            Some(m) => out.meter.insert(m),
+            None => out.meter.insert(LevelMeter::new()?),
+        };
+        let level = meter.level(&packet);
         let payload = match format.codec {
             AudioCodec::Opus => packet,
             law => {
@@ -727,13 +760,16 @@ impl AudioSender {
         };
         if payload.is_empty() {
             out.clock.skip(format.codec);
+            out.talkspurt = true;
             return Ok(None);
         }
         let (sequence_number, timestamp) = out.clock.next(format.codec);
-        Ok(Some(rtp::Packet {
+        // The talkspurt's first packet takes the marker; the ones after it do not.
+        let marker = std::mem::take(&mut out.talkspurt);
+        let rtp = rtp::Packet {
             header: rtp::Header {
                 version: 2,
-                marker: true,
+                marker,
                 payload_type: format.payload_type,
                 sequence_number,
                 timestamp,
@@ -741,7 +777,8 @@ impl AudioSender {
                 ..Default::default()
             },
             payload: Bytes::from(payload),
-        }))
+        };
+        Ok(Some((rtp, level)))
     }
 }
 
@@ -1100,11 +1137,51 @@ async fn forward_video(
 
 #[cfg(test)]
 mod tests {
-    use super::heard_sources;
+    use super::*;
+    use crate::audio::OPUS_SILENCE;
+
+    fn opus_sender() -> AudioSender {
+        let formats = Formats::default();
+        lock(&formats).push(AudioFormat {
+            codec: AudioCodec::Opus,
+            payload_type: codec::OPUS_PAYLOAD_TYPE,
+        });
+        AudioSender::new(audio_track(7, AudioCodec::Opus), 7, formats)
+    }
 
     #[test]
     fn the_mixer_names_its_speakers_and_a_lone_sender_names_itself() {
         assert_eq!(heard_sources(&[7, 9], 1), [7, 9]);
         assert_eq!(heard_sources(&[], 42), [42]);
+    }
+
+    /// While muted we send a steady stream of silence: it must not claim a talkspurt with every
+    /// packet (it did: the marker bit was set on all of them), and its level is silence.
+    #[test]
+    fn only_a_talkspurt_start_is_marked_and_silence_says_silence() {
+        let sender = opus_sender();
+        let send = |p: &[u8]| sender.packetize(p.to_vec()).unwrap();
+        let (first, _) = send(&OPUS_SILENCE).unwrap();
+        let (second, level) = send(&OPUS_SILENCE).unwrap();
+        assert!(
+            first.header.marker,
+            "the stream's first packet starts a talkspurt"
+        );
+        assert!(!second.header.marker, "a steady stream is one talkspurt");
+        assert_eq!(
+            level,
+            AudioLevelExtension {
+                level: 127,
+                voice: false
+            }
+        );
+        // An empty frame goes unsent: the next packet follows a gap.
+        assert!(send(b"").is_none());
+        let (after_gap, _) = send(&OPUS_SILENCE).unwrap();
+        assert!(after_gap.header.marker);
+        assert_eq!(
+            after_gap.header.sequence_number,
+            second.header.sequence_number.wrapping_add(1)
+        );
     }
 }

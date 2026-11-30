@@ -57,6 +57,8 @@ impl Call {
         let (mut in_lobby, mut was_in_call) = (false, false);
         let mut shown: Option<Phase> = None;
         let mut own_hand: Option<bool> = None;
+        // Our device's mute state as the roster last showed it (logged on each change).
+        let mut shown_mute: Option<ServiceMute> = None;
         // A finished transfer ends the call, and we still leave our leg.
         let mut hang_up = false;
         let (share_tx, mut share_rx) = mpsc::unbounded_channel();
@@ -446,6 +448,19 @@ impl Call {
                             Err(err) => tracing::debug!(%err, "no profiles for the call's people"),
                         }
                     });
+                }
+                let seen = service_mute(&self.roster, &me, &self.s.me.endpoint_id);
+                if let Some(m) = seen.filter(|_| seen != shown_mute) {
+                    tracing::info!(
+                        self_muted = m.self_muted,
+                        server_muted = m.server_muted,
+                        sequence = ?m.sequence,
+                        devices = m.devices,
+                        signalled_muted = self.controls.muted(),
+                        sending_silence = audio.muted.load(Ordering::Relaxed),
+                        "mute state as the service shows it"
+                    );
+                    shown_mute = seen;
                 }
                 if let Some(p) = self.roster.get(&me) {
                     in_lobby = p.presence == Presence::Lobby;

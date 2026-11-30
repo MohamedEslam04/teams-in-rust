@@ -96,10 +96,14 @@
   }
 
   /* ---- releases ---- */
-  /* Keeps only what the page needs (also what gets cached) and drops drafts. */
+  /* Keeps only what the page needs (also what gets cached), drops drafts and keeps only app
+     releases (`v*` tags): the speech-to-text helper's pre-releases (`whisper-helper-v*`, from
+     whisper-helper.yml) must never become "latest". */
   function normalize(raw) {
     if (!Array.isArray(raw)) return [];
-    return raw.filter(function (r) { return r && !r.draft && r.tag_name; }).map(function (r) {
+    return raw.filter(function (r) {
+      return r && !r.draft && typeof r.tag_name === 'string' && r.tag_name.charAt(0) === 'v';
+    }).map(function (r) {
       return {
         tag: String(r.tag_name),
         url: String(r.html_url || RELEASES_PAGE),

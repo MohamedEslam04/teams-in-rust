@@ -138,6 +138,30 @@ async fn answers_a_teams_web_offer() {
     session.close().await.unwrap();
 }
 
+/// Our audio line offers RFC 6464 audio levels as the web client's does (`a=extmap:1
+/// urn:ietf:params:rtp-hdrext:ssrc-audio-level`), and an answer keeps the id the offer chose: a
+/// media server can read from it who is speaking. Without it a muted IronTeams showed the
+/// speaking ring in a meeting (live 2026-11-30).
+#[tokio::test]
+async fn the_audio_line_offers_and_answers_audio_levels() {
+    const AUDIO_LEVEL: &str = " urn:ietf:params:rtp-hdrext:ssrc-audio-level";
+    let (session, _events) = MediaSession::with_options(vec![], local()).await.unwrap();
+    let offer = session.create_offer().await.unwrap();
+    assert!(
+        section_lines(&offer)
+            .iter()
+            .any(|l| l.starts_with("a=extmap:") && l.ends_with(AUDIO_LEVEL)),
+        "{offer}"
+    );
+    session.close().await.unwrap();
+
+    let (session, _events) = MediaSession::with_options(vec![], local()).await.unwrap();
+    let answer = session.accept_offer(WEB_OFFER).await.unwrap();
+    let want = format!("a=extmap:1{AUDIO_LEVEL}");
+    assert!(section_lines(&answer).contains(&want.as_str()), "{answer}");
+    session.close().await.unwrap();
+}
+
 #[tokio::test]
 async fn takes_a_teams_media_server_answer() {
     let (session, _events) = MediaSession::with_options(vec![], local()).await.unwrap();
