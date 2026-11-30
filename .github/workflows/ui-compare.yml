@@ -117,6 +117,13 @@ jobs:
           # which would no longer match the CI `check` cache.
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: |
+          # The base was checked out before the head was built, so its workspace sources are older
+          # than the head's artifacts in this shared target directory. Cargo fingerprints path
+          # crates by mtime and would reuse the head's builds of the other workspace crates (e.g.
+          # `calling`), compiling the base's ironteams against them (E0063 when a PR changes such
+          # a crate's API). Touching the base's sources rebuilds the workspace crates from the base;
+          # the third-party dependencies are still reused.
+          find crates -type f -exec touch {} +
           cargo test -p ironteams --bin ironteams --no-run
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::theme_shots::theme_screens_to_png
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::settings_shots::settings_pages_to_png
