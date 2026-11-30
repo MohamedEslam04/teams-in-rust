@@ -170,7 +170,7 @@ impl PolicyReader {
             match std::fs::read(&self.path) {
                 Ok(bytes) => match parse(&bytes) {
                     Parsed::Policy(p) => return p,
-                    Parsed::Newer(v) => return Policy::deny_all(newer(v)),
+                    Parsed::Newer(v) => return Policy::deny_newer(newer(v)),
                     Parsed::Bad(w) => why = w,
                 },
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Policy::default(),

@@ -309,6 +309,10 @@ pub struct Policy {
     /// the refusal says the settings could not be read.
     #[serde(skip)]
     unreadable: Option<String>,
+    /// Set (never read from the file) with `unreadable` when the file was written by a newer
+    /// IronTeams: the refusal then says so, instead of "could not be read".
+    #[serde(skip)]
+    newer: bool,
 }
 
 impl Default for Policy {
@@ -321,6 +325,7 @@ impl Default for Policy {
             migrated_legacy_allowlist: false,
             scopes: BTreeMap::new(),
             unreadable: None,
+            newer: false,
         }
     }
 }
@@ -333,6 +338,25 @@ impl Policy {
             unreadable: Some(reason.into()),
             ..Policy::default()
         }
+    }
+
+    /// Like [`Policy::deny_all`], for a file a newer IronTeams wrote: the refusal says to update.
+    pub fn deny_newer(reason: impl Into<String>) -> Policy {
+        Policy {
+            newer: true,
+            ..Policy::deny_all(reason)
+        }
+    }
+
+    /// The decision that stops every call when the file could not be used, if it could not.
+    fn unusable(&self) -> Option<Decision> {
+        self.unreadable.as_ref().map(|_| {
+            if self.newer {
+                Decision::SettingsNewer
+            } else {
+                Decision::SettingsUnreadable
+            }
+        })
     }
 
     /// Why the file could not be used, if it could not.
@@ -378,8 +402,11 @@ pub enum Decision {
     Blocked,
     MasterPaused,
     AccountPaused,
-    /// The state file is missing its meaning: corrupt, unreadable or from a newer app.
+    /// The state file has no usable meaning: corrupt or unreadable.
     SettingsUnreadable,
+    /// The state file was written by a newer IronTeams than this server: the same refusal of
+    /// everything, with its own text and log name.
+    SettingsNewer,
 }
 
 impl Decision {
@@ -395,6 +422,7 @@ impl Decision {
             Decision::MasterPaused => "master_paused",
             Decision::AccountPaused => "account_paused",
             Decision::SettingsUnreadable => "settings_unreadable",
+            Decision::SettingsNewer => "settings_newer",
         }
     }
 
@@ -406,6 +434,7 @@ impl Decision {
             Decision::MasterPaused => REFUSAL_MASTER_PAUSED,
             Decision::AccountPaused => REFUSAL_ACCOUNT_PAUSED,
             Decision::SettingsUnreadable => REFUSAL_UNREADABLE,
+            Decision::SettingsNewer => REFUSAL_NEWER,
             Decision::Blocked => match kind {
                 ResourceKind::Chat | ResourceKind::Channel => REFUSAL,
                 ResourceKind::Meeting => REFUSAL_MEETING,
@@ -419,8 +448,8 @@ impl Decision {
 /// Decides whether a call that needs `need` on `resource` may go ahead, in the account `scope`.
 /// Pure: the same inputs always give the same answer.
 pub fn decide(policy: &Policy, scope: &ScopeId, resource: &Resource, need: Need) -> Decision {
-    if policy.unreadable.is_some() {
-        return Decision::SettingsUnreadable;
+    if let Some(d) = policy.unusable() {
+        return d;
     }
     if policy.master == Master::Paused {
         return Decision::MasterPaused;
@@ -502,8 +531,8 @@ fn meeting_allows(s: &Scope, key: &str, need: Need) -> bool {
 /// The decision for a call that touches no resource of its own (a tool that only needs a live
 /// session, such as `discard_draft`): the unreadable-policy check and the two pause switches.
 pub fn decide_session(policy: &Policy, scope: &ScopeId) -> Decision {
-    if policy.unreadable.is_some() {
-        return Decision::SettingsUnreadable;
+    if let Some(d) = policy.unusable() {
+        return d;
     }
     if policy.master == Master::Paused {
         return Decision::MasterPaused;
@@ -594,6 +623,10 @@ pub const REFUSAL_ACCOUNT_PAUSED: &str =
     "AI access is paused for this account in IronTeams. Ask the user to resume it.";
 pub const REFUSAL_UNREADABLE: &str =
     "The AI access settings could not be read. Ask the user to open IronTeams and check them.";
+
+/// The state file has a `format_version` this build does not know. It says why and what to do,
+/// and nothing about any conversation.
+pub const REFUSAL_NEWER: &str = "The AI access settings were saved by a newer version of IronTeams than this MCP server understands, so every request is refused. Ask the user to update IronTeams (this MCP server is part of the app) and restart it.";
 
 /// The sentence every list-shaped result ends with: how many conversations of the account are not
 /// shared. `n` is account-wide and never depends on a query; `at_least` is for a list that was

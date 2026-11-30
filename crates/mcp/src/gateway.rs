@@ -32,9 +32,10 @@ use anyhow::Context as _;
 use async_trait::async_trait;
 use calendar::{Event, EventDetail, FindTimes, FoundTimes};
 use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use stt::db::{Status, Stored, TranscriptDb};
 use teams_proto::Client;
 use teams_proto::activity::ActivityItem;
@@ -42,7 +43,7 @@ use teams_proto::ams::is_ams_url;
 use teams_proto::cards::split_voice;
 use teams_proto::chatsvc::HistoryPage;
 use teams_proto::images::{ImageHost, ImageRef, image_refs};
-use teams_proto::model::{Conversation, Message};
+use teams_proto::model::{Conversation, ConversationKind, Message, conversation_kind};
 use teams_proto::people::Person;
 use teams_proto::presence::Presence;
 use teams_proto::recaps::Cue;
@@ -166,6 +167,8 @@ pub trait Backend: Send + Sync {
     async fn thread_members(&self, conversation: &str) -> BResult<(Vec<String>, Option<String>)>;
     async fn search_people(&self, self_mri: &str, query: &str) -> BResult<Vec<Person>>;
     async fn presence(&self, mris: &[String]) -> BResult<Vec<Presence>>;
+    /// Display names of people by MRI (`(mri, name)`); an MRI Teams does not know is left out.
+    async fn display_names(&self, mris: &[String]) -> BResult<Vec<(String, String)>>;
     async fn calendar_view(&self, start_ms: i64, end_ms: i64) -> BResult<Vec<Event>>;
     async fn event_detail(&self, id: &str) -> BResult<EventDetail>;
     async fn find_times(&self, q: &FindTimes) -> BResult<FoundTimes>;
@@ -250,6 +253,14 @@ impl Backend for Live {
 
     async fn presence(&self, mris: &[String]) -> BResult<Vec<Presence>> {
         svc(self.client.get_presence(mris).await)
+    }
+
+    async fn display_names(&self, mris: &[String]) -> BResult<Vec<(String, String)>> {
+        let profiles = svc(self.client.profiles(mris).await)?;
+        Ok(profiles
+            .into_iter()
+            .map(|p| (p.mri, p.display_name))
+            .collect())
     }
 
     async fn calendar_view(&self, start_ms: i64, end_ms: i64) -> BResult<Vec<Event>> {
@@ -526,8 +537,24 @@ pub struct Gateway {
     self_mri: String,
     display_name: String,
     index: tokio::sync::Mutex<ConversationIndex>,
+    /// Display names by MRI, for naming 1:1 chats that have no topic. In memory only.
+    names: Mutex<HashMap<String, String>>,
     /// The account had an entry in the old allow list (see [`Gateway::nothing_enabled_note`]).
     legacy_notice: bool,
+}
+
+/// True for no text, or only blanks.
+fn is_blank(s: Option<&str>) -> bool {
+    s.is_none_or(|s| s.trim().is_empty())
+}
+
+/// A display name for a title line: one line, trimmed, at most 80 characters.
+fn clean_name(name: &str) -> String {
+    let flat: String = name
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    flat.trim().chars().take(80).collect()
 }
 
 /// The chat or channel a conversation id names (a channel thread names its channel), if it names
@@ -604,6 +631,7 @@ impl Gateway {
             self_mri,
             display_name,
             index: tokio::sync::Mutex::new(ConversationIndex::default()),
+            names: Mutex::new(HashMap::new()),
             legacy_notice: false,
         }
     }
@@ -1279,10 +1307,86 @@ impl Gateway {
             self.index_from(&all).await;
         }
         let fresh = self.reader.snapshot();
-        Ok(all
+        let mut kept: Vec<Conversation> = all
             .into_iter()
             .filter(|c| self.allowed_for(call, &fresh, conversation_of(&c.id).as_ref(), Need::Read))
-            .collect())
+            .collect();
+        // A 1:1 chat has no topic: it is titled with the other person, as Teams does.
+        for m in kept.iter().filter_map(|c| c.last_message.as_ref()) {
+            self.remember(&m.sender_mri, &m.sender_name);
+        }
+        let untitled: Vec<String> = kept
+            .iter()
+            .filter(|c| c.kind == ConversationKind::OneOnOne && is_blank(c.topic.as_deref()))
+            .map(|c| c.id.clone())
+            .collect();
+        let named = self.one_on_one_names(untitled).await;
+        for c in &mut kept {
+            if let Some(name) = named.get(&c.id) {
+                c.topic = Some(name.clone());
+            }
+        }
+        Ok(kept)
+    }
+
+    /// Notes a person's display name for later (a sender of an allowed conversation).
+    fn remember(&self, mri: &str, name: &str) {
+        let name = clean_name(name);
+        if !mri.is_empty() && !name.is_empty() {
+            self.names
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(mri.to_string(), name);
+        }
+    }
+
+    /// The other person of a 1:1 chat id (`19:<a>_<b>@unq.gbl.spaces`, or the person's own MRI
+    /// `8:...`): `None` for any other id.
+    fn other_party(&self, id: &str) -> Option<String> {
+        if conversation_kind(id, None) != ConversationKind::OneOnOne {
+            return None;
+        }
+        if id.starts_with("8:") {
+            return Some(id.to_string());
+        }
+        id.strip_prefix("19:")?
+            .strip_suffix("@unq.gbl.spaces")?
+            .split('_')
+            .map(|g| format!("8:orgid:{g}"))
+            .find(|mri| *mri != self.self_mri)
+    }
+
+    /// The other person's display name for each 1:1 chat id given (chats of the caller's policy
+    /// only; a blocked chat is never asked about). Names seen as senders count, then Teams'
+    /// short profile answers for the rest in one request. A name nobody knows leaves the chat
+    /// out of the map, and a failed request is not an error.
+    async fn one_on_one_names(&self, ids: Vec<String>) -> HashMap<String, String> {
+        let pairs: Vec<(String, String)> = ids
+            .into_iter()
+            .filter_map(|id| self.other_party(&id).map(|mri| (id, mri)))
+            .collect();
+        let missing: Vec<String> = {
+            let names = self.names.lock().unwrap_or_else(|e| e.into_inner());
+            pairs
+                .iter()
+                .filter(|(_, mri)| !names.contains_key(mri))
+                .map(|(_, mri)| mri.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect()
+        };
+        if !missing.is_empty()
+            && let Ok(found) = self.backend.display_names(&missing).await
+        {
+            for (mri, name) in found {
+                self.remember(&mri, &name);
+            }
+        }
+        let names = self.names.lock().unwrap_or_else(|e| e.into_inner());
+        pairs
+            .into_iter()
+            .filter_map(|(id, mri)| names.get(&mri).map(|n| (id, n.clone())))
+            .collect()
     }
 
     /// The mentions of the user in allowed chats and channels only. A mention in a thread maps to
@@ -1295,7 +1399,7 @@ impl Gateway {
             .await
             .map_err(|e| e.text().to_string())?;
         let fresh = self.reader.snapshot();
-        Ok(all
+        let mut kept: Vec<ActivityItem> = all
             .into_iter()
             .filter(|m| {
                 self.allowed_for(
@@ -1305,7 +1409,22 @@ impl Gateway {
                     Need::Read,
                 )
             })
-            .collect())
+            .collect();
+        for m in &kept {
+            self.remember(&m.actor_mri, &m.actor_name);
+        }
+        let untitled = kept
+            .iter()
+            .filter(|m| is_blank(Some(&m.thread_topic)))
+            .map(|m| m.source_thread_id.clone())
+            .collect();
+        let named = self.one_on_one_names(untitled).await;
+        for m in &mut kept {
+            if let Some(name) = named.get(&m.source_thread_id) {
+                m.thread_topic = name.clone();
+            }
+        }
+        Ok(kept)
     }
 
     /// Searches the allowed chats and channels (posts and thread replies). No totals: only the
@@ -1405,6 +1524,20 @@ impl Gateway {
             a.conversation_id == b.conversation_id && a.message_id == b.message_id
         });
         hits.truncate(limit);
+        for h in &hits {
+            self.remember(&h.sender_mri, &h.sender_name);
+        }
+        let untitled = hits
+            .iter()
+            .filter(|h| is_blank(Some(&h.topic)))
+            .map(|h| h.conversation_id.clone())
+            .collect();
+        let named = self.one_on_one_names(untitled).await;
+        for h in &mut hits {
+            if let Some(name) = named.get(&h.conversation_id) {
+                h.topic = name.clone();
+            }
+        }
         Ok(hits)
     }
 

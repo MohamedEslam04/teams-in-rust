@@ -73,11 +73,17 @@ pub fn is_unread(c: &Conversation, self_mri: &str) -> bool {
 
 /// `id | kind | title | unread | last activity | last message`.
 pub fn chat_line(c: &Conversation, self_mri: &str) -> String {
+    // The gateway puts the other person's name in a 1:1 chat's topic; when none is known the
+    // kind says what it is.
     let title = c
         .topic
         .as_deref()
         .filter(|t| !t.trim().is_empty())
-        .unwrap_or("(no title)");
+        .unwrap_or(if c.kind == ConversationKind::OneOnOne {
+            "1:1 chat"
+        } else {
+            "(no title)"
+        });
     let last = c
         .last_message
         .as_ref()
@@ -548,5 +554,18 @@ mod tests {
             line,
             "19:abc@thread.v2 | group chat | Release | unread | 1970-01-01T00:01Z | Sam Example: hi"
         );
+    }
+
+    #[test]
+    fn a_chat_with_no_topic_says_what_it_is() {
+        let mut c = chat(None, 0);
+        c.topic = None;
+        c.kind = ConversationKind::OneOnOne;
+        assert!(chat_line(&c, "8:orgid:me").contains(" | 1:1 chat | "));
+        // A blank topic is no topic. Other kinds keep the old words.
+        c.topic = Some("  ".into());
+        assert!(chat_line(&c, "8:orgid:me").contains(" | 1:1 chat | "));
+        c.kind = ConversationKind::Group;
+        assert!(chat_line(&c, "8:orgid:me").contains(" | (no title) | "));
     }
 }
