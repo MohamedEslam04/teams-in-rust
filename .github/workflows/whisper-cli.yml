@@ -13,6 +13,7 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         variant: [cpu, vulkan]
     runs-on: ubuntu-24.04
@@ -24,7 +25,7 @@ jobs:
           # v1.9.6
           ref: 96ec4d9823e9d0211944172da35f9f29134af990
       - if: matrix.variant == 'vulkan'
-        run: sudo apt-get update -q && sudo apt-get install -yq libvulkan-dev glslc
+        run: sudo apt-get update -q && sudo apt-get install -yq libvulkan-dev glslc spirv-headers
       # GGML_NATIVE off: the runner's CPU may have AVX-512, the target (i5-12450HX) does not.
       - run: >
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
