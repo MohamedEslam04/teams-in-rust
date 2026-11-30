@@ -15,6 +15,7 @@
 
 use super::Engine;
 use super::ffmpeg_tool::Purpose;
+use super::speech;
 use crate::data::{SegmentData, VoiceData};
 use crate::ui_api::{PlayerView, RecorderView};
 use serde::{Deserialize, Serialize};
@@ -297,7 +298,8 @@ fn write_teams(key: &str, p: &TeamsPreview) {
 impl Engine {
     /// The players of a row's voice messages. A message whose waveform is not known yet gets
     /// placeholder bars and is fetched in the background; the rows are drawn again when it is.
-    /// Teams' transcript is fetched the same way; a `deleted` row shows none.
+    /// Teams' transcript is fetched the same way; Whisper's state comes from the transcription
+    /// queue, else the stored transcript (`speech_row`). A `deleted` row shows neither.
     pub(super) fn voice_rows(
         self: &Arc<Self>,
         clips: &[VoiceClip],
@@ -344,6 +346,12 @@ impl Engine {
             if teams_wanted {
                 self.fetch_teams(key.clone(), clip.url.clone());
             }
+            // A deleted message shows no transcript; one being sent has none yet.
+            let transcript = if local || deleted {
+                speech::RowState::default()
+            } else {
+                self.speech_row(&key)
+            };
             out.push(VoiceData {
                 peaks: wave
                     .as_ref()
@@ -357,7 +365,11 @@ impl Engine {
                 url: clip.url.clone(),
                 unplayed,
                 failed,
-                stt_state: "none",
+                stt_state: transcript.state,
+                whisper: transcript.whisper,
+                stt_warn: transcript.warn,
+                stt_progress: transcript.progress,
+                stt_error: transcript.error,
                 teams,
                 can_transcribe: !local,
             });

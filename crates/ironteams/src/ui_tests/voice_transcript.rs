@@ -1,7 +1,9 @@
-//! Teams' own transcript under a voice message (`docs/designs/speech-to-text.md`, slice 6),
-//! through the real engine and window: a row with Teams' text shows it with its label, a row
-//! without shows nothing new, a deleted message shows none, and the row is drawn again when a
-//! cue changes. The fixtures are synthetic English sentences.
+//! The transcript under a voice message (`docs/designs/speech-to-text.md`, slices 6 and 7),
+//! through the real engine and window: Teams' own transcript with its label, a deleted message
+//! without one, every state of a Whisper transcription (the button with and without the model,
+//! waiting, running with part of the text, done with a mark and the warning, no speech, failed),
+//! a message being sent without a button, and a mark that plays the message from its start. The
+//! row is drawn again when any of it changes. The fixtures are synthetic English sentences.
 
 use super::*;
 use crate::data::{SegmentData, VoiceData};
@@ -9,6 +11,8 @@ use store::MessageRow;
 
 const LABEL: &str =
     "Teams' transcript. It may miss words, English words inside Arabic in particular.";
+const WHISPER_LABEL: &str = "Automatic transcript, made on this device, may contain errors";
+const WARNING: &str = "Whisper was unsure about this message. Check it against the audio.";
 /// The player's own row, without a transcript under it.
 const PLAYER_HEIGHT: f32 = 48.0;
 
@@ -41,6 +45,16 @@ fn voice_row(id: &str, key: &str, deleted: bool) -> MessageRow {
 /// The backend channel open, with `row` as its newest message and Teams' transcript of `key`
 /// known when `cues` is not empty.
 fn open_with(row: MessageRow, key: &str, cues: &[(i64, &str)]) -> Harness {
+    open_after(row, key, cues, |_| {})
+}
+
+/// As `open_with`, with `setup` run on the engine before the chat opens.
+fn open_after(
+    row: MessageRow,
+    key: &str,
+    cues: &[(i64, &str)],
+    setup: impl FnOnce(&Engine),
+) -> Harness {
     let store = Store::open_in_memory().unwrap();
     demo::seed(&store, teams_proto::time::now_ms()).unwrap();
     store.upsert_message(&row).unwrap();
@@ -48,6 +62,7 @@ fn open_with(row: MessageRow, key: &str, cues: &[(i64, &str)]) -> Harness {
     if !cues.is_empty() {
         h.engine.test_teams_preview(key, cues);
     }
+    setup(&h.engine);
     h.select(BACKEND);
     for _ in 0..3 {
         testing::mock_elapsed_time(std::time::Duration::from_millis(16));
@@ -101,16 +116,21 @@ fn a_row_with_teams_text_shows_it_with_its_label() {
 }
 
 #[test]
-fn a_row_without_teams_text_shows_nothing_new() {
+fn a_row_without_teams_text_shows_only_the_button_under_the_player() {
     let h = open_with(voice_row("7002", "0-voice-b", false), "0-voice-b", &[]);
     let v = voice_of(&h, "7002");
     assert!(!v.has_teams);
     assert_eq!(v.stt_state, "none");
     assert!(find_label(&h.app, LABEL).is_empty());
+    assert_eq!(in_player(&h, "Set up transcription").len(), 1);
     let heights = player_heights(&h.app);
     assert!(!heights.is_empty(), "the player is drawn");
+    // Slice 7 adds the button row under the player; nothing else is under it.
+    let button = in_player(&h, "Set up transcription")[0].size().height;
     assert!(
-        heights.iter().all(|&height| height == PLAYER_HEIGHT),
+        heights
+            .iter()
+            .all(|&height| height <= PLAYER_HEIGHT + button + 4.0),
         "{heights:?}"
     );
 }
@@ -140,6 +160,10 @@ fn the_fingerprint_changes_when_a_cue_changes() {
             unplayed: false,
             failed: false,
             stt_state: "none",
+            whisper: vec![],
+            stt_warn: false,
+            stt_progress: 0,
+            stt_error: String::new(),
             teams: vec![SegmentData {
                 text: text.into(),
                 low,
@@ -157,5 +181,345 @@ fn the_fingerprint_changes_when_a_cue_changes() {
         base,
         of(&row("The build is green.", false, 400)),
         "its start"
+    );
+}
+
+#[test]
+fn the_fingerprint_changes_with_every_part_of_whispers_state() {
+    use crate::ui::row_fingerprint::{of, sample_row};
+    struct Stt {
+        state: &'static str,
+        text: &'static str,
+        low: bool,
+        t0_ms: i32,
+        warn: bool,
+        progress: i32,
+        error: &'static str,
+    }
+    let base_stt = || Stt {
+        state: "running",
+        text: "The build is green.",
+        low: false,
+        t0_ms: 0,
+        warn: false,
+        progress: 40,
+        error: "",
+    };
+    let row = |s: Stt| {
+        let mut m = sample_row("1", "");
+        m.voices.push(VoiceData {
+            key: "0-voice-d".into(),
+            url: audio_url("0-voice-d"),
+            duration_ms: 13_000,
+            peaks: vec![],
+            unplayed: false,
+            failed: false,
+            stt_state: s.state,
+            whisper: vec![SegmentData {
+                text: s.text.into(),
+                low: s.low,
+                t0_ms: s.t0_ms,
+            }],
+            stt_warn: s.warn,
+            stt_progress: s.progress,
+            stt_error: s.error.into(),
+            teams: vec![],
+            can_transcribe: true,
+        });
+        of(&m)
+    };
+    let base = row(base_stt());
+    assert_eq!(base, row(base_stt()));
+    let changes = [
+        (
+            "state",
+            Stt {
+                state: "done",
+                ..base_stt()
+            },
+        ),
+        (
+            "text",
+            Stt {
+                text: "The build is red.",
+                ..base_stt()
+            },
+        ),
+        (
+            "mark",
+            Stt {
+                low: true,
+                ..base_stt()
+            },
+        ),
+        (
+            "start",
+            Stt {
+                t0_ms: 400,
+                ..base_stt()
+            },
+        ),
+        (
+            "warning",
+            Stt {
+                warn: true,
+                ..base_stt()
+            },
+        ),
+        (
+            "progress",
+            Stt {
+                progress: 41,
+                ..base_stt()
+            },
+        ),
+        (
+            "error",
+            Stt {
+                error: "Transcription failed.",
+                ..base_stt()
+            },
+        ),
+    ];
+    for (what, s) in changes {
+        assert_ne!(base, row(s), "its {what}");
+    }
+}
+
+/// The elements labelled `label` inside a voice player (another "Cancel" may be elsewhere).
+fn in_player(h: &Harness, label: &str) -> Vec<ElementHandle> {
+    let players: Vec<(LogicalPosition, LogicalSize)> =
+        ElementHandle::find_by_element_type_name(&h.app, "VoicePlayer")
+            .map(|e| (e.absolute_position(), e.size()))
+            .collect();
+    find_label(&h.app, label)
+        .into_iter()
+        .filter(|e| {
+            let p = e.absolute_position();
+            players.iter().any(|(at, size)| {
+                p.x >= at.x && p.y >= at.y && p.x <= at.x + size.width && p.y <= at.y + size.height
+            })
+        })
+        .collect()
+}
+
+/// The keys and URLs the row's Transcribe and Cancel buttons send.
+fn record_transcribe(h: &Harness) -> Log {
+    let log: Log = Rc::default();
+    let store = h.app.global::<crate::VoiceStore>();
+    let l = log.clone();
+    store.on_transcribe(move |key, url| l.borrow_mut().push(format!("transcribe {key} {url}")));
+    let l = log.clone();
+    store.on_cancel_transcribe(move |key| l.borrow_mut().push(format!("cancel {key}")));
+    log
+}
+
+#[test]
+fn without_the_model_the_button_opens_settings_on_speech_to_text() {
+    let h = open_after(
+        voice_row("7101", "0-voice-e", false),
+        "0-voice-e",
+        &[],
+        |e| e.test_speech_installed(false),
+    );
+    let log = record_transcribe(&h);
+    assert!(in_player(&h, "Transcribe").is_empty());
+    click(&in_player(&h, "Set up transcription")[0]);
+    let settings = h.app.global::<crate::SettingsStore>();
+    assert!(settings.get_open());
+    assert_eq!(settings.get_page(), "speech");
+    assert!(log.borrow().is_empty(), "nothing is transcribed");
+}
+
+#[test]
+fn with_the_model_transcribe_sends_the_messages_key_and_url_and_keeps_teams_text() {
+    let h = open_after(
+        voice_row("7102", "0-voice-f", false),
+        "0-voice-f",
+        &[(0, "The build is green again.")],
+        |e| e.test_speech_installed(true),
+    );
+    let log = record_transcribe(&h);
+    assert_eq!(
+        find_label(&h.app, LABEL).len(),
+        1,
+        "Teams' text above the button"
+    );
+    click(&in_player(&h, "Transcribe")[0]);
+    assert_eq!(
+        *log.borrow(),
+        [format!("transcribe 0-voice-f {}", audio_url("0-voice-f"))]
+    );
+}
+
+#[test]
+fn a_waiting_message_says_so_and_can_be_cancelled() {
+    let h = open_after(
+        voice_row("7103", "0-voice-g", false),
+        "0-voice-g",
+        &[],
+        |e| {
+            e.test_speech_installed(true);
+            e.test_speech_queued("0-voice-g", &audio_url("0-voice-g"));
+        },
+    );
+    let log = record_transcribe(&h);
+    assert_eq!(voice_of(&h, "7103").stt_state, "queued");
+    assert_eq!(find_label(&h.app, "Waiting…").len(), 1);
+    assert!(in_player(&h, "Transcribe").is_empty());
+    click(&in_player(&h, "Cancel")[0]);
+    assert_eq!(*log.borrow(), ["cancel 0-voice-g"]);
+}
+
+#[test]
+fn a_running_job_shows_its_progress_and_the_text_so_far_instead_of_teams() {
+    let h = open_after(
+        voice_row("7104", "0-voice-h", false),
+        "0-voice-h",
+        &[(0, "Teams heard this.")],
+        |e| {
+            e.test_speech_installed(true);
+            e.test_speech_running("0-voice-h", 40, &[(0, 1_500, "The first sentence.")]);
+        },
+    );
+    let log = record_transcribe(&h);
+    let v = voice_of(&h, "7104");
+    assert_eq!(v.stt_state, "running");
+    assert_eq!(v.stt_progress, 40);
+    assert!(v.has_teams, "Teams' text is kept");
+    let drawn = format!("{:?}", v.whisper_text);
+    assert!(drawn.contains("The first sentence."), "{drawn}");
+    assert!(
+        find_label(&h.app, LABEL).is_empty(),
+        "Whisper's text replaces Teams'"
+    );
+    assert_eq!(find_label(&h.app, "Transcribing, 40%").len(), 1);
+    assert!(find_label(&h.app, WHISPER_LABEL).is_empty(), "not done yet");
+    click(&in_player(&h, "Cancel")[0]);
+    assert_eq!(*log.borrow(), ["cancel 0-voice-h"]);
+}
+
+#[test]
+fn a_done_transcript_shows_its_label_its_mark_and_the_warning() {
+    let h = open_after(
+        voice_row("7105", "0-voice-i", false),
+        "0-voice-i",
+        &[(0, "Teams heard this.")],
+        |e| {
+            e.test_speech_stored(
+                "0-voice-i",
+                stt::MEAN_P_WARN - 0.1,
+                &[
+                    (0, "The build is green.", false),
+                    (2_400, "maybe twice", true),
+                ],
+            )
+        },
+    );
+    let v = voice_of(&h, "7105");
+    assert_eq!(v.stt_state, "done");
+    assert!(v.stt_warn);
+    let drawn = format!("{:?}", v.whisper_text);
+    assert!(drawn.contains("The build is green."), "{drawn}");
+    assert!(drawn.contains("maybe twice"), "{drawn}");
+    assert_eq!(find_label(&h.app, WHISPER_LABEL).len(), 1);
+    assert_eq!(find_label(&h.app, WARNING).len(), 1);
+    assert!(
+        find_label(&h.app, LABEL).is_empty(),
+        "Whisper's text replaces Teams'"
+    );
+    assert!(in_player(&h, "Transcribe").is_empty());
+    assert!(in_player(&h, "Set up transcription").is_empty());
+}
+
+#[test]
+fn a_sure_transcript_has_no_warning() {
+    let h = open_after(
+        voice_row("7106", "0-voice-j", false),
+        "0-voice-j",
+        &[],
+        |e| e.test_speech_stored("0-voice-j", 0.9, &[(0, "The build is green.", false)]),
+    );
+    assert!(!voice_of(&h, "7106").stt_warn);
+    assert_eq!(find_label(&h.app, WHISPER_LABEL).len(), 1);
+    assert!(find_label(&h.app, WARNING).is_empty());
+}
+
+#[test]
+fn a_silent_message_says_no_speech_found() {
+    let h = open_after(
+        voice_row("7107", "0-voice-k", false),
+        "0-voice-k",
+        &[],
+        |e| e.test_speech_stored("0-voice-k", 0.0, &[]),
+    );
+    assert_eq!(voice_of(&h, "7107").stt_state, "no-speech");
+    assert_eq!(find_label(&h.app, "No speech found").len(), 1);
+    assert!(find_label(&h.app, WHISPER_LABEL).is_empty());
+}
+
+#[test]
+fn a_failed_job_shows_why_and_try_again_sends_it_again() {
+    let h = open_after(
+        voice_row("7108", "0-voice-l", false),
+        "0-voice-l",
+        &[],
+        |e| {
+            e.test_speech_installed(true);
+            e.test_speech_failed("0-voice-l", "Transcription took too long");
+        },
+    );
+    let log = record_transcribe(&h);
+    let v = voice_of(&h, "7108");
+    assert_eq!(v.stt_state, "failed");
+    assert_eq!(v.stt_error, "Transcription took too long");
+    assert_eq!(find_label(&h.app, "Transcription took too long").len(), 1);
+    click(&in_player(&h, "Try again")[0]);
+    assert_eq!(
+        *log.borrow(),
+        [format!("transcribe 0-voice-l {}", audio_url("0-voice-l"))]
+    );
+}
+
+#[test]
+fn a_message_being_sent_has_no_button() {
+    let h = open_after(
+        voice_row("7109", "local-1795000000000", false),
+        "local-1795000000000",
+        &[],
+        |e| e.test_speech_installed(true),
+    );
+    let v = voice_of(&h, "7109");
+    assert!(!v.can_transcribe);
+    assert!(in_player(&h, "Transcribe").is_empty());
+    assert!(in_player(&h, "Set up transcription").is_empty());
+}
+
+#[test]
+fn a_mark_plays_the_message_from_its_start() {
+    let store_of = |h: &Harness| h.app.global::<crate::VoiceStore>();
+    let unsure = "maybe this part was heard right or maybe it was not, and the whole of it is \
+                  one long unsure segment that wraps over several lines of the bubble, so a \
+                  click in its middle lands on the link of the segment";
+    let h = open_after(
+        voice_row("7110", "0-voice-m", false),
+        "0-voice-m",
+        &[],
+        |e| e.test_speech_stored("0-voice-m", 0.9, &[(2_400, unsure, true)]),
+    );
+    let duration = voice_of(&h, "7110").duration_ms;
+    let want = 2_400.0 / duration.max(1) as f32;
+    let store = store_of(&h);
+    assert!((store.invoke_mark_fraction("2400".into(), duration) - want).abs() < 1e-6);
+    let seeks: Log = Rc::default();
+    let s = seeks.clone();
+    store.on_seek(move |key, url, f| s.borrow_mut().push(format!("{key} {url} {f:.4}")));
+    let text = ElementHandle::find_by_element_id(&h.app, "VoicePlayer::whisper-text")
+        .next()
+        .expect("Whisper's text is drawn");
+    click(&text);
+    assert_eq!(
+        *seeks.borrow(),
+        [format!("0-voice-m {} {want:.4}", audio_url("0-voice-m"))]
     );
 }

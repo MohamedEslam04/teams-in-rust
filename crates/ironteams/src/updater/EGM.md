@@ -56,7 +56,7 @@ Files:
 - `[backup.rs:on_start]` must run before the store or config opens, since schema migrations only go forward
 - `[backup.rs:back_up/KEEP]` only the newest KEEP=2 backups are kept, ordered by the `seq` file (missing seq = 0); an existing backup dir of the same version is replaced
 - `[backup.rs:on_start/restore]` restore only when version is older than last AND backup-<version> exists; newer data is backed up first and stale .sqlite/-wal/-shm files are deleted before restore
-- `[backup.rs:is_db_file]` backup of the data dir includes only .sqlite, .sqlite-wal, .sqlite-shm files; config dir files are all copied (non-recursive, regular files only)
+- `[backup.rs:is_db_file]` backup of the data dir includes only .sqlite, .sqlite-wal, .sqlite-shm files, never the `transcripts*` files (a downgrade's restore neither deletes nor replaces them); config dir files are all copied (non-recursive, regular files only)
 - `[guard.rs:Guard::launch]` a new version resets unclean to 0; previous is kept while the same version loops; same version with starting still set increments unclean; crash_loop at unclean >= LIMIT (3)
 - `[guard.rs:VERDICT]` OnceLock set at most once per process; a corrupt/missing launch.json is treated as a first start, never a crash loop; write is atomic via .tmp + rename
 

@@ -1,12 +1,16 @@
 // A voice message in a chat, drawn like a messenger does: a round play button, the message's
 // waveform (the played part in the accent colour, click or drag to seek), the time, a speed
-// button while it plays, and a dot until it has been played once. Under it, Teams' own transcript
-// with its label, while there is no Whisper transcript.
+// button while it plays, and a dot until it has been played once. Under it, its transcript
+// (docs/designs/speech-to-text.md, section 9): Teams' own transcript with its label until
+// Whisper's text runs or is done, then Whisper's text, whose unsure parts are links that play the
+// message from there; and the button or line of the transcription's state.
 //
 // One message plays at a time. What plays lives in `VoiceStore` (filled by `src/ui/voice.rs`
 // about every 50 ms while something plays); a row only knows its own `VoiceItem`.
 import { Theme } from "../tokens/theme.slint";
 import { VoiceItem, Tokens } from "../tokens/types.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+import { SettingsStore } from "../stores/settings_store.slint";
 
 export global VoiceStore {
     // The message playing or paused ("" when none). `position-ms` and `playing` are its state.
@@ -22,6 +26,17 @@ export global VoiceStore {
     callback seek(/* key */ string, /* url */ string, /* fraction */ float);
     // 1× → 1.5× → 2× → 1×.
     callback cycle-speed();
+    // Speech to text is set up: a row offers "Transcribe", else "Set up transcription".
+    in property <bool> stt-installed;
+    // Transcribe `key` (its `url` is the media object) with Whisper, or queue it.
+    callback transcribe(/* key */ string, /* url */ string);
+    // Stop the transcription of `key`, or take it out of the queue.
+    callback cancel-transcribe(/* key */ string);
+    // The fraction of a message a transcript link plays from: the link's target is the segment's
+    // start in milliseconds.
+    public pure function mark-fraction(t0-ms: string, duration-ms: int) -> float {
+        t0-ms.to-float() / max(1, duration-ms)
+    }
     // "m:ss" of a time in milliseconds.
     public pure function clock(ms: int) -> string {
         let s = floor(max(ms, 0) / 1000);
@@ -107,6 +122,9 @@ export component VoicePlayer inherits Rectangle {
     property <bool> active: VoiceStore.key == item.key && item.key != "";
     property <bool> playing: active && VoiceStore.playing;
     property <float> progress: active && item.duration-ms > 0 ? VoiceStore.position-ms / item.duration-ms : 0;
+    // Whisper's text is shown instead of Teams' once it runs or is done (D7b).
+    property <bool> whisper-shown: item.stt-state == "running" || item.stt-state == "done";
+    property <bool> teams-shown: item.has-teams && (item.stt-state == "none" || item.stt-state == "queued" || item.stt-state == "failed");
     min-width: 240px;
     max-width: 360px;
     accessible-role: groupbox;
@@ -184,8 +202,8 @@ export component VoicePlayer inherits Rectangle {
                 }
             }
         }
-        // Teams' own transcript: a preview until there is a Whisper transcript.
-        if root.item.has-teams && root.item.stt-state == "none": VerticalLayout {
+        // Teams' own transcript: a preview until Whisper's text runs or is done.
+        if root.teams-shown: VerticalLayout {
             spacing: 2px;
             StyledText {
                 text: root.item.teams-text;
@@ -202,6 +220,120 @@ export component VoicePlayer inherits Rectangle {
                 font-size: Theme.font-small;
                 wrap: word-wrap;
                 horizontal-alignment: Theme.start-align;
+            }
+        }
+        // Running: a progress bar and Cancel, then the text received so far.
+        if root.item.stt-state == "running": HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Rectangle {
+                    height: 4px;
+                    border-radius: 2px;
+                    background: root.c.border;
+                    accessible-role: progress-indicator;
+                    accessible-label: @tr("Transcribing, {}%", root.item.stt-progress);
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width * clamp(root.item.stt-progress, 0, 100) / 100;
+                        height: parent.height;
+                        border-radius: 2px;
+                        background: root.c.accent;
+                    }
+                }
+            }
+            Button {
+                c: root.c;
+                variant: ButtonVariant.subtle;
+                label: @tr("Cancel");
+                clicked => { VoiceStore.cancel-transcribe(root.item.key); }
+            }
+        }
+        // Whisper's text: an unsure part is a link to its start, which plays the message from there.
+        if root.whisper-shown: VerticalLayout {
+            spacing: 2px;
+            whisper-text := StyledText {
+                text: root.item.whisper-text;
+                min-width: 0px;
+                default-color: root.c.fg;
+                default-font-size: Theme.font-body;
+                link-color: root.c.accent;
+                selectable: true;
+                horizontal-alignment: root.item.rtl ? right : left;
+                link-clicked(url) => {
+                    VoiceStore.seek(root.item.key, root.item.url, VoiceStore.mark-fraction(url, root.item.duration-ms));
+                }
+            }
+            if root.item.stt-state == "done": Text {
+                text: @tr("Automatic transcript, made on this device, may contain errors");
+                color: root.c.fg-subtle;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.start-align;
+            }
+            if root.item.stt-state == "done" && root.item.stt-warn: Text {
+                text: @tr("Whisper was unsure about this message. Check it against the audio.");
+                color: root.c.fg-subtle;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.start-align;
+            }
+        }
+        if root.item.stt-state == "no-speech": Text {
+            text: @tr("No speech found");
+            color: root.c.fg-subtle;
+            font-size: Theme.font-small;
+            horizontal-alignment: Theme.start-align;
+        }
+        if root.item.stt-state == "queued": HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Text {
+                text: @tr("Waiting…");
+                color: root.c.fg-subtle;
+                font-size: Theme.font-small;
+                vertical-alignment: center;
+            }
+            Button {
+                c: root.c;
+                variant: ButtonVariant.subtle;
+                label: @tr("Cancel");
+                clicked => { VoiceStore.cancel-transcribe(root.item.key); }
+            }
+        }
+        if root.item.stt-state == "failed": HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Text {
+                text: root.item.stt-error;
+                color: root.c.danger;
+                font-size: Theme.font-small;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            Button {
+                c: root.c;
+                variant: ButtonVariant.subtle;
+                label: @tr("Try again");
+                clicked => { VoiceStore.transcribe(root.item.key, root.item.url); }
+            }
+        }
+        // No Whisper text yet: Transcribe, or Settings > Speech to text when it is not set up.
+        if root.item.stt-state == "none" && root.item.can-transcribe: HorizontalLayout {
+            alignment: start;
+            Button {
+                c: root.c;
+                variant: ButtonVariant.subtle;
+                label: VoiceStore.stt-installed ? @tr("Transcribe") : @tr("Set up transcription");
+                clicked => {
+                    if VoiceStore.stt-installed {
+                        VoiceStore.transcribe(root.item.key, root.item.url);
+                    } else {
+                        SettingsStore.show("speech");
+                    }
+                }
             }
         }
     }

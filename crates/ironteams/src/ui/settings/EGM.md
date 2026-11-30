@@ -81,7 +81,7 @@ Files:
 - `[updates.rs:ffmpeg_banner]` pub fn(&AppWindow, String, button: &str); info banner with BannerAction::DownloadFfmpeg (no button when Settings is not installed); `install.rs` sends `Cmd::Voice(VoiceCmd::DownloadFfmpeg)` on its click and hides the button
 - `[misc.rs:with_server_note]` pub(super) fn(&Ctl)->Option<(String,NotificationSettings)>; chat_service + notification settings if read
 - `[updates.rs:update_line]` pub fn(&Phase) -> String; fixed status sentences per updater phase
-- `[misc.rs:remove_account_cache]` pub(super) fn(&Paths,&Account); deletes the account's cache folders (`cache/accounts/<label>` and `<label>@<tenant>`, never the one the active account uses) and its db file + -wal/-shm unless the active account shares it
+- `[misc.rs:remove_account_cache]` pub(super) fn(&Paths,&Account); deletes the account's cache folders (`cache/accounts/<label>` and `<label>@<tenant>`, never the one the active account uses), its transcripts files (`backend::remove_account_transcripts`: `transcripts[-<label>].sqlite` and every `transcripts-<label>-<tenant GUID>.sqlite`, each with -wal/-shm, except the file the active account uses) before the early return, and its db file + -wal/-shm unless the active account shares it
 - `[updates.rs:push_update]` pub(super) fn(&AppWindow, &mut Ctl); shows self-update state on the About page (update-checking, update-ready, update-status from update_line) and calls push_update_chip for the top bar (no-op without hooks.updates)
 - `[updates.rs:push_update_chip]` fn(&AppWindow, &mut Ctl); the top bar chip from c.updater.phase: Downloading(p) sets update-progress to p once the download has lasted CHIP_DELAY (1 s; at once when !env.background), -1 before that and arms Ctl.update_chip_timer (single shot) to show it (the chip reads "Updating…" until the percent is above 0); Failed sets update-failed for FAILED_SHOWN (10 s) once per failure, but only when a download began (Ctl.update_dl_since is set) or the apply failed (restart_to_update sets it); a failed check shows nothing; every other phase clears update-progress (-1), update-failed and the timer. Ready is shown by update-ready, not here
 - `[updates.rs:download_shown]` fn(background: bool, since: Instant, now: Instant) -> bool; true when !background or now - since >= CHIP_DELAY
@@ -148,7 +148,7 @@ Files:
 - `[updates.rs:start_update]` Spawns std::thread running updater::run_cycle/run_rollback (network download)
 - `[command.rs:"test-sound"|"sign-out"|"report-problem"]` Spawn std threads when env.background, reply via weak.upgrade_in_event_loop; sign-out deletes stored tokens from the keyring
 - `[updates.rs:install_self_update]` Starts repeating 30s slint::Timer; reads pending update from disk via src.pending()
-- `[misc.rs:remove_account_cache]` Deletes the account's media cache folders and SQLite db files; [write_or_plan/request_load] send Cmd::Settings to the engine channel (network writes to Teams); [install.rs:install] apply_general sets process-wide date/time format settings
+- `[misc.rs:remove_account_cache]` Deletes the account's media cache folders, transcripts files and SQLite db files; [write_or_plan/request_load] send Cmd::Settings to the engine channel (network writes to Teams); [install.rs:install] apply_general sets process-wide date/time format settings
 - `[updates.rs:restart_to_update]` apply_on_exit(true) schedules installer/relaunch, then invokes hooks.quit to quit the process; apply_update_on_quit does likewise on exit
 
 ## Verification
