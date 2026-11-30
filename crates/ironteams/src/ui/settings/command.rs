@@ -28,6 +28,9 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             if arg == "storage" {
                 open_storage(w, shared);
             }
+            if arg == "speech" {
+                open_speech(w, shared);
+            }
             if arg == "appearance" {
                 push_font_families(w);
             }
@@ -597,6 +600,30 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             };
             let _ = tx.send(cmd);
             notice(w, text);
+        }
+        // --- Speech to text (the engine checks, downloads and tests; it answers with the page) ---
+        "speech-download"
+        | "speech-cancel"
+        | "speech-remove"
+        | "speech-test"
+        | "speech-delete-transcripts" => {
+            use crate::backend::SpeechCmd;
+            let c = shared.borrow();
+            let Some(tx) = &c.tx else {
+                notice(
+                    w,
+                    "Sign in first: speech to text is set up by the running IronTeams.",
+                );
+                return;
+            };
+            let cmd = match name {
+                "speech-download" => SpeechCmd::Download,
+                "speech-cancel" => SpeechCmd::CancelDownload,
+                "speech-remove" => SpeechCmd::Remove,
+                "speech-test" => SpeechCmd::RunSpeedTest,
+                _ => SpeechCmd::DeleteTranscripts,
+            };
+            let _ = tx.send(Cmd::Speech(cmd));
         }
         "perm" => {
             let mut c = shared.borrow_mut();

@@ -70,6 +70,9 @@ Files:
 - `[misc.rs:limit_slug]` pub(super) fn(Option<u32>) -> String; media cache limit in MB as the Storage page names it ("none" for no limit)
 - `[misc.rs:limit_from_slug]` pub(super) fn(&str) -> Option<Option<u32>>; Some(None) is "none", None is not a limit
 - `[misc.rs:open_storage]` pub(super) fn(&AppWindow,&Shared); clears confirm_clear_all/storage_loaded, shows the saved limit from config, sends SettingsCmd::LoadStorage
+- `[misc.rs:open_speech]` pub(super) fn(&AppWindow,&Shared); the Speech to text page opened: speech-status "Checking this computer…" and `Cmd::Speech(SpeechCmd::LoadStatus)`, or "Sign in to set up speech to text." without an engine
+- `[command.rs:speech commands]` speech-download, speech-cancel, speech-remove, speech-test, speech-delete-transcripts send `Cmd::Speech` Download, CancelDownload, Remove, RunSpeedTest, DeleteTranscripts (a notice without an engine); the engine answers with the page
+- `[push.rs:UiHandle::settings_speech]` pub fn(&self, ui_api::SpeechView); sets SettingsStore speech-status, speech-detail, speech-progress (-1: no bar), speech-busy, speech-installed, speech-can-download, speech-transcript-count. SpeechPage (settings_pages.slint): Status (the headline, the detail, the progress bar), Install (Download enabled by can-download and not busy; Cancel download while busy; Remove speech to text when installed and not busy), Speed (Run the speed test again, same condition), Storage (the count and Delete transcripts, enabled when the count is above 0)
 - `[push.rs:UiHandle::settings_storage]` pub fn(&self, crate::backend::CacheSizes); the engine's answer with the Storage page sizes
 - `[misc.rs:start_mic]` pub(super) fn(&AppWindow,&mut Ctl); starts 50 ms polling timer, auto-stops after 15 s
 - `[updates.rs:update_checked]` pub(super) fn(&AppWindow, &mut Ctl, Result<Release,String>); shows status and info banner if newer
@@ -104,7 +107,7 @@ Files:
 - `[push.rs:push_local]` Enabling check_spelling triggers spell::ensure_loaded; Theme.h24 is not set here (it comes with the look)
 - `[command.rs:"notify"|"pause"|"privacy"|"unblock"]` Teams settings writes require server data to have been read (with_server_note / privacy.is_some()); otherwise refused with a notice
 - `[push.rs:settings_status_failed]` c.status_until cleared and status_before taken (restored) on refusal
-- `[command.rs:"open"|"page"]` page `storage` calls open_storage; `check-updates-menu` (top bar) opens About and runs a forced check (or start_update when self-updating); `check-now` does the same without opening About
+- `[command.rs:"open"|"page"]` page `storage` calls open_storage, page `speech` calls open_speech; `check-updates-menu` (top bar) opens About and runs a forced check (or start_update when self-updating); `check-now` does the same without opening About
 - `[command.rs:"general" arm]` autostart entry is set only if saving general prefs succeeded (r.is_ok())
 - `[updates.rs:check_updates]` No check if hooks.updates is Some (self-updating), one already running (c.checking), or auto check already done and !force; there is no on/off switch
 - `[command.rs:"date-format"|"time-format"|"link-previews"]` Engine Redraw is sent so already drawn rows pick up the change; globals applied only when env.apply_globals

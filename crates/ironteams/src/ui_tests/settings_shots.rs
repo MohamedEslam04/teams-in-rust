@@ -20,7 +20,7 @@ use slint::{PhysicalSize, Rgb8Pixel};
 use std::time::Duration;
 use teams_proto::user_settings::PrivacySettings;
 
-const PAGES: [&str; 14] = [
+const PAGES: [&str; 15] = [
     "general",
     "chats",
     "accounts",
@@ -33,6 +33,7 @@ const PAGES: [&str; 14] = [
     "calls",
     "files",
     "storage",
+    "speech",
     "permissions",
     "about",
 ];

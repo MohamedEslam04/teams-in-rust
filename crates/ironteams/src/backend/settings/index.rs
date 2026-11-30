@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------------------------
 // Find in Settings.
 
-pub const PAGES: [(&str, &str); 14] = [
+pub const PAGES: [(&str, &str); 15] = [
     ("general", "General"),
     ("chats", "Chats and channels"),
     ("accounts", "Accounts and orgs"),
@@ -14,6 +14,7 @@ pub const PAGES: [(&str, &str); 14] = [
     ("calls", "Calls"),
     ("files", "Files and links"),
     ("storage", "Storage"),
+    ("speech", "Speech to text"),
     ("permissions", "App permissions"),
     ("about", "About"),
 ];
@@ -256,6 +257,26 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "storage",
         "Clear all cached data",
         "storage disk space free up delete messages cache database reset",
+    ),
+    (
+        "speech",
+        "Download",
+        "transcribe whisper speech voice text model install set up",
+    ),
+    (
+        "speech",
+        "Remove speech to text",
+        "transcribe whisper speech voice model uninstall delete disk space",
+    ),
+    (
+        "speech",
+        "Run the speed test again",
+        "transcribe whisper speech voice speed test fast slow gpu",
+    ),
+    (
+        "speech",
+        "Delete transcripts",
+        "transcribe whisper speech voice transcripts text delete",
     ),
     (
         "permissions",

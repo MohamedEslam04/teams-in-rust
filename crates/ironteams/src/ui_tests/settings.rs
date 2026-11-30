@@ -2513,6 +2513,7 @@ fn settings_rows_stay_inside_at_the_smallest_window() {
         "devices",
         "files",
         "storage",
+        "speech",
         "permissions",
         "about",
     ] {
@@ -2645,6 +2646,101 @@ fn the_storage_buttons_send_the_clear_commands_and_clearing_everything_asks_firs
     assert!(matches!(rx.try_recv(), Ok(Cmd::ClearAllCache)));
     assert!(!store(app).get_confirm_clear_all());
     assert_eq!(store(app).get_notice(), "Clearing the cached data…");
+}
+
+#[test]
+fn the_speech_page_asks_the_engine_and_its_buttons_follow_the_answer() {
+    use crate::backend::SpeechCmd;
+    use crate::ui_api::SpeechView;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("speech"), Some(tx), false);
+    let app = &ui.app;
+    open_page(app, "general");
+    while rx.try_recv().is_ok() {}
+
+    // The page follows Storage; opening it asks the engine for the state.
+    press(app, "Speech to text");
+    assert_eq!(value_of(app, "Settings page"), "Speech to text");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Cmd::Speech(SpeechCmd::LoadStatus))
+    ));
+    tall_window(app);
+    assert_eq!(
+        value_of(app, "Speech to text status"),
+        "Checking this computer…"
+    );
+    let enabled = |label: &str| control(app, label).accessible_enabled() == Some(true);
+    let handle = UiHandle::new(app.as_weak());
+
+    // Supported, nothing installed: only Download.
+    handle.settings_speech(SpeechView {
+        status: "Supported".into(),
+        detail: "Measured after the download.".into(),
+        progress: -1,
+        can_download: true,
+        ..SpeechView::default()
+    });
+    assert_eq!(value_of(app, "Speech to text status"), "Supported");
+    assert!(enabled("Download"));
+    assert!(!enabled("Remove speech to text"));
+    assert!(!enabled("Run the speed test again"));
+    assert!(!enabled("Delete transcripts"));
+    press(app, "Download");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Cmd::Speech(SpeechCmd::Download))
+    ));
+
+    // Downloading: a bar and Cancel; Download waits.
+    handle.settings_speech(SpeechView {
+        status: "Downloading… 40%".into(),
+        progress: 40,
+        busy: true,
+        can_download: true,
+        ..SpeechView::default()
+    });
+    assert!(!enabled("Download"));
+    assert_eq!(value_of(app, "Download progress"), "40%");
+    press(app, "Cancel download");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Cmd::Speech(SpeechCmd::CancelDownload))
+    ));
+
+    // Ready with transcripts: Remove, the speed test and Delete transcripts.
+    handle.settings_speech(SpeechView {
+        status: "Ready".into(),
+        detail: "About 12 s per 30-second message (usable).".into(),
+        progress: -1,
+        installed: true,
+        transcript_count: 2,
+        ..SpeechView::default()
+    });
+    assert!(!enabled("Download"));
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Download progress")
+            .next()
+            .is_none()
+    );
+    for (label, cmd) in [
+        ("Remove speech to text", "remove"),
+        ("Run the speed test again", "test"),
+        ("Delete transcripts", "delete"),
+    ] {
+        assert!(enabled(label), "{label}");
+        press(app, label);
+        let sent = rx.try_recv();
+        assert!(
+            matches!(
+                (cmd, &sent),
+                ("remove", Ok(Cmd::Speech(SpeechCmd::Remove)))
+                    | ("test", Ok(Cmd::Speech(SpeechCmd::RunSpeedTest)))
+                    | ("delete", Ok(Cmd::Speech(SpeechCmd::DeleteTranscripts)))
+            ),
+            "{label}: {sent:?}"
+        );
+    }
 }
 
 // --- Self-updates (Velopack installs), with a fake source: never the network ---

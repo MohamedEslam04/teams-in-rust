@@ -539,6 +539,30 @@ fn the_storage_page_is_listed_and_its_settings_are_found() {
 }
 
 #[test]
+fn the_speech_page_is_listed_after_storage_and_its_settings_are_found() {
+    assert_eq!(page_title("speech"), "Speech to text");
+    let keys: Vec<_> = PAGES.iter().map(|(k, _)| *k).collect();
+    let at = keys.iter().position(|k| *k == "storage").unwrap();
+    assert_eq!(keys[at + 1], "speech");
+    let on_speech = |q: &str| {
+        find(q)
+            .into_iter()
+            .filter(|f| f.page == "speech")
+            .map(|f| f.label)
+            .collect::<Vec<_>>()
+    };
+    for word in ["transcribe", "whisper", "speech", "voice"] {
+        assert_eq!(on_speech(word).len(), 4, "{word}");
+    }
+    assert_eq!(on_speech("speed test"), ["Run the speed test again"]);
+    assert_eq!(on_speech("delete transcripts"), ["Delete transcripts"]);
+    assert_eq!(on_speech("set up"), ["Download"]);
+    assert_eq!(on_speech("uninstall"), ["Remove speech to text"]);
+    // The page title is searched too.
+    assert_eq!(on_speech("speech to text").len(), 4);
+}
+
+#[test]
 fn the_keyboard_shortcuts_page_is_listed_and_its_settings_are_found() {
     assert_eq!(page_title("shortcuts"), "Keyboard shortcuts");
     assert!(PAGES.iter().any(|(k, _)| *k == "shortcuts"));

@@ -51,6 +51,23 @@ pub struct RecorderView {
     pub problem: String,
 }
 
+/// What Settings > Speech to text shows (`backend/speech_install.rs`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpeechView {
+    /// The headline: "Supported", "Not supported", "Downloading… 40%", "Ready"…
+    pub status: String,
+    /// What the headline means: the reason, the speed, the error.
+    pub detail: String,
+    /// The download's percent; -1 shows no bar.
+    pub progress: i32,
+    /// A download or a speed test runs.
+    pub busy: bool,
+    /// Every file is in place (the helper, the model and the VAD model).
+    pub installed: bool,
+    pub can_download: bool,
+    pub transcript_count: i32,
+}
+
 /// One picture: packed 8-bit RGB, `width * height * 3` bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
