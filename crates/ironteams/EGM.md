@@ -40,7 +40,7 @@ Layers inside the crate:
 
 ## Global Side Effects
 - Disk: store database, config and prefs files, media cache, backups, snippets, spelling words, window state, desktop entry and icon, and a size-rotated log file `<data_dir>/logs/ironteams.log` (5 files of up to 5 MiB; `[src/logging.rs:init]`; not written in demo mode). The renderer choice is read from `general.json` and a window-visibility watcher runs on the UI thread (`src/renderer.rs`, `src/window_watch.rs`) (see `src/EGM.md`, `src/backend/EGM.md`, `src/updater/EGM.md`).
-- Network: Teams, Graph, OneDrive, GitHub release check and calling traffic through the sibling crates (see `src/backend/EGM.md`); on Linux, the ffmpeg archive from johnvansickle.com, only when the user clicks "Download ffmpeg" (`src/backend/ffmpeg_tool.rs`).
+- Network: Teams, Graph, OneDrive, GitHub release check and calling traffic through the sibling crates (see `src/backend/EGM.md`); on Linux, the ffmpeg archive from johnvansickle.com, only when the user clicks "Download ffmpeg" (`src/backend/ffmpeg_tool.rs`, through the generic `src/backend/pinned_download.rs`: redirects to any https host are followed, hashes are pinned).
 - Processes and IPC: spawns itself as the desktop card host, `fc-match` and `ffmpeg` subprocesses, D-Bus notification listeners (see `src/desktop_cards/EGM.md`, `src/backend/EGM.md`).
 - Desktop integration: tray icon, system notifications, clipboard, default URL/file handlers.
 

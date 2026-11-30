@@ -8,18 +8,22 @@
 //! and are never offered a download: they keep saying "Install ffmpeg".
 //!
 //! The archive URLs are versioned releases that do not change, and their SHA-256 is pinned in
-//! [`PINS`]: a download is checked before anything is unpacked or run. Only the one `ffmpeg` entry
-//! at its exact path in the archive, and only if it is a plain file (not a link), is written: to a
-//! temporary file next to its place, made executable, run once with `-version`, then renamed into
-//! place. The archive is deleted afterwards, whatever happened. Nothing is sent but the GET.
+//! [`PINS`]. The generic downloader (`pinned_download.rs`) fetches the archive and checks it
+//! before anything is unpacked or run: redirects are followed, a cut download resumes from
+//! `.ffmpeg-<version>-<arch>.part`, and free disk space is checked first. Only the one `ffmpeg`
+//! entry at its exact path in the archive, and only if it is a plain file (not a link), is
+//! written: to a temporary file next to its place, made executable, run once with `-version`, then
+//! renamed into place. The `.part` file stays after a network error, so the next click resumes; it
+//! is deleted after a hash mismatch, and the archive after an install, whatever its outcome.
+//! Nothing is sent but the GET.
 
 use super::Engine;
-use sha2::{Digest, Sha256};
-use std::io::{ErrorKind, Read, Write};
+use super::pinned_download::{self, DownloadEnv, DownloadError, PinnedFile};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
 /// A pinned download: one static build of ffmpeg for one processor architecture.
@@ -34,6 +38,16 @@ pub(super) struct Pin {
     pub bytes: u64,
     /// Path of the ffmpeg program inside the archive.
     pub entry: &'static str,
+}
+
+impl<'a> From<&'a Pin> for PinnedFile<'a> {
+    fn from(pin: &'a Pin) -> Self {
+        PinnedFile {
+            url: pin.url,
+            sha256: pin.sha256,
+            bytes: pin.bytes,
+        }
+    }
 }
 
 /// Version of the pinned builds; it names the folder the program goes to.
@@ -200,26 +214,6 @@ impl std::fmt::Display for ClipNeedsFfmpeg {
 
 impl std::error::Error for ClipNeedsFfmpeg {}
 
-/// Whether the SHA-256 of everything `data` reads is `expected` (lower-case hex).
-pub(super) fn sha256_matches(mut data: impl Read, expected: &str) -> std::io::Result<bool> {
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        match data.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => hasher.update(&buf[..n]),
-            Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(e) => return Err(e),
-        }
-    }
-    let hex: String = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    Ok(hex == expected)
-}
-
 /// Writes the entry of the tar `archive` at exactly the path `entry` to `out`, a new file. Only a
 /// plain file is taken: a link at that path is refused, and no other entry is ever written,
 /// whatever its name (`../x` included).
@@ -260,64 +254,30 @@ fn disk(err: std::io::Error) -> Problem {
     Problem::Disk
 }
 
-fn network(err: reqwest::Error) -> Problem {
-    tracing::warn!(%err, "ffmpeg download failed");
-    Problem::Network
-}
-
 /// A download is running (one at a time).
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// Downloads `pin` to `to`, reporting the percent as it changes. The size must be exactly the
-/// pinned one.
-async fn fetch(pin: &Pin, to: &Path, progress: &(impl Fn(String) + Sync)) -> Result<(), Problem> {
-    teams_proto::client::install_crypto_provider();
-    let client = reqwest::Client::builder()
-        .user_agent("IronTeams")
-        .https_only(true)
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(30))
-        .read_timeout(Duration::from_secs(60))
-        .build()
-        .map_err(network)?;
-    let mut reply = client.get(pin.url).send().await.map_err(network)?;
-    if reply.status().as_u16() != 200 {
-        tracing::warn!(status = %reply.status(), "ffmpeg download refused");
-        return Err(Problem::Network);
-    }
-    let mut file = std::fs::File::create(to).map_err(disk)?;
-    let mut got: u64 = 0;
-    let mut shown = 0;
-    while let Some(chunk) = reply.chunk().await.map_err(network)? {
-        got += chunk.len() as u64;
-        if got > pin.bytes {
-            tracing::warn!(got, "ffmpeg download: larger than the pinned archive");
-            return Err(Problem::Damaged);
-        }
-        file.write_all(&chunk).map_err(disk)?;
-        let now = percent(got, pin.bytes);
-        if now != shown {
-            shown = now;
-            progress(progress_text(now));
+/// What a failed download says to the user. Running out of space is a disk problem ("Try again"
+/// after freeing some); the banner has no cancel, so [`DownloadError::Cancelled`] never comes.
+impl From<DownloadError> for Problem {
+    fn from(err: DownloadError) -> Self {
+        match err {
+            DownloadError::Network | DownloadError::Cancelled => Problem::Network,
+            DownloadError::Damaged => Problem::Damaged,
+            DownloadError::Disk => Problem::Disk,
+            DownloadError::NoSpace { free, needed } => {
+                tracing::warn!(free, needed, "ffmpeg download: not enough free disk space");
+                Problem::Disk
+            }
         }
     }
-    if got != pin.bytes {
-        tracing::warn!(got, "ffmpeg download cut short");
-        return Err(Problem::Network);
-    }
-    file.sync_all().map_err(disk)
 }
 
-/// Checks the downloaded `archive` against the pin, then puts its ffmpeg at `target` (blocking).
+/// Never set: the banner has no cancel button.
+static NO_CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// Puts the ffmpeg of the downloaded and already checked `archive` at `target` (blocking).
 fn unpack(pin: &Pin, archive: &Path, target: &Path) -> Result<(), Problem> {
-    let file = std::fs::File::open(archive).map_err(disk)?;
-    if !sha256_matches(std::io::BufReader::new(file), pin.sha256).map_err(disk)? {
-        tracing::warn!(
-            url = pin.url,
-            "ffmpeg download: SHA-256 does not match the pin"
-        );
-        return Err(Problem::Damaged);
-    }
     let dir = target.parent().ok_or(Problem::Disk)?;
     std::fs::create_dir_all(dir).map_err(disk)?;
     let tmp = dir.join(format!(".ffmpeg.{}.tmp", std::process::id()));
@@ -374,7 +334,8 @@ fn runs(program: &Path) -> bool {
     false
 }
 
-/// Downloads, checks and installs `pin` under `data_dir`. The archive is deleted in every case.
+/// Downloads, checks and installs `pin` under `data_dir`. The archive is deleted in every case
+/// but a download that did not finish: its `.part` stays, so the next click resumes.
 async fn install(
     pin: &'static Pin,
     data_dir: PathBuf,
@@ -382,20 +343,31 @@ async fn install(
 ) -> Result<PathBuf, Problem> {
     let tools = data_dir.join("tools");
     std::fs::create_dir_all(&tools).map_err(disk)?;
-    let archive = tools.join(format!(
-        ".ffmpeg-{VERSION}-{}.{}.part",
-        pin.arch,
-        std::process::id()
-    ));
+    let archive = tools.join(format!(".ffmpeg-{VERSION}-{}", pin.arch));
     let target = installed_path(&data_dir);
-    let mut done = fetch(pin, &archive, &progress).await;
-    if done.is_ok() {
-        progress(CHECKING.into());
+    // The percent shown; the banner is only redrawn when it changes.
+    let shown = AtomicU8::new(0);
+    let report = |got, total| {
+        let now = percent(got, total);
+        if shown.swap(now, Ordering::Relaxed) != now {
+            progress(progress_text(now));
+        }
+    };
+    pinned_download::download(
+        &PinnedFile::from(pin),
+        &archive,
+        report,
+        &NO_CANCEL,
+        &DownloadEnv::real(),
+    )
+    .await?;
+    progress(CHECKING.into());
+    let done = {
         let (archive, target) = (archive.clone(), target.clone());
-        done = tokio::task::spawn_blocking(move || unpack(pin, &archive, &target))
+        tokio::task::spawn_blocking(move || unpack(pin, &archive, &target))
             .await
-            .unwrap_or(Err(Problem::Disk));
-    }
+            .unwrap_or(Err(Problem::Disk))
+    };
     let _ = std::fs::remove_file(&archive);
     done.map(|()| target)
 }
@@ -552,14 +524,26 @@ mod tests {
     }
 
     #[test]
-    fn the_hash_must_match_the_pin() {
-        // SHA-256 of "abc" (FIPS 180-2).
-        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-        assert!(sha256_matches(&b"abc"[..], abc).unwrap());
-        assert!(!sha256_matches(&b"abd"[..], abc).unwrap());
-        assert!(!sha256_matches(&b"abc "[..], abc).unwrap());
-        assert!(!sha256_matches(&b""[..], abc).unwrap());
-        assert!(!sha256_matches(&b"abc"[..], &abc.to_uppercase()).unwrap());
+    fn a_pin_converts_to_the_file_the_downloader_checks() {
+        let pin = pin_for("x86_64").unwrap();
+        let file = PinnedFile::from(pin);
+        assert_eq!(
+            (file.url, file.sha256, file.bytes),
+            (pin.url, pin.sha256, pin.bytes)
+        );
+    }
+
+    #[test]
+    fn each_download_failure_has_a_problem() {
+        assert_eq!(Problem::from(DownloadError::Network), Problem::Network);
+        assert_eq!(Problem::from(DownloadError::Damaged), Problem::Damaged);
+        assert_eq!(Problem::from(DownloadError::Disk), Problem::Disk);
+        let no_space = DownloadError::NoSpace { free: 1, needed: 2 };
+        assert_eq!(Problem::from(no_space), Problem::Disk);
+        // "Try again" after freeing space, and after a cut or refused download.
+        assert!(Problem::from(no_space).retry());
+        assert!(Problem::from(DownloadError::Network).retry());
+        assert!(!Problem::from(DownloadError::Damaged).retry());
     }
 
     #[test]
