@@ -411,9 +411,13 @@ fn a_segment_is_low_when_any_rule_holds() {
 }
 
 #[test]
-fn the_message_warning_never_fires_until_it_has_a_threshold() {
-    for p in [0.0, 0.1, 0.5, 0.99] {
-        assert!(!warn(p), "{p}");
+fn the_message_warning_fires_below_its_starting_threshold_only() {
+    assert_eq!(crate::MEAN_P_WARN, 0.5);
+    for p in [0.0, 0.1, 0.3, 0.499] {
+        assert!(warn(p), "{p} is below the threshold");
+    }
+    for p in [0.5, 0.51, 0.8, 0.99, 1.0] {
+        assert!(!warn(p), "{p} is not below the threshold");
     }
 }
 
