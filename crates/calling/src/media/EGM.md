@@ -15,7 +15,7 @@ One WebRTC peer per call, built on webrtc-rs. `MediaSession` speaks Opus audio, 
   - `SdpBlob::{sdp, ngc, decode, decode_with_dictionary}`.
   - Inbound: `from_teams`, `from_teams_with`, `from_teams_with_data`.
   - Outbound: `to_teams_offer`, `to_teams_reoffer`, `to_teams_answer`, `to_teams_answer_with`, `to_teams_answer_with_data`.
-  - Helpers: `answer_direction`, `with_role_direction` (delegates to a private `set_direction`), `direct_answer(answer, offer, camera_on, sharing)` (per-line directions of a 1:1 answer: the camera line sends only while `camera_on`, the sharing line only while `sharing`, each within what the offer allows), `directions(sdp)` and `transport_summary(sdp)` (one-line summaries for live logs; no password or address), `source_stream_ids`, `video_mids`, `send_capable_video_mids`, `mid_of_role`; `pub(crate) audio_transport`.
+  - Helpers: `answer_direction`, `with_role_direction` (delegates to a private `set_direction`), `direct_answer(answer, offer, camera_on, sharing)` (per-line directions of a 1:1 answer: the camera line sends only while `camera_on`, the sharing line only while `sharing`, each within what the offer allows), `directions(sdp)` and `transport_summary(sdp)` (one-line summaries for live logs; no password or address), `source_stream_ids`, `video_mids`, `send_capable_video_mids`, `mid_of_role`, `live_mid_of_role`, `live_role_direction(sdp, role)` (the direction of the first non-declined section for `role`, `sendrecv` when unsaid); `pub(crate) audio_transport`.
 
 ## Invariants
 - Opus is registered at payload type 111, 48 kHz, 2 channels, fmtp `minptime=10;useinbandfec=1`; each packet is one 20 ms sample [mod.rs:OPUS_FMTP, FRAME, AudioSender::send].
