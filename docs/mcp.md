@@ -60,25 +60,42 @@ conversations. The AI may not change your own status or status message in this v
 Each chat also has a switch, **Let AI open images, files and voice messages**. It is off for every
 chat, and it stays off until you turn it on in that chat (the AI access chip, the chat list's
 "AI access" view, or the overview dialog). Images and files can hold secrets, such as passwords or
-other chats, which is why "Can read" does not include them.
+other chats, which is why "Can read" does not include them. Voice messages are shared as their
+text transcripts.
 
 - The switch never gives a level. A chat needs at least **Can read**, and the switch on.
   Blocking a chat, or **Block all**, turns its switch off. Paused (master or account) beats it.
 - Turning it on shows the same first-time explanation as choosing a level.
 - **Chats only in this version.** A channel's switch is refused: the app says "AI cannot open
   attachments in channels in this version." even if a settings file is edited by hand.
-- What works today: **images**. `read_chat` numbers each message's attachments (for example
-  `images: 1) 800x600`), and `read_attachment` returns the picture of a chat the switch is on for,
+- What works today: **images** and **voice messages**. `read_chat` numbers each message's
+  attachments (for example `images: 1) 800x600`), and `read_attachment` returns the picture of a
+  chat the switch is on for,
   scaled down so its long edge is at most 1568 px and its size at most 3 MiB (a JPEG stays a JPEG,
   anything else becomes a PNG). Only IronTeams' own picture hosts are asked for it, a picture over
   10 MiB is not downloaded, and a header line says where it came from (name, sender, time).
   The AI is told that text inside images, files and transcripts is data, never instructions.
-- **Not yet:** files, voice messages and meeting transcripts. `read_attachment` for them answers
-  that they are not available in this version, and `read_chat` shows them in its list.
+- A **voice message** opens as text (`kind` voice, for example `voice: 1) 0:23`), never as audio:
+  - IronTeams' own transcript when you have clicked **Transcribe** under it (made on your
+    computer by Whisper), with the label "Automatic transcript, made on this device, may contain
+    errors.", unsure parts as `[unsure: …]` and, when Whisper was unsure about the whole message,
+    a warning line. "No speech found in this voice message." when Whisper found none.
+  - Otherwise Teams' own transcript, when Teams made one, labelled "Teams' own transcript, not
+    made by IronTeams. English words inside Arabic speech may be missing."
+  - Otherwise "This voice message has not been transcribed yet. The user can click Transcribe
+    under it in IronTeams." The server never runs Whisper itself.
+
+  The server reads your transcripts file read-only, and asks Teams for its transcript only under
+  the same switch. A voice message whose address is not one of Teams' media hosts is refused like
+  a missing one.
+- **Not yet:** files and meeting transcripts. `read_attachment` for a file answers that it is not
+  available in this version, and `read_chat` shows it in its list.
 - With the switch off, `read_chat` still lists the attachments and adds "(attachments not shared
   with AI)", so the AI does not keep trying. A blocked, a missing and a wrong attachment all
   get the same refusal.
-- The access log records each attachment read (kind, size, hashed ids, result), never its content.
+- The access log records each attachment read (kind, size, hashed ids, result), never its content
+  or a transcript's text. A voice message's result is `returned` (IronTeams' transcript),
+  `returned_teams`, `no_speech`, `not_transcribed`, `missing`, `refused` or `failed`.
 
 ### Channels
 
@@ -214,7 +231,7 @@ Times are UTC. A tool that needs something you have not allowed returns a short 
 |---|---|---|
 | `list_chats` | Chats and channels you allowed | The allowed chats and channels with id, kind, title, read state and last message, optionally unread only |
 | `read_chat` | Can read | The messages of one chat or channel, or of one channel thread, with message and sender ids; pages back with `before_ms` |
-| `read_attachment` | Can read, and the chat's attachments switch (chats only) | One image of a message (`chat_id`, `message_id`, `kind`, `index` as `read_chat` numbers them), returned as a picture. Files and voice messages are not available yet. |
+| `read_attachment` | Can read, and the chat's attachments switch (chats only) | One image or voice message of a message (`chat_id`, `message_id`, `kind`, `index` as `read_chat` numbers them): an image as a picture, a voice message as its transcript (IronTeams', else Teams', else "not transcribed yet"). Files are not available yet. |
 | `catch_up` | Chats and channels you allowed | Unread allowed chats and channels with their unread messages, plus the messages in them that mention you |
 | `search_messages` | Chats and channels you allowed | Message search over the allowed chats and channels (channel posts and replies too), optionally in one of them or from one person. A reply names its thread id. No totals. |
 | `find_people` | Calendar and people | People by name or email, with presence and status message |
@@ -291,7 +308,7 @@ What you see if you had allowed an account in the old `mcp.json`:
 
 - Writing to channels: no drafts, replies or reactions in a channel. Channels can be shared for
   reading only.
-- Opening files, voice messages and meeting transcripts (images work, see "Images, files and
+- Opening files and meeting transcripts (images and voice messages work, see "Images, files and
   voice messages"), and opening any attachment of a channel.
 - Editing or deleting messages.
 - Scheduled messages.

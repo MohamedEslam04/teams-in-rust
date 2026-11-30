@@ -4166,6 +4166,7 @@ dependencies = [
  "serde_json",
  "session",
  "sha2 0.10.9",
+ "stt",
  "teams-proto",
  "tempfile",
  "tokio",

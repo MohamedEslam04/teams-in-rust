@@ -1,7 +1,7 @@
 //! Compact plain text for the model: one line per chat, message, person or event, with the ids
 //! the other tools take. Times are UTC.
 
-use crate::gateway::images_of;
+use crate::gateway::{VoiceText, images_of};
 use teams_proto::cards::split_voice;
 use teams_proto::model::{Conversation, ConversationKind, Message};
 
@@ -212,9 +212,64 @@ pub fn message_line(m: &Message, self_mri: &str, attachments_shared: bool) -> St
     out
 }
 
+/// The longest voice transcript a tool returns, in characters (about 40 minutes of speech).
+pub const MAX_TRANSCRIPT: usize = 20_000;
+
+/// Before Whisper's text: the label the app shows under it (docs/designs/speech-to-text.md).
+pub const VOICE_WHISPER_LABEL: &str =
+    "Automatic transcript, made on this device, may contain errors.";
+/// After Whisper's text when it was unsure about the whole message (`stt::warn`).
+pub const VOICE_WARNING: &str =
+    "Whisper was unsure about this message. Check it against the audio.";
+/// Whisper found no speech.
+pub const VOICE_NO_SPEECH: &str = "No speech found in this voice message.";
+/// Before Teams' own transcript.
+pub const VOICE_TEAMS_LABEL: &str = "Teams' own transcript, not made by IronTeams. English words inside Arabic speech may be missing.";
+/// Neither Whisper's nor Teams' text exists.
+pub const VOICE_NOT_TRANSCRIBED: &str = "This voice message has not been transcribed yet. The user can click Transcribe under it in IronTeams.";
+
+/// The text `read_attachment` gives for a voice message: its label, then the text on one line.
+/// Whisper's marked segments read `[unsure: …]`; nothing is left out (a marked segment can hold
+/// real speech). The text is other people's speech: the tool description says it is data.
+pub fn voice_text(v: &VoiceText) -> String {
+    fn joined<'a>(parts: impl Iterator<Item = (&'a str, bool)>) -> String {
+        let words: Vec<String> = parts
+            .map(|(text, low)| (one_line(text, MAX_TRANSCRIPT), low))
+            .filter(|(text, _)| !text.is_empty())
+            .map(|(text, low)| {
+                if low {
+                    format!("[unsure: {text}]")
+                } else {
+                    text
+                }
+            })
+            .collect();
+        clip(&words.join(" "), MAX_TRANSCRIPT)
+    }
+    match v {
+        VoiceText::Whisper(t) => {
+            let text = joined(t.segments.iter().map(|s| (s.text.as_str(), s.low)));
+            let mut out = format!("{VOICE_WHISPER_LABEL}\n{text}");
+            if stt::warn(t.mean_p) {
+                out.push('\n');
+                out.push_str(VOICE_WARNING);
+            }
+            out
+        }
+        VoiceText::NoSpeech => VOICE_NO_SPEECH.to_string(),
+        VoiceText::Teams(cues) => {
+            let text = joined(cues.iter().map(|c| (c.text.as_str(), false)));
+            format!("{VOICE_TEAMS_LABEL}\n{text}")
+        }
+        VoiceText::NotTranscribed => VOICE_NOT_TRANSCRIBED.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use stt::db::{Status, Stored, StoredSegment};
+    use teams_proto::recaps::Cue;
 
     fn msg(sender: &str, html: &str, at: i64) -> Message {
         Message {
@@ -334,6 +389,122 @@ mod tests {
         assert_eq!(attachments_text(&m, true), None);
         assert_eq!(attachments_text(&m, false), None);
         assert!(!message_line(&m, "8:orgid:me", false).contains("not shared"));
+    }
+
+    fn seg(idx: u32, text: &str, low: bool) -> StoredSegment {
+        StoredSegment {
+            idx,
+            t0_ms: i64::from(idx) * 2_000,
+            t1_ms: i64::from(idx) * 2_000 + 1_900,
+            text: text.into(),
+            p: 0.9,
+            no_speech: 0.01,
+            low,
+        }
+    }
+
+    fn whisper(mean_p: f32, segments: Vec<StoredSegment>) -> VoiceText {
+        VoiceText::Whisper(Stored {
+            object_id: "0-weu-d2-11111111".into(),
+            status: Status::Done,
+            model: "large-v3-turbo-q8_0".into(),
+            helper_version: "1.9.6-1".into(),
+            created_ms: 1_000,
+            audio_ms: 6_000,
+            speech_ms: 5_500,
+            mean_p,
+            wall_ms: 900,
+            segments,
+        })
+    }
+
+    #[test]
+    fn the_voice_texts_are_pinned() {
+        assert_eq!(
+            VOICE_WHISPER_LABEL,
+            "Automatic transcript, made on this device, may contain errors."
+        );
+        assert_eq!(
+            VOICE_WARNING,
+            "Whisper was unsure about this message. Check it against the audio."
+        );
+        assert_eq!(VOICE_NO_SPEECH, "No speech found in this voice message.");
+        assert_eq!(
+            VOICE_TEAMS_LABEL,
+            "Teams' own transcript, not made by IronTeams. English words inside Arabic speech may be missing."
+        );
+        assert_eq!(
+            VOICE_NOT_TRANSCRIBED,
+            "This voice message has not been transcribed yet. The user can click Transcribe under it in IronTeams."
+        );
+        assert_eq!(voice_text(&VoiceText::NoSpeech), VOICE_NO_SPEECH);
+        assert_eq!(
+            voice_text(&VoiceText::NotTranscribed),
+            VOICE_NOT_TRANSCRIBED
+        );
+    }
+
+    #[test]
+    fn whispers_text_has_its_label_and_marks_unsure_segments_without_hiding_them() {
+        let v = whisper(
+            1.0,
+            vec![
+                seg(0, " The build is green.", false),
+                seg(1, "Please check\nthe logs", true),
+                seg(2, "   ", false),
+                seg(3, "Thanks.", false),
+            ],
+        );
+        assert_eq!(
+            voice_text(&v),
+            format!(
+                "{VOICE_WHISPER_LABEL}\nThe build is green. [unsure: Please check the logs] Thanks."
+            )
+        );
+    }
+
+    #[test]
+    fn an_unsure_message_ends_with_the_warning() {
+        let v = whisper(stt::MEAN_P_WARN - 0.1, vec![seg(0, "Meet at noon.", false)]);
+        assert_eq!(
+            voice_text(&v),
+            format!("{VOICE_WHISPER_LABEL}\nMeet at noon.\n{VOICE_WARNING}")
+        );
+    }
+
+    #[test]
+    fn teams_text_has_its_own_label_and_one_line() {
+        let cues = vec![
+            Cue {
+                start_ms: 0,
+                speaker: String::new(),
+                text: "The build is green again.".into(),
+            },
+            Cue {
+                start_ms: 2_400,
+                speaker: String::new(),
+                text: "Please review\nthe pull request.".into(),
+            },
+        ];
+        assert_eq!(
+            voice_text(&VoiceText::Teams(cues)),
+            format!(
+                "{VOICE_TEAMS_LABEL}\nThe build is green again. Please review the pull request."
+            )
+        );
+    }
+
+    #[test]
+    fn a_long_transcript_is_clipped() {
+        let long = "word ".repeat(MAX_TRANSCRIPT);
+        let out = voice_text(&whisper(1.0, vec![seg(0, &long, false)]));
+        let text = out.lines().nth(1).unwrap();
+        assert_eq!(
+            text.chars().count(),
+            MAX_TRANSCRIPT + 1,
+            "the text and the …"
+        );
+        assert!(text.ends_with('…'));
     }
 
     #[test]

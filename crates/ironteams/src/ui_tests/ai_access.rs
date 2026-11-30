@@ -394,7 +394,7 @@ fn the_switch_rows_send_master_and_account_pause_and_the_link_opens_the_overview
 // ---- the attachments switch (docs/designs/mcp-attachments-and-transcripts.md, A1) ------------
 
 const ATTACH: &str = "Let AI open images, files and voice messages";
-const ATTACH_WARNING: &str = "Images and files can hold secrets, such as passwords or other chats.";
+const ATTACH_WARNING: &str = "Images and files can hold secrets, such as passwords or other chats. Voice messages are shared as their text transcripts.";
 
 /// The attachments switches with exactly this accessible label.
 fn attach_switches(app: &impl ElementRoot, name: &str) -> Vec<ElementHandle> {

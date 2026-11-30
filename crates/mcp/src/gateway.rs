@@ -17,6 +17,9 @@
 //!   kind and number the caller names; a caller never passes an address. Images come from AMS
 //!   hosts only, under a byte cap, and every `read_attachment` call past its access line writes
 //!   an attachment line (fail closed too).
+//! - A voice message opens as text: Whisper's stored transcript (the per-account transcripts file,
+//!   read-only), else Teams' own transcript, else a fixed "not transcribed yet". Whisper never
+//!   runs here.
 
 use crate::audit::Audit;
 use crate::policy::{
@@ -30,15 +33,19 @@ use async_trait::async_trait;
 use calendar::{Event, EventDetail, FindTimes, FoundTimes};
 use std::collections::BTreeSet;
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use stt::db::{Status, Stored, TranscriptDb};
 use teams_proto::Client;
 use teams_proto::activity::ActivityItem;
 use teams_proto::ams::is_ams_url;
+use teams_proto::cards::split_voice;
 use teams_proto::chatsvc::HistoryPage;
 use teams_proto::images::{ImageHost, ImageRef, image_refs};
 use teams_proto::model::{Conversation, Message};
 use teams_proto::people::Person;
 use teams_proto::presence::Presence;
+use teams_proto::recaps::Cue;
 use teams_proto::search::{MessageHit, MessagePage, SearchFilters};
 use teams_proto::time::now_ms;
 
@@ -72,8 +79,8 @@ pub const REFUSAL_LOG: &str = "The access log could not be written, so this call
 pub const ATTACHMENT_TOO_LARGE: &str = "The attachment is too large for IronTeams to give to AI.";
 /// An attachment whose bytes are not a picture IronTeams can read.
 pub const ATTACHMENT_UNREADABLE: &str = "The attachment could not be opened.";
-/// `read_attachment` for a file or a voice message, after its gate: later slices of the design.
-pub const ATTACHMENT_LATER: &str = "Opening files and voice messages is not available in this version of IronTeams; only images can be opened.";
+/// `read_attachment` for a file, after its gate: a later slice of the design.
+pub const ATTACHMENT_LATER: &str = "Opening files is not available in this version of IronTeams; images and voice messages can be opened.";
 
 /// Said by the list tools, before their footer, when the account had an entry in the old allow
 /// list and has no enabled conversation yet: the user's upgrade enabled nothing.
@@ -167,11 +174,33 @@ pub trait Backend: Send + Sync {
     /// The bytes of an AMS image, at most `max_bytes`. Any other host, also after a redirect, is
     /// refused.
     async fn ams_image(&self, url: &str, max_bytes: usize) -> BResult<Vec<u8>>;
+    /// Whisper's stored transcript of the voice object `object_id`, from the account's
+    /// transcripts file opened read-only. A missing or unreadable file is `Ok(None)`.
+    async fn voice_transcript(&self, object_id: &str) -> BResult<Option<Stored>>;
+    /// Teams' own transcript of the voice message at `audio_url` (an AMS address; any other is
+    /// refused). `None` when Teams has none.
+    async fn voice_teams_transcript(&self, audio_url: &str) -> BResult<Option<Vec<Cue>>>;
 }
 
 /// The backend over the real client. This is the only place the client is named.
 struct Live {
     client: Arc<Client>,
+    /// The account's transcripts file (`session::Paths::transcripts_path_for`).
+    transcripts: Option<PathBuf>,
+}
+
+/// Reads one stored transcript from the transcripts file at `path`, read-only. A missing file, a
+/// file a newer IronTeams wrote, and one that cannot be read all give `None`: no transcript. The
+/// error is printed to stderr (never stdout, which is MCP), without any transcript text.
+pub fn read_transcript(path: &Path, object_id: &str) -> Option<Stored> {
+    let read = TranscriptDb::open_ro(path).and_then(|db| match db {
+        Some(db) => db.get(object_id),
+        None => Ok(None),
+    });
+    read.unwrap_or_else(|e| {
+        eprintln!("ironteams mcp: could not read the transcripts file: {e}");
+        None
+    })
 }
 
 fn svc<T>(r: teams_proto::Result<T>) -> BResult<T> {
@@ -288,6 +317,27 @@ impl Backend for Live {
         }
         svc(self.client.download_image_ams_only(url, max_bytes).await)
     }
+
+    async fn voice_transcript(&self, object_id: &str) -> BResult<Option<Stored>> {
+        let Some(path) = self.transcripts.clone() else {
+            return Ok(None);
+        };
+        let id = object_id.to_string();
+        // SQLite blocks; the read is small, but it must not hold a runtime thread.
+        Ok(
+            tokio::task::spawn_blocking(move || read_transcript(&path, &id))
+                .await
+                .ok()
+                .flatten(),
+        )
+    }
+
+    async fn voice_teams_transcript(&self, audio_url: &str) -> BResult<Option<Vec<Cue>>> {
+        if !is_ams_url(audio_url) {
+            return Err(ServiceError::NotAllowed);
+        }
+        svc(self.client.voice_teams_transcript(audio_url).await)
+    }
 }
 
 /// Proof that one resource may be used for one tool. Only the gateway makes them: the fields are
@@ -393,6 +443,31 @@ impl AttachmentFailure {
         match self {
             AttachmentFailure::TooLarge => "too_large",
             AttachmentFailure::Unreadable => "unreadable",
+        }
+    }
+}
+
+/// What `read_attachment` gives for a voice message (docs/designs/speech-to-text.md, section 10).
+#[derive(Debug, Clone, PartialEq)]
+pub enum VoiceText {
+    /// Whisper's stored transcript, with its segments and marks.
+    Whisper(Stored),
+    /// Whisper found no speech in it.
+    NoSpeech,
+    /// Teams' own transcript, when there is no stored one.
+    Teams(Vec<Cue>),
+    /// Neither.
+    NotTranscribed,
+}
+
+impl VoiceText {
+    /// The `outcome` of the attachment line.
+    fn outcome(&self) -> &'static str {
+        match self {
+            VoiceText::Whisper(_) => "returned",
+            VoiceText::NoSpeech => "no_speech",
+            VoiceText::Teams(_) => "returned_teams",
+            VoiceText::NotTranscribed => "not_transcribed",
         }
     }
 }
@@ -562,7 +637,10 @@ impl Gateway {
             .iter()
             .any(|l| l == label);
         let gw = Gateway::new(
-            Arc::new(Live { client }),
+            Arc::new(Live {
+                client,
+                transcripts: Some(paths.transcripts_path_for(&cfg)),
+            }),
             PolicyReader::new(file_path(&paths.config_dir)),
             scope,
             Audit::new(&paths.data_dir, label, server_version),
@@ -894,8 +972,8 @@ impl Gateway {
         Err(text.to_string())
     }
 
-    /// The answer to a `read_attachment` call for a kind this version does not open (a file or
-    /// a voice message), after its permit: logged, and the fixed text.
+    /// The answer to a `read_attachment` call for a kind this version does not open (a file),
+    /// after its permit: logged, and the fixed text.
     pub fn attachment_not_available(
         &self,
         p: &Permit,
@@ -1052,6 +1130,110 @@ impl Gateway {
         Ok(Opened {
             content,
             name: image.name.clone(),
+            sender_name: m.sender_name.clone(),
+            sender_mri: m.sender_mri.clone(),
+            sent_ms: m.compose_ms,
+        })
+    }
+
+    /// Opens voice message `index` (from 1, as `read_chat` numbers them) of message `message_id`
+    /// in the permit's chat, as text (docs/designs/speech-to-text.md, section 10):
+    ///
+    /// 1. the message is fetched by the gateway itself, as for [`Gateway::image`]; a missing or
+    ///    deleted message and a number out of range return [`REFUSAL`];
+    /// 2. a clip whose address is not on an AMS host returns [`REFUSAL`] and nothing is read;
+    /// 3. Whisper's stored transcript of its object id is read (a missing or unreadable file is
+    ///    no transcript); `no_speech` gives [`VoiceText::NoSpeech`];
+    /// 4. without one, Teams' own transcript is fetched; without that, [`VoiceText::NotTranscribed`];
+    /// 5. the permit is checked before and after each read, so a switch turned off during the
+    ///    call returns nothing; every outcome writes an attachment line, never the text.
+    pub async fn voice(
+        &self,
+        p: &Permit,
+        message_id: &str,
+        index: u32,
+    ) -> Result<Opened<VoiceText>, String> {
+        let kind = AttachmentKind::Voice;
+        let chat = Self::attachment_chat(p)?;
+        let Some(at) = message_time(message_id) else {
+            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+        };
+        let fetched = self
+            .read(
+                p,
+                self.backend
+                    .messages(chat, Some(at.saturating_add(FIND_MARGIN_MS)), FIND_PAGE),
+            )
+            .await;
+        let page = match fetched {
+            Ok(page) => page,
+            Err(text) => {
+                return self.attachment_refused(
+                    kind,
+                    chat,
+                    message_id,
+                    0,
+                    self.failed_or_refused(p),
+                    text.as_str(),
+                );
+            }
+        };
+        let Some(m) = page
+            .messages
+            .iter()
+            .find(|m| m.id == message_id && m.is_chat_content() && !m.deleted)
+        else {
+            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+        };
+        let clips = split_voice(&m.content)
+            .map(|(_, clips)| clips)
+            .unwrap_or_default();
+        let Some(clip) = (index as usize).checked_sub(1).and_then(|i| clips.get(i)) else {
+            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+        };
+        if !is_ams_url(&clip.url) {
+            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+        }
+        let object_id = teams_proto::voice::object_id(&clip.url);
+        if let Err(text) = self.ensure(p) {
+            return self.attachment_refused(kind, chat, message_id, 0, "refused", &text);
+        }
+        let stored = self.backend.voice_transcript(&object_id).await;
+        if let Err(text) = self.ensure(p) {
+            return self.attachment_refused(kind, chat, message_id, 0, "refused", &text);
+        }
+        let content = match stored {
+            Ok(Some(t)) if t.status == Status::NoSpeech => VoiceText::NoSpeech,
+            Ok(Some(t)) => VoiceText::Whisper(t),
+            Ok(None) => {
+                let teams = self.backend.voice_teams_transcript(&clip.url).await;
+                if let Err(text) = self.ensure(p) {
+                    return self.attachment_refused(kind, chat, message_id, 0, "refused", &text);
+                }
+                match teams {
+                    Ok(Some(cues)) if !cues.is_empty() => VoiceText::Teams(cues),
+                    // No transcript at Teams, or no such object or view there.
+                    Ok(_) | Err(ServiceError::NotFound) => VoiceText::NotTranscribed,
+                    Err(e) => {
+                        return self.attachment_refused(
+                            kind,
+                            chat,
+                            message_id,
+                            0,
+                            "failed",
+                            e.text(),
+                        );
+                    }
+                }
+            }
+            Err(e) => {
+                return self.attachment_refused(kind, chat, message_id, 0, "failed", e.text());
+            }
+        };
+        self.attachment_row(kind, chat, message_id, 0, content.outcome())?;
+        Ok(Opened {
+            content,
+            name: None,
             sender_name: m.sender_name.clone(),
             sender_mri: m.sender_mri.clone(),
             sent_ms: m.compose_ms,
