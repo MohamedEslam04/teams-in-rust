@@ -497,7 +497,6 @@ fn a_message_being_sent_has_no_button() {
 
 #[test]
 fn a_mark_plays_the_message_from_its_start() {
-    let store_of = |h: &Harness| h.app.global::<crate::VoiceStore>();
     let unsure = "maybe this part was heard right or maybe it was not, and the whole of it is \
                   one long unsure segment that wraps over several lines of the bubble, so a \
                   click in its middle lands on the link of the segment";
@@ -509,7 +508,7 @@ fn a_mark_plays_the_message_from_its_start() {
     );
     let duration = voice_of(&h, "7110").duration_ms;
     let want = 2_400.0 / duration.max(1) as f32;
-    let store = store_of(&h);
+    let store = h.app.global::<crate::VoiceStore>();
     assert!((store.invoke_mark_fraction("2400".into(), duration) - want).abs() < 1e-6);
     let seeks: Log = Rc::default();
     let s = seeks.clone();
