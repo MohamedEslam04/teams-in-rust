@@ -73,6 +73,7 @@ mod people_live;
 pub(crate) mod people_presence;
 mod photo;
 mod picture_window;
+mod pinned_download;
 mod quit;
 mod remind;
 mod render;

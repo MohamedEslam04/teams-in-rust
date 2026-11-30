@@ -1,0 +1,336 @@
+# Builds and tests ironteams-whisper, the speech-to-text helper (tools/whisper-helper), for every
+# target of docs/designs/speech-to-text.md (section 1): Linux and Windows x86_64 (CPU, Vulkan),
+# macOS arm64 (Metal) and macOS x86_64 (CPU, Metal). Each build runs the real model on the CPU
+# against fixed fixtures (tools/whisper-helper/ci_check.py) and is packed as
+# ironteams-whisper-<version>-<target>-<build>.tar.xz.
+#
+# Push and pull request: build, test, upload the archives as workflow artifacts. Nothing else.
+# A manual run publishes them as a pre-release that is never "latest":
+#
+#   gh workflow run whisper-helper.yml --ref dev -f tag=whisper-helper-v1.9.6-1
+#
+# The tag must be whisper-helper-v<HELPER_VERSION> (never v*, so release.yml, the updater and
+# the download page leave it alone). The release holds the archives and pins.txt (name, size,
+# SHA-256 per archive) for the pins in crates/stt.
+#
+# Signing is optional, with the secrets of release.yml: macOS builds get a Developer ID signature
+# with the hardened runtime and are notarized when APPLE_CERT_P12 / APPLE_APP_IDENTITY (and
+# APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD) exist, else an ad-hoc signature; Windows builds are
+# signed when WINDOWS_CERT_PFX exists, else unsigned. Either way a warning says so.
+#
+# Bumping whisper.cpp: see tools/whisper-helper/EGM.md.
+name: Whisper helper
+
+on:
+  push:
+    # Feature and fix branches too, as in ci.yml: CI does every build.
+    branches: [dev, 'feat/**', 'fix/**']
+    paths: [tools/whisper-helper/**, .github/workflows/whisper-helper.yml]
+  pull_request:
+    paths: [tools/whisper-helper/**, .github/workflows/whisper-helper.yml]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, whisper-helper-v<HELPER_VERSION> (for example whisper-helper-v1.9.6-1).
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# As in ci.yml: the push run and the pull_request run of one branch share a group. A publishing
+# run is never cancelled.
+concurrency:
+  group: whisper-helper-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'build' }}
+  cancel-in-progress: true
+
+env:
+  # Must equal IRONTEAMS_WHISPER_VERSION in tools/whisper-helper/CMakeLists.txt.
+  HELPER_VERSION: 1.9.6-1
+  WHISPER_COMMIT: 96ec4d9823e9d0211944172da35f9f29134af990
+  MODEL_NAME: ggml-large-v3-turbo-q8_0.bin
+  MODEL_URL: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q8_0.bin
+  MODEL_SHA256: 317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1
+  VAD_NAME: ggml-silero-v6.2.0.bin
+  VAD_URL: https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin
+  VAD_SHA256: 2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987
+  # The test speech: whisper.cpp's public-domain JFK sample (11 s, English), at the pinned commit.
+  SPEECH_SHA256: 59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e
+  # LunarG Vulkan SDK (glslc, headers, loader import library), pinned by version and SHA-256.
+  VULKAN_SDK_VERSION: 1.4.363.1
+  VULKAN_SDK_LINUX_SHA256: b7867d8ca658563813af666f34b93db87f1b1c7d9d69d97e924c210c7ba33eb8
+  VULKAN_SDK_WINDOWS_SHA256: c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Check the tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ "$TAG" != "whisper-helper-v$HELPER_VERSION" ]]; then
+            echo "::error::The tag must be whisper-helper-v$HELPER_VERSION, not '$TAG'."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - name: Fixtures
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/speech.wav" \
+            "https://raw.githubusercontent.com/ggml-org/whisper.cpp/$WHISPER_COMMIT/samples/jfk.wav"
+          echo "$SPEECH_SHA256  $RUNNER_TEMP/speech.wav" | sha256sum -c -
+          python3 -I tools/whisper-helper/ci_check.py fixtures "$RUNNER_TEMP/speech.wav" fixtures
+      - uses: actions/upload-artifact@v7
+        with:
+          name: whisper-fixtures
+          path: fixtures
+          retention-days: 3
+      # One cache entry for every system (enableCrossOsArchive), keyed on the models' SHA-256.
+      - id: models
+        uses: actions/cache/restore@v6
+        with:
+          path: models
+          key: whisper-models-${{ env.MODEL_SHA256 }}-${{ env.VAD_SHA256 }}
+          enableCrossOsArchive: true
+          lookup-only: true
+      - name: Download the models
+        if: steps.models.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p models
+          curl -fsSL --retry 3 -o "models/$MODEL_NAME" "$MODEL_URL"
+          curl -fsSL --retry 3 -o "models/$VAD_NAME" "$VAD_URL"
+          printf '%s  %s\n' "$MODEL_SHA256" "models/$MODEL_NAME" "$VAD_SHA256" "models/$VAD_NAME" | sha256sum -c -
+      - if: steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: models
+          key: whisper-models-${{ env.MODEL_SHA256 }}-${{ env.VAD_SHA256 }}
+          enableCrossOsArchive: true
+
+  build:
+    needs: prepare
+    name: build (${{ matrix.target }}, ${{ matrix.build }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x86_64, build: cpu, gpu: none, os: ubuntu-22.04 }
+          - { target: linux-x86_64, build: vulkan, gpu: vulkan, os: ubuntu-22.04 }
+          - { target: windows-x86_64, build: cpu, gpu: none, os: windows-latest }
+          - { target: windows-x86_64, build: vulkan, gpu: vulkan, os: windows-latest }
+          - { target: macos-arm64, build: metal, gpu: metal, os: macos-latest }
+          - { target: macos-x86_64, build: cpu, gpu: none, os: macos-15-intel }
+          # On its first start the Metal build compiles ggml's Metal library; the Intel runner's
+          # paravirtual GPU takes 37 to 47 s for that, so --list-devices gets 90 s there, not 30.
+          - { target: macos-x86_64, build: metal, gpu: metal, os: macos-15-intel, list-timeout: 90 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      ARCHIVE: ironteams-whisper-${{ matrix.target }}-${{ matrix.build }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Vulkan SDK (Linux)
+        if: matrix.gpu == 'vulkan' && runner.os == 'Linux'
+        run: |
+          f="$RUNNER_TEMP/vulkansdk.tar.xz"
+          curl -fsSL --retry 3 -o "$f" \
+            "https://sdk.lunarg.com/sdk/download/$VULKAN_SDK_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_SDK_VERSION.tar.xz"
+          echo "$VULKAN_SDK_LINUX_SHA256  $f" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/vulkansdk"
+          tar -xJf "$f" -C "$RUNNER_TEMP/vulkansdk"
+          rm "$f"
+          sdk="$RUNNER_TEMP/vulkansdk/$VULKAN_SDK_VERSION/x86_64"
+          echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          # The SDK has no loader (libvulkan.so) to link: the program links the system's libvulkan.so.1
+          # (libvulkan-dev). With mesa's software driver the runner has an ICD (ggml skips CPU devices).
+          sudo apt-get update -q && sudo apt-get install -yq libvulkan-dev mesa-vulkan-drivers
+      - name: Vulkan SDK (Windows)
+        if: matrix.gpu == 'vulkan' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $f = "$env:RUNNER_TEMP\vulkansdk.exe"
+          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_SDK_VERSION.exe" -OutFile $f
+          if ((Get-FileHash $f -Algorithm SHA256).Hash -ne $env:VULKAN_SDK_WINDOWS_SHA256) { throw "Vulkan SDK: SHA-256 mismatch" }
+          $root = "C:\VulkanSDK\$env:VULKAN_SDK_VERSION"
+          & $f --root $root --accept-licenses --default-answer --confirm-command install | Out-Host
+          if (-not (Test-Path "$root\Lib\vulkan-1.lib")) { throw "Vulkan SDK: not installed at $root" }
+          "VULKAN_SDK=$root" >> $env:GITHUB_ENV
+          "$root\Bin" >> $env:GITHUB_PATH
+
+      - name: Configure
+        run: |
+          extra=()
+          [[ -n "${VULKAN_SDK:-}" ]] && extra+=("-DCMAKE_PREFIX_PATH=$VULKAN_SDK")
+          cmake -S tools/whisper-helper -B build -DCMAKE_BUILD_TYPE=Release \
+            -DIRONTEAMS_GPU=${{ matrix.gpu }} ${extra[@]+"${extra[@]}"}
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+      - name: Inspect
+        run: |
+          exe=build/bin/ironteams-whisper
+          [[ "$RUNNER_OS" == Windows ]] && exe="$exe.exe"
+          echo "BIN=$exe" >> "$GITHUB_ENV"
+          case "$RUNNER_OS" in
+            Linux)
+              strip "$exe"
+              ldd "$exe"
+              # The glibc floor is ubuntu-22.04's (2.35), the app's own.
+              objdump -T "$exe" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 || true ;;
+            macOS)
+              otool -L "$exe"
+              vtool -show-build "$exe" || true
+              # Nothing newer than the deployment target (11.0) may be linked: Accelerate's
+              # new LAPACK symbols need macOS 13.3.
+              if nm -u "$exe" | grep NEWLAPACK; then echo "::error::Links macOS 13.3+ symbols."; exit 1; fi ;;
+            Windows)
+              # Only system DLLs (the static MSVC runtime), vulkan-1.dll delay-loaded.
+              dumpbin="$(ls "/c/Program Files/Microsoft Visual Studio/"*/*/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe 2>/dev/null | tail -1 || true)"
+              if [[ -n "$dumpbin" ]]; then "$dumpbin" -nologo -dependents "$exe"; else echo "dumpbin not found"; fi ;;
+          esac
+          ls -l "$exe"
+
+      - name: Sign (macOS)
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_APP_IDENTITY: ${{ secrets.APPLE_APP_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [[ -n "$APPLE_CERT_P12" && -n "$APPLE_APP_IDENTITY" ]]; then
+            kc="$RUNNER_TEMP/signing.keychain-db"
+            kcpass=$(uuidgen)
+            echo "$APPLE_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security create-keychain -p "$kcpass" "$kc"
+            security set-keychain-settings -lut 21600 "$kc"
+            security unlock-keychain -p "$kcpass" "$kc"
+            security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$kc"
+            security list-keychain -d user -s "$kc"
+            rm -f "$RUNNER_TEMP/cert.p12"
+            codesign --force --options runtime --timestamp --keychain "$kc" --sign "$APPLE_APP_IDENTITY" "$BIN"
+            if [[ -n "$APPLE_ID" && -n "$APPLE_TEAM_ID" && -n "$APPLE_APP_PASSWORD" ]]; then
+              ditto -c -k --keepParent "$BIN" "$RUNNER_TEMP/notarize.zip"
+              xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$APPLE_ID" \
+                --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+            else
+              echo "::warning::No notarization credentials (APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD): signed but not notarized."
+            fi
+          else
+            echo "::warning::No Apple Developer ID (APPLE_CERT_P12, APPLE_APP_IDENTITY): the helper gets an ad-hoc signature only."
+            codesign --force --sign - "$BIN"
+          fi
+          codesign --verify --verbose "$BIN"
+      - name: Sign (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if ($env:WINDOWS_CERT_PFX) {
+            $pfx = "$env:RUNNER_TEMP\cert.pfx"
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+            & $signtool.FullName sign /f $pfx /p $env:WINDOWS_CERT_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 $env:BIN
+            $code = $LASTEXITCODE
+            Remove-Item $pfx
+            if ($code -ne 0) { exit $code }
+          } else {
+            Write-Output "::warning::No Windows signing certificate (WINDOWS_CERT_PFX): the helper is unsigned."
+          }
+
+      - name: Missing Vulkan loader (Windows)
+        if: matrix.gpu == 'vulkan' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Test-Path "$env:WINDIR\System32\vulkan-1.dll") {
+            Write-Output "::notice::System32 has vulkan-1.dll: the exit-4 path cannot be tried on this runner."
+            exit 0
+          }
+          # Without the SDK on PATH there is no vulkan-1.dll: exit 4 and an error line, no error box.
+          $d = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\novk"
+          Copy-Item $env:BIN $d
+          $env:PATH = "$env:WINDIR\System32;$env:WINDIR"
+          $out = & "$d\ironteams-whisper.exe" --list-devices
+          $code = $LASTEXITCODE
+          Write-Output $out
+          if ($code -ne 4 -or "$out" -notmatch '"code":"no-gpu-runtime"') { throw "expected exit 4 and no-gpu-runtime, got $code" }
+      - uses: actions/download-artifact@v8
+        with:
+          name: whisper-fixtures
+          path: fixtures
+      - uses: actions/cache/restore@v6
+        with:
+          path: models
+          key: whisper-models-${{ env.MODEL_SHA256 }}-${{ env.VAD_SHA256 }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Test
+        run: |
+          py=python3
+          [[ "$RUNNER_OS" == Windows ]] && py=python
+          "$py" -I tools/whisper-helper/ci_check.py check --bin "$BIN" --models models \
+            --fixtures fixtures --version "$HELPER_VERSION" --list-timeout ${{ matrix.list-timeout || 30 }}
+
+      - name: Pack
+        run: |
+          py=python3
+          [[ "$RUNNER_OS" == Windows ]] && py=python
+          name="ironteams-whisper-$HELPER_VERSION-${{ matrix.target }}-${{ matrix.build }}.tar.xz"
+          mkdir -p dist
+          "$py" -I - "$BIN" "dist/$name" <<'EOF'
+          import os, sys, tarfile
+          src, out = sys.argv[1], sys.argv[2]
+          info = tarfile.TarInfo(os.path.basename(src))
+          info.size = os.path.getsize(src)
+          info.mode = 0o755
+          info.mtime = 0
+          with tarfile.open(out, "w:xz", preset=9) as tar, open(src, "rb") as f:
+              tar.addfile(info, f)
+          EOF
+          "$py" -I -c "import hashlib,os,sys; p=sys.argv[1]; print(hashlib.sha256(open(p,'rb').read()).hexdigest(), os.path.getsize(p), os.path.basename(p))" "dist/$name"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ARCHIVE }}
+          path: dist/*.tar.xz
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ironteams-whisper-*
+          path: dist
+          merge-multiple: true
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          cd dist
+          ls -l
+          [[ $(ls *.tar.xz | wc -l) -eq 7 ]] || { echo "::error::Expected 7 archives."; exit 1; }
+          for f in *.tar.xz; do
+            printf '%s %s %s\n' "$f" "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"
+          done > pins.txt
+          cat pins.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "ironteams-whisper $HELPER_VERSION" \
+            --notes "The speech-to-text helper of IronTeams (whisper.cpp $WHISPER_COMMIT), downloaded by the app itself. Not an IronTeams release. pins.txt: name, size and SHA-256 of each build." \
+            *.tar.xz pins.txt
