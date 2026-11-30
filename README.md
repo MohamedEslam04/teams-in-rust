@@ -163,7 +163,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     placed (the first offer opens the sharing line receive-only) and when a
     share starts again on a new line, and stopping your own share no longer leaves the peer's
     share waiting. A meeting's 40 and 60 ms Opus packets decode whole (each was dropped and
-    concealed, and meeting audio broke up). Meeting gallery slots survive a media restart (lobby admission) and a camera
+    concealed, and meeting audio broke up). Every audio packet carries its audio level
+    (`ssrc-audio-level`, from what is actually sent), and only a talkspurt's first packet is
+    marked, so the silence sent while muted no longer looks like speech; mute changes and how the
+    service shows our mute are logged (not yet confirmed live). Meeting gallery slots survive a media restart (lobby admission) and a camera
     picture shows only in its sender's tile. Quitting IronTeams leaves the call on the service,
     and the call window's microphone meter can no longer freeze the window. In a 1:1 call the
     camera stays on from the click until you turn it off, a media update lost to a dropped
