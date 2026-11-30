@@ -9,6 +9,8 @@ import { FileItem, ImageItem, Tokens } from "../tokens/types.slint";
 export component MessageMenu inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <bool> mine;
+    // A voice message or video clip (`Msg.uneditable`): no Edit.
+    in property <bool> uneditable: false;
     in property <bool> saved;
     // Pinning for everyone is a chat feature; channel posts use another endpoint.
     in property <bool> can-pin: true;
@@ -218,7 +220,7 @@ export component MessageMenu inherits Rectangle {
         // Teams' "More actions ›": a task from the message (To Do, through the Tasks app).
         MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("More actions"); icon: @image-url("../icons/more.svg"); chevron: true; clicked => { root.actions-open = !root.actions-open; } }
         if root.actions-open: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Create a task"); indent: true; clicked => { root.create-task(); } }
-        if root.mine && !root.preview: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Edit"); icon: @image-url("../icons/edit.svg"); clicked => { root.edit(); } }
+        if root.mine && !root.uneditable && !root.preview: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Edit"); icon: @image-url("../icons/edit.svg"); clicked => { root.edit(); } }
         if root.mine && !root.preview: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Delete"); icon: @image-url("../icons/trash.svg"); danger: true; clicked => { root.delete(); } }
     }
 }

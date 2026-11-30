@@ -216,7 +216,7 @@ export component MessageRow inherits TouchArea {
     // This message is the one being edited (`EditStore`): its editor takes the place of its words.
     property <bool> editing-here: root.key-edit && root.m.id != "" && EditStore.id == root.m.id;
     // The same condition as the hover bar's Edit button, and not while its editor is open.
-    property <string> hover-edit-id: root.key-edit && !root.editing-here && root.m.mine && !root.select-mode && !root.m.system && !root.m.deleted && !root.m.pending && !root.m.failed && (root.has-hover || root.bar-hover) ? root.m.id : "";
+    property <string> hover-edit-id: root.key-edit && !root.editing-here && root.m.mine && !root.m.uneditable && !root.select-mode && !root.m.system && !root.m.deleted && !root.m.pending && !root.m.failed && (root.has-hover || root.bar-hover) ? root.m.id : "";
     property <string> claimed-edit-id;
     changed hover-edit-id => {
         if self.hover-edit-id != "" {
@@ -720,7 +720,7 @@ export component MessageRow inherits TouchArea {
                     property <length> above: -(self.height - 8px);
                     enabled: root.has-hover || self.has-hover;
                     changed has-hover => { root.bar-hover = self.has-hover; }
-                    width: (SettingsStore.quick-reactions.length + (root.m.mine ? 4 : 3)) * 30px + 1px + 8px;
+                    width: (SettingsStore.quick-reactions.length + (root.m.mine && !root.m.uneditable ? 4 : 3)) * 30px + 1px + 8px;
                     height: 32px;
                     x: max(8px - self.left-in-row, min(root.width - 8px - self.left-in-row - self.width, root.m.mine && !root.left-side ? parent.width - self.width - 8px : max(0px, parent.width - self.width - 8px)));
                     y: parent.absolute-position.y + self.above < root.pane-top ? 4px : self.above;
@@ -751,7 +751,7 @@ export component MessageRow inherits TouchArea {
                             }
                             Rectangle { width: 1px; background: Theme.border; }
                             IconButton { icon: @image-url("../icons/quote.svg"); tooltip: @tr("Reply with quote"); size: 30px; clicked => { root.reply(); } }
-                            if root.m.mine: IconButton { icon: @image-url("../icons/edit.svg"); tooltip: @tr("Edit"); size: 30px; clicked => { root.edit(); } }
+                            if root.m.mine && !root.m.uneditable: IconButton { icon: @image-url("../icons/edit.svg"); tooltip: @tr("Edit"); size: 30px; clicked => { root.edit(); } }
                             IconButton {
                                 icon: @image-url("../icons/more.svg"); tooltip: @tr("More actions");
                                 size: 30px;
