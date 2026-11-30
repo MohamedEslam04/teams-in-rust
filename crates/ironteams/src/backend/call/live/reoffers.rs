@@ -111,6 +111,10 @@ pub(crate) struct Reoffers {
     /// rejection changes nothing, but holds the next re-offer back until it comes (or
     /// [`ANSWER_WAIT`]), so it is never taken for that one's.
     pub superseded: Option<Sent>,
+    /// Our last answer to their offer said the 1:1 sharing line `inactive` (a media server's
+    /// re-offer mirrors what we last offered on it): a share the other side presents cannot
+    /// arrive until a re-offer of ours says the line again ([`Reoffers::reopen_due`]).
+    pub share_closed: bool,
     sent: u64,
 }
 
@@ -119,12 +123,43 @@ impl Reoffers {
     /// re-offer of ours waits for its answer (one waiting [`ANSWER_WAIT`] or longer no longer
     /// holds it back) and the media is not `moving` to a new session.
     pub(crate) fn due(&self, want: Said, moving: bool, now: Instant) -> Option<Said> {
+        (!self.held_back(moving, now) && want != self.told).then_some(want)
+    }
+
+    /// The re-offer that opens the sharing line again, saying `want` (nothing else changes), when
+    /// their offer closed it ([`Reoffers::share_closed`]) and someone else `presents` on a call a
+    /// media server routes (live 2026-11-30: the share was subscribed, yet nothing came on the
+    /// `inactive` line). Not while held (every line is `inactive` then) or while we share (the
+    /// share's own re-offer says the line), and held back as [`Reoffers::due`] is. Sending it
+    /// clears `share_closed`, so it goes once whatever its answer says: no re-offer loop with a
+    /// server that keeps the line closed.
+    pub(crate) fn reopen_due(
+        &self,
+        want: Said,
+        presents: bool,
+        moving: bool,
+        now: Instant,
+    ) -> Option<Said> {
+        let reopen = self.share_closed && presents && !want.held && !want.share;
+        (reopen && !self.held_back(moving, now)).then_some(want)
+    }
+
+    /// Nothing may go out: the media is `moving` to a new session, or a re-offer of ours waits
+    /// for its answer (one waiting [`ANSWER_WAIT`] or longer no longer holds it back).
+    fn held_back(&self, moving: bool, now: Instant) -> bool {
         let waits = |s: &Option<Sent>| {
             s.as_ref()
                 .is_some_and(|s| now.saturating_duration_since(s.at) < ANSWER_WAIT)
         };
-        let held_back = moving || waits(&self.pending) || waits(&self.superseded);
-        (!held_back && want != self.told).then_some(want)
+        moving || waits(&self.pending) || waits(&self.superseded)
+    }
+
+    /// Our answer to their 1:1 offer (`answer`, as sent) said `told`, and closed the sharing line
+    /// when it says it `inactive`.
+    pub(crate) fn answered_theirs(&mut self, told: Said, answer: &str) {
+        self.told = told;
+        self.share_closed = calling::media::sdp::live_role_direction(answer, share::ROLE)
+            .is_some_and(|d| d == "inactive");
     }
 
     /// Our re-offer saying `to` goes out: its id.
@@ -145,6 +180,11 @@ impl Reoffers {
             at: now,
         };
         self.told = to;
+        // Not held, a 1:1 re-offer says the sharing line `recvonly` or `sendonly`
+        // ([`reoffer_sdp`]): it is open again.
+        if !to.held {
+            self.share_closed = false;
+        }
         if let Some(lost) = self.pending.replace(sent) {
             tracing::info!(to = ?lost.to, "no answer to our re-offer in time: the next one went out");
         }
@@ -269,7 +309,17 @@ impl Call {
     ) {
         let now = Instant::now();
         let want = self.said_now(audio.held.load(Ordering::Relaxed));
-        let Some(to) = self.reoffers.due(want, self.next.is_some(), now) else {
+        let moving = self.next.is_some();
+        // Someone else presents on a call a media server routes: their share comes on our
+        // sharing line only if it is open (a person-to-person peer re-offers its share itself).
+        let presents = !self.meeting
+            && self.video.subscribes()
+            && self.roster.screen_sharer(&self.s.me.mri).is_some();
+        let Some(to) = self
+            .reoffers
+            .due(want, moving, now)
+            .or_else(|| self.reoffers.reopen_due(want, presents, moving, now))
+        else {
             return;
         };
         let from = self.reoffers.told;
@@ -302,6 +352,8 @@ impl Call {
             ?from,
             ?to,
             ?tag,
+            // Nothing we say changed: it opens the sharing line their offer closed.
+            reopens_share = from == to,
             offered = %calling::media::sdp::directions(&offer),
             transport = %calling::media::sdp::transport_summary(&offer),
             "re-offer sent"

@@ -315,14 +315,15 @@ fn step(observe: Observe<'_>, what: &str) {
     observe("step", what);
 }
 
-/// Our offer of a call being answered: the camera is off and nothing is shared yet, so the camera
-/// line receives only and the sharing line is inactive, as the web client offers them
-/// (webrtc-rs says both send).
+/// Our offer of a call being answered: the camera is off and nothing is shared yet, so both video
+/// lines receive only (webrtc-rs says both send). Not `inactive` on the sharing line: a media
+/// server that takes the call over mirrors it, and the caller's share then never arrives (live
+/// 2026-11-30, on a placed call).
 fn idle_video_offer(offer: &str) -> String {
     use crate::media::sdp::with_role_direction;
     use crate::video::VideoRole;
     let offer = with_role_direction(offer, VideoRole::MainVideo, "recvonly");
-    with_role_direction(&offer, VideoRole::ApplicationSharing, "inactive")
+    with_role_direction(&offer, VideoRole::ApplicationSharing, "recvonly")
 }
 
 /// Dumps a blob as it came, then decodes it.

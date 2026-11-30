@@ -506,7 +506,13 @@ What IronTeams does with this (`calling::video`, `calling::media`, `calling::sig
   whole time, Teams web showed IronTeams's tile as an empty video box). webrtc-rs offers and
   answers every line it has a track for as sending. So the first offer of a 1:1 call (placed, or
   answering a ring without an offer) has the camera line `recvonly` and the sharing line
-  `inactive`, as the web client's own offer; and every answer to the other side's offer (the
+  `recvonly` (it said `inactive`, as the web client's own offer, until live 2026-11-30: a media
+  server that took a placed call over mirrored the `inactive` sharing line in its re-offer, and
+  the callee's share never arrived although its subscription was taken; the Teams client's own
+  sharing line said `recvonly` until it presented). When their offer still leaves the sharing
+  line `inactive` and someone presents on a call a media server routes, one re-offer of ours
+  says it `recvonly` again (`live::reoffers` `reopen_due`; UNVERIFIED live that the server
+  accepts it and then forwards the share); and every answer to the other side's offer (the
   ring's, and its re-offers mid-call) says on the camera line `sendrecv` only while the camera is
   on, on the sharing line `sendonly` only while we share, else `recvonly`, within what the offer
   allows (`sdp::direct_answer`). The answer to a browser's ring said the camera line `sendonly`
@@ -612,7 +618,7 @@ What IronTeams does with this (`calling::video::{camera, receive}`, `ironteams/s
   runs. The pre-join Camera switch does the same for a meeting join.
 - Video call (a 1:1 chat header's call dropdown, Alt+Shift+V; built 2026-11-23, UNVERIFIED live):
   `place_call` with `callModalities` `["Audio", "Video"]` and the first offer's main-video line
-  `sendrecv` (sharing line `inactive`), so the callee should ring it as "Incoming video call". Once
+  `sendrecv` (sharing line `recvonly`), so the callee should ring it as "Incoming video call". Once
   connected the camera opens as after "Accept with video" and the usual 1:1 camera re-offer
   follows. With `IRONTEAMS_CAMERA=0` (or no main-video line) the call goes ahead as the audio
   call, with a banner. Not yet checked live: how Teams shows our tile between the connect and the
