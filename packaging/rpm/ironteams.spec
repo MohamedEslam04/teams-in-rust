@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.1.13
+Version:        0.2.0~beta.4
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -121,6 +121,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Mon Nov 30 2026 IronTeams contributors - 0.2.0~beta.4-1
+- 0.2.0-beta.4: voice messages to text on your computer (Whisper, beta), Teams' own transcript as a preview, AI access to voice transcripts
+
 * Thu Nov 26 2026 IronTeams contributors - 0.1.13-1
 - 0.1.13: custom themes with editor, import and share, a theme for each account and for calls, code and interface font choice, fixes
 
