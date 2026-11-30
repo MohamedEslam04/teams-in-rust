@@ -8,19 +8,20 @@ One WebRTC peer per call, built on webrtc-rs. `MediaSession` speaks Opus audio, 
   - `OPUS_PAYLOAD_TYPE` (111), `heard_sources(csrc, ssrc) -> Vec<u32>`, `pub mod sdp`.
   - Config: `MediaOptions {udp_addrs, relay_only, video, data_channel, receive_slots, layout}` (with `Default`), `VideoLayout {WebClient, SharingSecond}`.
   - Events: `MediaState {New, Connecting, Connected, Disconnected, Failed, Closed}`, `MediaEvents {state, audio, speakers, data, video}`.
-  - `MediaSession`: `new(ice_servers)`, `with_options(ice_servers, options) -> (Self, MediaEvents)`, `create_offer`, `rollback_offer`, `set_answer`, `offer_restarts`, `accept_offer`, `video_roles`, `slot_mids`, `data_sender`, `audio_sender`, `video_mid`, `live_video_mid`, `live_video_mids`, `video_sender`, `send_audio`, `close`.
+  - `MediaSession`: `new(ice_servers)`, `with_options(ice_servers, options) -> (Self, MediaEvents)`, `create_offer`, `rollback_offer`, `set_answer`, `offer_restarts`, `accept_offer`, `video_roles`, `slot_mids`, `set_answered`/`answered` (the caller's offer and our wire answer, kept for the log of a refusal), `data_sender`, `audio_sender`, `video_mid`, `live_video_mid`, `live_video_mids`, `video_sender`, `send_audio`, `close`.
   - Senders: `DataSender::send`, `AudioSender::send` (one 20 ms Opus packet), `VideoSender::{role, send}` (Annex-B H.264 access unit and duration).
 - `media/sdp.rs`
   - Constants `CONTENT_TYPE_SDP` (`application/sdp`), `CONTENT_TYPE_NGC` (`application/sdp-ngc-1.0`).
-  - `SdpBlob::{sdp, ngc, decode, decode_with_dictionary}`.
+  - `SdpBlob::{sdp, ngc, ngc_answer, decode, decode_with_dictionary}`; `ngc_answer(offer, sdp)` labels an answer with the offer's `application/sdp-ngc-*` version (else `sdp-ngc-1.0`).
   - Inbound: `from_teams`, `from_teams_with`, `from_teams_with_data`.
   - Outbound: `to_teams_offer`, `to_teams_reoffer`, `to_teams_answer`, `to_teams_answer_with`, `to_teams_answer_with_data`.
-  - Helpers: `answer_direction`, `with_role_direction` (delegates to a private `set_direction`), `direct_answer(answer, offer, camera_on, sharing)` (per-line directions of a 1:1 answer: the camera line sends only while `camera_on`, the sharing line only while `sharing`, each within what the offer allows), `directions(sdp)` and `transport_summary(sdp)` (one-line summaries for live logs; no password or address), `source_stream_ids`, `video_mids`, `send_capable_video_mids`, `mid_of_role`, `live_mid_of_role`, `live_role_direction(sdp, role)` (the direction of the first non-declined section for `role`, `sendrecv` when unsaid); `pub(crate) audio_transport`.
+  - Helpers: `answer_direction`, `with_role_direction` (delegates to a private `set_direction`), `direct_answer(answer, offer, camera_on, sharing)` (per-line directions of a 1:1 answer: the camera line sends only while `camera_on`, the sharing line only while `sharing`, each within what the offer allows), `directions(sdp)` and `transport_summary(sdp)` (one-line summaries for live logs; no password or address), `redacted(sdp)` (`a=ice-pwd` and SDES `inline:` keys replaced by `<redacted>`), `source_stream_ids`, `video_mids`, `send_capable_video_mids`, `mid_of_role`, `live_mid_of_role`, `live_role_direction(sdp, role)` (the direction of the first non-declined section for `role`, `sendrecv` when unsaid); `pub(crate) audio_transport`.
 
 ## Invariants
 - Opus is registered at payload type 111, 48 kHz, 2 channels, fmtp `minptime=10;useinbandfec=1`; each packet is one 20 ms sample [mod.rs:OPUS_FMTP, FRAME, AudioSender::send].
 - Keying is DTLS-SRTP only; mDNS is disabled and a fingerprint is written per section. A remote SDP with no `a=fingerprint` is rejected [mod.rs:with_options, sdp.rs:from_teams_with_data].
 - A remote SDP that states no `a=setup` (a native client's 1:1 offer) takes the RFC 4145 default role: `active` in an offer, `passive` in an answer. We answer such an offer `a=setup:passive` and are the DTLS server [sdp.rs:OFFER_DEFAULT_SETUP, from_teams_with_data, to_teams].
+- An answer goes out in the offer's NGC version: a native caller's `sdp-ngc-0.5` offer is answered `sdp-ngc-0.5`, `sdp-ngc-1.0` and anything else `sdp-ngc-1.0` [sdp.rs:SdpBlob::ngc_answer].
 - ICE is not trickled: offers and answers wait up to 10 s for gathering, then continue with the candidates found [mod.rs:GATHER_TIMEOUT, set_local].
 - H.264 codecs are registered only when video roles or receive slots exist; the line order is audio, then video, with the ApplicationSharing line after the receive slots under `VideoLayout::WebClient` [mod.rs:with_options].
 - An offer whose audio mid or ICE ufrag differs from the remote description in force is a restart; `accept_offer` rejects it with `Error::Media` [mod.rs:offer_restarts, accept_offer].

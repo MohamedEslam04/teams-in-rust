@@ -2,9 +2,12 @@
 //! is ever dialled).
 
 use calling::media::codec::{AudioCodec, AudioFormat};
+use calling::media::sdp::direct_answer;
 use calling::media::{MediaOptions, MediaSession};
+use calling::video::VideoRole;
 
 const P2P_OFFER: &str = include_str!("fixtures/media/teams_p2p_offer.sdp");
+const NATIVE_OFFER: &str = include_str!("fixtures/media/teams_native_ngc05_offer.sdp");
 const WEB_OFFER: &str = include_str!("fixtures/media/teams_web_offer.sdp");
 const MEETING_ANSWER: &str = include_str!("fixtures/media/teams_meeting_answer.sdp");
 const MEETING_REOFFER: &str = include_str!("fixtures/media/teams_meeting_reoffer.sdp");
@@ -84,6 +87,42 @@ async fn answers_a_native_teams_p2p_offer() {
     assert!(l.iter().any(|x| x.starts_with("a=candidate:")));
     // The video line is declined: port 0.
     assert!(l.iter().any(|x| x.starts_with("m=video 0 ")), "{answer}");
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn answers_a_native_ngc05_offer_on_its_named_mids() {
+    // The offer every refused answer (406/4122 `FinalAnswerError`, live 2026-11-25 and
+    // 2026-11-30) was given, answered as the GUI does: a camera and a sharing line in the
+    // session, the answer through `direct_answer` with the camera off.
+    let options = MediaOptions {
+        video: vec![VideoRole::MainVideo, VideoRole::ApplicationSharing],
+        ..local()
+    };
+    let (session, _events) = MediaSession::with_options(vec![], options).await.unwrap();
+    let answer = session.accept_offer(NATIVE_OFFER).await.unwrap();
+    let wire = direct_answer(&answer, NATIVE_OFFER, false, false);
+    let l = section_lines(&wire);
+    let mids: Vec<&str> = l.iter().filter_map(|x| x.strip_prefix("a=mid:")).collect();
+    assert_eq!(mids, ["audio_0", "video_1"], "{wire}");
+    assert!(l.contains(&"a=group:BUNDLE audio_0 video_1"), "{wire}");
+    // The camera line is answered (not declined) and, offered `recvonly` with our camera off,
+    // `inactive`, as the live log showed.
+    assert!(
+        l.iter()
+            .any(|x| x.starts_with("m=video ") && !x.starts_with("m=video 0 ")),
+        "{wire}"
+    );
+    assert!(l.contains(&"a=label:main-video"), "{wire}");
+    assert!(l.contains(&"a=inactive"), "{wire}");
+    // No `a=setup` in the offer: we are the DTLS server, keyed with DTLS only.
+    assert!(l.contains(&"a=setup:passive"), "{wire}");
+    assert!(!l.contains(&"a=setup:active"), "{wire}");
+    assert!(!l.iter().any(|x| x.starts_with("a=crypto:")), "{wire}");
+    // Kept for the log of a refusal.
+    assert_eq!(session.answered(), None);
+    session.set_answered(NATIVE_OFFER, &wire);
+    assert_eq!(session.answered(), Some((NATIVE_OFFER.to_owned(), wire)));
     session.close().await.unwrap();
 }
 

@@ -420,8 +420,11 @@ async fn drive(
                 // and each side's transport (BUNDLE, ICE lite, DTLS role, candidate kinds; no
                 // address or password).
                 let bundled = |text: &str| text.lines().any(|l| l.starts_with("a=group:BUNDLE"));
+                // Labelled with the offer's NGC version (a native caller's `sdp-ngc-0.5`).
+                let blob = SdpBlob::ngc_answer(&offer, answer.as_str());
                 tracing::info!(
                     offer_type = %offer.content_type,
+                    answer_type = %blob.content_type,
                     theirs = %crate::media::sdp::directions(&sdp),
                     ours = %crate::media::sdp::directions(&answer),
                     theirs_transport = %crate::media::sdp::transport_summary(&sdp),
@@ -431,9 +434,9 @@ async fn drive(
                     "1:1 call answered"
                 );
                 observe("our-answer", &answer);
-                let links = ngc
-                    .accept(s, a.links(), &modalities, &SdpBlob::ngc(answer))
-                    .await?;
+                // Kept for the log should the caller refuse it (406/4122 `FinalAnswerError`).
+                media.set_answered(&sdp, &answer);
+                let links = ngc.accept(s, a.links(), &modalities, &blob).await?;
                 a.on_accepted(links, None);
             }
             Step::SendOffer(via) => {

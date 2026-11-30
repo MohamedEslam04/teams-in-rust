@@ -171,6 +171,9 @@ pub struct MediaSession {
     /// The Teams SDP that last settled the session (our answer, or the answer to our offer):
     /// the m-lines a re-offer keeps ([`sdp::to_teams_reoffer`]).
     negotiated: Mutex<Option<String>>,
+    /// The other side's offer this session answered as the call was accepted, and our answer as
+    /// it went out ([`Self::set_answered`]): logged when the caller refuses that answer.
+    answered: Mutex<Option<(String, String)>>,
     /// The audio formats that negotiation settled on.
     formats: Formats,
     /// Our audio line's sender, and the codec its track states (see [`Self::set_formats`]).
@@ -405,6 +408,7 @@ impl MediaSession {
                 data: options.data_channel,
                 data_channel,
                 negotiated: Mutex::new(None),
+                answered: Mutex::new(None),
                 formats,
                 audio_rtp_sender,
                 audio_track_codec: Mutex::new(AudioCodec::Opus),
@@ -456,6 +460,20 @@ impl MediaSession {
         if let Ok(mut n) = self.negotiated.lock() {
             *n = Some(sdp.to_owned());
         }
+    }
+
+    /// Keeps the caller's `offer` and our `answer` to it as it went on the wire (after the 1:1
+    /// direction rewrite), for [`Self::answered`].
+    pub fn set_answered(&self, offer: &str, answer: &str) {
+        if let Ok(mut a) = self.answered.lock() {
+            *a = Some((offer.to_owned(), answer.to_owned()));
+        }
+    }
+
+    /// What [`Self::set_answered`] kept: `(offer, answer)`. A native caller that refuses our
+    /// answer ends the call with 406/4122 `FinalAnswerError`; the two SDPs are what says why.
+    pub fn answered(&self) -> Option<(String, String)> {
+        self.answered.lock().ok()?.clone()
     }
 
     /// Takes the audio formats of `sdp`, the answer now in force. One that names none we speak

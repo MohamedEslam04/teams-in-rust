@@ -183,9 +183,11 @@ impl Call {
                 }
                 let mut leg = links.clone();
                 if let Some(url) = links.get("mediaAnswer") {
+                    // In the offer's NGC version, as the call's first answer (`ngc_answer`).
+                    let blob = SdpBlob::ngc_answer(offer, ans);
                     match self
                         .ngc
-                        .send_media_answer(&self.s, url, &MODALITIES, &SdpBlob::ngc(ans))
+                        .send_media_answer(&self.s, url, &MODALITIES, &blob)
                         .await
                     {
                         // Teams ignored the first state update after admission (mautrix-teams),

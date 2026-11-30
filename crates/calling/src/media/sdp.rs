@@ -50,6 +50,8 @@ use crate::{Error, Result, SdpBlob};
 pub const CONTENT_TYPE_SDP: &str = "application/sdp";
 /// The label the web client puts on its SDP, and that direct (peer-to-peer) calls use.
 pub const CONTENT_TYPE_NGC: &str = "application/sdp-ngc-1.0";
+/// Every NGC version's label starts so (`-1.0` from the web client, `-0.5` from native ones).
+const NGC_PREFIX: &str = "application/sdp-ngc-";
 
 const MS_PROFILE: &str = "RTP/SAVP";
 const DTLS_PROFILE: &str = "UDP/TLS/RTP/SAVPF";
@@ -127,6 +129,25 @@ impl SdpBlob {
     pub fn ngc(sdp: impl Into<String>) -> Self {
         Self {
             content_type: CONTENT_TYPE_NGC.to_owned(),
+            blob: sdp.into(),
+        }
+    }
+
+    /// Our answer to `offer`, labelled with the offer's own NGC version: a native Teams caller
+    /// offers `application/sdp-ngc-0.5` (named mids `audio_0`/`video_1`, SDES and a fingerprint,
+    /// no `a=setup`), and every answer we labelled `sdp-ngc-1.0` to such an offer was refused
+    /// 1-1.5 s later (406/4122 `FinalAnswerError`, live 2026-11-25 x3 and 2026-11-30), while the
+    /// `sdp-ngc-1.0` offers answered with the same label all worked. That the label is what the
+    /// caller refused is UNVERIFIED (the `a=setup:passive` fix did not help, 2026-11-30). An offer
+    /// labelled otherwise (`application/sdp`, or none) is answered `sdp-ngc-1.0` as before.
+    pub fn ngc_answer(offer: &SdpBlob, sdp: impl Into<String>) -> Self {
+        let content_type = if offer.content_type.starts_with(NGC_PREFIX) {
+            offer.content_type.clone()
+        } else {
+            CONTENT_TYPE_NGC.to_owned()
+        };
+        Self {
+            content_type,
             blob: sdp.into(),
         }
     }
@@ -874,6 +895,35 @@ pub fn transport_summary(sdp: &str) -> String {
         value("setup"),
         candidates.join(", ")
     )
+}
+
+/// `sdp` with its secrets replaced by `<redacted>`, for a live log of a refused answer: each
+/// `a=ice-pwd` and each SDES key (`inline:<key>` of an `a=crypto` line). Fingerprints, ufrags and
+/// candidates stay: they are what a refusal is read from.
+pub fn redacted(sdp: &str) -> String {
+    let lines: Vec<String> = sdp
+        .lines()
+        .map(|line| {
+            if line.starts_with("a=ice-pwd:") {
+                return "a=ice-pwd:<redacted>".to_owned();
+            }
+            if line.starts_with("a=crypto:") {
+                return line
+                    .split(' ')
+                    .map(|f| {
+                        if f.starts_with("inline:") {
+                            "inline:<redacted>"
+                        } else {
+                            f
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+            }
+            line.to_owned()
+        })
+        .collect();
+    join(lines)
 }
 
 /// Each section's `a=x-source-streamid` by mid: what a meeting's subscription names as the
