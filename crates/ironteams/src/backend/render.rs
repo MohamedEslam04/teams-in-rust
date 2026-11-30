@@ -1312,7 +1312,40 @@ impl Engine {
                         .collect()
                 })
                 .unwrap_or_default();
-            let (images, grid_w, grid_h) = self.grid_images(&parsed.images, close);
+            // Pictures placed between the text get a grid each where they stand; the grid under
+            // the text has the rest (all of them when none is placed). Each grid is decoded only
+            // for a row near the screen, at the window's scale, as the one grid was.
+            let mut under: Vec<bool> = vec![true; parsed.images.len()];
+            let image_runs: Vec<_> = parsed
+                .segments
+                .iter()
+                .filter_map(|s| match s {
+                    crate::markdown::Segment::Images(run) => Some(run),
+                    _ => None,
+                })
+                .map(|run| {
+                    let pics: Vec<_> = run
+                        .iter()
+                        .filter_map(|&i| {
+                            *under.get_mut(i)? = false;
+                            parsed.images.get(i).cloned()
+                        })
+                        .collect();
+                    self.grid_images(&pics, close)
+                })
+                .collect();
+            let (images, grid_w, grid_h) = if image_runs.is_empty() {
+                self.grid_images(&parsed.images, close)
+            } else {
+                let rest: Vec<_> = parsed
+                    .images
+                    .iter()
+                    .zip(&under)
+                    .filter(|(_, left)| **left)
+                    .map(|(pic, _)| pic.clone())
+                    .collect();
+                self.grid_images(&rest, close)
+            };
             let has_text = !r.deleted && system.is_none() && !parsed.plain.trim().is_empty();
             let tr = self.translate_view(
                 &r.id,
@@ -1379,6 +1412,7 @@ impl Engine {
                     .collect(),
                 markdown: parsed.markdown,
                 segments: parsed.segments,
+                image_runs,
                 post_blocks: parsed.post,
                 rtl: parsed.rtl,
                 images,

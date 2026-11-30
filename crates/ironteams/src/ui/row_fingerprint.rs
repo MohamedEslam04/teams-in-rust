@@ -295,6 +295,7 @@ pub(crate) fn of(m: &MsgData) -> u64 {
         quotes,
         markdown,
         segments,
+        image_runs,
         post_blocks,
         plain,
         rtl,
@@ -390,6 +391,13 @@ pub(crate) fn of(m: &MsgData) -> u64 {
     for i in images {
         image(h, i);
     }
+    for (cells, w, ht) in image_runs {
+        float(h, *w);
+        float(h, *ht);
+        for i in cells {
+            image(h, i);
+        }
+    }
     for f in files {
         file(h, f);
     }
@@ -437,6 +445,7 @@ pub(crate) fn sample_row(id: &str, text: &str) -> MsgData {
         quotes: vec![],
         markdown: text.into(),
         segments: vec![],
+        image_runs: vec![],
         post_blocks: vec![],
         plain: text.into(),
         rtl: false,
@@ -525,6 +534,31 @@ mod tests {
         assert_ne!(of(&a), of(&sample()));
         assert_ne!(of(&a), of(&b));
         assert_eq!(of(&a), of(&a.clone()));
+    }
+
+    /// A picture placed between the text is drawn from `image_runs`: the row must be rebuilt when
+    /// its pixels arrive, or it keeps the grey placeholder.
+    #[test]
+    fn a_placed_picture_that_is_decoded_changes_the_fingerprint() {
+        let cell = |pixels| ImgData {
+            url: "https://pics.invalid/1.png".into(),
+            x: 0.0,
+            y: 0.0,
+            w: 40.0,
+            h: 30.0,
+            overflow: 0,
+            pixels,
+        };
+        let mut waiting = sample();
+        waiting.image_runs = vec![(vec![cell(None)], 40.0, 30.0)];
+        assert_ne!(of(&waiting), of(&sample()));
+        let mut shown = sample();
+        shown.image_runs = vec![(
+            vec![cell(Some(SharedPixelBuffer::<Rgba8Pixel>::new(4, 3)))],
+            40.0,
+            30.0,
+        )];
+        assert_ne!(of(&shown), of(&waiting));
     }
 
     #[test]
