@@ -143,7 +143,22 @@ def check(args):
     expect(r.returncode == 0, "--self-test exits 0")
 
     # 3. --list-devices: 0 (devices, then done) or 4 (no GPU runtime), within 30 s
-    r = run("--list-devices", timeout=30)
+    t = time.monotonic()
+    try:
+        r = run("--list-devices", timeout=30)
+    except subprocess.TimeoutExpired:
+        # Diagnose: how long does it really take, and what does it say?
+        t = time.monotonic()
+        try:
+            r = run("--list-devices", timeout=600)
+            msg = f"exit {r.returncode} after {time.monotonic() - t:.1f} s"
+        except subprocess.TimeoutExpired as e:
+            r, msg = e, "no exit within 600 s"
+        print(f"--list-devices without a time limit: {msg}")
+        print("stdout:", (r.stdout or b"").decode("utf-8", "replace"))
+        print("stderr:", (r.stderr or b"").decode("utf-8", "replace")[-4000:])
+        raise Failed("--list-devices took more than 30 s")
+    print(f"--list-devices: {time.monotonic() - t:.1f} s")
     objs = parse_lines(r.stdout)
     print(json.dumps(objs, ensure_ascii=False))
     expect(r.returncode in (0, 4), f"--list-devices exits 0 or 4 (got {r.returncode})")

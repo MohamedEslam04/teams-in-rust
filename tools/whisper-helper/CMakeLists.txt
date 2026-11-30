@@ -49,6 +49,9 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         set(${flag} OFF CACHE BOOL "" FORCE)
     endforeach()
 endif()
+# No BLAS: on macOS, ggml's BLAS backend uses Accelerate's new LAPACK interface
+# (cblas_sgemm$NEWLAPACK, macOS 13.3+), which would stop the program from starting on macOS 11.
+set(GGML_BLAS OFF CACHE BOOL "" FORCE)
 set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
 set(GGML_METAL OFF CACHE BOOL "" FORCE)
 if (IRONTEAMS_GPU STREQUAL "vulkan")

@@ -147,9 +147,8 @@ jobs:
           sdk="$RUNNER_TEMP/vulkansdk/$VULKAN_SDK_VERSION/x86_64"
           echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
           echo "$sdk/bin" >> "$GITHUB_PATH"
-          ls "$sdk/lib" | head -50
-          # The SDK has no loader to link: the program links the system's libvulkan.so.1
-          # (libvulkan-dev), and a software driver lets --list-devices find a device.
+          # The SDK has no loader (libvulkan.so) to link: the program links the system's libvulkan.so.1
+          # (libvulkan-dev). With mesa's software driver the runner has an ICD (ggml skips CPU devices).
           sudo apt-get update -q && sudo apt-get install -yq libvulkan-dev mesa-vulkan-drivers
       - name: Vulkan SDK (Windows)
         if: matrix.gpu == 'vulkan' && runner.os == 'Windows'
@@ -185,7 +184,10 @@ jobs:
               objdump -T "$exe" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 || true ;;
             macOS)
               otool -L "$exe"
-              vtool -show-build "$exe" || true ;;
+              vtool -show-build "$exe" || true
+              # Nothing newer than the deployment target (11.0) may be linked: Accelerate's
+              # new LAPACK symbols need macOS 13.3.
+              if nm -u "$exe" | grep NEWLAPACK; then echo "::error::Links macOS 13.3+ symbols."; exit 1; fi ;;
             Windows)
               # Only system DLLs (the static MSVC runtime), vulkan-1.dll delay-loaded.
               dumpbin="$(ls "/c/Program Files/Microsoft Visual Studio/"*/*/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe 2>/dev/null | tail -1 || true)"
@@ -245,6 +247,22 @@ jobs:
             Write-Output "::warning::No Windows signing certificate (WINDOWS_CERT_PFX): the helper is unsigned."
           }
 
+      - name: Missing Vulkan loader (Windows)
+        if: matrix.gpu == 'vulkan' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Test-Path "$env:WINDIR\System32\vulkan-1.dll") {
+            Write-Output "::notice::System32 has vulkan-1.dll: the exit-4 path cannot be tried on this runner."
+            exit 0
+          }
+          # Without the SDK on PATH there is no vulkan-1.dll: exit 4 and an error line, no error box.
+          $d = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\novk"
+          Copy-Item $env:BIN $d
+          $env:PATH = "$env:WINDIR\System32;$env:WINDIR"
+          $out = & "$d\ironteams-whisper.exe" --list-devices
+          $code = $LASTEXITCODE
+          Write-Output $out
+          if ($code -ne 4 -or "$out" -notmatch '"code":"no-gpu-runtime"') { throw "expected exit 4 and no-gpu-runtime, got $code" }
       - uses: actions/download-artifact@v8
         with:
           name: whisper-fixtures
