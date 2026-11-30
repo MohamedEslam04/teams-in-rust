@@ -159,7 +159,11 @@ impl UiHandle {
 
     /// The open conversation shows no post cards (a chat, or a thread).
     pub fn posts_inactive(&self) {
-        self.channel_store(|s| s.set_active(false));
+        // A landing sent for a list that was never built is not pending for a later one.
+        self.channel_store(|s| {
+            s.set_active(false);
+            s.set_landed_tick(s.get_land_tick());
+        });
     }
 
     /// A jump landed on the card at `index` of the posts just pushed ("Jump to first"): the list
