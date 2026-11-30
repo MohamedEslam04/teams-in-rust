@@ -438,6 +438,7 @@ fn own_voice_message(id: &str) -> Msg {
             peaks: ModelRc::new(VecModel::from(vec![0.3; 40])),
             unplayed: false,
             failed: false,
+            ..Default::default()
         }])),
         ..msg(id, "", true)
     }

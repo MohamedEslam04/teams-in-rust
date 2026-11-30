@@ -10,7 +10,7 @@
 
 use crate::data::{
     ChatData, FileData, ImgData, LinkData, LoopData, MeetingCardData, MsgData, Pixels, ReactData,
-    VideoClipData, VoiceData,
+    SegmentData, VideoClipData, VoiceData,
 };
 use crate::lists_data::{CardCellData, CardRowData, PostData, ReplierData};
 use std::hash::{Hash, Hasher};
@@ -102,6 +102,14 @@ fn loop_card(h: &mut impl Hasher, l: &LoopData) {
     (url, title).hash(h);
 }
 
+fn segments(h: &mut impl Hasher, segments: &[SegmentData]) {
+    segments.len().hash(h);
+    for s in segments {
+        let SegmentData { text, low, t0_ms } = s;
+        (text, low, t0_ms).hash(h);
+    }
+}
+
 fn voice(h: &mut impl Hasher, v: &VoiceData) {
     let VoiceData {
         key,
@@ -110,11 +118,24 @@ fn voice(h: &mut impl Hasher, v: &VoiceData) {
         peaks,
         unplayed,
         failed,
+        stt_state,
+        teams,
+        can_transcribe,
     } = v;
-    (key, url, duration_ms, unplayed, failed).hash(h);
+    (
+        key,
+        url,
+        duration_ms,
+        unplayed,
+        failed,
+        stt_state,
+        can_transcribe,
+    )
+        .hash(h);
     for p in peaks {
         float(h, *p);
     }
+    segments(h, teams);
 }
 
 fn video(h: &mut impl Hasher, v: &VideoClipData) {

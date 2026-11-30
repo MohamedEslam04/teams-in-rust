@@ -108,7 +108,7 @@ impl ImageRef {
 }
 
 /// `https://host/v1/objects/<id>` of an AMS view URL, without the `/views/...` part.
-fn ams_base(url: &str) -> Option<String> {
+pub(crate) fn ams_base(url: &str) -> Option<String> {
     let u = Url::parse(url).ok()?;
     let path = u.path();
     let idx = path.find("/v1/objects/")?;

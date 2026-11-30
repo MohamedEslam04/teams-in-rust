@@ -74,7 +74,7 @@ Files:
 - `util.rs`: Pure helpers: conversation-kind mapping, message-to-store-row mapping, chat preview, zone-aware time/day labels, avatar/inline image sizes and keys, image decoding, system-message text, chat row titles. Inline pictures are decoded for the window scale (`inline_box`, `DEFAULT_SCALE_PCT = 200`); `decode_limited` runs at most `DECODES_AT_ONCE = 3` decodes at once; `stored_title`, `preview_is_rtl`, `quote_time`; `preview_of` treats an emptied chat message as deleted.
 - `video_clips.rs`: Video clip recorder state machine behind the ClipDevices trait (open/record/stop/send/play), outbox queuing of takes, media-cache thumbnails for clip cards, and a 100 ms UI tick.
 - `visibility.rs`: What the engine does while the main window is hidden or minimized: `render_paused`, `calendar_interval`/`calendar_wait`/`until_calendar_sync` (120 s shown, 600 s hidden), `Engine::set_visible`, `is_visible`, `window_changed`. Paused while hidden: rendering (dirty marks held), presence and receipt polls, calendar UI pushes.
-- `voice_messages.rs`: Voice message player rows (fetch/decode/waveform cache, per-account played list in store kv) and composer recorder (record/pause/preview/send via outbox), with a 50ms UI tick loop.
+- `voice_messages.rs`: Voice message player rows (fetch/decode/waveform cache, Teams' own transcript as a preview, per-account played list in store kv) and composer recorder (record/pause/preview/send via outbox), with a 50ms UI tick loop.
 
 ## Interface
 - Subdirectory `appstore/`: [appstore/EGM.md](./appstore/EGM.md) - Apps/Store screens: rail, store, tasks, flows, notes, recaps, web host routing
@@ -150,7 +150,9 @@ Files:
 - `[sounds.rs:SoundPrefs]` pub struct {message, message_file, urgent: RingtoneChoice, download_teams_sounds: bool}; Serialize/Deserialize, serde(default), hand-written Default (`download_teams_sounds: true`)
 - `[sync.rs:Engine::fetch_latest]` pub(super) async fn fetch_latest(self: &Arc<Self>, conv: &str): fetch newest PAGE messages, store them, mark messages dirty; logs warn on error
 - `[util.rs:row_from_message]` pub(super) fn(&Message, Option<&str>) -> MessageRow; packs reactions/files/subject/mentions/card/announcement/importance/language/links as JSON into reactions_json
-- `[voice_messages.rs:State]` pub(super) struct (Default impl): player/recorder/preview/waves/played/fetching/failed/loading/rec_state state held in Engine.voice mutex
+- `[voice_messages.rs:State]` pub(super) struct (Default impl): player/recorder/preview/waves/played/fetching/failed/loading/rec_state state held in Engine.voice mutex; `teams` (key -> `TeamsPreview`) and `teams_fetching` (asked now, or failed this session)
+- `[voice_messages.rs:Engine::voice_rows(clips, mine, deleted)]` each `VoiceData` gets `stt_state` "none", `can_transcribe` (false for `local-…` keys) and `teams` (Teams' cues as `SegmentData`, none for a `deleted` row: render passes `r.deleted`); `object_key` is `teams_proto::voice::object_id`
+- `[voice_messages.rs:fetch_teams]` once at a time per key, never for `local-…` keys or deleted rows: `Client::voice_teams_transcript`, cached as `<media dir>/<key>.teams.json` `{"v":1,"checked_ms","rechecked","cues":[{"start_ms","text"}]}` (empty `cues` = no transcript), then a redraw when it brought text; never runs Whisper
 - `[mod.rs:Engine::new]` pub fn(client, Store, session::Config, UiHandle, me, my_name) -> Arc<Engine>; also installs the call-window photo callback and `calls.set_meeting_start`
 - `[activity.rs:State::selected]` pub(crate) field Option<String>: id of the selected item
 - `[banner.rs:Source]` pub enum {Message, Calendar, Call, Presence}
@@ -199,6 +201,7 @@ Files:
 - `[sync.rs:teams_known/channel_listed]` Channels are dropped from the store only when the snapshot listed teams (teams non-empty); a failed/empty teams read deletes nothing
 - `[video_clips.rs:State.phase]` phase is a &'static str in idle|opening|ready|recording|stopping|recorded; each transition checks the expected prior phase (Record needs ready, Stop needs recording, Retake/Send need recorded, Open needs idle)
 - `[ffmpeg_tool.rs:download_ffmpeg]` nothing is downloaded without the click; one download at a time (RUNNING); none in demo mode or tests (`external::suppressed`); the URL is a versioned https URL, no redirects; the archive must be exactly `Pin.bytes` and match `Pin.sha256` before anything is unpacked or run; the program is written to `.ffmpeg.<pid>.tmp`, chmod 755, run with `-version` (refused if it fails) and renamed; the archive and the temp file are deleted whatever happens
+- `[voice_messages.rs:teams_due]` Teams is asked when nothing is known, or a "no transcript" answer is at least an hour old and not rechecked; the second answer is stored with `rechecked: true` and never asked again. A failed ask keeps the key in `teams_fetching` (the next session asks again), except `NotReady`, which the next row build retries
 - `[voice_messages.rs:State.rec_state]` states are the strings idle/starting/recording/paused/sending; record_start only proceeds from "idle"; microphone_opened ignores the result unless state is "starting" (a discard during open drops the recorder)
 - `[mod.rs:Engine::mark]` closure only sets parts; run on blank Dirty then merged under lock, then render_wake.notify_one (permit kept so no wake is lost)
 - `[activity.rs:State::mark_all_read]` clears all overrides and sets all_read_until; items newer than that time stay unread after merge
@@ -242,6 +245,7 @@ Files:
 - `[video_clips.rs:clip_open]` tokio::spawn opens the camera/microphone via ClipDevices (may trigger the camera portal prompt)
 - `[ffmpeg_tool.rs:download_ffmpeg]` network: one HTTPS GET of the pinned johnvansickle.com archive (user agent IronTeams, nothing else sent); disk: `<data dir>/tools/.ffmpeg-6.0.1-<arch>.<pid>.part` (deleted after), `<data dir>/tools/ffmpeg-6.0.1/ffmpeg`; runs the program once with `-version`; banner updates through `UiHandle::ffmpeg_banner`/`info`/`banner`
 - `[voice_messages.rs:voice_bytes]` network: client.download_media(url); disk: creates <cache_dir>/accounts/<key>/media and writes <key>.m4a
+- `[voice_messages.rs:fetch_teams]` network: client.voice_teams_transcript(url) (two AMS GETs); disk: writes <media dir>/<key>.teams.json, which the media cache's budget and "Clear media cache" may delete (it is fetched again)
 - `[mod.rs:Engine::start token loop]` client.ensure_fresh() then session::persist(&cfg,&client) writes session/tokens to disk every 240s
 - `[activity.rs:activity_cmd]` network: client.mark_all_activity_read on MarkAllRead (error propagated)
 
