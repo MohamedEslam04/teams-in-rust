@@ -7,10 +7,15 @@
 //!
 //! Which messages I have played is local, per account, in the store's key/value table
 //! (`voice-played:<self MRI>`): Teams keeps no such mark. My own messages never count as unplayed.
+//!
+//! Teams' own transcript of a message, when Teams made one, is fetched once in the background and
+//! kept next to the recording (`<object id>.teams.json`, [`TeamsPreview`]); the row shows it as a
+//! preview. A "no transcript" answer is asked again once, an hour later. A failed fetch keeps
+//! nothing: the next session asks again. Fetching it never runs Whisper.
 
 use super::Engine;
 use super::ffmpeg_tool::Purpose;
-use crate::data::VoiceData;
+use crate::data::{SegmentData, VoiceData};
 use crate::ui_api::{PlayerView, RecorderView};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -19,6 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use store::OutboxKind;
 use teams_proto::cards::VoiceClip;
+use teams_proto::recaps::Cue;
 
 /// Key prefix of the played list; the account follows.
 const PLAYED_PREFIX: &str = "voice-played:";
@@ -28,12 +34,80 @@ const PLAYED_MAX: usize = 2000;
 pub(super) const BARS: usize = 48;
 /// Largest voice message fetched (15 minutes of 64 kbit/s AAC is about 7 MB).
 const MAX_BYTES: usize = 64 * 1024 * 1024;
+/// The version of the cached Teams transcript file; another one is read as absent.
+const TEAMS_CACHE_VERSION: u32 = 1;
+/// Teams' "no transcript" answer is asked again once, this long after.
+const TEAMS_RECHECK_MS: i64 = 60 * 60 * 1000;
 
 /// A message's waveform and exact length, as cached next to its recording.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Waveform {
     pub peaks: Vec<f32>,
     pub duration_ms: u64,
+}
+
+/// Teams' own transcript of a message, as cached next to its recording (`<key>.teams.json`).
+/// Empty `cues` is Teams' "no transcript" answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct TeamsPreview {
+    pub v: u32,
+    /// When Teams answered.
+    pub checked_ms: i64,
+    /// The answer came from the second ask, after a "no transcript".
+    pub rechecked: bool,
+    pub cues: Vec<TeamsCue>,
+}
+
+/// A sentence of Teams' transcript.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct TeamsCue {
+    pub start_ms: i64,
+    pub text: String,
+}
+
+/// Teams should be asked: it never was, or it said "no transcript" at least an hour ago and was
+/// not asked again yet.
+fn teams_due(known: Option<&TeamsPreview>, now_ms: i64) -> bool {
+    known.is_none_or(|p| {
+        p.cues.is_empty() && !p.rechecked && now_ms - p.checked_ms >= TEAMS_RECHECK_MS
+    })
+}
+
+/// What Teams answered at `now_ms`, after what was known before (`known`, a "no transcript").
+fn teams_answer(known: Option<&TeamsPreview>, cues: Vec<Cue>, now_ms: i64) -> TeamsPreview {
+    TeamsPreview {
+        v: TEAMS_CACHE_VERSION,
+        checked_ms: now_ms,
+        rechecked: known.is_some(),
+        cues: cues
+            .into_iter()
+            .map(|c| TeamsCue {
+                start_ms: c.start_ms,
+                text: c.text,
+            })
+            .collect(),
+    }
+}
+
+/// The Teams transcript a row shows: none for a deleted message.
+fn teams_segments(known: Option<&TeamsPreview>, deleted: bool) -> Vec<SegmentData> {
+    match known {
+        Some(p) if !deleted => p
+            .cues
+            .iter()
+            .map(|c| SegmentData {
+                text: c.text.clone(),
+                low: false,
+                t0_ms: c.start_ms.clamp(0, i64::from(i32::MAX)) as i32,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A message being sent plays from a local key: it has no object at Teams yet.
+fn is_local(key: &str) -> bool {
+    key.starts_with("local-")
 }
 
 /// The player's key while the recording is listened back.
@@ -72,6 +146,10 @@ pub(super) struct State {
     waves: HashMap<String, Waveform>,
     fetching: HashSet<String>,
     failed: HashSet<String>,
+    /// Teams' transcripts known, by key (cached on disk too).
+    teams: HashMap<String, TeamsPreview>,
+    /// Keys whose Teams transcript is being asked for, or whose ask failed this session.
+    teams_fetching: HashSet<String>,
     player: Option<voice::Player>,
     /// The decoded message the player holds.
     clip: Option<(String, Arc<voice::Clip>)>,
@@ -94,6 +172,8 @@ impl Default for State {
             waves: HashMap::new(),
             fetching: HashSet::new(),
             failed: HashSet::new(),
+            teams: HashMap::new(),
+            teams_fetching: HashSet::new(),
             player: None,
             clip: None,
             speed: 1.0,
@@ -136,18 +216,10 @@ fn chosen_devices() -> devices::DevicePrefs {
 }
 
 /// The media object id in an AMS URL (`…/v1/objects/<id>/views/audio`), reduced to the
-/// characters a file name may hold. It names the cached files and identifies the message for the
-/// player.
+/// characters a file name may hold ([`teams_proto::voice::object_id`]). It names the cached files
+/// and identifies the message for the player.
 pub(crate) fn object_key(url: &str) -> String {
-    url.split("/objects/")
-        .nth(1)
-        .unwrap_or("media")
-        .split('/')
-        .next()
-        .unwrap_or("media")
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .collect()
+    teams_proto::voice::object_id(url)
 }
 
 /// Calm bars shown until the recording is fetched: the same for a key every time, so a row
@@ -199,17 +271,47 @@ fn wave_path(key: &str) -> Option<PathBuf> {
     Some(media_dir()?.join(format!("{key}.peaks.json")))
 }
 
+fn teams_path(key: &str) -> Option<PathBuf> {
+    Some(media_dir()?.join(format!("{key}.teams.json")))
+}
+
+/// The cached Teams transcript of `key`, when there is one of this version.
+fn read_teams(key: &str) -> Option<TeamsPreview> {
+    let bytes = std::fs::read(teams_path(key)?).ok()?;
+    serde_json::from_slice::<TeamsPreview>(&bytes)
+        .ok()
+        .filter(|p| p.v == TEAMS_CACHE_VERSION)
+}
+
+fn write_teams(key: &str, p: &TeamsPreview) {
+    let Some(path) = teams_path(key) else { return };
+    let written = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&path, serde_json::to_vec(p).unwrap_or_default()));
+    if let Err(err) = written {
+        tracing::warn!(%err, "Teams' transcript of a voice message not cached");
+    }
+}
+
 impl Engine {
     /// The players of a row's voice messages. A message whose waveform is not known yet gets
     /// placeholder bars and is fetched in the background; the rows are drawn again when it is.
-    pub(super) fn voice_rows(self: &Arc<Self>, clips: &[VoiceClip], mine: bool) -> Vec<VoiceData> {
+    /// Teams' transcript is fetched the same way; a `deleted` row shows none.
+    pub(super) fn voice_rows(
+        self: &Arc<Self>,
+        clips: &[VoiceClip],
+        mine: bool,
+        deleted: bool,
+    ) -> Vec<VoiceData> {
         let mut out = Vec::with_capacity(clips.len());
         for clip in clips {
             let key = object_key(&clip.url);
             if key.is_empty() {
                 continue;
             }
-            let (wave, failed, unplayed) = {
+            let local = is_local(&key);
+            let (wave, failed, unplayed, teams, teams_wanted) = {
                 let mut st = self.voice.lock().unwrap();
                 self.load_played(&mut st);
                 if !st.waves.contains_key(&key)
@@ -220,14 +322,27 @@ impl Engine {
                     st.waves.insert(key.clone(), w);
                 }
                 let played = st.played.as_ref().is_some_and(|l| l.contains(&key));
+                let asks_teams = !local && !deleted;
+                if asks_teams
+                    && !st.teams.contains_key(&key)
+                    && let Some(p) = read_teams(&key)
+                {
+                    st.teams.insert(key.clone(), p);
+                }
+                let known = st.teams.get(&key);
                 (
                     st.waves.get(&key).cloned(),
                     st.failed.contains(&key),
                     !mine && !played,
+                    teams_segments(known, deleted),
+                    asks_teams && teams_due(known, teams_proto::time::now_ms()),
                 )
             };
             if wave.is_none() && !failed {
                 self.fetch_voice(key.clone(), clip.url.clone());
+            }
+            if teams_wanted {
+                self.fetch_teams(key.clone(), clip.url.clone());
             }
             out.push(VoiceData {
                 peaks: wave
@@ -242,9 +357,77 @@ impl Engine {
                 url: clip.url.clone(),
                 unplayed,
                 failed,
+                stt_state: "none",
+                teams,
+                can_transcribe: !local,
             });
         }
         out
+    }
+
+    /// Asks Teams for its transcript of `key` in the background, once at a time per message, and
+    /// caches the answer next to the recording. The rows are drawn again when it brought text.
+    fn fetch_teams(self: &Arc<Self>, key: String, url: String) {
+        if is_local(&key)
+            || !self
+                .voice
+                .lock()
+                .unwrap()
+                .teams_fetching
+                .insert(key.clone())
+        {
+            return;
+        }
+        let e = self.clone();
+        tokio::spawn(async move {
+            let answer = e.client.voice_teams_transcript(&url).await;
+            let fetched = {
+                let mut st = e.voice.lock().unwrap();
+                match answer {
+                    Ok(cues) => {
+                        st.teams_fetching.remove(&key);
+                        let p = teams_answer(
+                            st.teams.get(&key),
+                            cues.unwrap_or_default(),
+                            teams_proto::time::now_ms(),
+                        );
+                        st.teams.insert(key.clone(), p.clone());
+                        Some(p)
+                    }
+                    Err(err) => {
+                        // Before the first sign-in answered nothing was sent: the next row build
+                        // asks again. Any other failure waits for the next session.
+                        if matches!(err, teams_proto::Error::NotReady) {
+                            st.teams_fetching.remove(&key);
+                        } else {
+                            tracing::info!(%err, "Teams' transcript of a voice message not fetched");
+                        }
+                        None
+                    }
+                }
+            };
+            if let Some(p) = fetched {
+                write_teams(&key, &p);
+                if !p.cues.is_empty() {
+                    e.mark(|d| d.messages = true);
+                }
+            }
+        });
+    }
+
+    /// Tests: Teams' transcript of `key` is known, as if fetched now.
+    #[cfg(test)]
+    pub(crate) fn test_teams_preview(&self, key: &str, cues: &[(i64, &str)]) {
+        let cues = cues
+            .iter()
+            .map(|(start_ms, text)| Cue {
+                start_ms: *start_ms,
+                speaker: String::new(),
+                text: (*text).into(),
+            })
+            .collect();
+        let p = teams_answer(None, cues, teams_proto::time::now_ms());
+        self.voice.lock().unwrap().teams.insert(key.into(), p);
     }
 
     fn load_played(&self, st: &mut State) {
@@ -766,13 +949,91 @@ fn stop_preview(st: &mut State) {
 mod tests {
     use super::*;
 
+    fn preview(checked_ms: i64, rechecked: bool, cues: &[(i64, &str)]) -> TeamsPreview {
+        TeamsPreview {
+            v: TEAMS_CACHE_VERSION,
+            checked_ms,
+            rechecked,
+            cues: cues
+                .iter()
+                .map(|(start_ms, text)| TeamsCue {
+                    start_ms: *start_ms,
+                    text: (*text).into(),
+                })
+                .collect(),
+        }
+    }
+
     #[test]
-    fn the_key_is_the_object_id() {
+    fn teams_is_asked_once_and_a_no_once_more_an_hour_later() {
+        let now = 10 * TEAMS_RECHECK_MS;
+        assert!(teams_due(None, now), "never asked");
+        let text = preview(now - 2 * TEAMS_RECHECK_MS, false, &[(0, "Hello.")]);
+        assert!(!teams_due(Some(&text), now), "a transcript is kept");
+        let fresh_no = preview(now - TEAMS_RECHECK_MS + 1, false, &[]);
+        assert!(!teams_due(Some(&fresh_no), now), "a no is not an hour old");
+        let old_no = preview(now - TEAMS_RECHECK_MS, false, &[]);
+        assert!(teams_due(Some(&old_no), now), "a no an hour old");
+        let second_no = preview(now - 5 * TEAMS_RECHECK_MS, true, &[]);
+        assert!(!teams_due(Some(&second_no), now), "asked twice already");
+    }
+
+    #[test]
+    fn a_second_answer_is_marked_rechecked() {
+        let cue = |start_ms, text: &str| Cue {
+            start_ms,
+            speaker: String::new(),
+            text: text.into(),
+        };
+        let first = teams_answer(None, vec![], 1_000);
+        assert_eq!(first, preview(1_000, false, &[]));
+        let second = teams_answer(Some(&first), vec![cue(1_500, "Hello.")], 9_000);
+        assert_eq!(second, preview(9_000, true, &[(1_500, "Hello.")]));
+    }
+
+    #[test]
+    fn the_cache_file_has_the_designed_shape() {
+        let p = preview(1_795_000_000_000, false, &[(0, "The build is green.")]);
+        let json: serde_json::Value = serde_json::to_value(&p).unwrap();
         assert_eq!(
-            object_key("https://us-api.asm.skype.com/v1/objects/0-eus-d1-b83a/views/audio"),
-            "0-eus-d1-b83a"
+            json,
+            serde_json::json!({
+                "v": 1,
+                "checked_ms": 1_795_000_000_000_i64,
+                "rechecked": false,
+                "cues": [{ "start_ms": 0, "text": "The build is green." }],
+            })
         );
-        assert_eq!(object_key("https://h/v1/objects/../../etc/views/audio"), "");
+        let back: TeamsPreview = serde_json::from_value(json).unwrap();
+        assert_eq!(back, p);
+    }
+
+    #[test]
+    fn a_deleted_row_gets_no_teams_text_and_a_kept_one_gets_every_cue() {
+        let p = preview(0, false, &[(0, "First."), (2_400, "Second.")]);
+        assert!(teams_segments(Some(&p), true).is_empty());
+        assert!(teams_segments(None, false).is_empty());
+        assert_eq!(
+            teams_segments(Some(&p), false),
+            [
+                SegmentData {
+                    text: "First.".into(),
+                    low: false,
+                    t0_ms: 0
+                },
+                SegmentData {
+                    text: "Second.".into(),
+                    low: false,
+                    t0_ms: 2_400
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_message_being_sent_is_local() {
+        assert!(is_local("local-1795000000000"));
+        assert!(!is_local("0-eus-d1-b83a"));
     }
 
     #[test]

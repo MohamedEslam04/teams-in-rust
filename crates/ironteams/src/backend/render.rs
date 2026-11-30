@@ -1272,7 +1272,7 @@ impl Engine {
                 p
             });
             let props = &text.props;
-            let voices = self.voice_rows(&text.voices, mine);
+            let voices = self.voice_rows(&text.voices, mine, r.deleted);
             let videos = self.clip_rows(&text.videos, close);
             let (urls, joins, loops) = (text.urls.clone(), text.joins.clone(), text.loops.clone());
             let parsed = text.body.clone();

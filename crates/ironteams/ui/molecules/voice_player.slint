@@ -1,6 +1,7 @@
 // A voice message in a chat, drawn like a messenger does: a round play button, the message's
 // waveform (the played part in the accent colour, click or drag to seek), the time, a speed
-// button while it plays, and a dot until it has been played once.
+// button while it plays, and a dot until it has been played once. Under it, Teams' own transcript
+// with its label, while there is no Whisper transcript.
 //
 // One message plays at a time. What plays lives in `VoiceStore` (filled by `src/ui/voice.rs`
 // about every 50 ms while something plays); a row only knows its own `VoiceItem`.
@@ -99,7 +100,7 @@ export component PlayButton inherits Rectangle {
     }
 }
 
-// One voice message.
+// One voice message. Its height follows its content: the player, then the transcript.
 export component VoicePlayer inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <VoiceItem> item;
@@ -108,76 +109,99 @@ export component VoicePlayer inherits Rectangle {
     property <float> progress: active && item.duration-ms > 0 ? VoiceStore.position-ms / item.duration-ms : 0;
     min-width: 240px;
     max-width: 360px;
-    height: 48px;
     accessible-role: groupbox;
     accessible-label: @tr("Voice message, {}", VoiceStore.clock(item.duration-ms));
-    HorizontalLayout {
-        spacing: 10px;
-        alignment: start;
-        VerticalLayout {
-            alignment: center;
-            PlayButton {
-                c: root.c;
-                playing: root.playing;
-                busy: VoiceStore.loading-key == root.item.key;
-                label: root.playing ? @tr("Pause voice message") : @tr("Play voice message");
-                clicked => { VoiceStore.toggle(root.item.key, root.item.url); }
-            }
-        }
-        VerticalLayout {
-            alignment: center;
-            spacing: 2px;
-            horizontal-stretch: 1;
-            Waveform {
-                c: root.c;
-                peaks: root.item.peaks;
-                progress: root.progress;
-                scrub(f) => { VoiceStore.seek(root.item.key, root.item.url, f); }
-            }
-            HorizontalLayout {
-                spacing: 6px;
-                Text {
-                    text: root.item.failed ? @tr("Couldn't load") : root.active ? VoiceStore.clock(VoiceStore.position-ms) : VoiceStore.clock(root.item.duration-ms);
-                    color: root.item.failed ? root.c.danger : root.c.fg-subtle;
-                    font-size: 11px * Theme.font-scale;
-                }
-                if root.item.unplayed && !root.active: Rectangle {
-                    width: 6px;
-                    height: 6px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 3px;
-                    background: root.c.accent;
-                    accessible-role: text;
-                    accessible-label: @tr("Not played yet");
+    VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            height: 48px;
+            spacing: 10px;
+            alignment: start;
+            VerticalLayout {
+                alignment: center;
+                PlayButton {
+                    c: root.c;
+                    playing: root.playing;
+                    busy: VoiceStore.loading-key == root.item.key;
+                    label: root.playing ? @tr("Pause voice message") : @tr("Play voice message");
+                    clicked => { VoiceStore.toggle(root.item.key, root.item.url); }
                 }
             }
-        }
-        // The chip's room is always kept, so the bubble does not widen when playback starts.
-        VerticalLayout {
-            width: 38px;
-            alignment: center;
-            if root.active: Rectangle {
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Waveform {
+                    c: root.c;
+                    peaks: root.item.peaks;
+                    progress: root.progress;
+                    scrub(f) => { VoiceStore.seek(root.item.key, root.item.url, f); }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: root.item.failed ? @tr("Couldn't load") : root.active ? VoiceStore.clock(VoiceStore.position-ms) : VoiceStore.clock(root.item.duration-ms);
+                        color: root.item.failed ? root.c.danger : root.c.fg-subtle;
+                        font-size: 11px * Theme.font-scale;
+                    }
+                    if root.item.unplayed && !root.active: Rectangle {
+                        width: 6px;
+                        height: 6px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 3px;
+                        background: root.c.accent;
+                        accessible-role: text;
+                        accessible-label: @tr("Not played yet");
+                    }
+                }
+            }
+            // The chip's room is always kept, so the bubble does not widen when playback starts.
+            VerticalLayout {
                 width: 38px;
-                height: 22px;
-                border-radius: 11px;
-                background: speed-touch.has-hover ? root.c.surface-hover : root.c.surface;
-                border-width: 1px;
-                border-color: root.c.border;
-                accessible-role: button;
-                accessible-label: @tr("Playback speed {}×", VoiceStore.speed);
-                accessible-action-default => { VoiceStore.cycle-speed(); }
-                Text {
-                    text: "\{VoiceStore.speed}×";
-                    color: root.c.fg;
-                    font-size: 11px * Theme.font-scale;
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                alignment: center;
+                if root.active: Rectangle {
+                    width: 38px;
+                    height: 22px;
+                    border-radius: 11px;
+                    background: speed-touch.has-hover ? root.c.surface-hover : root.c.surface;
+                    border-width: 1px;
+                    border-color: root.c.border;
+                    accessible-role: button;
+                    accessible-label: @tr("Playback speed {}×", VoiceStore.speed);
+                    accessible-action-default => { VoiceStore.cycle-speed(); }
+                    Text {
+                        text: "\{VoiceStore.speed}×";
+                        color: root.c.fg;
+                        font-size: 11px * Theme.font-scale;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    speed-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { VoiceStore.cycle-speed(); }
+                    }
                 }
-                speed-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { VoiceStore.cycle-speed(); }
-                }
+            }
+        }
+        // Teams' own transcript: a preview until there is a Whisper transcript.
+        if root.item.has-teams && root.item.stt-state == "none": VerticalLayout {
+            spacing: 2px;
+            StyledText {
+                text: root.item.teams-text;
+                min-width: 0px;
+                default-color: root.c.fg;
+                default-font-size: Theme.font-body;
+                link-color: root.c.accent;
+                selectable: true;
+                horizontal-alignment: root.item.rtl ? right : left;
+            }
+            Text {
+                text: @tr("Teams' transcript. It may miss words, English words inside Arabic in particular.");
+                color: root.c.fg-subtle;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.start-align;
             }
         }
     }
