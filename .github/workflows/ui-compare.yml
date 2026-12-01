@@ -5,6 +5,9 @@
 # `visual-change` label (adding the label runs it again); the differing pictures, side by side
 # (base, differing pixels, head), are the `ui-diff` artifact.
 #
+# The head and the base are drawn on two runners at the same time (each GUI test build takes about
+# 14 minutes; one after the other they made the run 17-24 minutes), and a third job compares them.
+#
 # Each picture set is drawn by a test process of its own: Slint's mocked clock is process-wide, and
 # the two tests would move each other's animations.
 #
@@ -49,14 +52,14 @@ env:
 jobs:
   # Named like the CI job so Swatinem/rust-cache restores that job's cache.
   check:
-    name: Compare the UI pictures
+    name: Draw the UI pictures (head)
     # Another label changing does not need a new run.
     if: >-
       github.event_name != 'pull_request'
       || !contains(fromJSON('["labeled","unlabeled"]'), github.event.action)
       || github.event.label.name == 'visual-change'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     env:
       RUSTFLAGS: -C link-arg=-fuse-ld=mold
       # The DejaVu files fonts-dejavu-core installs (checked below).
@@ -65,10 +68,6 @@ jobs:
       # The pull request merged into its base (the default ref), so what is compared is what the PR
       # changes, not what dev gained meanwhile.
       - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.base.sha || 'dev' }}
-          path: base
       - uses: dtolnay/rust-toolchain@stable
       # The GUI crate's test build outgrows the runner's memory without it (exit 143).
       - name: More swap
@@ -79,21 +78,13 @@ jobs:
           free -h
       - name: System libraries
         run: |
-          sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libdbus-1-dev libasound2-dev cmake pkg-config mold fonts-dejavu-core imagemagick
+          sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libdbus-1-dev libasound2-dev cmake pkg-config mold fonts-dejavu-core
           for f in ${SLINT_FONT_PATH//:/ }; do test -f "$f" || { echo "::error::missing font $f"; exit 1; }; done
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: false
-      - name: Does the base draw the pictures?
-        id: base
-        run: |
-          if [[ -f base/crates/ironteams/src/ui_tests/theme_shots.rs ]]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::The base commit has no ui_tests/theme_shots.rs: the pictures are drawn at the head only and not compared."
-          fi
-      # Head first: it also proves the pictures can be drawn once the base has nothing to compare.
+      # The head is drawn even when the base has nothing to compare: it proves the pictures can be
+      # drawn.
       - name: Draw the pictures (head)
         env:
           IRONTEAMS_SHOTS_DIR: ${{ github.workspace }}/shots-head
@@ -107,29 +98,94 @@ jobs:
           path: shots-head/
           if-no-files-found: error
           retention-days: 7
+
+  # The base on a runner of its own, beside the head. Its checkout is the workspace itself, so
+  # nothing of the head's build is in its target directory (the head's workspace crates once
+  # leaked into the base's build through a shared one).
+  base:
+    name: Draw the UI pictures (base)
+    if: >-
+      github.event_name != 'pull_request'
+      || !contains(fromJSON('["labeled","unlabeled"]'), github.event.action)
+      || github.event.label.name == 'visual-change'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RUSTFLAGS: -C link-arg=-fuse-ld=mold
+      SLINT_FONT_PATH: /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+    outputs:
+      present: ${{ steps.base.outputs.present }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha || 'dev' }}
+      - name: Does the base draw the pictures?
+        id: base
+        run: |
+          if [[ -f crates/ironteams/src/ui_tests/theme_shots.rs ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The base commit has no ui_tests/theme_shots.rs: the pictures are drawn at the head only and not compared."
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.base.outputs.present == 'true'
+      - name: More swap
+        if: steps.base.outputs.present == 'true'
+        run: |
+          sudo swapoff -a
+          sudo fallocate -l 12G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile >/dev/null && sudo swapon /mnt/swapfile
+          free -h
+      - name: System libraries
+        if: steps.base.outputs.present == 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libdbus-1-dev libasound2-dev cmake pkg-config mold fonts-dejavu-core
+          for f in ${SLINT_FONT_PATH//:/ }; do test -f "$f" || { echo "::error::missing font $f"; exit 1; }; done
+      # The CI `check` job's cache, as the head job restores it (this job's own id would name an
+      # empty one). A base with another Cargo.lock restores it by its prefix.
+      - uses: Swatinem/rust-cache@v2
+        if: steps.base.outputs.present == 'true'
+        with:
+          shared-key: check
+          save-if: false
       - name: Draw the pictures (base)
         if: steps.base.outputs.present == 'true'
-        working-directory: base
         env:
           IRONTEAMS_SHOTS_DIR: ${{ github.workspace }}/shots-base
-          # The head's target directory (the restored cache): the third-party dependencies compile
-          # once. Not set for the whole job: rust-cache puts CARGO_TARGET_DIR in its cache key,
-          # which would no longer match the CI `check` cache.
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: |
-          # The base was checked out before the head was built, so its workspace sources are older
-          # than the head's artifacts in this shared target directory. Cargo fingerprints path
-          # crates by mtime and would reuse the head's builds of the other workspace crates (e.g.
-          # `calling`), compiling the base's ironteams against them (E0063 when a PR changes such
-          # a crate's API). Touching the base's sources rebuilds the workspace crates from the base;
-          # the third-party dependencies are still reused.
-          find crates -type f -exec touch {} +
           cargo test -p ironteams --bin ironteams --no-run
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::theme_shots::theme_screens_to_png
           timeout -k 10 600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::settings_shots::settings_pages_to_png
+      - uses: actions/upload-artifact@v7
+        if: steps.base.outputs.present == 'true'
+        with:
+          name: ui-shots-base
+          path: shots-base/
+          if-no-files-found: error
+          retention-days: 7
+
+  compare:
+    name: Compare the UI pictures
+    needs: [check, base]
+    if: needs.base.outputs.present == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The head, for scripts/ci/compare-shots.sh.
+      - uses: actions/checkout@v7
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y imagemagick
+      - uses: actions/download-artifact@v8
+        with:
+          name: ui-shots-head
+          path: shots-head
+      - uses: actions/download-artifact@v8
+        with:
+          name: ui-shots-base
+          path: shots-base
       - name: Compare the pictures
         id: compare
-        if: steps.base.outputs.present == 'true'
         run: |
           status=0
           bash scripts/ci/compare-shots.sh shots-base shots-head shots-diff || status=$?
