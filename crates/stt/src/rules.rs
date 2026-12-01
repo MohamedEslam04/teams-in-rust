@@ -90,7 +90,7 @@ pub fn is_hallucination(text: &str) -> bool {
 /// it, which is fine for a mark but not for deleting what the user said).
 pub fn is_hallucination_line(text: &str) -> bool {
     let text = fold(text);
-    phrases().iter().any(|p| *p == text)
+    phrases().contains(&text)
 }
 
 /// A segment is marked low-confidence when any rule holds.
