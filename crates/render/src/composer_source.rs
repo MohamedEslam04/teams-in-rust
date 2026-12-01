@@ -6,17 +6,57 @@
 //! Text that would read as markup when it is converted back (`*`, a line that starts with `# `)
 //! gets a backslash, which the converter takes off again.
 
+use crate::compose::escape as escape_html;
 use crate::{FontSize, RichBlock, RichDoc, RichList, Span};
+use scraper::{ElementRef, Html};
 
 /// The composer source of `doc`: one line per paragraph, `**bold**`, `*italic*`, `++underline++`,
 /// `~~strike~~`, `` `code` ``, `[text](url)`, `{color:#rrggbb}`..`{/}`, `# ` headings, `> ` quotes,
-/// `- ` and `1. ` lists (two spaces per level), fenced code and pipe tables.
+/// `- ` and `1. ` lists (two spaces per level), fenced code and pipe tables. A picture is a line
+/// `[image N]` (N counts from 1): sending the edit puts the message's own picture N back where
+/// that line is (see [`image_blocks`]), and deleting the line removes it.
 pub fn composer_source(doc: &RichDoc) -> String {
     let mut lines = Vec::new();
+    let mut images = 0;
     for block in &doc.blocks {
-        block_lines(block, &mut lines);
+        if let RichBlock::Image { .. } = block {
+            images += 1;
+            lines.push(format!("[image {images}]"));
+        } else {
+            block_lines(block, &mut lines);
+        }
     }
     lines.join("\n")
+}
+
+/// The pictures of a message's HTML as the blocks to send them in (`<p><img …></p>`, each `<img>`
+/// as the message has it, so a Teams picture keeps its attributes), in the order
+/// [`composer_source`] numbers them.
+pub fn image_blocks(html: &str) -> Vec<String> {
+    let fragment = Html::parse_fragment(html);
+    let mut imgs: Vec<(String, String)> = fragment
+        .root_element()
+        .descendants()
+        .filter_map(ElementRef::wrap)
+        .filter(|e| e.value().name() == "img")
+        .filter_map(|e| Some((e.value().attr("src")?.trim().to_owned(), e.html())))
+        .collect();
+    crate::parse_rich_html(html)
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            RichBlock::Image { url, .. } => Some(url),
+            _ => None,
+        })
+        .map(|url| match imgs.iter().position(|(src, _)| src == url) {
+            Some(at) => format!("<p>{}</p>", imgs.remove(at).1),
+            None => {
+                let mut src = String::new();
+                escape_html(url, &mut src);
+                format!("<p><img src=\"{src}\"></p>")
+            }
+        })
+        .collect()
 }
 
 fn block_lines(block: &RichBlock, out: &mut Vec<String>) {
@@ -54,7 +94,8 @@ fn block_lines(block: &RichBlock, out: &mut Vec<String>) {
             }
         }
         RichBlock::Rule => out.push("---".to_string()),
-        RichBlock::Image { .. } => out.push("[image]".to_string()),
+        // Numbered by `composer_source`.
+        RichBlock::Image { .. } => {}
     }
 }
 
@@ -102,8 +143,8 @@ fn styled(span: &Span, piece: &str, out: &mut String) {
     let lead = &piece[..piece.len() - piece.trim_start().len()];
     let trail = &piece[piece.trim_end().len()..];
     let st = &span.style;
-    let mut body = if st.code && !core.contains('`') {
-        format!("`{core}`")
+    let mut body = if st.code {
+        code_source(core)
     } else {
         let mut b = escape(core);
         if st.strike {
@@ -123,12 +164,14 @@ fn styled(span: &Span, piece: &str, out: &mut String) {
     if let Some(url) = &span.link
         && is_linkable(url)
     {
-        body = if core == url && body == escape(core) && !url.contains(['_', '~', '+']) {
-            // A pasted address stays the address, not `[a](a)`.
-            core.to_string()
-        } else {
-            format!("[{body}]({url})")
-        };
+        body =
+            if core == url && body == escape(core) && !url.contains(['_', '~', '+', ' ', '(', ')'])
+            {
+                // A pasted address stays the address, not `[a](a)`.
+                core.to_string()
+            } else {
+                format!("[{body}]({})", link_target(url))
+            };
     }
     if let Some(c) = &st.highlight {
         body = format!("{{bg:{c}}}{body}{{/}}");
@@ -148,12 +191,50 @@ fn styled(span: &Span, piece: &str, out: &mut String) {
     out.push_str(trail);
 }
 
-/// The converter only makes links of these, and a `)` or a space would end the address early.
+/// The converter only makes links of these.
 fn is_linkable(url: &str) -> bool {
     ["http://", "https://", "mailto:"]
         .iter()
         .any(|p| url.starts_with(p))
-        && !url.contains([' ', '(', ')', '\\'])
+}
+
+/// `url` as the converter reads a link target to its end: a space would end it early, and so
+/// would a `)` it never opened, so those are written percent-encoded (the same address). Balanced
+/// brackets (`…/Rust_(language)`) stay as they are.
+fn link_target(url: &str) -> String {
+    let mut depth = 0i32;
+    let balanced = url.chars().all(|c| {
+        depth += match c {
+            '(' => 1,
+            ')' => -1,
+            _ => 0,
+        };
+        depth >= 0
+    }) && depth == 0;
+    let url = url.replace(' ', "%20");
+    if balanced {
+        url
+    } else {
+        url.replace('(', "%28").replace(')', "%29")
+    }
+}
+
+/// `code` as a code span: fenced with one backtick more than its longest run of them, and padded
+/// with a space when it starts or ends with one (which the converter takes off again).
+fn code_source(code: &str) -> String {
+    let mut longest = 0;
+    let mut run = 0;
+    for c in code.chars() {
+        run = if c == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    let fence = "`".repeat(longest + 1);
+    let pad = if code.starts_with('`') || code.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{code}{pad}{fence}")
 }
 
 /// Plain text, with a backslash before what the converter would take for markup.
@@ -164,15 +245,17 @@ fn escape(s: &str) -> String {
         let prev = i.checked_sub(1).map(|k| chars[k].1);
         let next = chars.get(i + 1).map(|&(_, n)| n);
         let alnum = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-        let blank = |c: Option<char>| c.is_none_or(char::is_whitespace);
+        // Exactly where the converter would read markup (`markdown_out::escapes`).
         let escaped = match c {
             '*' | '`' | '[' | ']' => true,
             '~' | '+' => prev == Some(c) || next == Some(c),
-            // Emphasis opens before a word and closes after one; `snake_case` is neither.
-            '_' => (!alnum(prev) && !blank(next)) || (!blank(prev) && !alnum(next)),
-            '{' => ["{color:", "{bg:", "{size:", "{/}"]
-                .iter()
-                .any(|p| s[at..].starts_with(p)),
+            // `_` emphasis opens right before a word and closes right after one.
+            '_' => (!alnum(prev) && alnum(next)) || (alnum(prev) && !alnum(next)),
+            '{' => {
+                let rest: Vec<char> = s[at..].chars().take(16).collect();
+                s[at..].starts_with("{/}")
+                    || crate::markdown_out::span_open(&rest, 0, rest.len()).is_some()
+            }
             '\\' => next.is_some_and(|n| n.is_ascii_punctuation()),
             _ => false,
         };

@@ -2,7 +2,9 @@
 
 use scraper::{ElementRef, Html, Node};
 
-use crate::{Block, RichText, Span, Style, base_direction, plain_text, spans_text};
+use crate::{
+    Block, RichText, Span, Style, base_direction, plain_text, spans_text, strip_bidi_controls,
+};
 
 /// Guards against pathologically nested markup.
 pub(crate) const MAX_DEPTH: usize = 256;
@@ -32,7 +34,7 @@ pub(crate) fn has_markup(s: &str) -> bool {
 fn parse_plain(text: &str) -> RichText {
     let doc = Html::parse_fragment(text);
     let decoded: String = doc.root_element().text().collect();
-    let blocks = decoded
+    let blocks = strip_bidi_controls(&decoded)
         .split('\n')
         .map(|l| l.replace('\u{a0}', " "))
         .map(|l| l.trim().to_owned())
@@ -153,7 +155,17 @@ pub(crate) fn collapse_ws(s: &str) -> String {
     out
 }
 
+/// Trims the spaces and line breaks around a run of text, then makes its no-break spaces spaces.
+/// They are kept until then so the trim leaves typed indentation alone (`&nbsp;&nbsp;x`, the way
+/// HTML keeps it); a run of nothing but spaces is emptied.
 pub(crate) fn trim_spans(spans: &mut Vec<Span>) {
+    if spans
+        .iter()
+        .all(|s| s.text.chars().all(char::is_whitespace))
+    {
+        spans.clear();
+        return;
+    }
     let is_pad = |c: char| c == ' ' || c == '\n';
     while let Some(first) = spans.first_mut() {
         let trimmed = first.text.trim_start_matches(is_pad);
@@ -174,6 +186,9 @@ pub(crate) fn trim_spans(spans: &mut Vec<Span>) {
         } else {
             break;
         }
+    }
+    for s in spans.iter_mut().filter(|s| s.text.contains('\u{a0}')) {
+        s.text = s.text.replace('\u{a0}', " ");
     }
 }
 
@@ -244,11 +259,12 @@ impl Walker {
     }
 
     fn push_text(&mut self, raw: &str, ctx: &Ctx) {
-        let mut text = collapse_ws(raw);
+        let mut text = collapse_ws(&strip_bidi_controls(raw));
         if text.starts_with(' ') && self.at_line_start_or_space() {
             text.remove(0);
         }
-        self.push_span(text.replace('\u{a0}', " "), ctx);
+        // No-break spaces stay until the run is trimmed (`trim_spans`).
+        self.push_span(text, ctx);
     }
 
     fn push_newline(&mut self) {
@@ -339,7 +355,8 @@ impl Walker {
                     self.quote(el);
                 }
             }
-            "pre" => {
+            // `codeblock` is how Teams writes a code block in some messages.
+            "pre" | "codeblock" => {
                 if self.list.is_some() {
                     self.walk_children(el, &styled(|s| s.code = true), depth);
                 } else {
@@ -542,14 +559,15 @@ fn quote_content(el: ElementRef) -> (String, Vec<Block>) {
     (text, images)
 }
 
-/// Verbatim descendant text (for `<pre>`), `<br>` as newline.
+/// Verbatim descendant text (for `<pre>`), `<br>` as newline. A no-break space (how Teams keeps
+/// indentation) is a space, so copied code runs; bidi controls go, as in any text.
 pub(crate) fn raw_text(el: ElementRef, out: &mut String, depth: usize) {
     if depth > MAX_DEPTH {
         return;
     }
     for child in el.children() {
         match child.value() {
-            Node::Text(t) => out.push_str(t),
+            Node::Text(t) => out.push_str(&strip_bidi_controls(t).replace('\u{a0}', " ")),
             Node::Element(e) => match e.name() {
                 "br" => out.push('\n'),
                 "script" | "style" => {}

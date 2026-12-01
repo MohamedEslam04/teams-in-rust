@@ -15,7 +15,7 @@ mod quotes;
 mod rich;
 
 pub use compose::{reply_html, reply_quote_html, text_to_teams_html};
-pub use composer_source::composer_source;
+pub use composer_source::{composer_source, image_blocks};
 pub use links::{
     is_loop_link, is_meeting_link, linkify, linkify_doc, linkify_spans, links, loop_title,
 };
@@ -142,6 +142,29 @@ pub fn line_directions(text: &str, initial: Dir) -> Vec<Dir> {
 
 fn spans_text(spans: &[Span]) -> String {
     spans.iter().map(|s| s.text.as_str()).collect()
+}
+
+/// A bidi embedding, override or isolate control (U+202A..U+202E, U+2066..U+2069).
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// `text` without bidi embedding, override and isolate controls. Shown as they are, they let a
+/// message or a name turn the text after them around (`invoice\u{202e}fdp.exe` reads as
+/// "invoiceexe.pdf"); each line already takes its direction from its first strong character.
+pub fn strip_bidi_controls(text: &str) -> String {
+    if text.contains(is_bidi_control) {
+        text.chars().filter(|&c| !is_bidi_control(c)).collect()
+    } else {
+        text.to_owned()
+    }
+}
+
+/// The first `max` characters of `text` as a reader counts them (grapheme clusters), so a cut
+/// never splits a flag, a family or a skin tone, or a letter from its marks.
+pub fn clip_graphemes(text: &str, max: usize) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    text.graphemes(true).take(max).collect()
 }
 
 /// Single string for chat-list previews and notifications: blocks joined by

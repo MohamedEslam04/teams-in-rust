@@ -71,16 +71,33 @@ pub fn is_meeting_link(url: &str) -> bool {
     ) && (after("l/meetup-join/") || after("meet/"))
 }
 
+/// The strong direction of a letter, `None` for anything else.
+fn strong_dir(c: char) -> Option<crate::Dir> {
+    crate::text_direction(c.encode_utf8(&mut [0; 4]))
+}
+
 /// The end of the URL that starts at `start` in `text`: up to a space or a character a URL does
-/// not hold (so Arabic text stuck to a link stays out of it), less the punctuation that ends a
-/// sentence and a closing bracket the URL never opened.
+/// not hold, less the punctuation that ends a sentence and a closing bracket the URL never
+/// opened. Letters of any script belong to it (`/wiki/مصر`, an IDN host), except where the
+/// direction changes right after a letter: Arabic stuck to an English address stays out.
 fn url_end(text: &str, start: usize) -> usize {
     let mut end = text.len();
+    let mut prev: Option<char> = None;
     for (i, c) in text[start..].char_indices() {
-        if !c.is_ascii_graphic() || matches!(c, '<' | '>' | '"') {
+        let ok = if c.is_ascii() {
+            c.is_ascii_graphic() && !matches!(c, '<' | '>' | '"')
+        } else {
+            c.is_alphanumeric()
+                && !matches!(
+                    (prev.and_then(strong_dir), strong_dir(c)),
+                    (Some(a), Some(b)) if a != b
+                )
+        };
+        if !ok {
             end = start + i;
             break;
         }
+        prev = Some(c);
     }
     loop {
         let url = &text[start..end];
@@ -113,10 +130,9 @@ fn has_host(url: &str) -> bool {
     let host = host.rsplit('@').next().unwrap_or_default();
     let host = host.split(':').next().unwrap_or_default();
     let labels: Vec<&str> = host.split('.').collect();
+    // A label of another script is an international domain name (`مثال.مصر`).
     let well_formed = labels.iter().all(|l| {
-        !l.is_empty()
-            && !l.starts_with('-')
-            && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        !l.is_empty() && !l.starts_with('-') && l.chars().all(|c| c.is_alphanumeric() || c == '-')
     });
     let long_enough = if www {
         labels.len() >= 3

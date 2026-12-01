@@ -10,7 +10,7 @@ use crate::parse::{
     MAX_DEPTH, attr, attr_lower, collapse_ws, emoticon_text, has_markup, is_emoji_img, non_empty,
     own_mark_free, parse_dim, raw_text, trim_spans,
 };
-use crate::{FontSize, Span, Style, parse_teams_html};
+use crate::{FontSize, Span, Style, parse_teams_html, strip_bidi_controls};
 
 /// Parse the HTML of a Teams message (or composer content) into a [`RichDoc`].
 ///
@@ -127,11 +127,12 @@ impl Walker {
     }
 
     fn push_text(&mut self, raw: &str, ctx: &Ctx) {
-        let mut text = collapse_ws(raw);
+        let mut text = collapse_ws(&strip_bidi_controls(raw));
         if text.starts_with(' ') && self.at_line_start_or_space() {
             text.remove(0);
         }
-        self.push_span(text.replace('\u{a0}', " "), ctx);
+        // No-break spaces stay until the run is trimmed (`trim_spans`), so indentation does.
+        self.push_span(text, ctx);
     }
 
     fn push_newline(&mut self) {
@@ -250,7 +251,8 @@ impl Walker {
                     }
                 }
             }
-            "pre" => {
+            // `codeblock` is how Teams writes a code block in some messages.
+            "pre" | "codeblock" => {
                 if self.inline {
                     self.walk_children(el, &styled(|s| s.code = true), depth);
                 } else {

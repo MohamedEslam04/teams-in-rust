@@ -117,9 +117,16 @@ pub fn markdown_to_rich(src: &str) -> RichDoc {
     parse_rich_html(&crate::markdown_out::markdown_html(src, true))
 }
 
-/// Markdown-style composer source -> the HTML Teams web sends for it.
+/// Markdown-style composer source -> the HTML Teams web sends for it. Source that converts to
+/// nothing visible (a lone fence, `>`, `- `, `---`) is sent as its text: the bubble of an empty
+/// `<pre>`, quote, list or rule shows nothing at all.
 pub fn markdown_to_composer_html(src: &str) -> String {
-    markdown_to_rich(src).to_html()
+    let html = markdown_to_rich(src).to_html();
+    let shown = crate::plain_text(&crate::parse_teams_html(&html));
+    if shown.trim().is_empty() && !src.trim().is_empty() {
+        return crate::text_to_teams_html(src);
+    }
+    html
 }
 
 /// Teams' highlight palette: `(itemid slug, fallback color Teams puts in the
