@@ -18,7 +18,10 @@ use std::io::Read;
 use std::time::Duration;
 use teams_proto::Client;
 use teams_proto::client_info::{CLIENT_VERSION, TROUTER_TCCV, USER_AGENT};
-use teams_proto::trouter::{Frame, activity_event, parse_frame, registration_body, retry_after};
+use teams_proto::trouter::{
+    CONNECT_TIMEOUT, Frame, PING_EVERY, activity_event, heartbeat_reply, is_silent, parse_frame,
+    registration_body, retry_after,
+};
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::{
     Message as WsMessage, client::IntoClientRequest, http::HeaderValue,
@@ -409,8 +412,11 @@ async fn connect_once(
     if let Some(sk) = &tokens.skype {
         req.headers_mut().insert("X-Skypetoken", hv(sk)?);
     }
-    let (ws, _) = tokio_tungstenite::connect_async(req)
+    let (ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(req))
         .await
+        .map_err(|_| {
+            teams_proto::Error::Protocol("calling trouter websocket did not open in time".into())
+        })?
         .map_err(ws_err)?;
     let (mut sink, mut stream) = ws.split();
     let registration_id = uuid::Uuid::new_v4().to_string();
@@ -419,8 +425,12 @@ async fn connect_once(
         seq += 1;
         format!("5:{seq}+::{payload}")
     };
-    let mut ping = tokio::time::interval(Duration::from_secs(30));
+    let mut ping = tokio::time::interval(PING_EVERY);
     ping.tick().await;
+    // When the server was last heard from. A half-open socket reported nothing until the kernel
+    // gave up ("Connection timed out (os error 110)", live 2026-12-01), and a call's callbacks
+    // meanwhile went nowhere: its silence is what tells.
+    let mut heard = tokio::time::Instant::now();
     let mut active = teams_proto::trouter::user_activity();
     let mut ready = false;
     let renew = Duration::from_secs(REGISTRATION_TTL - 600);
@@ -431,12 +441,18 @@ async fn connect_once(
         tokio::select! {
             msg = stream.next() => {
                 let Some(msg) = msg else { return Ok(()) };
-                let text = match msg.map_err(ws_err)? {
+                let msg = msg.map_err(ws_err)?;
+                heard = tokio::time::Instant::now();
+                let text = match msg {
                     WsMessage::Text(t) => t.to_string(),
                     WsMessage::Close(_) => return Ok(()),
                     _ => continue,
                 };
-                match parse_frame(&text) {
+                let frame = parse_frame(&text);
+                if let Some(reply) = frame.as_ref().and_then(heartbeat_reply) {
+                    sink.send(WsMessage::text(reply)).await.map_err(ws_err)?;
+                }
+                match frame {
                     Some(Frame::Connect) => {
                         let auth = json!({"name": "user.authenticate", "args": [{
                             "headers": {"X-Ms-Test-User": "False", "Authorization": format!("Bearer {}", tokens.spaces.clone().unwrap_or_default()), "X-MS-Migration": "True"},
@@ -477,6 +493,9 @@ async fn connect_once(
                 }
             }
             _ = ping.tick() => {
+                if is_silent(heard.elapsed()) {
+                    return Err(teams_proto::Error::Protocol(format!("calling trouter silent for {} s", heard.elapsed().as_secs())));
+                }
                 sink.send(WsMessage::text(next(json!({"name": "ping"})))).await.map_err(ws_err)?;
             }
             Ok(()) = active.changed(), if ready => {
