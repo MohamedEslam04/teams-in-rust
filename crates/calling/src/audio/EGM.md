@@ -23,6 +23,7 @@ Microphone and speaker I/O plus the Opus codec for calls. The contract is 48 kHz
 - The audio processor accepts only 480 or 960 samples per call (otherwise `Error::Audio`); its stream delay is clamped to 0..=500 ms and set before every capture chunk [aec.rs:check_len, set_stream_delay_ms, process_capture].
 - The echo reference queue holds at most 50 frames and `push` never blocks (frames are dropped when full) [aec.rs:REFERENCE_DEPTH, EchoReference::push].
 - Delay estimates are clamped to 10..=400 ms, device latencies above 400 ms are ignored, and a change needs more than 10 ms of difference [latency.rs:MIN_DELAY_MS, MAX_DELAY_MS, MAX_DEVICE_LATENCY_MS, HYSTERESIS_MS].
+- `Capture` never ends: once its stream delivers nothing for 1 s (an ALSA error that does not clear, the device unplugged; cpal only reports these to a logging callback) it yields silence one frame time (20 ms) apart, so a call keeps sending RTP, and opens the device again (the wanted one, else the default) at once and then every 2 s until frames come [device.rs:Watched, STALL, REOPEN_EVERY, FRAME_TIME, Capture::start].
 - Capture is bounded to 50 frames; playout starts after 3 frames and drops the oldest audio above 10; an underrun pads with silence and primes again. The playback tap runs on the audio thread and must not block [device.rs:CAPTURE_DEPTH, PLAYOUT_PREFILL_FRAMES, PLAYOUT_MAX_FRAMES, jitter.rs:JitterBuffer].
 - Output volume is 0..=100 percent (larger values are 100) and is applied squared; `Playback::write_frame` scales every frame by `played_volume()` before conversion, and the system volume is untouched [volume.rs:gain, set_output_volume, device.rs:Playback::write_frame].
 - Unclocked sources should be wrapped in `Paced`; `spawn_capture_encoder` needs a tokio runtime [pipeline.rs:spawn_capture_encoder].
@@ -30,7 +31,7 @@ Microphone and speaker I/O plus the Opus codec for calls. The contract is 48 kHz
 
 ## Side Effects
 - Opens `cpal` input and output streams on the device chosen through the `devices` crate and starts them; callbacks run on audio threads [device.rs:Capture::start, Playback, pick_device].
-- Spawns tokio tasks for capture encoding and decode playback [pipeline.rs].
+- Spawns tokio tasks for capture encoding and decode playback [pipeline.rs]; opening a stopped device again, and dropping the stopped stream, run on tokio's blocking pool [device.rs:Watched::reopen].
 - A process-wide static of relaxed atomics holds the device latencies; `device.rs` writes it, `aec.rs` reads it, and dropping `Capture` or `Playback` resets it [latency.rs:DEVICE_LATENCY, device.rs:Drop].
 - Two more process-wide atomics hold the output volume (default 100) and the output-off flag; they are never reset by dropping a stream [volume.rs:OUTPUT_PERCENT, OUTPUT_OFF].
 - Reads and writes WAV files on disk [source.rs:WavSource::open, WavSink::create].

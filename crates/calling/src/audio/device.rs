@@ -3,11 +3,11 @@
 use super::latency::device_latency;
 use super::resample::OutputConverter;
 use super::{Frame, FrameSink, FrameSource, InputConverter, JitterBuffer};
-use crate::{Error, Result};
+use crate::{Error, FRAME_SAMPLES, Result};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{Device, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 /// Frames queued between the capture callback and the consumer: one second.
@@ -16,6 +16,13 @@ const CAPTURE_DEPTH: usize = 50;
 const PLAYOUT_PREFILL_FRAMES: usize = 3;
 /// Above this many queued frames the oldest audio is dropped.
 const PLAYOUT_MAX_FRAMES: usize = 10;
+/// How long the microphone may deliver nothing before its stream counts as stopped and is
+/// opened again.
+const STALL: Duration = Duration::from_secs(1);
+/// How often a stopped device that did not open again is retried.
+const REOPEN_EVERY: Duration = Duration::from_secs(2);
+/// One frame's time: the pace of the silence that stands in for a stopped microphone.
+const FRAME_TIME: Duration = Duration::from_millis(20);
 
 fn dev_err(what: &str, e: impl std::fmt::Display) -> Error {
     Error::Audio(format!("{what}: {e}"))
@@ -84,45 +91,145 @@ fn log_stream_error(e: cpal::Error) {
 
 /// Microphone: 20 ms 48 kHz mono frames, converted from whatever the device runs at. Frames
 /// are dropped (not queued without bound) if the consumer falls more than a second behind.
+///
+/// It never ends: a stream that stops delivering (an ALSA `snd_pcm_avail_delay` I/O error that
+/// does not clear, the headset unplugged) is replaced by silence at the frame pace and opened
+/// again, the wanted device first, then the default one.
 pub struct Capture {
-    _stream: Stream,
-    rx: mpsc::Receiver<Frame>,
+    input: Watched<Stream>,
 }
 
 impl Capture {
     /// Open the default input device, or the one matching `device` (see [`DeviceInfo`]).
     pub fn start(device: Option<&str>) -> Result<Self> {
-        let device = pick_device(device, true)?;
-        let supported = device
-            .default_input_config()
-            .map_err(|e| dev_err("input config", e))?;
-        let format = supported.sample_format();
-        let config: StreamConfig = supported.into();
-        tracing::info!(
-            "audio capture: {} @ {} Hz, {} ch, {format:?}",
-            device_name(&device),
-            config.sample_rate,
-            config.channels
-        );
-        let (tx, rx) = mpsc::channel(CAPTURE_DEPTH);
-        let stream = match format {
-            SampleFormat::I16 => build_input::<i16>(&device, config, tx),
-            SampleFormat::U16 => build_input::<u16>(&device, config, tx),
-            SampleFormat::I32 => build_input::<i32>(&device, config, tx),
-            SampleFormat::F32 => build_input::<f32>(&device, config, tx),
-            SampleFormat::F64 => build_input::<f64>(&device, config, tx),
-            other => Err(Error::Audio(format!(
-                "unsupported input sample format {other}"
-            ))),
-        }?;
-        stream
-            .play()
-            .map_err(|e| dev_err("start input stream", e))?;
+        let wanted = device.map(str::to_owned);
+        let open: OpenInput<Stream> = Arc::new(move |again: bool| {
+            open_input(wanted.as_deref()).or_else(|e| match &wanted {
+                Some(name) if again => {
+                    tracing::warn!("microphone {name:?} not opened ({e}); trying the default one");
+                    open_input(None)
+                }
+                _ => Err(e),
+            })
+        });
         Ok(Self {
-            _stream: stream,
-            rx,
+            input: Watched::new(open, STALL, REOPEN_EVERY)?,
         })
     }
+}
+
+/// Opens a microphone stream (again, after one stopped, when given `true`): what keeps it
+/// running, and the frames it delivers.
+type OpenInput<K> = Arc<dyn Fn(bool) -> Result<(K, mpsc::Receiver<Frame>)> + Send + Sync>;
+
+/// A microphone stream (`K` keeps it running) watched for stopping. cpal reports a stream's
+/// errors to a callback that can only log them, and a stream whose device went away simply stops
+/// calling back: the capture then waited for its next frame forever, so nothing at all went out,
+/// not even the silence sent while muted, and the service ends a call that sends no RTP
+/// (410/301005 `MediaConnectivityFailure`).
+struct Watched<K> {
+    stream: K,
+    rx: mpsc::Receiver<Frame>,
+    open: OpenInput<K>,
+    /// How long nothing may come before the stream counts as stopped.
+    stall: Duration,
+    /// How often a stream that did not open again is retried.
+    retry: Duration,
+    /// While the stream delivers nothing: when to try opening it again next.
+    stalled: Option<Instant>,
+}
+
+impl<K: Send + 'static> Watched<K> {
+    fn new(open: OpenInput<K>, stall: Duration, retry: Duration) -> Result<Self> {
+        let (stream, rx) = open(false)?;
+        Ok(Self {
+            stream,
+            rx,
+            open,
+            stall,
+            retry,
+            stalled: None,
+        })
+    }
+
+    /// The next frame: the stream's, or silence one frame time apart once it has delivered
+    /// nothing for `stall`, while it is opened again every `retry`.
+    async fn next_frame(&mut self) -> Frame {
+        let wait = if self.stalled.is_some() {
+            FRAME_TIME
+        } else {
+            self.stall
+        };
+        match tokio::time::timeout(wait, self.rx.recv()).await {
+            Ok(Some(frame)) => {
+                if self.stalled.take().is_some() {
+                    tracing::info!("microphone delivers again");
+                }
+                return frame;
+            }
+            // The stream let go of its sender: nothing more comes on it.
+            Ok(None) => tokio::time::sleep(FRAME_TIME).await,
+            Err(_) => {}
+        }
+        let now = Instant::now();
+        if self.stalled.is_none() {
+            tracing::warn!(
+                "microphone delivered nothing for {:?}; sending silence and opening it again",
+                self.stall
+            );
+        }
+        if self.stalled.is_none_or(|at| now >= at) {
+            self.stalled = Some(now + self.retry);
+            self.reopen().await;
+        }
+        vec![0; FRAME_SAMPLES]
+    }
+
+    async fn reopen(&mut self) {
+        let open = Arc::clone(&self.open);
+        match tokio::task::spawn_blocking(move || open(true)).await {
+            Ok(Ok((stream, rx))) => {
+                let stopped = std::mem::replace(&mut self.stream, stream);
+                self.rx = rx;
+                // Dropping a cpal stream joins its audio thread: not on the runtime.
+                tokio::task::spawn_blocking(move || drop(stopped));
+                tracing::info!("microphone opened again");
+            }
+            Ok(Err(e)) => tracing::warn!("microphone not opened again: {e}"),
+            Err(e) => tracing::warn!("microphone not opened again: {e}"),
+        }
+    }
+}
+
+/// Opens the default input device, or the one matching `device`, and starts its stream.
+fn open_input(device: Option<&str>) -> Result<(Stream, mpsc::Receiver<Frame>)> {
+    let device = pick_device(device, true)?;
+    let supported = device
+        .default_input_config()
+        .map_err(|e| dev_err("input config", e))?;
+    let format = supported.sample_format();
+    let config: StreamConfig = supported.into();
+    tracing::info!(
+        "audio capture: {} @ {} Hz, {} ch, {format:?}",
+        device_name(&device),
+        config.sample_rate,
+        config.channels
+    );
+    let (tx, rx) = mpsc::channel(CAPTURE_DEPTH);
+    let stream = match format {
+        SampleFormat::I16 => build_input::<i16>(&device, config, tx),
+        SampleFormat::U16 => build_input::<u16>(&device, config, tx),
+        SampleFormat::I32 => build_input::<i32>(&device, config, tx),
+        SampleFormat::F32 => build_input::<f32>(&device, config, tx),
+        SampleFormat::F64 => build_input::<f64>(&device, config, tx),
+        other => Err(Error::Audio(format!(
+            "unsupported input sample format {other}"
+        ))),
+    }?;
+    stream
+        .play()
+        .map_err(|e| dev_err("start input stream", e))?;
+    Ok((stream, rx))
 }
 
 fn build_input<T>(device: &Device, config: StreamConfig, tx: mpsc::Sender<Frame>) -> Result<Stream>
@@ -160,9 +267,9 @@ impl Drop for Capture {
 
 impl FrameSource for Capture {
     async fn next_frame(&mut self) -> Option<Frame> {
-        let frame = self.rx.recv().await?;
+        let frame = self.input.next_frame().await;
         // What is still queued behind this frame reaches the consumer that much later.
-        device_latency().set_mic_backlog(Duration::from_millis(20) * self.rx.len() as u32);
+        device_latency().set_mic_backlog(FRAME_TIME * self.input.rx.len() as u32);
         Some(frame)
     }
 }
@@ -349,6 +456,67 @@ mod tests {
         }
         let l = device_latency();
         assert!(l.output().is_some() && l.input().is_some());
+    }
+
+    /// A stand-in for a microphone stream: `frames` frames of ones, then nothing. The sender is
+    /// what the watcher keeps, as it keeps a cpal stream (whose callback holds the sender).
+    fn fake_mic(frames: usize) -> Result<(mpsc::Sender<Frame>, mpsc::Receiver<Frame>)> {
+        let (tx, rx) = mpsc::channel(CAPTURE_DEPTH);
+        for _ in 0..frames {
+            tx.try_send(vec![1; FRAME_SAMPLES]).unwrap();
+        }
+        Ok((tx, rx))
+    }
+
+    /// The microphone's stream stopped delivering (an ALSA "snd_pcm_avail_delay I/O error", a
+    /// headset unplugged): the capture waited for a frame forever, nothing went out any more,
+    /// not even the silence sent while muted, and the service ends a call that sends no RTP. Once
+    /// stalled it gives silence and opens the device again, and the new stream's frames follow.
+    #[tokio::test]
+    async fn a_microphone_that_stops_gives_silence_and_is_opened_again() {
+        let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&opened);
+        let open: OpenInput<mpsc::Sender<Frame>> = Arc::new(move |again: bool| {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            // The first stream delivers one frame and stops; the one opened again delivers.
+            fake_mic(if again { 5 } else { 1 })
+        });
+        let stall = Duration::from_millis(50);
+        let mut mic = Watched::new(open, stall, Duration::from_secs(60)).unwrap();
+        assert_eq!(mic.next_frame().await, vec![1; FRAME_SAMPLES]);
+        let asked = Instant::now();
+        assert_eq!(mic.next_frame().await, vec![0; FRAME_SAMPLES], "silence");
+        assert!(asked.elapsed() >= stall, "only once stalled");
+        assert_eq!(opened.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(
+            mic.next_frame().await,
+            vec![1; FRAME_SAMPLES],
+            "the new stream"
+        );
+    }
+
+    /// A microphone that cannot be opened again (unplugged, no other) keeps giving silence, one
+    /// frame time apart: neither a burst nor a hang.
+    #[tokio::test]
+    async fn a_microphone_that_does_not_open_again_gives_silence_at_the_frame_pace() {
+        let open: OpenInput<mpsc::Sender<Frame>> = Arc::new(|again: bool| {
+            if again {
+                Err(Error::Audio("unplugged".into()))
+            } else {
+                fake_mic(0)
+            }
+        });
+        let stall = Duration::from_millis(30);
+        let mut mic = Watched::new(open, stall, Duration::from_secs(60)).unwrap();
+        let asked = Instant::now();
+        for _ in 0..5 {
+            assert_eq!(mic.next_frame().await, vec![0; FRAME_SAMPLES]);
+        }
+        let took = asked.elapsed();
+        assert!(
+            took >= stall + FRAME_TIME * 4 && took < Duration::from_secs(2),
+            "{took:?}"
+        );
     }
 
     #[test]
