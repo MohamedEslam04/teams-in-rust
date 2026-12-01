@@ -169,6 +169,9 @@ list `MenuRow`). The row carries the accessible name; its texts are hidden from 
 - `atoms/heading.slint`: `Heading` (`.title` was Recaps' `Heading`, `.section` the App store's
   shelf title, `.group` the shortcut list's `Heading`, `.caption` the video effects' `Heading` and
   the call's More panel `SectionTitle`).
+- `atoms/message_text.slint`: `MessageText`, the words of a chat message (a `StyledText` the mouse
+  selects); inside a selection across messages (`MsgSelect`, `stores/msg_select_store.slint`) it
+  is selected whole, and a link does not open when a drag ends on it.
 
 ## The Settings kit
 

@@ -155,7 +155,7 @@ Files:
 ## Side Effects
 - `[activity.rs:UiHandle::badges]` calls tray_wiring::unread_changed with unread_total (tray update)
 - `[message_toast.rs:install_local]` writes thread-local TOASTS global model state
-- `[popout.rs:new_window]` creates and shows a second winit ChatWindow; registers winit event hook turning right-button release into MessagePointer.right_clicks bump
+- `[popout.rs:new_window]` creates and shows a second winit ChatWindow; registers winit event hook turning right-button release into MessagePointer.right_clicks bump and feeding the left button and cursor to its own `msg_select::Pointer` (selecting across messages); `msg_select::wire_popout` answers its `MsgSelect.copy`
 - `[appstore.rs:UiHandle::open_view]` sets window view and invokes SettingsStore close
 - `[drive.rs:ROWS]` writes thread-local ROWS model state
 - `[popout.rs:new_window]` pop-out callbacks invoke main-window MediaStore/CalStore commands (popout-send, popout-close)
