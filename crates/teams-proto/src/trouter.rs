@@ -517,7 +517,7 @@ mod tests {
         assert!(!is_silent(Duration::from_secs(31)));
         assert!(!is_silent(SILENCE_LIMIT));
         assert!(is_silent(SILENCE_LIMIT + Duration::from_secs(1)));
-        assert!(SILENCE_LIMIT > 3 * PING_EVERY);
+        assert!(!is_silent(3 * PING_EVERY));
     }
 
     fn gz(s: &str) -> String {
