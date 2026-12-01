@@ -22,6 +22,7 @@
 //! to [`MediaEvents::data`], still in Teams' framing ([`crate::captions::Depacketizer`]).
 
 pub mod codec;
+pub mod inbound_probe;
 pub mod sdp;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use rtc::ice::mdns::MulticastDnsMode;
-use rtc::interceptor::Registry;
+use rtc::interceptor::{Registry, Slot};
 use rtc::media::Sample;
 use rtc::media_stream::MediaStreamTrack;
 use rtc::peer_connection::configuration::interceptor_registry::register_default_interceptors;
@@ -305,7 +306,12 @@ impl MediaSession {
             }
         }
         let registry = register_default_interceptors(Registry::new(), &mut media_engine)
-            .map_err(media_err("interceptors"))?;
+            .map_err(media_err("interceptors"))?
+            // Logs each inbound SSRC's first packet, and the ones no line declared (dropped).
+            .with(
+                Slot::Custom(inbound_probe::SLOT),
+                inbound_probe::InboundProbe::default(),
+            );
         let configuration = RTCConfigurationBuilder::new()
             .with_ice_servers(ice_servers.into_iter().map(ice_server).collect())
             .with_ice_transport_policy(if options.relay_only {

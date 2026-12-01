@@ -74,6 +74,7 @@ impl CallManager {
                 ui,
                 photos: Mutex::new(None),
                 meeting_start: Mutex::new(None),
+                group_chats: Mutex::new(None),
                 feedback_file: Mutex::new(None),
                 #[cfg(feature = "calls")]
                 fx: Mutex::new(video_fx::VideoFx::load(config_dir)),
@@ -330,7 +331,7 @@ impl CallManager {
                 CallCmd::Find(_) => None,
                 // The card is the engine's (`call_person_card`); the call has nothing to do.
                 CallCmd::PersonCard(_) => None,
-                CallCmd::Invite(mri) => m.invite(&mri),
+                CallCmd::Invite(mri) => m.invite(&mri, now),
                 CallCmd::Transfer(mri) => m.transfer(&mri),
                 CallCmd::ToggleShare => m.toggle_share(),
                 CallCmd::ToggleCamera => m.toggle_camera(),

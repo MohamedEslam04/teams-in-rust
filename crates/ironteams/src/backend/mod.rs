@@ -723,6 +723,17 @@ impl Engine {
                 .ok()?;
             meeting_cards::live_call_start_ms(&rows)
         });
+        // Adding a person to a 1:1 call makes a group chat for it first, as Teams does.
+        let weak = Arc::downgrade(&engine);
+        engine.calls.set_group_chats(move |members| {
+            let weak = weak.clone();
+            Box::pin(async move {
+                let e = weak
+                    .upgrade()
+                    .ok_or_else(|| anyhow::anyhow!("signed out"))?;
+                e.create_call_group(members).await
+            })
+        });
         engine
     }
 

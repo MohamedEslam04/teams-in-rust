@@ -273,12 +273,13 @@ fn a_direct_call_holds_invites_and_transfers_people_from_the_search() {
     let seq = m.find_started();
     assert!(!m.found(old, vec![bo.clone()]), "a stale answer is dropped");
     assert!(m.found(seq, vec![bo.clone()]));
-    assert_eq!(m.invite("8:orgid:nobody"), None);
+    assert_eq!(m.invite("8:orgid:nobody", t0), None);
     assert_eq!(
-        m.invite("8:orgid:b"),
+        m.invite("8:orgid:b", t0),
         Some(Control::AddPerson {
             mri: "8:orgid:b".into(),
-            name: "Bo".into()
+            name: "Bo".into(),
+            thread: None,
         })
     );
     assert_eq!(m.data(t0).invite_status, "Calling Bo…");
@@ -300,4 +301,67 @@ fn a_direct_call_holds_invites_and_transfers_people_from_the_search() {
     assert!(!m.data(t0).held);
     m.leave(t0);
     assert!(!m.held && m.invite_status.is_empty());
+}
+
+/// A direct call with "Bo" found in the invite box and rung in.
+fn ringing_bo(t0: Instant) -> CallModel {
+    let mut m = CallModel::default();
+    let kind = CallKind::Direct {
+        peer_name: "Ada".into(),
+        chat_id: "19:a_b@unq.gbl.spaces".into(),
+    };
+    assert!(m.adopted(kind, Devices::default(), t0));
+    let seq = m.find_started();
+    m.found(
+        seq,
+        vec![Found {
+            mri: "8:orgid:b".into(),
+            name: "Bo".into(),
+            subtitle: String::new(),
+        }],
+    );
+    assert!(m.invite("8:orgid:b", t0).is_some());
+    assert_eq!(m.data(t0).invite_status, "Calling Bo…");
+    m
+}
+
+#[test]
+fn calling_someone_ends_when_they_join_the_call() {
+    let t0 = Instant::now();
+    let mut m = ringing_bo(t0);
+    let person = |mri: &str, lobby: bool| Person {
+        mri: mri.into(),
+        name: "x".into(),
+        lobby,
+        ..Default::default()
+    };
+    // Someone else joining, or Bo waiting in the lobby, does not end it.
+    m.apply(Event::Roster(vec![person("8:orgid:c", false)]), t0);
+    assert_eq!(m.data(t0).invite_status, "Calling Bo…");
+    m.apply(Event::Roster(vec![person("8:orgid:b", true)]), t0);
+    assert_eq!(m.data(t0).invite_status, "Calling Bo…");
+    // Bo is in the call.
+    assert!(m.apply(Event::Roster(vec![person("8:orgid:b", false)]), t0));
+    assert_eq!(m.data(t0).invite_status, "");
+}
+
+#[test]
+fn calling_someone_ends_when_the_add_fails_or_nobody_answers() {
+    let t0 = Instant::now();
+    let mut m = ringing_bo(t0);
+    m.apply(
+        Event::Error("Couldn't add that person to the call.".into()),
+        t0,
+    );
+    assert_eq!(m.data(t0).invite_status, "");
+
+    let mut m = ringing_bo(t0);
+    let later = t0 + crate::backend::call::model_state::INVITE_RINGS;
+    assert_eq!(
+        m.data(later - Duration::from_secs(1)).invite_status,
+        "Calling Bo…"
+    );
+    assert_eq!(m.data(later).invite_status, "");
+    m.leave(later);
+    assert!(m.inviting.is_none());
 }

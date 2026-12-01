@@ -96,6 +96,8 @@ pub(super) struct Shared {
     pub(super) photos: Mutex<Option<PhotoLookup>>,
     /// Where a meeting's own start time comes from, for the header's timer.
     pub(super) meeting_start: Mutex<Option<StartLookup>>,
+    /// How a 1:1 call that becomes a group call gets its group chat (`escalate.rs`).
+    pub(super) group_chats: Mutex<Option<GroupChatMaker>>,
     /// Where the call-quality ratings go; none: IronTeams's data dir (and nowhere in tests).
     pub(super) feedback_file: Mutex<Option<std::path::PathBuf>>,
     /// The Video effects panel's choices, which every camera picture goes through.

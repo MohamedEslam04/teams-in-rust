@@ -1,5 +1,9 @@
 use super::*;
 
+/// How long "Calling …" shows when the person neither joins nor declines: about the time Teams
+/// rings an added person before giving up.
+pub(super) const INVITE_RINGS: Duration = Duration::from_secs(60);
+
 impl CallModel {
     /// Opens the pre-join screen. Refused while a call runs.
     pub fn prejoin(
@@ -149,7 +153,18 @@ impl CallModel {
                 }
                 Phase::Reconnecting
             }
-            Event::Roster(r) => return replace(&mut self.roster, r),
+            Event::Roster(r) => {
+                // The person the invite box rang is in the call now: "Calling …" is done.
+                let joined = self
+                    .inviting
+                    .as_ref()
+                    .is_some_and(|(mri, _)| r.iter().any(|p| p.mri == *mri && !p.lobby));
+                if joined {
+                    self.inviting = None;
+                    self.invite_status.clear();
+                }
+                return replace(&mut self.roster, r) || joined;
+            }
             Event::Recording(on) => {
                 self.noticed(on && !self.recording, !on, RECORDING_NOTICE);
                 return replace(&mut self.recording, on);
@@ -184,7 +199,13 @@ impl CallModel {
             }
             #[cfg(any(test, feature = "calls"))]
             Event::Notice(text) => return replace(&mut self.notice, text),
-            Event::Error(e) => return replace(&mut self.error, e),
+            Event::Error(e) => {
+                // A failed add says so as the error; "Calling …" would contradict it.
+                if self.inviting.take().is_some() {
+                    self.invite_status.clear();
+                }
+                return replace(&mut self.error, e);
+            }
             Event::Ended(reason) => {
                 self.end(reason, now);
                 return true;
@@ -218,6 +239,7 @@ impl CallModel {
         self.held = false;
         self.found.clear();
         self.invite_status.clear();
+        self.inviting = None;
         self.reactions.clear();
     }
 
@@ -488,10 +510,18 @@ impl CallModel {
     }
 
     /// The invite box's pick: ring that person into the call.
-    pub fn invite(&mut self, mri: &str) -> Option<Control> {
-        let c = self.pick(mri, |mri, name| Control::AddPerson { mri, name })?;
-        if let Control::AddPerson { name, .. } = &c {
+    pub fn invite(&mut self, mri: &str, now: Instant) -> Option<Control> {
+        let group = self.group_thread();
+        let mut c = self.pick(mri, |mri, name| Control::AddPerson {
+            mri,
+            name,
+            thread: None,
+        })?;
+        if let Control::AddPerson { mri, name, thread } = &mut c {
+            // A group chat's call (an escalated one too) adds people with its chat's thread.
+            *thread = group;
             self.invite_status = format!("Calling {name}…");
+            self.inviting = Some((mri.clone(), now));
         }
         Some(c)
     }
@@ -657,7 +687,13 @@ impl CallModel {
             camera_device: self.devices.camera,
             held: self.held,
             found: self.found.clone(),
-            invite_status: self.invite_status.clone(),
+            // Nobody answered or declined in time (the service may say nothing): the status goes.
+            invite_status: match &self.inviting {
+                Some((_, since)) if now.saturating_duration_since(*since) >= INVITE_RINGS => {
+                    String::new()
+                }
+                _ => self.invite_status.clone(),
+            },
             invited,
             chat_people,
             can_share_invite: self.phase.active() && self.join_link().is_some(),
