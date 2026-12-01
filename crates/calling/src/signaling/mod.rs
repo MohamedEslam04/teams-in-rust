@@ -31,6 +31,7 @@ use crate::types::{CallInvitation, Links, Modality, Participant, SdpBlob};
 use reqwest::Method;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::Duration;
 use teams_proto::Client;
 use teams_proto::broker::Audience;
 
@@ -88,14 +89,67 @@ fn error_chain(e: &dyn std::error::Error) -> String {
     text
 }
 
-/// The requests sent once more when their connection was lost: the media negotiation's (the
-/// answer to the other side's offer, our re-offer, its acknowledgement) and the mute state, which
-/// the service takes the same way twice. Placing a call or adding a person is never repeated.
+/// The requests sent once more when their connection was lost or the service did not take them
+/// ([`resend_wait`]): the media negotiation's (the answer to the other side's offer, our
+/// re-offer, its acknowledgement), the mute state and the keep-alive, which the service takes the
+/// same way twice. Placing a call or adding a person is never repeated.
 fn retries_on_lost_connection(op: &str) -> bool {
     matches!(
         op,
-        "media_answer" | "media_renegotiation" | "media_acknowledgement" | "update_endpoint_state"
+        "media_answer"
+            | "media_renegotiation"
+            | "media_acknowledgement"
+            | "update_endpoint_state"
+            | "keep_alive"
     )
+}
+
+/// Statuses of a request the service did not take: throttled (429), or a gateway that did not
+/// reach it (502, 503, 504). A 500 may have been taken.
+const UNTAKEN_STATUSES: [u16; 4] = [429, 502, 503, 504];
+/// The wait before such a request goes again when the answer names none.
+const RESEND_WAIT: Duration = Duration::from_secs(1);
+/// The longest `Retry-After` an in-call request waits for; a longer one is not waited out.
+const MAX_RESEND_WAIT: Duration = Duration::from_secs(5);
+
+/// How long to wait before `op`, answered `status` (with `retry_after`, the answer's
+/// `Retry-After`), is sent once more; `None` when it is not.
+fn resend_wait(op: &str, status: u16, retry_after: Option<Duration>) -> Option<Duration> {
+    if !retries_on_lost_connection(op) || !UNTAKEN_STATUSES.contains(&status) {
+        return None;
+    }
+    let wait = retry_after.unwrap_or(RESEND_WAIT);
+    (wait <= MAX_RESEND_WAIT).then_some(wait)
+}
+
+/// A `Retry-After` header in seconds (the HTTP-date form is not read).
+fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    let value = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
+    value.trim().parse::<u64>().ok().map(Duration::from_secs)
+}
+
+/// How soon a keep-alive that failed is sent again (less when the interval has less room).
+const KEEP_ALIVE_RETRY: Duration = Duration::from_secs(15);
+
+/// Whether a request that failed with `e` may succeed if sent again later: no answer at all,
+/// a token the service refused (refreshed meanwhile), a timeout, throttling or a server error.
+fn transient(e: &Error) -> bool {
+    match e {
+        Error::Status { status, .. } => matches!(*status, 401 | 408 | 429 | 500..=599),
+        Error::Proto(teams_proto::Error::Http(_)) => true,
+        _ => false,
+    }
+}
+
+/// When a keep-alive that failed with `e`, `since_taken` after the last one the service took
+/// (or the start), is sent again: while the failure is [`transient`] and the service's interval
+/// (`interval_s`, as [`bodies::keep_alive_period`] reads it) has room, after
+/// [`KEEP_ALIVE_RETRY`] or half the room left. `None` ends the keep-alive.
+fn keep_alive_retry(e: &Error, interval_s: Option<u64>, since_taken: Duration) -> Option<Duration> {
+    let interval = Duration::from_secs(interval_s.unwrap_or(2700).max(60));
+    let room = interval.checked_sub(since_taken)?;
+    let wait = KEEP_ALIVE_RETRY.min(room / 2);
+    (transient(e) && wait >= Duration::from_secs(1)).then_some(wait)
 }
 
 /// Whether a request failed because its connection went away (reset, closed, aborted), not
@@ -274,9 +328,11 @@ impl NgcClient {
         extra: &[(&'static str, &str)],
     ) -> Result<NgcResponse> {
         let target = endpoints::routed_url(url)?;
-        let ic3 = self.client.token_for(&Audience::Ic3).await?;
+        let mut ic3 = self.client.token_for(&Audience::Ic3).await?;
         let message_id = new_id();
         let mut retried = false;
+        let mut refreshed = false;
+        let mut resent = false;
         let resp = loop {
             let mut req = self.client.http().request(method.clone(), &target);
             for (k, v) in endpoints::call_headers(&self.endpoints, &s.chain_id, &message_id, &ic3) {
@@ -289,22 +345,49 @@ impl NgcClient {
                 Some(b) => req.body(serde_json::to_vec(b)?),
                 None => req.header("Content-Length", "0"),
             };
-            match req.send().await {
-                Ok(r) => break r,
+            let r = match req.send().await {
+                Ok(r) => r,
                 Err(e) => {
                     let why = error_chain(&e);
                     self.observe(op, &method, &target, body, 0, &why);
                     // A pooled connection the server or the network had dropped (live
                     // 2026-11-26: the media answer waited 7-15 s, then "connection reset"):
-                    // once more, on a new connection.
-                    if !retried && retries_on_lost_connection(op) && connection_lost(&why) {
+                    // once more, on a new connection. A request that never connected never
+                    // arrived, whatever it was.
+                    let lost = retries_on_lost_connection(op) && connection_lost(&why);
+                    if !retried && (lost || e.is_connect()) {
                         retried = true;
                         tracing::info!(op, error = %why, "connection lost: request sent again");
                         continue;
                     }
                     return Err(teams_proto::Error::from(e).into());
                 }
+            };
+            let status = r.status().as_u16();
+            // The IC3 token was refused mid-call (expired by the service's clock, or revoked):
+            // every later request of the call, keep-alive included, would fail the same way.
+            // The service took nothing, so any request goes again with fresh tokens.
+            if status == 401 && !refreshed {
+                refreshed = true;
+                let text = r.text().await.unwrap_or_default();
+                self.observe(op, &method, &target, body, status, &text);
+                tracing::warn!(
+                    op,
+                    "ngc request: 401, tokens refreshed and the request sent again"
+                );
+                self.client.refresh_all().await?;
+                ic3 = self.client.token_for(&Audience::Ic3).await?;
+                continue;
             }
+            if !resent && let Some(wait) = resend_wait(op, status, retry_after(r.headers())) {
+                resent = true;
+                let text = r.text().await.unwrap_or_default();
+                self.observe(op, &method, &target, body, status, &text);
+                tracing::info!(op, status, ?wait, "ngc request not taken: sent again");
+                tokio::time::sleep(wait).await;
+                continue;
+            }
+            break r;
         };
         let status = resp.status().as_u16();
         let location = resp
@@ -936,7 +1019,8 @@ impl NgcClient {
         self.post("keep_alive", s, &url, &body).await.map(drop)
     }
 
-    /// Keeps the call alive until a keep-alive fails; abort the task to stop it.
+    /// Keeps the call alive until a keep-alive is refused, or fails for longer than the service's
+    /// interval allows ([`keep_alive_retry`]); abort the task to stop it.
     pub async fn run_keep_alive(
         &self,
         s: &CallSession,
@@ -944,9 +1028,23 @@ impl NgcClient {
         interval_s: Option<u64>,
     ) -> Result<()> {
         let period = bodies::keep_alive_period(interval_s);
+        let mut taken = tokio::time::Instant::now();
+        let mut wait = period;
         loop {
-            tokio::time::sleep(period).await;
-            self.keep_alive(s, links).await?;
+            tokio::time::sleep(wait).await;
+            match self.keep_alive(s, links).await {
+                Ok(()) => {
+                    taken = tokio::time::Instant::now();
+                    wait = period;
+                }
+                Err(e) => match keep_alive_retry(&e, interval_s, taken.elapsed()) {
+                    Some(again) => {
+                        tracing::warn!(%e, ?again, "keep-alive failed: sent again soon");
+                        wait = again;
+                    }
+                    None => return Err(e),
+                },
+            }
         }
     }
 }
