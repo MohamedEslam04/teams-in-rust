@@ -455,13 +455,8 @@ fn the_pop_out_has_the_main_composer_and_its_box_writes_to_its_own_chat() {
         1
     );
 
-    // Its box is used: the main window hears which box and which chat.
+    // The box has the keyboard focus since the window opened; the click keeps it there.
     popout_input(&cw).mock_single_click(PointerEventButton::Left);
-    assert_eq!(cw.global::<ComposeStore>().get_in_use(), "popout");
-    assert_eq!(
-        chosen.borrow().last().cloned(),
-        Some(("popout".to_string(), BACKEND.to_string()))
-    );
 
     // The line editor works through the main window's functions; Enter sends to the pop-out's
     // chat with the importance chosen in it, never to the open chat.
@@ -486,6 +481,13 @@ fn the_pop_out_has_the_main_composer_and_its_box_writes_to_its_own_chat() {
             .is_empty()
     );
     assert_eq!(h.app.get_draft(), "");
+
+    // Sending used its box: the main window heard which box and which chat.
+    assert_eq!(cw.global::<ComposeStore>().get_in_use(), "popout");
+    assert_eq!(
+        chosen.borrow().last().cloned(),
+        Some(("popout".to_string(), BACKEND.to_string()))
+    );
 }
 
 #[test]
