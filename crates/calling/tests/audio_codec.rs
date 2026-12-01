@@ -126,3 +126,46 @@ fn a_lost_packet_after_a_long_one_is_concealed_as_one_frame() {
     dec.decode(&packet).unwrap();
     assert_eq!(dec.conceal().unwrap().len(), FRAME_SAMPLES);
 }
+
+/// Opus allows packets up to 120 ms, in one frame or several (code 3), mono or stereo. Every
+/// one of them decodes whole (a 120 ms one is six frames), not "buffer too small" or concealed.
+#[test]
+fn every_opus_packet_up_to_120_ms_decodes_whole() {
+    for (channels, interleaved) in [(opus::Channels::Mono, 1), (opus::Channels::Stereo, 2)] {
+        for frames in 1..=6usize {
+            let pcm = sine(1000.0, RATE, 0.5, FRAME_SAMPLES * frames * interleaved);
+            let mut enc =
+                opus::Encoder::new(SAMPLE_RATE, channels, opus::Application::Voip).unwrap();
+            let packet = enc.encode_vec(&pcm, 4000).unwrap();
+            let mut dec = OpusDecoder::new().unwrap();
+            let decoded = dec.decode(&packet).unwrap();
+            assert_eq!(
+                decoded.len(),
+                FRAME_SAMPLES * frames,
+                "{channels:?}, {frames} frames"
+            );
+        }
+    }
+}
+
+/// Our offer says `minptime=10`, so a sender may packetize 10 ms (or 5 and 2.5 ms). Each such
+/// packet was padded with silence to a whole 20 ms frame: the speaker played every 10 ms of
+/// speech as 20 ms, fell behind twice as fast as the audio came in, and the playout buffer threw
+/// away what overflowed. Short packets are now joined into whole frames: as many samples come
+/// out as went in.
+#[test]
+fn packets_shorter_than_20_ms_are_joined_not_padded() {
+    for (samples, packets) in [(480usize, 10usize), (240, 20), (120, 40)] {
+        let pcm = sine(1000.0, RATE, 0.5, samples * packets);
+        let mut enc =
+            opus::Encoder::new(SAMPLE_RATE, opus::Channels::Mono, opus::Application::Voip).unwrap();
+        let mut dec = OpusDecoder::new().unwrap();
+        let mut out = Vec::new();
+        for chunk in pcm.chunks(samples) {
+            let decoded = dec.decode(&enc.encode_vec(chunk, 4000).unwrap()).unwrap();
+            assert_eq!(decoded.len() % FRAME_SAMPLES, 0, "whole frames only");
+            out.extend(decoded);
+        }
+        assert_eq!(out.len(), samples * packets, "{samples}-sample packets");
+    }
+}

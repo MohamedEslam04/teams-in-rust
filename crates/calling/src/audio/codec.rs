@@ -61,19 +61,26 @@ impl OpusEncoder {
 /// [`OpusPacket`] to PCM frame, with packet-loss concealment.
 pub struct OpusDecoder {
     inner: opus::Decoder,
+    /// Decoded audio short of a whole 20 ms frame (from packets of 10 ms or less), completed by
+    /// the packets after it.
+    pending: Vec<i16>,
 }
 
 impl OpusDecoder {
     pub fn new() -> Result<Self> {
         let inner = opus::Decoder::new(SAMPLE_RATE, Channels::Mono)
             .map_err(|e| audio_err("decoder init", e))?;
-        Ok(Self { inner })
+        Ok(Self {
+            inner,
+            pending: Vec::new(),
+        })
     }
 
     /// Decode one packet into whole 20 ms frames: one for a 20 ms packet, two or three for the
     /// 40 and 60 ms packets a meeting's media server sends (up to six for Opus's longest, 120 ms).
-    /// A shorter packet is padded to one frame. An empty packet means "lost" and is concealed as
-    /// one frame.
+    /// A shorter packet (10, 5 or 2.5 ms, which our `minptime=10` allows) comes out once the
+    /// packets after it make a whole frame, so it may give none. An empty packet means "lost" and
+    /// is concealed as one frame.
     pub fn decode(&mut self, packet: &[u8]) -> Result<Vec<i16>> {
         // libopus conceals as much audio as the buffer holds, so a lost packet gets one frame;
         // a real one gets room for the longest packet, or a 40 or 60 ms one fails with "buffer
@@ -88,9 +95,15 @@ impl OpusDecoder {
             .inner
             .decode(packet, &mut out, false)
             .map_err(|e| audio_err("decode", e))?;
-        out.truncate(n.max(1).div_ceil(FRAME_SAMPLES) * FRAME_SAMPLES);
-        out.resize(out.len().max(FRAME_SAMPLES), 0);
-        Ok(out)
+        out.truncate(n);
+        // Whole frames, and nothing padded: a 10 ms packet padded to 20 ms played the audio at
+        // half speed, and the playout buffer dropped what piled up behind it.
+        if self.pending.is_empty() && n % FRAME_SAMPLES == 0 {
+            return Ok(out);
+        }
+        self.pending.extend_from_slice(&out);
+        let whole = self.pending.len() / FRAME_SAMPLES * FRAME_SAMPLES;
+        Ok(self.pending.drain(..whole).collect())
     }
 
     /// Synthesise one frame for a packet that never arrived.
