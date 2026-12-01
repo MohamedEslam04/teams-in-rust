@@ -7,11 +7,11 @@ impl Call {
         mut self,
         events: MediaEvents,
         mut pushes: mpsc::UnboundedReceiver<CallPush>,
-        opts: JoinOptions,
+        mut opts: JoinOptions,
         sink: EventSink,
         ctl: &mut mpsc::UnboundedReceiver<Control>,
         early: Vec<Control>,
-    ) -> bool {
+    ) -> Outcome {
         let (sender_tx, sender_rx) = watch::channel(self.media.audio_sender());
         let (play_tx, play_rx) = watch::channel(None);
         let mut audio = Audio {
@@ -41,6 +41,7 @@ impl Call {
             self.control(Control::Mute(true), &mut audio, &sink).await;
         }
         for c in early {
+            follow(&mut opts, &c);
             self.control(c, &mut audio, &sink).await;
         }
         let me = self.s.me.mri.clone();
@@ -59,8 +60,9 @@ impl Call {
         let mut own_hand: Option<bool> = None;
         // Our device's mute state as the roster last showed it (logged on each change).
         let mut shown_mute: Option<ServiceMute> = None;
-        // A finished transfer ends the call, and we still leave our leg.
-        let mut hang_up = false;
+        // A finished transfer ends the call, and we still leave our leg; so does media that died
+        // under us (`lost`), so the call does not keep a dead leg of ours.
+        let (mut hang_up, mut lost) = (false, false);
         let (share_tx, mut share_rx) = mpsc::unbounded_channel();
         let (camera_tx, mut camera_rx) = mpsc::unbounded_channel();
         // Our re-offers' requests run off the loop; their results come back here.
@@ -76,7 +78,7 @@ impl Call {
         // (`RemoteVideo::check_fallback`).
         let mut video_check = tokio::time::interval(std::time::Duration::from_secs(1));
         video_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let ended: Option<String> = loop {
+        let ended: Option<Ending> = loop {
             let mut roster_changed = false;
             let mut standing_changed = false;
             // The window shows other people, or the same ones at other sizes (it sends a
@@ -89,7 +91,10 @@ impl Call {
                     Some(Control::Camera(on)) => self.camera_control(on, &camera_tx, &sink).await,
                     Some(Control::Remote(a)) => self.control_action(a, &share_tx, &sink).await,
                     Some(Control::VideoView(view)) => view_changed = self.video.set_view(view),
-                    Some(c) => self.control(c, &mut audio, &sink).await,
+                    Some(c) => {
+                        follow(&mut opts, &c);
+                        self.control(c, &mut audio, &sink).await
+                    }
                 },
                 Some(m) = share_rx.recv() => self.share_msg(m, &share_tx, &sink).await,
                 // Role sizes refused or a resized line stalled: the slots go back to the gallery
@@ -138,7 +143,8 @@ impl Call {
                     }
                     Some(MediaState::Failed | MediaState::Closed) | None => {
                         tracing::info!(state = ?st, "media lost");
-                        break Some("The connection was lost.".into());
+                        lost = true;
+                        break Some(ending::connection_lost(self.meeting));
                     }
                     Some(st) => {
                         tracing::info!(state = ?st, "media state");
@@ -192,13 +198,14 @@ impl Call {
                             let _ = n.media.close().await;
                         }
                         if !state_open {
-                            break Some("The connection was lost.".into());
+                            lost = true;
+                            break Some(ending::connection_lost(self.meeting));
                         }
                     }
                     Some(st) => tracing::info!(state = ?st, "restarted media session state"),
                 },
                 p = pushes.recv() => {
-                    let Some(p) = p else { break Some(self.ended_text()) };
+                    let Some(p) = p else { break Some(Ending::Over(self.ended_text())) };
                     if self.controller.is_empty()
                         && let Some(c) = conversation_controller(&p.body)
                     {
@@ -288,7 +295,7 @@ impl Call {
                                 &r,
                                 started.elapsed(),
                             );
-                            break Some(self.ended_text());
+                            break Some(ending::by_service(self.meeting, &r));
                         }
                         CallEvent::RosterUpdate(delta) => {
                             let before = self.roster.clone();
@@ -359,7 +366,7 @@ impl Call {
                                 Some(TransferOutcome::Done) => {
                                     let to = self.transferring.take().unwrap_or_default();
                                     hang_up = true;
-                                    break Some(format!("You transferred the call to {to}."));
+                                    break Some(Ending::Over(format!("You transferred the call to {to}.")));
                                 }
                                 Some(TransferOutcome::Failed { code, sub_code }) => {
                                     tracing::warn!(code, sub_code, "transfer failed");
@@ -509,15 +516,21 @@ impl Call {
             }
         };
 
-        if ended.is_none() || hang_up {
-            let leave = if self.links.get("leave").is_some() || self.links.get("callLeg").is_some()
-            {
-                self.ngc.hang_up(&self.s, &self.links).await
-            } else {
-                self.ngc.leave_controller(&self.s, &self.controller).await
+        if ended.is_none() || hang_up || lost {
+            let leave = async {
+                if self.links.get("leave").is_some() || self.links.get("callLeg").is_some() {
+                    self.ngc.hang_up(&self.s, &self.links).await
+                } else {
+                    self.ngc.leave_controller(&self.s, &self.controller).await
+                }
             };
-            if let Err(e) = leave {
-                tracing::warn!(%e, "leave failed");
+            // With the network gone the request may hang: the ended screen (or the rejoin) does
+            // not wait for it long.
+            let wait = if lost { LOST_LEAVE_WAIT } else { LEAVE_WAIT };
+            match tokio::time::timeout(wait, leave).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!(%e, lost, "leave failed"),
+                Err(_) => tracing::warn!(lost, "leave timed out"),
             }
         }
         if let Some(k) = self.keep_alive.take() {
@@ -525,7 +538,7 @@ impl Call {
         }
         self.share.stop().await;
         self.control.stop();
-        self.camera.stop(&sink).await;
+        let camera_on = self.camera.stop(&sink).await;
         self.video.stop(&sink);
         audio.stop();
         // The next call (a 1:1 one too) plays its sound.
@@ -539,12 +552,41 @@ impl Call {
         }
         self.hub.remove_session(self.s.callbacks.session_id());
         match ended {
-            Some(_) if video_refused => true,
-            Some(reason) => {
-                sink.send(Event::Ended(reason));
-                false
+            None => Outcome::Over,
+            Some(_) if video_refused => Outcome::VideoRefused,
+            // The join loop rejoins, or shows the end: the mic, devices, sound and camera go as
+            // they are now.
+            Some(ending @ Ending::Dropped { rejoin: true, .. }) => {
+                opts.mic_on = !audio.muted.load(Ordering::Relaxed);
+                opts.camera = camera_on || camera_wanted;
+                Outcome::Dropped {
+                    ending,
+                    opts,
+                    held: audio.held.load(Ordering::Relaxed),
+                }
             }
-            None => false,
+            Some(ending) => {
+                sink.send(Event::Ended(ending.text().to_owned()));
+                Outcome::Over
+            }
         }
+    }
+}
+
+/// How long leaving the call may take once it is over: our own Leave (the window already shows
+/// the end; quitting waits for it), and a call whose media died (the network may be down).
+const LEAVE_WAIT: Duration = Duration::from_secs(60);
+const LOST_LEAVE_WAIT: Duration = Duration::from_secs(5);
+
+/// Keeps `opts` as the call has them now, for a rejoin ([`Outcome::Dropped`]): the devices and
+/// the sound the window switched to. The mic and the camera are read when the call ends.
+pub(super) fn follow(opts: &mut JoinOptions, c: &Control) {
+    match c {
+        Control::Devices { mic, speaker } => {
+            opts.mic = mic.clone();
+            opts.speaker = speaker.clone();
+        }
+        Control::Sound(off) => opts.sound_off = *off,
+        _ => {}
     }
 }

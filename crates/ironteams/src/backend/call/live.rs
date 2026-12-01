@@ -16,6 +16,7 @@
 
 use super::bots::Bots;
 use super::camera::{self, Camera, CameraMsg};
+use super::ending::{self, Ending};
 use super::fallback;
 use super::remote_control::{self, Ctx, RemoteControl, Step};
 use super::remote_video::{self, RemoteVideo};
@@ -179,6 +180,23 @@ async fn next_state(next: &mut Option<NextMedia>) -> Option<MediaState> {
         Some(n) => n.events.state.recv().await,
         None => std::future::pending().await,
     }
+}
+
+/// How [`Call::run`] ended, for the join loop ([`run_meeting`]).
+pub(super) enum Outcome {
+    /// Over: we left, or the ended screen shows why the call ended.
+    Over,
+    /// The service ended the call refusing our video lines: the meeting is joined again audio
+    /// only ([`fallback`]).
+    VideoRefused,
+    /// A meeting that dropped and may get back in by joining again ([`ending`]). Nothing is shown
+    /// yet: the join loop rejoins with `opts` (the mic, devices, sound and camera as the call had
+    /// them), on hold again when `held`, or shows the end.
+    Dropped {
+        ending: Ending,
+        opts: JoinOptions,
+        held: bool,
+    },
 }
 
 /// One joined call.

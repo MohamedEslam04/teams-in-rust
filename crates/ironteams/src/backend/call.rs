@@ -30,6 +30,8 @@ mod bots;
 #[cfg(feature = "calls")]
 pub(crate) mod camera;
 #[cfg(feature = "calls")]
+pub(crate) mod ending;
+#[cfg(feature = "calls")]
 pub(crate) mod fallback;
 #[cfg(feature = "calls")]
 pub(crate) mod live;
