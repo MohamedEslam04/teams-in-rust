@@ -226,13 +226,14 @@ pub struct AudioSender {
 }
 
 /// Our outgoing audio stream: its RTP clock, the Opus-to-G.711 transcoder once G.711 is
-/// negotiated, the meter of each packet's audio level, and whether the next packet starts a
-/// talkspurt.
+/// negotiated, the meter of each packet's audio level, whether the next packet starts a
+/// talkspurt, and how many sends in a row have failed.
 struct Outgoing {
     clock: RtpClock,
     g711: Option<ToG711>,
     meter: Option<LevelMeter>,
     talkspurt: bool,
+    failed: u64,
 }
 
 /// Sends encoded video (Annex-B H.264 access units) on the session's line for one [`VideoRole`].
@@ -748,6 +749,23 @@ fn write_level<'a>(
     }
 }
 
+/// The format our audio goes out in: the preferred one ([`AudioFormat::preferred`]) among the
+/// negotiated `formats` whose payload type the line's sender `accepted` (its negotiated codecs),
+/// or among all of them when there is no sender to ask. webrtc-rs's sender drops each packet of
+/// a payload type its line did not negotiate and only logs it ("Failed to send RTP"), the way it
+/// dropped every packet carrying the audio level a meeting's answer left out.
+fn sendable(formats: &[AudioFormat], accepted: Option<&[u8]>) -> Option<AudioFormat> {
+    let Some(accepted) = accepted else {
+        return AudioFormat::preferred(formats);
+    };
+    let taken: Vec<AudioFormat> = formats
+        .iter()
+        .copied()
+        .filter(|f| accepted.contains(&f.payload_type))
+        .collect();
+    AudioFormat::preferred(&taken)
+}
+
 impl AudioSender {
     fn new(
         track: Arc<TrackLocalStaticRTP>,
@@ -764,6 +782,7 @@ impl AudioSender {
                 g711: None,
                 meter: None,
                 talkspurt: true,
+                failed: 0,
             })),
             rtp_sender,
         }
@@ -773,16 +792,33 @@ impl AudioSender {
     /// RFC 6464 audio level only when the other side took the extension: webrtc-rs drops a
     /// packet whose extension the line did not negotiate, and a meeting's media server answers
     /// without it. Before the session is negotiated this is an error; before the connection is
-    /// up the packet goes nowhere.
+    /// up the packet goes nowhere. A failing send is also logged (see [`Self::tell`]), since the
+    /// callers that send each captured packet have nobody to hand the error to.
     pub async fn send(&self, packet: OpusPacket) -> Result<()> {
-        let Some((mut rtp, level)) = self.packetize(packet)? else {
+        let sent = self.write(packet).await;
+        self.tell(&sent);
+        sent
+    }
+
+    async fn write(&self, packet: OpusPacket) -> Result<()> {
+        // Looked up per packet, not cached: a renegotiation can change the line's payload types
+        // and add or drop the extension.
+        let params = match &self.rtp_sender {
+            Some(sender) => sender.get_parameters().await.ok(),
+            None => None,
+        };
+        let accepted: Option<Vec<u8>> = params.as_ref().map(|p| {
+            p.rtp_parameters
+                .codecs
+                .iter()
+                .map(|c| c.payload_type)
+                .collect()
+        });
+        let Some((mut rtp, level)) = self.packetize(packet, accepted.as_deref())? else {
             return Ok(());
         };
-        // Looked up per packet, not cached: a renegotiation can add or drop the extension.
-        if let Some(sender) = &self.rtp_sender
-            && let Ok(params) = sender.get_parameters().await
-        {
-            let negotiated = params.rtp_parameters.header_extensions;
+        if let Some(params) = &params {
+            let negotiated = &params.rtp_parameters.header_extensions;
             write_level(
                 &mut rtp,
                 negotiated.iter().map(|e| (e.uri.as_str(), e.id)),
@@ -795,14 +831,52 @@ impl AudioSender {
             .map_err(media_err("send audio"))
     }
 
+    /// Logs a failing send at a falling rate (the 1st, 2nd, 4th... in a row) and the first one
+    /// that works after them. The audio task drops each send's error, so a sender that failed
+    /// every packet was a call nobody heard, with nothing in the log.
+    fn tell(&self, sent: &Result<()>) {
+        let mut out = lock(&self.outgoing);
+        match sent {
+            Err(e) => {
+                out.failed += 1;
+                if out.failed.is_power_of_two() {
+                    tracing::warn!(failed = out.failed, "audio not sent: {e}");
+                }
+            }
+            Ok(()) if out.failed > 0 => {
+                tracing::info!(failed = out.failed, "audio sends again");
+                out.failed = 0;
+            }
+            Ok(()) => {}
+        }
+    }
+
     /// The RTP packet that carries `packet` in the negotiated format, and the audio level of what
-    /// it carries; `None` for an empty frame, whose time passes unsent. Only the first packet of
+    /// it carries; `None` for an empty frame, whose time passes unsent. The format is one whose
+    /// payload type the line's sender `accepted` ([`sendable`]). Only the first packet of
     /// a talkspurt has the marker bit (RFC 3551 §4.1: the first after a time nothing was sent):
     /// IronTeams marked every packet, the silence it sends while muted included, so each one
     /// told the media server a talkspurt began.
-    fn packetize(&self, packet: OpusPacket) -> Result<Option<(rtp::Packet, AudioLevelExtension)>> {
-        let format = AudioFormat::preferred(&lock(&self.formats))
-            .ok_or_else(|| Error::Media("audio is not negotiated yet".into()))?;
+    fn packetize(
+        &self,
+        packet: OpusPacket,
+        accepted: Option<&[u8]>,
+    ) -> Result<Option<(rtp::Packet, AudioLevelExtension)>> {
+        let format = {
+            let formats = lock(&self.formats);
+            match sendable(&formats, accepted) {
+                Some(format) => format,
+                None if formats.is_empty() => {
+                    return Err(Error::Media("audio is not negotiated yet".into()));
+                }
+                None => {
+                    return Err(Error::Media(format!(
+                        "the audio line's sender takes none of the negotiated formats {:?}",
+                        *formats
+                    )));
+                }
+            }
+        };
         let mut out = lock(&self.outgoing);
         let meter = match out.meter.take() {
             Some(m) => out.meter.insert(m),
@@ -1218,7 +1292,13 @@ mod tests {
     #[test]
     fn the_audio_level_goes_out_only_when_the_answer_took_it() {
         let sender = opus_sender();
-        let packet = || sender.packetize(OPUS_SILENCE.to_vec()).unwrap().unwrap().0;
+        let packet = || {
+            sender
+                .packetize(OPUS_SILENCE.to_vec(), None)
+                .unwrap()
+                .unwrap()
+                .0
+        };
         let level = AudioLevelExtension {
             level: 127,
             voice: false,
@@ -1270,6 +1350,45 @@ mod tests {
         );
     }
 
+    /// webrtc-rs's sender drops, and only logs, each packet whose payload type its line did not
+    /// negotiate, the same invisible failure as the audio level's: the call stays up and nobody
+    /// hears us. Audio goes out in a format whose payload type the sender took, and an error
+    /// (which `send` logs) when it took none of ours.
+    #[test]
+    fn audio_goes_out_in_a_payload_type_the_sender_took() {
+        let formats = Formats::default();
+        lock(&formats).extend([
+            AudioFormat {
+                codec: AudioCodec::Opus,
+                payload_type: 111,
+            },
+            AudioFormat {
+                codec: AudioCodec::Pcmu,
+                payload_type: 0,
+            },
+        ]);
+        let sender = AudioSender::new(audio_track(7, AudioCodec::Opus), 7, formats, None);
+        let payload_type = |accepted: Option<&[u8]>| {
+            sender
+                .packetize(OPUS_SILENCE.to_vec(), accepted)
+                .unwrap()
+                .unwrap()
+                .0
+                .header
+                .payload_type
+        };
+        assert_eq!(payload_type(None), 111);
+        assert_eq!(payload_type(Some(&[111u8, 0, 8][..])), 111);
+        // The sender took PCMU but not Opus: the audio goes out as PCMU, not as Opus to be
+        // dropped.
+        assert_eq!(payload_type(Some(&[0u8, 101][..])), 0);
+        assert!(
+            sender
+                .packetize(OPUS_SILENCE.to_vec(), Some(&[8u8][..]))
+                .is_err()
+        );
+    }
+
     #[test]
     fn the_mixer_names_its_speakers_and_a_lone_sender_names_itself() {
         assert_eq!(heard_sources(&[7, 9], 1), [7, 9]);
@@ -1281,7 +1400,7 @@ mod tests {
     #[test]
     fn only_a_talkspurt_start_is_marked_and_silence_says_silence() {
         let sender = opus_sender();
-        let send = |p: &[u8]| sender.packetize(p.to_vec()).unwrap();
+        let send = |p: &[u8]| sender.packetize(p.to_vec(), None).unwrap();
         let (first, _) = send(&OPUS_SILENCE).unwrap();
         let (second, level) = send(&OPUS_SILENCE).unwrap();
         assert!(
