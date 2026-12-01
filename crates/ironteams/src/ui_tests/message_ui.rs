@@ -446,8 +446,14 @@ fn a_table_message_draws_its_cells_as_a_table_in_its_bubble() {
 #[test]
 fn a_table_wider_than_the_bubble_narrows_its_columns_and_stays_inside() {
     let long = "a sentence long enough to need more than a line in any cell of a narrow column";
-    let cells: String = (1..=6).map(|i| format!("<td>{i} {long}</td>")).collect();
-    let heads: String = (1..=6).map(|i| format!("<th>Column {i}</th>")).collect();
+    let cells = (1..=6)
+        .map(|i| format!("<td>{i} {long}</td>"))
+        .collect::<Vec<_>>()
+        .concat();
+    let heads = (1..=6)
+        .map(|i| format!("<th>Column {i}</th>"))
+        .collect::<Vec<_>>()
+        .concat();
     let html = format!("<p>before</p><table><tr>{heads}</tr><tr>{cells}</tr></table><p>after</p>");
     for width in [1200., 700.] {
         let app = app_with_messages(vec![from_html("m1", &html)]);

@@ -694,15 +694,13 @@ fn table_seg(table: &RichTable, dir: Dir) -> Option<TableSeg> {
         if cells.iter().all(|c| c.text.is_empty()) {
             continue;
         }
-        for _ in col..cols {
-            cells.push(TableCellSeg {
-                md: String::new(),
-                text: String::new(),
-                rtl: dir == Dir::Rtl,
-                header: false,
-                span: 1,
-            });
-        }
+        cells.extend((col..cols).map(|_| TableCellSeg {
+            md: String::new(),
+            text: String::new(),
+            rtl: dir == Dir::Rtl,
+            header: false,
+            span: 1,
+        }));
         rows.push(cells);
     }
     (!rows.is_empty()).then_some(TableSeg { rows, widths })
