@@ -338,7 +338,7 @@ export component VoicePlayer inherits Rectangle {
         // Whisper's text: an unsure part is a link to its start, which plays the message from there.
         if root.whisper-shown && !root.teams-picked: VerticalLayout {
             spacing: 2px;
-            TranscriptText {
+            whisper-text := TranscriptText {
                 c: root.c;
                 text: root.item.whisper-text;
                 rtl: root.item.rtl;
