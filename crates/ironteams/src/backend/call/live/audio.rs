@@ -76,25 +76,27 @@ pub(super) struct Audio {
 
 impl Audio {
     /// (Re)opens the devices: the mic through the echo canceller, whose reference is what the
-    /// speaker plays. Without a microphone the speaker still plays.
+    /// speaker plays. Without a microphone the speaker still plays and silence goes out; without
+    /// a speaker the microphone still sends. Either way RTP keeps flowing: a call that sends none
+    /// is ended by the service after about three minutes (410/301005 MediaConnectivityFailure).
     pub(super) fn start(&mut self, mic: Option<&str>, speaker: Option<&str>) -> anyhow::Result<()> {
         self.stop();
         apply_saved_volume();
         let capture = match Capture::start(mic) {
             Ok(c) => c,
             Err(e) => {
-                let out = Playback::start(speaker).context("speaker")?;
-                self.play_into(out);
-                return Err(anyhow::Error::from(e).context("microphone"));
+                self.send_task = Some(self.send_silence());
+                let mic_err = anyhow::Error::from(e).context("microphone");
+                return match Playback::start(speaker) {
+                    Ok(out) => {
+                        self.play_into(out);
+                        Err(mic_err)
+                    }
+                    Err(e) => Err(mic_err.context(format!("speaker: {e}"))),
+                };
             }
         };
         let (mut encoded, reference) = mic_chain(capture, processing_wanted());
-        let out = match reference {
-            Some(r) => Playback::start_with_tap(speaker, move |f| r.push(f)),
-            None => Playback::start(speaker),
-        }
-        .context("speaker")?;
-        self.play_into(out);
         let (sender, muted, held) = (self.sender.clone(), self.muted.clone(), self.held.clone());
         self.send_task = Some(tokio::spawn(async move {
             while let Some(p) = encoded.recv().await {
@@ -106,7 +108,31 @@ impl Audio {
                 let _ = s.send(p).await;
             }
         }));
+        let out = match reference {
+            Some(r) => Playback::start_with_tap(speaker, move |f| r.push(f)),
+            None => Playback::start(speaker),
+        }
+        .context("speaker")?;
+        self.play_into(out);
         Ok(())
+    }
+
+    /// Digital silence every 20 ms to the current sender (nothing on hold), for a call whose
+    /// microphone did not open: the media keeps flowing and the others see us muted-quiet.
+    fn send_silence(&self) -> JoinHandle<()> {
+        let (sender, held) = (self.sender.clone(), self.held.clone());
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(std::time::Duration::from_millis(20));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                let Some(p) = outgoing(Vec::new(), true, held.load(Ordering::Relaxed)) else {
+                    continue;
+                };
+                let s = sender.borrow().clone();
+                let _ = s.send(p).await;
+            }
+        })
     }
 
     pub(super) fn play_into(&mut self, out: Playback) {
