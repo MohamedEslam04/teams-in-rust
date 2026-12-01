@@ -69,9 +69,11 @@ pub enum MediaCmd {
     Report(String),
     /// Opens a chat in its own window.
     PopOut(String),
-    /// The popped-out chat's (or the split pane's) composer sent text: the chat and the text.
+    /// The popped-out chat's (or the split pane's) message box sent: the chat, the importance
+    /// chosen in that box ("high", "urgent" or "") and the text.
     PopOutSend {
         conv: String,
+        importance: String,
         text: String,
     },
     /// The popped-out chat's window was closed.
@@ -119,12 +121,13 @@ impl MediaCmd {
             "outlook" => MediaCmd::ShareToOutlook(arg.to_string()),
             "report" => MediaCmd::Report(arg.to_string()),
             "popout" => MediaCmd::PopOut(arg.to_string()),
-            // The split pane sends the same way as the pop-out window.
+            // The split pane sends the same way as the pop-out window: chat, importance, text.
             "popout-send" | "split-send" => {
-                let (conv, text) = arg.split_once('\u{1f}')?;
+                let mut parts = arg.splitn(3, '\u{1f}');
                 MediaCmd::PopOutSend {
-                    conv: conv.to_string(),
-                    text: text.to_string(),
+                    conv: parts.next()?.to_string(),
+                    importance: parts.next()?.to_string(),
+                    text: parts.next()?.to_string(),
                 }
             }
             "popout-close" => MediaCmd::PopOutClose,
@@ -405,13 +408,14 @@ impl Engine {
             MediaCmd::ShareToOutlook(id) => self.share_to_outlook(&id).await?,
             MediaCmd::Report(id) => self.report_message(&id).await?,
             MediaCmd::PopOut(conv) => self.second_open(&conv, Second::PopOut).await?,
-            MediaCmd::PopOutSend { conv, text } => self.popout_send(&conv, &text).await?,
-            MediaCmd::PopOutClose => self.media.lock().unwrap().popout = None,
+            MediaCmd::PopOutSend {
+                conv,
+                importance,
+                text,
+            } => self.popout_send(&conv, &importance, &text).await?,
+            MediaCmd::PopOutClose => self.second_close(Second::PopOut),
             MediaCmd::Split(conv) => self.second_open(&conv, Second::Split).await?,
-            MediaCmd::SplitClose => {
-                self.media.lock().unwrap().split = None;
-                self.ui.split_close();
-            }
+            MediaCmd::SplitClose => self.second_close(Second::Split),
         }
         Ok(())
     }
@@ -1118,9 +1122,10 @@ mod tests {
         );
         assert_eq!(MediaCmd::parse("file", "no-separator"), None);
         assert_eq!(
-            MediaCmd::parse("popout-send", "19:a@thread.v2\u{1f}hi\u{1f}there"),
+            MediaCmd::parse("popout-send", "19:a@thread.v2\u{1f}high\u{1f}hi\u{1f}there"),
             Some(MediaCmd::PopOutSend {
                 conv: "19:a@thread.v2".into(),
+                importance: "high".into(),
                 text: "hi\u{1f}there".into()
             })
         );
@@ -1137,9 +1142,10 @@ mod tests {
             Some(MediaCmd::Split("19:a@thread.v2".into()))
         );
         assert_eq!(
-            MediaCmd::parse("split-send", "19:a@thread.v2\u{1f}hi"),
+            MediaCmd::parse("split-send", "19:a@thread.v2\u{1f}\u{1f}hi"),
             Some(MediaCmd::PopOutSend {
                 conv: "19:a@thread.v2".into(),
+                importance: String::new(),
                 text: "hi".into()
             })
         );

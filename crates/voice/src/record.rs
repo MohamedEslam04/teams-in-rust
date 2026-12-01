@@ -24,6 +24,8 @@ const BAR_SAMPLES: usize = SAMPLE_RATE as usize / 10;
 /// What has been recorded so far: mono samples at [`SAMPLE_RATE`] and whether it is paused.
 struct Capture {
     samples: Vec<f32>,
+    /// Samples handed out by [`Capture::take_new`] and no longer held.
+    taken: usize,
     paused: bool,
     max_samples: usize,
 }
@@ -32,6 +34,7 @@ impl Capture {
     fn new(max_samples: usize) -> Self {
         Self {
             samples: Vec::new(),
+            taken: 0,
             paused: false,
             max_samples,
         }
@@ -43,7 +46,7 @@ impl Capture {
         if self.paused {
             return;
         }
-        let room = self.max_samples - self.samples.len();
+        let room = self.max_samples.saturating_sub(self.recorded());
         self.samples
             .extend_from_slice(&mono[..mono.len().min(room)]);
         if self.is_full() {
@@ -52,7 +55,18 @@ impl Capture {
     }
 
     fn is_full(&self) -> bool {
-        self.samples.len() >= self.max_samples
+        self.recorded() >= self.max_samples
+    }
+
+    /// Every sample recorded, taken or not.
+    fn recorded(&self) -> usize {
+        self.taken + self.samples.len()
+    }
+
+    /// The samples recorded since the last call, which the capture no longer holds.
+    fn take_new(&mut self) -> Vec<f32> {
+        self.taken += self.samples.len();
+        std::mem::take(&mut self.samples)
     }
 
     fn pause(&mut self) {
@@ -66,7 +80,7 @@ impl Capture {
 
     /// Recorded audio only: the time spent paused is not in the samples.
     fn elapsed(&self) -> Duration {
-        Duration::from_secs_f64(self.samples.len() as f64 / f64::from(SAMPLE_RATE))
+        Duration::from_secs_f64(self.recorded() as f64 / f64::from(SAMPLE_RATE))
     }
 
     /// The last `bars` bars, oldest first, one per 100 ms of audio (the newest may be a
@@ -173,6 +187,14 @@ impl Recorder {
         locked(&self.capture).clip()
     }
 
+    /// Only the audio recorded since the last call (dictation reads the microphone as it goes).
+    /// The recorder lets go of it, so a long dictation does not hold all of its audio; after the
+    /// first call, `levels`, `snapshot` and `finish` cover only what was not taken, while
+    /// `elapsed` and the length cap still count everything.
+    pub fn take_new(&self) -> Clip {
+        Clip::new(locked(&self.capture).take_new(), SAMPLE_RATE)
+    }
+
     /// Stop and return everything recorded.
     pub fn finish(mut self) -> Result<Clip> {
         self.close_stream();
@@ -266,6 +288,27 @@ mod tests {
         assert!(capture.paused, "cannot resume past the cap");
         capture.push(&[0.1; 10]);
         assert_eq!(capture.elapsed(), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn take_new_gives_each_sample_once_and_lets_go_of_it() {
+        let mut capture = Capture::new(2 * SECOND);
+        capture.push(&[0.1, 0.2, 0.3]);
+        assert_eq!(capture.take_new(), [0.1, 0.2, 0.3]);
+        assert!(capture.take_new().is_empty(), "nothing new");
+        capture.push(&[0.4]);
+        capture.pause();
+        capture.push(&[0.9]);
+        capture.resume();
+        capture.push(&[0.5]);
+        assert_eq!(capture.take_new(), [0.4, 0.5]);
+        assert!(capture.samples.is_empty(), "taken audio is not held");
+        // The time and the cap count the taken audio too.
+        assert_eq!(capture.elapsed(), Duration::from_secs_f64(5.0 / 48_000.0));
+        capture.push(&vec![0.1; 2 * SECOND]);
+        assert_eq!(capture.recorded(), 2 * SECOND, "cut at the cap");
+        assert!(capture.paused);
+        assert_eq!(capture.take_new().len(), 2 * SECOND - 5);
     }
 
     #[test]

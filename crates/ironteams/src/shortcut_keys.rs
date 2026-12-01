@@ -55,7 +55,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
 ];
 
 /// Chords that other parts of the app keep for themselves (the text boxes, the composer's
-/// formatting, the voice recorder, the call keys, Find in Settings). A rebind cannot take them.
+/// formatting, the voice recorder, dictation, the call keys, Find in Settings). A rebind cannot take them.
 /// Ctrl+Shift+1 to 9 (the app bar) are refused in [`check`].
 const RESERVED: &[&str] = &[
     "Ctrl+A",
@@ -78,6 +78,7 @@ const RESERVED: &[&str] = &[
     "Ctrl+Alt+Shift+C",
     "Ctrl+Alt+Shift+B",
     "Ctrl+Shift+R",
+    "Ctrl+Shift+S",
     "Ctrl+Shift+I",
     "Ctrl+Shift+M",
     "Ctrl+Shift+O",
@@ -742,7 +743,8 @@ mod tests {
         assert_eq!(b.rebind("find", chord("Tab")), Err(Reject::NeedsModifier));
         // A function key needs no modifier.
         assert_eq!(b.rebind("find", chord("F3")), Ok(()));
-        // The text boxes, formatting, the voice recorder, the call keys and the app bar keep theirs.
+        // The text boxes, formatting, the voice recorder, dictation, the call keys and the app bar
+        // keep theirs.
         for reserved in [
             "Ctrl+C",
             "Ctrl+V",
@@ -750,6 +752,7 @@ mod tests {
             "Ctrl+B",
             "Ctrl+Alt+1",
             "Ctrl+Shift+R",
+            "Ctrl+Shift+S",
             "Ctrl+Shift+M",
             "Ctrl+Shift+1",
             "Ctrl+Shift+9",

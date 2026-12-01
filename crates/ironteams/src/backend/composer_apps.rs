@@ -496,8 +496,32 @@ impl Engine {
         }
     }
 
+    /// The message box in use changed (`Engine::set_compose_to`): the picker closes, and the cards
+    /// shown are those of the chat that box writes to.
+    pub(super) fn ca_follow_compose(self: &Arc<Self>) {
+        let Some(conv) = self.view.lock().unwrap().compose_conv() else {
+            return;
+        };
+        {
+            let mut s = self.composer_apps.lock().unwrap();
+            if s.conv == conv {
+                return;
+            }
+            s.conv = conv;
+            s.open = false;
+            s.active = None;
+            s.generation += 1;
+            s.searching = false;
+            s.results.clear();
+            s.status.clear();
+            s.note.clear();
+        }
+        self.ca_push();
+    }
+
     async fn ca_list(self: &Arc<Self>) -> anyhow::Result<()> {
-        let Some(conv) = self.view.lock().unwrap().current.clone() else {
+        // The chat of the message box the picker was opened in.
+        let Some(conv) = self.view.lock().unwrap().compose_conv() else {
             // No chat is open: the picker has nothing to list.
             self.composer_apps.lock().unwrap().open = false;
             self.ca_push();

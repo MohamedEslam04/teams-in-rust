@@ -263,6 +263,8 @@ export global SettingsStore {
     // Stage 1 passed and nothing is installed yet (or a download failed).
     in-out property <bool> speech-can-download: false;
     in-out property <int> speech-transcript-count: 0;
+    // Dictation in the message box (General prefs `dictation`): its button and Ctrl+Shift+S.
+    in-out property <bool> dictation: false;
 
     // --- App permissions (X1.7) ---
     in-out property <[SAppPerm]> app-perms;

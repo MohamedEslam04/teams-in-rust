@@ -60,7 +60,11 @@ fn set(w: &AppWindow, d: PickerData) {
 
 impl UiHandle {
     pub fn composer_apps(&self, d: PickerData) {
-        self.run(move |w| set(&w, d));
+        self.run(move |w| {
+            set(&w, d);
+            // The pop-out has the picker too.
+            super::popout::mirror(&w);
+        });
     }
 }
 

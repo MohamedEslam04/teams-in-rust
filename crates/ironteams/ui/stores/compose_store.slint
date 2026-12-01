@@ -1,0 +1,11 @@
+// Which message box is in use: "main" (the open chat's), "split" (the split pane's) or "popout"
+// (the pop-out window's). The box with the keyboard focus, or whose toolbar was used last, is the
+// one in use: only it draws what the shared stores drive (the voice message and video clip
+// recorders, the Loop editor, the schedule banner, the @mention picker, the chips and the images
+// in the text), and the engine writes the composer paths to its chat (`Cmd::ComposeTo`). Rust
+// keeps it the same in every window (src/ui/popout.rs).
+export global ComposeStore {
+    in-out property <string> in-use: "main";
+    // A box was used: which one, and the chat it writes to ("" for the open chat's box).
+    callback choose(string, string);
+}

@@ -1,13 +1,14 @@
 # support
 
 ## Overview
-Small shared helpers: turning failed-command errors into readable text (`error_text.rs`), the banner decision for pause, quiet hours, Focus and keyword alerts (`quiet.rs`), the microphone level meter's worker thread (`meter.rs`), the freeze watchdog (`watchdog.rs`), and the composer's images between lines (`inline_images.rs`).
+Small shared helpers: turning failed-command errors into readable text (`error_text.rs`), the banner decision for pause, quiet hours, Focus and keyword alerts (`quiet.rs`), the microphone level meter's worker thread (`meter.rs`), the freeze watchdog (`watchdog.rs`), the composer's images between lines (`inline_images.rs`) and dictated text put in at the cursor (`dictation_text.rs`).
 
 Files:
 - `error_text.rs`: Turns failed-command errors and raw 'HTTP nnn' status lines into short banner sentences.
 - `quiet.rs`: Pure banner decision (pause, quiet hours, Focus, keyword alerts), Arabic-aware keyword matching, and process-global Focus state with prefs persistence, and `persist_browser` (the browser chosen for Teams apps, written into `general.json`).
 - `meter.rs`: `Probe`: opens a microphone and reads its level on a worker thread (the sound server can be slow), so the Slint timers of the call window's mic menu and Settings' mic test never block; one worker per probe, newest reading only.
 - `inline_images.rs`: The draft text of images placed between the composer's lines: an image is a line holding one Private Use marker (`U+E100` + slot); insertion at the cursor, cleaning and the `U+FFFC` placeholders the send fills with the uploaded images (docs/designs/composer-inline-images.md).
+- `dictation_text.rs`: `insert(draft, caret, text) -> (String, usize)`: the trimmed text at the byte offset (clamped, moved back to a character boundary) with a space where it would touch a word on either side, and the offset after it; a cursor on an image line puts the text on its own line after the image; nothing is replaced (a selection stays). Empty text leaves the draft. Used by `UiHandle::insert_dictation` and the engine's draft fallback.
 - `watchdog.rs`: Freeze watchdog: the UI thread and the async runtime beat every second; a thread of its own logs a warning when one has not beaten for over 5 s (again every 30 s, info once it runs again) and an "alive" line every 60 s.
 
 ## Interface

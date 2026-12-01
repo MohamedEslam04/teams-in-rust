@@ -9,21 +9,25 @@ use store::OutboxKind;
 use teams_proto::time::now_ms;
 
 impl Engine {
-    pub(super) async fn send(
+    /// Send in a message box: `to` is the chat of a second chat's box (the split pane's or the
+    /// pop-out window's), `None` the open chat's own box. The text, that box's chat's chips and
+    /// cards go to that chat only; a reply or an edit belongs to the open chat's box.
+    pub(super) async fn send_from(
         self: &Arc<Self>,
+        to: Option<String>,
         text: String,
         subject: String,
     ) -> anyhow::Result<()> {
         let text = text.trim().to_string();
+        let second = to.is_some();
         // The importance applies to this one message (and never to an edit or a chip).
         let importance = std::mem::take(&mut self.view.lock().unwrap().importance);
-        let editing_now = self.view.lock().unwrap().editing.is_some();
+        let editing_now = !second && self.view.lock().unwrap().editing.is_some();
         let current = self
             .view
             .lock()
             .unwrap()
-            .current
-            .clone()
+            .box_conv(to.as_deref())
             .unwrap_or_default();
         // Images placed in the text: the lines of images that are gone are dropped, and images
         // the text no longer has are forgotten (docs/designs/composer-inline-images.md).
@@ -33,15 +37,13 @@ impl Engine {
         let images = if editing_now {
             Vec::new()
         } else {
-            match self.queue_attachments(!text.is_empty()) {
+            match self.queue_attachments(to.as_deref(), !text.is_empty()) {
                 Ok(images) => images,
                 Err(err) => {
                     // Whatever could not be queued is still a chip; the text goes back to the
                     // composer.
                     if !text.is_empty() {
-                        self.ui.set_draft(text.clone());
-                        self.view.lock().unwrap().draft_text = text;
-                        self.schedule_draft_save();
+                        self.put_back_draft(to.as_deref(), &current, text);
                     }
                     self.flush_outbox(false).await;
                     return Err(err);
@@ -72,14 +74,22 @@ impl Engine {
         };
         let (target, reply, editing, quotes) = {
             let mut v = self.view.lock().unwrap();
-            (
-                self.current_target_locked(&v),
-                v.reply_to.take(),
-                v.editing.take(),
-                std::mem::take(&mut v.edit_quotes),
-            )
+            let target = self.box_target_locked(&v, to.as_deref());
+            if second {
+                // The open chat's reply bar and edit stay for its own box.
+                (target, None, None, Default::default())
+            } else {
+                (
+                    target,
+                    v.reply_to.take(),
+                    v.editing.take(),
+                    std::mem::take(&mut v.edit_quotes),
+                )
+            }
         };
-        self.ui.reply_bar(String::new(), String::new(), false);
+        if !second {
+            self.ui.reply_bar(String::new(), String::new(), false);
+        }
         let Some(target) = target else {
             self.restore_composer_cards(&current, cards);
             self.restore_attachments(&current, images);
@@ -157,7 +167,9 @@ impl Engine {
                 item.html.clear();
             }
         }
-        self.ui.clear_subject();
+        if !second {
+            self.ui.clear_subject();
+        }
         // The images go in this message; a message with app cards cannot hold them, so they go
         // just before it as a message of their own.
         let mut images = images;
@@ -181,9 +193,7 @@ impl Engine {
         if let Err(err) = queued {
             self.restore_composer_cards(&current, cards);
             self.restore_attachments(&current, images);
-            self.ui.set_draft(text.clone());
-            self.view.lock().unwrap().draft_text = text;
-            self.schedule_draft_save();
+            self.put_back_draft(to.as_deref(), &current, text);
             self.flush_outbox(false).await;
             return Err(err);
         }

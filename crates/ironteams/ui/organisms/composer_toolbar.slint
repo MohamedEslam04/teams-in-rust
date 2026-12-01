@@ -1,5 +1,6 @@
 // The row of buttons under the composer's text: Format, Emoji, Attach, "…", GIF and Loop (when
-// there is room), the apps, the voice message, and Send with its options. The composer owns the
+// there is room), the apps, the voice message, dictation (once Settings turns it on), and Send
+// with its options. The composer owns the
 // popups these open. In `inline-edit` (the editor of a sent message) only Format and Emoji stay,
 // and Cancel and Save take the place of Send.
 import { Button, ButtonVariant } from "../atoms/button.slint";
@@ -11,6 +12,8 @@ import { PendingAttachment } from "../tokens/types.slint";
 import { SendButton } from "composer_send.slint";
 import { Theme } from "../tokens/theme.slint";
 import { VoiceRecStore } from "voice_recorder.slint";
+import { DictationStore } from "dictation.slint";
+import { SettingsStore } from "../stores/settings_store.slint";
 
 export component ComposerToolbar inherits HorizontalLayout {
     in-out property <string> emoji-query;
@@ -18,6 +21,10 @@ export component ComposerToolbar inherits HorizontalLayout {
     in property <bool> narrow-bar;
     // The editor of a sent message: no attachments, GIF, Loop, apps, voice message or Send options.
     in property <bool> inline-edit;
+    // The composer is the message box in use (`ComposeStore`): an open Loop paragraph is its.
+    in property <bool> in-use: true;
+    // A button that goes to the shared stores was pressed: the composer becomes the box in use.
+    callback used;
     callback cancel;
     callback open-gifs;
     in property <[PendingAttachment]> pending-attachments;
@@ -27,12 +34,14 @@ export component ComposerToolbar inherits HorizontalLayout {
     callback show-attach;
     callback show-more;
     callback show-send-options;
+    // The dictation button: the composer starts or stops it (or opens its Settings page).
+    callback dictate;
     padding-left: 8px;
     padding-right: 8px;
     padding-bottom: 6px;
     spacing: 2px;
     alignment: end;
-    FormatToggle { on: root.format-open; clicked => { root.format-open = !root.format-open; } }
+    FormatToggle { on: root.format-open; clicked => { root.used(); root.format-open = !root.format-open; } }
     IconButton { icon: @image-url("../icons/emoji.svg"); clicked => { root.emoji-query = ""; root.show-emoji(); } }
     if !root.inline-edit: IconButton { icon: @image-url("../icons/attach.svg"); tooltip: @tr("Attach file"); clicked => { root.show-attach(); } }
     if !root.inline-edit: IconButton { icon: @image-url("../icons/more.svg"); clicked => { root.show-more(); } }
@@ -44,14 +53,20 @@ export component ComposerToolbar inherits HorizontalLayout {
     if !root.narrow-bar && !root.inline-edit: IconButton {
         icon: @image-url("../icons/loop.svg");
         tooltip: @tr("Loop paragraph");
-        active: LoopStore.open;
-        clicked => { LoopStore.open = true; }
+        active: LoopStore.open && root.in-use;
+        clicked => { root.used(); LoopStore.open = true; }
     }
-    if !root.inline-edit: ComposerAppsButton { }
+    if !root.inline-edit: ComposerAppsButton { used => { root.used(); } }
     if !root.inline-edit: IconButton {
         icon: @image-url("../icons/mic.svg");
         tooltip: @tr("Record a voice message (Ctrl+Shift+R)");
-        clicked => { VoiceRecStore.start(); }
+        clicked => { root.used(); VoiceRecStore.start(); }
+    }
+    if !root.inline-edit && SettingsStore.dictation: IconButton {
+        icon: @image-url("../icons/dictate.svg");
+        tooltip: @tr("Dictate: speak to type (Ctrl+Shift+S)");
+        active: DictationStore.state != "idle" && root.in-use;
+        clicked => { root.dictate(); }
     }
     Rectangle { width: 1px; background: Theme.border; }
     if root.inline-edit: Button {
@@ -67,7 +82,7 @@ export component ComposerToolbar inherits HorizontalLayout {
         clicked => { root.submit(); }
     }
     if !root.inline-edit: SendButton {
-        ready: root.has-text || root.pending-attachments.length > 0 || LoopStore.open;
+        ready: root.has-text || root.pending-attachments.length > 0 || (LoopStore.open && root.in-use);
         send => { root.submit(); }
         options => { root.show-send-options(); }
     }

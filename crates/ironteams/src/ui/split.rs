@@ -1,11 +1,12 @@
 //! Split view: a second chat in a pane right of the open one, inside the main window
 //! (`SplitStore`, `ChatColumn`). It takes the pop-out window's path: the engine renders the chat's
-//! newest messages after each render (`render_split`) and the pane's box sends through the outbox
-//! (`MediaStore` "split-send"). One chat at a time; opening another replaces it.
+//! newest messages and its header after each render (`render_split`, `render_second_headers`) and
+//! the pane's box, the main composer, sends through the engine's send path (`MediaStore`
+//! "split-send"). One chat at a time; opening another replaces it.
 
 use super::popout::patch_rows;
-use super::{UiHandle, model, model_sync};
-use crate::data::MsgData;
+use super::{UiHandle, img, model, model_sync, rgb};
+use crate::data::{HeaderData, MsgData};
 use crate::{Msg, SplitStore};
 use slint::{ComponentHandle, Model};
 use std::cell::RefCell;
@@ -22,7 +23,7 @@ impl UiHandle {
         self.run(move |app| {
             let s = app.global::<SplitStore>();
             if s.get_conv_id().as_str() != conv {
-                s.set_draft("".into());
+                forget_chat(&s);
                 // The next messages are a new chat's: they start at the newest one.
                 s.set_messages(model(Vec::new()));
             }
@@ -32,9 +33,31 @@ impl UiHandle {
             s.set_open(true);
             s.set_scroll_tick(s.get_scroll_tick() + 1);
             s.set_focus_tick(s.get_focus_tick() + 1);
+            super::popout::sync_ai_access(&app);
             if !app.get_split_fits() {
                 me.banner("Make the window wider to see the split view".into());
             }
+        });
+    }
+
+    /// The split chat's header: its photo or initials, and a 1:1 chat's person and presence.
+    pub fn split_header(&self, h: HeaderData) {
+        self.run(move |app| {
+            let s = app.global::<SplitStore>();
+            if !s.get_open() || s.get_conv_id().as_str() != h.id {
+                return;
+            }
+            let (avatar, has) = img(&h.avatar);
+            if !h.title.is_empty() {
+                s.set_title(h.title.into());
+            }
+            s.set_avatar(avatar);
+            s.set_has_avatar(has);
+            s.set_initials(h.initials.into());
+            s.set_color(rgb(h.color));
+            s.set_kind(h.kind.into());
+            s.set_person(h.person.into());
+            s.set_presence(h.presence.into());
         });
     }
 
@@ -61,9 +84,22 @@ impl UiHandle {
             s.set_open(false);
             s.set_active(false);
             s.set_conv_id("".into());
-            s.set_draft("".into());
+            forget_chat(&s);
             s.set_messages(model(Vec::new()));
             ROWS.with(|cell| *cell.borrow_mut() = None);
         });
     }
+}
+
+/// Another chat (or none) goes in the pane: its box, its header and its choices go.
+fn forget_chat(s: &SplitStore<'_>) {
+    s.set_draft("".into());
+    s.set_important(false);
+    s.set_urgent(false);
+    s.set_avatar(Default::default());
+    s.set_has_avatar(false);
+    s.set_initials("".into());
+    s.set_kind("".into());
+    s.set_person("".into());
+    s.set_presence("".into());
 }

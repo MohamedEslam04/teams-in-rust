@@ -1,15 +1,18 @@
-//! On-device speech-to-text for voice messages (docs/designs/speech-to-text.md).
+//! On-device speech-to-text for voice messages (docs/designs/speech-to-text.md) and dictation in
+//! the message box.
 //!
 //! This crate never knows about Teams, the store or the UI. It holds the pure and process-level
 //! parts of transcription: the table of pinned downloads, the 16 kHz resampler, the runner that
 //! drives the `ironteams-whisper` helper over stdin and stdout, the rules that mark uncertain
-//! text, and the setup gate and speed-test choice. The `db` feature adds the transcripts database;
+//! text, the setup gate and speed-test choice, and dictation's cut at pauses and part runner. The `db` feature adds the transcripts database;
 //! with both features, `summary` writes the diagnostic text.
 
 #[cfg(feature = "engine")]
 pub mod audio;
 #[cfg(feature = "db")]
 pub mod db;
+#[cfg(feature = "engine")]
+pub mod dictation;
 #[cfg(feature = "engine")]
 pub mod pins;
 #[cfg(feature = "engine")]

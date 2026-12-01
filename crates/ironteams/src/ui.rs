@@ -5,6 +5,7 @@ pub use appstore::wire as install_apps;
 pub use cal::wire as install_calendar;
 pub use clip::wire as install_clip;
 pub use composer_apps::wire as install_composer_apps;
+pub use dictation::wire as install_dictation;
 pub use voice::wire as install_voice;
 
 use crate::data::{
@@ -18,8 +19,8 @@ use crate::ui_api::UiHandle;
 use crate::{
     AppWindow, BodyPart, ChannelRow, ChatRow, ComposerEmoji, EmojiItem, FileItem, ImageItem,
     InlineImage, InlineImageStore, LinkCard, LoopCard, MeetingCard, MeetingPerson, Msg,
-    PendingAttachment, PostBlock, QuoteItem, ReactionItem, Reactor, ReaderItem, Recipient, TeamRow,
-    VideoClipItem, VoiceItem,
+    PendingAttachment, PostBlock, QuoteItem, ReactionItem, Reactor, ReaderItem, Recipient,
+    SplitStore, TeamRow, VideoClipItem, VoiceItem,
 };
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, StyledText, VecModel};
 use std::cell::RefCell;
@@ -36,6 +37,7 @@ mod channels;
 mod chat_note;
 mod clip;
 mod composer_apps;
+mod dictation;
 pub(crate) mod drive;
 mod engage;
 mod find;
@@ -754,6 +756,8 @@ impl UiHandle {
                     })
                     .collect(),
             ));
+            // The pop-out's box shows them while it is the box in use.
+            popout::mirror(&w);
         });
     }
 
@@ -769,29 +773,57 @@ impl UiHandle {
                     })
                     .collect(),
             ));
+            popout::mirror(&w);
         });
     }
 
-    /// Puts the line of the image in `slot` into the composer at its cursor, and the cursor after
-    /// it (docs/designs/composer-inline-images.md). The engine hears of the new text as of any
-    /// edit, once this update is done (it may be running inside the engine's own command).
-    pub fn insert_inline_image(&self, slot: u32) {
+    /// Puts the line of the image in `slot` into a message box at its cursor, and the cursor after
+    /// it (docs/designs/composer-inline-images.md): the open chat's box, or with `to` the box of
+    /// that second chat (the split pane's or the pop-out window's). The engine hears of the new
+    /// text as of any edit, once this update is done (it may be running inside the engine's own
+    /// command).
+    pub fn insert_inline_image(&self, slot: u32, to: Option<String>) {
         self.run(move |w| {
-            let store = w.global::<InlineImageStore>();
-            let caret = usize::try_from(store.get_caret()).unwrap_or(0);
-            let (text, caret) = inline_images::insert(&w.get_draft(), caret, slot);
-            let caret = i32::try_from(caret).unwrap_or(i32::MAX);
-            w.set_draft(text.into());
-            // Read by the next image at once, before the composer reports its cursor.
-            store.set_caret(caret);
-            store.set_place(caret);
-            store.set_place_tick(store.get_place_tick() + 1);
-            let weak = w.as_weak();
-            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                if let Some(w) = weak.upgrade() {
-                    w.invoke_draft_edited(w.get_draft());
-                }
+            if let Some(conv) = &to
+                && popout::insert_inline_image(conv, slot)
+            {
+                return;
+            }
+            edit_at_caret(&w, to.as_deref(), |draft, caret| {
+                inline_images::insert(draft, caret, slot)
             });
+        });
+    }
+
+    /// Puts dictated `text` into a message box at its cursor, as one edit, and the cursor after it
+    /// (`support::dictation_text::insert`): the open chat's box, or with `to` the pop-out window's
+    /// or the split pane's box of that chat. The engine sends it only while that box is the one in use, so the cursor is
+    /// that box's.
+    pub fn insert_dictation(&self, text: String, to: Option<String>) {
+        self.run(move |w| {
+            if let Some(conv) = &to
+                && popout::edit_at_caret(conv, |draft, caret| {
+                    crate::support::dictation_text::insert(draft, caret, &text)
+                })
+            {
+                return;
+            }
+            edit_at_caret(&w, to.as_deref(), |draft, caret| {
+                crate::support::dictation_text::insert(draft, caret, &text)
+            });
+        });
+    }
+
+    /// Puts `text` in the message box of the second chat `conv`: the split pane's or the pop-out
+    /// window's, whichever shows it (a restored draft, or a send that could not go out).
+    pub fn second_draft(&self, conv: String, text: String) {
+        self.run(move |w| {
+            let split = w.global::<SplitStore>();
+            if split.get_open() && split.get_conv_id().as_str() == conv {
+                split.set_draft(text.as_str().into());
+                split.set_cursor_tick(split.get_cursor_tick() + 1);
+            }
+            popout::set_draft(&conv, &text);
         });
     }
 
@@ -820,17 +852,19 @@ impl UiHandle {
     }
 
     /// The composer's "Schedule message" choice: the banner above the box shows it and Send
-    /// schedules. `None` clears it.
+    /// schedules. `None` clears it. It is the box in use's: the pop-out's has a store of its own.
     pub fn schedule_choice(&self, at_ms: Option<i64>) {
         self.run(move |w| {
+            let at = at_ms.map(|m| m.to_string()).unwrap_or_default();
+            let label = at_ms
+                .map(crate::send_options::when_label)
+                .unwrap_or_default();
+            if popout::schedule_choice(&w, &at, &label) {
+                return;
+            }
             let s = w.global::<crate::SendStore>();
-            s.set_schedule_at(at_ms.map(|m| m.to_string()).unwrap_or_default().into());
-            s.set_schedule_label(
-                at_ms
-                    .map(crate::send_options::when_label)
-                    .unwrap_or_default()
-                    .into(),
-            );
+            s.set_schedule_at(at.into());
+            s.set_schedule_label(label.into());
         });
     }
 
@@ -852,6 +886,7 @@ impl UiHandle {
             edit.set_enter_sends(enter_sends);
             edit.set_skin_tone(skin_tone.into());
             edit.set_recent_emoji(model(recent));
+            popout::mirror(&w);
         });
     }
 
@@ -1180,6 +1215,54 @@ impl UiHandle {
             w.set_unread_count(count as i32);
         });
     }
+}
+
+/// Replaces the text of a message box (the open chat's, or with `to` the split pane's box of that
+/// chat; nothing when the pane shows another chat) by what `edit` makes of it and of the box's
+/// cursor (`InlineImageStore.caret`, the box in use's), and puts the cursor where `edit` says. The
+/// engine hears of the new text as of any edit, once this update is done (it may be running
+/// inside the engine's own command).
+fn edit_at_caret(
+    w: &AppWindow,
+    to: Option<&str>,
+    edit: impl FnOnce(&str, usize) -> (String, usize),
+) {
+    let split = w.global::<SplitStore>();
+    if let Some(conv) = to
+        && split.get_conv_id().as_str() != conv
+    {
+        return;
+    }
+    let second = to.is_some();
+    let draft = if second {
+        split.get_draft()
+    } else {
+        w.get_draft()
+    };
+    let store = w.global::<InlineImageStore>();
+    let caret = usize::try_from(store.get_caret()).unwrap_or(0);
+    let (text, caret) = edit(&draft, caret);
+    let caret = i32::try_from(caret).unwrap_or(i32::MAX);
+    if second {
+        split.set_draft(text.into());
+    } else {
+        w.set_draft(text.into());
+    }
+    // Read by the next insert at once, before the composer reports its cursor.
+    store.set_caret(caret);
+    store.set_place(caret);
+    store.set_place_tick(store.get_place_tick() + 1);
+    let weak = w.as_weak();
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        if let Some(w) = weak.upgrade() {
+            let text = if second {
+                w.global::<SplitStore>().get_draft()
+            } else {
+                w.get_draft()
+            };
+            w.invoke_draft_edited(text);
+        }
+    });
 }
 
 #[cfg(test)]

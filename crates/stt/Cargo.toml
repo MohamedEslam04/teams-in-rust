@@ -42,3 +42,10 @@ required-features = ["engine"]
 name = "runner"
 path = "tests/runner.rs"
 required-features = ["engine"]
+
+# A whole dictation against `stt-fake-helper`, alone in its binary: it points HOME and the temp
+# folders at an empty directory and checks it stays empty.
+[[test]]
+name = "dictation"
+path = "tests/dictation.rs"
+required-features = ["engine"]

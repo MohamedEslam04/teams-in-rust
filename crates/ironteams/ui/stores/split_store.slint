@@ -1,14 +1,34 @@
 // Split view: a second chat in a pane right of the open one, inside the main window. Rust fills it
-// (src/ui/split.rs) through the pop-out window's path; the pane sends `MediaStore` "split-send"
-// and "split-close". Nothing of it is kept across restarts.
+// (src/ui/split.rs) through the pop-out window's path; the pane's message box is the main
+// composer, which sends `MediaStore` "split-send", and its X sends "split-close". Nothing of it is
+// kept across restarts.
 import { Msg } from "../tokens/types.slint";
 
 export global SplitStore {
     in-out property <bool> open;
     in-out property <string> conv-id;
     in-out property <string> title;
+    // The header's picture, as the open chat's header draws it: the photo, or the initials on
+    // `color`; `kind` is the engine's ("chat", "group", "meeting", ...); a 1:1 chat's other
+    // `person` and their `presence` (the dot).
+    in-out property <image> avatar;
+    in-out property <bool> has-avatar;
+    in-out property <string> initials;
+    in-out property <color> color;
+    in-out property <string> kind;
+    in-out property <string> person;
+    in-out property <string> presence;
+    // The AI access chip of the chat (src/ui/popout.rs `sync_ai_access`).
+    in-out property <bool> ai-available;
+    in-out property <string> ai-level: "blocked";
+    in-out property <string> ai-paused-text;
     in-out property <[Msg]> messages;
     in-out property <string> draft;
+    // Rust bumps it to put the box's cursor at the end of its text (a draft was put back).
+    in-out property <int> cursor-tick;
+    // "Mark as important" and Urgent of the pane's box, sent with its next message.
+    in-out property <bool> important;
+    in-out property <bool> urgent;
     // Bumped when a chat opens in the pane: its list goes to the newest message.
     in-out property <int> scroll-tick;
     // Bumped to put the keyboard focus in the pane's box.

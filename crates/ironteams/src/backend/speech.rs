@@ -68,6 +68,8 @@ const GPU_FAILURES_OFF: u32 = 3;
 /// The running job: the segments received so far and the share of the audio done.
 pub(super) struct Running {
     key: String,
+    /// Its media URL, to queue it again when dictation takes the Whisper slot.
+    url: String,
     segments: Vec<Segment>,
     progress: u8,
     /// Set by Cancel and at quit; the job's loop then kills the helper.
@@ -117,6 +119,7 @@ impl Queue {
         let cancel = Arc::new(AtomicBool::new(false));
         self.running = Some(Running {
             key: key.clone(),
+            url: url.clone(),
             segments: Vec::new(),
             progress: 0,
             job_cancel: cancel.clone(),
@@ -138,6 +141,23 @@ impl Queue {
             }
             None => false,
         }
+    }
+
+    /// Dictation takes the Whisper slot: the running job is stopped (its helper is killed) and
+    /// goes back to the front of the waiting list, so it runs first once dictation ends. A stop is
+    /// not a failure: nothing is stored and no GPU failure is counted. Whether one was running.
+    pub(super) fn preempt(&mut self) -> bool {
+        let Some(r) = self.running.as_ref() else {
+            return false;
+        };
+        // Already being stopped by its Cancel: it is not put back.
+        if r.job_cancel.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        if !self.is_waiting(&r.key) {
+            self.waiting.push_front((r.key.clone(), r.url.clone()));
+        }
+        true
     }
 
     /// The running job of `key` ended.
@@ -224,6 +244,8 @@ pub(super) struct State {
     queue: Queue,
     /// Keys whose last job failed, with the row's error text. Memory only.
     failed: HashMap<String, String>,
+    /// Dictation holds the Whisper slot: no transcript job starts (`backend/dictation.rs`).
+    dictating: bool,
 }
 
 impl State {
@@ -626,7 +648,7 @@ fn prepare(layout: &Layout, bytes: &[u8]) -> Result<Prepared, String> {
     })
 }
 
-fn spec(layout: &Layout, pick: Pick, threads: usize) -> JobSpec {
+pub(super) fn spec(layout: &Layout, pick: Pick, threads: usize) -> JobSpec {
     JobSpec {
         helper: layout.helper(pick.build),
         model: layout.model_file(&pins::MODEL),
@@ -746,9 +768,18 @@ impl Engine {
         self.speech.lock().unwrap().queue.stop_all();
     }
 
-    /// Starts the next waiting job when none runs; when it ends, the one after.
+    /// Starts the next waiting job when none runs and dictation does not hold the Whisper slot;
+    /// when it ends, the one after.
     fn speech_next(self: &Arc<Self>) {
-        let Some((key, url, cancel)) = self.speech.lock().unwrap().queue.start_next() else {
+        let next = {
+            let mut st = self.speech.lock().unwrap();
+            if st.dictating {
+                None
+            } else {
+                st.queue.start_next()
+            }
+        };
+        let Some((key, url, cancel)) = next else {
             return;
         };
         self.mark(|d| d.messages = true);
@@ -897,6 +928,36 @@ impl Engine {
         self.mark(|d| d.messages = true);
     }
 
+    /// Dictation takes the Whisper slot, so one model runs at a time: no transcript job starts
+    /// until it ends, and the running one stops and waits at the front of the queue.
+    pub(super) fn speech_hold_for_dictation(&self) {
+        let preempted = {
+            let mut st = self.speech.lock().unwrap();
+            st.dictating = true;
+            st.queue.preempt()
+        };
+        if preempted {
+            tracing::info!("speech: a transcript job waits for dictation");
+            self.mark(|d| d.messages = true);
+        }
+    }
+
+    /// Dictation ended: the queue goes on.
+    pub(super) fn speech_release_from_dictation(self: &Arc<Self>) {
+        self.speech.lock().unwrap().dictating = false;
+        self.speech_next();
+    }
+
+    /// A transcript job's helper still runs (a stopped one until it has ended).
+    pub(super) fn speech_job_running(&self) -> bool {
+        self.speech.lock().unwrap().queue.running.is_some()
+    }
+
+    /// Every file of speech to text is in place.
+    pub(super) fn speech_installed(&self) -> bool {
+        self.speech.lock().unwrap().install.installed()
+    }
+
     /// How many transcripts are stored; 0 when the file is missing or unreadable.
     pub(super) async fn count_transcripts(&self) -> u64 {
         let Some(path) = self.transcripts_path() else {
@@ -958,6 +1019,7 @@ impl Engine {
         let mut st = self.speech.lock().unwrap();
         st.queue.running = Some(Running {
             key: key.into(),
+            url: String::new(),
             segments: segments
                 .iter()
                 .enumerate()

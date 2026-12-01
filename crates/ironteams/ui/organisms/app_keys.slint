@@ -3,6 +3,7 @@
 // and wraps the window's content (`@children`).
 import { AppsStore } from "../stores/apps_store.slint";
 import { ChannelStore } from "channel_posts.slint";
+import { DictationStore } from "dictation.slint";
 import { DirectCallStore } from "call_incoming.slint";
 import { EditStore } from "../stores/edit_store.slint";
 import { FindStore } from "../stores/find_store.slint";
@@ -70,6 +71,16 @@ export component AppKeys inherits FocusScope {
     // Shift+Esc marks every chat read, wherever the focus is. The Activity view handles it
     // itself (marks every Activity item read).
     capture-key-pressed(event) => {
+        // A running dictation takes Esc (it throws it away) and Ctrl+Shift+S (it stops listening)
+        // before the pickers, the pane, the thread and the reply, wherever the focus is.
+        if DictationStore.state != "idle" && event.text == Key.Escape && !event.modifiers.shift {
+            DictationStore.cancel();
+            return accept;
+        }
+        if DictationStore.state != "idle" && event.modifiers.control && event.modifiers.shift && (event.text == "S" || event.text == "s") {
+            DictationStore.toggle();
+            return accept;
+        }
         // E over one of my messages edits it while the composer has the focus but holds no text:
         // there it would only type an "e" (a text box that holds text keeps its letters).
         if root.composer-focused && root.composer-empty && MessagePointer.edit-id != "" && !root.menu-open && ShortcutApi.edit-key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) {
