@@ -17,6 +17,8 @@ export global OngoingCallStore {
     in property <string> chat-id;
     // A call is going on.
     in property <bool> live;
+    // We are in that call already: the strip shows it without Join.
+    in property <bool> joined;
     // How long it has run ("04:05"); "" when its start is unknown.
     in property <string> elapsed;
     // The people drawn (at most five).

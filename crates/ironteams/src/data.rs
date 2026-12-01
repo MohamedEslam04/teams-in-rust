@@ -171,6 +171,8 @@ pub struct OngoingCallData {
     pub chat_id: String,
     /// A call is going on (else the strip is hidden).
     pub live: bool,
+    /// We are in it: the strip offers no Join.
+    pub joined: bool,
     /// How long it has run (`04:05`); "" when its start is unknown.
     pub elapsed: String,
     /// The people drawn (at most `ongoing_call::AVATARS_SHOWN`).

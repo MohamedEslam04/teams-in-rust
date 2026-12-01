@@ -89,3 +89,87 @@ fn an_ended_call_shows_no_strip() {
     assert!(find_label(&h.app, "Call in progress").is_empty());
     assert!(join_buttons(&h.app).is_empty());
 }
+
+const DM: &str =
+    "19:00000000-0000-0000-0000-000000000001_00000000-0000-0000-0000-000000000002@unq.gbl.spaces";
+const BO: &str = "8:orgid:00000000-0000-0000-0000-000000000003";
+
+/// A connected 1:1 call of `chat` with Ada, run by a fake driver.
+fn in_call_of(h: &Harness, chat: &str) -> crate::backend::call::FakeDriver {
+    use crate::backend::call::{CallKind, FakeDriver};
+    let fake = FakeDriver::manual();
+    h.engine.calls.set_driver(std::sync::Arc::new(fake.clone()));
+    assert!(h.engine.calls.adopt_fake(
+        &fake,
+        CallKind::Direct {
+            peer_name: "Ada Example".into(),
+            chat_id: chat.into(),
+        },
+    ));
+    fake
+}
+
+#[test]
+fn the_strip_of_a_call_we_are_in_offers_no_join() {
+    let h = harness_with(vec![call_event("c1", 65, STARTED)]);
+    assert_eq!(join_buttons(&h.app).len(), 1, "not in it yet");
+    in_call_of(&h, GROUP);
+    h.select(GROUP);
+    let s = h.app.global::<OngoingCallStore>();
+    assert!(s.get_live() && s.get_joined());
+    assert!(!find_label(&h.app, "Call in progress").is_empty());
+    assert!(
+        join_buttons(&h.app).is_empty(),
+        "we are in this call already"
+    );
+}
+
+#[test]
+fn the_one_on_one_chat_our_call_moved_away_from_shows_no_strip() {
+    let h = harness_with(vec![]);
+    h.engine.test_store(|st| {
+        st.upsert_conversation(&ConversationRow {
+            id: DM.into(),
+            kind: ConvKind::OneOnOne,
+            title: "Ada Example".into(),
+            team_id: None,
+            team_name: None,
+            last_activity_ms: teams_proto::time::now_ms(),
+            last_preview: String::new(),
+            unread: false,
+            favorite: false,
+            read_horizon_ms: 0,
+        })
+        .unwrap();
+        let mut r = call_event("c1", 65, STARTED);
+        r.conversation_id = DM.into();
+        st.upsert_message(&r).unwrap();
+    });
+    let fake = in_call_of(&h, DM);
+    h.select(DM);
+    let s = h.app.global::<OngoingCallStore>();
+    assert!(s.get_live() && s.get_joined(), "the 1:1 chat's own call");
+    h.engine.calls.set_group_chats(|_| {
+        Box::pin(async { Ok((GROUP.to_owned(), "Ada Example, Bo Example".to_owned())) })
+    });
+    h.engine.calls.test_found(vec![crate::backend::call::Found {
+        mri: BO.into(),
+        name: "Bo Example".into(),
+        subtitle: String::new(),
+    }]);
+    h.runner()(crate::backend::Cmd::Call(
+        crate::backend::call::CallCmd::Invite(BO.into()),
+    ));
+    assert_eq!(fake.calls(), [format!("add {BO} in {GROUP}")]);
+    // The 1:1 chat's messages still start the call and never end it: it is the group chat's now.
+    h.select(GROUP);
+    h.select(DM);
+    assert!(!h.app.global::<OngoingCallStore>().get_live());
+    assert!(join_buttons(&h.app).is_empty());
+    h.select(GROUP);
+    let s = h.app.global::<OngoingCallStore>();
+    assert!(
+        s.get_live() && s.get_joined(),
+        "the group chat shows the call we are in"
+    );
+}

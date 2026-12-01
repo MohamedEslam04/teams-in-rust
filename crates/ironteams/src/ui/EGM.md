@@ -24,7 +24,7 @@ Files:
 - `model_sync.rs`: Updates a list model in place: `patch` writes only the rows whose fingerprint changed, inserts older rows above and adds newer ones below; `is_shown`, `Synced`, `Print`. Used by `channels.rs`, `popout.rs`, `split.rs` and the chat lists in `ui.rs`.
 - `motion.rs`: Sets TypingStore names and chats models for the typing indicator and list-row dots.
 - `palette.rs`: Command palette ranking (score/rank), recent-actions list, row building with list geometry, wired to PaletteApi callbacks.
-- `ongoing_call.rs`: `UiHandle::ongoing_call` and `ongoing_call_elapsed` fill `OngoingCallStore`, the header's live-call strip.
+- `ongoing_call.rs`: `UiHandle::ongoing_call` and `ongoing_call_elapsed` fill `OngoingCallStore` (incl. `joined`: we are in that call, so no Join), the header's live-call strip.
 - `people.rs`: UiHandle methods filling the PeopleStore global: mention picker, new chat, participants, profile card, org chart, own presence, pins, receipts.
 - `popout.rs`: Single pop-out ChatWindow (thread-local) sharing the main window's callbacks; follows the look Settings applies (popout_apply_look), shows/updates messages; `patch_rows` (shared with `split.rs`).
 - `split.rs`: Split view: a second chat in the main window's pane right of the open one (`SplitStore`); open, messages, close.

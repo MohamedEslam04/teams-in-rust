@@ -1,7 +1,7 @@
 // The live-call strip of a chat or channel header, as in Teams: a red live dot, how long the
 // call has run, the faces of who is known to be in it (overlapping, five at most, then "+N"; a
-// click lists their names) and Join. The header draws it only while `OngoingCallStore` says a
-// call goes on in `chat-id`.
+// click lists their names) and Join (none while we are in the call). The header draws it only
+// while `OngoingCallStore` says a call goes on in `chat-id`.
 import { Avatar } from "../atoms/avatar.slint";
 import { CallStore } from "../stores/call_store.slint";
 import { OngoingCallStore } from "../stores/ongoing_call_store.slint";
@@ -142,8 +142,8 @@ export component OngoingCallStrip inherits Rectangle {
             }
         }
         // A meeting chat joins as its header's Join always did; any other conversation through
-        // what its call's live state offers (`backend/ongoing_call.rs`).
-        MeetingJoinButton {
+        // what its call's live state offers (`backend/ongoing_call.rs`). Not while we are in it.
+        if !OngoingCallStore.joined: MeetingJoinButton {
             live: true;
             clicked => { CallStore.command(CallStore.is-meeting-chat(root.chat-id) ? "join-chat" : "join-ongoing", root.chat-id); }
         }
