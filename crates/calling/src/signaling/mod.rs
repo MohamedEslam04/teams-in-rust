@@ -1012,6 +1012,86 @@ mod tests {
         assert!(!retries_on_lost_connection("add_participant"));
     }
 
+    // A keep-alive that met a dropped pooled connection ended `run_keep_alive` for good, and
+    // the service ended the call once the interval lapsed with no keep-alive.
+    #[test]
+    fn a_keep_alive_on_a_lost_connection_is_sent_again() {
+        assert!(retries_on_lost_connection("keep_alive"));
+    }
+
+    // Throttled (429) or not reached by a gateway (502, 503, 504): the service did not take the
+    // request, so the in-call requests it takes the same way twice are sent once more.
+    #[test]
+    fn a_throttled_or_unreached_in_call_request_is_sent_again() {
+        let second = Duration::from_secs(1);
+        for status in [429, 502, 503, 504] {
+            assert_eq!(
+                resend_wait("update_endpoint_state", status, None),
+                Some(second),
+                "{status}"
+            );
+        }
+        assert_eq!(
+            resend_wait("media_answer", 503, Some(Duration::from_secs(3))),
+            Some(Duration::from_secs(3))
+        );
+        // A wait longer than a call can hold a request for: not sent again.
+        assert_eq!(
+            resend_wait("media_answer", 429, Some(Duration::from_secs(60))),
+            None
+        );
+        // A 500 may have been taken; a 4xx will be refused again.
+        assert_eq!(resend_wait("keep_alive", 500, None), None);
+        assert_eq!(resend_wait("keep_alive", 404, None), None);
+        // Placing a call or adding a person is never repeated.
+        assert_eq!(resend_wait("place_call", 503, None), None);
+        assert_eq!(resend_wait("add_participant", 429, None), None);
+    }
+
+    // One failed keep-alive ended the call's keep-alive for good (`run_keep_alive` returned):
+    // a transient failure is sent again while the service's interval since the last keep-alive
+    // it took has room; a refusal (the conversation is gone) ends it.
+    #[test]
+    fn a_failed_keep_alive_is_sent_again_while_the_interval_has_room() {
+        let unavailable = Error::Status {
+            op: "keep_alive",
+            status: 503,
+            body: String::new(),
+        };
+        let gone = Error::Status {
+            op: "keep_alive",
+            status: 404,
+            body: String::new(),
+        };
+        // Default interval 2700 s, the keep-alive went at 2430 s: 270 s of room.
+        let at = Duration::from_secs(2430);
+        assert_eq!(
+            keep_alive_retry(&unavailable, None, at),
+            Some(KEEP_ALIVE_RETRY)
+        );
+        assert_eq!(keep_alive_retry(&gone, None, at), None);
+        assert_eq!(
+            keep_alive_retry(&Error::Protocol("no keep-alive link".into()), None, at),
+            None
+        );
+        // The interval has lapsed: too late.
+        assert_eq!(
+            keep_alive_retry(&unavailable, None, Duration::from_secs(2700)),
+            None
+        );
+        // A short interval (60 s, sent at 54 s) waits half of what is left.
+        assert_eq!(
+            keep_alive_retry(&unavailable, Some(60), Duration::from_secs(54)),
+            Some(Duration::from_secs(3))
+        );
+        assert!(transient(&Error::Status {
+            op: "keep_alive",
+            status: 401,
+            body: String::new(),
+        }));
+        assert!(!transient(&gone));
+    }
+
     #[test]
     fn an_error_chain_is_one_line() {
         #[derive(Debug)]

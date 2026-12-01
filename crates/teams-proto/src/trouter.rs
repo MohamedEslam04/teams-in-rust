@@ -468,6 +468,26 @@ mod tests {
         assert_eq!(parse_frame("x::"), None);
     }
 
+    // A socket.io v0 heartbeat is answered with one; nothing else is answered this way.
+    #[test]
+    fn a_heartbeat_is_answered() {
+        assert_eq!(heartbeat_reply(&parse_frame("2::").unwrap()), Some("2::"));
+        assert_eq!(heartbeat_reply(&parse_frame("1::").unwrap()), None);
+        assert_eq!(heartbeat_reply(&parse_frame("6:::3+[]").unwrap()), None);
+    }
+
+    // A half-open socket (a network change, a suspend) got no error until the kernel gave up,
+    // minutes later ("Connection timed out (os error 110)", live 2026-12-01), and every push
+    // meanwhile was lost. Our pings are acked every 30 s, so a connection that has heard nothing
+    // for longer than three of them is dead.
+    #[test]
+    fn a_connection_silent_past_three_pings_is_dead() {
+        assert!(!is_silent(Duration::from_secs(31)));
+        assert!(!is_silent(SILENCE_LIMIT));
+        assert!(is_silent(SILENCE_LIMIT + Duration::from_secs(1)));
+        assert!(SILENCE_LIMIT > 3 * PING_EVERY);
+    }
+
     fn gz(s: &str) -> String {
         let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         e.write_all(s.as_bytes()).unwrap();
