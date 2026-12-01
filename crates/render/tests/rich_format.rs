@@ -875,7 +875,11 @@ fn markdown_blocks_to_rich() {
                     item("b")
                 ]
             )),
-            RichBlock::List(list(true, vec![item("c")])),
+            // A list typed from 3 keeps its number (it is sent with `start`).
+            RichBlock::List(RichList {
+                start: Some(3),
+                ..list(true, vec![item("c")])
+            }),
             code(Some("rust"), "fn x() {}"),
             RichBlock::Rule,
         ]
