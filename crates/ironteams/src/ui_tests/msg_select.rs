@@ -369,13 +369,16 @@ fn dragging_past_the_top_of_the_list_scrolls_it_and_selects_on() {
     let reached = sel.get_focus();
     for _ in 0..30 {
         testing::mock_elapsed_time(Duration::from_millis(16));
+        // A frame: the list builds the rows that scrolled into view (drawing does it in the app).
+        let _ = texts(&app);
     }
     assert!(sel.get_active());
     assert!(
         sel.get_focus() < reached,
-        "the list scrolled up under the pointer: focus {} then {}",
+        "the list scrolled up under the pointer: focus {} then {} (at the bottom: {})",
         reached,
-        sel.get_focus()
+        sel.get_focus(),
+        app.get_at_bottom()
     );
 }
 
