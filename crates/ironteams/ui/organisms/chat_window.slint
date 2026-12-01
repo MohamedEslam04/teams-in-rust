@@ -7,6 +7,7 @@ import { Msg } from "../tokens/types.slint";
 import { ChatColumn } from "chat_column.slint";
 import { ReactionCard } from "reaction_card.slint";
 import { ReactionHover } from "../atoms/reaction_hover.slint";
+import { MsgSelect } from "../stores/msg_select_store.slint";
 
 export component ChatWindow inherits Window {
     in property <string> conv-id;
@@ -35,20 +36,32 @@ export component ChatWindow inherits Window {
     default-font-size: 14px * Theme.font-scale;
     default-font-family: Theme.font-ui;
 
-    column := ChatColumn {
-        width: root.width;
-        height: root.height;
-        chat-title: root.chat-title;
-        messages: root.messages;
-        draft <=> root.draft;
-        scroll-tick: root.scroll-tick;
-        send(t) => { root.send(t); }
-        react(id, k) => { root.react(id, k); }
-        open-url(u) => { root.open-url(u); }
-        ai-available: root.ai-available;
-        ai-level: root.ai-level;
-        ai-paused-text: root.ai-paused-text;
-        ai-set-level(l) => { root.ai-set-level(l); }
+    // The window's keys for a selection across messages (`MsgSelect`): Ctrl+C copies it, Esc
+    // clears it, typing in the box clears it. The main window's are in `AppKeys`.
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if MsgSelect.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, column.typing) {
+                return accept;
+            }
+            reject
+        }
+        column := ChatColumn {
+            width: root.width;
+            height: root.height;
+            chat-title: root.chat-title;
+            messages: root.messages;
+            draft <=> root.draft;
+            scroll-tick: root.scroll-tick;
+            send(t) => { root.send(t); }
+            react(id, k) => { root.react(id, k); }
+            open-url(u) => { root.open-url(u); }
+            ai-available: root.ai-available;
+            ai-level: root.ai-level;
+            ai-paused-text: root.ai-paused-text;
+            ai-set-level(l) => { root.ai-set-level(l); }
+        }
     }
 
     // Who reacted, under the chip being hovered.

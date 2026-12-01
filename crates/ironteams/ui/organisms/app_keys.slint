@@ -8,6 +8,7 @@ import { EditStore } from "../stores/edit_store.slint";
 import { FindStore } from "../stores/find_store.slint";
 import { ListStore } from "lists.slint";
 import { MessagePointer } from "message_row.slint";
+import { MsgSelect } from "../stores/msg_select_store.slint";
 import { PaletteStore } from "../stores/palette_store.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
@@ -70,6 +71,11 @@ export component AppKeys inherits FocusScope {
     // Shift+Esc marks every chat read, wherever the focus is. The Activity view handles it
     // itself (marks every Activity item read).
     capture-key-pressed(event) => {
+        // A selection across messages: Ctrl+C copies it and Esc clears it wherever the focus is
+        // (the text the drag started in has it, or the composer); typing in the composer clears it.
+        if MsgSelect.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, root.typing-in-composer) {
+            return accept;
+        }
         // E over one of my messages edits it while the composer has the focus but holds no text:
         // there it would only type an "e" (a text box that holds text keeps its letters).
         if root.composer-focused && root.composer-empty && MessagePointer.edit-id != "" && !root.menu-open && ShortcutApi.edit-key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta) {

@@ -31,6 +31,7 @@ mod media_data;
 mod mention;
 #[cfg(test)]
 mod message_corpus_tests;
+mod msg_select;
 #[cfg(not(target_os = "linux"))]
 mod native_tray;
 mod offline_start;
@@ -1045,6 +1046,8 @@ fn main() -> anyhow::Result<()> {
         let weak = window.as_weak();
         let cursor = std::cell::Cell::new(slint::LogicalPosition::default());
         let shortcuts = key_layout::Shortcuts::default();
+        // The left button for selecting across messages (`msg_select`).
+        let left = msg_select::Pointer::default();
         window.window().on_winit_window_event(move |win, event| {
             // Ctrl+V and every other shortcut by the key's place on a non-Latin layout.
             if shortcuts.event(win, event) == EventResult::PreventDefault {
@@ -1053,14 +1056,22 @@ fn main() -> anyhow::Result<()> {
             if let WindowEvent::CursorMoved { position, .. } = event {
                 let p = position.to_logical::<f32>(f64::from(win.scale_factor()));
                 cursor.set(slint::LogicalPosition::new(p.x, p.y));
+                if let Some(w) = weak.upgrade() {
+                    left.moved(&w.global::<MsgSelect>(), cursor.get());
+                }
             }
             if let WindowEvent::MouseInput {
                 state: ElementState::Pressed,
+                button,
                 ..
             } = event
                 && let Some(w) = weak.upgrade()
             {
                 pointer_pressed(&w, cursor.get());
+                // After `pointer_pressed`: a press outside the message menu has closed it.
+                if *button == MouseButton::Left {
+                    left.pressed(&w.global::<MsgSelect>(), cursor.get(), w.get_menu_open());
+                }
             }
             if let WindowEvent::MouseInput {
                 state: ElementState::Released,
@@ -1071,12 +1082,15 @@ fn main() -> anyhow::Result<()> {
             {
                 right_click_released(&w);
             }
+            // A drag (a text selection) is no click: the text keeps the focus, so its selection
+            // stays for Ctrl+C.
             if let WindowEvent::MouseInput {
                 state: ElementState::Released,
                 button: MouseButton::Left,
                 ..
             } = event
                 && let Some(w) = weak.upgrade()
+                && !left.released(&w.global::<MsgSelect>())
             {
                 left_click_released(&w);
             }

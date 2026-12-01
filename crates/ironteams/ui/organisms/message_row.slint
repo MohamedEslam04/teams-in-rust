@@ -18,6 +18,8 @@ import { DeliveryMark } from "../molecules/delivery_mark.slint";
 import { FadeImage, Motion, PopIn } from "../tokens/motion.slint";
 import { ImageItem, PostBlock, ReaderItem } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { MsgSelect } from "../stores/msg_select_store.slint";
+import { MessageText } from "../atoms/message_text.slint";
 
 // Right clicks the window saw (`main.rs` counts them). The words of a message are selectable
 // text, which takes the press, as do its links and buttons, so the row's own `pointer-event`
@@ -269,6 +271,30 @@ export component MessageRow inherits TouchArea {
             self.claimed-edit-id = "";
         }
     }
+    // Selecting across messages (`MsgSelect`): the list the row is in ("" keeps it out: channel
+    // posts, Activity), its row in that list, and the bottom of the list's visible area
+    // (window coordinates, as `pane-top`).
+    in property <string> sel-list;
+    in property <int> sel-index: -1;
+    in property <length> pane-bottom: 1000000px;
+    // A press on the message (not on its hover bar) starts a selection here.
+    property <bool> sel-pressed: MsgSelect.pressed && root.sel-list != "" && root.has-hover && !root.bar-hover && !root.select-mode && !root.editing-here;
+    changed sel-pressed => {
+        if self.sel-pressed { MsgSelect.start(root.sel-list, root.sel-index); }
+    }
+    // During a drag from a row of this list, the row under the pointer is the selection's other
+    // end. The pointer is held inside the list's visible area, so above or below the list it
+    // names the row at that edge (the list scrolls towards it, `MessagePane`).
+    property <length> sel-y: max(root.pane-top, min(root.pane-bottom - 1px, MsgSelect.py));
+    property <int> sel-under: MsgSelect.dragging && root.sel-list != "" && MsgSelect.list == root.sel-list && root.sel-y >= root.absolute-position.y && root.sel-y < root.absolute-position.y + root.height ? root.sel-index : -1;
+    changed sel-under => {
+        if self.sel-under >= 0 { MsgSelect.reach(self.sel-under); }
+    }
+    // Inside the selection: the words are selected whole (`MessageText`) and the row is tinted.
+    // The words get the message's id, not a bool: the list reuses a row for another message,
+    // whose words must be selected again.
+    property <bool> in-sel: MsgSelect.active && root.sel-list != "" && MsgSelect.list == root.sel-list && root.sel-index >= min(MsgSelect.anchor, MsgSelect.focus) && root.sel-index <= max(MsgSelect.anchor, MsgSelect.focus);
+    property <string> sel-id: root.in-sel ? root.m.id : "";
     // "More reactions" and the "…" menu, anchored at window coordinates.
     callback more-reactions(length, length);
     callback menu(length, length);
@@ -338,6 +364,8 @@ export component MessageRow inherits TouchArea {
     }
 
     if root.m.selected: Rectangle { background: Theme.accent-wash; }
+    // Inside a selection across messages (`MsgSelect`).
+    if root.in-sel: sel-wash := Rectangle { background: Theme.accent-wash; }
     // The row a jump from the pinned banner landed on.
     if root.m.flash: Rectangle { background: Theme.accent-tint; }
 
@@ -546,7 +574,7 @@ export component MessageRow inherits TouchArea {
                         open-url(u) => { root.open-url(u); }
                     }
 
-                    if !root.m.deleted && root.m.plain != "" && (root.m.card.length == 0 || root.m.headline != "") && root.m.parts.length == 0 && !root.by-blocks && !root.editing-here: StyledText {
+                    if !root.m.deleted && root.m.plain != "" && (root.m.card.length == 0 || root.m.headline != "") && root.m.parts.length == 0 && !root.by-blocks && !root.editing-here: MessageText {
                         text: root.m.body;
                         // The layout would keep the bubble as wide as the longest word (a URL, a path);
                         // with no minimum the text wraps inside the bubble, breaking such a word.
@@ -554,9 +582,9 @@ export component MessageRow inherits TouchArea {
                         default-color: Theme.fg;
                         default-font-size: 14px * Theme.font-scale;
                         link-color: Theme.accent;
-                        selectable: true;
+                        selected-id: root.sel-id;
                         horizontal-alignment: root.m.rtl ? right : left;
-                        link-clicked(url) => { root.open-url(url); }
+                        open-link(url) => { root.open-url(url); }
                     }
 
                     // A text with code blocks, tables or pictures between its lines: its runs of
@@ -564,15 +592,15 @@ export component MessageRow inherits TouchArea {
                     if !root.m.deleted && root.m.plain != "" && (root.m.card.length == 0 || root.m.headline != "") && root.m.parts.length > 0 && !root.by-blocks && !root.editing-here: VerticalLayout {
                         spacing: 6px;
                         for p in root.m.parts: VerticalLayout {
-                            if !p.is-code && !p.is-images && !p.is-table: StyledText {
+                            if !p.is-code && !p.is-images && !p.is-table: MessageText {
                                 text: p.body;
                                 min-width: 0px;
                                 default-color: Theme.fg;
                                 default-font-size: 14px * Theme.font-scale;
                                 link-color: Theme.accent;
-                                selectable: true;
+                                selected-id: root.sel-id;
                                 horizontal-alignment: p.rtl ? right : left;
-                                link-clicked(url) => { root.open-url(url); }
+                                open-link(url) => { root.open-url(url); }
                             }
                             if p.is-code: CodeBlock {
                                 code: p.code;

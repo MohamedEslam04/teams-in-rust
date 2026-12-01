@@ -62,6 +62,7 @@ mod message_toast;
 mod message_ui;
 mod motion;
 mod msg_extras;
+mod msg_select;
 mod not_member;
 mod ongoing_call;
 pub(crate) mod overflow;

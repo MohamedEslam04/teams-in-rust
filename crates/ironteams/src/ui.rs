@@ -645,6 +645,7 @@ pub fn install_local(window: &AppWindow) {
     palette::wire(window);
     find::wire(window);
     message_toast::install_local(window);
+    crate::msg_select::wire(window);
     window.set_picker_items(picker_model("", window.get_skin_tone()));
     let weak = window.as_weak();
     window.on_picker_search(move |q| {
