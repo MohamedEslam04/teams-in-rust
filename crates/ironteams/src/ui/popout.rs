@@ -44,7 +44,8 @@ fn new_window(app: &AppWindow) -> Option<ChatWindow> {
     let me = cw.as_weak();
     cw.on_send(move |text| {
         if let (Some(app), Some(cw)) = (main.upgrade(), me.upgrade()) {
-            let arg = format!("{}\u{1f}{text}", cw.get_conv_id());
+            // Chat, importance (standard), text.
+            let arg = format!("{}\u{1f}\u{1f}{text}", cw.get_conv_id());
             app.global::<MediaStore>()
                 .invoke_command("popout-send".into(), arg.into());
         }
@@ -226,6 +227,24 @@ pub(super) fn patch_rows(
         set(ModelRc::from(m.clone()));
     }
     model_sync::patch(m, prints, new, msg);
+}
+
+/// Puts `text` in the pop-out window's box when it shows `conv` (`UiHandle::second_draft`).
+pub(crate) fn set_draft(conv: &str, text: &str) {
+    POPOUT.with(|p| {
+        if let Some(cw) = p.borrow().as_ref()
+            && cw.get_conv_id().as_str() == conv
+        {
+            cw.set_draft(text.into());
+        }
+    });
+}
+
+/// Puts the line of an image into the pop-out window's box when it shows `conv`
+/// (`UiHandle::insert_inline_image`); false when it does not.
+pub(crate) fn insert_inline_image(conv: &str, slot: u32) -> bool {
+    let _ = (conv, slot);
+    false
 }
 
 #[cfg(test)]

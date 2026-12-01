@@ -1,5 +1,7 @@
 //! Per-chat drafts: the unsent text and reply target are written to the store shortly after an
-//! edit, and put back in the composer when the chat is opened again (also after a restart).
+//! edit, and put back in the composer when the chat is opened again (also after a restart). The
+//! split pane's and the pop-out window's boxes keep drafts of their own chats the same way: the
+//! draft is that of the box in use (`View.compose_to`).
 
 use super::Engine;
 use crate::support::inline_images;
@@ -19,15 +21,45 @@ pub(super) fn reply_preview(r: &MessageRow) -> String {
 }
 
 impl Engine {
-    /// The composer text changed. Edits to a sent message and thread replies are not drafts.
+    /// The text of the message box in use changed. Edits to a sent message and thread replies
+    /// are not drafts.
     pub(super) fn draft_edited(self: &Arc<Self>, text: String) {
         self.prune_mentions(&text);
-        {
-            let mut v = self.view.lock().unwrap();
-            if v.editing.is_some() || v.thread_root.is_some() || v.current.is_none() {
+        let (conv, other) = {
+            let v = self.view.lock().unwrap();
+            // While a sent message is edited its editor reports its text too: never a draft.
+            if v.editing.is_some() || (v.compose_to.is_none() && v.thread_root.is_some()) {
                 return;
             }
+            let Some(conv) = v.compose_conv() else {
+                return;
+            };
+            let other = v.draft_dirty && v.draft_conv.as_deref() != Some(conv.as_str());
+            (conv, other)
+        };
+        // Another box's text not written yet goes first, before this one takes its place.
+        if other {
+            self.flush_draft();
+        }
+        {
+            let mut v = self.view.lock().unwrap();
+            v.draft_conv = Some(conv);
             v.draft_text = text;
+        }
+        self.schedule_draft_save();
+    }
+
+    /// Puts `text` back in a message box (`to` as in `send_from`) when what was sent from it could
+    /// not go out, and keeps it as the draft of its chat `conv`.
+    pub(super) fn put_back_draft(self: &Arc<Self>, to: Option<&str>, conv: &str, text: String) {
+        {
+            let mut v = self.view.lock().unwrap();
+            v.draft_conv = Some(conv.to_owned());
+            v.draft_text = text.clone();
+        }
+        match to {
+            Some(c) => self.ui.second_draft(c.to_owned(), text),
+            None => self.ui.set_draft(text),
         }
         self.schedule_draft_save();
     }
@@ -36,7 +68,7 @@ impl Engine {
     pub(super) fn schedule_draft_save(self: &Arc<Self>) {
         let generation = {
             let mut v = self.view.lock().unwrap();
-            if v.current.is_none() {
+            if v.draft_conv.is_none() {
                 return;
             }
             v.draft_dirty = true;
@@ -60,10 +92,13 @@ impl Engine {
                 return;
             }
             v.draft_dirty = false;
-            let Some(conv) = v.current.clone() else {
+            let Some(conv) = v.draft_conv.clone() else {
                 return;
             };
-            let reply = v.reply_to.as_ref().map(|r| r.id.clone());
+            // The reply bar is the open chat's box's.
+            let reply = (v.current.as_ref() == Some(&conv))
+                .then(|| v.reply_to.as_ref().map(|r| r.id.clone()))
+                .flatten();
             (conv, v.draft_text.clone(), reply)
         };
         let saved = self
@@ -81,14 +116,25 @@ impl Engine {
     pub(super) fn clear_draft(&self, conv: &str) {
         {
             let mut v = self.view.lock().unwrap();
-            v.draft_text.clear();
-            v.draft_dirty = false;
-            v.draft_gen += 1;
+            // A pending write of another chat's draft still happens.
+            if v.draft_conv.as_deref().is_none_or(|c| c == conv) {
+                v.draft_text.clear();
+                v.draft_dirty = false;
+                v.draft_gen += 1;
+            }
         }
         if let Err(err) = self.store.lock().unwrap().set_draft(conv, "", None) {
             tracing::warn!(%err, "clearing draft failed");
         }
         self.mark(|d| d.chats = true);
+    }
+
+    /// The stored draft text of `conv`, without the lines of images that are no longer in memory.
+    pub(super) fn stored_draft_text(&self, conv: &str) -> String {
+        let draft = self.store.lock().unwrap().draft(conv).ok().flatten();
+        let text = draft.map(|d| d.text).unwrap_or_default();
+        let live = self.inline_slots(conv);
+        inline_images::drop_dead(&text, |s| live.contains(&s))
     }
 
     /// Puts the stored draft of `conv` (the new current chat) in the composer.
@@ -109,6 +155,7 @@ impl Engine {
         {
             let mut v = self.view.lock().unwrap();
             v.draft_text = text.clone();
+            v.draft_conv = Some(conv.to_owned());
             v.draft_dirty = false;
             v.reply_to = reply.clone();
         }

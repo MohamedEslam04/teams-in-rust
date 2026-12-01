@@ -1057,7 +1057,7 @@ export component AppWindow inherits Window {
                             closable: true;
                             active: SplitStore.active;
                             take-focus: SplitStore.active;
-                            send(t) => { MediaStore.command("split-send", SplitStore.conv-id + "\u{1f}" + t); }
+                            send(t) => { MediaStore.command("split-send", SplitStore.conv-id + "\u{1f}\u{1f}" + t); }
                             react(id, k) => { root.react(id, k); }
                             open-url(u) => { root.open-url(u); }
                             activated => { SplitStore.active = true; }

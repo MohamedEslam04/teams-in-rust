@@ -974,7 +974,7 @@ mod tests {
     async fn images_are_carried_into_the_text_message_instead_of_queued_one_by_one() {
         let e = engine();
         chips(&e, &["a.png", "b.png", "c.png"]).await;
-        let carried = e.queue_attachments(true).unwrap();
+        let carried = e.queue_attachments(None, true).unwrap();
         let names: Vec<_> = carried.iter().map(|a| a.name.as_str()).collect();
         assert_eq!(names, ["a.png", "b.png", "c.png"]);
         assert!(outbox(&e).is_empty(), "no message of their own");
@@ -985,7 +985,7 @@ mod tests {
     async fn carried_images_come_back_as_chips_in_front_when_the_message_fails() {
         let e = engine();
         chips(&e, &["a.png", "b.png"]).await;
-        let carried = e.queue_attachments(true).unwrap();
+        let carried = e.queue_attachments(None, true).unwrap();
         chips(&e, &["late.png"]).await;
         e.restore_attachments("48:notes", carried);
         assert_eq!(chip_names(&e), ["a.png", "b.png", "late.png"]);

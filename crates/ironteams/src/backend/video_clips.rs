@@ -230,7 +230,8 @@ impl Engine {
                 .info("Video clips can't be recorded during a call.".into());
             return;
         }
-        let Some(target) = self.current_target() else {
+        // The chat of the message box the clip was started in.
+        let Some(target) = self.compose_target() else {
             return;
         };
         let (devices, generation) = {

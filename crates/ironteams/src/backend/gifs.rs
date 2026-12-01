@@ -195,9 +195,11 @@ impl Engine {
         let Some(html) = html else {
             return Ok(());
         };
+        // The chat of the message box in use; a second chat's box never posts in a thread.
         let (conv, root) = {
             let v = self.view.lock().unwrap();
-            (v.current.clone(), v.thread_root.clone())
+            let root = v.thread_root.clone().filter(|_| v.compose_to.is_none());
+            (v.compose_conv(), root)
         };
         let Some(conv) = conv else {
             return Ok(());

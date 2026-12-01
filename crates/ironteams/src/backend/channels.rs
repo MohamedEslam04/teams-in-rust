@@ -853,15 +853,24 @@ impl Engine {
 
     // ---- attach cloud files (8.7) ----
 
-    /// A file picked in the OneDrive picker ("Attach cloud files") is posted to the open chat as a
-    /// file card. In a chat the other members get access first.
+    /// A file picked in the OneDrive picker ("Attach cloud files") is posted as a file card to the
+    /// chat of the message box in use (the open chat, or the split pane's or pop-out's). In a chat
+    /// the other members get access first.
     pub(super) async fn attach_cloud_file(
         self: &Arc<Self>,
         drive_id: &str,
         item_id: &str,
         name: &str,
     ) -> anyhow::Result<()> {
-        let Some(target) = self.current_target() else {
+        // The chat of the message box the picker was opened from.
+        let (target, conv) = {
+            let v = self.view.lock().unwrap();
+            (
+                self.box_target_locked(&v, v.compose_to.as_deref()),
+                v.compose_conv(),
+            )
+        };
+        let Some(target) = target else {
             return Ok(());
         };
         if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
@@ -877,7 +886,6 @@ impl Engine {
             .await;
         self.ui.banner(String::new());
         sent?;
-        let conv = self.view.lock().unwrap().current.clone();
         if let Some(conv) = conv {
             self.fetch_latest(&conv).await;
         }

@@ -8,14 +8,16 @@ use crate::backend::render::MsgMarks;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use store::{ConvKind, OutboxKind};
+use store::ConvKind;
+use teams_proto::delivery::Importance;
 
 /// Messages the pop-out window and the split pane show (the newest ones).
 const POPOUT_ROWS: usize = 200;
 
 /// Where a second chat shows next to the main view. Both take the same path: the engine keeps the
-/// chat's id, pushes its newest messages (and queued sends) after each render, and the composer's
-/// text goes through the outbox (`popout_send`).
+/// chat's id, pushes its newest messages (and queued sends) after each render, and its message box
+/// sends like the open chat's (`popout_send`, `Engine::send_from`): while that box is in use the
+/// composer paths write to its chat (`Cmd::ComposeTo`).
 #[derive(Clone, Copy)]
 pub(super) enum Second {
     /// Its own window ("Pop out chat").
@@ -83,14 +85,27 @@ impl Engine {
         } else {
             row.title.clone()
         };
+        let before = {
+            let mut media = self.media.lock().unwrap();
+            let slot = match to {
+                Second::PopOut => &mut media.popout,
+                Second::Split => &mut media.split,
+            };
+            slot.replace(conv.to_string())
+        };
         match to {
-            Second::PopOut => {
-                self.media.lock().unwrap().popout = Some(conv.to_string());
-                self.ui.popout_open(conv.to_string(), title);
+            Second::PopOut => self.ui.popout_open(conv.to_string(), title),
+            Second::Split => self.ui.split_open(conv.to_string(), title),
+        }
+        if before.as_deref() != Some(conv) {
+            // Its box was in use for the chat it showed: it now writes to this one.
+            if let Some(old) = before {
+                self.second_box_gone(&old, Some(conv.to_string()));
             }
-            Second::Split => {
-                self.media.lock().unwrap().split = Some(conv.to_string());
-                self.ui.split_open(conv.to_string(), title);
+            // The box starts with the chat's stored draft, as the open chat's does.
+            let draft = self.stored_draft_text(conv);
+            if !draft.is_empty() {
+                self.ui.second_draft(conv.to_string(), draft);
             }
         }
         self.render_second(to);
@@ -154,22 +169,42 @@ impl Engine {
         }
     }
 
-    /// The pop-out window's (or the split pane's) composer: the text goes through the outbox like
-    /// any message.
+    /// Send in the pop-out window's (or the split pane's) message box: the text, the box's chips
+    /// and cards go to `conv` the way the open chat's box sends (`send_from`), with the
+    /// importance chosen in that box ("high", "urgent" or "" for standard).
     pub(super) async fn popout_send(
         self: &Arc<Self>,
         conv: &str,
+        importance: &str,
         text: &str,
     ) -> anyhow::Result<()> {
-        let text = text.trim();
-        if text.is_empty() || conv.is_empty() {
+        if conv.is_empty() {
             return Ok(());
         }
-        let html = render::markdown_to_composer_html(text);
-        let item = self.new_outbox_item(conv.to_string(), OutboxKind::Text, html, None, None, None);
-        self.enqueue(item)?;
-        self.flush_outbox(false).await;
-        Ok(())
+        self.view.lock().unwrap().importance = match importance {
+            "high" => Importance::Important,
+            "urgent" => Importance::Urgent,
+            _ => Importance::Standard,
+        };
+        self.send_from(Some(conv.to_string()), text.to_string(), String::new())
+            .await
+    }
+
+    /// The pop-out window or the split pane closed: its box is no longer the one in use.
+    pub(super) fn second_close(self: &Arc<Self>, to: Second) {
+        let gone = {
+            let mut media = self.media.lock().unwrap();
+            match to {
+                Second::PopOut => media.popout.take(),
+                Second::Split => media.split.take(),
+            }
+        };
+        if let Some(conv) = gone {
+            self.second_box_gone(&conv, None);
+        }
+        if let Second::Split = to {
+            self.ui.split_close();
+        }
     }
 
     /// "Share to Outlook": makes an Outlook draft of the message and opens it in Outlook on the
@@ -257,5 +292,202 @@ mod tests {
     fn report_says_it_is_not_available() {
         let err = report_message_unverified("1").unwrap_err().to_string();
         assert!(err.contains("not available"), "{err}");
+    }
+
+    // ---- the second chat's message box (`Cmd::ComposeTo`, `popout_send`) ----
+
+    use crate::backend::{Cmd, MediaCmd, ScheduledCmd};
+
+    const OPEN: &str = "48:notes";
+    const SECOND: &str = "19:second@thread.v2";
+
+    fn conversation(id: &str, kind: ConvKind, title: &str) -> store::ConversationRow {
+        store::ConversationRow {
+            id: id.into(),
+            kind,
+            title: title.into(),
+            team_id: None,
+            team_name: None,
+            last_activity_ms: 1,
+            last_preview: String::new(),
+            unread: false,
+            favorite: false,
+            read_horizon_ms: 0,
+        }
+    }
+
+    /// An offline engine on an in-memory store, with Notes open and a second chat to show next to it.
+    fn engine() -> Arc<Engine> {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = crate::AppWindow::new().unwrap();
+        let ui = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(&window));
+        let store = store::Store::open_in_memory().unwrap();
+        store
+            .upsert_conversation(&conversation(OPEN, ConvKind::Notes, "Notes"))
+            .unwrap();
+        store
+            .upsert_conversation(&conversation(SECOND, ConvKind::OneOnOne, "Second"))
+            .unwrap();
+        let e = Engine::new(
+            teams_proto::Client::offline("test").unwrap(),
+            store,
+            session::Config::default(),
+            ui,
+            "8:me".into(),
+            "Me".into(),
+        );
+        e.offline.store(true, Ordering::Relaxed);
+        e.connected.store(false, Ordering::Relaxed);
+        e.view.lock().unwrap().current = Some(OPEN.into());
+        e
+    }
+
+    async fn run(e: &Arc<Engine>, cmd: Cmd) {
+        e.clone().handle(cmd).await;
+    }
+
+    fn second_send(importance: &str, text: &str) -> Cmd {
+        Cmd::Media(MediaCmd::PopOutSend {
+            conv: SECOND.into(),
+            importance: importance.into(),
+            text: text.into(),
+        })
+    }
+
+    fn outbox(e: &Engine, conv: &str) -> Vec<store::OutboxItem> {
+        e.store.lock().unwrap().outbox_for(conv).unwrap()
+    }
+
+    fn chips(e: &Engine, conv: &str) -> Vec<String> {
+        let v = e.view.lock().unwrap();
+        v.attachments
+            .get(conv)
+            .map(|l| l.iter().map(|a| a.name.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    #[tokio::test]
+    async fn the_second_box_sends_to_its_chat_and_the_main_box_to_the_open_chat() {
+        let e = engine();
+        run(&e, second_send("", "from the split")).await;
+        let q = outbox(&e, SECOND);
+        assert_eq!(q.len(), 1);
+        assert!(q[0].html.contains("from the split"), "{}", q[0].html);
+        assert!(outbox(&e, OPEN).is_empty(), "nothing for the open chat");
+
+        // Even while the second box is in use, the main box's Send is the open chat's.
+        run(&e, Cmd::ComposeTo(Some(SECOND.into()))).await;
+        run(&e, Cmd::Send("from the main box".into(), String::new())).await;
+        let q = outbox(&e, OPEN);
+        assert_eq!(q.len(), 1);
+        assert!(q[0].html.contains("from the main box"), "{}", q[0].html);
+        assert_eq!(
+            outbox(&e, SECOND).len(),
+            1,
+            "the second chat got nothing more"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_second_box_sends_with_the_importance_chosen_in_it() {
+        let e = engine();
+        run(&e, second_send("urgent", "now")).await;
+        run(&e, second_send("high", "soon")).await;
+        let q = outbox(&e, SECOND);
+        let levels: Vec<&str> = q.iter().map(|i| i.importance.as_str()).collect();
+        assert_eq!(levels, ["urgent", "high"]);
+    }
+
+    #[tokio::test]
+    async fn focus_moves_the_compose_target_and_the_chips_follow_the_box() {
+        let e = engine();
+        assert_eq!(e.compose_to_for_test(), None);
+        run(&e, Cmd::ComposeTo(Some(SECOND.into()))).await;
+        assert_eq!(e.compose_to_for_test().as_deref(), Some(SECOND));
+        e.add_attachment("second.txt".into(), b"two".to_vec())
+            .await
+            .unwrap();
+        run(&e, Cmd::ComposeTo(None)).await;
+        assert_eq!(e.compose_to_for_test(), None);
+        e.add_attachment("open.txt".into(), b"one".to_vec())
+            .await
+            .unwrap();
+        assert_eq!(chips(&e, SECOND), ["second.txt"]);
+        assert_eq!(chips(&e, OPEN), ["open.txt"]);
+
+        // The X of a chip removes it from the box in use only.
+        run(&e, Cmd::ComposeTo(Some(SECOND.into()))).await;
+        run(&e, Cmd::RemoveAttachment(0)).await;
+        assert!(chips(&e, SECOND).is_empty());
+        assert_eq!(chips(&e, OPEN), ["open.txt"]);
+    }
+
+    #[tokio::test]
+    async fn a_loop_paragraph_and_a_schedule_from_the_second_box_go_to_its_chat() {
+        let e = engine();
+        run(&e, Cmd::ComposeTo(Some(SECOND.into()))).await;
+        run(&e, Cmd::SendLoop("<p>loop</p>".into())).await;
+        assert_eq!(outbox(&e, SECOND).len(), 1);
+        assert!(outbox(&e, OPEN).is_empty());
+
+        let at = teams_proto::time::now_ms() + 3_600_000;
+        let cmd = ScheduledCmd::parse("schedule", &format!("{at}\tlater")).unwrap();
+        run(&e, Cmd::Scheduled(cmd)).await;
+        let scheduled = e.test_scheduled();
+        assert_eq!(scheduled.len(), 1);
+        assert_eq!(scheduled[0].conversation_id, SECOND);
+    }
+
+    #[tokio::test]
+    async fn each_box_keeps_the_draft_of_its_own_chat() {
+        let e = engine();
+        run(&e, Cmd::ComposeTo(Some(SECOND.into()))).await;
+        e.dispatch(Cmd::DraftEdited("half a thought".into()));
+        run(&e, Cmd::ComposeTo(None)).await;
+        // The second box's text is written before the open chat's box takes its place.
+        e.dispatch(Cmd::DraftEdited("main text".into()));
+        e.flush_draft();
+        assert_eq!(
+            e.stored_draft(SECOND).map(|d| d.text).as_deref(),
+            Some("half a thought")
+        );
+        assert_eq!(
+            e.stored_draft(OPEN).map(|d| d.text).as_deref(),
+            Some("main text")
+        );
+
+        // Sent from the second box: its draft goes, the open chat's stays.
+        run(&e, second_send("", "half a thought")).await;
+        assert_eq!(
+            e.stored_draft(SECOND).map(|d| d.text).unwrap_or_default(),
+            ""
+        );
+        assert_eq!(
+            e.stored_draft(OPEN).map(|d| d.text).as_deref(),
+            Some("main text")
+        );
+    }
+
+    #[tokio::test]
+    async fn closing_the_split_pane_gives_the_keys_back_to_the_open_chats_box() {
+        let e = engine();
+        run(&e, Cmd::Media(MediaCmd::Split(SECOND.into()))).await;
+        run(&e, Cmd::ComposeTo(Some(SECOND.into()))).await;
+        run(&e, Cmd::Media(MediaCmd::SplitClose)).await;
+        assert_eq!(e.compose_to_for_test(), None);
+
+        // Another chat in the pop-out while its box is in use: the box writes to the new chat.
+        let third = "19:third@thread.v2";
+        e.store
+            .lock()
+            .unwrap()
+            .upsert_conversation(&conversation(third, ConvKind::Group, "Third"))
+            .unwrap();
+        run(&e, Cmd::Media(MediaCmd::PopOut(SECOND.into()))).await;
+        run(&e, Cmd::ComposeTo(Some(SECOND.into()))).await;
+        run(&e, Cmd::Media(MediaCmd::PopOut(third.into()))).await;
+        assert_eq!(e.compose_to_for_test().as_deref(), Some(third));
+        run(&e, Cmd::Media(MediaCmd::PopOutClose)).await;
+        assert_eq!(e.compose_to_for_test(), None);
     }
 }

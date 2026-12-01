@@ -18,8 +18,8 @@ use crate::ui_api::UiHandle;
 use crate::{
     AppWindow, BodyPart, ChannelRow, ChatRow, ComposerEmoji, EmojiItem, FileItem, ImageItem,
     InlineImage, InlineImageStore, LinkCard, LoopCard, MeetingCard, MeetingPerson, Msg,
-    PendingAttachment, PostBlock, QuoteItem, ReactionItem, Reactor, ReaderItem, Recipient, TeamRow,
-    VideoClipItem, VoiceItem,
+    PendingAttachment, PostBlock, QuoteItem, ReactionItem, Reactor, ReaderItem, Recipient,
+    SplitStore, TeamRow, VideoClipItem, VoiceItem,
 };
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, StyledText, VecModel};
 use std::cell::RefCell;
@@ -772,16 +772,39 @@ impl UiHandle {
         });
     }
 
-    /// Puts the line of the image in `slot` into the composer at its cursor, and the cursor after
-    /// it (docs/designs/composer-inline-images.md). The engine hears of the new text as of any
-    /// edit, once this update is done (it may be running inside the engine's own command).
-    pub fn insert_inline_image(&self, slot: u32) {
+    /// Puts the line of the image in `slot` into a message box at its cursor, and the cursor after
+    /// it (docs/designs/composer-inline-images.md): the open chat's box, or with `to` the box of
+    /// that second chat (the split pane's or the pop-out window's). The engine hears of the new
+    /// text as of any edit, once this update is done (it may be running inside the engine's own
+    /// command).
+    pub fn insert_inline_image(&self, slot: u32, to: Option<String>) {
         self.run(move |w| {
+            if let Some(conv) = &to
+                && popout::insert_inline_image(conv, slot)
+            {
+                return;
+            }
+            let split = w.global::<SplitStore>();
+            if let Some(conv) = &to
+                && split.get_conv_id().as_str() != conv
+            {
+                return;
+            }
+            let second = to.is_some();
+            let draft = if second {
+                split.get_draft()
+            } else {
+                w.get_draft()
+            };
             let store = w.global::<InlineImageStore>();
             let caret = usize::try_from(store.get_caret()).unwrap_or(0);
-            let (text, caret) = inline_images::insert(&w.get_draft(), caret, slot);
+            let (text, caret) = inline_images::insert(&draft, caret, slot);
             let caret = i32::try_from(caret).unwrap_or(i32::MAX);
-            w.set_draft(text.into());
+            if second {
+                split.set_draft(text.into());
+            } else {
+                w.set_draft(text.into());
+            }
             // Read by the next image at once, before the composer reports its cursor.
             store.set_caret(caret);
             store.set_place(caret);
@@ -789,9 +812,26 @@ impl UiHandle {
             let weak = w.as_weak();
             slint::Timer::single_shot(std::time::Duration::ZERO, move || {
                 if let Some(w) = weak.upgrade() {
-                    w.invoke_draft_edited(w.get_draft());
+                    let text = if second {
+                        w.global::<SplitStore>().get_draft()
+                    } else {
+                        w.get_draft()
+                    };
+                    w.invoke_draft_edited(text);
                 }
             });
+        });
+    }
+
+    /// Puts `text` in the message box of the second chat `conv`: the split pane's or the pop-out
+    /// window's, whichever shows it (a restored draft, or a send that could not go out).
+    pub fn second_draft(&self, conv: String, text: String) {
+        self.run(move |w| {
+            let split = w.global::<SplitStore>();
+            if split.get_open() && split.get_conv_id().as_str() == conv {
+                split.set_draft(text.as_str().into());
+            }
+            popout::set_draft(&conv, &text);
         });
     }
 
