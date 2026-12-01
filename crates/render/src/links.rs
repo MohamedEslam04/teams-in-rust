@@ -412,6 +412,36 @@ mod tests {
     }
 
     #[test]
+    fn a_path_or_a_host_in_another_script_is_part_of_the_link() {
+        let url = "https://ar.wikipedia.org/wiki/مصر";
+        assert_eq!(
+            pieces(&format!("شوف {url} كده")),
+            [
+                ("شوف ".into(), None),
+                (url.into(), Some(url.into())),
+                (" كده".into(), None),
+            ]
+        );
+        let idn = "https://مثال.مصر/صفحة_أولى";
+        assert_eq!(pieces(idn), [(idn.into(), Some(idn.into()))]);
+        assert_eq!(
+            pieces("https://de.wikipedia.org/wiki/Straße?x=ü")[0]
+                .1
+                .as_deref(),
+            Some("https://de.wikipedia.org/wiki/Straße?x=ü")
+        );
+        // Words stuck to the end of an English address are still not part of it.
+        assert_eq!(
+            pieces("https://a.example/xشكرا")[0].1.as_deref(),
+            Some("https://a.example/x")
+        );
+        assert_eq!(
+            pieces("https://a.example/x😀")[0].1.as_deref(),
+            Some("https://a.example/x")
+        );
+    }
+
+    #[test]
     fn ordinary_text_with_dots_is_not_a_link() {
         for t in [
             "a.b",

@@ -871,6 +871,113 @@ mod tests {
         assert_eq!(plain_text(&parse_teams_html(&md(src))), src);
     }
 
+    // ---- what the user typed stays as typed ----
+
+    #[test]
+    fn a_greater_than_sign_without_a_space_is_text() {
+        for typed in [">_<", ">:(", ">=5 users", ">>> import x", ">.<"] {
+            let html = md(typed);
+            assert!(!html.contains("blockquote"), "{typed} -> {html}");
+            assert_eq!(plain_text(&parse_teams_html(&html)), typed);
+        }
+        // A quote is `> ` or a `>` alone on its line.
+        assert_eq!(md("> q"), "<blockquote><p>q</p></blockquote>");
+        assert_eq!(
+            md("> q\n>\n> r"),
+            "<blockquote><p>q</p><p>&nbsp;</p><p>r</p></blockquote>"
+        );
+    }
+
+    #[test]
+    fn a_backslash_stays_unless_it_keeps_markup_from_happening() {
+        for typed in [
+            r"¯\_(ツ)_/¯",
+            r"\\server\share",
+            r"C:\Users\me\.ssh",
+            r"\d+\.\d+",
+            r"a\b \( \! \: \.",
+            r"path\to\{file}",
+        ] {
+            assert_eq!(plain_text(&parse_teams_html(&md(typed))), typed, "{typed}");
+        }
+        // Before markup, the backslash is what keeps it text, and goes.
+        assert_eq!(md(r"\*not italic\*"), "<p>*not italic*</p>");
+        assert_eq!(md(r"a \_b\_"), "<p>a _b_</p>");
+        assert_eq!(md(r"\`x\`"), "<p>`x`</p>");
+        assert_eq!(md(r"\[x\](https://a.b)"), "<p>[x](https://a.b)</p>");
+        assert_eq!(md(r"\~\~x\~\~"), "<p>~~x~~</p>");
+        assert_eq!(md(r"\{color:#ff0000}x"), "<p>{color:#ff0000}x</p>");
+        // At the start of a line, before what would be a heading, a list or a quote.
+        assert_eq!(md(r"\# x"), "<p># x</p>");
+        assert_eq!(md(r"\- x"), "<p>- x</p>");
+        assert_eq!(md(r"\> x"), "<p>&gt; x</p>");
+        assert_eq!(md(r"1\. x"), "<p>1. x</p>");
+        // Elsewhere those are text with their backslash.
+        assert_eq!(md(r"a \# \- \> 1\."), r"<p>a \# \- \&gt; 1\.</p>");
+        // A doubled backslash only shrinks before what it escapes.
+        assert_eq!(md(r"a\\*b"), r"<p>a\*b</p>");
+    }
+
+    #[test]
+    fn single_stars_and_pluses_inside_words_are_text() {
+        for typed in [
+            "2*3*4",
+            "5*x + 3*y",
+            "C++/C++",
+            "a*b*c and x++y++z",
+            "i++ and ++j",
+        ] {
+            assert_eq!(md(typed), format!("<p>{typed}</p>"), "{typed}");
+        }
+        // Around words they still format.
+        assert_eq!(md("*it* and ++u++"), "<p><i>it</i> and <u>u</u></p>");
+        assert_eq!(md("(*it*)"), "<p>(<i>it</i>)</p>");
+    }
+
+    #[test]
+    fn an_ordered_list_keeps_its_first_number() {
+        assert_eq!(md("3. Done"), r#"<ol start="3"><li>Done</li></ol>"#);
+        assert_eq!(
+            md("2024. good year"),
+            r#"<ol start="2024"><li>good year</li></ol>"#
+        );
+        assert_eq!(md("1. a\n2. b"), "<ol><li>a</li><li>b</li></ol>");
+        assert_eq!(
+            md("- a\n  5. b\n  6. c"),
+            r#"<ul><li>a<ol start="5"><li>b</li><li>c</li></ol></li></ul>"#
+        );
+    }
+
+    #[test]
+    fn runs_of_spaces_tabs_and_indentation_are_kept() {
+        assert_eq!(md("a  b"), "<p>a \u{a0}b</p>");
+        assert_eq!(md("    x"), "<p>\u{a0}\u{a0}\u{a0}\u{a0}x</p>");
+        assert_eq!(md("a\tb"), "<p>a\u{a0}\u{a0}\u{a0}\u{a0}b</p>");
+        assert_eq!(md("`a  b`"), "<p><code>a \u{a0}b</code></p>");
+        for typed in ["a  b", "    indented", "x   y   z"] {
+            let html = crate::markdown_to_composer_html(typed);
+            assert_eq!(plain_text(&parse_teams_html(&html)), typed, "{html}");
+        }
+    }
+
+    #[test]
+    fn a_code_span_can_hold_backticks() {
+        assert_eq!(md("``a`b``"), "<p><code>a`b</code></p>");
+        assert_eq!(md("`` `x` ``"), "<p><code>`x`</code></p>");
+        assert_eq!(md("x ```a``"), "<p>x ```a``</p>");
+    }
+
+    #[test]
+    fn input_that_makes_nothing_visible_is_sent_as_its_text() {
+        for typed in ["```", "> ", ">", "- ", "1. ", "---", "```\n```", "- \n- "] {
+            let html = crate::markdown_to_composer_html(typed);
+            let shown = plain_text(&parse_teams_html(&html));
+            assert!(!shown.trim().is_empty(), "{typed:?} -> {html:?}");
+        }
+        // Something visible keeps its markup.
+        assert_eq!(crate::markdown_to_composer_html("a\n---"), "<p>a</p><hr>");
+    }
+
     #[test]
     fn pathological_input_does_not_panic() {
         for s in [

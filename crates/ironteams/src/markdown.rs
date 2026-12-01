@@ -1691,6 +1691,121 @@ mod tests {
         assert_eq!(spans_md_in(spans, Some(0xb4b8ff)), "hello");
     }
 
+    /// Every run of text of `x` is Markdown `StyledText` takes.
+    fn all_parse(x: &Rendered) {
+        parses(&x.markdown);
+        for s in &x.segments {
+            if let Segment::Text { md, .. } = s {
+                parses(md);
+            }
+        }
+        for b in x.post.iter().filter(|b| !b.md.is_empty()) {
+            parses(&b.md);
+        }
+    }
+
+    #[test]
+    fn received_text_that_reads_as_markdown_structure_stays_text() {
+        for (html, md) in [
+            ("<p>Thanks<br>--<br>Name</p>", "Thanks\\\n\\--\\\nName"),
+            ("<p>Title<br>=====</p>", "Title\\\n\\====="),
+            ("<p>---</p>", "\\---"),
+            ("<p>- - -</p>", "\\- - -"),
+            ("<p>+ x</p>", "\\+ x"),
+            ("<p>2024. good year</p>", "2024\\. good year"),
+            ("<p>1) x</p>", "1\\) x"),
+            (
+                "<p>&amp;copy; &amp;lt;b&amp;gt;</p>",
+                "\\&copy; \\&lt;b\\&gt;",
+            ),
+        ] {
+            let x = r(html);
+            assert_eq!(x.markdown, md, "{html}");
+            all_parse(&x);
+        }
+    }
+
+    #[test]
+    fn indentation_at_the_start_of_a_run_is_no_code_block() {
+        let x = r("<p>hello<br>&nbsp;&nbsp;&nbsp;&nbsp;مرحبا</p>");
+        all_parse(&x);
+        assert_eq!(
+            x.segments[1],
+            text_segment("\u{a0}\u{a0}\u{a0}\u{a0}مرحبا", true)
+        );
+        let x = r("<p>&nbsp;&nbsp;&nbsp;&nbsp;x</p>");
+        assert_eq!(x.markdown, "\u{a0}\u{a0}\u{a0}\u{a0}x");
+        all_parse(&x);
+    }
+
+    #[test]
+    fn bold_that_ends_in_punctuation_before_a_word_still_closes() {
+        let x = r("<p><b>ملاحظة:</b>النص</p>");
+        assert_eq!(x.markdown, "**ملاحظة**:النص");
+        all_parse(&x);
+        let x = r("<p>a<b>(x)</b>b <i>«quoted»</i>c</p>");
+        assert_eq!(x.markdown, "a\\(**x**\\)b «*quoted*»c");
+        all_parse(&x);
+    }
+
+    #[test]
+    fn only_web_mail_and_the_apps_own_play_links_are_links() {
+        let x = r(concat!(
+            r#"<p><a href="javascript:alert(1)">js</a> <a href="kelma-file:exe:https://e.example/x.exe">file</a> "#,
+            r#"<a href="file:///etc/passwd">local</a> <a href="mailto:a@b.c">mail</a> "#,
+            r#"<a href="https://x.example/a&amp;b">web</a></p>"#,
+            r#"<p><a href="kelma-media:https://us-api.asm.skype.com/v1/objects/0-x/views/audio">▶ Play</a></p>"#
+        ));
+        all_parse(&x);
+        for gone in ["javascript", "kelma-file", "file://"] {
+            assert!(!x.markdown.contains(gone), "{}", x.markdown);
+        }
+        assert!(
+            x.markdown.contains("[mail](mailto:a@b.c)"),
+            "{}",
+            x.markdown
+        );
+        assert!(
+            x.markdown.contains("[web](https://x.example/a\\&b)"),
+            "{}",
+            x.markdown
+        );
+        assert!(
+            x.markdown.contains("](kelma-media:https://"),
+            "{}",
+            x.markdown
+        );
+    }
+
+    #[test]
+    fn slints_placeholder_character_in_a_message_does_not_break_it() {
+        all_parse(&r("<p>icon \u{e541} here <code>\u{e541}</code></p>"));
+        all_parse(&r("<p><a href=\"https://x.example/\u{e541}\">x</a></p>"));
+    }
+
+    #[test]
+    fn code_with_backticks_keeps_them() {
+        assert_eq!(r("<p><code>a`b</code></p>").markdown, "``a`b``");
+        assert_eq!(r("<p><code>`x`</code></p>").markdown, "`` `x` ``");
+        all_parse(&r("<pre>a `b`\n\nc\n  d  </pre>"));
+    }
+
+    #[test]
+    fn a_list_that_starts_past_one_or_nests_keeps_its_numbers_and_levels() {
+        let x = rich("<ol start=\"3\"><li>Done</li><li>Next</li></ol>");
+        assert_eq!(x.markdown, "3. Done\n4. Next");
+        all_parse(&x);
+        let x = rich("<ul><li>a<ul><li>b</li></ul></li></ul>");
+        assert_eq!(x.markdown, "- a\n  - b");
+        all_parse(&x);
+    }
+
+    #[test]
+    fn the_copied_text_keeps_list_bullets_and_numbers() {
+        let x = r("<p>intro</p><ul><li>a</li><li>b</li></ul><ol><li>one</li></ol>");
+        assert_eq!(x.plain, "intro\n• a\n• b\n1. one");
+    }
+
     #[test]
     fn reaction_keys() {
         assert_eq!(reaction_emoji("like"), "👍");

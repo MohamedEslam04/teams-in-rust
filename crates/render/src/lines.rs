@@ -294,4 +294,40 @@ mod tests {
         assert_eq!(step("one\ntwo", 4, -1, true), 4);
         assert_eq!(step("one\ntwo", 3, 1, true), 3);
     }
+
+    #[test]
+    fn enter_inside_an_open_code_fence_is_a_line_of_the_code() {
+        let text = "intro\n```rust\nfn a() {}\n```\nafter";
+        // The line of each offset: intro, the opening fence, the code, the closing fence, after.
+        assert!(!in_open_fence(text, 2));
+        assert!(in_open_fence(text, 9));
+        assert!(in_open_fence(text, 18));
+        assert!(!in_open_fence(text, text.find("```\na").unwrap() + 3));
+        assert!(!in_open_fence(text, text.len()));
+        // Typed so far: a fence with no end yet.
+        assert!(in_open_fence("```", 3));
+        assert!(in_open_fence("look:\n```\nlet x", 16));
+        // An offset inside a character, or past the end, is moved back.
+        assert!(in_open_fence("```\nمرحبا", 5));
+        assert!(!in_open_fence("", 9));
+    }
+
+    #[test]
+    fn the_text_sent_keeps_the_indentation_of_its_first_line() {
+        assert_eq!(
+            trimmed_for_send("\n \n    code()\n  more  \n\n"),
+            "    code()\n  more"
+        );
+        assert_eq!(trimmed_for_send("  hi  "), "  hi");
+        assert_eq!(trimmed_for_send(" \n\t\n "), "");
+        assert_eq!(trimmed_for_send("a\r\n"), "a");
+    }
+
+    #[test]
+    fn a_paste_of_thousands_of_lines_or_a_huge_text_is_refused() {
+        assert!(!too_long_to_paste("a\nb"));
+        assert!(!too_long_to_paste(&"x\n".repeat(PASTE_MAX_LINES - 1)));
+        assert!(too_long_to_paste(&"x\n".repeat(PASTE_MAX_LINES)));
+        assert!(too_long_to_paste(&"x".repeat(PASTE_MAX_BYTES + 1)));
+    }
 }

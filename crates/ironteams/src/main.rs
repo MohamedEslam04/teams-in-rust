@@ -29,6 +29,8 @@ mod markdown;
 mod mcp_access_data;
 mod media_data;
 mod mention;
+#[cfg(test)]
+mod message_corpus_tests;
 #[cfg(not(target_os = "linux"))]
 mod native_tray;
 mod offline_start;

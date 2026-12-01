@@ -323,6 +323,36 @@ mod tests {
     }
 
     #[test]
+    fn bidi_controls_are_dropped_and_other_text_kept() {
+        // An override would show `invoice\u{202e}fdp.exe` as "invoiceexe.pdf".
+        assert_eq!(
+            strip_bidi_controls("invoice\u{202e}fdp.exe"),
+            "invoicefdp.exe"
+        );
+        assert_eq!(
+            strip_bidi_controls(
+                "a\u{202a}b\u{202b}c\u{202c}d\u{202d}e\u{2066}f\u{2067}g\u{2068}h\u{2069}"
+            ),
+            "abcdefgh"
+        );
+        // Marks are kept: they change no order of their own.
+        assert_eq!(
+            strip_bidi_controls("ok \u{200f}تمام\u{200e}"),
+            "ok \u{200f}تمام\u{200e}"
+        );
+    }
+
+    #[test]
+    fn a_clip_never_cuts_an_emoji_or_a_letter_from_its_marks() {
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        assert_eq!(clip_graphemes(&format!("{family}{family}"), 1), family);
+        assert_eq!(clip_graphemes("🇪🇬🇸🇦", 1), "🇪🇬");
+        assert_eq!(clip_graphemes("👍🏽👍", 1), "👍🏽");
+        assert_eq!(clip_graphemes("مَرحبا", 1), "مَ");
+        assert_eq!(clip_graphemes("abc", 10), "abc");
+    }
+
+    #[test]
     fn plain_text_empty() {
         assert_eq!(plain_text(&RichText::default()), "");
     }

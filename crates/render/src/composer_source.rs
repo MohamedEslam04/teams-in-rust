@@ -361,6 +361,115 @@ mod tests {
     }
 
     #[test]
+    fn pictures_come_back_as_numbered_lines_and_their_html_is_kept() {
+        let html = concat!(
+            "<p>a</p>",
+            r#"<p><img itemtype="http://schema.skype.com/AMSImage" src="https://eu-api.asm.skype.com/v1/objects/0-a/views/imgo" width="250" height="141" itemscope=""></p>"#,
+            "<p>b</p>",
+            r#"<p><img src="https://pics.invalid/2.png"></p>"#
+        );
+        assert_eq!(source_of(html), "a\n[image 1]\nb\n[image 2]");
+        let blocks = image_blocks(html);
+        assert_eq!(blocks.len(), 2, "{blocks:?}");
+        assert!(
+            blocks[0].starts_with("<p><img")
+                && blocks[0].contains("AMSImage")
+                && blocks[0].contains("width=\"250\"")
+                && blocks[0].ends_with("</p>"),
+            "{}",
+            blocks[0]
+        );
+        assert!(
+            blocks[1].contains("https://pics.invalid/2.png"),
+            "{}",
+            blocks[1]
+        );
+        // The same words typed as text are text.
+        let doc = RichDoc {
+            blocks: vec![RichBlock::Paragraph(vec![plain("[image 1]")])],
+        };
+        assert_eq!(composer_source(&doc), "\\[image 1\\]");
+    }
+
+    #[test]
+    fn a_link_with_brackets_or_spaces_and_code_with_backticks_keep_their_form() {
+        let link = |text: &str, url: &str| Span {
+            link: Some(url.into()),
+            ..plain(text)
+        };
+        let code = |text: &str| {
+            with(
+                text,
+                Style {
+                    code: true,
+                    ..Default::default()
+                },
+            )
+        };
+        let doc = RichDoc {
+            blocks: vec![RichBlock::Paragraph(vec![
+                link("Rust", "https://en.wikipedia.org/wiki/Rust_(language)"),
+                plain(" "),
+                link("spaced", "https://x.example/a b"),
+                plain(" "),
+                link("odd", "https://x.example/a)b"),
+                plain(" "),
+                code("a`b"),
+                plain(" "),
+                code("`x`"),
+            ])],
+        };
+        let src = composer_source(&doc);
+        assert_eq!(
+            src,
+            "[Rust](https://en.wikipedia.org/wiki/Rust_(language)) [spaced](https://x.example/a%20b) [odd](https://x.example/a%29b) ``a`b`` `` `x` ``"
+        );
+        let RichBlock::Paragraph(spans) = &markdown_to_rich(&src).blocks[0] else {
+            panic!("a paragraph");
+        };
+        let links: Vec<Option<&str>> = spans.iter().map(|s| s.link.as_deref()).collect();
+        assert!(links.contains(&Some("https://en.wikipedia.org/wiki/Rust_(language)")));
+        assert!(links.contains(&Some("https://x.example/a%20b")));
+        assert!(links.contains(&Some("https://x.example/a%29b")));
+        let codes: Vec<&str> = spans
+            .iter()
+            .filter(|s| s.style.code)
+            .map(|s| s.text.as_str())
+            .collect();
+        assert_eq!(codes, ["a`b", "`x`"]);
+    }
+
+    #[test]
+    fn typed_text_comes_back_as_typed_after_an_edit() {
+        for typed in [
+            r"¯\_(ツ)_/¯",
+            r"\\server\share",
+            r"C:\Users\me\.ssh",
+            r"\d+\.\d+",
+            "2*3*4",
+            "5*x + 3*y",
+            "C++/C++",
+            ">_<",
+            ">=5 users",
+            ">>> import x",
+            "a  b",
+            "    indented",
+            "3. Done",
+            "2024. good year",
+            "x_1 and _y_ and __init__",
+            "a+b and a~b",
+            "[x](not a link)",
+            "`code` and ``a`b``",
+            "&copy; & &lt;",
+            "تمام **OK** بكرة",
+        ] {
+            let html = markdown_to_composer_html(typed);
+            let again = markdown_to_composer_html(&source_of(&html));
+            assert_eq!(again, html, "{typed}");
+        }
+    }
+
+    #[test]
     fn sending_what_the_editor_showed_gives_the_same_message() {
         for src in [
             "plain",

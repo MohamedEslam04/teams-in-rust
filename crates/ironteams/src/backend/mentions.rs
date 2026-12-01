@@ -166,6 +166,37 @@ mod tests {
     }
 
     #[test]
+    fn a_mention_after_punctuation_or_inside_formatting_is_found() {
+        let one = [person("8:orgid:a", "Sara")];
+        for typed in [
+            "(@Sara)",
+            "**@Sara**",
+            "\"@Sara\"",
+            "hi,@Sara",
+            "*@Sara*",
+            "~~@Sara~~",
+        ] {
+            assert_eq!(prepare(typed, &one).mentions.len(), 1, "{typed}");
+        }
+        let ar = [person("8:orgid:b", "سارة")];
+        assert_eq!(prepare("شكرا،@سارة", &ar).mentions.len(), 1);
+        // Still not inside a word or an address.
+        assert!(prepare("me@Sara", &one).mentions.is_empty());
+        assert!(prepare("a_@Sara", &one).mentions.is_empty());
+        // In bold, the mention is sent bold.
+        let p = prepare("**@Sara**", &one);
+        let html = finish(&render::markdown_to_composer_html(&p.text), &p);
+        assert!(
+            html.contains("<strong>") && html.contains("Mention"),
+            "{html}"
+        );
+        assert!(
+            !html.contains('\u{E000}') && !html.contains("@Sara"),
+            "{html}"
+        );
+    }
+
+    #[test]
     fn arabic_names_match_by_bytes_and_characters() {
         let entries = [person("8:orgid:a", "سارة حسن")];
         let p = prepare("مرحبا @سارة حسن، كيف", &entries);

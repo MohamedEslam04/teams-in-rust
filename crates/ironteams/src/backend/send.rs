@@ -487,6 +487,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn editing_a_message_with_a_picture_keeps_the_picture_in_its_place() {
+        let conv = "48:notes";
+        let (e, window) = engine(ConvKind::Notes, conv);
+        let img = r#"<p><img itemtype="http://schema.skype.com/AMSImage" src="https://eu-api.asm.skype.com/v1/objects/0-a/views/imgo" width="250" height="141"></p>"#;
+        let html = format!("<p>look</p>{img}<p>nice</p>");
+        e.store
+            .lock()
+            .unwrap()
+            .upsert_message(&row("m1", conv, "8:me", "Me", &html))
+            .unwrap();
+        e.clone()
+            .handle(crate::backend::Cmd::Edit("m1".into()))
+            .await;
+        let edit = window.global::<crate::EditStore>();
+        assert_eq!(edit.get_draft(), "look\n[image 1]\nnice");
+        let images = e.view.lock().unwrap().edit_images.clone();
+        assert_eq!(images.len(), 1, "{images:?}");
+        // Saved as it was, the picture is sent back where it stood.
+        let sent = edit_body_html("look\n[image 1]\nnice", &images);
+        assert!(
+            sent.starts_with("<p>look</p><p><img")
+                && sent.contains("AMSImage")
+                && sent.ends_with("<p>nice</p>"),
+            "{sent}"
+        );
+        // Its line deleted, the picture goes with it.
+        assert_eq!(
+            edit_body_html("look\nnice", &images),
+            "<p>look</p><p>nice</p>"
+        );
+    }
+
+    #[test]
+    fn a_message_too_long_for_teams_is_refused_with_its_size() {
+        assert_eq!(too_long("hello"), None);
+        let err = too_long(&"x".repeat(40_000)).expect("refused");
+        assert!(err.contains("too long") && err.contains("KB"), "{err}");
+        assert!(
+            too_long(&"a\n".repeat(5_000)).is_some(),
+            "short lines add up too"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_message_too_long_is_not_queued_and_stays_in_the_composer() {
+        let conv = "48:notes";
+        let (e, window) = engine(ConvKind::Notes, conv);
+        e.connected
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        let long = "x".repeat(40_000);
+        e.clone()
+            .handle(crate::backend::Cmd::Send(long.clone(), String::new()))
+            .await;
+        assert!(e.store.lock().unwrap().outbox_for(conv).unwrap().is_empty());
+        assert_eq!(window.get_draft(), long.as_str());
+    }
+
+    #[tokio::test]
     async fn a_voice_message_and_a_video_clip_open_no_editor() {
         let conv = "48:notes";
         let (e, window) = engine(ConvKind::Notes, conv);

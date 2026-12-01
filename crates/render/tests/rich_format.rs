@@ -1079,3 +1079,32 @@ fn encoding_adds_no_mark_but_decoding_drops_one_from_an_older_build() {
         doc(vec![p("Abdullah"), p("امبارح دخلت على الموقع وشفت الحاجة")])
     );
 }
+
+#[test]
+fn indentation_and_runs_of_spaces_survive_the_composer_model() {
+    let doc = parse_rich_html("<p>&nbsp;&nbsp;x&nbsp; &nbsp;y</p><p>&nbsp;</p><p>z</p>");
+    assert_eq!(doc.blocks, vec![p("  x   y"), para(vec![]), p("z")]);
+    // And back: a run of spaces is written so HTML keeps it.
+    assert_eq!(
+        doc.to_html(),
+        "<p>&nbsp;&nbsp;x &nbsp;&nbsp;y</p><p>&nbsp;</p><p>z</p>"
+    );
+}
+
+#[test]
+fn a_teams_codeblock_is_a_code_block() {
+    let doc = parse_rich_html("<codeblock class=\"\"><span>a<br>&nbsp;&nbsp;b</span></codeblock>");
+    assert_eq!(
+        doc.blocks,
+        vec![RichBlock::Code {
+            language: None,
+            text: "a\n  b".into()
+        }]
+    );
+}
+
+#[test]
+fn bidi_controls_are_dropped_from_composer_text() {
+    let doc = parse_rich_html("<p>invoice\u{202e}fdp.exe</p>");
+    assert_eq!(doc.blocks, vec![p("invoicefdp.exe")]);
+}

@@ -463,6 +463,19 @@ mod tests {
     }
 
     #[test]
+    fn a_clip_never_cuts_an_emoji_and_names_cannot_turn_text_around() {
+        let text = format!("{}👍🏽", "a".repeat(CARD_TEXT_MAX - 1));
+        assert!(message_line(&text, true).ends_with("👍🏽"));
+        let line = format!("{}🇪🇬", "b".repeat(NOTIFICATION_TEXT_MAX - 1));
+        assert!(compose("Sara", "", &line, false).body.ends_with("🇪🇬"));
+        let b = compose("Sara\u{202e}gnp.exe", "Team\u{2066}x", "hi", false);
+        assert_eq!(b.summary, "Teamx");
+        assert_eq!(b.body, "Saragnp.exe: hi");
+        let (title, who, _) = card_lines("A\u{202d}b", "", "x");
+        assert_eq!((title.as_str(), who.as_str()), ("Ab", ""));
+    }
+
+    #[test]
     fn a_group_shows_the_chat_then_the_sender_in_bold() {
         let b = compose("Abdullah", "Tech Team", "📷 Image", true);
         assert_eq!(b.summary, "Tech Team");

@@ -288,6 +288,21 @@ fn mark_as_important_is_in_the_overflow_menu() {
 }
 
 #[test]
+fn enter_inside_an_open_code_block_adds_a_line_and_sends_once_it_is_closed() {
+    let app = app_with_messages(vec![]);
+    let sent = record_send(&app);
+    focused_composer(&app);
+    type_text(&app, "```");
+    enter(&app);
+    type_text(&app, "let a = 1;");
+    enter(&app);
+    assert!(sent.borrow().is_empty(), "{:?}", sent.borrow());
+    type_text(&app, "```");
+    enter(&app);
+    assert_eq!(*sent.borrow(), vec!["```\nlet a = 1;\n```"]);
+}
+
+#[test]
 fn the_flag_is_on_while_the_message_is_sent_and_used_up_by_it() {
     let app = app_with_messages(vec![]);
     let seen = Log::default();

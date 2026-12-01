@@ -683,6 +683,31 @@ mod tests {
     }
 
     #[test]
+    fn no_break_spaces_keep_indentation_and_runs_of_spaces() {
+        assert_eq!(parse("<p>&nbsp;&nbsp;x</p>"), vec![ltr("  x")]);
+        assert_eq!(parse("<p>a&nbsp;&nbsp; b</p>"), vec![ltr("a   b")]);
+        assert_eq!(
+            parse("<p>a<br>&nbsp;&nbsp;&nbsp;&nbsp;b</p>"),
+            vec![ltr("a\n    b")]
+        );
+    }
+
+    #[test]
+    fn bidi_controls_are_dropped_from_message_text() {
+        assert_eq!(
+            parse("<p>invoice\u{202e}fdp.exe</p>"),
+            vec![ltr("invoicefdp.exe")]
+        );
+        assert_eq!(parse("plain \u{2067}text\u{2069}"), vec![ltr("plain text")]);
+        assert_eq!(
+            parse("<pre>let a = \"\u{202e}x\";</pre>"),
+            vec![Block::Code {
+                text: "let a = \"x\";".into()
+            }]
+        );
+    }
+
+    #[test]
     fn br_is_newline_in_paragraph() {
         assert_eq!(parse("<p>a<br>b <br/> c</p>"), vec![ltr("a\nb\nc")]);
     }
@@ -818,6 +843,27 @@ mod tests {
                 },
                 ltr("after")
             ]
+        );
+    }
+
+    #[test]
+    fn a_teams_codeblock_is_code_and_its_no_break_spaces_are_spaces() {
+        assert_eq!(
+            parse(
+                "<p>x</p><codeblock class=\"\"><span>if a:<br>&nbsp;&nbsp;&nbsp;&nbsp;b()</span></codeblock>"
+            ),
+            vec![
+                ltr("x"),
+                Block::Code {
+                    text: "if a:\n    b()".into()
+                }
+            ]
+        );
+        assert_eq!(
+            parse("<pre><code>a&nbsp;&nbsp;b</code></pre>"),
+            vec![Block::Code {
+                text: "a  b".into()
+            }]
         );
     }
 
