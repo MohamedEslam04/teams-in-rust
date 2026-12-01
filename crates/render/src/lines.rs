@@ -141,6 +141,48 @@ pub fn line_direction(text: &str, line: usize) -> Option<Dir> {
         .fold(None, |previous, l| text_direction(l).or(previous))
 }
 
+/// Whether the line of `offset` is inside a ```` ``` ```` code block still open there: on its
+/// opening fence or a line after it, with no closing fence up to that line (as
+/// `markdown_to_teams_html` reads fences). Enter there is a new line of the code, not a send.
+pub fn in_open_fence(text: &str, offset: usize) -> bool {
+    let offset = clamp(text, offset);
+    let line_end = text[offset..].find('\n').map_or(text.len(), |k| offset + k);
+    let mut open = false;
+    for line in text[..line_end].split('\n') {
+        let t = line.trim();
+        if open {
+            open = t != "```";
+        } else {
+            open = t.starts_with("```");
+        }
+    }
+    open
+}
+
+/// A paste with more lines than this is refused: the composer draws one input per line, and
+/// thousands of them freeze it. A Teams message holds far less (about 28 KB of HTML).
+pub const PASTE_MAX_LINES: usize = 1000;
+/// A paste longer than this (bytes) is refused too.
+pub const PASTE_MAX_BYTES: usize = 100_000;
+
+/// Whether pasting `text` into the composer is refused ([`PASTE_MAX_LINES`],
+/// [`PASTE_MAX_BYTES`]); such a text is better sent as a file.
+pub fn too_long_to_paste(text: &str) -> bool {
+    text.len() > PASTE_MAX_BYTES || line_count(text) > PASTE_MAX_LINES
+}
+
+/// The draft as it is sent: without the blank lines before it and the whitespace after it. Its
+/// first line keeps its indentation (code pasted without a fence).
+pub fn trimmed_for_send(text: &str) -> &str {
+    let text = text.trim_end();
+    let first = text
+        .find(|c: char| !c.is_whitespace())
+        .map_or(text.len(), |at| {
+            text[..at].rfind('\n').map_or(0, |nl| nl + 1)
+        });
+    &text[first..]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,5 +335,41 @@ mod tests {
         // A word step stays in its line.
         assert_eq!(step("one\ntwo", 4, -1, true), 4);
         assert_eq!(step("one\ntwo", 3, 1, true), 3);
+    }
+
+    #[test]
+    fn enter_inside_an_open_code_fence_is_a_line_of_the_code() {
+        let text = "intro\n```rust\nfn a() {}\n```\nafter";
+        // The line of each offset: intro, the opening fence, the code, the closing fence, after.
+        assert!(!in_open_fence(text, 2));
+        assert!(in_open_fence(text, 9));
+        assert!(in_open_fence(text, 18));
+        assert!(!in_open_fence(text, text.find("```\na").unwrap() + 3));
+        assert!(!in_open_fence(text, text.len()));
+        // Typed so far: a fence with no end yet.
+        assert!(in_open_fence("```", 3));
+        assert!(in_open_fence("look:\n```\nlet x", 16));
+        // An offset inside a character, or past the end, is moved back.
+        assert!(in_open_fence("```\nمرحبا", 5));
+        assert!(!in_open_fence("", 9));
+    }
+
+    #[test]
+    fn the_text_sent_keeps_the_indentation_of_its_first_line() {
+        assert_eq!(
+            trimmed_for_send("\n \n    code()\n  more  \n\n"),
+            "    code()\n  more"
+        );
+        assert_eq!(trimmed_for_send("  hi  "), "  hi");
+        assert_eq!(trimmed_for_send(" \n\t\n "), "");
+        assert_eq!(trimmed_for_send("a\r\n"), "a");
+    }
+
+    #[test]
+    fn a_paste_of_thousands_of_lines_or_a_huge_text_is_refused() {
+        assert!(!too_long_to_paste("a\nb"));
+        assert!(!too_long_to_paste(&"x\n".repeat(PASTE_MAX_LINES - 1)));
+        assert!(too_long_to_paste(&"x\n".repeat(PASTE_MAX_LINES)));
+        assert!(too_long_to_paste(&"x".repeat(PASTE_MAX_BYTES + 1)));
     }
 }

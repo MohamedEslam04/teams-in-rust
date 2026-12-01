@@ -7,6 +7,7 @@ import { FindStore } from "../stores/find_store.slint";
 import { JumpDateDialog } from "jump_date.slint";
 import { ListView } from "std-widgets.slint";
 import { MessageRow } from "message_row.slint";
+import { MsgSelect } from "../stores/msg_select_store.slint";
 import { Msg } from "../tokens/types.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { Motion, SkeletonMessages, Spinner, WheelGlide } from "../tokens/motion.slint";
@@ -254,7 +255,10 @@ export component MessagePane inherits Rectangle {
                 self.pinned = !self.anchored && self.content-y <= self.visible-height - self.content-height + 4px;
             }
             // From a screen and a half away, so the older page is in before the top is reached.
-            if self.content-y > -(self.visible-height * 1.5) && self.content-height > self.visible-height + 40px && !self.pinned && root.messages.length > 0 && !root.loading-older && !self.aligning {
+            // Not while a drag selects across its messages: the older rows would come in above
+            // and move every row's place in the list, which the selection is kept by (`sel-first`).
+            if self.content-y > -(self.visible-height * 1.5) && self.content-height > self.visible-height + 40px && !self.pinned && root.messages.length > 0 && !root.loading-older && !self.aligning
+                && !(MsgSelect.dragging && MsgSelect.list == "main") {
                 // Until the older page lands: one request per arrival at the top.
                 self.aligning = true;
                 root.load-older();
@@ -266,12 +270,16 @@ export component MessagePane inherits Rectangle {
                 root.load-newer();
             }
         }
-            for m in root.messages: MessageRow {
+            for m[i] in root.messages: MessageRow {
                 m: m;
                 // A wheel notch scrolls by the wheel speed, smoothly (`WheelGlide`).
                 scroll-event(e) => { return msg-glide.take(e); }
                 max-bubble: min(720px, msg-list.width * 0.75);
                 pane-top: msg-list.absolute-position.y;
+                pane-bottom: msg-list.absolute-position.y + msg-list.height;
+                pane-scroll: msg-list.content-y;
+                sel-list: "main";
+                sel-index: i;
                 in-channel: root.current-is-channel && root.thread-root == "";
                 select-mode: root.select-mode;
                 // A row that starts above the view's top got taller or shorter (a link card, a
@@ -507,6 +515,28 @@ export component MessagePane inherits Rectangle {
             msg-list.recheck();
             Motion.scrolling = true;
             scroll-idle.restart();
+        }
+    }
+    // A selection across messages keeps its rows by their place in the list: rows coming in
+    // above them (another chat, the thread, an older page) would move it, so it goes.
+    property <string> sel-first: root.messages.length > 0 ? root.messages[0].id : "";
+    changed sel-first => {
+        if MsgSelect.list == "main" { MsgSelect.clear(); }
+    }
+    // A drag selecting across messages with the pointer near or past the list's top or bottom
+    // edge scrolls the list that way, faster the further out the pointer is.
+    property <length> sel-top: msg-list.absolute-position.y + 24px;
+    property <length> sel-bottom: msg-list.absolute-position.y + msg-list.height - 24px;
+    property <length> sel-push: !MsgSelect.dragging || MsgSelect.list != "main" ? 0px
+        : (MsgSelect.py < root.sel-top ? root.sel-top - MsgSelect.py
+        : (MsgSelect.py > root.sel-bottom ? root.sel-bottom - MsgSelect.py : 0px));
+    Timer {
+        interval: 16ms;
+        running: root.sel-push != 0px && !root.posts-mode;
+        triggered => {
+            msg-glide.stop();
+            msg-list.content-y = min(0px, max(msg-list.visible-height - msg-list.content-height, msg-list.content-y + max(-40px, min(40px, root.sel-push / 2))));
+            msg-list.recheck();
         }
     }
     // Newer rows of an anchored window are asked for at most once per 700 ms near its end.

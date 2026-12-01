@@ -92,6 +92,9 @@ pub fn wire(window: &AppWindow) {
     });
     api.on_preview(|text: SharedString| styled(&preview_markdown(&text)));
     api.on_has_format(|text: SharedString| edit::has_formatting(&text));
+    api.on_in_open_fence(|text: SharedString, cursor| {
+        render::lines::in_open_fence(&text, offset(cursor))
+    });
 }
 
 #[cfg(test)]
@@ -105,7 +108,10 @@ mod tests {
         );
         assert!(md.starts_with("**Title**"), "{md:?}");
         assert!(md.contains("<font color=\"#ff0000\">red</font>"), "{md:?}");
-        assert!(md.contains('│'), "{md:?}");
+        // The table's rows as lines with their cells apart; never inline code, which `StyledText`
+        // boxed word by word (the bubble draws the table itself).
+        assert!(md.contains("**a** \\| **b**\\\n1 \\| 2"), "{md:?}");
+        assert!(!md.contains('`'), "{md:?}");
         StyledText::from_markdown(&md).expect("Slint parses the preview");
     }
 

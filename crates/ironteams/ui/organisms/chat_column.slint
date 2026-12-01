@@ -11,6 +11,7 @@ import { IconButton } from "../atoms/widgets.slint";
 import { Avatar, GlyphAvatar } from "../atoms/avatar.slint";
 import { AiAccessControl } from "ai_access.slint";
 import { WheelGlide } from "../tokens/motion.slint";
+import { MsgSelect } from "../stores/msg_select_store.slint";
 
 export component ChatColumn inherits Rectangle {
     in property <string> chat-title;
@@ -47,6 +48,29 @@ export component ChatColumn inherits Rectangle {
     callback activated();
 
     background: Theme.main;
+
+    // Selecting across messages (`MsgSelect`), as in the main list (`MessagePane`): this list is
+    // "column" (the split pane in the main window, the one list of a pop-out). Another chat here
+    // moves every row's place, so the selection goes; a drag near or past the list's top or
+    // bottom edge scrolls it.
+    property <string> sel-first: root.messages.length > 0 ? root.messages[0].id : "";
+    changed sel-first => {
+        if MsgSelect.list == "column" { MsgSelect.clear(); }
+    }
+    property <length> sel-top: pop-list.absolute-position.y + 24px;
+    property <length> sel-bottom: pop-list.absolute-position.y + pop-list.height - 24px;
+    property <length> sel-push: !MsgSelect.dragging || MsgSelect.list != "column" ? 0px
+        : (MsgSelect.py < root.sel-top ? root.sel-top - MsgSelect.py
+        : (MsgSelect.py > root.sel-bottom ? root.sel-bottom - MsgSelect.py : 0px));
+    Timer {
+        interval: 16ms;
+        running: root.sel-push != 0px;
+        triggered => {
+            pop-glide.stop();
+            pop-list.content-y = min(0px, max(pop-list.visible-height - pop-list.content-height, pop-list.content-y + max(-40px, min(40px, root.sel-push / 2))));
+            pop-list.pinned = pop-list.content-y <= pop-list.visible-height - pop-list.content-height + 4px;
+        }
+    }
 
     VerticalLayout {
         Rectangle {
@@ -149,11 +173,16 @@ export component ChatColumn inherits Rectangle {
                     self.pinned = self.content-y <= self.visible-height - self.content-height + 4px;
                 }
             }
-            for m in root.messages: MessageRow {
+            for m[i] in root.messages: MessageRow {
                 m: m;
                 // A wheel notch scrolls by the wheel speed, smoothly, as in the main window.
                 scroll-event(e) => { return pop-glide.take(e); }
                 max-bubble: min(640px, pop-list.width * 0.8);
+                pane-top: pop-list.absolute-position.y;
+                pane-bottom: pop-list.absolute-position.y + pop-list.height;
+                pane-scroll: pop-list.content-y;
+                sel-list: "column";
+                sel-index: i;
                 react(k) => { root.react(m.id, k); }
                 open-url(u) => { root.open-url(u); }
             }

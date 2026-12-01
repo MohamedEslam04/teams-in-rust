@@ -26,6 +26,8 @@ export global FormatApi {
     pure callback preview(string) -> styled-text;
     // true when the source has formatting (the preview strip only shows then)
     pure callback has-format(string) -> bool;
+    // text, cursor -> true inside a ``` code block still open at the cursor's line (Enter adds a line)
+    pure callback in-open-fence(string, int) -> bool;
 }
 
 // `#rrggbb` text of a color, for the `color:` and `bg:` actions.

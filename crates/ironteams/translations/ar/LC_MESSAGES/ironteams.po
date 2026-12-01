@@ -1095,6 +1095,9 @@ msgstr "نسخ النص"
 msgid "Copy code"
 msgstr "نسخ التعليمات البرمجية"
 
+msgid "Table"
+msgstr "جدول"
+
 msgid "Drop to attach"
 msgstr "أفلت الملف لإرفاقه"
 

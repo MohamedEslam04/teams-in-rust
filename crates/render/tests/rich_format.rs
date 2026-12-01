@@ -372,6 +372,29 @@ fn decode_table_composer_shape() {
 }
 
 #[test]
+fn decode_table_cell_background_is_its_box_not_a_highlight() {
+    // Drawn as a highlight (a text colour), a white cell made its words invisible.
+    let html = concat!(
+        r#"<table style="background-color:#000000"><tbody><tr>"#,
+        r#"<td style="background-color:#ffffff; color:#ff0000">a <span style="background-color:#fdd472">hl</span></td>"#,
+        "</tr></tbody></table>"
+    );
+    let red = |s: &mut Style| s.color = Some("#ff0000".into());
+    assert_eq!(
+        dec(html),
+        vec![RichBlock::Table(RichTable {
+            rows: vec![vec![TableCell::new(vec![
+                st("a ", red),
+                st("hl", |s| {
+                    red(s);
+                    s.highlight = Some("#fdd472".into());
+                }),
+            ])]]
+        })]
+    );
+}
+
+#[test]
 fn decode_table_header_row_and_spans() {
     let html = concat!(
         "<table><thead><tr><th>H1</th><th colspan=\"2\">H2</th></tr></thead>",
@@ -852,7 +875,11 @@ fn markdown_blocks_to_rich() {
                     item("b")
                 ]
             )),
-            RichBlock::List(list(true, vec![item("c")])),
+            // A list typed from 3 keeps its number (it is sent with `start`).
+            RichBlock::List(RichList {
+                start: Some(3),
+                ..list(true, vec![item("c")])
+            }),
             code(Some("rust"), "fn x() {}"),
             RichBlock::Rule,
         ]
@@ -1055,4 +1082,33 @@ fn encoding_adds_no_mark_but_decoding_drops_one_from_an_older_build() {
         parse_rich_html(&old),
         doc(vec![p("Abdullah"), p("امبارح دخلت على الموقع وشفت الحاجة")])
     );
+}
+
+#[test]
+fn indentation_and_runs_of_spaces_survive_the_composer_model() {
+    let doc = parse_rich_html("<p>&nbsp;&nbsp;x&nbsp; &nbsp;y</p><p>&nbsp;</p><p>z</p>");
+    assert_eq!(doc.blocks, vec![p("  x   y"), para(vec![]), p("z")]);
+    // And back: a run of spaces is written so HTML keeps it.
+    assert_eq!(
+        doc.to_html(),
+        "<p>&nbsp;&nbsp;x &nbsp;&nbsp;y</p><p>&nbsp;</p><p>z</p>"
+    );
+}
+
+#[test]
+fn a_teams_codeblock_is_a_code_block() {
+    let doc = parse_rich_html("<codeblock class=\"\"><span>a<br>&nbsp;&nbsp;b</span></codeblock>");
+    assert_eq!(
+        doc.blocks,
+        vec![RichBlock::Code {
+            language: None,
+            text: "a\n  b".into()
+        }]
+    );
+}
+
+#[test]
+fn bidi_controls_are_dropped_from_composer_text() {
+    let doc = parse_rich_html("<p>invoice\u{202e}fdp.exe</p>");
+    assert_eq!(doc.blocks, vec![p("invoicefdp.exe")]);
 }

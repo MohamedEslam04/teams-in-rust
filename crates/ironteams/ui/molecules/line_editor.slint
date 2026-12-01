@@ -42,6 +42,10 @@
 // after. Backspace at the start of the line after an image, or Delete at the end of the line
 // before one, removes the image too.
 //
+// Ctrl+V of a text with thousands of lines (or a huge one) pastes nothing (`LineApi.paste-too-long`):
+// one input per line would freeze the window. Rust says why in a banner (the clipboard is read
+// for a picture on Ctrl+V too) and the text can go as a file.
+//
 // What it does not do: any other selection stays inside one line (no Shift+Up/Down), and an
 // input's own undo only knows its own line.
 import { Tokens } from "../tokens/types.slint";
@@ -78,6 +82,8 @@ export global LineApi {
     pure callback image-slot(string) -> int;
     // Whether the text has an image line
     pure callback has-images(string) -> bool;
+    // Whether a pasted text is refused: too many lines (or bytes) for one input per line
+    pure callback paste-too-long(string) -> bool;
 }
 
 export component LineEditor inherits Rectangle {
@@ -117,7 +123,18 @@ export component LineEditor inherits Rectangle {
 
     probe := Text { text: "Ag"; font-size: root.font-size; visible: false; }
     // Copies and pastes the whole text through the window's clipboard, as an input does its own.
-    copier := TextInput { visible: false; width: 0px; height: 0px; }
+    copier := TextInput { visible: false; width: 0px; height: 0px; single-line: false; }
+
+    // Reads the clipboard: true when its text is refused (`LineApi.paste-too-long`).
+    function paste-refused() -> bool {
+        copier.text = "";
+        copier.paste();
+        let refused = LineApi.paste-too-long(copier.text);
+        if refused {
+            copier.text = "";
+        }
+        return refused;
+    }
 
     // The text was set from outside: the rows follow it.
     function sync() {
@@ -390,9 +407,7 @@ export component LineEditor inherits Rectangle {
                             return accept;
                         }
                         if ctrl-only && is-v {
-                            copier.text = "";
-                            copier.paste();
-                            if copier.text != "" {
+                            if !root.paste-refused() && copier.text != "" {
                                 root.replace-all(copier.text);
                             }
                             return accept;
@@ -410,6 +425,10 @@ export component LineEditor inherits Rectangle {
                             root.replace-all(event.text);
                             return accept;
                         }
+                    }
+                    // A paste too long for one input per line pastes nothing.
+                    if ctrl-only && (event.text == "v" || event.text == "V") && root.paste-refused() {
+                        return accept;
                     }
                     // An image line takes no typing: Backspace and Delete remove the image, Up,
                     // Down and Enter move off it.

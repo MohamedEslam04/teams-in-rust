@@ -465,6 +465,11 @@ export component Composer inherits Rectangle {
                                 return accept;
                             }
                             if (event.text == Key.Return && (root.enter-sends ? !event.modifiers.shift : event.modifiers.control || event.modifiers.meta)) {
+                                // Enter inside an open ``` block is the next line of the code: the
+                                // message is sent once the block is closed (or with Ctrl+Enter).
+                                if root.enter-sends && !event.modifiers.control && !event.modifiers.meta && FormatApi.in-open-fence(root.draft, composer-input.cursor-position-byte-offset) {
+                                    return reject;
+                                }
                                 root.submit();
                                 return accept;
                             }

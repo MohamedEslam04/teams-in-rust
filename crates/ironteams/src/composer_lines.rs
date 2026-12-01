@@ -55,6 +55,7 @@ pub fn wire(window: &AppWindow) {
         inline_images::slot_of_line(&line).map_or(-1, |s| i32::try_from(s).unwrap_or(-1))
     });
     api.on_has_images(|text: SharedString| inline_images::has_images(&text));
+    api.on_paste_too_long(|text: SharedString| lines::too_long_to_paste(&text));
     api.on_direction(
         |text: SharedString, line| match lines::line_direction(&text, index(line)) {
             Some(Dir::Rtl) => 1,

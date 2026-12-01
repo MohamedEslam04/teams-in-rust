@@ -338,3 +338,149 @@ fn a_word_longer_than_the_bubble_wraps_inside_it() {
     let app = app_with_messages(vec![coded]);
     assert_bubble_fits(&app, "a message with a code block");
 }
+
+// ---- Tables ----
+
+/// The table IronTeams' own composer sent for a Markdown `| a | b |` table: drawn as loose boxed
+/// words before tables were drawn as tables.
+const COMPOSER_TABLE: &str = "<table>\n<thead>\n<tr>\n<th>التيكت</th>\n<th>الرابط</th>\n<th>سبب الإشكال</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>CPS-173</td>\n<td>فتح التيكت</td>\n<td>حساب فائدة القرض البنكي التقليدي ورسوم التمويل المرتبطة به، لو كانت زيادة على القرض مقابل الزمن.</td>\n</tr>\n</tbody>\n</table>";
+
+/// A row whose body is `html`, its parts made the way the app makes them (`msg_memo::parse`, then
+/// `ui::body_part`).
+fn from_html(id: &str, html: &str) -> Msg {
+    let mut r = crate::markdown::render_blocks(&render::parse_teams_html(html));
+    crate::markdown::upgrade_rich(&mut r, html);
+    let mut m = msg(id, &r.plain, false);
+    m.rtl = r.rtl;
+    let mut no_grids = std::iter::empty::<(Vec<crate::data::ImgData>, f32, f32)>();
+    m.parts = ModelRc::new(VecModel::from(
+        r.segments
+            .iter()
+            .map(|s| crate::ui::body_part(s, &mut no_grids))
+            .collect::<Vec<_>>(),
+    ));
+    m
+}
+
+fn tables(app: &AppWindow) -> Vec<ElementHandle> {
+    ElementHandle::find_by_element_type_name(app, "MessageTable").collect()
+}
+
+/// The cell that shows `text`: a text element of its own, labelled with its words.
+fn table_cell(app: &AppWindow, text: &str) -> ElementHandle {
+    let mut hits = find_label(app, text)
+        .into_iter()
+        .filter(|e| e.accessible_role() == Some(testing::AccessibleRole::Text));
+    let hit = hits.next().unwrap_or_else(|| panic!("no cell {text:?}"));
+    assert!(hits.next().is_none(), "{text:?} is one cell");
+    hit
+}
+
+fn inside(inner: &ElementHandle, outer: &ElementHandle) -> bool {
+    let (i, o) = (inner.absolute_position(), outer.absolute_position());
+    i.x >= o.x - 0.5
+        && i.y >= o.y - 0.5
+        && i.x + inner.size().width <= o.x + outer.size().width + 0.5
+        && i.y + inner.size().height <= o.y + outer.size().height + 0.5
+}
+
+#[test]
+fn a_table_message_draws_its_cells_as_a_table_in_its_bubble() {
+    let app = app_with_messages(vec![
+        from_html("m1", COMPOSER_TABLE),
+        msg("m2", "after", false),
+    ]);
+    let found = tables(&app);
+    assert_eq!(found.len(), 1, "one table, and none for the plain row");
+    let table = &found[0];
+    assert_eq!(
+        table.accessible_role(),
+        Some(testing::AccessibleRole::Table)
+    );
+    let rows = rows(&app);
+    let bubble = bubble_of(&app, &rows[0]);
+    assert!(inside(table, &bubble), "the table stays in its bubble");
+    assert!(
+        rows[1].absolute_position().y >= table.absolute_position().y + table.size().height - 0.5,
+        "the next row starts below the table"
+    );
+
+    let head = [
+        table_cell(&app, "التيكت"),
+        table_cell(&app, "الرابط"),
+        table_cell(&app, "سبب الإشكال"),
+    ];
+    let body = [
+        table_cell(&app, "CPS-173"),
+        table_cell(&app, "فتح التيكت"),
+        table_cell(
+            &app,
+            "حساب فائدة القرض البنكي التقليدي ورسوم التمويل المرتبطة به، لو كانت زيادة على القرض مقابل الزمن.",
+        ),
+    ];
+    for cell in head.iter().chain(&body) {
+        assert!(inside(cell, table), "every cell is inside the table");
+    }
+    // The header row is above the body row, and each column lines up from row to row.
+    for (h, b) in head.iter().zip(&body) {
+        assert!(h.absolute_position().y < b.absolute_position().y);
+        assert!(
+            (h.absolute_position().x - b.absolute_position().x).abs() < 1.,
+            "a column starts at one place"
+        );
+        assert!(
+            (h.size().width - b.size().width).abs() < 1.,
+            "a column is one width"
+        );
+    }
+    // The columns run left to right, the sentence's the widest; its words wrap in its cell.
+    assert!(head[0].absolute_position().x < head[1].absolute_position().x);
+    assert!(head[1].absolute_position().x < head[2].absolute_position().x);
+    assert!(body[2].size().width > body[0].size().width);
+    assert!(
+        body[2].size().height > head[2].size().height + 5.,
+        "the sentence takes more than one line"
+    );
+}
+
+#[test]
+fn a_table_wider_than_the_bubble_narrows_its_columns_and_stays_inside() {
+    let long = "a sentence long enough to need more than a line in any cell of a narrow column";
+    let cells = (1..=6)
+        .map(|i| format!("<td>{i} {long}</td>"))
+        .collect::<Vec<_>>()
+        .concat();
+    let heads = (1..=6)
+        .map(|i| format!("<th>Column {i}</th>"))
+        .collect::<Vec<_>>()
+        .concat();
+    let html = format!("<p>before</p><table><tr>{heads}</tr><tr>{cells}</tr></table><p>after</p>");
+    for width in [1200., 700.] {
+        let app = app_with_messages(vec![from_html("m1", &html)]);
+        app.window().set_size(LogicalSize::new(width, 800.));
+        let found = tables(&app);
+        let table = &found[0];
+        let rows = rows(&app);
+        let bubble = bubble_of(&app, &rows[0]);
+        assert!(
+            inside(table, &bubble),
+            "{width}: the table stays in its bubble"
+        );
+        assert!(
+            span(&bubble).1 <= span(&rows[0]).1 + 0.5,
+            "{width}: the bubble stays in its row"
+        );
+        for i in 1..=6 {
+            let cell = table_cell(&app, &format!("{i} {long}"));
+            assert!(
+                inside(&cell, table),
+                "{width}: cell {i} is inside the table"
+            );
+            let head = table_cell(&app, &format!("Column {i}"));
+            assert!(
+                inside(&head, table),
+                "{width}: header {i} is inside the table"
+            );
+        }
+    }
+}

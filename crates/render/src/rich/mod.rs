@@ -12,6 +12,7 @@ mod encode;
 
 use crate::Span;
 
+pub(crate) use decode::display_table;
 pub use decode::parse_rich_html;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -65,6 +66,29 @@ pub struct RichTable {
     pub rows: Vec<Vec<TableCell>>,
 }
 
+impl RichTable {
+    /// The table as text, for previews, notifications and Copy: one line per row, its cells
+    /// joined by `" | "`, a line break inside a cell as a space. A row with no text is left out.
+    pub fn plain(&self) -> String {
+        self.rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|cell| {
+                        crate::spans_text(&cell.spans)
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .filter(|cells| cells.iter().any(|c| !c.is_empty()))
+            .map(|cells| cells.join(" | "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableCell {
     /// `<th>` instead of `<td>`.
@@ -93,9 +117,16 @@ pub fn markdown_to_rich(src: &str) -> RichDoc {
     parse_rich_html(&crate::markdown_out::markdown_html(src, true))
 }
 
-/// Markdown-style composer source -> the HTML Teams web sends for it.
+/// Markdown-style composer source -> the HTML Teams web sends for it. Source that converts to
+/// nothing visible (a lone fence, `>`, `- `, `---`) is sent as its text: the bubble of an empty
+/// `<pre>`, quote, list or rule shows nothing at all.
 pub fn markdown_to_composer_html(src: &str) -> String {
-    markdown_to_rich(src).to_html()
+    let html = markdown_to_rich(src).to_html();
+    let shown = crate::plain_text(&crate::parse_teams_html(&html));
+    if shown.trim().is_empty() && !src.trim().is_empty() {
+        return crate::text_to_teams_html(src);
+    }
+    html
 }
 
 /// Teams' highlight palette: `(itemid slug, fallback color Teams puts in the

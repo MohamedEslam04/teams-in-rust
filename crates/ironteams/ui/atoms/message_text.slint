@@ -1,0 +1,39 @@
+// The words of a message: text the mouse selects, a press and a drag inside it (and Ctrl+C copies
+// that). A selection across messages (`MsgSelect`) selects it whole instead.
+import { MsgSelect } from "../stores/msg_select_store.slint";
+
+export component MessageText inherits StyledText {
+    // The message's id while it is inside a selection across messages, "" otherwise.
+    in property <string> selected-id;
+    // A link was clicked. Not when the button goes up at the end of a drag across messages: the
+    // pointer was let go of over the link, nobody clicked it.
+    callback open-link(string);
+    link-clicked(url) => {
+        if !MsgSelect.active {
+            root.open-link(url);
+        }
+    }
+    // While a selection across messages is on, no text selects by itself: the text the drag
+    // started in lets go of the pointer (the rows follow it, `MessageRow`), and every text shows
+    // the whole messages selected.
+    selectable: !MsgSelect.active;
+    init => {
+        if root.selected-id != "" {
+            root.select-all();
+        }
+    }
+    changed selected-id => {
+        if self.selected-id != "" {
+            self.select-all();
+        } else {
+            self.clear-selection();
+        }
+    }
+    // A text clears its selection when it loses the focus (a menu closing, a click on the
+    // composer): one still inside the selection selects itself again.
+    changed has-selection => {
+        if !self.has-selection && self.selected-id != "" {
+            self.select-all();
+        }
+    }
+}
