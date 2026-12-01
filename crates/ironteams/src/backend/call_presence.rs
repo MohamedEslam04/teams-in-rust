@@ -4,8 +4,11 @@
 //! devices, so a status the user forced stays in charge.
 //!
 //! [`install`] is called once with the signed-in client; [`update`] from the call manager on
-//! every call state change. Repeated updates with the same state send nothing. Each publish also
-//! asks for our own presence to be read again, so the status shown follows at once.
+//! every call state change. Repeated updates with the same state send nothing. A publish the
+//! service refused is sent again a few times ([`RETRY_AFTER`]) while its state is still the one
+//! wanted: otherwise a failed Available after a call (live 2026-11-30: HTTP 503) leaves us shown
+//! "In a meeting" until the next call. Each publish also asks for our own presence to be read
+//! again, so the status shown follows at once.
 
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -17,6 +20,12 @@ static CLIENT: OnceLock<Client> = OnceLock::new();
 const SETTLE: Duration = Duration::from_secs(3);
 /// The activity last published: `None` for no call (Available).
 static PUBLISHED: Mutex<Option<&'static str>> = Mutex::new(None);
+/// The waits before each new try of a publish that failed.
+const RETRY_AFTER: [Duration; 3] = [
+    Duration::from_secs(5),
+    Duration::from_secs(20),
+    Duration::from_secs(60),
+];
 
 /// Whether a call is connected now (as last published).
 pub fn in_call() -> bool {
@@ -48,6 +57,11 @@ fn changed(last: &Mutex<Option<&'static str>>, want: Option<&'static str>) -> bo
     true
 }
 
+/// Whether `want` is still the state to publish (no newer one replaced it).
+fn current(last: &Mutex<Option<&'static str>>, want: Option<&'static str>) -> bool {
+    *last.lock().unwrap() == want
+}
+
 /// Publishes the presence for the current call state, in the background.
 pub fn update(connected: bool, meeting: bool) {
     let want = activity(connected, meeting);
@@ -61,16 +75,25 @@ pub fn update(connected: bool, meeting: bool) {
     };
     let client = client.clone();
     rt.spawn(async move {
-        let r = match want {
-            Some(a) => client.publish_endpoint(Availability::Busy, a).await,
-            None => {
-                client
-                    .publish_endpoint(Availability::Available, "Available")
-                    .await
+        let mut retries = RETRY_AFTER.iter();
+        loop {
+            let r = match want {
+                Some(a) => client.publish_endpoint(Availability::Busy, a).await,
+                None => {
+                    client
+                        .publish_endpoint(Availability::Available, "Available")
+                        .await
+                }
+            };
+            let Err(e) = r else { break };
+            let wait = retries.next();
+            tracing::warn!(retry = wait.is_some(), "in-call presence: {e}");
+            let Some(wait) = wait else { break };
+            tokio::time::sleep(*wait).await;
+            // A newer call state went out meanwhile: this one is not wanted any more.
+            if !current(&PUBLISHED, want) {
+                return;
             }
-        };
-        if let Err(e) = r {
-            tracing::warn!("in-call presence: {e}");
         }
         // The status shown to us follows the service: read it now, and once more shortly after
         // in case the service had not combined the devices yet, instead of at the next minute.
@@ -99,5 +122,16 @@ mod tests {
         assert!(changed(&last, Some("InACall")));
         assert!(!changed(&last, Some("InACall")));
         assert!(changed(&last, None));
+    }
+
+    #[test]
+    fn a_failed_publish_is_retried_only_while_still_wanted() {
+        let last = Mutex::new(None);
+        changed(&last, Some("InAConferenceCall"));
+        assert!(current(&last, Some("InAConferenceCall")));
+        // The call ended meanwhile: the retry of "in a meeting" must not go out after Available.
+        changed(&last, None);
+        assert!(!current(&last, Some("InAConferenceCall")));
+        assert!(current(&last, None));
     }
 }

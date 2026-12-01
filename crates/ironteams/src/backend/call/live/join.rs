@@ -11,11 +11,30 @@ pub(super) async fn run_meeting(
     // The join declares its video lines unless a refusal was seen in this session; a refusal
     // makes one more, audio-only attempt (see [`fallback`]).
     let mut video = hub.video.video_allowed() && (camera::wanted() || share::wanted());
+    // The drop being rejoined, how many more rejoins this meeting may make, and whether it was
+    // on hold when it dropped (see [`ending`]).
+    let mut dropped: Option<Ending> = None;
+    let mut rejoins = ending::REJOINS;
+    let mut held = false;
     loop {
-        let setup = join_meeting(hub.clone(), target.clone(), opts.clone(), video);
+        let wait = if dropped.is_some() {
+            ending::REJOIN_AFTER
+        } else {
+            Duration::ZERO
+        };
+        let setup = {
+            let (hub, target, opts) = (hub.clone(), target.clone(), opts.clone());
+            async move {
+                tokio::time::sleep(wait).await;
+                join_meeting(hub, target, opts, video).await
+            }
+        };
         tokio::pin!(setup);
         // Controls pressed while joining wait; Leave (or closing the window) gives up the join.
         let mut early = Vec::new();
+        if std::mem::take(&mut held) {
+            early.push(Control::Hold(true));
+        }
         let joined = loop {
             tokio::select! {
                 r = &mut setup => break r,
@@ -26,21 +45,61 @@ pub(super) async fn run_meeting(
             }
         };
         match joined {
-            // `run` is true when the service ended the call refusing the video lines.
             Ok((call, events, pushes)) => {
-                let refused = call
+                if dropped.take().is_some() {
+                    tracing::info!(left = rejoins, "rejoined the meeting after a drop");
+                    sink.send(Event::Notice(ending::REJOINED.into()));
+                }
+                match call
                     .run(events, pushes, opts.clone(), sink.clone(), &mut ctl, early)
-                    .await;
-                if !refused {
-                    return;
+                    .await
+                {
+                    Outcome::Over => return,
+                    Outcome::VideoRefused => {}
+                    Outcome::Dropped {
+                        ending: end,
+                        opts: now,
+                        held: was_held,
+                    } => {
+                        if !end.rejoins(rejoins) {
+                            sink.send(Event::Ended(end.text().to_owned()));
+                            return;
+                        }
+                        rejoins -= 1;
+                        tracing::info!(left = rejoins, "the meeting dropped; rejoining");
+                        (opts, held) = (now, was_held);
+                        // What the dropped call had going is gone with it; the rejoined call says
+                        // its own.
+                        sink.send(Event::Reconnecting);
+                        sink.send(Event::Hand(false));
+                        sink.send(Event::Presenter(String::new()));
+                        sink.send(Event::Captions(false));
+                        sink.send(Event::Share {
+                            available: false,
+                            sharing: false,
+                        });
+                        sink.send(Event::Camera {
+                            available: false,
+                            on: false,
+                        });
+                        sink.send(Event::Notice(ending::REJOINING.into()));
+                        dropped = Some(end);
+                        continue;
+                    }
                 }
             }
             Err(e) => {
                 let text = format!("{e:#}");
                 if !fallback::join_refused_video(video, &text) {
                     tracing::warn!("join failed: {}", teams_proto::logsafe::text(&text));
-                    sink.send(Event::Error(format!("Couldn't join: {text}")));
-                    sink.send(Event::Ended("Couldn't join the meeting.".into()));
+                    match dropped.take() {
+                        // The window still shows the call (reconnecting): its end says why.
+                        Some(d) => sink.send(Event::Ended(d.rejoin_failed())),
+                        None => {
+                            sink.send(Event::Error(format!("Couldn't join: {text}")));
+                            sink.send(Event::Ended("Couldn't join the meeting.".into()));
+                        }
+                    }
                     return;
                 }
                 tracing::info!(refusal = %text, "the meeting refused the join's video lines");

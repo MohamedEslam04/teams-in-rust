@@ -953,3 +953,28 @@ fn a_meeting_s_restarted_session_keeps_the_gallery_slots_the_offer_has_room_for(
         media_options(false, true)
     );
 }
+
+#[test]
+fn a_rejoin_keeps_the_devices_and_sound_the_call_switched_to() {
+    let mut opts = JoinOptions {
+        name: "Me".into(),
+        mic_on: true,
+        sound_off: false,
+        mic: None,
+        speaker: None,
+        camera: false,
+    };
+    run::follow(
+        &mut opts,
+        &Control::Devices {
+            mic: Some("usb-mic".into()),
+            speaker: Some("headset".into()),
+        },
+    );
+    run::follow(&mut opts, &Control::Sound(true));
+    run::follow(&mut opts, &Control::RaiseHand);
+    assert_eq!(opts.mic.as_deref(), Some("usb-mic"));
+    assert_eq!(opts.speaker.as_deref(), Some("headset"));
+    assert!(opts.sound_off);
+    assert!(opts.mic_on, "the mic is read from the call when it ends");
+}
