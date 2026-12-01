@@ -58,6 +58,9 @@ pub struct CallModel {
     pub find_seq: u64,
     /// A short status under the invite box ("Calling Ada…").
     pub invite_status: String,
+    /// Who the invite box is ringing, and since when: the status goes when they join, when the
+    /// add fails, or after `INVITE_RINGS` (60 s, model_state.rs).
+    pub inviting: Option<(String, std::time::Instant)>,
     /// Who the meeting's calendar event invited and who its chat holds (the People panel).
     pub meeting_people: MeetingPeople,
     /// The text in the People panel's search box, which its sections filter by.
