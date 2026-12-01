@@ -850,7 +850,8 @@ mod tests {
     #[test]
     fn roundtrip_table_rows_become_lines() {
         let rt = parse_teams_html(&md("| A | B |\n|---|---|\n| 1 | 2 |\nafter"));
-        assert_eq!(plain_text(&rt), "A B\n1 2\nafter");
+        // Each row on its line, its cells apart (Copy, previews and notifications read this).
+        assert_eq!(plain_text(&rt), "A | B\n1 | 2\nafter");
     }
 
     #[test]
