@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.0~beta.6
+Version:        0.2.0~beta.7
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -121,6 +121,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Tue Dec 01 2026 IronTeams contributors - 0.2.0~beta.7-1
+- 0.2.0-beta.7: a voice reply keeps its quote once sent and while recording, no stray cursors after Ctrl+A and Esc, long transcripts fold under Show more, a held Ctrl+Shift+S toggles dictation once
+
 * Tue Dec 01 2026 IronTeams contributors - 0.2.0~beta.6-1
 - 0.2.0-beta.6: full message box in the split pane and pop-out, dictation (beta), select and copy across messages, Markdown tables, voice replies, message edge cases, no second clock copy, 1:1 calls escalate to a group chat
 

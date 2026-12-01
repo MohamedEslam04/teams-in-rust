@@ -79,7 +79,10 @@ export component AppKeys inherits FocusScope {
             return accept;
         }
         if DictationStore.state != "idle" && event.modifiers.control && event.modifiers.shift && (event.text == "S" || event.text == "s") {
-            DictationStore.toggle();
+            // A held key repeats: only its first press stops listening.
+            if !event.repeat {
+                DictationStore.toggle();
+            }
             return accept;
         }
         // A selection across messages: Ctrl+C copies it and Esc clears it wherever the focus is

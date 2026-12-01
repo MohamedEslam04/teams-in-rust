@@ -276,7 +276,9 @@ their state back (src/ui/popout.rs), and it has its own `ComposerAppsOverlay`. `
 toolbar was pressed (`Composer.used`, which the owner turns into `ComposeStore.choose`). Only the
 box in use (`Composer.in-use`) draws what the shared stores drive: the voice message and clip
 recorders, the dictation panel, the Loop editor, the schedule banner, the @mention picker, the
-chips and the images in the text; the engine writes the composer paths to its chat.
+chips and the images in the text; the engine writes the composer paths to its chat. The voice
+recorder's bar covers the box under the reply it will be sent as (`ReplyBar`, also the one over
+the text).
 
 Dictation (`organisms/dictation.slint`, src/ui/dictation.rs, backend/dictation.rs):
 `DictationStore` (state `idle` | `starting` | `listening` | `finishing`, elapsed-ms, level,

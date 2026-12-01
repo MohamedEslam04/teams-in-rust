@@ -752,6 +752,12 @@ msgstr "تحرير الرسالة"
 msgid "Replying to {}"
 msgstr "الرد على {}"
 
+msgid "Cancel reply"
+msgstr "إلغاء الرد"
+
+msgid "Cancel editing"
+msgstr "إلغاء التحرير"
+
 msgid "Important message"
 msgstr "رسالة مهمة"
 
@@ -1824,6 +1830,9 @@ msgstr "عرض الكل ({})"
 
 msgid "Show less"
 msgstr "عرض أقل"
+
+msgid "Show more"
+msgstr "عرض المزيد"
 
 msgid "Meeting chat"
 msgstr "دردشة اجتماع"

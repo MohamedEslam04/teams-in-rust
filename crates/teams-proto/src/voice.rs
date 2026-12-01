@@ -110,7 +110,7 @@ pub fn voice_message_body(
 /// A voice message that replies to another message: the quote block (`quote_html`, from
 /// `render::reply_quote_html`) goes before the card's span in the body, and `qtd_msgs` (from
 /// [`crate::chatsvc::quoted_messages_property`]) links it to the original, as a text quote reply
-/// does. UNVERIFIED live: Teams clients may draw only the card.
+/// does. Teams mobile draws the quote above the player (seen live 2026-12-01).
 pub fn voice_reply_body(
     object_id: &str,
     duration_ms: u64,
