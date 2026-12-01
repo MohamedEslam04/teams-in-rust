@@ -277,6 +277,11 @@ export component MessageRow inherits TouchArea {
     in property <string> sel-list;
     in property <int> sel-index: -1;
     in property <length> pane-bottom: 1000000px;
+    // The list's scroll offset (its `content-y`). With `pane-top` and the row's place in the list
+    // it gives the row's top in the window, which follows the list as it scrolls under a pointer
+    // that stays still (`absolute-position` is not read again then).
+    in property <length> pane-scroll;
+    property <length> sel-row-top: root.pane-top + root.pane-scroll + root.y;
     // A press on the message (not on its hover bar) starts a selection here.
     property <bool> sel-pressed: MsgSelect.pressed && root.sel-list != "" && root.has-hover && !root.bar-hover && !root.select-mode && !root.editing-here;
     changed sel-pressed => {
@@ -286,7 +291,7 @@ export component MessageRow inherits TouchArea {
     // end. The pointer is held inside the list's visible area, so above or below the list it
     // names the row at that edge (the list scrolls towards it, `MessagePane`).
     property <length> sel-y: max(root.pane-top, min(root.pane-bottom - 1px, MsgSelect.py));
-    property <int> sel-under: MsgSelect.dragging && root.sel-list != "" && MsgSelect.list == root.sel-list && root.sel-y >= root.absolute-position.y && root.sel-y < root.absolute-position.y + root.height ? root.sel-index : -1;
+    property <int> sel-under: MsgSelect.dragging && root.sel-list != "" && MsgSelect.list == root.sel-list && root.sel-y >= root.sel-row-top && root.sel-y < root.sel-row-top + root.height ? root.sel-index : -1;
     changed sel-under => {
         if self.sel-under >= 0 { MsgSelect.reach(self.sel-under); }
     }

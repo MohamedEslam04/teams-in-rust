@@ -277,6 +277,7 @@ export component MessagePane inherits Rectangle {
                 max-bubble: min(720px, msg-list.width * 0.75);
                 pane-top: msg-list.absolute-position.y;
                 pane-bottom: msg-list.absolute-position.y + msg-list.height;
+                pane-scroll: msg-list.content-y;
                 sel-list: "main";
                 sel-index: i;
                 in-channel: root.current-is-channel && root.thread-root == "";

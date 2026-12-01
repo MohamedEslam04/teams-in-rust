@@ -161,6 +161,7 @@ export component ChatColumn inherits Rectangle {
                 max-bubble: min(640px, pop-list.width * 0.8);
                 pane-top: pop-list.absolute-position.y;
                 pane-bottom: pop-list.absolute-position.y + pop-list.height;
+                pane-scroll: pop-list.content-y;
                 sel-list: "column";
                 sel-index: i;
                 react(k) => { root.react(m.id, k); }
