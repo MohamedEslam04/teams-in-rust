@@ -116,6 +116,7 @@ Files:
 - `[sounds.rs:SOUNDS_FILE]` pub const &str = "sounds.json"
 - `[sync.rs:Engine::sync]` pub async fn sync(self: &Arc<Self>) -> anyhow::Result<()>: reads conversations (0,200) + snapshot, resolves missing profiles, writes teams/conversations (also quiet channels) to store, sets teams_order, marks chats/teams dirty, spawns lists_refresh, refreshes open chat's newest page
 - `[util.rs:kind_from]` pub(super) fn(ConversationKind) -> Option<ConvKind>; None for Other
+- `[voice_messages.rs:record_send]` a reply chosen in the recording's chat (`View.reply_to`) goes with the voice message: its quote block leads the outbox item's html, its `qtdMsgs` is the item's `reply_to`, the reply bar clears; the outbox sends it with `send_voice_as(…, Some(VoiceQuote))` (`outbox::leading_quote`). A failed queue puts the reply back
 - `[voice_messages.rs:VoiceCmd]` pub enum: Toggle(key,url), Seek(key,url,f32), CycleSpeed, RecordStart, RecordPause, RecordResume, RecordDiscard, RecordSend, PreviewToggle, PreviewSeek(f32), DownloadFfmpeg (sent by the banner's button, `ui::settings` BannerAction::DownloadFfmpeg)
 - `[ffmpeg_tool.rs:VERSION/installed_path]` pub(crate) const "6.0.1"; pub(crate) fn(data_dir) -> `<data dir>/tools/ffmpeg-6.0.1/ffmpeg` (main.rs hands it to `voice::set_downloaded_ffmpeg` at start on Linux)
 - `[ffmpeg_tool.rs:Pin/PINS/pin_for/pin_here]` pub(super): {arch, url, sha256, bytes, entry}; pin_here() is None off Linux and for other architectures

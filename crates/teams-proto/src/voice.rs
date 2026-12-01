@@ -107,9 +107,36 @@ pub fn voice_message_body(
     b
 }
 
+/// A voice message that replies to another message: the quote block (`quote_html`, from
+/// `render::reply_quote_html`) goes before the card's span in the body, and `qtd_msgs` (from
+/// [`crate::chatsvc::quoted_messages_property`]) links it to the original, as a text quote reply
+/// does. UNVERIFIED live: Teams clients may draw only the card.
+pub fn voice_reply_body(
+    object_id: &str,
+    duration_ms: u64,
+    display_name: &str,
+    client_message_id: &str,
+    quote_html: &str,
+    qtd_msgs: &str,
+) -> Value {
+    let mut b = voice_message_body(object_id, duration_ms, display_name, client_message_id);
+    let span = b["content"].as_str().unwrap_or_default().to_owned();
+    b["content"] = Value::String(format!("{quote_html}{span}"));
+    b["properties"]["qtdMsgs"] = Value::String(qtd_msgs.to_owned());
+    b
+}
+
+/// The quote a voice message replies with: its quote block and its `qtdMsgs` property.
+#[derive(Debug, Clone, Copy)]
+pub struct VoiceQuote<'a> {
+    pub html: &'a str,
+    pub qtd_msgs: &'a str,
+}
+
 impl Client {
-    /// Sends a voice message whose recording is the uploaded audio object `object_id`. A retry
-    /// with the same `client_message_id` does not post a second message.
+    /// Sends a voice message whose recording is the uploaded audio object `object_id`, as a
+    /// reply when `quote` is given. A retry with the same `client_message_id` does not post a
+    /// second message.
     pub async fn send_voice_as(
         &self,
         conversation_id: &str,
@@ -117,13 +144,24 @@ impl Client {
         duration_ms: u64,
         display_name: &str,
         client_message_id: &str,
+        quote: Option<VoiceQuote<'_>>,
     ) -> Result<()> {
         let url = format!(
             "{}/v1/users/ME/conversations/{}/messages",
             self.chat_service().await,
             encode_conversation(conversation_id)
         );
-        let body = voice_message_body(object_id, duration_ms, display_name, client_message_id);
+        let body = match quote {
+            Some(q) => voice_reply_body(
+                object_id,
+                duration_ms,
+                display_name,
+                client_message_id,
+                q.html,
+                q.qtd_msgs,
+            ),
+            None => voice_message_body(object_id, duration_ms, display_name, client_message_id),
+        };
         self.json("send_voice", Method::POST, &url, Some(&body))
             .await
             .map(|_| ())
@@ -245,6 +283,20 @@ mod tests {
         assert_eq!(again["properties"]["cards"], b["properties"]["cards"]);
         let other = voice_message_body("0-x-y", 14_200, "Me", "1795092143151");
         assert_ne!(other["properties"]["cards"], b["properties"]["cards"]);
+    }
+
+    #[test]
+    fn a_voice_reply_carries_the_quote_before_the_card_and_the_quote_property() {
+        let quote = r#"<blockquote itemscope itemtype="http://schema.skype.com/Reply" itemid="9"><p itemprop="preview">hi</p></blockquote>"#;
+        let plain = voice_message_body("0-x-y", 9_000, "Me", "1");
+        let b = voice_reply_body("0-x-y", 9_000, "Me", "1", quote, "[{\"messageId\":\"9\"}]");
+        let content = b["content"].as_str().unwrap();
+        assert!(content.starts_with(quote));
+        assert!(content.ends_with(plain["content"].as_str().unwrap()));
+        assert_eq!(b["properties"]["qtdMsgs"], "[{\"messageId\":\"9\"}]");
+        // The card is the same as without the quote.
+        assert_eq!(b["properties"]["cards"], plain["properties"]["cards"]);
+        assert_eq!(b["amsreferences"], plain["amsreferences"]);
     }
 
     #[test]
