@@ -258,13 +258,15 @@ write it) and callbacks:
   `team_menu.slint` and the four layers in `app.slint` each test it; a new place that shows AI
   access must too. The pop-out window (`ChatWindow`) has
   stores of its own: it takes `ai-available`, `ai-level` and `ai-paused-text` and reports
-  `ai-set-level(string)`, which Rust forwards.
+  `ai-set-level(string)`, which Rust forwards; its split pane twin reads `SplitStore.ai-*`.
 
 `Composer` keeps the text box, its keys and the popups' state; `ComposerToolbar`,
 `ComposerAttachments`, `ImportanceTag` and `organisms/composer_popups.slint` (emoji suggestions,
 the emoji panel, the "…" menu, the Attach menu) draw the rest. The same `Composer` is the open
-chat's box, the split pane's box (a child of `ChatColumn`, through its `@children`) and the editor
-of a sent message (`inline-edit`). `stores/compose_store.slint` (`ComposeStore.in-use`: "main",
+chat's box, the split pane's and the pop-out window's box (each a child of `ChatColumn`, through
+its `@children`) and the editor of a sent message (`inline-edit`). The pop-out (`ChatWindow`) has
+globals of its own: Rust forwards its composer stores' callbacks to the main window's and copies
+their state back (src/ui/popout.rs), and it has its own `ComposerAppsOverlay`. `stores/compose_store.slint` (`ComposeStore.in-use`: "main",
 "split" or "popout") says which box is in use: the box whose text box took the focus or whose
 toolbar was pressed (`Composer.used`, which the owner turns into `ComposeStore.choose`). Only the
 box in use (`Composer.in-use`) draws what the shared stores drive: the voice message and clip

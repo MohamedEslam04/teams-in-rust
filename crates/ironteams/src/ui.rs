@@ -754,6 +754,8 @@ impl UiHandle {
                     })
                     .collect(),
             ));
+            // The pop-out's box shows them while it is the box in use.
+            popout::mirror(&w);
         });
     }
 
@@ -769,6 +771,7 @@ impl UiHandle {
                     })
                     .collect(),
             ));
+            popout::mirror(&w);
         });
     }
 
@@ -861,17 +864,19 @@ impl UiHandle {
     }
 
     /// The composer's "Schedule message" choice: the banner above the box shows it and Send
-    /// schedules. `None` clears it.
+    /// schedules. `None` clears it. It is the box in use's: the pop-out's has a store of its own.
     pub fn schedule_choice(&self, at_ms: Option<i64>) {
         self.run(move |w| {
+            let at = at_ms.map(|m| m.to_string()).unwrap_or_default();
+            let label = at_ms
+                .map(crate::send_options::when_label)
+                .unwrap_or_default();
+            if popout::schedule_choice(&w, &at, &label) {
+                return;
+            }
             let s = w.global::<crate::SendStore>();
-            s.set_schedule_at(at_ms.map(|m| m.to_string()).unwrap_or_default().into());
-            s.set_schedule_label(
-                at_ms
-                    .map(crate::send_options::when_label)
-                    .unwrap_or_default()
-                    .into(),
-            );
+            s.set_schedule_at(at.into());
+            s.set_schedule_label(label.into());
         });
     }
 
@@ -893,6 +898,7 @@ impl UiHandle {
             edit.set_enter_sends(enter_sends);
             edit.set_skin_tone(skin_tone.into());
             edit.set_recent_emoji(model(recent));
+            popout::mirror(&w);
         });
     }
 

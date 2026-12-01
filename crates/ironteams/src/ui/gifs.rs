@@ -23,6 +23,7 @@ impl UiHandle {
                     .collect(),
             ));
             s.set_status(status.into());
+            super::popout::mirror(&w);
         });
     }
 }

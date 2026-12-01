@@ -7,7 +7,7 @@
 //! title in bold, the text, and the structure as an HTML table or list, with ☐ / ☑ for ticks.
 
 use crate::backend::Cmd;
-use crate::{AppWindow, LoopRow, LoopStore};
+use crate::{LoopRow, LoopStore};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -239,14 +239,23 @@ fn change(s: &LoopStore, i: i32, f: impl FnOnce(&mut Row)) {
 }
 
 /// Runs `f` on the store, while the window lives.
-fn on_store(weak: &slint::Weak<AppWindow>, f: impl FnOnce(&LoopStore)) {
+fn on_store<C>(weak: &slint::Weak<C>, f: impl FnOnce(&LoopStore))
+where
+    C: ComponentHandle,
+    for<'a> LoopStore<'a>: slint::Global<'a, C>,
+{
     if let Some(w) = weak.upgrade() {
         f(&w.global::<LoopStore>());
     }
 }
 
-/// Wires the editing callbacks, which need no backend.
-pub fn install_local(window: &AppWindow) {
+/// Wires the editing callbacks, which need no backend. Each window has its own `LoopStore` (the
+/// main window's and the pop-out's message boxes each keep their own paragraph).
+pub fn install_local<C>(window: &C)
+where
+    C: ComponentHandle + 'static,
+    for<'a> LoopStore<'a>: slint::Global<'a, C>,
+{
     let s = window.global::<LoopStore>();
     let weak = window.as_weak();
     {
@@ -315,7 +324,11 @@ pub fn install_local(window: &AppWindow) {
     s.on_clear(move || on_store(&weak, reset));
 }
 /// Wires Send: the paragraph goes to the backend as a formatted message, then the editor empties.
-pub fn wire(window: &AppWindow, tx: UnboundedSender<Cmd>) {
+pub fn wire<C>(window: &C, tx: UnboundedSender<Cmd>)
+where
+    C: ComponentHandle + 'static,
+    for<'a> LoopStore<'a>: slint::Global<'a, C>,
+{
     let weak = window.as_weak();
     window.global::<LoopStore>().on_send(move || {
         let Some(w) = weak.upgrade() else { return };

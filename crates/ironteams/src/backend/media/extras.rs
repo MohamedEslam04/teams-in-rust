@@ -142,12 +142,18 @@ impl Engine {
         self.render_second(Second::Split);
     }
 
-    /// Pushes the header of the split chat (its photo or initials, and a 1:1 chat's person and
-    /// presence) to the split pane.
+    /// Pushes the header of each second chat (its photo or initials, and a 1:1 chat's person and
+    /// presence) to the split pane and the pop-out window.
     pub(in crate::backend) fn render_second_headers(self: &Arc<Self>) {
-        let split = self.media.lock().unwrap().split.clone();
+        let (split, popout) = {
+            let media = self.media.lock().unwrap();
+            (media.split.clone(), media.popout.clone())
+        };
         if let Some(conv) = split {
             self.ui.split_header(self.header_data(&conv, ""));
+        }
+        if let Some(conv) = popout {
+            self.ui.popout_header(self.header_data(&conv, ""));
         }
     }
 

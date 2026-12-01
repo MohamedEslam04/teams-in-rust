@@ -68,7 +68,11 @@ impl UiHandle {
 
     /// Candidates of the @mention picker.
     pub fn mention_items(&self, items: Vec<PersonData>) {
-        self.store(move |s| s.set_mention_items(people(items)));
+        self.run(move |w: AppWindow| {
+            w.global::<PeopleStore>().set_mention_items(people(items));
+            // The pop-out's box asks for them too.
+            super::popout::mirror(&w);
+        });
     }
 
     /// The New chat pane: open or closed, who is addressed, the suggestions and a hint.
@@ -188,6 +192,9 @@ impl UiHandle {
     }
 
     pub fn receipts_on(&self, on: bool) {
-        self.store(move |s| s.set_receipts_on(on));
+        self.run(move |w: AppWindow| {
+            w.global::<PeopleStore>().set_receipts_on(on);
+            super::popout::mirror(&w);
+        });
     }
 }

@@ -1,22 +1,47 @@
 //! "Pop out chat": one chat in a second window (`ChatWindow`). The window shares the engine: its
-//! send, reactions and links go through the main window's callbacks, so nothing new is wired in
-//! `main.rs`. One chat is popped out at a time; popping out another replaces it. The split view
-//! (`split.rs`) shows a second chat the same way, in a pane of the main window.
+//! send, reactions and links go through the main window's callbacks. Its message box is the main
+//! composer: each window has its own copy of every global, so `mirror` copies what the engine shows
+//! in the main window's composer stores into the pop-out's, and the pop-out's composer callbacks
+//! are forwarded to the main window's (`forward!`), which `main.rs` wired. One chat is popped out
+//! at a time; popping out another replaces it. The split view (`split.rs`) shows a second chat the
+//! same way, in a pane of the main window.
 
-use super::{UiHandle, model, model_sync, msg, row_fingerprint, settings};
+use super::{UiHandle, img, model, model_sync, msg, rgb, row_fingerprint, settings};
 use crate::backend::Cmd;
 use crate::backend::settings::Look;
-use crate::data::MsgData;
+use crate::data::{HeaderData, MsgData};
+use crate::support::inline_images;
 use crate::{
-    AiAccessStore, AppWindow, CalStore, ChatWindow, ComposeStore, MediaStore, Msg, SettingsStore,
-    SplitStore, Theme,
+    AiAccessStore, AppWindow, CalStore, ChatWindow, ClipStore, ComposeStore, ComposerApps,
+    DriveStore, EmojiApi, FormatApi, GifStore, InlineImageStore, LineApi, MediaStore, MentionApi,
+    Msg, PeopleStore, SendStore, SettingsStore, SnippetApi, SnippetStore, SpellApi, SplitStore,
+    Theme, VoiceRecStore,
 };
 use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
+use tokio::sync::mpsc::UnboundedSender;
+
+/// Forwards callbacks of the pop-out's copy of the global `$g` to the main window's copy, which
+/// `main.rs` wired: `on_x => invoke_x(arguments)`. A callback that answers gives the main window's
+/// answer (the default once the main window is gone).
+macro_rules! forward {
+    ($cw:expr, $app:expr, $g:ident: $($on:ident => $invoke:ident($($a:ident),*)),+ $(,)?) => {
+        $({
+            let main = $app.as_weak();
+            $cw.global::<$g>().$on(move |$($a),*| {
+                main.upgrade()
+                    .map(|app| app.global::<$g>().$invoke($($a),*))
+                    .unwrap_or_default()
+            });
+        })+
+    };
+}
 
 thread_local! {
     static POPOUT: RefCell<Option<ChatWindow>> = const { RefCell::new(None) };
+    /// The engine's command channel (`install`), for the pop-out's own Loop paragraph.
+    static CMDS: RefCell<Option<UnboundedSender<Cmd>>> = const { RefCell::new(None) };
     /// The popped-out chat's rows and the print of each (`model_sync`).
     static ROWS: RefCell<Option<model_sync::Synced<Msg>>> =
         const { RefCell::new(None) };
@@ -40,18 +65,37 @@ pub(crate) fn set_popout_for_test(cw: ChatWindow) {
     POPOUT.with(|p| *p.borrow_mut() = Some(cw));
 }
 
+/// Runs `f` on the pop-out window, if one is open (and not being set up right now).
+fn with_popout(f: impl FnOnce(&ChatWindow)) {
+    POPOUT.with(|p| {
+        if let Ok(p) = p.try_borrow()
+            && let Some(cw) = p.as_ref()
+        {
+            f(cw);
+        }
+    });
+}
+
 fn new_window(app: &AppWindow) -> Option<ChatWindow> {
     let cw = ChatWindow::new().ok()?;
     let main = app.as_weak();
     let me = cw.as_weak();
     cw.on_send(move |text| {
         if let (Some(app), Some(cw)) = (main.upgrade(), me.upgrade()) {
-            // Chat, importance (standard), text.
-            let arg = format!("{}\u{1f}\u{1f}{text}", cw.get_conv_id());
+            // Chat, the importance chosen in this box, text: the engine sends it to this chat.
+            let importance = if cw.get_urgent() {
+                "urgent"
+            } else if cw.get_important() {
+                "high"
+            } else {
+                ""
+            };
+            let arg = format!("{}\u{1f}{importance}\u{1f}{text}", cw.get_conv_id());
             app.global::<MediaStore>()
                 .invoke_command("popout-send".into(), arg.into());
         }
     });
+    wire_composer(app, &cw);
     // The AI access chip of this window sets the level through the main window's store.
     let main = app.as_weak();
     let me = cw.as_weak();
@@ -111,12 +155,228 @@ fn new_window(app: &AppWindow) -> Option<ChatWindow> {
     let main = app.as_weak();
     cw.window().on_close_requested(move || {
         if let Some(app) = main.upgrade() {
+            // Its box is no longer the one in use; the engine forgets it too.
+            if app.global::<ComposeStore>().get_in_use() == "popout" {
+                set_in_use(&app, "main");
+            }
             app.global::<MediaStore>()
                 .invoke_command("popout-close".into(), "".into());
         }
         CloseRequestResponse::HideWindow
     });
     Some(cw)
+}
+
+/// The pop-out's message box: its callbacks and those of its composer stores go to the main
+/// window's, so the engine hears them as it hears the main window's box (the box in use decides
+/// which chat they are for, `ComposeStore`). The Loop paragraph is the window's own.
+fn wire_composer(app: &AppWindow, cw: &ChatWindow) {
+    forward!(cw, app, EmojiApi:
+        on_list => invoke_list(a, b, c),
+        on_suggest => invoke_suggest(a, b, c),
+        on_insert => invoke_insert(a, b, c),
+        on_complete => invoke_complete(a, b, c),
+    );
+    forward!(cw, app, FormatApi:
+        on_apply => invoke_apply(a, b, c, d),
+        on_undo => invoke_undo(a, b, c),
+        on_redo => invoke_redo(a, b, c),
+        on_shortcut => invoke_shortcut(a, b, c, d),
+        on_preview => invoke_preview(a),
+        on_has_format => invoke_has_format(a),
+    );
+    forward!(cw, app, LineApi:
+        on_split => invoke_split(a),
+        on_join => invoke_join(a),
+        on_update => invoke_update(a, b),
+        on_line_count => invoke_line_count(a),
+        on_line_of => invoke_line_of(a, b),
+        on_column_of => invoke_column_of(a, b),
+        on_offset_of => invoke_offset_of(a, b, c),
+        on_line_length => invoke_line_length(a, b),
+        on_splice => invoke_splice(a, b, c, d),
+        on_vertical => invoke_vertical(a, b, c),
+        on_direction => invoke_direction(a, b),
+        on_step => invoke_step(a, b, c, d),
+        on_printable => invoke_printable(a),
+        on_image_slot => invoke_image_slot(a),
+        on_has_images => invoke_has_images(a),
+    );
+    forward!(cw, app, MentionApi:
+        on_active => invoke_active(a, b),
+        on_query => invoke_query(a, b),
+        on_complete => invoke_complete(a, b, c),
+        on_backspace => invoke_backspace(a, b, c),
+    );
+    forward!(cw, app, SnippetApi:
+        on_active => invoke_active(a, b),
+        on_matches => invoke_matches(a, b, c),
+        on_complete => invoke_complete(a, b, c),
+    );
+    forward!(cw, app, SpellApi:
+        on_check => invoke_check(a, b, c, d),
+        on_suggest => invoke_suggest(a),
+        on_stable => invoke_stable(a, b),
+        on_replace => invoke_replace(a, b, c, d),
+        on_add_word => invoke_add_word(a),
+    );
+    forward!(cw, app, SendStore:
+        on_day_label => invoke_day_label(a),
+        on_time_label => invoke_time_label(a),
+        on_resolve => invoke_resolve(a, b),
+        on_when_label => invoke_when_label(a),
+        on_parse_time => invoke_parse_time(a),
+        on_month_cells => invoke_month_cells(a),
+        on_month_title => invoke_month_title(a),
+        on_month_of => invoke_month_of(a),
+        on_month_ok => invoke_month_ok(a),
+        on_command => invoke_command(a, b),
+    );
+    forward!(cw, app, GifStore: on_command => invoke_command(a, b));
+    forward!(cw, app, PeopleStore: on_command => invoke_command(a, b));
+    forward!(cw, app, ComposerApps: on_command => invoke_command(a, b));
+    forward!(cw, app, ComposeStore: on_choose => invoke_choose(a, b));
+    forward!(cw, app, VoiceRecStore:
+        on_start => invoke_start(),
+        on_pause => invoke_pause(),
+        on_resume => invoke_resume(),
+        on_discard => invoke_discard(),
+        on_send => invoke_send(),
+        on_preview_toggle => invoke_preview_toggle(),
+        on_preview_seek => invoke_preview_seek(a),
+    );
+    forward!(cw, app, ClipStore:
+        on_open => invoke_open(),
+        on_record => invoke_record(),
+        on_stop => invoke_stop(),
+        on_retake => invoke_retake(),
+        on_cancel => invoke_cancel(),
+        on_send => invoke_send(),
+        on_play_take => invoke_play_take(),
+        on_play => invoke_play(a),
+    );
+    // The send-time picker's quick choices are worked out for the main window's store.
+    let (main, me) = (app.as_weak(), cw.as_weak());
+    cw.global::<SendStore>().on_refresh(move || {
+        if let (Some(app), Some(cw)) = (main.upgrade(), me.upgrade()) {
+            let s = app.global::<SendStore>();
+            s.invoke_refresh();
+            cw.global::<SendStore>().set_quick(s.get_quick());
+        }
+    });
+    // The box's own callbacks, as the main window's composer reports them.
+    macro_rules! to_main {
+        ($($on:ident => $invoke:ident($($a:ident),*)),+ $(,)?) => {
+            $({
+                let main = app.as_weak();
+                cw.$on(move |$($a),*| {
+                    if let Some(app) = main.upgrade() {
+                        app.$invoke($($a),*);
+                    }
+                });
+            })+
+        };
+    }
+    to_main!(
+        on_draft_edited => invoke_draft_edited(t),
+        on_typing_tick => invoke_typing_tick(),
+        on_paste_image => invoke_paste_image(),
+        on_remove_attachment => invoke_remove_attachment(i),
+        on_attach_image => invoke_attach_image(),
+        on_attach_file => invoke_attach_file(),
+        on_emoji_used => invoke_emoji_used(e),
+    );
+    // The preferences change in the main window's box too.
+    let main = app.as_weak();
+    cw.on_set_enter_sends(move |on| {
+        if let Some(app) = main.upgrade() {
+            app.set_enter_sends(on);
+            app.invoke_set_enter_sends(on);
+        }
+    });
+    let main = app.as_weak();
+    cw.on_skin_tone_changed(move |t| {
+        if let Some(app) = main.upgrade() {
+            app.set_skin_tone(t);
+            app.invoke_skin_tone_changed(t);
+        }
+    });
+    // "Attach cloud files": the OneDrive picker opens in the main window.
+    let main = app.as_weak();
+    cw.on_attach_cloud(move || {
+        if let Some(app) = main.upgrade() {
+            app.global::<DriveStore>()
+                .invoke_command("pick-begin".into(), "attach".into());
+        }
+    });
+    crate::loop_compose::install_local(cw);
+    if let Some(tx) = CMDS.with(|c| c.borrow().clone()) {
+        crate::loop_compose::wire(cw, tx);
+    }
+}
+
+/// Copies what the engine shows in the main window's composer stores into the pop-out's own
+/// copies: the chips, the composer preferences, the voice message and clip recorders, the GIF and
+/// apps pickers, the @mention list, the snippets, the spell checker and the images in the text.
+/// What the pop-out's box changes itself (the chosen send time, the GIF tab, its cursor, its Loop
+/// paragraph) stays its own. Run whenever the engine changes one of them.
+pub(crate) fn mirror(app: &AppWindow) {
+    with_popout(|cw| mirror_into(app, cw));
+}
+
+fn mirror_into(app: &AppWindow, cw: &ChatWindow) {
+    cw.set_pending_attachments(app.get_pending_attachments());
+    cw.set_enter_sends(app.get_enter_sends());
+    cw.set_skin_tone(app.get_skin_tone());
+    cw.set_recent_emoji(app.get_recent_emoji());
+    let (a, b) = (app.global::<VoiceRecStore>(), cw.global::<VoiceRecStore>());
+    b.set_state(a.get_state());
+    b.set_elapsed_ms(a.get_elapsed_ms());
+    b.set_levels(a.get_levels());
+    b.set_preview_playing(a.get_preview_playing());
+    b.set_preview_ms(a.get_preview_ms());
+    b.set_problem(a.get_problem());
+    let (a, b) = (app.global::<ClipStore>(), cw.global::<ClipStore>());
+    b.set_state(a.get_state());
+    b.set_elapsed_ms(a.get_elapsed_ms());
+    b.set_limit_ms(a.get_limit_ms());
+    b.set_picture(a.get_picture());
+    b.set_has_picture(a.get_has_picture());
+    b.set_can_record(a.get_can_record());
+    b.set_problem(a.get_problem());
+    let (a, b) = (app.global::<GifStore>(), cw.global::<GifStore>());
+    b.set_items(a.get_items());
+    b.set_status(a.get_status());
+    let (a, b) = (app.global::<ComposerApps>(), cw.global::<ComposerApps>());
+    b.set_open(a.get_open());
+    b.set_commands(a.get_commands());
+    b.set_command_key(a.get_command_key());
+    b.set_command_title(a.get_command_title());
+    b.set_app_name(a.get_app_name());
+    b.set_placeholder(a.get_placeholder());
+    b.set_loading(a.get_loading());
+    b.set_searching(a.get_searching());
+    b.set_status(a.get_status());
+    b.set_results(a.get_results());
+    b.set_cards(a.get_cards());
+    b.set_note(a.get_note());
+    let (a, b) = (app.global::<PeopleStore>(), cw.global::<PeopleStore>());
+    b.set_mention_items(a.get_mention_items());
+    b.set_receipts_on(a.get_receipts_on());
+    cw.global::<SnippetStore>()
+        .set_items(app.global::<SnippetStore>().get_items());
+    cw.global::<SpellApi>()
+        .set_generation(app.global::<SpellApi>().get_generation());
+    cw.global::<InlineImageStore>()
+        .set_images(app.global::<InlineImageStore>().get_images());
+    cw.global::<SettingsStore>()
+        .set_check_spelling(app.global::<SettingsStore>().get_check_spelling());
+}
+
+/// Shows `which` as the box in use in the main window and in the pop-out.
+fn set_in_use(app: &AppWindow, which: &str) {
+    app.global::<ComposeStore>().set_in_use(which.into());
+    with_popout(|cw| cw.global::<ComposeStore>().set_in_use(which.into()));
 }
 
 /// The AI access chip of a second chat `conv`, from the main window's `AiAccessStore`: available
@@ -190,15 +450,49 @@ impl UiHandle {
                     .set_quick_reactions(app.global::<SettingsStore>().get_quick_reactions());
                 if cw.get_conv_id().as_str() != conv {
                     cw.set_draft("".into());
+                    cw.set_important(false);
+                    cw.set_urgent(false);
+                    cw.set_avatar(Default::default());
+                    cw.set_has_avatar(false);
+                    cw.set_initials("".into());
+                    cw.set_kind("".into());
+                    cw.set_person("".into());
+                    cw.set_presence("".into());
                     // The next messages are a new chat's: they start at the newest one.
                     cw.set_messages(model(Vec::new()));
                 }
                 cw.set_conv_id(conv.into());
                 cw.set_chat_title(title.into());
+                cw.global::<ComposeStore>()
+                    .set_in_use(app.global::<ComposeStore>().get_in_use());
+                mirror_into(&app, cw);
                 let _ = cw.show();
                 cw.set_scroll_tick(cw.get_scroll_tick() + 1);
+                cw.set_focus_tick(cw.get_focus_tick() + 1);
             });
             sync_ai_access(&app);
+        });
+    }
+
+    /// The popped-out chat's header: its photo or initials, and a 1:1 chat's person and presence.
+    pub fn popout_header(&self, h: HeaderData) {
+        self.run(move |_| {
+            with_popout(|cw| {
+                if cw.get_conv_id().as_str() != h.id {
+                    return;
+                }
+                let (avatar, has) = img(&h.avatar);
+                if !h.title.is_empty() {
+                    cw.set_chat_title(h.title.as_str().into());
+                }
+                cw.set_avatar(avatar);
+                cw.set_has_avatar(has);
+                cw.set_initials(h.initials.as_str().into());
+                cw.set_color(rgb(h.color));
+                cw.set_kind(h.kind.as_str().into());
+                cw.set_person(h.person.as_str().into());
+                cw.set_presence(h.presence.as_str().into());
+            });
         });
     }
 
@@ -245,35 +539,73 @@ pub(super) fn patch_rows(
     model_sync::patch(m, prints, new, msg);
 }
 
-/// Wires the message box in use (`ComposeStore`): a box used becomes the box in use, and the
-/// engine writes the composer paths to its chat (`Cmd::ComposeTo`; "main" is the open chat's).
-pub(crate) fn install(app: &AppWindow, tx: tokio::sync::mpsc::UnboundedSender<Cmd>) {
+/// Wires the message box in use (`ComposeStore`): a box used (in either window) becomes the box
+/// in use in both windows, and the engine writes the composer paths to its chat
+/// (`Cmd::ComposeTo`; "main" is the open chat's). Keeps the command channel for the pop-out.
+pub(crate) fn install(app: &AppWindow, tx: UnboundedSender<Cmd>) {
+    CMDS.with(|c| *c.borrow_mut() = Some(tx.clone()));
     let weak = app.as_weak();
     app.global::<ComposeStore>().on_choose(move |which, conv| {
         if let Some(app) = weak.upgrade() {
-            app.global::<ComposeStore>().set_in_use(which.clone());
+            set_in_use(&app, &which);
         }
         let to = (which != "main" && !conv.is_empty()).then(|| conv.to_string());
         let _ = tx.send(Cmd::ComposeTo(to));
     });
 }
 
-/// Puts `text` in the pop-out window's box when it shows `conv` (`UiHandle::second_draft`).
+/// Puts `text` in the pop-out window's box when it shows `conv` (`UiHandle::second_draft`), with
+/// the cursor at its end.
 pub(crate) fn set_draft(conv: &str, text: &str) {
-    POPOUT.with(|p| {
-        if let Some(cw) = p.borrow().as_ref()
-            && cw.get_conv_id().as_str() == conv
-        {
+    with_popout(|cw| {
+        if cw.get_conv_id().as_str() == conv {
             cw.set_draft(text.into());
+            cw.set_cursor_tick(cw.get_cursor_tick() + 1);
         }
     });
 }
 
-/// Puts the line of an image into the pop-out window's box when it shows `conv`
-/// (`UiHandle::insert_inline_image`); false when it does not.
+/// Puts the line of an image into the pop-out window's box at its cursor when it shows `conv`
+/// (`UiHandle::insert_inline_image`), as the main window's box does; false when it does not.
 pub(crate) fn insert_inline_image(conv: &str, slot: u32) -> bool {
-    let _ = (conv, slot);
-    false
+    let mut done = false;
+    with_popout(|cw| {
+        if cw.get_conv_id().as_str() != conv {
+            return;
+        }
+        let store = cw.global::<InlineImageStore>();
+        let caret = usize::try_from(store.get_caret()).unwrap_or(0);
+        let (text, caret) = inline_images::insert(&cw.get_draft(), caret, slot);
+        let caret = i32::try_from(caret).unwrap_or(i32::MAX);
+        cw.set_draft(text.into());
+        store.set_caret(caret);
+        store.set_place(caret);
+        store.set_place_tick(store.get_place_tick() + 1);
+        let weak = cw.as_weak();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Some(cw) = weak.upgrade() {
+                cw.invoke_draft_edited(cw.get_draft());
+            }
+        });
+        done = true;
+    });
+    done
+}
+
+/// The send time chosen for the box in use: the pop-out's own `SendStore` while its box is in use
+/// (`UiHandle::schedule_choice`); false when it is not.
+pub(crate) fn schedule_choice(app: &AppWindow, at: &str, label: &str) -> bool {
+    if app.global::<ComposeStore>().get_in_use() != "popout" {
+        return false;
+    }
+    let mut done = false;
+    with_popout(|cw| {
+        let s = cw.global::<SendStore>();
+        s.set_schedule_at(at.into());
+        s.set_schedule_label(label.into());
+        done = true;
+    });
+    done
 }
 
 #[cfg(test)]

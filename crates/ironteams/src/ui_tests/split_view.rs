@@ -393,3 +393,134 @@ fn the_split_box_sends_its_importance_and_never_to_the_open_chat() {
     );
     assert_eq!(h.app.get_draft(), "");
 }
+
+// ---- the pop-out window's message box: the same composer, in a window with globals of its own ----
+
+fn open_popout(h: &Harness, conv: &str) -> crate::ChatWindow {
+    h.app
+        .global::<MediaStore>()
+        .invoke_command("popout".into(), conv.into());
+    let cw = crate::ui::popout::popout_window().expect("the pop-out window");
+    cw.window().set_size(LogicalSize::new(560., 680.));
+    cw
+}
+
+fn type_in(cw: &crate::ChatWindow, text: &str) {
+    for ch in text.chars() {
+        let text = SharedString::from(ch.to_string());
+        cw.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        cw.window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+    }
+}
+
+fn popout_input(cw: &crate::ChatWindow) -> ElementHandle {
+    ElementHandle::find_by_element_id(cw, "Composer::composer-input")
+        .next()
+        .expect("the pop-out's message box")
+}
+
+#[test]
+fn the_pop_out_has_the_main_composer_and_its_box_writes_to_its_own_chat() {
+    let h = Harness::new();
+    wire_media(&h);
+    let chosen = Rc::new(RefCell::new(Vec::<(String, String)>::new()));
+    {
+        let c = chosen.clone();
+        h.app
+            .global::<ComposeStore>()
+            .on_choose(move |which, conv| c.borrow_mut().push((which.into(), conv.into())));
+    }
+    h.select(NOTES);
+    let cw = open_popout(&h, BACKEND);
+    assert_eq!(
+        ElementHandle::find_by_element_type_name(&cw, "ComposerToolbar").count(),
+        1,
+        "the main composer's toolbar"
+    );
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&cw, "Show formatting options").count(),
+        1
+    );
+
+    // Its box is used: the main window hears which box and which chat.
+    popout_input(&cw).mock_single_click(PointerEventButton::Left);
+    assert_eq!(cw.global::<ComposeStore>().get_in_use(), "popout");
+    assert_eq!(
+        chosen.borrow().last().cloned(),
+        Some(("popout".to_string(), BACKEND.to_string()))
+    );
+
+    // The line editor works through the main window's functions; Enter sends to the pop-out's
+    // chat with the importance chosen in it, never to the open chat.
+    cw.set_urgent(true);
+    type_in(&cw, "from the window");
+    assert_eq!(cw.get_draft(), "from the window");
+    let enter: SharedString = Key::Return.into();
+    cw.window().dispatch_event(WindowEvent::KeyPressed {
+        text: enter.clone(),
+    });
+    cw.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: enter });
+    assert_eq!(cw.get_draft(), "");
+    assert!(!cw.get_urgent(), "used up by the send");
+    let queued = h.engine.test_store(|st| st.outbox_for(BACKEND).unwrap());
+    let last = queued.last().expect("queued for the pop-out's chat");
+    assert!(last.html.contains("from the window"), "{}", last.html);
+    assert_eq!(last.importance, "urgent");
+    assert!(
+        h.engine
+            .test_store(|st| st.outbox_for(NOTES).unwrap())
+            .is_empty()
+    );
+    assert_eq!(h.app.get_draft(), "");
+}
+
+#[test]
+fn the_pop_out_shows_the_main_windows_composer_state_while_its_box_is_in_use() {
+    let h = Harness::new();
+    wire_media(&h);
+    h.select(NOTES);
+    let cw = open_popout(&h, BACKEND);
+    h.app
+        .set_pending_attachments(ModelRc::new(VecModel::from(vec![PendingAttachment {
+            name: "report.pdf".into(),
+            detail: "1.2 MB".into(),
+            ..Default::default()
+        }])));
+    h.app
+        .global::<VoiceRecStore>()
+        .set_state("recording".into());
+    crate::ui::popout::mirror(&h.app);
+    let count_in =
+        |type_name: &str| ElementHandle::find_by_element_type_name(&cw, type_name).count();
+    // The open chat's box is in use: the pop-out draws neither.
+    h.app.global::<ComposeStore>().set_in_use("main".into());
+    cw.global::<ComposeStore>().set_in_use("main".into());
+    assert_eq!(count_in("ComposerAttachments"), 0);
+    assert_eq!(count_in("VoiceRecorderBar"), 0);
+    cw.global::<ComposeStore>().set_in_use("popout".into());
+    assert_eq!(count_in("ComposerAttachments"), 1);
+    assert_eq!(count_in("VoiceRecorderBar"), 1);
+    h.app.global::<VoiceRecStore>().set_state("idle".into());
+    crate::ui::popout::mirror(&h.app);
+    assert_eq!(count_in("VoiceRecorderBar"), 0);
+}
+
+#[test]
+fn the_pop_out_header_shows_the_persons_picture_and_presence() {
+    let h = Harness::new();
+    wire_media(&h);
+    h.select(NOTES);
+    let ahmed = "8:orgid:00000000-0000-0000-0000-000000000002";
+    h.engine.test_set_presence(ahmed, "Away");
+    let cw = open_popout(
+        &h,
+        "19:00000000-0000-0000-0000-000000000001_00000000-0000-0000-0000-000000000002@unq.gbl.spaces",
+    );
+    assert_eq!(cw.get_person(), ahmed);
+    assert_eq!(cw.get_presence(), "Away");
+    assert_eq!(cw.get_initials(), "AA");
+    assert_eq!(cw.get_kind(), "chat");
+}

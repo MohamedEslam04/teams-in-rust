@@ -76,6 +76,8 @@ impl UiHandle {
             s.set_preview_playing(v.preview_playing);
             s.set_preview_ms(v.preview_ms);
             s.set_problem(v.problem.into());
+            // The pop-out's box draws the recorder while it is the box in use.
+            super::popout::mirror(&w);
         });
     }
 }
