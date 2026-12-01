@@ -169,6 +169,9 @@ list `MenuRow`). The row carries the accessible name; its texts are hidden from 
 - `atoms/heading.slint`: `Heading` (`.title` was Recaps' `Heading`, `.section` the App store's
   shelf title, `.group` the shortcut list's `Heading`, `.caption` the video effects' `Heading` and
   the call's More panel `SectionTitle`).
+- `atoms/message_text.slint`: `MessageText`, the words of a chat message (a `StyledText` the mouse
+  selects); inside a selection across messages (`MsgSelect`, `stores/msg_select_store.slint`) it
+  is selected whole, and a link does not open when a drag ends on it.
 
 ## The Settings kit
 
@@ -210,7 +213,9 @@ the tests use: `SettingsSection::card`, `SettingsRow::divider-line`, `SettingsSw
 composes the window from organisms; their state goes in through properties (`<=>` when they
 write it) and callbacks:
 
-- `AppKeys` (`organisms/app_keys.slint`): the keyboard shortcuts and Esc, around the content.
+- `AppKeys` (`organisms/app_keys.slint`): the keyboard shortcuts and Esc, around the content. A
+  running dictation (`DictationStore.state` not `idle`) takes Esc (cancel) and Ctrl+Shift+S (stop)
+  before anything else, wherever the focus is.
 - `AppTopBar`, `AppRail`: the top bar and the app bar.
 - `ChatPaneHeader`, `MessagePane`, `NoticeBanner`: the conversation's header, messages and notice.
   `MessagePane` ends with a button bar of constant height (44px, `bar-height`) in the layout flow:
@@ -258,11 +263,32 @@ write it) and callbacks:
   `team_menu.slint` and the four layers in `app.slint` each test it; a new place that shows AI
   access must too. The pop-out window (`ChatWindow`) has
   stores of its own: it takes `ai-available`, `ai-level` and `ai-paused-text` and reports
-  `ai-set-level(string)`, which Rust forwards.
+  `ai-set-level(string)`, which Rust forwards; its split pane twin reads `SplitStore.ai-*`.
 
 `Composer` keeps the text box, its keys and the popups' state; `ComposerToolbar`,
 `ComposerAttachments`, `ImportanceTag` and `organisms/composer_popups.slint` (emoji suggestions,
-the emoji panel, the "…" menu, the Attach menu) draw the rest.
+the emoji panel, the "…" menu, the Attach menu) draw the rest. The same `Composer` is the open
+chat's box, the split pane's and the pop-out window's box (each a child of `ChatColumn`, through
+its `@children`) and the editor of a sent message (`inline-edit`). The pop-out (`ChatWindow`) has
+globals of its own: Rust forwards its composer stores' callbacks to the main window's and copies
+their state back (src/ui/popout.rs), and it has its own `ComposerAppsOverlay`. `stores/compose_store.slint` (`ComposeStore.in-use`: "main",
+"split" or "popout") says which box is in use: the box whose text box took the focus or whose
+toolbar was pressed (`Composer.used`, which the owner turns into `ComposeStore.choose`). Only the
+box in use (`Composer.in-use`) draws what the shared stores drive: the voice message and clip
+recorders, the dictation panel, the Loop editor, the schedule banner, the @mention picker, the
+chips and the images in the text; the engine writes the composer paths to its chat.
+
+Dictation (`organisms/dictation.slint`, src/ui/dictation.rs, backend/dictation.rs):
+`DictationStore` (state `idle` | `starting` | `listening` | `finishing`, elapsed-ms, level,
+preview, uncertain, left; `toggle`, `cancel`) and `DictationPanel`, drawn above the text of the
+box in use while a dictation runs: the status in words ("Dictation status"), the time and the
+microphone level while listening, the text understood so far ("Dictated text", read only), a
+warning when some of it may be wrong, Stop and Cancel. The toolbar's dictation button (its own
+icon, `icons/dictate.svg`) and Ctrl+Shift+S in the composer exist only while
+`SettingsStore.dictation` is on; before speech to text is set up (`VoiceStore.stt-installed`)
+they open Settings > Speech to text. The text goes into the box from Rust once, when the
+dictation ends. The pop-out window's composer has its own, unwired copies of these stores, so it
+shows no dictation yet.
 
 Two things stay larger than the plan's target on purpose: `app.slint` (about 1290 lines, roughly 410 of
 them the property, callback and function declarations Rust binds by name) and `Composer` (the text box

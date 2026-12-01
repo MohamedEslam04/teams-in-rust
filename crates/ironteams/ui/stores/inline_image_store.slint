@@ -4,7 +4,7 @@
 import { InlineImage } from "../tokens/types.slint";
 
 export global InlineImageStore {
-    // By slot: the image whose marker is U+E100 + slot (`live` false for a slot without one).
+    // By slot: the image whose marker is U+100000 + slot (`live` false for a slot without one).
     in property <[InlineImage]> images;
     // The composer's cursor, a byte offset into the draft: a new image goes there.
     in-out property <int> caret;

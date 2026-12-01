@@ -3,7 +3,7 @@
 use super::Engine;
 use super::avatar_placeholder::{self, Verdict};
 use super::msg_memo;
-use super::outbox::{PENDING_PREFIX, row_from_outbox};
+use super::outbox::{PENDING_PREFIX, row_from_outbox, without_sent_copies};
 use super::outsider::{Outsider, classify, is_guest_upn, tagged};
 use super::unread::{divider_index, open_at_divider, unread_after};
 use super::util::*;
@@ -208,6 +208,10 @@ impl Engine {
         if d.messages {
             self.render_popout();
             self.render_split();
+        }
+        // A second chat's header follows its photo and its person's presence too.
+        if d.header || d.chats || d.messages {
+            self.render_second_headers();
         }
     }
 
@@ -951,7 +955,17 @@ impl Engine {
             self.ui.header(HeaderData::default());
             return;
         };
-        let row = self.store.lock().unwrap().conversation(&id).ok().flatten();
+        self.push_group_header(&id);
+        let mut h = self.header_data(&id, &title_override);
+        h.thread_root = thread.unwrap_or_default();
+        self.ui.header(h);
+    }
+
+    /// The header of conversation `id` (the open chat's, or a second chat's in the split pane or
+    /// the pop-out window): its title (`title_override` when it was opened with one), its photo or
+    /// initials, and for a 1:1 chat the other person and their presence.
+    pub(super) fn header_data(self: &Arc<Self>, id: &str, title_override: &str) -> HeaderData {
+        let row = self.store.lock().unwrap().conversation(id).ok().flatten();
         // A channel always reads "Team › Channel" once its team is known, whatever title it was
         // opened with (the restored last channel and the chat list pass none or the plain name).
         let (title, kind) = match &row {
@@ -961,15 +975,14 @@ impl Engine {
                         format!("{t} › {}", r.title)
                     }
                     _ if title_override.is_empty() => r.title.clone(),
-                    _ => title_override.clone(),
+                    _ => title_override.to_owned(),
                 },
                 r.kind,
             ),
-            None => (title_override.clone(), ConvKind::Group),
+            None => (title_override.to_owned(), ConvKind::Group),
         };
-        self.push_group_header(&id);
         let avatar_mri = match kind {
-            ConvKind::OneOnOne => self.other_member(&id),
+            ConvKind::OneOnOne => self.other_member(id),
             ConvKind::Notes => Some(self.me.clone()),
             _ => None,
         };
@@ -987,7 +1000,7 @@ impl Engine {
                 _ => title,
             },
         );
-        self.ui.header(HeaderData {
+        HeaderData {
             presence: if person.is_empty() {
                 String::new()
             } else {
@@ -995,7 +1008,7 @@ impl Engine {
             },
             person,
             initials: ini,
-            color: color_for(&id),
+            color: color_for(id),
             avatar: avatar_mri.and_then(|m| self.avatar_deferred(&m)),
             is_channel: kind == ConvKind::Channel,
             // Not known before the chat is stored: the header keeps the initials.
@@ -1008,11 +1021,11 @@ impl Engine {
                 (_, ConvKind::Channel) => "channel",
             }
             .into(),
-            thread_root: thread.unwrap_or_default(),
-            muted: self.is_muted(&id),
-            id,
+            thread_root: String::new(),
+            muted: self.is_muted(id),
+            id: id.to_owned(),
             title,
-        });
+        }
     }
 
     fn render_messages(self: &Arc<Self>, scroll: bool) {
@@ -1078,13 +1091,13 @@ impl Engine {
             let mut failed: HashSet<String> = HashSet::new();
             // Sent messages still waiting for their echo, then the outbox (queued, sending,
             // failed), oldest first: they follow the newest message, which an anchored window
-            // does not hold.
+            // does not hold. One whose server copy is stored already is not shown twice, and
+            // nothing keeps waiting for it.
             if !anchored {
-                rows.extend(
-                    pending
-                        .into_iter()
-                        .filter(|p| p.conversation_id == conv && p.parent_id == thread),
-                );
+                let mut extra: Vec<MessageRow> = pending
+                    .into_iter()
+                    .filter(|p| p.conversation_id == conv && p.parent_id == thread)
+                    .collect();
                 let target = match &thread {
                     Some(root) => format!("{conv};messageid={root}"),
                     None => conv.clone(),
@@ -1094,8 +1107,24 @@ impl Engine {
                     if item.state == OutboxState::Failed {
                         failed.insert(row.id.clone());
                     }
-                    rows.push(row);
+                    extra.push(row);
                 }
+                let (extra, sent) = without_sent_copies(&rows, extra, &self.me);
+                if !sent.is_empty() {
+                    tracing::info!(
+                        count = sent.len(),
+                        "chat: pending copies of sent messages left out"
+                    );
+                    for cmid in &sent {
+                        let _ = st.remove(cmid);
+                    }
+                    self.view
+                        .lock()
+                        .unwrap()
+                        .pending
+                        .retain(|(c, _)| !sent.contains(c));
+                }
+                rows.extend(extra);
             }
             let counts: HashMap<String, usize> = if is_channel && thread.is_none() {
                 rows.iter()

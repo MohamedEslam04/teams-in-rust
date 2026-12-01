@@ -2743,6 +2743,23 @@ fn the_speech_page_asks_the_engine_and_its_buttons_follow_the_answer() {
     }
 }
 
+#[test]
+fn dictation_is_off_until_its_switch_on_the_speech_page_turns_it_on() {
+    let ui = window(Home::new("dictation"));
+    let app = &ui.app;
+    open_page(app, "speech");
+    tall_window(app);
+    assert!(!store(app).get_dictation(), "off by default");
+    assert!(!checked(app, "Dictation in the message box"));
+    press(app, "Dictation in the message box");
+    assert!(store(app).get_dictation());
+    let saved = Local::load(&ui.home.paths().config_dir);
+    assert!(saved.general.dictation, "saved");
+    press(app, "Dictation in the message box");
+    assert!(!store(app).get_dictation());
+    assert!(!Local::load(&ui.home.paths().config_dir).general.dictation);
+}
+
 // --- Self-updates (Velopack installs), with a fake source: never the network ---
 
 use crate::updater::fake::FakeSource;

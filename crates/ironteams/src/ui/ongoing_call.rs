@@ -12,6 +12,7 @@ impl UiHandle {
             let s = w.global::<OngoingCallStore>();
             s.set_chat_id(data.chat_id.into());
             s.set_live(data.live);
+            s.set_joined(data.joined);
             s.set_elapsed(data.elapsed.into());
             s.set_people(model(
                 data.people

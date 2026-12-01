@@ -5,8 +5,8 @@
 use calling::Links;
 use calling::signaling::bodies::{negotiation_body, parse_attach, renegotiation_body};
 use calling::signaling::call_ops::{
-    TransferOutcome, add_participant_body, add_participant_request, hold_offer, keep_media_running,
-    parse_transfer_completion, transfer_body, transfer_request,
+    TransferOutcome, add_link_name, add_participant_body, add_participant_request, hold_offer,
+    keep_media_running, parse_transfer_completion, transfer_body, transfer_request,
 };
 use calling::signaling::{CallSession, CallbackLinks, LocalEndpoint};
 use calling::{Modality, SdpBlob};
@@ -46,7 +46,7 @@ fn links(pairs: &[(&str, &str)]) -> Links {
 #[test]
 fn adding_a_person_names_them_with_a_fresh_participant_id_and_both_callbacks() {
     let s = session();
-    let b = add_participant_body(&s, ADA, "Ada Example");
+    let b = add_participant_body(&s, ADA, "Ada Example", None);
     assert_eq!(b["participants"]["from"], s.me.wire());
     let to = b["participants"]["to"].as_array().unwrap();
     assert_eq!(to.len(), 1);
@@ -55,7 +55,7 @@ fn adding_a_person_names_them_with_a_fresh_participant_id_and_both_callbacks() {
     let pid = to[0]["participantId"].as_str().unwrap();
     assert_eq!(pid.len(), 36, "a uuid");
     assert_ne!(
-        add_participant_body(&s, ADA, "Ada Example")["participants"]["to"][0]["participantId"],
+        add_participant_body(&s, ADA, "Ada Example", None)["participants"]["to"][0]["participantId"],
         pid,
         "fresh per request"
     );
@@ -87,13 +87,69 @@ fn adding_goes_to_the_add_participant_link_else_under_the_controller() {
         CONTROLLER,
         ADA,
         "Ada Example",
+        None,
     );
     assert_eq!(url, "https://cc.example/conv/AAAA/addParticipant");
     assert_eq!(body["participants"]["to"][0]["id"], ADA);
-    let (url, _) = add_participant_request(&s, &Links::default(), CONTROLLER, ADA, "Ada");
+    let (url, _) = add_participant_request(&s, &Links::default(), CONTROLLER, ADA, "Ada", None);
     assert_eq!(
         url,
         "https://api.flightproxy.skype.com/api/v2/cp/conv-example.conv.skype.com/conv/AAAA/addParticipant?i=1"
+    );
+}
+
+const GROUP: &str = "19:00000000000000000000000000000001@thread.v2";
+
+#[test]
+fn adding_with_a_group_chat_names_its_thread_instead_of_debug_content() {
+    let s = session();
+    let b = add_participant_body(&s, ADA, "Ada Example", Some(GROUP));
+    // rusty-teams `add_participants_body` with `group_chat_for(thread, false)` (MIT).
+    assert_eq!(
+        b["groupChat"],
+        json!({"threadId": GROUP, "messageId": null})
+    );
+    assert!(b["groupContext"].is_null() && b.get("groupContext").is_some());
+    assert!(b.get("debugContent").is_none());
+    assert_eq!(b["participants"]["to"][0]["id"], ADA);
+    assert_eq!(
+        b["links"]["addParticipantSuccess"],
+        s.callbacks.conversation("addParticipantSuccess")
+    );
+}
+
+#[test]
+fn a_group_chat_thread_goes_to_add_participant_and_modality() {
+    assert_eq!(add_link_name(true), "addParticipantAndModality");
+    assert_eq!(add_link_name(false), "addParticipant");
+    let s = session();
+    let (url, body) = add_participant_request(
+        &s,
+        &links(&[
+            (
+                "addParticipant",
+                "https://cc.example/conv/AAAA/addParticipant",
+            ),
+            (
+                "addParticipantAndModality",
+                "https://cc.example/conv/AAAA/addParticipantAndModality",
+            ),
+        ]),
+        CONTROLLER,
+        ADA,
+        "Ada",
+        Some(GROUP),
+    );
+    assert_eq!(
+        url,
+        "https://cc.example/conv/AAAA/addParticipantAndModality"
+    );
+    assert_eq!(body["groupChat"]["threadId"], GROUP);
+    let (url, _) =
+        add_participant_request(&s, &Links::default(), CONTROLLER, ADA, "Ada", Some(GROUP));
+    assert_eq!(
+        url,
+        "https://api.flightproxy.skype.com/api/v2/cp/conv-example.conv.skype.com/conv/AAAA/addParticipantAndModality?i=1"
     );
 }
 

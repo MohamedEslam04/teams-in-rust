@@ -791,6 +791,10 @@ async fn forward_frames(
                     match at.get_mut(mid) {
                         Some(t) => *t = Instant::now(),
                         None => {
+                            // The line's first picture on screen, once per line and call: with
+                            // `remote video line started` and the decoder's logs it shows where a
+                            // line that stays empty stopped.
+                            tracing::info!(mid, width = f.width, height = f.height, "remote video first frame drawn");
                             at.insert(mid.to_owned(), Instant::now());
                         }
                     }

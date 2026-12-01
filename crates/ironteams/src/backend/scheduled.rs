@@ -192,15 +192,17 @@ impl Engine {
         if text.is_empty() {
             return Ok(());
         }
-        let (conv, thread) = {
+        // The chat of the message box in use (a second chat's box schedules for its chat).
+        let (conv, to, thread) = {
             let v = self.view.lock().unwrap();
-            (v.current.clone(), v.thread_root.is_some())
+            let to = v.compose_to.clone();
+            let thread = to.is_none() && v.thread_root.is_some();
+            (v.compose_conv(), to, thread)
         };
         let Some(conv) = conv else { return Ok(()) };
         let refuse = |why: &str| {
-            // The text goes back to the composer, so nothing typed is lost.
-            self.ui.set_draft(text.clone());
-            self.view.lock().unwrap().draft_text = text.clone();
+            // The text goes back to the box, so nothing typed is lost.
+            self.put_back_draft(to.as_deref(), &conv, text.clone());
             anyhow::anyhow!("{why}")
         };
         if thread {
@@ -305,9 +307,11 @@ impl Engine {
             .map_err(|e| anyhow::anyhow!("Couldn't edit the scheduled message: {e}"))?;
         tracing::info!("scheduled message back in the composer");
         let text = ::render::plain_text(&::render::parse_teams_html(&m.html));
-        self.ui.set_draft(text.clone());
-        self.view.lock().unwrap().draft_text = text;
-        self.schedule_draft_save();
+        // The bubble is the open chat's: its own box takes the text.
+        let current = self.view.lock().unwrap().current.clone();
+        if let Some(conv) = current {
+            self.put_back_draft(None, &conv, text);
+        }
         self.ui.schedule_choice(Some(m.send_at_ms));
         self.ui.focus();
         Ok(())

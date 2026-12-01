@@ -41,6 +41,7 @@ mod channels;
 mod chat_note;
 mod clip_capture;
 pub(crate) mod composer_apps;
+mod dictation;
 mod dirty_stats;
 mod drafts;
 pub(crate) mod drive;
@@ -117,6 +118,7 @@ pub use call_direct::CallCmd as DirectCallCmd;
 pub use calls_page::{CallsCmd, CallsData};
 pub use channels::ChannelCmd;
 pub use composer_apps::ComposerAppsCmd;
+pub use dictation::DictationCmd;
 pub use drive::DriveCmd;
 pub use engage::EngageCmd;
 pub use find::FindCmd;
@@ -236,6 +238,8 @@ pub enum Cmd {
     Voice(VoiceCmd),
     /// Settings > Speech to text: the setup check, the download and the speed test (`speech`).
     Speech(SpeechCmd),
+    /// Dictation in the message box: start or stop, and Esc (`dictation`).
+    Dictation(DictationCmd),
     /// "Record video clip" and the clip cards in chat rows (`video_clips`).
     Clip(ClipCmd),
     /// A Loop paragraph from the composer, sent as a formatted message (its HTML).
@@ -253,6 +257,11 @@ pub enum Cmd {
     ClearAllCache,
     /// The composer text changed.
     DraftEdited(String),
+    /// The message box in use changed: `Some(chat)` for the split pane's or the pop-out window's
+    /// box (the chat it shows), `None` for the open chat's own box. Drafts, attachments, app
+    /// cards, GIFs, voice messages, clips, Loop paragraphs and scheduling write to the chat of the
+    /// box in use (`View.compose_to`), so a message typed in one box never goes to the other chat.
+    ComposeTo(Option<String>),
     /// The text of the open chat's private note changed (`chat_note`).
     NoteEdited(String),
     /// Per-conversation AI access: the chip, popover, overview and connect dialog (`mcp_access`).
@@ -296,6 +305,9 @@ struct View {
     /// The reply and forward quote blocks of the message being edited, as received: they stood
     /// before and after its own text, are not part of the composer text and go back unchanged.
     edit_quotes: (String, String),
+    /// The pictures of the message being edited (`render::image_blocks`): its text holds a line
+    /// `[image N]` for picture N, which goes back where that line is.
+    edit_images: Vec<String>,
     /// Sent messages (client message id, optimistic row) waiting for their echo.
     pending: Vec<(String, MessageRow)>,
     typing: typing::Typing,
@@ -354,8 +366,13 @@ struct View {
     /// The open chat was opened before the engine was online, so its reads from the service (its
     /// members, receipts and channel tabs) did not happen: `chat_online_reads` runs them.
     reads_deferred: bool,
-    /// Latest composer text of the current chat as the engine knows it.
+    /// The chat of the message box in use when it is a second chat's (the split pane's or the
+    /// pop-out window's box, `Cmd::ComposeTo`); `None` while the open chat's own box is in use.
+    compose_to: Option<String>,
+    /// Latest composer text as the engine knows it: the draft of `draft_conv`.
     draft_text: String,
+    /// The chat `draft_text` belongs to (the box that was edited last).
+    draft_conv: Option<String>,
     /// `draft_text` (or the reply target) changed since it was last written to the store.
     draft_dirty: bool,
     draft_gen: u64,
@@ -386,6 +403,17 @@ impl Window {
 }
 
 impl View {
+    /// The chat a message box writes to: `to` (a second chat's box) or the open chat.
+    fn box_conv(&self, to: Option<&str>) -> Option<String> {
+        to.map(str::to_owned).or_else(|| self.current.clone())
+    }
+
+    /// The chat the message box in use writes to: the second chat while its box is in use, else
+    /// the open chat. Drafts, attachment chips and app cards are kept by this chat.
+    fn compose_conv(&self) -> Option<String> {
+        self.box_conv(self.compose_to.as_deref())
+    }
+
     /// Back to the newest page, following the newest message ("Jump to newest", my own message
     /// sent from a window anchored on an older one).
     fn back_to_newest(&mut self) {
@@ -476,6 +504,8 @@ pub struct Engine {
     voice: Mutex<voice_messages::State>,
     /// Speech to text: the install and the speed test (`speech`, `speech_install`).
     speech: Mutex<speech::State>,
+    /// The dictation running in a message box (`dictation`).
+    dictation: Mutex<dictation::State>,
     clips: Mutex<video_clips::State>,
     channels: Mutex<channels::State>,
     /// The open conversation's live-call strip (`ongoing_call`).
@@ -630,6 +660,7 @@ impl Engine {
             mcp_access: Mutex::default(),
             voice: Mutex::default(),
             speech: Mutex::default(),
+            dictation: Mutex::default(),
             clips: Mutex::default(),
             channels: Mutex::new(channels::State::default()),
             ongoing: Mutex::default(),
@@ -691,6 +722,17 @@ impl Engine {
                 .messages_before(chat, None, MEETING_START_ROWS)
                 .ok()?;
             meeting_cards::live_call_start_ms(&rows)
+        });
+        // Adding a person to a 1:1 call makes a group chat for it first, as Teams does.
+        let weak = Arc::downgrade(&engine);
+        engine.calls.set_group_chats(move |members| {
+            let weak = weak.clone();
+            Box::pin(async move {
+                let e = weak
+                    .upgrade()
+                    .ok_or_else(|| anyhow::anyhow!("signed out"))?;
+                e.create_call_group(members).await
+            })
         });
         engine
     }
@@ -864,6 +906,10 @@ impl Engine {
         match cmd {
             Cmd::DraftEdited(text) => self.draft_edited(text),
             Cmd::NoteEdited(text) => self.note_edited(text),
+            // Before the command it comes with (an attach, a GIF, a recording from that box).
+            Cmd::ComposeTo(to) => self.set_compose_to(to),
+            // Only flags change: an Esc right after the key press sees the dictation it started.
+            Cmd::Dictation(c) => self.dictation_cmd(c),
             // Only reads, and the switch waits for it: answered at once.
             Cmd::InFlight => self.answer_in_flight(),
             // Its own task: it waits on the calls' hang-ups.
@@ -938,7 +984,7 @@ impl Engine {
                 self.view.lock().unwrap().search = q;
                 self.mark(|d| d.chats = true);
             }
-            Cmd::Send(text, subject) => self.send(text, subject).await?,
+            Cmd::Send(text, subject) => self.send_from(None, text, subject).await?,
             Cmd::QuickReply(target, text) => self.quick_reply(&target, &text).await?,
             Cmd::TypingTick => {
                 let target = {
@@ -946,7 +992,7 @@ impl Engine {
                     let due = v
                         .last_typing_sent
                         .is_none_or(|t| t.elapsed() > Duration::from_secs(15));
-                    let target = v.current.clone().filter(|_| due);
+                    let target = v.compose_conv().filter(|_| due);
                     if target.is_some() {
                         v.last_typing_sent = Some(Instant::now());
                     }
@@ -1000,6 +1046,7 @@ impl Engine {
                     // sending it again gives the same message.
                     let split = ::render::split_quote_blocks(&r.content_html);
                     let text = ::render::composer_source(&::render::parse_rich_html(&split.body));
+                    let images = ::render::image_blocks(&split.body);
                     let text = self.restore_edit_mentions(&r, text);
                     // The editor is in the message's row; a reply bar over the composer would
                     // be for a reply this edit drops.
@@ -1009,11 +1056,12 @@ impl Engine {
                     v.reply_to = None;
                     v.editing = Some(r.id);
                     v.edit_quotes = (split.before, split.after);
+                    v.edit_images = images;
                 }
             }
             Cmd::SaveEdit(text) => {
                 if self.view.lock().unwrap().editing.is_some() {
-                    self.send(text, String::new()).await?;
+                    self.send_from(None, text, String::new()).await?;
                 } else {
                     self.ui.inline_edit(String::new(), String::new());
                 }
@@ -1163,6 +1211,7 @@ impl Engine {
             Cmd::Remind(c) => Box::pin(self.remind_cmd(c)).await?,
             Cmd::Voice(c) => Box::pin(self.voice_cmd(c)).await?,
             Cmd::Speech(c) => Box::pin(self.speech_cmd(c)).await?,
+            Cmd::Dictation(c) => self.dictation_cmd(c),
             Cmd::Clip(c) => Box::pin(self.clip_cmd(c)).await?,
             Cmd::SendLoop(html) => self.send_loop(html).await?,
             Cmd::Call(c) => in_order::finish(self.call_cmd(c)?).await?,
@@ -1176,6 +1225,7 @@ impl Engine {
             Cmd::RemoveAttachment(i) => self.remove_attachment(i),
             Cmd::DraftEdited(text) => self.draft_edited(text),
             Cmd::NoteEdited(text) => self.note_edited(text),
+            Cmd::ComposeTo(to) => self.set_compose_to(to),
             Cmd::McpAccess(c) => self.mcp_access_cmd(c),
             Cmd::Quit(done) => self.quit(done).await,
             Cmd::InFlight => self.answer_in_flight(),
@@ -1257,5 +1307,48 @@ impl Engine {
             Some(r) => format!("{c};messageid={r}"),
             None => c,
         })
+    }
+
+    /// Where a message box sends: `to` (a second chat's box, never a thread), or the open chat
+    /// (in its thread when one is open).
+    fn box_target_locked(&self, v: &View, to: Option<&str>) -> Option<String> {
+        match to {
+            Some(c) => Some(c.to_owned()),
+            None => self.current_target_locked(v),
+        }
+    }
+
+    /// Where the message box in use sends (`View.compose_to`, else the open chat).
+    fn compose_target(&self) -> Option<String> {
+        let v = self.view.lock().unwrap();
+        self.box_target_locked(&v, v.compose_to.as_deref())
+    }
+
+    /// The message box in use changed (`Cmd::ComposeTo`): the chips, the images in the text and
+    /// the apps picker's cards shown are now those of the chat that box writes to.
+    fn set_compose_to(self: &Arc<Self>, to: Option<String>) {
+        {
+            let mut v = self.view.lock().unwrap();
+            if v.compose_to == to {
+                return;
+            }
+            v.compose_to = to;
+        }
+        self.push_attachments();
+        self.ca_follow_compose();
+    }
+
+    /// A second chat's box went away (its pane or window closed, or it shows another chat): the
+    /// box in use is the open chat's again if it was that one, or follows it to `next`.
+    pub(super) fn second_box_gone(self: &Arc<Self>, conv: &str, next: Option<String>) {
+        let was = self.view.lock().unwrap().compose_to.as_deref() == Some(conv);
+        if was {
+            self.set_compose_to(next);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn compose_to_for_test(&self) -> Option<String> {
+        self.view.lock().unwrap().compose_to.clone()
     }
 }

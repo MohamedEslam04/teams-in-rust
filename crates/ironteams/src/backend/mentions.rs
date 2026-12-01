@@ -28,7 +28,8 @@ pub(super) struct Prepared {
     pub mentions: Vec<Mention>,
 }
 
-/// Where each entry's `@Name` sits in `text`: the first occurrence that starts a word, is not
+/// Where each entry's `@Name` sits in `text`: the first occurrence that starts a word (after a
+/// space, punctuation or formatting: `(@Sara)`, `**@Sara**`, `،@سارة`, not `me@Sara`), is not
 /// followed by more letters and does not overlap another. Returns `(start, end, entry index)`
 /// in text order. An entry whose token is no longer in the text is dropped.
 fn spans(text: &str, entries: &[Entry]) -> Vec<(usize, usize, usize)> {
@@ -42,7 +43,7 @@ fn spans(text: &str, entries: &[Entry]) -> Vec<(usize, usize, usize)> {
             let word_start = text[..start]
                 .chars()
                 .next_back()
-                .is_none_or(char::is_whitespace);
+                .is_none_or(|c| !c.is_alphanumeric() && c != '_');
             let word_end = text[end..]
                 .chars()
                 .next()
@@ -163,6 +164,37 @@ mod tests {
         assert!(prepare("@Sarah", &one).mentions.is_empty());
         // And an email-like "x@Sara" does not start a word.
         assert!(prepare("x@Sara", &one).mentions.is_empty());
+    }
+
+    #[test]
+    fn a_mention_after_punctuation_or_inside_formatting_is_found() {
+        let one = [person("8:orgid:a", "Sara")];
+        for typed in [
+            "(@Sara)",
+            "**@Sara**",
+            "\"@Sara\"",
+            "hi,@Sara",
+            "*@Sara*",
+            "~~@Sara~~",
+        ] {
+            assert_eq!(prepare(typed, &one).mentions.len(), 1, "{typed}");
+        }
+        let ar = [person("8:orgid:b", "سارة")];
+        assert_eq!(prepare("شكرا،@سارة", &ar).mentions.len(), 1);
+        // Still not inside a word or an address.
+        assert!(prepare("me@Sara", &one).mentions.is_empty());
+        assert!(prepare("a_@Sara", &one).mentions.is_empty());
+        // In bold, the mention is sent bold.
+        let p = prepare("**@Sara**", &one);
+        let html = finish(&render::markdown_to_composer_html(&p.text), &p);
+        assert!(
+            html.contains("<strong>") && html.contains("Mention"),
+            "{html}"
+        );
+        assert!(
+            !html.contains('\u{E000}') && !html.contains("@Sara"),
+            "{html}"
+        );
     }
 
     #[test]

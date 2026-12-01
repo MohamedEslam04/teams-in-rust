@@ -1333,6 +1333,15 @@ export component SpeechPage inherits SettingsSections {
         }
     }
     SettingsSection {
+        title: @tr("Dictation");
+        SettingsSwitchRow {
+            label: @tr("Dictation in the message box");
+            description: @tr("A preview. Press Ctrl+Shift+S, or the dictation button next to the voice message button, and speak; press it again to stop, Esc cancels. The text goes into the message box for you to check and send. Turned into text on this computer: no audio leaves it or is saved.");
+            checked: SettingsStore.dictation;
+            toggled(on) => { SettingsStore.dictation = on; SettingsStore.command("dictation", on ? "1" : "0"); }
+        }
+    }
+    SettingsSection {
         title: @tr("Speed");
         SettingsButtonRow {
             description: @tr("Times each helper build on a short recording and uses the fastest. It measures speed, not accuracy.");

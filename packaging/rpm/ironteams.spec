@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.0~beta.5
+Version:        0.2.0~beta.6
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -121,6 +121,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Tue Dec 01 2026 IronTeams contributors - 0.2.0~beta.6-1
+- 0.2.0-beta.6: full message box in the split pane and pop-out, dictation (beta), select and copy across messages, Markdown tables, voice replies, message edge cases, no second clock copy, 1:1 calls escalate to a group chat
+
 * Tue Dec 01 2026 IronTeams contributors - 0.2.0~beta.5-1
 - 0.2.0-beta.5: meeting microphone heard again (beta.3 and beta.4 dropped every audio packet), dropped calls say so and meetings rejoin, calls survive device failures, token expiry and network blips
 

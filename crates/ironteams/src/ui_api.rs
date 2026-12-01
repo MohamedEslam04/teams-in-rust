@@ -51,6 +51,35 @@ pub struct RecorderView {
     pub problem: String,
 }
 
+/// What the dictation panel in the message box shows (`backend/dictation.rs`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DictationView {
+    /// "idle" | "starting" | "listening" | "finishing"
+    pub state: &'static str,
+    pub elapsed_ms: i32,
+    /// The microphone's level, 0.0 to 1.0.
+    pub level: f32,
+    /// What was understood so far: shown in the panel, not yet in the box.
+    pub preview: String,
+    /// Some of it may be wrong (`stt::dictation::Keep::Low`).
+    pub uncertain: bool,
+    /// Parts still being turned into text.
+    pub left: i32,
+}
+
+impl Default for DictationView {
+    fn default() -> DictationView {
+        DictationView {
+            state: "idle",
+            elapsed_ms: 0,
+            level: 0.0,
+            preview: String::new(),
+            uncertain: false,
+            left: 0,
+        }
+    }
+}
+
 /// What Settings > Speech to text shows (`backend/speech_install.rs`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SpeechView {

@@ -211,3 +211,40 @@ fn list_devices_reads_the_device_lines() {
     assert_eq!(gpus[0].mem_mb, 4096);
     assert!(gpus[1].integrated);
 }
+
+#[test]
+fn a_spare_is_ready_before_its_audio_and_runs_it_once_fed() {
+    let (job, feed) = Runner::start_spare(&spec("stream", "")).unwrap();
+    // The model loads before any audio exists...
+    assert_eq!(job.recv_timeout(WAIT), Ok(Event::Ready { load_ms: 5 }));
+    // ... and the helper then waits on stdin.
+    assert_eq!(
+        job.recv_timeout(Duration::from_millis(300)),
+        Err(RecvTimeoutError::Timeout)
+    );
+    feed.send(vec![0.0; 32_000]);
+    let got = collect(&job);
+    let speech = got.iter().find_map(|(_, e)| match e {
+        Event::Done { speech_ms, .. } => Some(*speech_ms),
+        _ => None,
+    });
+    assert_eq!(speech, Some(2_000), "the two seconds fed reached it whole");
+    assert_eq!(got.last().map(|(_, e)| e), Some(&Event::Exited(Some(0))));
+}
+
+#[test]
+fn a_spare_dropped_before_its_audio_is_killed() {
+    let dir = tempfile::tempdir().unwrap();
+    let beat = dir.path().join("heartbeat");
+    let (job, _feed) = Runner::start_spare(&spec("hang", &beat)).unwrap();
+    let start = Instant::now();
+    while size(&beat) < 3 {
+        assert!(start.elapsed() < WAIT, "the helper never started");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(job);
+    std::thread::sleep(Duration::from_millis(300));
+    let after_kill = size(&beat);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(size(&beat), after_kill, "the spare is still running");
+}

@@ -1,16 +1,18 @@
 //! Images placed between the composer's lines (docs/designs/composer-inline-images.md).
 //!
 //! The draft stays one string. An image is a line that holds only its marker, one character of
-//! the Private Use Area (`U+E100` + the image's slot): the composer draws that line as the picture
+//! the Supplementary Private Use Area-B (`U+100000` + the image's slot): the composer draws that
+//! line as the picture
 //! and the send puts the picture at that place in the message. On the way out each image line
 //! becomes a placeholder (`U+FFFC`) that the Markdown conversion keeps as a paragraph of its own;
 //! the uploaded image replaces it.
 
-/// The marker of slot 0; slot `n` is `BASE + n`. Past `U+E000` and `U+E001`, which the mention
-/// code puts around its placeholders.
-const BASE: u32 = 0xE100;
-/// How many slots there are. They stop well before `U+F700..U+F7FF`, where Slint encodes special
-/// keys.
+/// The marker of slot 0; slot `n` is `BASE + n`. Plane 16: the Private Use Area of the first plane
+/// (and plane 15) holds the icons of Nerd Fonts and Font Awesome, and a line of one such icon was
+/// taken for an image and deleted on send. Far from `U+E000` and `U+E001` (the mention code's
+/// placeholders) and from `U+F700..U+F7FF` (Slint's special keys) too.
+const BASE: u32 = 0x10_0000;
+/// How many slots there are.
 pub(crate) const SLOTS: u32 = 0x1000;
 /// Where an image goes in the HTML of a message being sent.
 pub(crate) const PLACEHOLDER: char = '\u{FFFC}';
@@ -107,6 +109,33 @@ pub(crate) fn to_placeholders(text: &str) -> (String, Vec<u32>) {
     (lines.join("\n"), slots)
 }
 
+/// The text of an edit for sending: each line `[image N]` (picture N of the message, counted
+/// from 1, at most `count`, each once) becomes a placeholder line. Returns the text and, in
+/// order, the index of the picture of each placeholder. Typed `[image N]` text comes to the
+/// editor escaped (`\[image N\]`), so only the picture lines match.
+pub(crate) fn edit_placeholders(text: &str, count: usize) -> (String, Vec<usize>) {
+    let mut picks = Vec::new();
+    let lines: Vec<String> = text
+        .split('\n')
+        .map(|line| {
+            let n = line
+                .trim()
+                .strip_prefix("[image ")
+                .and_then(|r| r.strip_suffix(']'))
+                .and_then(|n| n.parse::<usize>().ok())
+                .filter(|n| (1..=count).contains(n) && !picks.contains(&(n - 1)));
+            match n {
+                Some(n) => {
+                    picks.push(n - 1);
+                    PLACEHOLDER.to_string()
+                }
+                None => line.to_owned(),
+            }
+        })
+        .collect();
+    (lines.join("\n"), picks)
+}
+
 /// The draft as the chat list shows it: each image a "🖼".
 pub(crate) fn readable(text: &str) -> String {
     text.chars()
@@ -182,7 +211,7 @@ mod tests {
         // Nor are the mention code's placeholder brackets.
         assert_eq!(slot_of_line("\u{E000}"), None);
         assert_eq!(slot_of_line("\u{E001}"), None);
-        assert!(u32::from(marker(SLOTS + 5)) < 0xF700, "slots are clamped");
+        assert_eq!(marker(SLOTS + 5), marker(SLOTS - 1), "slots are clamped");
         assert!(has_images(&format!("a\n{}\nb", m(3))));
         assert!(!has_images("a\nb"));
     }
@@ -299,6 +328,34 @@ mod tests {
             fill_placeholders("<pre>\u{FFFC}</p>", &["<p><img a></p>".into()]),
             "<pre><img a></p>"
         );
+    }
+
+    #[test]
+    fn an_icon_font_character_alone_on_a_line_is_text_not_an_image() {
+        // Nerd Font and Font Awesome icons live in the Private Use Areas too.
+        for icon in ["\u{E100}", "\u{E0A0}", "\u{E5FA}", "\u{F00C}", "\u{F0001}"] {
+            assert_eq!(slot_of_line(icon), None, "{icon:?}");
+            let text = format!("look\n{icon}\nend");
+            assert_eq!(drop_dead(&text, |_| false), text);
+            assert_eq!(to_placeholders(&text), (text.clone(), vec![]));
+        }
+    }
+
+    #[test]
+    fn the_picture_lines_of_an_edit_become_placeholders_for_their_own_pictures() {
+        let (text, picks) = edit_placeholders(
+            "a\n[image 2]\nb\n [image 1] \n[image 3]\n[image 2]\n[image 9]\n[image 0]\nx [image 1]",
+            3,
+        );
+        assert_eq!(
+            text,
+            "a\n\u{FFFC}\nb\n\u{FFFC}\n\u{FFFC}\n[image 2]\n[image 9]\n[image 0]\nx [image 1]"
+        );
+        assert_eq!(picks, [1, 0, 2]);
+        // A picture whose line was deleted is gone; the others keep their own place.
+        let (text, picks) = edit_placeholders("[image 2]\nend", 2);
+        assert_eq!(text, "\u{FFFC}\nend");
+        assert_eq!(picks, [1]);
     }
 
     #[test]

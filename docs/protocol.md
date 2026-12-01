@@ -133,6 +133,7 @@ The response has `teams[].channels[]` and `chats[]` (`title`, `isOneOnOne`, `mem
   2. `PUT …/v1/objects/{id}/content/imgpsh` with the bytes
   3. Send `<img itemtype="http://schema.skype.com/AMSImage" src=".../views/imgo">` ✅ (self notes)
   Several images, or text with images, are ONE message: one `<p><img …></p>` per uploaded object, each between the text paragraphs where the user placed it in the composer (docs/designs/composer-inline-images.md; images without a place follow the text) (`OutboxKind::Images`; each image is uploaded, then a single send under one client message id). 🧪 not yet sent live with more than one image.
+- **Reply with a voice message** (`voice::voice_reply_body`): the voice body with the reply quote block (`render::reply_quote_html`) in front of the `InputExtension` span, and `properties.qtdMsgs` as a text quote reply sends it. **UNVERIFIED**: Teams mobile offers no voice reply, so how Teams web and mobile draw such a message (quote and player, or the player only) is not known yet.
 - **Upload a voice message** (`teams_proto::ams::upload_voice`, `voice::voice_message_body`) ✅ type
   confirmed 2026-11-21 with `ironteams-cli ams-meta` on a voice message Teams mobile sent to the own
   notes chat: the object is `{"type":"sharing/audio", "contents":{"audio":{…},
@@ -731,5 +732,20 @@ Built from the calls and endpoints above. **UNVERIFIED** means no request was se
 | Call | Notes | Live |
 |---|---|---|
 | Report idle / active | The device is registered with `PUT <presence>/v1/me/endpoints/` `activityReporting: "Transport"`, which makes the service take the activity from the trouter: socket.io event `user.activity` `[{"state":"active"\|"inactive","cv":…}]` on the connection whose `epid` is the endpoint's (rusty-teams `realtime/native.rs`, Teams web). IronTeams sent `active` once per connect and never `inactive`, so the user stayed Available while idle. Now `trouter::set_user_active` sends every change (both trouter connections), and `POST me/reportmyactivity/` (the `"Direct"` reporting path) is still sent for its 404 | ⚠️ unverified live: the user's next idle test (log lines `trouter: user activity sent active=false`, then `presence: mine as the service shows it availability="Away"`) |
+
+## Escalating a 1:1 call (fix/call-escalation) 2026-12-01
+Adding a person to a 1:1 call from the call's People panel (`crates/calling/src/signaling/call_ops.rs`,
+`crates/ironteams/src/backend/call/escalate.rs`).
+
+| Step | Request | Live |
+|---|---|---|
+| Plain add (before, and now the fallback) | `POST <conversation link addParticipant>` with `participants {from, to:[{id, displayName, participantId}]}`, `participantInvitationData: {}`, `replacementDetails: null`, `debugContent: {}` and our `addParticipantSuccess`/`addParticipantFailure` callbacks | ✅ 2026-12-01: `conversation/addParticipantSuccess` came, the person joined, and the service moved the call to a conference. ❌ for parity: the call stayed the 1:1 chat's call (the 1:1 chat header showed the call with three people), no group chat was made |
+| 1. New group chat | `POST <chatService>/v1/threads` `{members:[me, the 1:1 peer, the added person, everyone else in the call], properties:{threadType:"chat", chatFilesIndexId:"2"}}` (`Client::create_group_chat`, the New chat path); the id from the `Location` header | the create itself is the New chat one; **UNVERIFIED** that Teams makes its escalation chat the same way (rusty-teams `invite_call_person` → `create_group(peer, invited)`, MIT) |
+| 2. Add with the chat | `POST <conversation link addParticipantAndModality>` (else `<controller>/addParticipantAndModality`) with the same `participants` and callbacks, plus `groupContext: null` and `groupChat: {threadId: <new chat>, messageId: null}` in place of `debugContent` (rusty-teams `organizer.rs` `add_link_name`, `group_chat_for`, `add_participants_body`, MIT) | **UNVERIFIED** live. The link exists: the 1:1 call's conversation links listed `addParticipantAndModality` (log 2026-12-01 15:28:47) |
+| Later adds | the same `addParticipantAndModality` naming the group chat (also for a call rung from a group chat) | **UNVERIFIED** |
+| What the service does with the call | expected: the call becomes the group chat's call (its `callStarted`/`callEnded` and live state in the group chat) | **UNVERIFIED**: to check in Teams on the web after a live escalation |
+
+If the chat cannot be created the app falls back to the plain add and logs
+`no group chat for the 1:1 call (…); adding the person to the 1:1 call instead`.
 
 Docs synced to commit 09fe5c2 ("feat(IronTeams): chat list sections and menus, channel post cards, cloud attach and adaptive cards (chat 8.1 to 8.8)", 2026-11-19)

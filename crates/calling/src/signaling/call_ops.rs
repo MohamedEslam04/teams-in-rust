@@ -6,10 +6,18 @@
 //!   group chat thread the web client posts to `/addParticipant` with `debugContent: {}` in place of
 //!   `groupContext`/`groupChat` (mautrix-teams `calls.go` `AddParticipant` and `teams-webclient.yaml`
 //!   `/add`, AGPL, facts only; `displayName` from rusty-teams `organizer.rs`
-//!   `add_participants_body`, MIT). UNVERIFIED live: both read it from the web client's code, and
-//!   rusty-teams escalates a 1:1 call through a new group chat (`addParticipantAndModality`)
-//!   instead. The service then moves the call to a conference; its re-offer is answered like the
-//!   lobby's.
+//!   `add_participants_body`, MIT). The service then moves the call to a conference; its re-offer
+//!   is answered like the lobby's. Seen live 2026-12-01: the add works, but the call stays the
+//!   1:1 chat's call, so everyone ends up in the 1:1 chat's call. The app now only uses it when
+//!   no group chat could be created.
+//! - **Escalate a 1:1 call** (Teams parity): the app first creates a new group chat with everyone
+//!   in the call and the added person, then adds the person with `POST addParticipantAndModality`
+//!   (the conversation's link, else `<controller>/addParticipantAndModality`) carrying
+//!   `groupContext: null` and `groupChat {threadId: <the new group chat>, messageId: null}`, so the
+//!   call becomes that group chat's call. Adding more people to it names the same thread. Facts:
+//!   rusty-teams `organizer.rs` `add_link_name`/`group_chat_for`/`add_participants_body` and
+//!   `app-state/src/call/people_actions.rs` `invite_call_person` (MIT). UNVERIFIED live: the link
+//!   name, the body, and that the service ties the call to the new chat.
 //! - **Hold / resume**: a re-offer on the same peer connection through the leg's
 //!   `mediaRenegotiation` link (`newOffer: false`), with every media line `a=inactive` to hold and
 //!   as the session offers it to resume. The answer is applied with our own directions mirrored
@@ -31,9 +39,25 @@ use serde_json::{Value, json};
 const DIRECTIONS: [&str; 4] = ["sendrecv", "sendonly", "recvonly", "inactive"];
 const INACTIVE: &str = "inactive";
 
-/// `POST addParticipant`: ring `mri` into the call.
-pub fn add_participant_body(s: &CallSession, mri: &str, display_name: &str) -> Value {
-    json!({
+/// The link that adds a person: `addParticipantAndModality` when the add names a group chat
+/// thread (an escalated or group call), else `addParticipant` (rusty-teams `add_link_name`).
+pub fn add_link_name(has_thread: bool) -> &'static str {
+    if has_thread {
+        "addParticipantAndModality"
+    } else {
+        "addParticipant"
+    }
+}
+
+/// `POST addParticipant` (or `addParticipantAndModality` with `group_thread`): ring `mri` into
+/// the call. With a thread the call becomes (or stays) that group chat's call.
+pub fn add_participant_body(
+    s: &CallSession,
+    mri: &str,
+    display_name: &str,
+    group_thread: Option<&str>,
+) -> Value {
+    let mut body = json!({
         "disableUnmute": false,
         "participants": {
             "from": s.me.wire(),
@@ -45,22 +69,31 @@ pub fn add_participant_body(s: &CallSession, mri: &str, display_name: &str) -> V
         },
         "participantInvitationData": {},
         "replacementDetails": null,
-        "debugContent": {},
         "links": s.callbacks.conversation_links(&["addParticipantSuccess", "addParticipantFailure"]),
-    })
+    });
+    match group_thread {
+        Some(thread) => {
+            body["groupContext"] = Value::Null;
+            body["groupChat"] = json!({"threadId": thread, "messageId": null});
+        }
+        None => body["debugContent"] = json!({}),
+    }
+    body
 }
 
-/// Where and what to post to add `mri`: the `addParticipant` link, else under the controller.
+/// Where and what to post to add `mri`: the conversation's link for [`add_link_name`], else
+/// under the controller.
 pub fn add_participant_request(
     s: &CallSession,
     links: &Links,
     controller: &str,
     mri: &str,
     display_name: &str,
+    group_thread: Option<&str>,
 ) -> (String, Value) {
     (
-        control_url(links, controller, "addParticipant"),
-        add_participant_body(s, mri, display_name),
+        control_url(links, controller, add_link_name(group_thread.is_some())),
+        add_participant_body(s, mri, display_name, group_thread),
     )
 }
 

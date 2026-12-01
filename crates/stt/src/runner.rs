@@ -5,7 +5,7 @@
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -111,39 +111,68 @@ impl Runner {
     ///
     /// Events come from [`Job::recv_timeout`] while the process runs, not after it ends.
     pub fn start(spec: &JobSpec, pcm16k: Vec<f32>) -> Result<Job, RunError> {
-        let mut cmd = command(&spec.helper);
-        cmd.args(job_args(spec))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped());
-        let mut child = cmd.spawn().map_err(spawn_error)?;
-        lower_priority(&child);
-        let stdin = child.stdin.take();
-        let stdout = child.stdout.take();
-        let (Some(stdin), Some(stdout)) = (stdin, stdout) else {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(RunError::Protocol(
-                "the helper's pipes were not opened".into(),
-            ));
-        };
-        let child = Arc::new(Mutex::new(child));
-        let (tx, rx) = mpsc::channel();
-
+        let (job, stdin) = spawn(spec)?;
         thread::spawn(move || write_pcm(stdin, &pcm16k));
-        let reader_child = Arc::clone(&child);
-        thread::spawn(move || {
-            let mut open = true;
-            pump(stdout, |event| {
-                open = tx.send(event).is_ok();
-                open
-            });
-            let code = reap(&reader_child);
-            if open {
-                let _ = tx.send(Event::Exited(code));
-            }
-        });
-        Ok(Job { child, rx })
+        Ok(job)
     }
+
+    /// Spawns the helper before its audio exists (dictation's "loaded spare"): it loads its model
+    /// and prints `ready`, then waits on stdin until [`Feed::send`] gives it the audio. Dropping
+    /// the [`Job`] kills it, fed or not.
+    pub fn start_spare(spec: &JobSpec) -> Result<(Job, Feed), RunError> {
+        let (job, stdin) = spawn(spec)?;
+        Ok((job, Feed { stdin }))
+    }
+}
+
+/// The stdin of a spare helper: the audio goes in once, then stdin closes.
+pub struct Feed {
+    stdin: ChildStdin,
+}
+
+impl Feed {
+    /// Writes `pcm16k` (16 kHz mono) from a thread of its own and closes stdin, so the caller
+    /// never waits on the pipe.
+    pub fn send(self, pcm16k: Vec<f32>) {
+        let stdin = self.stdin;
+        thread::spawn(move || write_pcm(stdin, &pcm16k));
+    }
+}
+
+/// Spawns the helper with its pipes and the thread that reads its events; the caller writes the
+/// PCM to the stdin it gets back.
+fn spawn(spec: &JobSpec) -> Result<(Job, ChildStdin), RunError> {
+    let mut cmd = command(&spec.helper);
+    cmd.args(job_args(spec))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    let mut child = cmd.spawn().map_err(spawn_error)?;
+    lower_priority(&child);
+    let stdin = child.stdin.take();
+    let stdout = child.stdout.take();
+    let (Some(stdin), Some(stdout)) = (stdin, stdout) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(RunError::Protocol(
+            "the helper's pipes were not opened".into(),
+        ));
+    };
+    let child = Arc::new(Mutex::new(child));
+    let (tx, rx) = mpsc::channel();
+
+    let reader_child = Arc::clone(&child);
+    thread::spawn(move || {
+        let mut open = true;
+        pump(stdout, |event| {
+            open = tx.send(event).is_ok();
+            open
+        });
+        let code = reap(&reader_child);
+        if open {
+            let _ = tx.send(Event::Exited(code));
+        }
+    });
+    Ok((Job { child, rx }, stdin))
 }
 
 /// A running helper process. Dropping it kills the process.
@@ -264,7 +293,7 @@ fn lower_priority(child: &Child) {
 
 /// Sends the samples as little-endian `f32`, then closes stdin. The helper reads to end of input.
 /// A closed pipe (the process was killed or exited early) just ends the thread.
-fn write_pcm(mut stdin: std::process::ChildStdin, pcm: &[f32]) {
+fn write_pcm(mut stdin: ChildStdin, pcm: &[f32]) {
     let mut bytes = Vec::with_capacity(WRITE_PIECE * 4);
     for piece in pcm.chunks(WRITE_PIECE) {
         bytes.clear();

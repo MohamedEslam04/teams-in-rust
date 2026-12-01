@@ -22,6 +22,8 @@ import { ImportanceTag } from "composer_importance.slint";
 import { EmojiSuggestions, EmojiPanel, ComposerMoreMenu, AttachMenu } from "composer_popups.slint";
 import { EmojiApi } from "../stores/emoji_api.slint";
 import { ComposerToolbar } from "composer_toolbar.slint";
+import { DictationPanel, DictationStore } from "dictation.slint";
+import { VoiceStore } from "../molecules/voice_player.slint";
 export { EmojiApi } from "../stores/emoji_api.slint";
 
 export component Composer inherits Rectangle {
@@ -35,6 +37,11 @@ export component Composer inherits Rectangle {
     // Cancel instead of Send, and Esc cancels. Everything else is the composer: lines aligned by
     // their own direction, formatting, @mentions, emoji, snippets and spell check.
     in property <bool> inline-edit: false;
+    // This is the message box in use (`ComposeStore`): the open chat's, the split pane's or the
+    // pop-out window's. Only the box in use draws what the shared stores drive (the voice message
+    // and video clip recorders, the Loop editor, the schedule banner, the @mention picker and the
+    // images in the text), so a second box never shows the first one's recording or choices.
+    in property <bool> in-use: true;
     in-out property <string> draft;
     in-out property <string> post-subject;
     in-out property <int> focus-tick;
@@ -56,7 +63,13 @@ export component Composer inherits Rectangle {
     // True while the text box has the keyboard focus (the window leaves Ctrl+Shift+7 and 8 to the composer then).
     property <bool> input-focused: composer-input.focused;
     callback input-focus(bool);
-    changed input-focused => { root.input-focus(root.input-focused); }
+    changed input-focused => {
+        if root.input-focused { root.used(); }
+        root.input-focus(root.input-focused);
+    }
+    // The box was used: its text box took the focus, or a toolbar button was pressed. The owner
+    // makes it the box in use before what the button does reaches the engine.
+    callback used();
 
     callback send(string);
     callback set-enter-sends(bool);
@@ -87,7 +100,7 @@ export component Composer inherits Rectangle {
     property <string> mention-dismissed; // the draft for which Escape closed the picker
     property <bool> mention-active: MentionApi.active(root.draft, composer-input.cursor-position-byte-offset);
     property <string> mention-query: MentionApi.query(root.draft, composer-input.cursor-position-byte-offset);
-    property <bool> mention-open: root.mention-active && PeopleStore.mention-items.length > 0 && root.mention-dismissed != root.draft;
+    property <bool> mention-open: root.in-use && root.mention-active && PeopleStore.mention-items.length > 0 && root.mention-dismissed != root.draft;
 
     // Snippets: the saved quick replies that fit the `/query` before the cursor (src/snippets.rs).
     property <[SnippetItem]> snippet-matches: SnippetApi.matches(root.draft, composer-input.cursor-position-byte-offset, SnippetStore.items);
@@ -99,9 +112,9 @@ export component Composer inherits Rectangle {
     changed cursor-tick => { composer-input.set-selection-offsets(2000000000, 2000000000); }
     // Images go in at the cursor (src/ui.rs `insert_inline_image`), which puts it after them.
     property <int> caret-now: composer-input.cursor-position-byte-offset;
-    changed caret-now => { InlineImageStore.caret = root.caret-now; }
+    changed caret-now => { if root.in-use { InlineImageStore.caret = root.caret-now; } }
     property <int> place-tick: InlineImageStore.place-tick;
-    changed place-tick => { composer-input.set-selection-offsets(InlineImageStore.place, InlineImageStore.place); }
+    changed place-tick => { if root.in-use { composer-input.set-selection-offsets(InlineImageStore.place, InlineImageStore.place); } }
     changed suggestions => { root.sug-index = 0; }
     changed mention-active => { if root.mention-active { PeopleStore.command("mention-query", root.mention-query); } }
     changed mention-query => { if root.mention-active { PeopleStore.command("mention-query", root.mention-query); } }
@@ -223,9 +236,10 @@ export component Composer inherits Rectangle {
     property <bool> can-schedule: !root.current-is-channel && root.thread-root == "" && root.editing-id == "";
 
     function submit() {
-        if LoopStore.open && !root.inline-edit { LoopStore.send(); }
+        root.used();
+        if LoopStore.open && !root.inline-edit && root.in-use { LoopStore.send(); }
         // A chosen send time: the text is scheduled instead of sent (attachments stay here).
-        if SendStore.schedule-at != "" && root.can-schedule {
+        if SendStore.schedule-at != "" && root.can-schedule && root.in-use {
             if composer-input.text != "" {
                 // Cleared first: a refused schedule puts the text (and the time) back.
                 let text = composer-input.text;
@@ -253,12 +267,26 @@ export component Composer inherits Rectangle {
     property <bool> narrow-bar: root.window-width < 860px;
 
     function open-gifs() {
+        root.used();
         GifStore.tab = "gif";
         GifStore.command("search", "");
         gif-popup.show();
     }
 
+    // The dictation button and Ctrl+Shift+S (src/ui/dictation.rs): start, or stop listening; before
+    // speech to text is set up, its Settings page. While a dictation runs the window's keys take
+    // Ctrl+Shift+S and Esc first (app_keys.slint), wherever the focus is.
+    function dictate() {
+        root.used();
+        if !VoiceStore.stt-installed && DictationStore.state == "idle" {
+            SettingsStore.show("speech");
+        } else {
+            DictationStore.toggle();
+        }
+    }
+
     function open-schedule() {
+        root.used();
         if SendStore.schedule-at == "" {
             SendStore.pick-day = 1;
             SendStore.pick-minutes = 480;
@@ -304,7 +332,7 @@ export component Composer inherits Rectangle {
                     pending-attachments: root.pending-attachments;
                     remove-attachment(a0) => { root.remove-attachment(a0); }
                 }
-                if SendStore.schedule-at != "" && root.can-schedule: ScheduleBanner { }
+                if SendStore.schedule-at != "" && root.can-schedule && root.in-use: ScheduleBanner { }
                 if root.important || root.urgent: ImportanceTag {
                     important <=> root.important;
                     urgent <=> root.urgent;
@@ -323,13 +351,19 @@ export component Composer inherits Rectangle {
                     }
                 }
                 // "Record video clip" (the "…" menu) and the Loop paragraph sit above the text.
-                if ClipStore.state != "idle" && !root.inline-edit: ClipRecorderPanel {
+                if ClipStore.state != "idle" && !root.inline-edit && root.in-use: ClipRecorderPanel {
                     init => { self.focus(); }
                 }
-                if LoopStore.open && !root.inline-edit: HorizontalLayout {
+                if LoopStore.open && !root.inline-edit && root.in-use: HorizontalLayout {
                     padding: 8px;
                     padding-bottom: 0px;
                     LoopEditor { }
+                }
+                // Dictation: what it hears, above the text it will go into.
+                if DictationStore.state != "idle" && !root.inline-edit && root.in-use: HorizontalLayout {
+                    padding: 8px;
+                    padding-bottom: 0px;
+                    DictationPanel { }
                 }
                 fmt-bar := FormatBar {
                     open: root.format-open;
@@ -420,12 +454,22 @@ export component Composer inherits Rectangle {
                                 root.cancel-reply();
                                 return accept;
                             }
+                            // Ctrl+Shift+S dictates, once Settings > Speech to text turns it on.
+                            if event.modifiers.control && event.modifiers.shift && (event.text == "S" || event.text == "s") && !root.inline-edit && SettingsStore.dictation {
+                                root.dictate();
+                                return accept;
+                            }
                             // Ctrl+Shift+R records a voice message (ui/organisms/voice_recorder.slint).
                             if event.modifiers.control && event.modifiers.shift && (event.text == "R" || event.text == "r") && !root.inline-edit {
                                 VoiceRecStore.start();
                                 return accept;
                             }
                             if (event.text == Key.Return && (root.enter-sends ? !event.modifiers.shift : event.modifiers.control || event.modifiers.meta)) {
+                                // Enter inside an open ``` block is the next line of the code: the
+                                // message is sent once the block is closed (or with Ctrl+Enter).
+                                if root.enter-sends && !event.modifiers.control && !event.modifiers.meta && FormatApi.in-open-fence(root.draft, composer-input.cursor-position-byte-offset) {
+                                    return reject;
+                                }
                                 root.submit();
                                 return accept;
                             }
@@ -456,7 +500,8 @@ export component Composer inherits Rectangle {
                             width: parent.width - 28px;
                             height: parent.height - 10px;
                             text <=> root.draft;
-                            images: InlineImageStore.images;
+                            // Another box's images: its slots are not this text's.
+                            images: root.in-use ? InlineImageStore.images : [];
                             font-size: 14px * Theme.font-scale;
                             edited => {
                                 root.typing-tick();
@@ -475,6 +520,8 @@ export component Composer inherits Rectangle {
                 }
                 ComposerToolbar {
                     inline-edit: root.inline-edit;
+                    in-use: root.in-use;
+                    used => { root.used(); }
                     cancel => { root.cancel-reply(); }
                     emoji-query <=> root.emoji-query;
                     format-open <=> root.format-open;
@@ -483,10 +530,11 @@ export component Composer inherits Rectangle {
                     pending-attachments: root.pending-attachments;
                     submit => { root.submit(); }
                     has-text: composer-input.text != "";
-                    show-emoji => { emoji-popup.show(); }
-                    show-attach => { attach-popup.show(); }
-                    show-more => { more-popup.show(); }
-                    show-send-options => { send-popup.show(); }
+                    show-emoji => { root.used(); emoji-popup.show(); }
+                    show-attach => { root.used(); attach-popup.show(); }
+                    show-more => { root.used(); more-popup.show(); }
+                    show-send-options => { root.used(); send-popup.show(); }
+                    dictate => { root.dictate(); }
                 }
             }
             Rectangle {
@@ -495,7 +543,7 @@ export component Composer inherits Rectangle {
                 background: composer-input.focused ? Theme.accent : transparent;
             }
             // While a voice message is recorded or listened back, its bar takes the box.
-            if VoiceRecStore.state != "idle" && !root.inline-edit: Rectangle {
+            if VoiceRecStore.state != "idle" && !root.inline-edit && root.in-use: Rectangle {
                 background: Theme.surface;
                 border-radius: Theme.radius;
                 VoiceRecorderBar {
@@ -624,6 +672,7 @@ export component Composer inherits Rectangle {
     property <length> more-extra: root.more-actions.length * 34px + 3px;
 
     function more-action(id: string) {
+        root.used();
         more-popup.close();
         if id == "clip" { ClipStore.open(); }
         if id == "gif" { root.open-gifs(); }

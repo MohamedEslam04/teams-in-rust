@@ -1,0 +1,537 @@
+//! Dictation in the message box: Ctrl+Shift+S or the composer's dictation button starts it, the
+//! same again stops it, Esc throws it away (docs/designs/speech-to-text.md, "Dictation"). Off
+//! unless Settings > Speech to text turns it on (the UI shows neither the button nor the key).
+//!
+//! A session is one blocking task. It opens the microphone (`voice::Recorder`), reads the new
+//! audio every [`TICK`] (`take_new`), cuts it at the user's pauses (`stt::dictation::Cutter`),
+//! resamples each part to 16 kHz and runs it on a helper that loaded its model while the user was
+//! speaking (`stt::dictation::Session`; the helper is unchanged). The panel shows the level, the
+//! time and the text so far; the text goes into the message box once, when the user stops and the
+//! last part is done. It is never sent.
+//!
+//! - One dictation at a time, bound to the box and chat it started in ([`Bound`]). Its text goes
+//!   in at the cursor of that box while it is the box in use and still shows that chat; otherwise
+//!   it is added to the end of that chat's draft ([`route`]), never to another chat. When the box
+//!   stops showing the chat (another chat opened, the pane closed) the dictation stops as if the
+//!   user had stopped it.
+//! - The Whisper slot: while dictation runs no voice message transcript starts, and a running one
+//!   stops and goes back to the front of the queue (`speech_hold_for_dictation`). The speed test
+//!   and the download refuse to start, and dictation refuses while they run.
+//! - The microphone: dictation is refused during a call, a voice message recording or an open
+//!   video clip recorder, those are refused while it runs, and a call that starts stops it.
+//! - Privacy: the audio stays in memory (the recorder, the parts, the helpers' pipes) and is never
+//!   written; the text is only in the panel, then in the draft. The log has timings and counts.
+//! - At most [`LIMIT`]; then it stops by itself and says so.
+
+use super::Engine;
+use super::speech_install::{self, Layout};
+use crate::ui_api::DictationView;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+use stt::dictation::{Cutter, Session, Spare, Stats};
+use stt::pins::Build;
+use stt::runner::{self, JobSpec};
+use stt::speed;
+
+/// Commands of the composer's dictation button and keys (`DictationStore`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DictationCmd {
+    /// The button or Ctrl+Shift+S: start, or stop listening (the text goes in once the last part
+    /// is done).
+    Toggle,
+    /// Esc: stop and throw away what was heard.
+    Cancel,
+}
+
+/// The longest dictation.
+const LIMIT: Duration = Duration::from_secs(5 * 60);
+/// How often a session reads the microphone and draws the panel.
+const TICK: Duration = Duration::from_millis(100);
+/// How long a session waits for a transcript job it stopped to end before loading its model.
+const HANDOVER: Duration = Duration::from_secs(5);
+/// The speed a part's deadline assumes while no speed test has measured one (as in `speech`).
+const UNMEASURED_SPEED: f32 = 4.0;
+
+/// Why a voice message or a video clip cannot record now.
+pub(super) const MIC_TAKEN: &str = "Dictation is using the microphone: stop it first.";
+const NOT_SET_UP: &str = "Set up speech to text first: Settings > Speech to text.";
+const IN_CALL: &str = "Dictation is off during a call: the call has the microphone.";
+const VOICE_BUSY: &str = "A voice message is being recorded: send or delete it first.";
+const CLIP_BUSY: &str = "The video clip recorder has the microphone: close it first.";
+const SETUP_BUSY: &str = "Wait for the speech download or the speed test to finish.";
+
+/// What decides whether a dictation may start.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Facts {
+    pub installed: bool,
+    pub in_call: bool,
+    pub recording_voice: bool,
+    pub clip_open: bool,
+    /// A download or the speed test runs.
+    pub setup_running: bool,
+}
+
+/// Why a dictation cannot start, as the notice says it; `None` when it can.
+pub(super) fn refuse(f: Facts) -> Option<&'static str> {
+    if !f.installed {
+        Some(NOT_SET_UP)
+    } else if f.in_call {
+        Some(IN_CALL)
+    } else if f.recording_voice {
+        Some(VOICE_BUSY)
+    } else if f.clip_open {
+        Some(CLIP_BUSY)
+    } else if f.setup_running {
+        Some(SETUP_BUSY)
+    } else {
+        None
+    }
+}
+
+/// The message box a dictation started in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Bound {
+    /// `None`: the open chat's box; `Some(chat)`: the split pane's box of that chat
+    /// (`View.compose_to`).
+    pub to: Option<String>,
+    /// Where that box sent then (`box_target_locked`): the chat, or the open thread.
+    pub target: String,
+    /// The chat whose draft the text belongs to.
+    pub conv: String,
+}
+
+/// How the text reaches the draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Route {
+    /// In at the cursor of the box (`UiHandle::insert_dictation`).
+    Caret,
+    /// At the end of the chat's draft, stored and shown by a box that holds that chat.
+    Draft,
+}
+
+/// The cursor is used only in the box the dictation started in, while it is the box in use
+/// (`in_use`, as `View.compose_to`) and sends where it did (`target_now`). A second chat's box
+/// takes it at its cursor only in the split pane (`split`): the pop-out has no dictation yet.
+pub(super) fn route(
+    bound: &Bound,
+    in_use: Option<&str>,
+    target_now: Option<&str>,
+    split: Option<&str>,
+) -> Route {
+    let same_box = bound.to.as_deref() == in_use && target_now == Some(bound.target.as_str());
+    let caret_here = match &bound.to {
+        None => true,
+        Some(c) => split == Some(c.as_str()),
+    };
+    if same_box && caret_here {
+        Route::Caret
+    } else {
+        Route::Draft
+    }
+}
+
+/// Why a session stopped listening.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Stop {
+    /// The button or Ctrl+Shift+S.
+    User,
+    Limit,
+    /// A call started.
+    Call,
+    /// Its box no longer shows the chat.
+    BoxGone,
+}
+
+/// How a session ended.
+#[derive(Debug, Default)]
+pub(super) struct Outcome {
+    pub text: String,
+    pub uncertain: bool,
+    pub skipped: u32,
+    pub failed: Option<String>,
+    pub cancelled: bool,
+    pub stop: Option<Stop>,
+    pub stats: Stats,
+    /// How long the microphone listened.
+    pub heard_ms: u64,
+}
+
+/// What the user is told when a session ends: why it stopped early, what went wrong or was left
+/// out. `None` when the text simply went in.
+pub(super) fn notice(o: &Outcome) -> Option<String> {
+    if o.cancelled {
+        return None;
+    }
+    let mut lines: Vec<String> = Vec::new();
+    match o.stop {
+        Some(Stop::Limit) => lines.push("Dictation stops after 5 minutes.".into()),
+        Some(Stop::Call) => lines.push("Dictation stopped: a call started.".into()),
+        _ => {}
+    }
+    if let Some(why) = &o.failed {
+        lines.push(format!("Dictation failed: {why}."));
+    } else if o.text.is_empty() {
+        lines.push("No speech was heard.".into());
+    } else {
+        match o.skipped {
+            0 => {}
+            1 => lines.push("1 part was skipped: no clear speech.".into()),
+            n => lines.push(format!("{n} parts were skipped: no clear speech.")),
+        }
+        if o.uncertain {
+            lines.push("Check the dictated text: some of it may be wrong.".into());
+        }
+    }
+    (!lines.is_empty()).then(|| lines.join(" "))
+}
+
+/// The engine's dictation state (`Engine.dictation`).
+#[derive(Default)]
+pub(super) struct State {
+    live: Option<Live>,
+}
+
+/// The running session's signals.
+#[derive(Clone, Default)]
+struct Live {
+    stop: Arc<AtomicBool>,
+    cancel: Arc<AtomicBool>,
+}
+
+#[cfg(feature = "calls")]
+fn in_call(e: &Engine) -> bool {
+    e.calls.in_call()
+}
+
+#[cfg(not(feature = "calls"))]
+fn in_call(_: &Engine) -> bool {
+    false
+}
+
+fn millis(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
+impl Engine {
+    /// Run inline (`dispatch`): only flags change, and a Cancel right after a Toggle sees it.
+    pub(super) fn dictation_cmd(self: &Arc<Self>, c: DictationCmd) {
+        match c {
+            DictationCmd::Toggle => self.dictation_toggle(),
+            DictationCmd::Cancel => self.dictation_cancel(),
+        }
+    }
+
+    /// A dictation runs: from the key press until its text is in.
+    pub(super) fn dictating(&self) -> bool {
+        self.dictation.lock().unwrap().live.is_some()
+    }
+
+    /// Quitting: what was heard is thrown away and the helpers are killed.
+    pub(super) fn dictation_quit(&self) {
+        self.dictation_cancel();
+    }
+
+    fn dictation_cancel(&self) {
+        if let Some(live) = &self.dictation.lock().unwrap().live {
+            live.cancel.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn dictation_toggle(self: &Arc<Self>) {
+        if let Some(live) = &self.dictation.lock().unwrap().live {
+            live.stop.store(true, Ordering::SeqCst);
+            return;
+        }
+        let facts = Facts {
+            installed: self.speech_installed(),
+            in_call: in_call(self),
+            recording_voice: self.voice_recording(),
+            clip_open: self.clip_busy(),
+            setup_running: speech_install::setup_running(),
+        };
+        if let Some(why) = refuse(facts) {
+            self.ui.info(why.into());
+            return;
+        }
+        let (Some(bound), Some(layout)) = (self.dictation_bound(), self.speech_layout()) else {
+            return;
+        };
+        let live = Live::default();
+        {
+            let mut st = self.dictation.lock().unwrap();
+            if st.live.is_some() {
+                return;
+            }
+            st.live = Some(live.clone());
+        }
+        self.speech_hold_for_dictation();
+        self.ui.dictation(DictationView {
+            state: "starting",
+            ..DictationView::default()
+        });
+        tracing::info!(second_box = bound.to.is_some(), "dictation: starting");
+        let e = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let outcome = e.dictation_session(&layout, &bound, &live);
+            e.dictation_end(&bound, outcome);
+        });
+    }
+
+    /// The message box in use now, where a dictation started now goes.
+    pub(crate) fn dictation_bound(&self) -> Option<Bound> {
+        let v = self.view.lock().unwrap();
+        let to = v.compose_to.clone();
+        let target = self.box_target_locked(&v, to.as_deref())?;
+        let conv = v.compose_conv()?;
+        Some(Bound { to, target, conv })
+    }
+
+    /// The box a dictation started in still shows its chat.
+    fn dictation_box_shows(&self, bound: &Bound) -> bool {
+        match &bound.to {
+            None => {
+                let v = self.view.lock().unwrap();
+                self.box_target_locked(&v, None).as_deref() == Some(bound.target.as_str())
+            }
+            Some(c) => {
+                self.split_conv().as_deref() == Some(c.as_str())
+                    || self.popout_conv().as_deref() == Some(c.as_str())
+            }
+        }
+    }
+
+    /// Why the session should stop listening now, if it should.
+    fn dictation_stop(&self, heard: Duration, bound: &Bound, live: &Live) -> Option<Stop> {
+        if live.stop.load(Ordering::SeqCst) {
+            Some(Stop::User)
+        } else if heard >= LIMIT {
+            Some(Stop::Limit)
+        } else if in_call(self) {
+            Some(Stop::Call)
+        } else if !self.dictation_box_shows(bound) {
+            Some(Stop::BoxGone)
+        } else {
+            None
+        }
+    }
+
+    /// One session, from the model load to the last part's text (blocking).
+    fn dictation_session(self: &Arc<Self>, layout: &Layout, bound: &Bound, live: &Live) -> Outcome {
+        let failed = |why: String| Outcome {
+            failed: Some(why),
+            ..Outcome::default()
+        };
+        let builds: Vec<Build> = [Build::Cpu, Build::Vulkan, Build::Metal]
+            .into_iter()
+            .filter(|b| layout.helper(*b).is_file())
+            .collect();
+        let choice = speed::load_choice(&layout.models());
+        // A session loads the model once for minutes of speech: the pick for long audio.
+        let Some(plan) = super::speech::plan(choice.as_ref(), u64::MAX, &builds) else {
+            return failed("no helper program is installed".into());
+        };
+        let logical = std::thread::available_parallelism().map_or(1, |n| n.get());
+        // Never during a call, so the threads of a job outside one.
+        let threads = runner::threads_for(logical, false);
+        let speed = choice
+            .as_ref()
+            .map_or(UNMEASURED_SPEED, |c| c.secs_per_30s / 30.0);
+        let specs: Vec<JobSpec> = std::iter::once(plan.first)
+            .chain(plan.retry)
+            .map(|p| super::speech::spec(layout, p, threads))
+            .collect();
+        // A transcript job told to stop ends before a second model loads.
+        let handover = Instant::now() + HANDOVER;
+        while self.speech_job_running()
+            && Instant::now() < handover
+            && !live.cancel.load(Ordering::SeqCst)
+        {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        tracing::info!(threads, pick = ?plan.first, "dictation: the helper starts");
+        let mut session = Session::new(specs, speed, Box::new(Spare::start));
+        // The model loads while the microphone opens.
+        session.tick(Duration::ZERO);
+        let mic = super::voice_messages::chosen_devices().microphone;
+        let recorder = match voice::Recorder::start(mic.as_deref()) {
+            Ok(r) => r,
+            Err(err) => return failed(format!("the microphone could not be opened ({err})")),
+        };
+        self.dictation_listen(session, recorder, bound, live)
+    }
+
+    /// Reads the microphone into the session until the user stops, then waits for the last part.
+    fn dictation_listen(
+        &self,
+        mut session: Session,
+        recorder: voice::Recorder,
+        bound: &Bound,
+        live: &Live,
+    ) -> Outcome {
+        let mut recorder = Some(recorder);
+        let mut cutter: Option<(Cutter, u32)> = None;
+        let mut stop = None;
+        let mut heard = Duration::ZERO;
+        loop {
+            if live.cancel.load(Ordering::SeqCst) {
+                return Outcome {
+                    cancelled: true,
+                    stats: session.stats().clone(),
+                    heard_ms: millis(heard),
+                    ..Outcome::default()
+                };
+            }
+            let mut level = 0.0;
+            if let Some(rec) = recorder.take() {
+                heard = rec.elapsed();
+                let why = self.dictation_stop(heard, bound, live);
+                // Stopping closes the microphone; what it heard last still counts.
+                let fresh = if why.is_some() {
+                    rec.finish().unwrap_or_default()
+                } else {
+                    let fresh = rec.take_new();
+                    recorder = Some(rec);
+                    fresh
+                };
+                level = voice::peaks(&fresh, 1).first().copied().unwrap_or(0.0);
+                if cutter.is_none() && fresh.sample_rate > 0 {
+                    cutter = Some((Cutter::new(fresh.sample_rate), fresh.sample_rate));
+                }
+                if let Some((c, rate)) = cutter.as_mut() {
+                    for part in c.push(&fresh.samples) {
+                        session.part(stt::audio::to_16k(&part, *rate));
+                    }
+                    if why.is_some()
+                        && let Some(part) = c.flush()
+                    {
+                        session.part(stt::audio::to_16k(&part, *rate));
+                    }
+                }
+                if let Some(why) = why {
+                    tracing::info!(
+                        ?why,
+                        heard_ms = millis(heard),
+                        "dictation: stopped listening"
+                    );
+                    session.stop();
+                    stop = Some(why);
+                }
+            }
+            session.tick(TICK);
+            self.ui.dictation(DictationView {
+                state: if recorder.is_some() {
+                    "listening"
+                } else {
+                    "finishing"
+                },
+                elapsed_ms: i32::try_from(heard.as_millis()).unwrap_or(i32::MAX),
+                level,
+                preview: session.text(),
+                uncertain: session.uncertain(),
+                left: i32::try_from(session.left()).unwrap_or(i32::MAX),
+            });
+            if session.finished() {
+                break;
+            }
+        }
+        Outcome {
+            text: session.text(),
+            uncertain: session.uncertain(),
+            skipped: session.skipped(),
+            failed: session.failed().map(str::to_owned),
+            cancelled: false,
+            stop,
+            stats: session.stats().clone(),
+            heard_ms: millis(heard),
+        }
+    }
+
+    /// A session ended (blocking): the text goes in, the user hears what went wrong, and the
+    /// Whisper slot is free again.
+    fn dictation_end(self: &Arc<Self>, bound: &Bound, o: Outcome) {
+        let st = &o.stats;
+        tracing::info!(
+            cancelled = o.cancelled,
+            stop = ?o.stop,
+            heard_ms = o.heard_ms,
+            load_ms = ?st.load_ms,
+            parts = st.parts.len(),
+            part_audio_and_work_ms = ?st.parts,
+            stop_to_done_ms = ?st.stop_to_done_ms,
+            skipped = o.skipped,
+            failed = o.failed.is_some(),
+            "dictation: ended"
+        );
+        if !o.cancelled && !o.text.is_empty() {
+            self.dictation_deliver(bound, &o.text);
+        }
+        if let Some(n) = notice(&o) {
+            self.ui.info(n);
+        }
+        self.dictation.lock().unwrap().live = None;
+        self.ui.dictation(DictationView::default());
+        self.speech_release_from_dictation();
+    }
+
+    /// Puts `text` where the dictation of `bound` belongs ([`route`]).
+    pub(crate) fn dictation_deliver(&self, bound: &Bound, text: &str) {
+        let split = self.split_conv();
+        let r = {
+            let v = self.view.lock().unwrap();
+            let target_now = self.box_target_locked(&v, bound.to.as_deref());
+            route(
+                bound,
+                v.compose_to.as_deref(),
+                target_now.as_deref(),
+                split.as_deref(),
+            )
+        };
+        match r {
+            Route::Caret => self.ui.insert_dictation(text.to_owned(), bound.to.clone()),
+            Route::Draft => self.dictation_to_draft(&bound.conv, text),
+        }
+    }
+
+    /// Adds `text` to the end of the draft of `conv`: stored, and put in a box that shows that
+    /// chat.
+    fn dictation_to_draft(&self, conv: &str, text: &str) {
+        // A box's text not written yet goes first, so the text is added to the newest draft.
+        self.flush_draft();
+        let (old, reply) = match self.store.lock().unwrap().draft(conv) {
+            Ok(Some(d)) => (d.text, d.reply_to),
+            Ok(None) => (String::new(), None),
+            Err(err) => {
+                tracing::warn!(%err, "dictation: could not read the draft");
+                (String::new(), None)
+            }
+        };
+        let (new, _) = crate::support::dictation_text::insert(&old, old.len(), text);
+        let saved = self
+            .store
+            .lock()
+            .unwrap()
+            .set_draft(conv, &new, reply.as_deref());
+        if let Err(err) = saved {
+            tracing::warn!(%err, "dictation: could not save the draft");
+        }
+        let main = {
+            let mut v = self.view.lock().unwrap();
+            if v.draft_conv.as_deref() == Some(conv) {
+                v.draft_text = new.clone();
+            }
+            v.current.as_deref() == Some(conv) && v.thread_root.is_none() && v.editing.is_none()
+        };
+        if main {
+            self.ui.set_draft(new.clone());
+        }
+        if self.split_conv().as_deref() == Some(conv) || self.popout_conv().as_deref() == Some(conv)
+        {
+            self.ui.second_draft(conv.to_owned(), new);
+        }
+        self.mark(|d| d.chats = true);
+    }
+}
+
+#[cfg(test)]
+mod tests;

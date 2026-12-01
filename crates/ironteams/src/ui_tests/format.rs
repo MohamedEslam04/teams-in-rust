@@ -245,7 +245,18 @@ fn incoming_headings_tables_and_colors_render() {
     let drawn = format!("{:?}", m.body);
     assert!(drawn.contains("Release"), "{drawn}");
     assert!(drawn.contains("red"), "{drawn}");
-    assert!(drawn.contains('│'), "table columns: {drawn}");
+    // The table is drawn as a table where it stands, its cells row by row.
+    let table = m
+        .parts
+        .iter()
+        .find(|p| p.is_table)
+        .expect("the table is a part of its own");
+    let cells: Vec<Vec<String>> = table
+        .rows
+        .iter()
+        .map(|r| r.cells.iter().map(|c| c.text.to_string()).collect())
+        .collect();
+    assert_eq!(cells, [["A", "B"], ["1", "2"]]);
 }
 
 // ---- Mark as important (plan chat 5.9 Ctrl+Shift+I, 9.4) ----------------------------------
@@ -274,6 +285,21 @@ fn mark_as_important_is_in_the_overflow_menu() {
     click_el(&button(&app, "More formatting options"));
     click_el(&button(&app, "Mark as important"));
     assert!(app.get_important());
+}
+
+#[test]
+fn enter_inside_an_open_code_block_adds_a_line_and_sends_once_it_is_closed() {
+    let app = app_with_messages(vec![]);
+    let sent = record_send(&app);
+    focused_composer(&app);
+    type_text(&app, "```");
+    enter(&app);
+    type_text(&app, "let a = 1;");
+    enter(&app);
+    assert!(sent.borrow().is_empty(), "{:?}", sent.borrow());
+    type_text(&app, "```");
+    enter(&app);
+    assert_eq!(*sent.borrow(), vec!["```\nlet a = 1;\n```"]);
 }
 
 #[test]

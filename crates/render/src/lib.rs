@@ -15,7 +15,7 @@ mod quotes;
 mod rich;
 
 pub use compose::{reply_html, reply_quote_html, text_to_teams_html};
-pub use composer_source::composer_source;
+pub use composer_source::{composer_source, image_blocks};
 pub use links::{
     is_loop_link, is_meeting_link, linkify, linkify_doc, linkify_spans, links, loop_title,
 };
@@ -101,6 +101,8 @@ pub enum Block {
         width: Option<u32>,
         height: Option<u32>,
     },
+    /// A `<table>`, its cells as the composer model reads them (a list's table stays text).
+    Table(RichTable),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -142,9 +144,32 @@ fn spans_text(spans: &[Span]) -> String {
     spans.iter().map(|s| s.text.as_str()).collect()
 }
 
+/// A bidi embedding, override or isolate control (U+202A..U+202E, U+2066..U+2069).
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// `text` without bidi embedding, override and isolate controls. Shown as they are, they let a
+/// message or a name turn the text after them around (`invoice\u{202e}fdp.exe` reads as
+/// "invoiceexe.pdf"); each line already takes its direction from its first strong character.
+pub fn strip_bidi_controls(text: &str) -> String {
+    if text.contains(is_bidi_control) {
+        text.chars().filter(|&c| !is_bidi_control(c)).collect()
+    } else {
+        text.to_owned()
+    }
+}
+
+/// The first `max` characters of `text` as a reader counts them (grapheme clusters), so a cut
+/// never splits a flag, a family or a skin tone, or a letter from its marks.
+pub fn clip_graphemes(text: &str, max: usize) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    text.graphemes(true).take(max).collect()
+}
+
 /// Single string for chat-list previews and notifications: blocks joined by
 /// `"\n"`, quotes as `"> preview"`, images as `"[image]"`, list items as
-/// `"- item"` / `"1. item"`.
+/// `"- item"` / `"1. item"`, a table's rows one per line (see [`RichTable::plain`]).
 pub fn plain_text(rt: &RichText) -> String {
     let mut lines: Vec<String> = Vec::with_capacity(rt.blocks.len());
     for block in &rt.blocks {
@@ -165,6 +190,7 @@ pub fn plain_text(rt: &RichText) -> String {
             }
             Block::Code { text } => lines.push(text.clone()),
             Block::Image { .. } => lines.push("[image]".to_owned()),
+            Block::Table(table) => lines.push(table.plain()),
         }
     }
     lines.join("\n")
@@ -285,6 +311,68 @@ mod tests {
             plain_text(&rt),
             "> orig\nhello world\n[image]\na\nb\n1. one\n2. two\n- x"
         );
+    }
+
+    #[test]
+    fn plain_text_of_a_table_is_a_line_per_row_with_its_cells_apart() {
+        let row = |cells: &[&str]| -> Vec<TableCell> {
+            cells
+                .iter()
+                .map(|c| TableCell::new(vec![span(c)]))
+                .collect()
+        };
+        let rt = RichText {
+            blocks: vec![
+                Block::Paragraph {
+                    dir: Dir::Ltr,
+                    spans: vec![span("before")],
+                },
+                Block::Table(RichTable {
+                    rows: vec![
+                        row(&["Name", "Note"]),
+                        // A row with no text at all is left out.
+                        row(&["", " "]),
+                        // A cell's own line breaks become spaces: one row stays one line.
+                        row(&["Tea", "two\n lines"]),
+                        row(&["", "only the second"]),
+                    ],
+                }),
+            ],
+        };
+        assert_eq!(
+            plain_text(&rt),
+            "before\nName | Note\nTea | two lines\n | only the second"
+        );
+    }
+
+    #[test]
+    fn bidi_controls_are_dropped_and_other_text_kept() {
+        // An override would show `invoice\u{202e}fdp.exe` as "invoiceexe.pdf".
+        assert_eq!(
+            strip_bidi_controls("invoice\u{202e}fdp.exe"),
+            "invoicefdp.exe"
+        );
+        assert_eq!(
+            strip_bidi_controls(
+                "a\u{202a}b\u{202b}c\u{202c}d\u{202d}e\u{2066}f\u{2067}g\u{2068}h\u{2069}"
+            ),
+            "abcdefgh"
+        );
+        // Marks are kept: they change no order of their own.
+        assert_eq!(
+            strip_bidi_controls("ok \u{200f}تمام\u{200e}"),
+            "ok \u{200f}تمام\u{200e}"
+        );
+    }
+
+    #[test]
+    fn a_clip_never_cuts_an_emoji_or_a_letter_from_its_marks() {
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        assert_eq!(clip_graphemes(&format!("{family}{family}"), 1), family);
+        assert_eq!(clip_graphemes("🇪🇬🇸🇦", 1), "🇪🇬");
+        assert_eq!(clip_graphemes("👍🏽👍", 1), "👍🏽");
+        assert_eq!(clip_graphemes("مَرحبا", 1), "مَ");
+        assert_eq!(clip_graphemes("abc", 10), "abc");
     }
 
     #[test]

@@ -1,21 +1,56 @@
-// "Pop out chat": one chat in a window of its own, with its messages and a plain composer. It
-// shares the engine with the main window: the Rust side (src/ui/popout.rs) forwards what is done
-// here through the main window's callbacks. The window's content is a `ChatColumn`, as the split
-// view's pane in the main window is.
+// "Pop out chat": one chat in a window of its own, with its header, its messages and the main
+// composer (`Composer`), which writes to this chat while it is the box in use (`ComposeStore`). It
+// shares the engine with the main window: each window has its own copy of every global, so the
+// Rust side (src/ui/popout.rs) copies the main window's composer stores here and forwards what is
+// done here through the main window's callbacks and stores. The window's content is a
+// `ChatColumn`, as the split view's pane in the main window is.
 import { Theme } from "../tokens/theme.slint";
-import { Msg } from "../tokens/types.slint";
+import { ComposerEmoji, Msg, PendingAttachment } from "../tokens/types.slint";
 import { ChatColumn } from "chat_column.slint";
+import { Composer } from "composer.slint";
+import { ComposerAppsOverlay } from "composer_apps.slint";
+import { ComposeStore } from "../stores/compose_store.slint";
 import { ReactionCard } from "reaction_card.slint";
 import { ReactionHover } from "../atoms/reaction_hover.slint";
+import { MsgSelect } from "../stores/msg_select_store.slint";
 
 export component ChatWindow inherits Window {
     in property <string> conv-id;
     in property <string> chat-title;
+    // The header's picture, as the open chat's header draws it (src/ui/popout.rs `popout_header`).
+    in property <image> avatar;
+    in property <bool> has-avatar;
+    in property <string> initials;
+    in property <color> avatar-color: Theme.accent-strong;
+    in property <string> kind;
+    in property <string> person;
+    in property <string> presence;
     in property <[Msg]> messages;
+    // The message box: its text, cursor and focus requests, its importance, and the composer
+    // preferences and chips the main window has (Rust copies them).
     in-out property <string> draft;
+    in-out property <int> cursor-tick;
+    in-out property <int> focus-tick;
+    in-out property <bool> important;
+    in-out property <bool> urgent;
+    in-out property <bool> enter-sends: true;
+    in-out property <int> skin-tone: 0;
+    in property <[ComposerEmoji]> recent-emoji;
+    in property <[PendingAttachment]> pending-attachments;
     callback send(string);
     callback react(string, string);
     callback open-url(string);
+    // The box's callbacks, as the main window's composer has them (Rust forwards each).
+    callback draft-edited(string);
+    callback typing-tick();
+    callback paste-image();
+    callback remove-attachment(int);
+    callback attach-image();
+    callback attach-file();
+    callback attach-cloud();
+    callback emoji-used(string);
+    callback skin-tone-changed(int);
+    callback set-enter-sends(bool);
     // The AI access chip (`ChatColumn`): this window has stores of its own, so the main window's
     // state is passed in and a pick is reported (src/ui/popout.rs forwards both).
     in property <bool> ai-available: false;
@@ -35,25 +70,84 @@ export component ChatWindow inherits Window {
     default-font-size: 14px * Theme.font-scale;
     default-font-family: Theme.font-ui;
 
-    column := ChatColumn {
-        width: root.width;
-        height: root.height;
-        chat-title: root.chat-title;
-        messages: root.messages;
-        draft <=> root.draft;
-        scroll-tick: root.scroll-tick;
-        send(t) => { root.send(t); }
-        react(id, k) => { root.react(id, k); }
-        open-url(u) => { root.open-url(u); }
-        ai-available: root.ai-available;
-        ai-level: root.ai-level;
-        ai-paused-text: root.ai-paused-text;
-        ai-set-level(l) => { root.ai-set-level(l); }
+    // The box has the keyboard: what is typed there clears a selection across messages.
+    property <bool> typing;
+    // The window's keys for a selection across messages (`MsgSelect`): Ctrl+C copies it, Esc
+    // clears it, typing in the box clears it. The main window's are in `AppKeys`.
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if MsgSelect.key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, root.typing) {
+                return accept;
+            }
+            reject
+        }
+        column := ChatColumn {
+            width: root.width;
+            height: root.height;
+            chat-title: root.chat-title;
+            avatar: root.avatar;
+            has-avatar: root.has-avatar;
+            initials: root.initials;
+            tone: root.avatar-color;
+            kind: root.kind;
+            person: root.person;
+            presence: root.presence;
+            messages: root.messages;
+            scroll-tick: root.scroll-tick;
+            react(id, k) => { root.react(id, k); }
+            open-url(u) => { root.open-url(u); }
+            activated => { root.focus-tick += 1; }
+            ai-available: root.ai-available;
+            ai-level: root.ai-level;
+            ai-paused-text: root.ai-paused-text;
+            ai-set-level(l) => { root.ai-set-level(l); }
+            Composer {
+                vertical-stretch: 0;
+                window-width: root.width;
+                in-use: ComposeStore.in-use == "popout";
+                draft <=> root.draft;
+                focus-tick <=> root.focus-tick;
+                cursor-tick: root.cursor-tick;
+                enter-sends <=> root.enter-sends;
+                important <=> root.important;
+                urgent <=> root.urgent;
+                skin-tone <=> root.skin-tone;
+                recent-emoji: root.recent-emoji;
+                // The chips are those of the box in use (the engine pushes its chat's).
+                pending-attachments: ComposeStore.in-use == "popout" ? root.pending-attachments : [];
+                // The box takes the keyboard focus when the window opens.
+                init => { root.focus-tick += 1; }
+                used => {
+                    ComposeStore.in-use = "popout";
+                    ComposeStore.choose("popout", root.conv-id);
+                }
+                send(text) => { root.send(text); }
+                draft-edited(text) => { root.draft-edited(text); }
+                typing-tick => { root.typing-tick(); }
+                paste-image => { root.paste-image(); }
+                remove-attachment(i) => { root.remove-attachment(i); }
+                attach-image => { root.attach-image(); }
+                attach-file => { root.attach-file(); }
+                attach-cloud => { root.attach-cloud(); }
+                emoji-used(e) => { root.emoji-used(e); }
+                skin-tone-changed(t) => { root.skin-tone-changed(t); }
+                set-enter-sends(on) => { root.set-enter-sends(on); }
+                input-focus(f) => { root.typing = f; }
+            }
+        }
     }
 
     // Who reacted, under the chip being hovered.
     if ReactionHover.open: ReactionCard {
         win-w: root.width;
         win-h: root.height;
+    }
+
+    // The box's "Actions and apps" picker, over this window as it is over the main one.
+    ComposerAppsOverlay {
+        width: root.width;
+        height: root.height;
     }
 }

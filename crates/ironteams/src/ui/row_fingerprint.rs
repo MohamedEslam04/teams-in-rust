@@ -565,6 +565,34 @@ mod tests {
         assert_eq!(of(&a), of(&a.clone()));
     }
 
+    /// An edit that changes one cell of a table, or only how a cell is aligned, redraws the row.
+    #[test]
+    fn a_changed_table_cell_changes_the_fingerprint() {
+        use crate::markdown::{Segment, TableCellSeg, TableSeg};
+        let table = |text: &str, rtl: bool| {
+            Segment::Table(TableSeg {
+                rows: vec![vec![TableCellSeg {
+                    md: text.into(),
+                    text: text.into(),
+                    rtl,
+                    header: false,
+                    span: 1,
+                }]],
+                widths: vec![3],
+            })
+        };
+        let mut a = sample();
+        a.segments = vec![table("one", false)];
+        let mut b = sample();
+        b.segments = vec![table("two", false)];
+        let mut c = sample();
+        c.segments = vec![table("one", true)];
+        assert_ne!(of(&a), of(&sample()));
+        assert_ne!(of(&a), of(&b));
+        assert_ne!(of(&a), of(&c));
+        assert_eq!(of(&a), of(&a.clone()));
+    }
+
     /// A picture placed between the text is drawn from `image_runs`: the row must be rebuilt when
     /// its pixels arrive, or it keeps the grey placeholder.
     #[test]

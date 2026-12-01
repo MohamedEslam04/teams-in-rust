@@ -20,6 +20,11 @@ pub fn links(rt: &RichText) -> Vec<String> {
         match b {
             Block::Paragraph { spans, .. } => push_links(spans, &mut out),
             Block::List { items, .. } => items.iter().for_each(|i| push_links(i, &mut out)),
+            Block::Table(t) => t
+                .rows
+                .iter()
+                .flatten()
+                .for_each(|c| push_links(&c.spans, &mut out)),
             _ => {}
         }
     }
@@ -66,16 +71,33 @@ pub fn is_meeting_link(url: &str) -> bool {
     ) && (after("l/meetup-join/") || after("meet/"))
 }
 
+/// The strong direction of a letter, `None` for anything else.
+fn strong_dir(c: char) -> Option<crate::Dir> {
+    crate::text_direction(c.encode_utf8(&mut [0; 4]))
+}
+
 /// The end of the URL that starts at `start` in `text`: up to a space or a character a URL does
-/// not hold (so Arabic text stuck to a link stays out of it), less the punctuation that ends a
-/// sentence and a closing bracket the URL never opened.
+/// not hold, less the punctuation that ends a sentence and a closing bracket the URL never
+/// opened. Letters of any script belong to it (`/wiki/مصر`, an IDN host), except where the
+/// direction changes right after a letter: Arabic stuck to an English address stays out.
 fn url_end(text: &str, start: usize) -> usize {
     let mut end = text.len();
+    let mut prev: Option<char> = None;
     for (i, c) in text[start..].char_indices() {
-        if !c.is_ascii_graphic() || matches!(c, '<' | '>' | '"') {
+        let ok = if c.is_ascii() {
+            c.is_ascii_graphic() && !matches!(c, '<' | '>' | '"')
+        } else {
+            c.is_alphanumeric()
+                && !matches!(
+                    (prev.and_then(strong_dir), strong_dir(c)),
+                    (Some(a), Some(b)) if a != b
+                )
+        };
+        if !ok {
             end = start + i;
             break;
         }
+        prev = Some(c);
     }
     loop {
         let url = &text[start..end];
@@ -108,10 +130,9 @@ fn has_host(url: &str) -> bool {
     let host = host.rsplit('@').next().unwrap_or_default();
     let host = host.split(':').next().unwrap_or_default();
     let labels: Vec<&str> = host.split('.').collect();
+    // A label of another script is an international domain name (`مثال.مصر`).
     let well_formed = labels.iter().all(|l| {
-        !l.is_empty()
-            && !l.starts_with('-')
-            && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        !l.is_empty() && !l.starts_with('-') && l.chars().all(|c| c.is_alphanumeric() || c == '-')
     });
     let long_enough = if www {
         labels.len() >= 3
@@ -200,6 +221,11 @@ pub fn linkify(rt: &mut RichText) {
                     *item = linkify_spans(std::mem::take(item));
                 }
             }
+            Block::Table(t) => {
+                for cell in t.rows.iter_mut().flatten() {
+                    cell.spans = linkify_spans(std::mem::take(&mut cell.spans));
+                }
+            }
             _ => {}
         }
     }
@@ -276,6 +302,15 @@ mod tests {
                <ul><li><a href="https://a.example/x">again</a></li><li><a href="mailto:x@y.z">mail</a></li></ul>"#,
         );
         assert_eq!(links(&rt), ["https://a.example/x", "https://b.example/"]);
+    }
+
+    #[test]
+    fn the_links_of_table_cells_are_found_and_typed_urls_in_cells_linked() {
+        let mut rt = parse_teams_html(
+            r#"<table><tr><td><a href="https://a.example/x">open</a></td><td>see https://b.example/y</td></tr></table>"#,
+        );
+        linkify(&mut rt);
+        assert_eq!(links(&rt), ["https://a.example/x", "https://b.example/y"]);
     }
 
     #[test]
@@ -390,6 +425,36 @@ mod tests {
     fn arabic_text_stuck_to_a_url_is_not_swallowed() {
         let p = pieces("الرابط https://a.example/x،شكرا");
         assert_eq!(p[1].0, "https://a.example/x");
+    }
+
+    #[test]
+    fn a_path_or_a_host_in_another_script_is_part_of_the_link() {
+        let url = "https://ar.wikipedia.org/wiki/مصر";
+        assert_eq!(
+            pieces(&format!("شوف {url} كده")),
+            [
+                ("شوف ".into(), None),
+                (url.into(), Some(url.into())),
+                (" كده".into(), None),
+            ]
+        );
+        let idn = "https://مثال.مصر/صفحة_أولى";
+        assert_eq!(pieces(idn), [(idn.into(), Some(idn.into()))]);
+        assert_eq!(
+            pieces("https://de.wikipedia.org/wiki/Straße?x=ü")[0]
+                .1
+                .as_deref(),
+            Some("https://de.wikipedia.org/wiki/Straße?x=ü")
+        );
+        // Words stuck to the end of an English address are still not part of it.
+        assert_eq!(
+            pieces("https://a.example/xشكرا")[0].1.as_deref(),
+            Some("https://a.example/x")
+        );
+        assert_eq!(
+            pieces("https://a.example/x😀")[0].1.as_deref(),
+            Some("https://a.example/x")
+        );
     }
 
     #[test]

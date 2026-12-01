@@ -1,6 +1,7 @@
 use super::*;
 use serde_json::json;
 
+mod escalate;
 mod lifecycle;
 mod other_device;
 mod people;

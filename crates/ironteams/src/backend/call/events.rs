@@ -90,10 +90,12 @@ pub enum Control {
     Hold(bool),
     /// Play no sound (`true`) or play it again ([`CallModel::sound_off`]).
     Sound(bool),
-    /// Ring a person into the call (an MRI and their name).
+    /// Ring a person into the call (an MRI and their name). `thread`: the group chat the call
+    /// belongs to (`addParticipantAndModality` with `groupChat`), or `None` for a plain add.
     AddPerson {
         mri: String,
         name: String,
+        thread: Option<String>,
     },
     /// "Transfer now": hand the call over to a person and drop out.
     Transfer {

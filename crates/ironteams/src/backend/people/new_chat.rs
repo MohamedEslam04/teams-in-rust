@@ -105,35 +105,7 @@ impl Engine {
                     anyhow::bail!("Start a group chat from New chat");
                 }
                 let topic = (!group_name.trim().is_empty()).then(|| group_name.trim());
-                let id = self.client.create_group_chat(&members, topic).await?;
-                self.resolve_names(&members).await;
-                let title = topic.map(str::to_string).unwrap_or_else(|| {
-                    members
-                        .iter()
-                        .take(4)
-                        .map(|m| self.name_of(m))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                });
-                self.store
-                    .lock()
-                    .unwrap()
-                    .upsert_conversation(&ConversationRow {
-                        id: id.clone(),
-                        kind: ConvKind::Group,
-                        title,
-                        team_id: None,
-                        team_name: None,
-                        last_activity_ms: now_ms(),
-                        last_preview: String::new(),
-                        unread: false,
-                        favorite: false,
-                        read_horizon_ms: 0,
-                    })?;
-                let mut all = members;
-                all.push(self.me.clone());
-                self.people.lock().unwrap().members.insert(id.clone(), all);
-                id
+                self.create_group(members, topic).await?.0
             }
             Plan::Unsupported => anyhow::bail!("This person cannot be messaged from here"),
         };
@@ -143,6 +115,58 @@ impl Engine {
             tracing::debug!(%err, "opening the new chat");
         }
         Ok(id)
+    }
+
+    /// Creates a group chat with `members` (MRIs, without us) and gives it a row in the chat
+    /// list (not opened): its id and title (the topic, else the first four names).
+    async fn create_group(
+        self: &Arc<Self>,
+        members: Vec<String>,
+        topic: Option<&str>,
+    ) -> anyhow::Result<(String, String)> {
+        let id = self.client.create_group_chat(&members, topic).await?;
+        self.resolve_names(&members).await;
+        let title = topic.map(str::to_string).unwrap_or_else(|| {
+            members
+                .iter()
+                .take(4)
+                .map(|m| self.name_of(m))
+                .collect::<Vec<_>>()
+                .join(", ")
+        });
+        self.store
+            .lock()
+            .unwrap()
+            .upsert_conversation(&ConversationRow {
+                id: id.clone(),
+                kind: ConvKind::Group,
+                title: title.clone(),
+                team_id: None,
+                team_name: None,
+                last_activity_ms: now_ms(),
+                last_preview: String::new(),
+                unread: false,
+                favorite: false,
+                read_horizon_ms: 0,
+            })?;
+        let mut all = members;
+        all.push(self.me.clone());
+        self.people.lock().unwrap().members.insert(id.clone(), all);
+        Ok((id, title))
+    }
+
+    /// The group chat a 1:1 call becomes a group call with (`call/escalate.rs`): created now,
+    /// listed with the chats, and not opened (the call window stays in front).
+    pub(in super::super) async fn create_call_group(
+        self: &Arc<Self>,
+        members: Vec<String>,
+    ) -> anyhow::Result<(String, String)> {
+        if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
+            anyhow::bail!("offline");
+        }
+        let created = self.create_group(members, None).await?;
+        self.mark(|d| d.chats = true);
+        Ok(created)
     }
 
     /// A 1:1 chat that is not in the list yet gets a row, so it can be opened and shows up.

@@ -16,7 +16,11 @@
 //! Who is in the call: no request is known that lists a running call's participants without
 //! joining it, so the strip shows only who the live state names (the call's initiator, when it
 //! names one). While we are in the conversation's call it shows the call's roster
-//! (`call::roster`).
+//! (`call::roster`) and no Join (`joined`: we are in it already).
+//!
+//! A 1:1 call we escalated to a group call (`call/escalate.rs`) is the group chat's call from then
+//! on: the 1:1 chat shows no strip for it while we are in it, even though its messages started it
+//! and never ended it.
 //!
 //! To learn the live state's real shape, each read is logged (`info`, target [`CAPTURE`], on the
 //! user's machine only): the conversation's property names once per opening, and the call-like
@@ -191,11 +195,13 @@ pub(crate) fn capture_change(
     Some(now)
 }
 
-/// The strip for `chat_id`: hidden (`live: false`) when no call goes on.
+/// The strip for `chat_id`: hidden (`live: false`) when no call goes on; `joined` when we are in
+/// it (no Join).
 pub(crate) fn strip(
     chat_id: &str,
     ongoing: Option<&Ongoing>,
     people: Vec<OngoingPersonData>,
+    joined: bool,
     now_ms: i64,
 ) -> OngoingCallData {
     let Some(o) = ongoing else {
@@ -209,6 +215,7 @@ pub(crate) fn strip(
     OngoingCallData {
         chat_id: chat_id.to_owned(),
         live: true,
+        joined,
         elapsed: o
             .started_ms
             .map(|s| elapsed_text(s, now_ms))
@@ -261,6 +268,9 @@ pub(crate) struct State {
     names_logged: bool,
     /// The call-like properties last logged, by conversation (kept across openings).
     captured: HashMap<String, String>,
+    /// How our call related to the strip drawn last: in it, or moved away from it
+    /// ([`Engine::push_ongoing`]); the tick draws the strip again when that changes.
+    ours: (bool, bool),
 }
 
 /// What tells one drawn strip from another, the timer aside.
@@ -271,9 +281,10 @@ fn shown_key(data: &OngoingCallData, ongoing: Option<&Ongoing>) -> String {
         .map(|p| format!("{}={}:{}", p.mri, p.name, p.avatar.is_some()))
         .collect();
     format!(
-        "{}|{}|{:?}|{}|{}|{}",
+        "{}|{}|{}|{:?}|{}|{}|{}",
         data.chat_id,
         data.live,
+        data.joined,
         ongoing.and_then(|o| o.started_ms),
         data.more,
         data.names,
@@ -342,19 +353,24 @@ impl Engine {
         let conv = self.ongoing.lock().unwrap().conv.clone();
         // While we are in this conversation's call, it is going on and its roster is known.
         let roster = self.calls.roster_of(&conv);
+        // Our call left this 1:1 chat for a group chat: it is not this chat's to offer.
+        let moved = self.calls.moved_from(&conv);
         let ongoing = {
             let mut s = self.ongoing.lock().unwrap();
             if s.conv != conv {
                 return;
             }
-            let ongoing = merge(s.row.as_ref(), &s.polled, now).or_else(|| {
-                roster.as_ref().map(|_| Ongoing {
-                    started_ms: None,
-                    initiator: None,
+            let ongoing = merge(s.row.as_ref(), &s.polled, now)
+                .or_else(|| {
+                    roster.as_ref().map(|_| Ongoing {
+                        started_ms: None,
+                        initiator: None,
+                    })
                 })
-            });
+                .filter(|_| !moved);
             s.live = ongoing.is_some();
             s.started_ms = ongoing.as_ref().and_then(|o| o.started_ms);
+            s.ours = (roster.is_some(), moved);
             ongoing
         };
         let people: Vec<OngoingPersonData> = match &ongoing {
@@ -364,7 +380,7 @@ impl Engine {
                 .collect(),
             None => Vec::new(),
         };
-        let data = strip(&conv, ongoing.as_ref(), people, now);
+        let data = strip(&conv, ongoing.as_ref(), people, roster.is_some(), now);
         // Every render lands here: the strip is drawn again only when it changed (the timer
         // ticks on its own, `start_ongoing_calls`).
         let key = shown_key(&data, ongoing.as_ref());
@@ -467,9 +483,15 @@ impl Engine {
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 let Some(e) = weak.upgrade() else { return };
-                let (conv, live, started, due) = {
+                let (conv, live, started, due, ours) = {
                     let s = e.ongoing.lock().unwrap();
-                    (s.conv.clone(), s.live, s.started_ms, s.due(Instant::now()))
+                    (
+                        s.conv.clone(),
+                        s.live,
+                        s.started_ms,
+                        s.due(Instant::now()),
+                        s.ours,
+                    )
                 };
                 let open = {
                     let v = e.view.lock().unwrap();
@@ -478,8 +500,13 @@ impl Engine {
                 if !open || conv.is_empty() {
                     continue;
                 }
-                // In this conversation's call: people join and leave (drawn only on a change).
-                if e.calls.roster_of(&conv).is_some() {
+                // In this conversation's call: people join and leave (drawn only on a change). Or
+                // our call just ended, or moved from it to a group chat: the strip follows.
+                let now_ours = (
+                    e.calls.roster_of(&conv).is_some(),
+                    e.calls.moved_from(&conv),
+                );
+                if now_ours.0 || now_ours != ours {
                     e.push_ongoing();
                 }
                 if live && let Some(started) = started {
@@ -735,8 +762,9 @@ mod tests {
             initiator: None,
         };
         let people: Vec<_> = ["A", "B", "C", "D", "E", "F", "G"].map(person).into();
-        let s = strip("19:x@thread.v2", Some(&o), people, T0 + 61_000);
+        let s = strip("19:x@thread.v2", Some(&o), people, false, T0 + 61_000);
         assert!(s.live);
+        assert!(!s.joined, "Join is offered");
         assert_eq!(s.chat_id, "19:x@thread.v2");
         assert_eq!(s.elapsed, "01:01");
         assert_eq!(s.people.len(), 5);
@@ -746,16 +774,28 @@ mod tests {
 
     #[test]
     fn no_call_hides_the_strip_and_an_unknown_start_has_no_timer() {
-        let s = strip("19:x@thread.v2", None, vec![person("A")], T0);
+        let s = strip("19:x@thread.v2", None, vec![person("A")], false, T0);
         assert!(!s.live);
         assert!(s.people.is_empty());
         let o = Ongoing {
             started_ms: None,
             initiator: None,
         };
-        let s = strip("19:x@thread.v2", Some(&o), vec![], T0);
+        let s = strip("19:x@thread.v2", Some(&o), vec![], false, T0);
         assert!(s.live);
         assert_eq!(s.elapsed, "");
+    }
+
+    #[test]
+    fn a_call_we_are_in_shows_without_join() {
+        let o = Ongoing {
+            started_ms: Some(T0),
+            initiator: None,
+        };
+        let s = strip("19:x@thread.v2", Some(&o), vec![person("A")], true, T0);
+        assert!(s.live && s.joined);
+        let s = strip("19:x@thread.v2", None, vec![], true, T0);
+        assert!(!s.live && !s.joined, "no call: nothing to be in");
     }
 
     #[test]

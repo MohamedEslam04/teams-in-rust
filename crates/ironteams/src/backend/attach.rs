@@ -103,10 +103,18 @@ fn size_label(bytes: usize) -> String {
     }
 }
 
-/// The clipboard's image as PNG, unless it also holds text (then Ctrl+V pastes the text).
+/// The clipboard's image as PNG, unless it also holds text (then Ctrl+V pastes the text). Text
+/// the composer refuses to paste (`render::lines::too_long_to_paste`) is an error that says why.
 fn clipboard_png() -> anyhow::Result<Option<Vec<u8>>> {
     let mut cb = arboard::Clipboard::new().context("clipboard unavailable")?;
-    if cb.get_text().is_ok_and(|t| !t.is_empty()) {
+    if let Ok(text) = cb.get_text()
+        && !text.is_empty()
+    {
+        anyhow::ensure!(
+            !render::lines::too_long_to_paste(&text),
+            "The text is too long to paste into a message ({} lines). Send it as a file instead.",
+            render::lines::line_count(&text)
+        );
         return Ok(None);
     }
     let img = match cb.get_image() {
@@ -161,15 +169,17 @@ impl Engine {
             data.len() <= MAX_BYTES,
             "{name} is too big to attach (100 MB limit)"
         );
-        let Some(conv) = self.view.lock().unwrap().current.clone() else {
+        // The chat of the message box in use: a second chat's box gets its own chips.
+        let Some(conv) = self.view.lock().unwrap().compose_conv() else {
             return Ok(());
         };
         let mut att = tokio::task::spawn_blocking(move || Attachment::new(name, data)).await?;
-        let slot = {
+        let (slot, to) = {
             let mut v = self.view.lock().unwrap();
             // An image goes in the text, where the cursor is; not into the edit of a sent
             // message, which cannot take images (it stays a chip for the next message).
-            let editing = v.editing.is_some();
+            let editing = v.compose_to.is_none() && v.editing.is_some();
+            let to = v.compose_to.clone().filter(|c| *c == conv);
             let list = v.attachments.entry(conv).or_default();
             let used: Vec<u32> = list.iter().filter_map(|a| a.slot).collect();
             if att.inline.is_some() && !editing && used.len() < inline_images::SLOTS as usize {
@@ -180,11 +190,11 @@ impl Engine {
                 att.slot = Some(slot);
             }
             list.push(att);
-            list.last().and_then(|a| a.slot)
+            (list.last().and_then(|a| a.slot), to)
         };
         self.push_attachments();
         if let Some(slot) = slot {
-            self.ui.insert_inline_image(slot);
+            self.ui.insert_inline_image(slot, to);
         }
         Ok(())
     }
@@ -193,7 +203,7 @@ impl Engine {
     pub(super) fn remove_attachment(&self, index: usize) {
         {
             let mut v = self.view.lock().unwrap();
-            let Some(conv) = v.current.clone() else {
+            let Some(conv) = v.compose_conv() else {
                 return;
             };
             if let Some(list) = v.attachments.get_mut(&conv)
@@ -242,21 +252,23 @@ impl Engine {
     /// are forgotten.
     pub(super) fn settle_inline_images(&self, conv: &str, text: &str, editing: bool) -> String {
         if editing {
-            return inline_images::drop_dead(text, |_| false).trim().to_owned();
+            return render::lines::trimmed_for_send(&inline_images::drop_dead(text, |_| false))
+                .to_owned();
         }
         let live = self.inline_slots(conv);
-        let text = inline_images::drop_dead(text, |s| live.contains(&s))
-            .trim()
-            .to_owned();
+        let text =
+            render::lines::trimmed_for_send(&inline_images::drop_dead(text, |s| live.contains(&s)))
+                .to_owned();
         self.prune_inline_images(conv, &text);
         text
     }
 
-    /// Shows the chips of the current chat, and the images placed in its text.
+    /// Shows the chips of the chat the message box in use writes to, and the images placed in
+    /// its text.
     pub(super) fn push_attachments(&self) {
         let (chips, inline): (Vec<AttachmentData>, Vec<InlineImageData>) = {
             let v = self.view.lock().unwrap();
-            let list = v.current.as_ref().and_then(|c| v.attachments.get(c));
+            let list = v.compose_conv().and_then(|c| v.attachments.get(&c));
             let chips = list
                 .map(|list| {
                     list.iter()
@@ -285,7 +297,7 @@ impl Engine {
         self.ui.inline_images(inline);
     }
 
-    /// Moves the chips of the current chat into the outbox: each file becomes a file item (its
+    /// Moves the chips of a message box's chat (`to`, as in `send_from`) into the outbox: each file becomes a file item (its
     /// bytes copied to the cache), sent by `flush_outbox` like any other message, so it shows as
     /// a pending row and can be retried or deleted when it fails. What could not be queued stays
     /// a chip.
@@ -296,11 +308,12 @@ impl Engine {
     /// here as one message of their own.
     pub(super) fn queue_attachments(
         self: &Arc<Self>,
+        to: Option<&str>,
         carry_images: bool,
     ) -> anyhow::Result<Vec<Attachment>> {
         let (Some(target), Some(conv)) = ({
             let v = self.view.lock().unwrap();
-            (self.current_target_locked(&v), v.current.clone())
+            (self.box_target_locked(&v, to), v.box_conv(to))
         }) else {
             return Ok(Vec::new());
         };

@@ -210,7 +210,7 @@ fn encoder_present() -> bool {
 }
 
 /// The chosen microphone and speaker (Settings > Devices).
-fn chosen_devices() -> devices::DevicePrefs {
+pub(super) fn chosen_devices() -> devices::DevicePrefs {
     session::Paths::new()
         .map(|p| super::settings::Local::load(&p.config_dir).devices)
         .unwrap_or_default()
@@ -721,7 +721,13 @@ impl Engine {
                 .info("Voice messages can't be recorded during a call.".into());
             return Ok(());
         }
-        let Some(target) = self.current_target() else {
+        // Dictation has the microphone.
+        if self.dictating() {
+            self.ui.info(super::dictation::MIC_TAKEN.into());
+            return Ok(());
+        }
+        // The chat of the message box the recording was started in.
+        let Some(target) = self.compose_target() else {
             return Ok(());
         };
         if !encoder_present() {
@@ -828,22 +834,60 @@ impl Engine {
             Ok(Err(err)) => anyhow::bail!("The recording could not be encoded: {err}"),
             Err(err) => return Err(err.into()),
         };
-        self.queue_voice(target, &m4a, peaks, duration_ms)?;
+        // A reply chosen in this chat (the bar over the composer) goes with the recording.
+        let reply = {
+            let mut v = self.view.lock().unwrap();
+            let (chat, _) = target.split_once(";messageid=").unwrap_or((&target, ""));
+            if v.reply_to
+                .as_ref()
+                .is_some_and(|r| r.conversation_id == chat)
+            {
+                v.reply_to.take()
+            } else {
+                None
+            }
+        };
+        let quote = reply.as_ref().map(|r| {
+            (
+                self.reply_quote_html(r),
+                teams_proto::chatsvc::quoted_messages_property(&r.id, &r.sender_mri, r.compose_ms),
+            )
+        });
+        if let Err(err) = self.queue_voice(target, &m4a, peaks, duration_ms, quote) {
+            if let Some(r) = reply {
+                self.view.lock().unwrap().reply_to = Some(r);
+            }
+            return Err(err);
+        }
+        if reply.is_some() {
+            self.ui.reply_bar(String::new(), String::new(), false);
+        }
         let e = self.clone();
         tokio::spawn(async move { e.flush_outbox(false).await });
         Ok(())
     }
 
     /// Puts a recorded message in the outbox. The pending row's card points at a local key whose
-    /// recording and waveform are already in the media cache, so it plays without a fetch.
-    fn queue_voice(
+    /// recording and waveform are already in the media cache, so it plays without a fetch. A
+    /// reply's `quote` (its quote block and `qtdMsgs` property) goes before the card in the
+    /// item's html and in `reply_to`, where the outbox finds it when it sends.
+    pub(super) fn queue_voice(
         &self,
         target: String,
         m4a: &[u8],
         peaks: Vec<f32>,
         duration_ms: u64,
+        quote: Option<(String, String)>,
     ) -> anyhow::Result<()> {
-        let item = self.new_outbox_item(target, OutboxKind::Voice, String::new(), None, None, None);
+        let (quote_html, qtd_msgs) = quote.unzip();
+        let item = self.new_outbox_item(
+            target,
+            OutboxKind::Voice,
+            String::new(),
+            None,
+            qtd_msgs,
+            None,
+        );
         let key = format!("local-{}", item.client_message_id);
         let card = serde_json::json!([{
             "contentType": teams_proto::voice::AUDIO_CARD,
@@ -852,7 +896,11 @@ impl Engine {
                 "media": [{ "url": teams_proto::voice::audio_url(&key) }],
             },
         }]);
-        let html = teams_proto::cards::attachments_html(&card).unwrap_or_default();
+        let html = format!(
+            "{}{}",
+            quote_html.unwrap_or_default(),
+            teams_proto::cards::attachments_html(&card).unwrap_or_default()
+        );
         if let (Some(media), Some(wave)) = (media_path(&key), wave_path(&key)) {
             if let Some(dir) = media.parent() {
                 std::fs::create_dir_all(dir)?;

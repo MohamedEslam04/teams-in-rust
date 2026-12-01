@@ -9,39 +9,55 @@ use store::OutboxKind;
 use teams_proto::time::now_ms;
 
 impl Engine {
-    pub(super) async fn send(
+    /// Send in a message box: `to` is the chat of a second chat's box (the split pane's or the
+    /// pop-out window's), `None` the open chat's own box. The text, that box's chat's chips and
+    /// cards go to that chat only; a reply or an edit belongs to the open chat's box.
+    pub(super) async fn send_from(
         self: &Arc<Self>,
+        to: Option<String>,
         text: String,
         subject: String,
     ) -> anyhow::Result<()> {
-        let text = text.trim().to_string();
+        let text = render::lines::trimmed_for_send(&text).to_string();
+        let second = to.is_some();
         // The importance applies to this one message (and never to an edit or a chip).
         let importance = std::mem::take(&mut self.view.lock().unwrap().importance);
-        let editing_now = self.view.lock().unwrap().editing.is_some();
+        let editing_now = !second && self.view.lock().unwrap().editing.is_some();
         let current = self
             .view
             .lock()
             .unwrap()
-            .current
-            .clone()
+            .box_conv(to.as_deref())
             .unwrap_or_default();
         // Images placed in the text: the lines of images that are gone are dropped, and images
         // the text no longer has are forgotten (docs/designs/composer-inline-images.md).
         let text = self.settle_inline_images(&current, &text, editing_now);
+        // Teams refuses a message that is too long: say so and keep the text, before anything
+        // (files, cards) goes out with it.
+        if let Some(why) = too_long(&text) {
+            let editing = self.view.lock().unwrap().editing.clone();
+            match editing {
+                Some(id) => self.ui.inline_edit(id, text),
+                None => {
+                    self.ui.set_draft(text.clone());
+                    self.view.lock().unwrap().draft_text = text;
+                    self.schedule_draft_save();
+                }
+            }
+            anyhow::bail!(why);
+        }
         // Files go first, each as its own outbox item (a file card). The images go in the message
         // of the typed text (one message: the text, then the images), or on their own without it.
         let images = if editing_now {
             Vec::new()
         } else {
-            match self.queue_attachments(!text.is_empty()) {
+            match self.queue_attachments(to.as_deref(), !text.is_empty()) {
                 Ok(images) => images,
                 Err(err) => {
                     // Whatever could not be queued is still a chip; the text goes back to the
                     // composer.
                     if !text.is_empty() {
-                        self.ui.set_draft(text.clone());
-                        self.view.lock().unwrap().draft_text = text;
-                        self.schedule_draft_save();
+                        self.put_back_draft(to.as_deref(), &current, text);
                     }
                     self.flush_outbox(false).await;
                     return Err(err);
@@ -70,16 +86,25 @@ impl Engine {
             p.entries.clear();
             prepared
         };
-        let (target, reply, editing, quotes) = {
+        let (target, reply, editing, quotes, edit_images) = {
             let mut v = self.view.lock().unwrap();
-            (
-                self.current_target_locked(&v),
-                v.reply_to.take(),
-                v.editing.take(),
-                std::mem::take(&mut v.edit_quotes),
-            )
+            let target = self.box_target_locked(&v, to.as_deref());
+            if second {
+                // The open chat's reply bar and edit stay for its own box.
+                (target, None, None, Default::default(), Default::default())
+            } else {
+                (
+                    target,
+                    v.reply_to.take(),
+                    v.editing.take(),
+                    std::mem::take(&mut v.edit_quotes),
+                    std::mem::take(&mut v.edit_images),
+                )
+            }
         };
-        self.ui.reply_bar(String::new(), String::new(), false);
+        if !second {
+            self.ui.reply_bar(String::new(), String::new(), false);
+        }
         let Some(target) = target else {
             self.restore_composer_cards(&current, cards);
             self.restore_attachments(&current, images);
@@ -89,10 +114,7 @@ impl Engine {
             // The editor in the message's row goes; the composer was not touched.
             self.ui.inline_edit(String::new(), String::new());
             // The forwarded or quoted message of the original goes back exactly as it was.
-            let html = mentions::finish(
-                &render::markdown_to_composer_html(&prepared.text),
-                &prepared,
-            );
+            let html = mentions::finish(&edit_body_html(&prepared.text, &edit_images), &prepared);
             let html = format!("{}{html}{}", quotes.0, quotes.1);
             if prepared.mentions.is_empty() {
                 self.client
@@ -122,20 +144,9 @@ impl Engine {
         }
         let html = match &reply {
             Some(r) => {
-                let preview: String =
-                    render::plain_text(&render::parse_teams_html(&r.content_html))
-                        .chars()
-                        .take(200)
-                        .collect();
                 // The composer's source is Markdown-style (plan chat 5.4): the quote block is
                 // followed by the converted body.
-                let mut quote = render::reply_quote_html(
-                    &r.id,
-                    &r.sender_mri,
-                    &self.sender_display_name(r),
-                    r.compose_ms,
-                    &preview,
-                );
+                let mut quote = self.reply_quote_html(r);
                 quote.push_str(&render::markdown_to_composer_html(&prepared.text));
                 quote
             }
@@ -168,7 +179,9 @@ impl Engine {
                 item.html.clear();
             }
         }
-        self.ui.clear_subject();
+        if !second {
+            self.ui.clear_subject();
+        }
         // The images go in this message; a message with app cards cannot hold them, so they go
         // just before it as a message of their own.
         let mut images = images;
@@ -192,14 +205,28 @@ impl Engine {
         if let Err(err) = queued {
             self.restore_composer_cards(&current, cards);
             self.restore_attachments(&current, images);
-            self.ui.set_draft(text.clone());
-            self.view.lock().unwrap().draft_text = text;
-            self.schedule_draft_save();
+            self.put_back_draft(to.as_deref(), &current, text);
             self.flush_outbox(false).await;
             return Err(err);
         }
         self.flush_outbox(false).await;
         Ok(())
+    }
+
+    /// The quote block of a reply to `r` (its author, time and the first 200 characters of its
+    /// text), for a text or a voice message.
+    pub(super) fn reply_quote_html(&self, r: &store::MessageRow) -> String {
+        let preview = render::clip_graphemes(
+            &render::plain_text(&render::parse_teams_html(&r.content_html)),
+            200,
+        );
+        render::reply_quote_html(
+            &r.id,
+            &r.sender_mri,
+            &self.sender_display_name(r),
+            r.compose_ms,
+            &preview,
+        )
     }
 
     /// Who wrote a stored message, for a reply quote or the reply bar. The server leaves the
@@ -401,6 +428,29 @@ impl Engine {
     }
 }
 
+/// Teams refuses a message whose HTML is longer than about 28 KB.
+const MAX_MESSAGE_HTML: usize = 28_000;
+
+/// Why the composer source `src` cannot be sent as one message, or `None`.
+fn too_long(src: &str) -> Option<String> {
+    let size = render::markdown_to_composer_html(src).len();
+    (size > MAX_MESSAGE_HTML).then(|| {
+        format!(
+            "This message is too long to send ({} KB; Teams takes about 28 KB). Shorten it, or send the text as a file.",
+            size.div_ceil(1024)
+        )
+    })
+}
+
+/// The HTML of an edited text: its `[image N]` lines become the message's own pictures again
+/// (`images`, from `render::image_blocks`), where those lines now stand; a picture whose line
+/// was deleted is left out.
+fn edit_body_html(text: &str, images: &[String]) -> String {
+    let (src, picks) = inline_images::edit_placeholders(text, images.len());
+    let blocks: Vec<String> = picks.iter().map(|&i| images[i].clone()).collect();
+    inline_images::fill_placeholders(&render::markdown_to_composer_html(&src), &blocks)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -484,6 +534,64 @@ mod tests {
             (FORWARD.to_string(), String::new()),
             "the forward is kept as it was, to be sent back with the edit"
         );
+    }
+
+    #[tokio::test]
+    async fn editing_a_message_with_a_picture_keeps_the_picture_in_its_place() {
+        let conv = "48:notes";
+        let (e, window) = engine(ConvKind::Notes, conv);
+        let img = r#"<p><img itemtype="http://schema.skype.com/AMSImage" src="https://eu-api.asm.skype.com/v1/objects/0-a/views/imgo" width="250" height="141"></p>"#;
+        let html = format!("<p>look</p>{img}<p>nice</p>");
+        e.store
+            .lock()
+            .unwrap()
+            .upsert_message(&row("m1", conv, "8:me", "Me", &html))
+            .unwrap();
+        e.clone()
+            .handle(crate::backend::Cmd::Edit("m1".into()))
+            .await;
+        let edit = window.global::<crate::EditStore>();
+        assert_eq!(edit.get_draft(), "look\n[image 1]\nnice");
+        let images = e.view.lock().unwrap().edit_images.clone();
+        assert_eq!(images.len(), 1, "{images:?}");
+        // Saved as it was, the picture is sent back where it stood.
+        let sent = edit_body_html("look\n[image 1]\nnice", &images);
+        assert!(
+            sent.starts_with("<p>look</p><p><img")
+                && sent.contains("AMSImage")
+                && sent.ends_with("<p>nice</p>"),
+            "{sent}"
+        );
+        // Its line deleted, the picture goes with it.
+        assert_eq!(
+            edit_body_html("look\nnice", &images),
+            "<p>look</p><p>nice</p>"
+        );
+    }
+
+    #[test]
+    fn a_message_too_long_for_teams_is_refused_with_its_size() {
+        assert_eq!(too_long("hello"), None);
+        let err = too_long(&"x".repeat(40_000)).expect("refused");
+        assert!(err.contains("too long") && err.contains("KB"), "{err}");
+        assert!(
+            too_long(&"a\n".repeat(5_000)).is_some(),
+            "short lines add up too"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_message_too_long_is_not_queued_and_stays_in_the_composer() {
+        let conv = "48:notes";
+        let (e, window) = engine(ConvKind::Notes, conv);
+        e.connected
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        let long = "x".repeat(40_000);
+        e.clone()
+            .handle(crate::backend::Cmd::Send(long.clone(), String::new()))
+            .await;
+        assert!(e.store.lock().unwrap().outbox_for(conv).unwrap().is_empty());
+        assert_eq!(window.get_draft(), long.as_str());
     }
 
     #[tokio::test]

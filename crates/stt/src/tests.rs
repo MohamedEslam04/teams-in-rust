@@ -384,6 +384,21 @@ fn ordinary_speech_is_not_a_hallucination() {
 }
 
 #[test]
+fn only_a_whole_phrase_is_a_hallucination_line() {
+    assert!(rules::is_hallucination_line("Thanks for watching!"));
+    assert!(rules::is_hallucination_line(" شُكْرًا عَلَى المُشَاهَدَةِ "));
+    // A sentence that only contains a phrase is speech: dictation keeps it.
+    assert!(!rules::is_hallucination_line(
+        "okay so, thanks for watching, bye"
+    ));
+    assert!(!rules::is_hallucination_line(
+        "the transcription by the vendor is late"
+    ));
+    assert!(!rules::is_hallucination_line(""));
+    assert!(!rules::is_hallucination_line("شكرا"));
+}
+
+#[test]
 fn every_line_of_the_phrase_file_matches_itself() {
     let phrases: Vec<&str> = rules::PHRASES
         .lines()
@@ -397,6 +412,7 @@ fn every_line_of_the_phrase_file_matches_itself() {
     );
     for p in phrases {
         assert!(is_hallucination(p), "{p:?} does not match itself");
+        assert!(rules::is_hallucination_line(p), "{p:?} is not a line");
     }
 }
 

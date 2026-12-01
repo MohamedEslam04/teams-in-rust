@@ -38,11 +38,13 @@ impl QuitDone {
 }
 
 impl Engine {
-    /// `Cmd::Quit`: a running transcription's helper is killed, the pending draft and note are
+    /// `Cmd::Quit`: a running transcription's helper is killed, a dictation is thrown away, the
+    /// pending draft and note are
     /// written, every live call is ended, and this device leaves presence (last, so the call's
     /// own presence update cannot bring it back).
     pub(super) async fn quit(self: &Arc<Self>, done: QuitDone) {
         self.speech_quit();
+        self.dictation_quit();
         self.flush_draft();
         self.flush_chat_note();
         self.save_last_unread();

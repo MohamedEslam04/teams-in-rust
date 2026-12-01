@@ -12,7 +12,7 @@ impl Engine {
         if html.trim().is_empty() {
             return Ok(());
         }
-        let Some(target) = self.current_target() else {
+        let Some(target) = self.compose_target() else {
             return Ok(());
         };
         let item = self.new_outbox_item(target, OutboxKind::Text, html, None, None, None);

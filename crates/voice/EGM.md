@@ -10,12 +10,13 @@ IronTeams voice messages with no UI and no network: microphone recording, AAC-in
 - `decode(bytes: &[u8]) -> Result<Clip>` (AAC-in-MP4 or MP3, channels averaged) [decode.rs:decode].
 - `peaks(clip: &Clip, bars: usize) -> Vec<f32>` (0.0..=1.0) [peaks.rs:peaks].
 - `encode_m4a(clip: &Clip) -> Result<Vec<u8>>`, `encoder_available() -> bool`, `ffmpeg_program() -> OsString`, `ffmpeg_runs() -> bool`, `no_console(&mut Command) -> &mut Command`, `set_downloaded_ffmpeg(PathBuf)` (where the app keeps a downloaded ffmpeg; first call wins) [encode.rs].
-- `Recorder::start(input_device: Option<&str>)`, `pause`, `resume`, `is_paused`, `elapsed`, `levels(bars)`, `snapshot`, `finish`, `cancel`; `MAX_DURATION = 15 min` [record.rs].
+- `Recorder::start(input_device: Option<&str>)`, `pause`, `resume`, `is_paused`, `elapsed`, `levels(bars)`, `snapshot`, `take_new() -> Clip` (only the audio since the last call; dictation), `finish`, `cancel`; `MAX_DURATION = 15 min` [record.rs].
 - `Player::new`, `set_output_device`, `play(key, Arc<Clip>, from, speed)`, `pause`, `resume`, `seek`, `set_speed`, `stop`, `state() -> PlayerState {key, playing, position, duration}` [play.rs].
 
 ## Invariants
 - `native_aac` is compiled only under `cfg(any(windows, target_os = "macos", test))`; Linux non-test builds use ffmpeg only [lib.rs].
 - Recording is mono at 48 000 Hz; samples are ignored while paused and capture stops permanently at `MAX_DURATION`; `levels(bars)` always returns exactly `bars` entries [record.rs:Capture::push, levels].
+- `take_new` hands each sample out once and the recorder no longer holds it: after it, `levels`, `snapshot` and `finish` cover only audio not taken, while `elapsed` and the length cap count all of it [record.rs:Capture::take_new, recorded].
 - Playback speed is clamped to 0.5..=3.0; position never exceeds duration; `resume` after the clip ended restarts from 0 [play.rs:MIN_SPEED, MAX_SPEED, Playback::resume].
 - The output stream is released after 3 s paused or finished and reopened on the next `play`/`resume` [play.rs:IDLE_CLOSE].
 - Mutex poisoning is ignored in the recorder and the player; the cpal stream lives on its own thread because it is not `Send` [record.rs:locked, play.rs:StreamThread].

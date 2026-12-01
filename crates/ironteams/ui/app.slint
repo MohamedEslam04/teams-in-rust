@@ -38,6 +38,9 @@ export { ChatWindow } from "organisms/chat_window.slint";
 import { ChatColumn } from "organisms/chat_column.slint";
 import { SplitStore } from "stores/split_store.slint";
 export { SplitStore } from "stores/split_store.slint";
+import { ComposeStore } from "stores/compose_store.slint";
+export { ComposeStore } from "stores/compose_store.slint";
+export { MsgSelect } from "stores/msg_select_store.slint";
 import { OneDriveView } from "pages/onedrive.slint";
 import { DriveStore } from "stores/drive_store.slint";
 import { DriveFilePicker } from "organisms/drive_file_picker.slint";
@@ -79,7 +82,7 @@ export { SettingsMetrics } from "molecules/settings_kit.slint";
 export { Space } from "tokens/space.slint";
 export { Motion, TypingStore } from "tokens/motion.slint";
 export { ReaderItem, Reactor } from "tokens/types.slint";
-export { BodyPart, PostBlock, PersonItem, PinnedItem, QuoteItem, ActivityRow, ChatRow, ReactionItem, EmojiItem, ComposerEmoji, Edited, PendingAttachment, InlineImage, Recipient, FileItem, ImageItem, LinkCard, LoopCard, MeetingCard, MeetingPerson, Msg, ChannelRow, TeamRow, VoiceItem, VideoClipItem } from "tokens/types.slint";
+export { BodyPart, PostBlock, TableCellItem, TableRowItem, PersonItem, PinnedItem, QuoteItem, ActivityRow, ChatRow, ReactionItem, EmojiItem, ComposerEmoji, Edited, PendingAttachment, InlineImage, Recipient, FileItem, ImageItem, LinkCard, LoopCard, MeetingCard, MeetingPerson, Msg, ChannelRow, TeamRow, VoiceItem, VideoClipItem } from "tokens/types.slint";
 export { EmojiApi } from "organisms/composer.slint";
 export { SpellApi, SpellWord } from "molecules/spelling.slint";
 export { LineApi } from "molecules/line_editor.slint";
@@ -92,6 +95,7 @@ export { MentionApi } from "molecules/mention_picker.slint";
 export { SnippetApi, SnippetStore, SnippetItem } from "molecules/snippet_picker.slint";
 export { VoiceStore } from "molecules/voice_player.slint";
 export { VoiceRecStore } from "organisms/voice_recorder.slint";
+export { DictationStore } from "organisms/dictation.slint";
 export { ClipStore } from "organisms/video_clip.slint";
 export { LoopStore, LoopRow } from "molecules/loop_editor.slint";
 export { PeopleStore } from "molecules/people.slint";
@@ -511,8 +515,16 @@ export component AppWindow inherits Window {
     function close-split() {
         SplitStore.open = false;
         SplitStore.active = false;
+        if ComposeStore.in-use == "split" { ComposeStore.in-use = "main"; }
         MediaStore.command("split-close", "");
         root.focus-tick += 1;
+    }
+
+    // A message box was used (`ComposeStore`): "main" (the open chat's) or "split" with the chat it
+    // writes to. It becomes the box in use, and the engine writes the composer paths to its chat.
+    function use-box(which: string, conv: string) {
+        ComposeStore.in-use = which;
+        ComposeStore.choose(which, conv);
     }
 
     // The command palette runs the same things the rail, the shortcuts and Settings run.
@@ -959,6 +971,8 @@ export component AppWindow inherits Window {
                                     expanded <=> root.composer-expanded;
                                     important <=> root.important;
                                     urgent <=> root.urgent;
+                                    in-use: ComposeStore.in-use == "main";
+                                    used => { root.use-box("main", ""); }
                                     input-focus(f) => {
                                         root.composer-focused = f;
                                         if f { SplitStore.active = false; }
@@ -969,7 +983,8 @@ export component AppWindow inherits Window {
                                     set-enter-sends(on) => { root.set-enter-sends(on); }
                                     skin-tone <=> root.skin-tone;
                                     recent-emoji: root.recent-emoji;
-                                    pending-attachments: root.pending-attachments;
+                                    // The chips are those of the box in use (the engine pushes its chat's).
+                                    pending-attachments: ComposeStore.in-use == "main" ? root.pending-attachments : [];
                                     paste-image => { root.paste-image(); }
                                     remove-attachment(i) => { root.remove-attachment(i); }
                                     cursor-tick: root.cursor-tick;
@@ -1047,21 +1062,67 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
+                        // The split pane: a second chat with the main composer, which writes to it
+                        // while it is the box in use (`ComposeStore`).
                         if root.split-shown: ChatColumn {
                             width: root.split-width;
                             chat-title: SplitStore.title;
+                            avatar: SplitStore.avatar;
+                            has-avatar: SplitStore.has-avatar;
+                            initials: SplitStore.initials;
+                            tone: SplitStore.color;
+                            kind: SplitStore.kind;
+                            person: SplitStore.person;
+                            presence: SplitStore.presence;
                             messages: SplitStore.messages;
-                            draft <=> SplitStore.draft;
                             scroll-tick: SplitStore.scroll-tick;
-                            focus-tick: SplitStore.focus-tick;
                             closable: true;
                             active: SplitStore.active;
-                            take-focus: SplitStore.active;
-                            send(t) => { MediaStore.command("split-send", SplitStore.conv-id + "\u{1f}" + t); }
+                            ai-available: SplitStore.ai-available;
+                            ai-level: SplitStore.ai-level;
+                            ai-paused-text: SplitStore.ai-paused-text;
+                            ai-set-level(l) => { AiAccessStore.command("set-level", SplitStore.conv-id + "\u{9}" + l); }
                             react(id, k) => { root.react(id, k); }
                             open-url(u) => { root.open-url(u); }
-                            activated => { SplitStore.active = true; }
+                            activated => {
+                                SplitStore.active = true;
+                                SplitStore.focus-tick += 1;
+                            }
                             close => { root.close-split(); }
+                            Composer {
+                                vertical-stretch: 0;
+                                // The pane's own width: a narrow pane folds GIF and Loop into "…".
+                                window-width: root.split-width;
+                                in-use: ComposeStore.in-use == "split";
+                                draft <=> SplitStore.draft;
+                                focus-tick <=> SplitStore.focus-tick;
+                                cursor-tick: SplitStore.cursor-tick;
+                                enter-sends <=> root.enter-sends;
+                                important <=> SplitStore.important;
+                                urgent <=> SplitStore.urgent;
+                                skin-tone <=> root.skin-tone;
+                                recent-emoji: root.recent-emoji;
+                                pending-attachments: ComposeStore.in-use == "split" ? root.pending-attachments : [];
+                                init => {
+                                    if SplitStore.active { SplitStore.focus-tick += 1; }
+                                }
+                                used => { root.use-box("split", SplitStore.conv-id); }
+                                input-focus(f) => {
+                                    if f { SplitStore.active = true; }
+                                }
+                                set-enter-sends(on) => { root.set-enter-sends(on); }
+                                paste-image => { root.paste-image(); }
+                                remove-attachment(i) => { root.remove-attachment(i); }
+                                emoji-used(e) => { root.emoji-used(e); }
+                                skin-tone-changed(t) => { root.skin-tone-changed(t); }
+                                // Chat, importance, text: the engine sends it to the pane's chat only.
+                                send(text) => { MediaStore.command("split-send", SplitStore.conv-id + "\u{1f}" + (SplitStore.urgent ? "urgent" : (SplitStore.important ? "high" : "")) + "\u{1f}" + text); }
+                                typing-tick => { root.typing-tick(); }
+                                draft-edited(text) => { root.draft-edited(text); }
+                                attach-image => { root.attach-image(); }
+                                attach-file => { root.attach-file(); }
+                                attach-cloud => { DriveStore.command("pick-begin", "attach"); }
+                            }
                         }
                     }
                 }

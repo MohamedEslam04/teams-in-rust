@@ -106,10 +106,10 @@ impl Call {
             // ([`Call::sync_reoffer`]), once the media is not moving to a new session.
             Control::Hold(on) => audio.held.store(on, Ordering::Relaxed),
             Control::Sound(off) => calling::audio::set_output_off(off),
-            Control::AddPerson { mri, name } => {
+            Control::AddPerson { mri, name, thread } => {
                 if let Err(e) = self
                     .ngc
-                    .add_participant(s, links, controller, &mri, &name)
+                    .add_participant(s, links, controller, &mri, &name, thread.as_deref())
                     .await
                 {
                     tracing::warn!(%e, "add person failed");

@@ -33,6 +33,8 @@ impl UiHandle {
             }
             s.set_can_record(v.can_record);
             s.set_problem(v.problem.into());
+            // The pop-out's box draws the recorder while it is the box in use.
+            super::popout::mirror(&w);
         });
     }
 }

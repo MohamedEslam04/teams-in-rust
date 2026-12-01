@@ -1,0 +1,72 @@
+// Selecting across messages, as in Teams on the web: a press in a message and a drag up or down
+// past it selects every message from that one to the one under the pointer, and Ctrl+C (Cmd+C)
+// copies them as text. A drag that stays in one message is the text's own selection, as before.
+//
+// The words of a message are selectable text, which grabs the pointer on a press, so no element
+// sees where a drag goes: the window's own pointer events fill `pressed`, `dragging`, `px` and
+// `py` (`src/msg_select.rs`, called from the window event hooks in `main.rs` and
+// `ui/popout.rs`). The rows (`MessageRow`) do the rest: the pressed one becomes the anchor, the
+// one under the pointer the focus, and every row between them draws itself selected.
+export global MsgSelect {
+    // The left button is down, and the pointer moved from where it went down.
+    in-out property <bool> pressed;
+    in-out property <bool> dragging;
+    // The pointer, in window coordinates.
+    in-out property <length> px;
+    in-out property <length> py;
+    // The list the press was in (a row's `sel-list`: "main" for the chat or thread, "column" for
+    // the split pane or the pop-out), "" when the press was on no message.
+    in-out property <string> list;
+    // The row (model index) the press was on, and the row under the pointer now; -1 for none.
+    in-out property <int> anchor: -1;
+    in-out property <int> focus: -1;
+    // The drag reached another message: whole messages from `anchor` to `focus` are selected,
+    // until the next press, Esc or typing in the composer.
+    in-out property <bool> active;
+    // Ctrl+C on the selection: Rust copies its text (`MediaStore` "text-copy").
+    callback copy();
+
+    // A press on row `i` of `list` (one press, one anchor).
+    public function start(which: string, i: int) {
+        if root.anchor < 0 {
+            root.list = which;
+            root.anchor = i;
+            root.focus = i;
+        }
+    }
+    // The pointer is over row `i` of the press's list.
+    public function reach(i: int) {
+        root.focus = i;
+        if i != root.anchor {
+            root.active = true;
+        }
+    }
+    public function clear() {
+        root.active = false;
+        root.list = "";
+        root.anchor = -1;
+        root.focus = -1;
+    }
+    // The window's keys: Ctrl+C (Cmd+C, which Slint reports as Control) copies the selection, Esc
+    // clears it, and a key typed into the composer (`typing`) clears it and goes on to it. True
+    // when the key was used up.
+    public function key(text: string, control: bool, alt: bool, shift: bool, meta: bool, typing: bool) -> bool {
+        if !root.active {
+            return false;
+        }
+        if control && !alt && !shift && (text == "c" || text == "C") {
+            root.copy();
+            return true;
+        }
+        if text == Key.Escape && !control && !alt && !shift {
+            root.clear();
+            return true;
+        }
+        if typing && !control && !alt && !meta && text != "" && text != Key.Shift && text != Key.ShiftR
+            && text != Key.Control && text != Key.ControlR && text != Key.Alt && text != Key.AltGr
+            && text != Key.Meta && text != Key.MetaR && text != Key.CapsLock {
+            root.clear();
+        }
+        false
+    }
+}
