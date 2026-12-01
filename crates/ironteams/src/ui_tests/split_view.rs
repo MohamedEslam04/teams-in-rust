@@ -427,10 +427,21 @@ fn the_pop_out_has_the_main_composer_and_its_box_writes_to_its_own_chat() {
     wire_media(&h);
     let chosen = Rc::new(RefCell::new(Vec::<(String, String)>::new()));
     {
+        // Recorded, and made the box in use in both windows as `popout::install` does (this
+        // handler takes its place).
         let c = chosen.clone();
+        let weak = slint::ComponentHandle::as_weak(&h.app);
         h.app
             .global::<ComposeStore>()
-            .on_choose(move |which, conv| c.borrow_mut().push((which.into(), conv.into())));
+            .on_choose(move |which, conv| {
+                c.borrow_mut().push((which.to_string(), conv.to_string()));
+                if let Some(app) = weak.upgrade() {
+                    app.global::<ComposeStore>().set_in_use(which.clone());
+                    if let Some(cw) = crate::ui::popout::popout_window() {
+                        cw.global::<ComposeStore>().set_in_use(which);
+                    }
+                }
+            });
     }
     h.select(NOTES);
     let cw = open_popout(&h, BACKEND);
