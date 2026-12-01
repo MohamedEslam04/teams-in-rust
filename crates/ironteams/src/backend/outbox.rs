@@ -159,6 +159,37 @@ pub(super) fn row_from_outbox(item: &OutboxItem, me: &str, my_name: &str) -> Mes
     }
 }
 
+/// The optimistic rows in `extra` (sent messages waiting for their echo, then outbox rows) less
+/// those whose message is in `stored` already, matched by my client message id: the server's
+/// copy is on screen, so its clock copy must not stay under it. Returns the rows to show and the
+/// client message ids of the ones left out.
+pub(super) fn without_sent_copies(
+    stored: &[MessageRow],
+    extra: Vec<MessageRow>,
+    me: &str,
+) -> (Vec<MessageRow>, Vec<String>) {
+    let sent: std::collections::HashSet<&str> = stored
+        .iter()
+        .filter(|r| r.sender_mri == me)
+        .filter_map(|r| r.client_message_id.as_deref())
+        .collect();
+    if sent.is_empty() {
+        return (extra, Vec::new());
+    }
+    let mut dropped = Vec::new();
+    let kept = extra
+        .into_iter()
+        .filter(|r| match r.client_message_id.as_deref() {
+            Some(c) if sent.contains(c) => {
+                dropped.push(c.to_owned());
+                false
+            }
+            _ => true,
+        })
+        .collect();
+    (kept, dropped)
+}
+
 /// The folder IronTeams made for an outbox payload (`<cache>/outbox/<id>/<name>`), so it can be
 /// deleted with the item. `None` for any other path: IronTeams never deletes files it did not copy.
 fn owned_payload_dir(path: &str) -> Option<&Path> {
@@ -603,12 +634,13 @@ impl Engine {
         };
         remove_payload(item);
         self.mark(|d| d.chats = true);
-        if echoed_already {
-            return;
+        if !echoed_already {
+            let row = row_from_outbox(item, &self.me, &self.my_name);
+            self.view.lock().unwrap().pending.push((cmid.clone(), row));
         }
-        let row = row_from_outbox(item, &self.me, &self.my_name);
-        self.view.lock().unwrap().pending.push((cmid.clone(), row));
-        // Fallback in case the live echo never arrives.
+        // Fallback in case the live echo never arrives. The chat is drawn again either way: the
+        // echo and the server's answer race, and a list drawn between them can show the clock
+        // copy under the sent one until something else redraws the chat.
         let e = self.clone();
         let target = item.conversation_id.clone();
         tokio::spawn(async move {
@@ -621,10 +653,11 @@ impl Engine {
                 .iter()
                 .any(|(c, _)| *c == cmid);
             if stale {
+                tracing::info!("outbox: no echo 8 s after the send, reading the chat");
                 e.fetch_latest(&target).await;
                 e.view.lock().unwrap().pending.retain(|(c, _)| *c != cmid);
-                e.mark(|d| d.messages = true);
             }
+            e.mark(|d| d.messages = true);
         });
     }
 
@@ -809,6 +842,41 @@ mod tests {
         let c: i64 = next_client_message_id(&last, 999).parse().unwrap();
         let d: i64 = next_client_message_id(&last, 5000).parse().unwrap();
         assert_eq!((a, b, c, d), (1000, 1001, 1002, 5000));
+    }
+
+    /// The server's copy of a message of mine, with the client message id the outbox sent.
+    fn echo_of(it: &OutboxItem, id: &str) -> MessageRow {
+        let mut row = row_from_outbox(it, "8:me", "Me");
+        row.id = id.into();
+        row
+    }
+
+    #[test]
+    fn a_stored_echo_hides_the_clock_copy_of_its_message_only() {
+        let sent = item("77", OutboxKind::Text);
+        let waiting = item("78", OutboxKind::Text);
+        let stored = vec![echo_of(&sent, "1001")];
+        let extra = vec![
+            row_from_outbox(&sent, "8:me", "Me"),
+            row_from_outbox(&waiting, "8:me", "Me"),
+        ];
+        let (kept, dropped) = without_sent_copies(&stored, extra, "8:me");
+        assert_eq!(
+            kept.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["pending-78"]
+        );
+        assert_eq!(dropped, ["77"]);
+    }
+
+    #[test]
+    fn someone_elses_message_with_the_same_client_id_hides_nothing() {
+        let mine = item("77", OutboxKind::Text);
+        let mut theirs = echo_of(&mine, "1001");
+        theirs.sender_mri = "8:other".into();
+        let extra = vec![row_from_outbox(&mine, "8:me", "Me")];
+        let (kept, dropped) = without_sent_copies(&[theirs], extra, "8:me");
+        assert_eq!(kept.len(), 1);
+        assert!(dropped.is_empty());
     }
 
     #[test]
@@ -1237,6 +1305,31 @@ mod tests {
             "a network error is not a failure"
         );
         assert_eq!(q[0].attempts, 0);
+    }
+
+    /// The live echo came while the server's answer was still on its way: the sent copy is
+    /// stored, and a clock copy of the same message waits in the pending rows and the outbox.
+    /// The chat shows the message once, and nothing keeps waiting for it.
+    #[tokio::test]
+    async fn a_message_whose_echo_is_stored_is_drawn_once_and_stops_waiting() {
+        let e = engine();
+        let mut it = item("77", OutboxKind::Text);
+        it.conversation_id = "48:notes".into();
+        e.store
+            .lock()
+            .unwrap()
+            .upsert_message(&echo_of(&it, "1001"))
+            .unwrap();
+        e.store.lock().unwrap().enqueue(&it).unwrap();
+        e.view
+            .lock()
+            .unwrap()
+            .pending
+            .push(("77".into(), row_from_outbox(&it, "8:me", "Me")));
+        e.mark(|d| d.messages = true);
+        e.render_dirty();
+        assert!(e.view.lock().unwrap().pending.is_empty());
+        assert!(outbox(&e).is_empty());
     }
 
     #[tokio::test]

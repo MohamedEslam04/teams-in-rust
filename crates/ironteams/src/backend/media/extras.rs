@@ -3,7 +3,7 @@
 //! ("Open in split view").
 
 use crate::backend::Engine;
-use crate::backend::outbox::row_from_outbox;
+use crate::backend::outbox::{row_from_outbox, without_sent_copies};
 use crate::backend::render::MsgMarks;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -142,9 +142,15 @@ impl Engine {
             let mut rows = st
                 .messages_before(&conv, None, POPOUT_ROWS)
                 .unwrap_or_default();
-            for item in st.outbox_for(&conv).unwrap_or_default() {
-                rows.push(row_from_outbox(&item, &self.me, &self.my_name));
-            }
+            let queued = st
+                .outbox_for(&conv)
+                .unwrap_or_default()
+                .iter()
+                .map(|item| row_from_outbox(item, &self.me, &self.my_name))
+                .collect();
+            // An item whose server copy is stored already is not shown twice.
+            let (queued, _) = without_sent_copies(&rows, queued, &self.me);
+            rows.extend(queued);
             rows
         };
         let msgs = self.build_msgs(&rows, false, &None, &HashMap::new(), &MsgMarks::default());

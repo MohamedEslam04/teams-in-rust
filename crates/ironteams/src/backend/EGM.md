@@ -261,6 +261,8 @@ Files:
 - `[mcp_access.rs:Engine::mcp_access_cmd]` writes `<config dir>/mcp-access.json` (atomic, through the held PolicyWriter) on a command; reads it and the access log (`mcp::last_reads`) to build the view; reads/writes the store KV `mcp_ai_explainer_seen`; reads the Teams page's team list (`manage` state) for `team-channels`; no network; skipped entirely in demo mode
 - `[media.rs:viewer_load]` tokio::spawn tasks fetching the image via images::fetch or client.avatar_sized (network); decode on spawn_blocking
 - `[outbox.rs:Engine::enqueue]` writes the outbox row to the store (disk), sets view.at_bottom, marks UI dirty
+- `[outbox.rs:without_sent_copies]` a pending or outbox row whose client message id matches a stored message of mine is not drawn; `render_messages` also drops it from `view.pending` and the outbox (logs "pending copies of sent messages left out"); the pop-out and split pane leave such outbox rows out too
+- `[outbox.rs:Engine::sent]` 8 s after every accepted send the chat is marked for a redraw; a pending row still there then reads the chat's newest page first
 - `[people_presence.rs:CACHE]` global static Mutex presence cache and [WAKE] static tokio Notify; `record()` returns (changed, previous availability) and the cache holds `mine` (own MRI) for `refresh_mine()`; the lookup loop reads everyone once a minute only while the window is shown, and only the watched people while it is hidden
 - `[photo.rs:Engine::start_my_photo]` tokio::spawn; network read of own avatar via client.avatar
 - `[render.rs:Engine::render_loop]` pushes typing indicator updates to the UI (self.ui.typing) and runs on a tokio task with timed sleeps
