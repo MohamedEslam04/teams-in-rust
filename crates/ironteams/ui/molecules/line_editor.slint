@@ -52,7 +52,6 @@ import { Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
 import { InlineImage } from "../tokens/types.slint";
 import { Icon } from "../atoms/widgets.slint";
-import { StyleMetrics } from "std-widgets.slint";
 
 // Rust side: src/composer_lines.rs. Offsets are byte offsets into the whole text.
 export global LineApi {
@@ -274,8 +273,9 @@ export component LineEditor inherits Rectangle {
                 font-size: root.font-size;
                 // Only the input with the keyboard draws a cursor: Slint shows the cursor of every
                 // input whose selection is set (Ctrl+A sets each line's), focused or not, and it
-                // stays blinking at the end of each line once the selection ends (Esc).
-                text-cursor-width: self.has-focus ? StyleMetrics.text-cursor-width : 0px;
+                // stays blinking at the end of each line once the selection ends (Esc). 1px is the style's own
+                // width (StyleMetrics.text-cursor-width, deprecated).
+                text-cursor-width: self.has-focus ? 1px : 0px;
                 single-line: false;
                 wrap: word-wrap;
                 // The last line takes the room below the text, so a click there is a click in it.

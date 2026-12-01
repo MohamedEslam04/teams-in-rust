@@ -153,9 +153,13 @@ component TranscriptText inherits VerticalLayout {
             link-clicked(url) => { root.link-clicked(url); }
         }
     }
-    if root.long: HorizontalLayout {
+    // Always there (an `if` on `long`, which follows the width, would loop the width through
+    // the layout): only its height and visibility follow `long`.
+    HorizontalLayout {
         alignment: start;
-        Text {
+        height: root.long ? more.preferred-height : 0px;
+        visible: root.long;
+        more := Text {
             text: root.open ? @tr("Show less") : @tr("Show more");
             color: root.c.accent;
             font-size: Theme.font-small;
