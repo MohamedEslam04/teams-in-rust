@@ -101,14 +101,24 @@ export struct MeetingCard { kind: string, title: string, detail: string, people:
 // One person who has seen my message: their initials in a small coloured circle, and their name.
 export struct ReaderItem { initials: string, color: color, name: string }
 
-// One part of a message's text when it has code blocks or pictures between its lines: a run of
-// text (`body`), a block (`code`) or a run of pictures drawn where they stand (`images`, a grid of
-// `grid-w` by `grid-h`).
-export struct BodyPart { body: styled-text, code: string, is-code: bool, rtl: bool, is-images: bool, images: [ImageItem], grid-w: length, grid-h: length }
+// One cell of a message's table (ui/molecules/message_table.slint): its words (`body`, and as
+// plain `text` for a screen reader), aligned right when `rtl`, on the header background when
+// `header`. `share`: the part of the table's width it takes (the columns it covers).
+export struct TableCellItem { body: styled-text, text: string, rtl: bool, header: bool, share: float }
+
+// One row of a message's table: a cell for every column.
+export struct TableRowItem { cells: [TableCellItem] }
+
+// One part of a message's text when it has code blocks, tables or pictures between its lines: a
+// run of text (`body`), a block (`code`), a table (`rows`; `table-chars`: the characters its
+// columns ask for, the width it wants) or a run of pictures drawn where they stand (`images`, a
+// grid of `grid-w` by `grid-h`).
+export struct BodyPart { body: styled-text, code: string, is-code: bool, rtl: bool, is-images: bool, images: [ImageItem], grid-w: length, grid-h: length, is-table: bool, rows: [TableRowItem], table-chars: int }
 
 // One block of a channel post's body (`Msg.blocks`): "text", "heading" (with its `level`, 1 to 3),
-// "item" (a list item: its `marker` and the `depth` of its list) or "code".
-export struct PostBlock { kind: string, body: styled-text, code: string, marker: string, depth: int, level: int, rtl: bool }
+// "item" (a list item: its `marker` and the `depth` of its list), "code" or "table" (its `rows`
+// and `table-chars`, as in `BodyPart`).
+export struct PostBlock { kind: string, body: styled-text, code: string, marker: string, depth: int, level: int, rtl: bool, rows: [TableRowItem], table-chars: int }
 
 /// One quoted message of a reply: a card above the text.
 export struct QuoteItem {

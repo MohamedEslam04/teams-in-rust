@@ -12,6 +12,7 @@ mod encode;
 
 use crate::Span;
 
+pub(crate) use decode::display_table;
 pub use decode::parse_rich_html;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -63,6 +64,29 @@ pub struct ListItem {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RichTable {
     pub rows: Vec<Vec<TableCell>>,
+}
+
+impl RichTable {
+    /// The table as text, for previews, notifications and Copy: one line per row, its cells
+    /// joined by `" | "`, a line break inside a cell as a space. A row with no text is left out.
+    pub fn plain(&self) -> String {
+        self.rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|cell| {
+                        crate::spans_text(&cell.spans)
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .filter(|cells| cells.iter().any(|c| !c.is_empty()))
+            .map(|cells| cells.join(" | "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

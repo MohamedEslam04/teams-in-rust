@@ -11,15 +11,15 @@ use crate::data::{
     AttachmentData, ChatData, HeaderData, ImgData, InlineImageData, MeetingCardData, MsgData,
     Pixels, RecipientData, Scroll, SegmentData, TeamData,
 };
-use crate::markdown::{PostKind, Segment};
+use crate::markdown::{PostKind, Segment, TableSeg};
 use crate::reactions;
 use crate::support::inline_images;
 use crate::ui_api::UiHandle;
 use crate::{
     AppWindow, BodyPart, ChannelRow, ChatRow, ComposerEmoji, EmojiItem, FileItem, ImageItem,
     InlineImage, InlineImageStore, LinkCard, LoopCard, MeetingCard, MeetingPerson, Msg,
-    PendingAttachment, PostBlock, QuoteItem, ReactionItem, Reactor, ReaderItem, Recipient, TeamRow,
-    VideoClipItem, VoiceItem,
+    PendingAttachment, PostBlock, QuoteItem, ReactionItem, Reactor, ReaderItem, Recipient,
+    TableCellItem, TableRowItem, TeamRow, VideoClipItem, VoiceItem,
 };
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, StyledText, VecModel};
 use std::cell::RefCell;
@@ -271,9 +271,49 @@ fn image_item(i: ImgData) -> ImageItem {
     }
 }
 
-/// A run of text, a code block or a run of placed pictures of a message (`Msg.parts`). A run of
-/// pictures takes the next grid of `runs` (`MsgData::image_runs`, in the same order).
-fn body_part(s: &Segment, runs: &mut impl Iterator<Item = (Vec<ImgData>, f32, f32)>) -> BodyPart {
+/// The rows of a table (`BodyPart.rows`, `PostBlock.rows`): each cell with its share of the
+/// table's width, the widths of the columns it covers over the widths of them all, so the cells of
+/// a column line up from row to row.
+fn table_rows(t: &TableSeg) -> ModelRc<TableRowItem> {
+    let total = t.widths.iter().sum::<u32>().max(1) as f32;
+    model(
+        t.rows
+            .iter()
+            .map(|row| {
+                let mut col = 0;
+                let cells: Vec<TableCellItem> = row
+                    .iter()
+                    .map(|c| {
+                        let covered: u32 = t.widths.iter().skip(col).take(c.span).sum();
+                        col += c.span;
+                        TableCellItem {
+                            body: styled(&c.md),
+                            text: c.text.as_str().into(),
+                            rtl: c.rtl,
+                            header: c.header,
+                            share: covered as f32 / total,
+                        }
+                    })
+                    .collect();
+                TableRowItem {
+                    cells: model(cells),
+                }
+            })
+            .collect(),
+    )
+}
+
+/// The characters a table's columns ask for together (`BodyPart.table-chars`).
+fn table_chars(t: &TableSeg) -> i32 {
+    t.widths.iter().sum::<u32>() as i32
+}
+
+/// A run of text, a code block, a table or a run of placed pictures of a message (`Msg.parts`).
+/// A run of pictures takes the next grid of `runs` (`MsgData::image_runs`, in the same order).
+pub(crate) fn body_part(
+    s: &Segment,
+    runs: &mut impl Iterator<Item = (Vec<ImgData>, f32, f32)>,
+) -> BodyPart {
     match s {
         Segment::Text { md, rtl } => BodyPart {
             body: styled(md),
@@ -283,6 +323,12 @@ fn body_part(s: &Segment, runs: &mut impl Iterator<Item = (Vec<ImgData>, f32, f3
         Segment::Code(code) => BodyPart {
             code: code.as_str().into(),
             is_code: true,
+            ..BodyPart::default()
+        },
+        Segment::Table(t) => BodyPart {
+            is_table: true,
+            rows: table_rows(t),
+            table_chars: table_chars(t),
             ..BodyPart::default()
         },
         Segment::Images(_) => {
@@ -311,6 +357,11 @@ fn post_blocks(blocks: &[crate::markdown::PostBlock]) -> ModelRc<PostBlock> {
                         ("item", "", marker.as_str(), *depth as i32, 0)
                     }
                     PostKind::Code(code) => ("code", code.as_str(), "", 0, 0),
+                    PostKind::Table(_) => ("table", "", "", 0, 0),
+                };
+                let (rows, table_chars) = match &b.kind {
+                    PostKind::Table(t) => (table_rows(t), table_chars(t)),
+                    _ => (ModelRc::default(), 0),
                 };
                 PostBlock {
                     kind: kind.into(),
@@ -324,6 +375,8 @@ fn post_blocks(blocks: &[crate::markdown::PostBlock]) -> ModelRc<PostBlock> {
                     depth,
                     level,
                     rtl: b.rtl,
+                    rows,
+                    table_chars,
                 }
             })
             .collect(),

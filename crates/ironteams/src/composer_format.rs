@@ -105,7 +105,10 @@ mod tests {
         );
         assert!(md.starts_with("**Title**"), "{md:?}");
         assert!(md.contains("<font color=\"#ff0000\">red</font>"), "{md:?}");
-        assert!(md.contains('│'), "{md:?}");
+        // The table's rows as lines with their cells apart; never inline code, which `StyledText`
+        // boxed word by word (the bubble draws the table itself).
+        assert!(md.contains("**a** \\| **b**\\\n1 \\| 2"), "{md:?}");
+        assert!(!md.contains('`'), "{md:?}");
         StyledText::from_markdown(&md).expect("Slint parses the preview");
     }
 

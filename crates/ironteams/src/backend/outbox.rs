@@ -1033,6 +1033,7 @@ mod tests {
                 crate::markdown::Segment::Text { .. } => "text",
                 crate::markdown::Segment::Code(_) => "code",
                 crate::markdown::Segment::Images(_) => "pictures",
+                crate::markdown::Segment::Table(_) => "table",
             })
             .collect();
         assert_eq!(kinds, ["text", "pictures", "text"], "{html}");

@@ -101,6 +101,8 @@ pub enum Block {
         width: Option<u32>,
         height: Option<u32>,
     },
+    /// A `<table>`, its cells as the composer model reads them (a list's table stays text).
+    Table(RichTable),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -144,7 +146,7 @@ fn spans_text(spans: &[Span]) -> String {
 
 /// Single string for chat-list previews and notifications: blocks joined by
 /// `"\n"`, quotes as `"> preview"`, images as `"[image]"`, list items as
-/// `"- item"` / `"1. item"`.
+/// `"- item"` / `"1. item"`, a table's rows one per line (see [`RichTable::plain`]).
 pub fn plain_text(rt: &RichText) -> String {
     let mut lines: Vec<String> = Vec::with_capacity(rt.blocks.len());
     for block in &rt.blocks {
@@ -165,6 +167,7 @@ pub fn plain_text(rt: &RichText) -> String {
             }
             Block::Code { text } => lines.push(text.clone()),
             Block::Image { .. } => lines.push("[image]".to_owned()),
+            Block::Table(table) => lines.push(table.plain()),
         }
     }
     lines.join("\n")
@@ -284,6 +287,38 @@ mod tests {
         assert_eq!(
             plain_text(&rt),
             "> orig\nhello world\n[image]\na\nb\n1. one\n2. two\n- x"
+        );
+    }
+
+    #[test]
+    fn plain_text_of_a_table_is_a_line_per_row_with_its_cells_apart() {
+        let row = |cells: &[&str]| -> Vec<TableCell> {
+            cells
+                .iter()
+                .map(|c| TableCell::new(vec![span(c)]))
+                .collect()
+        };
+        let rt = RichText {
+            blocks: vec![
+                Block::Paragraph {
+                    dir: Dir::Ltr,
+                    spans: vec![span("before")],
+                },
+                Block::Table(RichTable {
+                    rows: vec![
+                        row(&["Name", "Note"]),
+                        // A row with no text at all is left out.
+                        row(&["", " "]),
+                        // A cell's own line breaks become spaces: one row stays one line.
+                        row(&["Tea", "two\n lines"]),
+                        row(&["", "only the second"]),
+                    ],
+                }),
+            ],
+        };
+        assert_eq!(
+            plain_text(&rt),
+            "before\nName | Note\nTea | two lines\n | only the second"
         );
     }
 

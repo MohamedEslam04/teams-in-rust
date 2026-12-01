@@ -210,6 +210,8 @@ impl Walker {
                 self.block_break();
             }
             "table" => {
+                // The table's background is its box's, not a highlight of the words in it.
+                ctx.style.highlight = parent.style.highlight.clone();
                 if self.inline {
                     self.block_break();
                     self.walk_children(el, &ctx, depth);
@@ -451,6 +453,29 @@ fn parse_list(el: ElementRef, ctx: &Ctx, depth: usize) -> RichList {
     }
 }
 
+/// The cells of a `<table>` for the display model ([`crate::parse_teams_html`]), read as
+/// [`RichBlock::Table`] reads them, inside the formatting the table stands in.
+pub(crate) fn display_table(
+    el: ElementRef,
+    style: &Style,
+    link: Option<String>,
+    mention: Option<String>,
+    depth: usize,
+) -> RichTable {
+    let mut ctx = Ctx {
+        style: style.clone(),
+        link,
+        mention,
+    };
+    if let Some(css) = attr(&el, "style") {
+        apply_css(&mut ctx, css);
+        ctx.style.highlight = style.highlight.clone();
+    }
+    RichTable {
+        rows: table_rows(el, &ctx, depth),
+    }
+}
+
 fn table_rows(el: ElementRef, ctx: &Ctx, depth: usize) -> Vec<Vec<TableCell>> {
     let mut rows = Vec::new();
     collect_rows(el, ctx, depth, &mut rows);
@@ -473,6 +498,9 @@ fn collect_rows(el: ElementRef, ctx: &Ctx, depth: usize, rows: &mut Vec<Vec<Tabl
                         let mut cc = ctx.clone();
                         if let Some(style) = attr(&c, "style") {
                             apply_css(&mut cc, style);
+                            // A cell's background fills its box: drawn as a highlight of the
+                            // words (a text colour) a white cell made its text invisible.
+                            cc.style.highlight = ctx.style.highlight.clone();
                         }
                         TableCell {
                             header: c.value().name() == "th",

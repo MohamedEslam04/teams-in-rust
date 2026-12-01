@@ -303,6 +303,20 @@ impl Walker {
             "script" | "style" | "head" | "title" | "template" => {}
             "br" => self.push_newline(),
             "hr" => self.block_break(),
+            // A table stays a table; inside a list item it is text, as the item's other blocks are.
+            "table" if self.list.is_none() => {
+                self.flush_paragraph();
+                let table = crate::rich::display_table(
+                    el,
+                    &ctx.style,
+                    ctx.link.clone(),
+                    ctx.mention.clone(),
+                    depth,
+                );
+                if table.rows.iter().flatten().any(|c| !c.spans.is_empty()) {
+                    self.blocks.push(Block::Table(table));
+                }
+            }
             "p" | "div" | "section" | "article" | "header" | "footer" | "center" | "figure"
             | "figcaption" | "table" | "thead" | "tbody" | "tfoot" | "tr" | "dl" | "dt" | "dd" => {
                 self.block_break();
@@ -1206,6 +1220,164 @@ mod tests {
         let blocks = parse(html);
         assert_eq!(blocks.len(), 1);
         assert!(matches!(&blocks[0], Block::Quote { preview, .. } if preview == "[image]"));
+    }
+
+    // ---- tables ----
+
+    /// The table IronTeams' own composer sends for a Markdown `| a | b |` table, as stored.
+    const COMPOSER_TABLE: &str = "<table>\n<thead>\n<tr>\n<th>التيكت</th>\n<th>الرابط</th>\n<th>سبب الإشكال</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>CPS-173</td>\n<td>فتح التيكت</td>\n<td>حساب فائدة القرض البنكي التقليدي ورسوم التمويل المرتبطة به، لو كانت زيادة على القرض مقابل الزمن.</td>\n</tr>\n</tbody>\n</table>";
+
+    /// Each cell's text, row by row, and whether it is a header cell.
+    fn table_cells(block: &Block) -> Vec<Vec<(String, bool)>> {
+        let Block::Table(t) = block else {
+            panic!("not a table: {block:?}");
+        };
+        t.rows
+            .iter()
+            .map(|r| r.iter().map(|c| (spans_text(&c.spans), c.header)).collect())
+            .collect()
+    }
+
+    fn cell(text: &str, header: bool) -> (String, bool) {
+        (text.to_owned(), header)
+    }
+
+    #[test]
+    fn a_table_is_one_table_block_and_its_whitespace_nodes_are_nothing() {
+        let blocks = parse(COMPOSER_TABLE);
+        assert_eq!(blocks.len(), 1, "{blocks:?}");
+        assert_eq!(
+            table_cells(&blocks[0]),
+            vec![
+                vec![
+                    cell("التيكت", true),
+                    cell("الرابط", true),
+                    cell("سبب الإشكال", true)
+                ],
+                vec![
+                    cell("CPS-173", false),
+                    cell("فتح التيكت", false),
+                    cell(
+                        "حساب فائدة القرض البنكي التقليدي ورسوم التمويل المرتبطة به، لو كانت زيادة على القرض مقابل الزمن.",
+                        false
+                    ),
+                ],
+            ]
+        );
+    }
+
+    #[test]
+    fn the_text_of_a_table_is_its_rows_with_the_cells_apart() {
+        assert_eq!(
+            plain_text(&parse_teams_html(&format!(
+                "<p>before</p>{COMPOSER_TABLE}<p>after</p>"
+            ))),
+            "before\nالتيكت | الرابط | سبب الإشكال\nCPS-173 | فتح التيكت | حساب فائدة القرض البنكي التقليدي ورسوم التمويل المرتبطة به، لو كانت زيادة على القرض مقابل الزمن.\nafter"
+        );
+    }
+
+    #[test]
+    fn text_around_a_table_stays_paragraphs() {
+        let blocks = parse("<p>before</p><table><tr><td>a</td><td>b</td></tr></table><p>after</p>");
+        assert_eq!(blocks.len(), 3, "{blocks:?}");
+        assert_eq!(blocks[0], ltr("before"));
+        assert_eq!(
+            table_cells(&blocks[1]),
+            vec![vec![cell("a", false), cell("b", false)]]
+        );
+        assert_eq!(blocks[2], ltr("after"));
+    }
+
+    #[test]
+    fn a_teams_table_keeps_paragraphs_bold_and_links_in_its_cells() {
+        let html = concat!(
+            r#"<table itemprop="copy-paste-table" style="width:100%; border-collapse:collapse"><tbody>"#,
+            r#"<tr><td style="border:1px solid #d1d1d1; background-color:#ffffff"><p>one</p><p>two</p></td>"#,
+            r#"<td><b>bold</b> <a href="https://x.example/a">link</a></td></tr>"#,
+            "</tbody></table>"
+        );
+        let blocks = parse(html);
+        assert_eq!(blocks.len(), 1, "{blocks:?}");
+        let Block::Table(t) = &blocks[0] else {
+            panic!("{blocks:?}");
+        };
+        assert_eq!(t.rows.len(), 1);
+        assert_eq!(t.rows[0][0].spans, vec![sp("one\ntwo")]);
+        assert_eq!(
+            t.rows[0][1].spans,
+            vec![
+                styled("bold", |s| s.bold = true),
+                sp(" "),
+                Span {
+                    link: Some("https://x.example/a".into()),
+                    ..sp("link")
+                },
+            ]
+        );
+        // The white of the cell is its box, not a colour for its words.
+        assert!(
+            t.rows[0]
+                .iter()
+                .flat_map(|c| &c.spans)
+                .all(|s| s.style.highlight.is_none() && s.style.color.is_none())
+        );
+    }
+
+    #[test]
+    fn a_mention_and_a_colspan_survive_in_a_cell() {
+        let html = r#"<table><tr><td colspan="2"><span itemtype="http://schema.skype.com/Mention" itemid="0">Sara</span> ok</td></tr><tr><td>a</td><td>b</td></tr></table>"#;
+        let Block::Table(t) = &parse(html)[0] else {
+            panic!("no table");
+        };
+        assert_eq!(t.rows[0][0].colspan, 2);
+        assert_eq!(t.rows[0][0].spans[0].mention.as_deref(), Some("0"));
+        assert_eq!(spans_text(&t.rows[0][0].spans), "Sara ok");
+    }
+
+    #[test]
+    fn an_empty_table_draws_nothing() {
+        assert!(
+            parse("<table>\n<tbody>\n<tr>\n<td> </td>\n<td>&nbsp;</td>\n</tr>\n</tbody>\n</table>")
+                .is_empty()
+        );
+        assert!(parse("<table></table>").is_empty());
+    }
+
+    #[test]
+    fn a_table_in_a_cell_becomes_lines_of_that_cell() {
+        let blocks = parse(
+            "<table><tr><td>a<table><tr><td>b</td><td>c</td></tr></table></td><td>d</td></tr></table>",
+        );
+        assert_eq!(blocks.len(), 1, "{blocks:?}");
+        let rows = table_cells(&blocks[0]);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].len(), 2, "{rows:?}");
+        let inner = &rows[0][0].0;
+        assert!(
+            inner.starts_with("a\n") && inner.contains('b') && inner.contains('c'),
+            "{inner:?}"
+        );
+        assert_eq!(rows[0][1].0, "d");
+    }
+
+    #[test]
+    fn a_table_in_a_list_item_stays_text_of_the_item() {
+        let blocks = parse("<ul><li>x<table><tr><td>a</td><td>b</td></tr></table></li></ul>");
+        assert_eq!(blocks.len(), 1, "{blocks:?}");
+        assert!(matches!(blocks[0], Block::List { .. }), "{blocks:?}");
+        let text = plain_text(&RichText { blocks });
+        assert!(text.contains('a') && text.contains('b'), "{text:?}");
+    }
+
+    #[test]
+    fn a_table_in_a_quote_shows_its_rows_in_the_quote_text() {
+        let blocks = parse(
+            "<blockquote><table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table></blockquote>",
+        );
+        let Some(Block::Quote { preview, .. }) = blocks.first() else {
+            panic!("{blocks:?}");
+        };
+        assert_eq!(preview, "a | b\nc | d");
     }
 
     // ---- unknown / hostile / malformed ----

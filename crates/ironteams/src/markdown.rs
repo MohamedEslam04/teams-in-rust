@@ -15,7 +15,41 @@ pub enum Segment {
     /// Pictures with no text between them (their indexes in `Rendered::images`), drawn as a grid
     /// of their own where they stand, as Teams draws them.
     Images(Vec<usize>),
+    /// A table, drawn as one where it stands (`StyledText` has no tables).
+    Table(TableSeg),
 }
+
+/// A table of a body: its rows, each covering every column, and how wide each column wants to be.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TableSeg {
+    pub rows: Vec<Vec<TableCellSeg>>,
+    /// Per column, the characters of its longest line (from [`MIN_COLUMN_CHARS`] to
+    /// [`MAX_COLUMN_CHARS`]): its share of the table's width, and the width the table asks for.
+    pub widths: Vec<u32>,
+}
+
+/// One cell of a [`TableSeg`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TableCellSeg {
+    /// Markdown for `StyledText`; a header cell's words are bold.
+    pub md: String,
+    /// The words alone, for a screen reader.
+    pub text: String,
+    /// Aligned right to left: its first strong character is Arabic or Hebrew (the direction
+    /// before the table when it has none).
+    pub rtl: bool,
+    /// A `<th>`: drawn on the header background.
+    pub header: bool,
+    /// How many columns it covers (its `colspan`, at most [`MAX_COLSPAN`]).
+    pub span: usize,
+}
+
+/// A column narrower than this still gets room for a short word.
+const MIN_COLUMN_CHARS: u32 = 3;
+/// A column of long sentences asks for no more than this: its words wrap in it instead.
+const MAX_COLUMN_CHARS: u32 = 40;
+/// A `colspan` is trusted up to this many columns.
+const MAX_COLSPAN: usize = 30;
 
 /// One block of a body as a channel post lays it out (`Rendered::post`): a heading that stands
 /// out, a list item that hangs beside its marker. `StyledText` can do neither.
@@ -39,6 +73,8 @@ pub enum PostKind {
     },
     /// A code block, the code as written.
     Code(String),
+    /// A table (`md` is empty).
+    Table(TableSeg),
 }
 
 /// One message a reply quotes, drawn as a card above the text.
@@ -195,6 +231,8 @@ struct Piece {
     post: Vec<PostBlock>,
     /// A picture (its index in `Rendered::images`): the piece has no text of its own.
     image: Option<usize>,
+    /// A table, drawn as one; `md` is its rows as lines of text for the one-run `markdown`.
+    table: Option<TableSeg>,
 }
 
 impl Piece {
@@ -205,6 +243,7 @@ impl Piece {
             rtl: false,
             post: Vec::new(),
             image: None,
+            table: None,
         }
     }
 
@@ -229,6 +268,13 @@ impl Piece {
     fn post_blocks(&self) -> Vec<PostBlock> {
         if !self.post.is_empty() {
             return self.post.clone();
+        }
+        if let Some(table) = &self.table {
+            return vec![PostBlock {
+                kind: PostKind::Table(table.clone()),
+                md: String::new(),
+                rtl: self.rtl,
+            }];
         }
         match &self.code {
             Some(code) => vec![PostBlock {
@@ -260,7 +306,32 @@ impl Piece {
             rtl: false,
             post: Vec::new(),
             image: None,
+            table: None,
         }
+    }
+
+    /// A table: drawn as one in `segments` and in a post, its rows as lines of text (cells apart)
+    /// in `markdown`. `None` when it has no words. A cell without a strong character is aligned
+    /// by `dir`.
+    fn table(table: &RichTable, dir: Dir) -> Option<Self> {
+        let seg = table_seg(table, dir)?;
+        let md = seg
+            .rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|c| c.md.replace("\\\n", " "))
+                    .collect::<Vec<_>>()
+                    .join(" \\| ")
+            })
+            .collect::<Vec<_>>()
+            .join("\\\n");
+        let rtl = seg.rows.iter().flatten().find(|c| !c.text.is_empty())?.rtl;
+        Some(Piece {
+            table: Some(seg),
+            rtl,
+            ..Piece::text(md)
+        })
     }
 }
 
@@ -324,7 +395,7 @@ fn set_body(r: &mut Rendered, pieces: Vec<Piece>) {
     r.segments = Vec::new();
     let mut texts = pieces
         .iter()
-        .filter(|p| p.code.is_none() && !p.md.trim().is_empty());
+        .filter(|p| p.code.is_none() && p.table.is_none() && !p.md.trim().is_empty());
     r.rtl = texts.clone().next().is_some_and(|p| p.rtl);
     let mixed = texts.any(|p| p.rtl != r.rtl);
     // A picture placed between lines of text (the composer's image lines, a picture pasted in
@@ -336,7 +407,7 @@ fn set_body(r: &mut Rendered, pieces: Vec<Piece>) {
             .iter()
             .skip_while(|p| p.image.is_none())
             .any(|p| p.code.is_some() || !p.md.trim().is_empty());
-    if !mixed && !placed && pieces.iter().all(|p| p.code.is_none()) {
+    if !mixed && !placed && pieces.iter().all(|p| p.code.is_none() && p.table.is_none()) {
         return;
     }
     let mut text: Vec<&str> = Vec::new();
@@ -350,6 +421,11 @@ fn set_body(r: &mut Rendered, pieces: Vec<Piece>) {
                     _ => r.segments.push(Segment::Images(vec![index])),
                 }
             }
+            continue;
+        }
+        if let Some(table) = &p.table {
+            flush_text(&mut text, text_rtl, &mut r.segments);
+            r.segments.push(Segment::Table(table.clone()));
             continue;
         }
         match &p.code {
@@ -416,7 +492,7 @@ pub fn render_blocks(rt: &RichText) -> Rendered {
             }
             Block::Quote { preview, .. } => {
                 dir = render::text_direction(preview).unwrap_or(dir);
-                md.push(Piece::text(format!("> {}", escape(&preview.replace('\n', " ")))).rtl(dir));
+                md.push(Piece::text(quote_md(&escape(preview))).rtl(dir));
                 plain.push(preview.clone());
             }
             Block::Paragraph { spans, .. } => {
@@ -460,6 +536,10 @@ pub fn render_blocks(rt: &RichText) -> Rendered {
                 md.push(Piece::image(r.images.len()));
                 r.images.push((url.clone(), *width, *height));
             }
+            Block::Table(t) => {
+                md.extend(Piece::table(t, dir));
+                plain.push(t.plain());
+            }
         }
     }
     set_body(&mut r, md);
@@ -491,9 +571,11 @@ fn needs_rich(doc: &RichDoc) -> bool {
     })
 }
 
+/// The lines of `list` (nested lists `indent` spaces in) and its items as post blocks.
 fn list_md(
     list: &RichList,
     depth: usize,
+    indent: usize,
     dir: Dir,
     out: &mut Vec<String>,
     post: &mut Vec<PostBlock>,
@@ -507,7 +589,7 @@ fn list_md(
         };
         out.push(format!(
             "{}{bullet} {}",
-            "  ".repeat(depth),
+            " ".repeat(indent),
             spans_md(&item.spans)
         ));
         // Markdown's bullets for each depth, as `StyledText` draws them.
@@ -517,8 +599,10 @@ fn list_md(
             ["•", "◦", "▪"][depth % 3].to_string()
         };
         post.push(item_block(&item.spans, marker, depth, dir));
+        // A nested list starts where its item's text does (three spaces in under "1."): two
+        // spaces under a number made Markdown read it as a list of its own, not nested.
         for child in &item.children {
-            list_md(child, depth + 1, dir, out, post);
+            list_md(child, depth + 1, indent + bullet.len() + 1, dir, out, post);
         }
     }
 }
@@ -547,64 +631,86 @@ fn literal_start(md: String) -> String {
     md
 }
 
-/// A table as aligned monospace rows (`StyledText` has no tables): cells padded with no-break
-/// spaces, `│` between columns and a rule under the header.
-fn table_md(table: &RichTable) -> String {
-    let rows: Vec<Vec<String>> = table
+/// `md` (a quote's text as Markdown, a line break as `'\n'`) with a bar before each line, the way
+/// a quote is set off in a run of text. `StyledText` has no block quotes: handed a `> ` line it
+/// refuses the whole text, and the bubble showed the raw Markdown of the message.
+fn quote_md(md: &str) -> String {
+    md.split('\n')
+        .map(|l| format!("▎ {}", l.trim()))
+        .collect::<Vec<_>>()
+        .join("\\\n")
+}
+
+/// The characters of the longest line of `text`.
+fn longest_line(text: &str) -> u32 {
+    text.split('\n')
+        .map(|l| l.trim().chars().count() as u32)
+        .max()
+        .unwrap_or(0)
+}
+
+/// A table as the bubble draws it: every row covering every column (a short row is filled with
+/// empty cells, a row with no words left out), each cell aligned by its own direction, and each
+/// column as wide as its longest line asks. `None` when no cell has words.
+fn table_seg(table: &RichTable, dir: Dir) -> Option<TableSeg> {
+    let span_of = |c: &render::TableCell| (c.colspan as usize).clamp(1, MAX_COLSPAN);
+    let cols = table
         .rows
         .iter()
-        .map(|r| {
-            r.iter()
-                .map(|c| {
-                    spans_plain(&c.spans)
-                        .replace('\n', " ")
-                        .replace('`', "'")
-                        .trim()
-                        .to_string()
+        .map(|r| r.iter().map(span_of).sum::<usize>())
+        .max()
+        .unwrap_or(0);
+    let mut widths = vec![MIN_COLUMN_CHARS; cols];
+    let mut rows = Vec::new();
+    for row in &table.rows {
+        let mut cells = Vec::new();
+        let mut col = 0;
+        for c in row {
+            let span = span_of(c);
+            let text = spans_plain(&c.spans).trim().to_string();
+            // A cell over several columns asks each of them for its share of its width.
+            let want = (longest_line(&text) / span as u32).min(MAX_COLUMN_CHARS);
+            for w in &mut widths[col..col + span] {
+                *w = (*w).max(want);
+            }
+            col += span;
+            let spans: Vec<Span> = c
+                .spans
+                .iter()
+                .map(|s| {
+                    let mut s = s.clone();
+                    s.style.bold |= c.header;
+                    s
                 })
-                .collect()
-        })
-        .collect();
-    let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let widths: Vec<usize> = (0..cols)
-        .map(|c| {
-            rows.iter()
-                .filter_map(|r| r.get(c))
-                .map(|t| t.chars().count())
-                .max()
-                .unwrap_or(1)
-                .max(1)
-        })
-        .collect();
-    let line = |cells: &[String]| {
-        let parts: Vec<String> = (0..cols)
-            .map(|c| {
-                let text = cells.get(c).map_or("", String::as_str);
-                let pad = widths[c] - text.chars().count();
-                format!("{text}{}", "\u{a0}".repeat(pad))
-            })
-            .collect();
-        format!("`{}`", parts.join("\u{a0}│\u{a0}"))
-    };
-    let mut lines: Vec<String> = Vec::new();
-    for (i, row) in rows.iter().enumerate() {
-        lines.push(line(row));
-        if i == 0
-            && table
-                .rows
-                .first()
-                .is_some_and(|r| r.iter().any(|c| c.header))
-        {
-            let rule: Vec<String> = widths.iter().map(|w| "─".repeat(*w)).collect();
-            lines.push(format!("`{}`", rule.join("─┼─")));
+                .collect();
+            cells.push(TableCellSeg {
+                md: literal_start(spans_md(&spans)),
+                rtl: render::text_direction(&text).unwrap_or(dir) == Dir::Rtl,
+                text: text.split_whitespace().collect::<Vec<_>>().join(" "),
+                header: c.header,
+                span,
+            });
         }
+        if cells.iter().all(|c| c.text.is_empty()) {
+            continue;
+        }
+        for _ in col..cols {
+            cells.push(TableCellSeg {
+                md: String::new(),
+                text: String::new(),
+                rtl: dir == Dir::Rtl,
+                header: false,
+                span: 1,
+            });
+        }
+        rows.push(cells);
     }
-    lines.join("\\\n")
+    (!rows.is_empty()).then_some(TableSeg { rows, widths })
 }
 
 /// Replaces the markdown of a message that has headings, tables, colors or underline with one
-/// built from the richer [`RichDoc`] (a heading becomes a bold line, a table aligned monospace
-/// rows, a color a `<font>` span). `r.markdown` is left alone for a plain message.
+/// built from the richer [`RichDoc`] (a heading becomes a bold line, a table a segment of its own,
+/// a color a `<font>` span). `r.markdown` is left alone for a plain message.
 pub fn upgrade_rich(r: &mut Rendered, html: &str) {
     let mut doc = render::parse_rich_html(html);
     if !needs_rich(&doc) {
@@ -645,27 +751,19 @@ pub fn upgrade_rich(r: &mut Rendered, html: &str) {
             }
             RichBlock::Quote(spans) => {
                 dir = render::text_direction(&spans_plain(spans)).unwrap_or(dir);
-                md.push(
-                    Piece::text(
-                        spans_md(spans)
-                            .split('\n')
-                            .map(|l| format!("> {l}"))
-                            .collect::<Vec<_>>()
-                            .join("\n"),
-                    )
-                    .rtl(dir),
-                );
+                // `spans_md` writes a line break as a hard break: one barred line for each.
+                md.push(Piece::text(quote_md(&spans_md(spans).replace("\\\n", "\n"))).rtl(dir));
             }
             RichBlock::List(l) => {
                 if let Some(first) = l.items.first() {
                     dir = render::text_direction(&spans_plain(&first.spans)).unwrap_or(dir);
                 }
                 let (mut lines, mut post) = (Vec::new(), Vec::new());
-                list_md(l, 0, dir, &mut lines, &mut post);
+                list_md(l, 0, 0, dir, &mut lines, &mut post);
                 md.push(Piece::text(lines.join("\n")).rtl(dir).post(post));
             }
             RichBlock::Code { text, .. } => md.push(Piece::code(text)),
-            RichBlock::Table(t) => md.push(Piece::text(table_md(t)).rtl(dir)),
+            RichBlock::Table(t) => md.extend(Piece::table(t, dir)),
             RichBlock::Rule => md.push(Piece::text("──────────".into()).rtl(dir)),
             RichBlock::Image { url, .. } => {
                 if let Some(at) = r.images[next_image..].iter().position(|(u, ..)| u == url) {
@@ -1011,7 +1109,22 @@ mod tests {
         );
         assert_eq!(x.quotes.len(), 1, "only the one that opens the message");
         assert_eq!(x.quotes[0].text, "one");
-        assert_eq!(x.markdown, "> two\n\n> three");
+        // Set off by a bar: `StyledText` refuses a `> ` block quote, and the whole bubble then
+        // showed its raw Markdown.
+        assert_eq!(x.markdown, "▎ two\n\n▎ three");
+        parses(&x.markdown);
+    }
+
+    #[test]
+    fn a_quote_in_the_middle_of_a_rich_message_keeps_its_lines_and_parses() {
+        let x =
+            rich("<h2>Title</h2><p>a</p><blockquote><p>one <b>b</b></p><p>two</p></blockquote>");
+        parses(&x.markdown);
+        assert!(
+            x.markdown.ends_with("▎ one **b**\\\n▎ two"),
+            "{:?}",
+            x.markdown
+        );
     }
 
     #[test]
@@ -1165,19 +1278,204 @@ mod tests {
         );
     }
 
+    /// The table IronTeams' own composer sent for a Markdown `| a | b |` table, as stored: the
+    /// message the user saw drawn as loose boxed words.
+    const COMPOSER_TABLE: &str = "<table>\n<thead>\n<tr>\n<th>التيكت</th>\n<th>الرابط</th>\n<th>سبب الإشكال</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>CPS-173</td>\n<td>فتح التيكت</td>\n<td>حساب فائدة القرض البنكي التقليدي ورسوم التمويل المرتبطة به، لو كانت زيادة على القرض مقابل الزمن.</td>\n</tr>\n</tbody>\n</table>";
+
+    fn the_table(x: &Rendered) -> &TableSeg {
+        x.segments
+            .iter()
+            .find_map(|s| match s {
+                Segment::Table(t) => Some(t),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no table in {:?}", x.segments))
+    }
+
     #[test]
-    fn a_table_becomes_aligned_rows_under_a_header_rule() {
-        let x = rich(
-            "<table><tbody><tr><th>Name</th><th>Qty</th></tr><tr><td>Tea</td><td>12</td></tr></tbody></table>",
+    fn a_table_is_a_segment_of_its_own_with_bold_headers_and_each_cell_aligned_by_its_own_words() {
+        for x in [r(COMPOSER_TABLE), rich(COMPOSER_TABLE)] {
+            assert_eq!(x.segments.len(), 1, "{:?}", x.segments);
+            let t = the_table(&x);
+            let cells: Vec<Vec<(&str, bool, bool)>> = t
+                .rows
+                .iter()
+                .map(|r| r.iter().map(|c| (c.md.as_str(), c.rtl, c.header)).collect())
+                .collect();
+            assert_eq!(
+                cells,
+                vec![
+                    vec![
+                        ("**التيكت**", true, true),
+                        ("**الرابط**", true, true),
+                        ("**سبب الإشكال**", true, true),
+                    ],
+                    vec![
+                        ("CPS-173", false, false),
+                        ("فتح التيكت", true, false),
+                        (
+                            "حساب فائدة القرض البنكي التقليدي ورسوم التمويل المرتبطة به، لو كانت زيادة على القرض مقابل الزمن.",
+                            true,
+                            false
+                        ),
+                    ],
+                ]
+            );
+            for c in t.rows.iter().flatten() {
+                parses(&c.md);
+                assert_eq!(c.span, 1);
+            }
+            // The short columns ask for their longest word, the sentence for no more than the cap:
+            // it wraps inside its cell.
+            assert_eq!(t.widths, vec![7, 10, MAX_COLUMN_CHARS]);
+            // Copy and previews: a row per line, the cells apart.
+            assert_eq!(
+                x.plain,
+                "التيكت | الرابط | سبب الإشكال\nCPS-173 | فتح التيكت | حساب فائدة القرض البنكي التقليدي ورسوم التمويل المرتبطة به، لو كانت زيادة على القرض مقابل الزمن."
+            );
+            // The one-run Markdown (the composer's preview strip) is lines of words: no inline
+            // code, which `StyledText` boxed word by word.
+            parses(&x.markdown);
+            assert!(!x.markdown.contains('`'), "{:?}", x.markdown);
+            assert!(
+                x.markdown
+                    .starts_with("**التيكت** \\| **الرابط** \\| **سبب الإشكال**\\\nCPS-173 \\| "),
+                "{:?}",
+                x.markdown
+            );
+        }
+    }
+
+    #[test]
+    fn text_around_a_table_stays_in_place() {
+        let x = rich("<p>before</p><table><tr><td>a</td><td>b</td></tr></table><p>after</p>");
+        assert_eq!(x.segments.len(), 3, "{:?}", x.segments);
+        assert_eq!(x.segments[0], text_segment("before", false));
+        assert!(matches!(x.segments[1], Segment::Table(_)));
+        assert_eq!(x.segments[2], text_segment("after", false));
+        assert_eq!(x.plain, "before\na | b\nafter");
+    }
+
+    #[test]
+    fn a_teams_table_keeps_bold_links_and_lines_in_its_cells() {
+        let x = rich(concat!(
+            r#"<table itemprop="copy-paste-table"><tbody><tr>"#,
+            r#"<td style="background-color:#ffffff"><p>one</p><p>two</p></td>"#,
+            r#"<td><b>bold</b> <a href="https://x.example/a">link</a></td>"#,
+            r#"<td>- not a list</td></tr></tbody></table>"#
+        ));
+        let t = the_table(&x);
+        let md: Vec<&str> = t.rows[0].iter().map(|c| c.md.as_str()).collect();
+        assert_eq!(
+            md,
+            [
+                "one\\\ntwo",
+                "**bold** [link](https://x.example/a)",
+                "\\- not a list"
+            ]
         );
+        assert!(!md[0].contains("font"), "a white cell is not white words");
+        assert_eq!(t.rows[0][0].text, "one two");
+        assert_eq!(t.widths, vec![3, 9, 12]);
+        for m in md {
+            parses(m);
+        }
+    }
+
+    #[test]
+    fn short_rows_are_filled_and_a_spanning_cell_covers_its_columns() {
+        let x = rich(concat!(
+            "<table><tr><th colspan=\"2\">Both</th><th>C</th></tr>",
+            "<tr><td>a</td><td>b</td><td>c</td></tr>",
+            "<tr><td>only</td></tr>",
+            "<tr><td></td><td> </td></tr></table>"
+        ));
+        let t = the_table(&x);
+        let shape: Vec<Vec<(&str, usize)>> = t
+            .rows
+            .iter()
+            .map(|r| r.iter().map(|c| (c.text.as_str(), c.span)).collect())
+            .collect();
+        assert_eq!(
+            shape,
+            vec![
+                vec![("Both", 2), ("C", 1)],
+                vec![("a", 1), ("b", 1), ("c", 1)],
+                // Filled up to every column; the row with no words is left out.
+                vec![("only", 1), ("", 1), ("", 1)],
+            ]
+        );
+        assert_eq!(t.widths.len(), 3);
+    }
+
+    #[test]
+    fn a_table_without_words_draws_nothing() {
+        let x = rich("<p>x</p><table><tr><td> </td><td>&nbsp;</td></tr></table>");
+        assert!(x.segments.is_empty(), "{:?}", x.segments);
+        assert_eq!(x.markdown, "x");
+    }
+
+    #[test]
+    fn a_post_lays_out_a_table_among_its_headings() {
+        let x = rich("<h2>Plan</h2><table><tr><td>a</td><td>b</td></tr></table>");
+        let kinds: Vec<&PostKind> = x.post.iter().map(|b| &b.kind).collect();
+        assert!(
+            matches!(kinds[..], [PostKind::Heading(2), PostKind::Table(_)]),
+            "{kinds:?}"
+        );
+    }
+
+    /// Every construct the composer's Markdown makes, sent and drawn back: each run of text (and
+    /// each cell) must be Markdown `StyledText` takes, or the bubble shows raw markers.
+    #[test]
+    fn every_construct_of_the_composer_markdown_draws() {
+        let src = concat!(
+            "# Heading one\n",
+            "## Heading two\n",
+            "intro with **bold**, *italic*, ~~gone~~ and a [link](https://x.example/a)\n",
+            "- one\n",
+            "  - nested\n",
+            "1. first\n",
+            "   - under a number\n",
+            "> a quote **in** the middle\n",
+            "```\nlet a = 1;\n```\n",
+            "---\n",
+            "| A | B |\n",
+            "| --- | --- |\n",
+            "| x | `y` |\n",
+            "after"
+        );
+        let html = render::markdown_to_composer_html(src);
+        let x = rich(&html);
         parses(&x.markdown);
-        let lines: Vec<&str> = x.markdown.split("\\\n").collect();
-        assert_eq!(lines.len(), 3, "{:?}", x.markdown);
-        assert!(lines[0].contains("Name") && lines[0].contains('│'));
-        assert!(lines[1].contains('─'));
-        assert!(lines[2].contains("Tea"));
-        // Same width: the columns line up.
-        assert_eq!(lines[0].chars().count(), lines[2].chars().count());
+        for s in &x.segments {
+            match s {
+                Segment::Text { md, .. } => parses(md),
+                Segment::Table(t) => t.rows.iter().flatten().for_each(|c| parses(&c.md)),
+                Segment::Code(code) => assert_eq!(code, "let a = 1;"),
+                Segment::Images(_) => panic!("no pictures here"),
+            }
+        }
+        assert!(x.segments.iter().any(|s| matches!(s, Segment::Table(_))));
+        assert!(x.markdown.contains("**Heading one**"), "{:?}", x.markdown);
+        assert!(x.markdown.contains("~~gone~~"), "{:?}", x.markdown);
+        assert!(
+            x.markdown.contains("▎ a quote **in** the middle"),
+            "{:?}",
+            x.markdown
+        );
+        assert!(x.markdown.contains("──"), "{:?}", x.markdown);
+        // Nested under a number, a list starts where the number's text does.
+        assert!(
+            x.markdown.contains("1. first\n   - under a number"),
+            "{:?}",
+            x.markdown
+        );
+        for b in &x.post {
+            if !b.md.is_empty() {
+                parses(&b.md);
+            }
+        }
     }
 
     #[test]

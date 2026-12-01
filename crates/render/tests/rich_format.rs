@@ -372,6 +372,29 @@ fn decode_table_composer_shape() {
 }
 
 #[test]
+fn decode_table_cell_background_is_its_box_not_a_highlight() {
+    // Drawn as a highlight (a text colour), a white cell made its words invisible.
+    let html = concat!(
+        r#"<table style="background-color:#000000"><tbody><tr>"#,
+        r#"<td style="background-color:#ffffff; color:#ff0000">a <span style="background-color:#fdd472">hl</span></td>"#,
+        "</tr></tbody></table>"
+    );
+    let red = |s: &mut Style| s.color = Some("#ff0000".into());
+    assert_eq!(
+        dec(html),
+        vec![RichBlock::Table(RichTable {
+            rows: vec![vec![TableCell::new(vec![
+                st("a ", red),
+                st("hl", |s| {
+                    red(s);
+                    s.highlight = Some("#fdd472".into());
+                }),
+            ])]]
+        })]
+    );
+}
+
+#[test]
 fn decode_table_header_row_and_spans() {
     let html = concat!(
         "<table><thead><tr><th>H1</th><th colspan=\"2\">H2</th></tr></thead>",

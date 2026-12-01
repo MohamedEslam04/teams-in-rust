@@ -20,6 +20,11 @@ pub fn links(rt: &RichText) -> Vec<String> {
         match b {
             Block::Paragraph { spans, .. } => push_links(spans, &mut out),
             Block::List { items, .. } => items.iter().for_each(|i| push_links(i, &mut out)),
+            Block::Table(t) => t
+                .rows
+                .iter()
+                .flatten()
+                .for_each(|c| push_links(&c.spans, &mut out)),
             _ => {}
         }
     }
@@ -200,6 +205,11 @@ pub fn linkify(rt: &mut RichText) {
                     *item = linkify_spans(std::mem::take(item));
                 }
             }
+            Block::Table(t) => {
+                for cell in t.rows.iter_mut().flatten() {
+                    cell.spans = linkify_spans(std::mem::take(&mut cell.spans));
+                }
+            }
             _ => {}
         }
     }
@@ -276,6 +286,15 @@ mod tests {
                <ul><li><a href="https://a.example/x">again</a></li><li><a href="mailto:x@y.z">mail</a></li></ul>"#,
         );
         assert_eq!(links(&rt), ["https://a.example/x", "https://b.example/"]);
+    }
+
+    #[test]
+    fn the_links_of_table_cells_are_found_and_typed_urls_in_cells_linked() {
+        let mut rt = parse_teams_html(
+            r#"<table><tr><td><a href="https://a.example/x">open</a></td><td>see https://b.example/y</td></tr></table>"#,
+        );
+        linkify(&mut rt);
+        assert_eq!(links(&rt), ["https://a.example/x", "https://b.example/y"]);
     }
 
     #[test]
