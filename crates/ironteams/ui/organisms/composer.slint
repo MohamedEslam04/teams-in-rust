@@ -467,9 +467,12 @@ export component Composer inherits Rectangle {
                                 root.cancel-reply();
                                 return accept;
                             }
-                            // Ctrl+Shift+S dictates, once Settings > Speech to text turns it on.
+                            // Ctrl+Shift+S dictates, once Settings > Speech to text turns it on. A
+                            // held key's repeats are taken and do nothing: each one toggled it.
                             if event.modifiers.control && event.modifiers.shift && (event.text == "S" || event.text == "s") && !root.inline-edit && SettingsStore.dictation {
-                                root.dictate();
+                                if !event.repeat {
+                                    root.dictate();
+                                }
                                 return accept;
                             }
                             // Ctrl+Shift+R records a voice message (ui/organisms/voice_recorder.slint).

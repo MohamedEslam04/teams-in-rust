@@ -158,3 +158,46 @@ fn once_another_chat_is_open_the_text_goes_to_the_draft_of_the_chat_it_was_said_
     h.select(NOTES);
     assert_eq!(h.app.get_draft(), "keep hello");
 }
+
+#[test]
+fn holding_ctrl_shift_s_toggles_once() {
+    let h = Harness::new();
+    h.select(NOTES);
+    let log = record(&h.app);
+    h.app.global::<VoiceStore>().set_stt_installed(true);
+    h.app.global::<SettingsStore>().set_dictation(true);
+    composer(&h.app).mock_single_click(PointerEventButton::Left);
+    settle();
+    // The key held down: one press, then the repeats the keyboard sends (seen live: a
+    // dictation started and stopped every 80 ms).
+    key(&h.app, Key::Control, true);
+    key(&h.app, Key::Shift, true);
+    key(&h.app, 'S', true);
+    for _ in 0..5 {
+        h.app
+            .window()
+            .dispatch_event(WindowEvent::KeyPressRepeated { text: 'S'.into() });
+    }
+    key(&h.app, 'S', false);
+    key(&h.app, Key::Shift, false);
+    key(&h.app, Key::Control, false);
+    assert_eq!(*log.borrow(), ["toggle"]);
+
+    // While it listens, the window's keys take the chord: its repeats do nothing either.
+    h.app
+        .global::<DictationStore>()
+        .set_state("listening".into());
+    settle();
+    key(&h.app, Key::Control, true);
+    key(&h.app, Key::Shift, true);
+    key(&h.app, 'S', true);
+    for _ in 0..5 {
+        h.app
+            .window()
+            .dispatch_event(WindowEvent::KeyPressRepeated { text: 'S'.into() });
+    }
+    key(&h.app, 'S', false);
+    key(&h.app, Key::Shift, false);
+    key(&h.app, Key::Control, false);
+    assert_eq!(*log.borrow(), ["toggle", "toggle"]);
+}
