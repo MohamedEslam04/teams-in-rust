@@ -92,6 +92,9 @@ pub fn wire(window: &AppWindow) {
     });
     api.on_preview(|text: SharedString| styled(&preview_markdown(&text)));
     api.on_has_format(|text: SharedString| edit::has_formatting(&text));
+    api.on_in_open_fence(|text: SharedString, cursor| {
+        render::lines::in_open_fence(&text, offset(cursor))
+    });
 }
 
 #[cfg(test)]
