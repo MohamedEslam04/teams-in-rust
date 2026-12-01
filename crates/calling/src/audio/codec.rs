@@ -98,7 +98,7 @@ impl OpusDecoder {
         out.truncate(n);
         // Whole frames, and nothing padded: a 10 ms packet padded to 20 ms played the audio at
         // half speed, and the playout buffer dropped what piled up behind it.
-        if self.pending.is_empty() && n % FRAME_SAMPLES == 0 {
+        if self.pending.is_empty() && n.is_multiple_of(FRAME_SAMPLES) {
             return Ok(out);
         }
         self.pending.extend_from_slice(&out);

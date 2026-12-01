@@ -163,7 +163,10 @@ fn packets_shorter_than_20_ms_are_joined_not_padded() {
         let mut out = Vec::new();
         for chunk in pcm.chunks(samples) {
             let decoded = dec.decode(&enc.encode_vec(chunk, 4000).unwrap()).unwrap();
-            assert_eq!(decoded.len() % FRAME_SAMPLES, 0, "whole frames only");
+            assert!(
+                decoded.len().is_multiple_of(FRAME_SAMPLES),
+                "whole frames only"
+            );
             out.extend(decoded);
         }
         assert_eq!(out.len(), samples * packets, "{samples}-sample packets");
