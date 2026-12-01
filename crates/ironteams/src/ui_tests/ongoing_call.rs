@@ -122,7 +122,9 @@ fn the_strip_of_a_call_we_are_in_offers_no_join() {
     });
     let s = h.app.global::<OngoingCallStore>();
     assert!(s.get_live() && s.get_joined());
-    assert!(!find_label(&h.app, "Call in progress").is_empty());
+    // The strip is still drawn; its label carries the timer ("Call in progress, 01:05").
+    let label = format!("Call in progress, {}", s.get_elapsed());
+    assert!(!find_label(&h.app, &label).is_empty(), "{label}");
     assert!(
         join_buttons(&h.app).is_empty(),
         "we are in this call already"
