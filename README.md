@@ -90,9 +90,21 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   - split view: More chat options (…) and the chat list's right-click menu have Open in split view, which
     shows a second chat right of the open one with its own header, messages and message box. Drag the
     divider, click the pane to make it active (Esc closes it, Alt+Shift+R goes to its box). The pane
-    has the pop-out window's features (reactions, links, pictures, a plain-text box; no message menu,
-    attachments or formatting), takes chats only, hides when the window is narrow and is not kept across
-    a restart
+    and the pop-out window have the main chat's message box (formatting, attachments, emoji, GIFs,
+    voice messages, video clips, Loop, scheduling, importance and dictation) and a header with the
+    chat's photo and, in a 1:1 chat, the person's presence; what is typed in a second box goes only
+    to its own chat. The pane has no message menu, takes chats only, hides when the window is narrow
+    and is not kept across a restart
+  - select across messages: press in a message and drag up or down past it, as in Teams on the web;
+    Ctrl+C (or Copy text) copies them with a "Name, time" line before each. A click, Esc or typing
+    clears it. Main chat, thread, split pane and pop-out
+  - reply with a voice message: choose Reply, then record; the quote goes with the voice message
+    (how Teams draws it is not yet confirmed live)
+  - Markdown tables and quotes typed in the composer show as tables and quote lines, also in
+    received messages; whatever is typed is sent and shown as typed (spaces, indentation,
+    backslashes, `>_<`, `2*3*4`, list numbers), a message over about 28 KB is refused with its
+    size before it is queued, and a sent message no longer shows a second clock copy until the chat
+    is opened again
   - emoji follow Teams' own catalog (about 1,650 emoticons with skin tones): reactions such as
     `muscle-tone1`, emoticons in messages, previews and notifications show as Teams shows them,
     and the reaction picker sends the same ids as the official client and finds emoji by name or
@@ -133,7 +145,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   Share invite button (copies the join link), and sections for who is in the meeting, who was
   invited but has not joined (Declined or No response) and who is only in the meeting chat;
   clicking a person there or a participant's tile opens their profile card, and the speaker strip
-  scrolls to show everyone. Pre-join offers Computer audio or Don't use audio; when your account is
+  scrolls to show everyone. Adding a person to a 1:1 call makes a group chat and moves the call
+  there, as Teams does (not yet confirmed live); "Calling …" goes once the person joins, the add
+  fails or a minute passes without an answer. Pre-join offers Computer audio or Don't use audio; when your account is
   also in the call on another device, a banner says so and the call's sound can be turned off or
   back on here.
   - The call screen puts a shared screen on its own content stage and the people in a filmstrip
@@ -245,6 +259,10 @@ whisper.cpp. New in 0.2.0-beta.4 (beta). The design is in
   turned on "Let AI open images, files and voice messages".
 - **Platforms.** Linux, Windows and macOS (Apple silicon and Intel), on the CPU, or on the GPU where
   that is faster (Vulkan on Linux and Windows, Metal on macOS).
+- **Dictation (0.2.0-beta.6, beta).** With Settings › Speech to text › Dictation on, the message box
+  gets a dictation button and Ctrl+Shift+S: speak, press it again, and the text goes in at the
+  cursor for you to read before you send it. Esc cancels. A panel shows the time, the microphone
+  level and the text so far. Arabic, English and mixed speech; at most 5 minutes; no audio is saved.
 - **Problem report.** The report has a `speech.txt` with the installed files, the speed test and
   counts, and no transcript text.
 
