@@ -38,10 +38,12 @@ where
     rx
 }
 
-/// Decode packets from `packets` into `sink`. An empty packet means "lost" and is concealed;
-/// so is a packet that fails to decode, so the sink gets at least one 20 ms frame per packet (two
-/// or three for the 40 and 60 ms packets of a meeting's media server). When
-/// `packets` closes the sink is finished and the result is returned through the handle.
+/// Decode packets from `packets` into `sink`. An empty packet means "lost" and is concealed as
+/// one 20 ms frame; a 40 or 60 ms packet of a meeting's media server gives two or three. A packet
+/// that does not decode is skipped: SRTP authenticated it, so it is not damaged audio but
+/// something else on the line, and concealing it added 20 ms that never was (the playout fell
+/// behind and dropped real speech). When `packets` closes the sink is finished and the result
+/// is returned through the handle.
 pub fn spawn_decoder_playback<K>(
     mut packets: mpsc::Receiver<OpusPacket>,
     mut sink: K,
@@ -51,12 +53,19 @@ where
 {
     tokio::spawn(async move {
         let mut decoder = OpusDecoder::new()?;
+        let mut skipped = 0u64;
         while let Some(packet) = packets.recv().await {
             let pcm = match decoder.decode(&packet) {
                 Ok(f) => f,
                 Err(e) => {
-                    tracing::warn!("audio playback: bad packet, concealing: {e}");
-                    decoder.conceal()?
+                    skipped += 1;
+                    // The 1st, 2nd, 4th, 8th...: a steady stream of them does not flood the log.
+                    if skipped.is_power_of_two() {
+                        tracing::warn!(
+                            "audio playback: skipping a packet that does not decode ({skipped} so far): {e}"
+                        );
+                    }
+                    continue;
                 }
             };
             // A 40 or 60 ms packet is two or three frames; the sink takes 20 ms at a time.
