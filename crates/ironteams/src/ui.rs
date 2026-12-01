@@ -164,8 +164,9 @@ fn chat_row(c: ChatData) -> ChatRow {
     let (avatar, has_avatar) = img(&c.avatar);
     ChatRow {
         id: c.id.into(),
-        title: c.title.into(),
-        preview: c.preview.into(),
+        // Names and previews come from other people: no bidi control may turn them around.
+        title: render::strip_bidi_controls(&c.title).into(),
+        preview: render::strip_bidi_controls(&c.preview).into(),
         time: c.time.into(),
         unread: c.unread,
         initials: c.initials.into(),
@@ -205,6 +206,12 @@ fn anchor_row(top: &str, valid: bool, ids: &[String], fallback: usize) -> (usize
 
 fn styled(markdown: &str) -> StyledText {
     StyledText::from_markdown(markdown).unwrap_or_else(|_| StyledText::from_plain_text(markdown))
+}
+
+/// `markdown` as styled text, or `plain` (the message's words) if `StyledText` refuses it: a
+/// bubble never shows the raw markers of its message.
+fn styled_or(markdown: &str, plain: &str) -> StyledText {
+    StyledText::from_markdown(markdown).unwrap_or_else(|_| StyledText::from_plain_text(plain))
 }
 
 /// A voice message's transcript as Markdown: its segments joined with spaces, an unsure one in
@@ -421,7 +428,7 @@ fn msg(m: MsgData) -> Msg {
     let uneditable = !m.voices.is_empty() || !m.videos.is_empty();
     Msg {
         id: m.id.into(),
-        sender: m.sender.into(),
+        sender: render::strip_bidi_controls(&m.sender).into(),
         initials: m.initials.into(),
         color: rgb(m.color),
         avatar,
@@ -439,7 +446,7 @@ fn msg(m: MsgData) -> Msg {
             m.quotes
                 .into_iter()
                 .map(|q| QuoteItem {
-                    author: q.author.into(),
+                    author: render::strip_bidi_controls(&q.author).into(),
                     text: q.text.into(),
                     id: q.id.into(),
                     time: q.time.into(),
@@ -447,7 +454,7 @@ fn msg(m: MsgData) -> Msg {
                 })
                 .collect(),
         ),
-        body: styled(&m.markdown),
+        body: styled_or(&m.markdown, &m.plain),
         parts: {
             let mut runs = m.image_runs.into_iter();
             model(m.segments.iter().map(|s| body_part(s, &mut runs)).collect())
@@ -926,8 +933,8 @@ impl UiHandle {
 
     pub fn reply_bar(&self, author: String, preview: String, editing: bool) {
         self.run(move |w| {
-            w.set_reply_author(author.into());
-            w.set_reply_preview(preview.into());
+            w.set_reply_author(render::strip_bidi_controls(&author).into());
+            w.set_reply_preview(render::strip_bidi_controls(&preview).into());
             if !editing {
                 w.set_editing_id(SharedString::new());
             } else {

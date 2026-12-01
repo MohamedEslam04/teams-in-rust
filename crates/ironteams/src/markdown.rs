@@ -112,17 +112,24 @@ pub struct Rendered {
     pub post: Vec<PostBlock>,
 }
 
-/// Escapes Markdown control characters in plain text.
+/// The character `StyledText` reads as the place of an argument: in a text without arguments it
+/// refuses the whole text.
+const SLINT_PLACEHOLDER: char = '\u{e541}';
+
+/// Escapes Markdown control characters in plain text. An `&` is escaped too (`&copy;` typed is
+/// not ©), Slint's placeholder character becomes U+FFFD, and bidi controls go.
 pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if matches!(
-            c,
+    for c in render::strip_bidi_controls(text).chars() {
+        match c {
+            SLINT_PLACEHOLDER => out.push('\u{fffd}'),
             '\\' | '*' | '_' | '`' | '[' | ']' | '(' | ')' | '#' | '<' | '>' | '~' | '|' | '!'
-        ) {
-            out.push('\\');
+            | '&' => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
         }
-        out.push(c);
     }
     out
 }
@@ -131,6 +138,81 @@ fn link_target(url: &str) -> String {
     url.replace(' ', "%20")
         .replace('(', "%28")
         .replace(')', "%29")
+        .replace('&', "\\&")
+        .replace(SLINT_PLACEHOLDER, "%EE%95%81")
+}
+
+/// Links a bubble opens: the web, mail, and the app's own `kelma-media:` play link
+/// (`teams_proto::cards` writes it for a voice message or a video, and playing it only fetches
+/// from Teams' media servers). Any other scheme a message carries (`javascript:`, `file:`, the
+/// app's `kelma-file:`) stays text.
+fn openable(url: &str) -> bool {
+    let url = url.trim_start().to_ascii_lowercase();
+    ["http://", "https://", "mailto:", "kelma-media:"]
+        .iter()
+        .any(|scheme| url.starts_with(scheme))
+}
+
+/// `text` as an inline code span: fenced with one backtick more than its longest run of them,
+/// and padded with a space where it starts or ends with a backtick, or with spaces (Markdown takes
+/// one space off each side).
+fn code_md(text: &str) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    let text = render::strip_bidi_controls(text).replace(SLINT_PLACEHOLDER, "\u{fffd}");
+    let mut longest = 0;
+    let mut run = 0;
+    for c in text.chars() {
+        run = if c == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    let fence = "`".repeat(longest + 1);
+    let spaced = text.starts_with(' ') && text.ends_with(' ') && !text.trim().is_empty();
+    let pad = if text.starts_with('`') || text.ends_with('`') || spaced {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{text}{pad}{fence}")
+}
+
+/// Spaces and tabs as no-break spaces: at the start of a line Markdown reads indentation as a
+/// code block, which `StyledText` refuses.
+fn kept_spaces(text: &str) -> String {
+    text.replace('\t', "    ").replace(' ', "\u{a0}")
+}
+
+/// Punctuation that may stand at the edge of a bold or italic run.
+fn is_edge(c: char) -> bool {
+    c.is_whitespace()
+        || c.is_ascii_punctuation()
+        || matches!(
+            c,
+            '«' | '»'
+                | '،'
+                | '؛'
+                | '؟'
+                | '…'
+                | '“'
+                | '”'
+                | '‘'
+                | '’'
+                | '„'
+                | '¿'
+                | '¡'
+                | '–'
+                | '—'
+        )
+}
+
+/// `text` as the punctuation at its start, its words, and the punctuation at its end.
+fn edges(text: &str) -> (&str, &str, &str) {
+    let start = text.find(|c: char| !is_edge(c)).unwrap_or(text.len());
+    let end = text.rfind(|c: char| !is_edge(c)).map_or(start, |i| {
+        i + text[i..].chars().next().map_or(0, char::len_utf8)
+    });
+    (&text[..start], &text[start..end], &text[end..])
 }
 
 /// `0xrrggbb` of the mention colour (`Theme.mention`), or [`NO_COLOR`] until the look is applied.
@@ -166,26 +248,48 @@ fn spans_md_in(spans: &[Span], mention: Option<u32>) -> String {
             if i > 0 {
                 out.push_str("\\\n");
             }
+            // At the start of a line Markdown would read indentation as a code block, and `- `,
+            // `+`, `2.`, `---` or `===` as a list, a rule or a heading: `StyledText` refuses the
+            // last two and the bubble showed the whole message raw. They stay text.
+            let line_start = out.is_empty() || out.ends_with('\n');
             if line.trim().is_empty() {
-                out.push_str(line);
+                out.push_str(&if line_start {
+                    kept_spaces(line)
+                } else {
+                    (*line).to_owned()
+                });
                 continue;
             }
             let lead = line.len() - line.trim_start().len();
             let trail = line.len() - line.trim_end().len();
             let core = line.trim();
-            let mut t = if s.style.code {
-                format!("`{}`", core.replace('`', "'"))
+            let emphasis = !s.style.code
+                && (s.mention.is_some() || s.style.bold || s.style.italic || s.style.strike);
+            // Bold and italic close only after a word or before a space: punctuation at their
+            // edges goes outside them (`**ملاحظة:**النص` showed its stars).
+            let (head, word, tail) = if emphasis {
+                edges(core)
             } else {
-                escape(core)
+                ("", core, "")
             };
-            if s.mention.is_some() || s.style.bold {
-                t = format!("**{t}**");
+            let mut t = if s.style.code {
+                code_md(core)
+            } else {
+                escape(word)
+            };
+            if !word.is_empty() {
+                if s.mention.is_some() || s.style.bold {
+                    t = format!("**{t}**");
+                }
+                if s.style.italic {
+                    t = format!("*{t}*");
+                }
+                if s.style.strike {
+                    t = format!("~~{t}~~");
+                }
             }
-            if s.style.italic {
-                t = format!("*{t}*");
-            }
-            if s.style.strike {
-                t = format!("~~{t}~~");
+            if emphasis {
+                t = format!("{}{t}{}", escape(head), escape(tail));
             }
             if s.style.underline {
                 t = format!("<u>{t}</u>");
@@ -205,10 +309,15 @@ fn spans_md_in(spans: &[Span], mention: Option<u32>) -> String {
             if let Some(c) = tint {
                 t = format!("<font color=\"{c}\">{t}</font>");
             }
-            if let Some(url) = &s.link {
+            if let Some(url) = s.link.as_deref().filter(|u| openable(u)) {
                 t = format!("[{t}]({})", link_target(url));
             }
-            out.push_str(&line[..lead]);
+            if line_start {
+                out.push_str(&kept_spaces(&line[..lead]));
+                t = literal_start(t);
+            } else {
+                out.push_str(&line[..lead]);
+            }
             out.push_str(&t);
             out.push_str(&line[line.len() - trail..]);
         }
@@ -294,11 +403,7 @@ impl Piece {
     /// A code block. `StyledText` has no blocks, so its Markdown is one inline-code run per line
     /// (what [`Rendered::markdown`] keeps); the bubble draws `code` in a box instead.
     fn code(text: &str) -> Self {
-        let md = text
-            .lines()
-            .map(|l| format!("`{}`", l.replace('`', "'")))
-            .collect::<Vec<_>>()
-            .join("\\\n");
+        let md = text.lines().map(code_md).collect::<Vec<_>>().join("\\\n");
         let code = text.trim_end_matches(['\n', '\r']);
         Piece {
             md,
@@ -517,7 +622,9 @@ pub fn render_blocks(rt: &RichText) -> Rendered {
                         "-".to_string()
                     };
                     lines.push(format!("{bullet} {}", spans_md(it)));
-                    plain.push(spans_plain(it));
+                    // Copied, an item keeps its bullet or number, as the bubble shows it.
+                    let marker = if *ordered { bullet.as_str() } else { "•" };
+                    plain.push(format!("{marker} {}", spans_plain(it)));
                     post.push(item_block(
                         it,
                         if *ordered { bullet } else { "•".into() },
@@ -548,7 +655,8 @@ pub fn render_blocks(rt: &RichText) -> Rendered {
 }
 
 /// True when `doc` has something the plain model of [`render_blocks`] cannot show: headings,
-/// tables, rules, colors, highlights, underline or a code language.
+/// tables, rules, colors, highlights, underline, a code language, a nested list or a numbered
+/// list that does not start at one.
 fn needs_rich(doc: &RichDoc) -> bool {
     let styled = |spans: &[Span]| {
         spans
@@ -566,7 +674,11 @@ fn needs_rich(doc: &RichDoc) -> bool {
     doc.blocks.iter().any(|b| match b {
         RichBlock::Heading { .. } | RichBlock::Table(_) | RichBlock::Rule => true,
         RichBlock::Paragraph(spans) | RichBlock::Quote(spans) => styled(spans),
-        RichBlock::List(l) => list_styled(l),
+        RichBlock::List(l) => {
+            list_styled(l)
+                || l.start.is_some_and(|n| n != 1)
+                || l.items.iter().any(|i| !i.children.is_empty())
+        }
         RichBlock::Code { .. } | RichBlock::Image { .. } => false,
     })
 }
@@ -618,10 +730,11 @@ fn item_block(spans: &[Span], marker: String, depth: usize, dir: Dir) -> PostBlo
     }
 }
 
-/// `md` with a leading list marker ("- ", "+ ", "2. ", "3) ") escaped, so a line drawn on its
-/// own keeps it as text.
+/// `md` with what would start a block at the start of a line escaped: a list marker ("- ",
+/// "+ ", "2. ", "3) "), a rule or a heading underline ("---", "- - -", "==="). A line drawn on its
+/// own, or after a line break, keeps it as text.
 fn literal_start(md: String) -> String {
-    if md.starts_with("- ") || md.starts_with("+ ") {
+    if md.starts_with(['-', '+', '=']) {
         return format!("\\{md}");
     }
     let digits = md.len() - md.trim_start_matches(|c: char| c.is_ascii_digit()).len();
