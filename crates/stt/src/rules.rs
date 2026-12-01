@@ -65,10 +65,10 @@ pub fn too_fast(seg: &Segment) -> bool {
     seg.text.trim().chars().count() as f32 / secs > MAX_CHARS_PER_SEC
 }
 
-/// The folded text contains a folded line of `hallucinations.txt`.
-pub fn is_hallucination(text: &str) -> bool {
+/// The folded lines of `hallucinations.txt`.
+fn phrases() -> &'static [String] {
     static FOLDED: OnceLock<Vec<String>> = OnceLock::new();
-    let phrases = FOLDED.get_or_init(|| {
+    FOLDED.get_or_init(|| {
         PHRASES
             .lines()
             .map(str::trim)
@@ -76,9 +76,21 @@ pub fn is_hallucination(text: &str) -> bool {
             .map(fold)
             .filter(|p| !p.is_empty())
             .collect()
-    });
+    })
+}
+
+/// The folded text contains a folded line of `hallucinations.txt`.
+pub fn is_hallucination(text: &str) -> bool {
     let text = fold(text);
-    phrases.iter().any(|p| text.contains(p.as_str()))
+    phrases().iter().any(|p| text.contains(p.as_str()))
+}
+
+/// The whole folded text is a folded line of `hallucinations.txt`. Dictation drops only such a
+/// segment: a real sentence that merely contains a phrase stays (`is_hallucination` would match
+/// it, which is fine for a mark but not for deleting what the user said).
+pub fn is_hallucination_line(text: &str) -> bool {
+    let text = fold(text);
+    phrases().iter().any(|p| *p == text)
 }
 
 /// A segment is marked low-confidence when any rule holds.

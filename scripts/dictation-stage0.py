@@ -57,7 +57,10 @@ QUIET_WINDOW_MS = 200
 PRE_ROLL_MS = 300
 QUIET_LEVEL = 0.01
 NOISE_FACTOR = 2.5
+NOISE_WINDOW_MS = 3_000
+NOISE_MAX = 0.03
 NOISE_START = 0.003
+START_FRAMES = 3
 
 
 # ---- audio ------------------------------------------------------------------------------------
@@ -139,25 +142,29 @@ def cut(samples):
     search = QUIET_SEARCH_MS // FRAME_MS
     window = QUIET_WINDOW_MS // FRAME_MS
     pre_roll = PRE_ROLL_MS // FRAME_MS
-    noise = NOISE_START
+    recent = []  # levels of the last NOISE_WINDOW_MS, for the noise floor
     start = 0  # first frame of the open part
     levels, loud = [], []  # of the open part's frames
     speech = False
-    quiet_run = 0
+    loud_run = quiet_run = 0
     parts = []
     total = len(samples) // frame
     for k in range(total):
         chunk = samples[k * frame : (k + 1) * frame]
         rms = math.sqrt(sum(s * s for s in chunk) / frame)
-        is_loud = rms >= max(QUIET_LEVEL, noise * NOISE_FACTOR)
-        noise = noise * 0.9 + rms * 0.1 if rms < noise else noise + (rms - noise) * 0.0002
+        floor = min(min(recent), NOISE_MAX) if recent else NOISE_START
+        is_loud = rms >= max(QUIET_LEVEL, floor * NOISE_FACTOR)
+        recent.append(rms)
+        if len(recent) > NOISE_WINDOW_MS // FRAME_MS:
+            recent.pop(0)
         levels.append(rms)
         loud.append(is_loud)
+        loud_run = loud_run + 1 if is_loud else 0
         quiet_run = 0 if is_loud else quiet_run + 1
         if not speech:
-            if is_loud:
+            if loud_run >= START_FRAMES:
                 speech = True
-            elif len(levels) > pre_roll:
+            elif not is_loud and len(levels) > pre_roll:
                 drop = len(levels) - pre_roll
                 start += drop
                 del levels[:drop], loud[:drop]
