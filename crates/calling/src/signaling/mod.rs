@@ -894,7 +894,8 @@ impl NgcClient {
         Ok(())
     }
 
-    /// Rings `mri` into the call (`addParticipant`; see [`call_ops`]). The outcome comes on the
+    /// Rings `mri` into the call (`addParticipant`, or `addParticipantAndModality` naming
+    /// `group_thread`; see [`call_ops`]). The outcome comes on the
     /// `conversation/addParticipantSuccess` or `addParticipantFailure` callback.
     pub async fn add_participant(
         &self,
@@ -903,9 +904,16 @@ impl NgcClient {
         controller: &str,
         mri: &str,
         display_name: &str,
+        group_thread: Option<&str>,
     ) -> Result<()> {
-        let (url, body) =
-            call_ops::add_participant_request(s, links, controller, mri, display_name);
+        let (url, body) = call_ops::add_participant_request(
+            s,
+            links,
+            controller,
+            mri,
+            display_name,
+            group_thread,
+        );
         self.post("add_participant", s, &url, &body).await.map(drop)
     }
 
