@@ -14,6 +14,7 @@ TURN relay discovery for call media. Fetches short-lived TURN credentials from t
 
 ## Invariants
 - An empty token list is a protocol error; only the first credential set is probed. A non-2xx response from `trap/tokens` becomes `Error::Status` with the body cut to 400 chars [mod.rs:parse_tokens, fetch_grant].
+- `fetch_grant` asks once more on a connection that failed or broke before an answer (not on a timeout), and once more after `Client::refresh_all` on a 401 [mod.rs:fetch_grant].
 - Allocate requests always carry REQUESTED-TRANSPORT UDP and a FINGERPRINT; authenticated ones add USERNAME, REALM, NONCE and MESSAGE-INTEGRITY. Answers are ignored unless the transaction id matches [allocate.rs:AllocateProbe::request, on_answer].
 - When no gateway allocates, `resolve_ice_servers` does not fail: it returns the plain `ice_servers` naming the first host (udp, tcp and turns URLs), so a call still connects where host candidates do; `resolve_tls_ice_servers` fails instead [mod.rs:resolve_ice_servers, resolve_tls_ice_servers].
 - `host_addrs` probes the first address of each IP family, IPv4 first, and `find_relay` binds an IPv6 socket for IPv6 servers [mod.rs:host_addrs, allocate.rs:find_relay].

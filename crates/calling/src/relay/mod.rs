@@ -106,14 +106,35 @@ pub fn relay_headers(ic3_token: &str) -> Vec<(&'static str, String)> {
 }
 
 /// Fetches TURN credentials. The IC3 token is sent by hand: `Client::request_as` would refuse
-/// `teams.microsoft.com` for the IC3 audience.
+/// `teams.microsoft.com` for the IC3 audience. Without them a call has host candidates only, so
+/// the read goes once more on a dropped connection (it is a GET), and once more with fresh tokens
+/// on a 401, as `teams_proto::Client::request` does for every other service.
 pub async fn fetch_grant(client: &Client) -> Result<RelayGrant> {
-    let ic3 = client.token_for(&Audience::Ic3).await?;
-    let mut req = client.http().get(TOKENS_URL);
-    for (k, v) in relay_headers(&ic3) {
-        req = req.header(k, v);
-    }
-    let resp = req.send().await.map_err(teams_proto::Error::from)?;
+    let mut resent = false;
+    let mut refreshed = false;
+    let resp = loop {
+        let ic3 = client.token_for(&Audience::Ic3).await?;
+        let mut req = client.http().get(TOKENS_URL);
+        for (k, v) in relay_headers(&ic3) {
+            req = req.header(k, v);
+        }
+        let resp = match req.send().await {
+            Ok(resp) => resp,
+            Err(e) if !resent && (e.is_connect() || e.is_request()) && !e.is_timeout() => {
+                resent = true;
+                tracing::info!(err = %e, "trap/tokens: connection lost, asking again");
+                continue;
+            }
+            Err(e) => return Err(teams_proto::Error::from(e).into()),
+        };
+        if resp.status().as_u16() == 401 && !refreshed {
+            refreshed = true;
+            tracing::warn!("trap/tokens: 401, tokens refreshed and asked again");
+            client.refresh_all().await?;
+            continue;
+        }
+        break resp;
+    };
     let status = resp.status().as_u16();
     let body = resp.text().await.map_err(teams_proto::Error::from)?;
     if !(200..300).contains(&status) {
