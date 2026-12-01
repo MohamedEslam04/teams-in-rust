@@ -301,6 +301,9 @@ pub fn pump(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut last = std::time::Instant::now();
+        // Sends failed in a row: a camera or share whose every frame fails shows nothing on the
+        // other side, so it is said at warn (the 1st, 2nd, 4th... time), not only at debug.
+        let mut failed = 0u64;
         loop {
             let frame = tokio::select! {
                 f = frames.recv() => match f { Some(f) => f, None => break },
@@ -320,8 +323,18 @@ pub fn pump(
                     continue;
                 }
             };
-            if let Err(e) = sender.send(encoded.data, duration).await {
-                tracing::debug!(%e, "video frame not sent");
+            match sender.send(encoded.data, duration).await {
+                Ok(()) if failed > 0 => {
+                    tracing::info!(failed, "video frames sent again");
+                    failed = 0;
+                }
+                Ok(()) => {}
+                Err(e) => {
+                    failed += 1;
+                    if failed.is_power_of_two() {
+                        tracing::warn!(%e, failed, "video frame not sent");
+                    }
+                }
             }
         }
     })
