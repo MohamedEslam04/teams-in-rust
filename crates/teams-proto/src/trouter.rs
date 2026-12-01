@@ -64,6 +64,26 @@ pub fn parse_frame(s: &str) -> Option<Frame> {
     })
 }
 
+/// How often a connection sends its `ping` event (the server acks each one).
+pub const PING_EVERY: Duration = Duration::from_secs(30);
+/// How long a connection may hear nothing (no frame, not even a ping's ack) before it is taken
+/// for dead and reconnected: a half-open socket (a network change, a suspend) reports no error
+/// until the kernel gives up, minutes later. rusty-teams (MIT) uses the same limit.
+pub const SILENCE_LIMIT: Duration = Duration::from_secs(100);
+/// How long the WebSocket may take to open; a connect into a dead network otherwise hangs the
+/// reconnect loop.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The reply `frame` needs as a socket.io v0 heartbeat: a heartbeat (`2::`) is answered with one.
+pub fn heartbeat_reply(frame: &Frame) -> Option<&'static str> {
+    matches!(frame, Frame::Heartbeat).then_some("2::")
+}
+
+/// Whether a connection that has heard nothing for `quiet` is dead ([`SILENCE_LIMIT`]).
+pub fn is_silent(quiet: Duration) -> bool {
+    quiet > SILENCE_LIMIT
+}
+
 /// A pushed request after decoding.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PushRequest {
@@ -367,8 +387,9 @@ async fn connect_once(client: &Client, tx: &mpsc::UnboundedSender<TrouterEvent>)
     if let Some(sk) = &tokens.skype {
         req.headers_mut().insert("X-Skypetoken", hv(sk)?);
     }
-    let (ws, _) = tokio_tungstenite::connect_async(req)
+    let (ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(req))
         .await
+        .map_err(|_| Error::Protocol("trouter websocket did not open in time".into()))?
         .map_err(|e| Error::Ws(Box::new(e)))?;
     let (mut sink, mut stream) = ws.split();
     let mut seq: u64 = 0;
@@ -376,8 +397,10 @@ async fn connect_once(client: &Client, tx: &mpsc::UnboundedSender<TrouterEvent>)
         seq += 1;
         format!("5:{seq}+::{payload}")
     };
-    let mut ping = tokio::time::interval(Duration::from_secs(30));
+    let mut ping = tokio::time::interval(PING_EVERY);
     ping.tick().await;
+    // When the server was last heard from: a half-open socket is only noticed by its silence.
+    let mut heard = tokio::time::Instant::now();
     let mut active = user_activity();
     // Activity goes out once authenticated; a change before then is sent with the connect.
     let mut ready = false;
@@ -388,12 +411,18 @@ async fn connect_once(client: &Client, tx: &mpsc::UnboundedSender<TrouterEvent>)
         tokio::select! {
             msg = stream.next() => {
                 let Some(msg) = msg else { return Ok(()) };
-                let text = match msg.map_err(|e| Error::Ws(Box::new(e)))? {
+                let msg = msg.map_err(|e| Error::Ws(Box::new(e)))?;
+                heard = tokio::time::Instant::now();
+                let text = match msg {
                     WsMessage::Text(t) => t.to_string(),
                     WsMessage::Close(_) => return Ok(()),
                     _ => continue,
                 };
-                match parse_frame(&text) {
+                let frame = parse_frame(&text);
+                if let Some(reply) = frame.as_ref().and_then(heartbeat_reply) {
+                    sink.send(WsMessage::text(reply)).await.map_err(|e| Error::Ws(Box::new(e)))?;
+                }
+                match frame {
                     Some(Frame::Connect) => {
                         let auth = json!({"name": "user.authenticate", "args": [{
                             "headers": {"X-Ms-Test-User": "False", "Authorization": format!("Bearer {}", tokens.spaces.clone().unwrap_or_default()), "X-MS-Migration": "True"},
@@ -431,6 +460,9 @@ async fn connect_once(client: &Client, tx: &mpsc::UnboundedSender<TrouterEvent>)
                 }
             }
             _ = ping.tick() => {
+                if is_silent(heard.elapsed()) {
+                    return Err(Error::Protocol(format!("trouter silent for {} s", heard.elapsed().as_secs())));
+                }
                 sink.send(WsMessage::text(next(json!({"name": "ping"})))).await.map_err(|e| Error::Ws(Box::new(e)))?;
             }
             Ok(()) = active.changed(), if ready => {
