@@ -72,6 +72,51 @@ fn cancel_takes_a_waiting_message_out_and_stops_the_running_one() {
 }
 
 #[test]
+fn dictation_stops_the_running_job_and_puts_it_back_first_in_line() {
+    let mut q = Queue::default();
+    assert!(!q.preempt(), "nothing runs");
+    q.push("0-a", URL);
+    q.push("0-b", URL);
+    let (_, _, flag) = q.start_next().unwrap();
+    assert!(q.preempt());
+    assert!(flag.load(Ordering::SeqCst), "its helper is told to stop");
+    let waiting: Vec<&str> = q.waiting.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(waiting, ["0-a", "0-b"], "back at the front, with its URL");
+    assert_eq!(q.waiting[0].1, URL);
+    assert!(!q.preempt(), "already stopped");
+    // Once its helper has ended it runs again first.
+    q.finish("0-a");
+    assert_eq!(q.start_next().unwrap().0, "0-a");
+
+    // A job its Cancel is stopping is not put back.
+    let mut q = Queue::default();
+    q.push("0-c", URL);
+    q.start_next();
+    q.cancel("0-c");
+    assert!(!q.preempt());
+    assert!(q.waiting.is_empty());
+}
+
+#[tokio::test]
+async fn no_transcript_job_starts_while_dictation_holds_the_whisper_slot() {
+    let (e, _w) = engine(session::Config::default());
+    e.speech_hold_for_dictation();
+    e.test_speech_queued("0-a", URL);
+    e.speech_next();
+    assert_eq!(
+        e.test_speech_queue(),
+        (vec!["0-a".to_string()], None),
+        "it waits"
+    );
+    e.speech_release_from_dictation();
+    assert_eq!(
+        e.test_speech_queue(),
+        (vec![], Some("0-a".to_string())),
+        "it starts once dictation ends"
+    );
+}
+
+#[test]
 fn quitting_stops_the_running_job_and_drops_the_waiting_ones() {
     let mut q = Queue::default();
     q.push("0-a", URL);

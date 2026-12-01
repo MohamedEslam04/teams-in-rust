@@ -41,6 +41,7 @@ mod composer_inline_images;
 mod composer_lines;
 mod composer_send;
 mod desktop_cards;
+mod dictation;
 mod drive;
 mod engage;
 mod find;

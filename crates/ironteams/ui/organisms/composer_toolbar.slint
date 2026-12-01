@@ -1,5 +1,6 @@
 // The row of buttons under the composer's text: Format, Emoji, Attach, "…", GIF and Loop (when
-// there is room), the apps, the voice message, and Send with its options. The composer owns the
+// there is room), the apps, the voice message, dictation (once Settings turns it on), and Send
+// with its options. The composer owns the
 // popups these open. In `inline-edit` (the editor of a sent message) only Format and Emoji stay,
 // and Cancel and Save take the place of Send.
 import { Button, ButtonVariant } from "../atoms/button.slint";
@@ -11,6 +12,8 @@ import { PendingAttachment } from "../tokens/types.slint";
 import { SendButton } from "composer_send.slint";
 import { Theme } from "../tokens/theme.slint";
 import { VoiceRecStore } from "voice_recorder.slint";
+import { DictationStore } from "dictation.slint";
+import { SettingsStore } from "../stores/settings_store.slint";
 
 export component ComposerToolbar inherits HorizontalLayout {
     in-out property <string> emoji-query;
@@ -31,6 +34,8 @@ export component ComposerToolbar inherits HorizontalLayout {
     callback show-attach;
     callback show-more;
     callback show-send-options;
+    // The dictation button: the composer starts or stops it (or opens its Settings page).
+    callback dictate;
     padding-left: 8px;
     padding-right: 8px;
     padding-bottom: 6px;
@@ -56,6 +61,12 @@ export component ComposerToolbar inherits HorizontalLayout {
         icon: @image-url("../icons/mic.svg");
         tooltip: @tr("Record a voice message (Ctrl+Shift+R)");
         clicked => { root.used(); VoiceRecStore.start(); }
+    }
+    if !root.inline-edit && SettingsStore.dictation: IconButton {
+        icon: @image-url("../icons/dictate.svg");
+        tooltip: @tr("Dictate: speak to type (Ctrl+Shift+S)");
+        active: DictationStore.state != "idle" && root.in-use;
+        clicked => { root.dictate(); }
     }
     Rectangle { width: 1px; background: Theme.border; }
     if root.inline-edit: Button {

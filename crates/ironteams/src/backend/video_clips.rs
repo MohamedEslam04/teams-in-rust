@@ -230,6 +230,11 @@ impl Engine {
                 .info("Video clips can't be recorded during a call.".into());
             return;
         }
+        // Dictation has the microphone.
+        if self.dictating() {
+            self.ui.info(super::dictation::MIC_TAKEN.into());
+            return;
+        }
         // The chat of the message box the clip was started in.
         let Some(target) = self.compose_target() else {
             return;
@@ -442,6 +447,11 @@ impl Engine {
                 })
             })
             .collect()
+    }
+
+    /// The video clip recorder is open (the camera and the microphone may be in use).
+    pub(super) fn clip_busy(&self) -> bool {
+        self.clips.lock().unwrap().phase != "idle"
     }
 
     /// What the recorder shows now, and whether it is open.

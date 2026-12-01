@@ -61,6 +61,11 @@ const TEST_STOPPED: &str = "The speed test was stopped. Run it again to use spee
 /// A download or a speed test runs (one at a time).
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
+/// A download or a speed test runs: dictation waits for it (one model at a time).
+pub(super) fn setup_running() -> bool {
+    RUNNING.load(Ordering::SeqCst)
+}
+
 /// What the page shows.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum SpeechStatus {
@@ -708,6 +713,12 @@ impl Engine {
 
     /// Takes the one run and a fresh cancel flag, showing `live`. `None` when one runs already.
     fn speech_begin(&self, live: SpeechStatus) -> Option<Arc<AtomicBool>> {
+        // Dictation holds the Whisper slot: the speed test would load a second model.
+        if self.dictating() {
+            self.ui
+                .settings_notice("Stop dictation first: it is using the speech model.".into());
+            return None;
+        }
         if RUNNING.swap(true, Ordering::SeqCst) {
             return None;
         }

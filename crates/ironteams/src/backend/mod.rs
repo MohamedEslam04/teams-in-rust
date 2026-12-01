@@ -41,6 +41,7 @@ mod channels;
 mod chat_note;
 mod clip_capture;
 pub(crate) mod composer_apps;
+mod dictation;
 mod dirty_stats;
 mod drafts;
 pub(crate) mod drive;
@@ -117,6 +118,7 @@ pub use call_direct::CallCmd as DirectCallCmd;
 pub use calls_page::{CallsCmd, CallsData};
 pub use channels::ChannelCmd;
 pub use composer_apps::ComposerAppsCmd;
+pub use dictation::DictationCmd;
 pub use drive::DriveCmd;
 pub use engage::EngageCmd;
 pub use find::FindCmd;
@@ -236,6 +238,8 @@ pub enum Cmd {
     Voice(VoiceCmd),
     /// Settings > Speech to text: the setup check, the download and the speed test (`speech`).
     Speech(SpeechCmd),
+    /// Dictation in the message box: start or stop, and Esc (`dictation`).
+    Dictation(DictationCmd),
     /// "Record video clip" and the clip cards in chat rows (`video_clips`).
     Clip(ClipCmd),
     /// A Loop paragraph from the composer, sent as a formatted message (its HTML).
@@ -497,6 +501,8 @@ pub struct Engine {
     voice: Mutex<voice_messages::State>,
     /// Speech to text: the install and the speed test (`speech`, `speech_install`).
     speech: Mutex<speech::State>,
+    /// The dictation running in a message box (`dictation`).
+    dictation: Mutex<dictation::State>,
     clips: Mutex<video_clips::State>,
     channels: Mutex<channels::State>,
     /// The open conversation's live-call strip (`ongoing_call`).
@@ -651,6 +657,7 @@ impl Engine {
             mcp_access: Mutex::default(),
             voice: Mutex::default(),
             speech: Mutex::default(),
+            dictation: Mutex::default(),
             clips: Mutex::default(),
             channels: Mutex::new(channels::State::default()),
             ongoing: Mutex::default(),
@@ -887,6 +894,8 @@ impl Engine {
             Cmd::NoteEdited(text) => self.note_edited(text),
             // Before the command it comes with (an attach, a GIF, a recording from that box).
             Cmd::ComposeTo(to) => self.set_compose_to(to),
+            // Only flags change: an Esc right after the key press sees the dictation it started.
+            Cmd::Dictation(c) => self.dictation_cmd(c),
             // Only reads, and the switch waits for it: answered at once.
             Cmd::InFlight => self.answer_in_flight(),
             // Its own task: it waits on the calls' hang-ups.
@@ -1186,6 +1195,7 @@ impl Engine {
             Cmd::Remind(c) => Box::pin(self.remind_cmd(c)).await?,
             Cmd::Voice(c) => Box::pin(self.voice_cmd(c)).await?,
             Cmd::Speech(c) => Box::pin(self.speech_cmd(c)).await?,
+            Cmd::Dictation(c) => self.dictation_cmd(c),
             Cmd::Clip(c) => Box::pin(self.clip_cmd(c)).await?,
             Cmd::SendLoop(html) => self.send_loop(html).await?,
             Cmd::Call(c) => in_order::finish(self.call_cmd(c)?).await?,

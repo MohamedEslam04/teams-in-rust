@@ -127,6 +127,16 @@ impl Engine {
         Ok(())
     }
 
+    /// The chat the split pane shows.
+    pub(in crate::backend) fn split_conv(&self) -> Option<String> {
+        self.media.lock().unwrap().split.clone()
+    }
+
+    /// The chat the pop-out window shows.
+    pub(in crate::backend) fn popout_conv(&self) -> Option<String> {
+        self.media.lock().unwrap().popout.clone()
+    }
+
     /// A chat is popped out into its own window.
     pub(in crate::backend) fn popout_is_open(&self) -> bool {
         self.media.lock().unwrap().popout.is_some()

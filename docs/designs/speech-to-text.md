@@ -687,6 +687,17 @@ It contains no transcript text and no conversation names.
   version 2).
 - **Release 3: dictation.** The user records into the composer, stops, and the text is inserted.
   It relies on: the helper protocol, `stt::runner::Runner`, and `stt::audio::to_16k`.
+  **Started (stages 0 to 2 of the dictation brief, `docs/egm/concepts_brief_dictation.md`; its
+  own design, `docs/designs/dictation.md`, is still to be drafted).** Off by default behind
+  Settings > Speech to text > "Dictation in the message box". Ctrl+Shift+S or the composer's
+  dictation button starts and stops it, Esc cancels. The audio is cut at the user's pauses while
+  they speak (`stt::dictation::Cutter`) and each part runs on a helper started early with its
+  model loaded (`stt::runner::Runner::start_spare`, `stt::dictation::Session`), so this changes
+  "one process per job" only in when the audio is written: the helper is unchanged. The text goes
+  in once, at the cursor of the box it was said in (or the end of that chat's draft), never sent.
+  Dictation takes the Whisper slot: a running transcript job stops and waits at the front of the
+  queue. The measuring script is `scripts/dictation-stage0.py`. See
+  `crates/ironteams/src/backend/dictation.rs` and `crates/stt/EGM.md`.
 - The review findings for both are listed in
   [consolidated_review_report.md](../egm/consolidated_review_report.md) (decision D6 and the
   matrix rows marked "Moot if D6 = A") as inputs to their own designs.

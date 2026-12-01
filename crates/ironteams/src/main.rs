@@ -893,6 +893,7 @@ fn main() -> anyhow::Result<()> {
     ui::install_composer_apps(&window, tx.clone());
     ui::mcp_access::install(&window, tx.clone());
     ui::install_voice(&window, tx.clone());
+    ui::install_dictation(&window, tx.clone());
     // The message box in use: the open chat's, the split pane's or the pop-out window's.
     ui::popout::install(&window, tx.clone());
     ui::install_clip(&window, tx.clone());

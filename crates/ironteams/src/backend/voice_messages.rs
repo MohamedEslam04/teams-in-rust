@@ -210,7 +210,7 @@ fn encoder_present() -> bool {
 }
 
 /// The chosen microphone and speaker (Settings > Devices).
-fn chosen_devices() -> devices::DevicePrefs {
+pub(super) fn chosen_devices() -> devices::DevicePrefs {
     session::Paths::new()
         .map(|p| super::settings::Local::load(&p.config_dir).devices)
         .unwrap_or_default()
@@ -719,6 +719,11 @@ impl Engine {
         if self.calls.in_call() {
             self.ui
                 .info("Voice messages can't be recorded during a call.".into());
+            return Ok(());
+        }
+        // Dictation has the microphone.
+        if self.dictating() {
+            self.ui.info(super::dictation::MIC_TAKEN.into());
             return Ok(());
         }
         // The chat of the message box the recording was started in.

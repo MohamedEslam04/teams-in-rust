@@ -4,7 +4,7 @@
 Engine message-menu extras for chat media, including a second chat next to the open one: a pop-out window or the main window's split pane (`extras.rs`). The main media engine is `../media.rs`.
 
 Files:
-- `extras.rs`: Engine message-menu extras: second chat in the pop-out window or the split pane (open/render/send/close), Share to Outlook draft, and Report this message (unverified, always refuses). The second chat's message box is the full composer: it sends through `Engine::send_from(Some(conv))` and, while it is the box in use (`Cmd::ComposeTo`), every composer path writes to its chat.
+- `extras.rs`: Engine message-menu extras: second chat in the pop-out window or the split pane (open/render/send/close), Share to Outlook draft, and Report this message (unverified, always refuses). The second chat's message box is the full composer: it sends through `Engine::send_from(Some(conv))` and, while it is the box in use (`Cmd::ComposeTo`), every composer path writes to its chat. `split_conv()` and `popout_conv()` say which chat each shows (dictation follows its box with them).
 
 ## Interface
 - `[extras.rs:outlook_draft]` pub(super) fn(sender,place,when,subject,html:&str)->(String,String): HTML-escapes sender/place/when, falls back to "Message from {sender}" for blank subject, prefixes body with a byline paragraph

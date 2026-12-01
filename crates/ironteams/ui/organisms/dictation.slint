@@ -1,0 +1,135 @@
+// Dictation in the message box (backend/dictation.rs, src/ui/dictation.rs): the dictation button
+// next to the voice message's, or Ctrl+Shift+S, starts it; the same again stops it; Esc throws it
+// away. While it runs this panel sits above the text: what it is doing, in words, the time and
+// the microphone's level while listening, and the text understood so far, read only. The text
+// goes into the box once, when the user stops and the last part is done; it is never sent.
+import { Theme } from "../tokens/theme.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+import { IconButton } from "../atoms/widgets.slint";
+import { VoiceStore } from "../molecules/voice_player.slint";
+
+export global DictationStore {
+    // "idle" | "starting" | "listening" | "finishing"
+    in property <string> state: "idle";
+    in property <int> elapsed-ms;
+    // The microphone's level, 0 to 1.
+    in property <float> level;
+    // What was understood so far.
+    in property <string> preview;
+    // Some of it may be wrong.
+    in property <bool> uncertain;
+    // Parts still being turned into text while finishing.
+    in property <int> left;
+    // Start, or stop listening; and Esc.
+    callback toggle();
+    callback cancel();
+}
+
+export component DictationPanel inherits Rectangle {
+    property <bool> listening: DictationStore.state == "listening";
+    property <bool> finishing: DictationStore.state == "finishing";
+    property <string> status: DictationStore.state == "starting" ? @tr("Starting dictation…")
+        : root.finishing ? (DictationStore.left == 1 ? @tr("Finishing: 1 part left") : @tr("Finishing: {} parts left", DictationStore.left))
+        : @tr("Listening");
+    background: Theme.panel;
+    border-radius: Theme.radius;
+    accessible-role: groupbox;
+    accessible-label: @tr("Dictation");
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: start;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: root.listening ? Theme.danger : Theme.fg-subtle;
+                        // Pulses while it works (still with reduced motion).
+                        opacity: Theme.reduced-motion ? 1 : (mod(animation-tick() / 1ms, 1000) < 600 ? 1 : 0.3);
+                    }
+                }
+                Text {
+                    text: root.status;
+                    color: Theme.fg;
+                    font-size: 13px * Theme.font-scale;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    accessible-role: text;
+                    accessible-label: @tr("Dictation status");
+                    accessible-value: self.text;
+                }
+                if root.listening: Text {
+                    text: VoiceStore.clock(DictationStore.elapsed-ms);
+                    color: Theme.fg-muted;
+                    font-size: 13px * Theme.font-scale;
+                    vertical-alignment: center;
+                }
+                // The level of what the microphone hears now.
+                if root.listening: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 60px;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.border;
+                        accessible-role: progress-indicator;
+                        accessible-label: @tr("Microphone level");
+                        accessible-value: Math.round(clamp(DictationStore.level, 0, 1) * 100) + "%";
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * clamp(DictationStore.level, 0, 1);
+                            border-radius: 3px;
+                            background: Theme.accent;
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text {
+                text: DictationStore.preview != "" ? DictationStore.preview : @tr("Speak, then press Ctrl+Shift+S: the text goes into the box. Esc cancels.");
+                color: DictationStore.preview != "" ? Theme.fg : Theme.fg-subtle;
+                font-size: 13px * Theme.font-scale;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 80px;
+                horizontal-alignment: Theme.start-align;
+                accessible-role: text;
+                accessible-label: @tr("Dictated text");
+                accessible-value: DictationStore.preview;
+            }
+            if DictationStore.uncertain: Text {
+                text: @tr("Some of this may be wrong: check it before you send.");
+                color: Theme.fg-muted;
+                font-size: 12px * Theme.font-scale;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.start-align;
+            }
+        }
+        VerticalLayout {
+            alignment: start;
+            if !root.finishing: Button {
+                variant: ButtonVariant.dialog;
+                label: @tr("Stop");
+                primary: true;
+                enabled: root.listening;
+                clicked => { DictationStore.toggle(); }
+            }
+        }
+        VerticalLayout {
+            alignment: start;
+            IconButton {
+                icon: @image-url("../icons/close.svg");
+                tooltip: @tr("Cancel dictation (Esc)");
+                size: 28px;
+                clicked => { DictationStore.cancel(); }
+            }
+        }
+    }
+}

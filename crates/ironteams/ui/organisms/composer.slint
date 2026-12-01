@@ -22,6 +22,8 @@ import { ImportanceTag } from "composer_importance.slint";
 import { EmojiSuggestions, EmojiPanel, ComposerMoreMenu, AttachMenu } from "composer_popups.slint";
 import { EmojiApi } from "../stores/emoji_api.slint";
 import { ComposerToolbar } from "composer_toolbar.slint";
+import { DictationPanel, DictationStore } from "dictation.slint";
+import { VoiceStore } from "../molecules/voice_player.slint";
 export { EmojiApi } from "../stores/emoji_api.slint";
 
 export component Composer inherits Rectangle {
@@ -271,6 +273,18 @@ export component Composer inherits Rectangle {
         gif-popup.show();
     }
 
+    // The dictation button and Ctrl+Shift+S (src/ui/dictation.rs): start, or stop listening; before
+    // speech to text is set up, its Settings page. While a dictation runs the window's keys take
+    // Ctrl+Shift+S and Esc first (app_keys.slint), wherever the focus is.
+    function dictate() {
+        root.used();
+        if !VoiceStore.stt-installed && DictationStore.state == "idle" {
+            SettingsStore.show("speech");
+        } else {
+            DictationStore.toggle();
+        }
+    }
+
     function open-schedule() {
         root.used();
         if SendStore.schedule-at == "" {
@@ -344,6 +358,12 @@ export component Composer inherits Rectangle {
                     padding: 8px;
                     padding-bottom: 0px;
                     LoopEditor { }
+                }
+                // Dictation: what it hears, above the text it will go into.
+                if DictationStore.state != "idle" && !root.inline-edit && root.in-use: HorizontalLayout {
+                    padding: 8px;
+                    padding-bottom: 0px;
+                    DictationPanel { }
                 }
                 fmt-bar := FormatBar {
                     open: root.format-open;
@@ -434,6 +454,11 @@ export component Composer inherits Rectangle {
                                 root.cancel-reply();
                                 return accept;
                             }
+                            // Ctrl+Shift+S dictates, once Settings > Speech to text turns it on.
+                            if event.modifiers.control && event.modifiers.shift && (event.text == "S" || event.text == "s") && !root.inline-edit && SettingsStore.dictation {
+                                root.dictate();
+                                return accept;
+                            }
                             // Ctrl+Shift+R records a voice message (ui/organisms/voice_recorder.slint).
                             if event.modifiers.control && event.modifiers.shift && (event.text == "R" || event.text == "r") && !root.inline-edit {
                                 VoiceRecStore.start();
@@ -504,6 +529,7 @@ export component Composer inherits Rectangle {
                     show-attach => { root.used(); attach-popup.show(); }
                     show-more => { root.used(); more-popup.show(); }
                     show-send-options => { root.used(); send-popup.show(); }
+                    dictate => { root.dictate(); }
                 }
             }
             Rectangle {

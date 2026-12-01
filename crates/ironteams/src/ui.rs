@@ -5,6 +5,7 @@ pub use appstore::wire as install_apps;
 pub use cal::wire as install_calendar;
 pub use clip::wire as install_clip;
 pub use composer_apps::wire as install_composer_apps;
+pub use dictation::wire as install_dictation;
 pub use voice::wire as install_voice;
 
 use crate::data::{
@@ -36,6 +37,7 @@ mod channels;
 mod chat_note;
 mod clip;
 mod composer_apps;
+mod dictation;
 pub(crate) mod drive;
 mod engage;
 mod find;
@@ -787,41 +789,20 @@ impl UiHandle {
             {
                 return;
             }
-            let split = w.global::<SplitStore>();
-            if let Some(conv) = &to
-                && split.get_conv_id().as_str() != conv
-            {
-                return;
-            }
-            let second = to.is_some();
-            let draft = if second {
-                split.get_draft()
-            } else {
-                w.get_draft()
-            };
-            let store = w.global::<InlineImageStore>();
-            let caret = usize::try_from(store.get_caret()).unwrap_or(0);
-            let (text, caret) = inline_images::insert(&draft, caret, slot);
-            let caret = i32::try_from(caret).unwrap_or(i32::MAX);
-            if second {
-                split.set_draft(text.into());
-            } else {
-                w.set_draft(text.into());
-            }
-            // Read by the next image at once, before the composer reports its cursor.
-            store.set_caret(caret);
-            store.set_place(caret);
-            store.set_place_tick(store.get_place_tick() + 1);
-            let weak = w.as_weak();
-            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                if let Some(w) = weak.upgrade() {
-                    let text = if second {
-                        w.global::<SplitStore>().get_draft()
-                    } else {
-                        w.get_draft()
-                    };
-                    w.invoke_draft_edited(text);
-                }
+            edit_at_caret(&w, to.as_deref(), |draft, caret| {
+                inline_images::insert(draft, caret, slot)
+            });
+        });
+    }
+
+    /// Puts dictated `text` into a message box at its cursor, as one edit, and the cursor after it
+    /// (`support::dictation_text::insert`): the open chat's box, or with `to` the split pane's box
+    /// of that chat. The engine sends it only while that box is the one in use, so the cursor is
+    /// that box's.
+    pub fn insert_dictation(&self, text: String, to: Option<String>) {
+        self.run(move |w| {
+            edit_at_caret(&w, to.as_deref(), |draft, caret| {
+                crate::support::dictation_text::insert(draft, caret, &text)
             });
         });
     }
@@ -1227,6 +1208,54 @@ impl UiHandle {
             w.set_unread_count(count as i32);
         });
     }
+}
+
+/// Replaces the text of a message box (the open chat's, or with `to` the split pane's box of that
+/// chat; nothing when the pane shows another chat) by what `edit` makes of it and of the box's
+/// cursor (`InlineImageStore.caret`, the box in use's), and puts the cursor where `edit` says. The
+/// engine hears of the new text as of any edit, once this update is done (it may be running
+/// inside the engine's own command).
+fn edit_at_caret(
+    w: &AppWindow,
+    to: Option<&str>,
+    edit: impl FnOnce(&str, usize) -> (String, usize),
+) {
+    let split = w.global::<SplitStore>();
+    if let Some(conv) = to
+        && split.get_conv_id().as_str() != conv
+    {
+        return;
+    }
+    let second = to.is_some();
+    let draft = if second {
+        split.get_draft()
+    } else {
+        w.get_draft()
+    };
+    let store = w.global::<InlineImageStore>();
+    let caret = usize::try_from(store.get_caret()).unwrap_or(0);
+    let (text, caret) = edit(&draft, caret);
+    let caret = i32::try_from(caret).unwrap_or(i32::MAX);
+    if second {
+        split.set_draft(text.into());
+    } else {
+        w.set_draft(text.into());
+    }
+    // Read by the next insert at once, before the composer reports its cursor.
+    store.set_caret(caret);
+    store.set_place(caret);
+    store.set_place_tick(store.get_place_tick() + 1);
+    let weak = w.as_weak();
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        if let Some(w) = weak.upgrade() {
+            let text = if second {
+                w.global::<SplitStore>().get_draft()
+            } else {
+                w.get_draft()
+            };
+            w.invoke_draft_edited(text);
+        }
+    });
 }
 
 #[cfg(test)]

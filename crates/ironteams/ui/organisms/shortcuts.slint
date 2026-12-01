@@ -117,6 +117,7 @@ export component ShortcutsDialog inherits Rectangle {
                     Row { keys: root.k("expand-composer"); what: "Expand the composer"; }
                     Row { keys: root.k("attach-file"); what: "Attach a file"; }
                     Row { keys: "Ctrl+Shift+R"; what: "Record a voice message (Esc deletes it, Enter sends it)"; }
+                    Row { keys: "Ctrl+Shift+S"; what: @tr("Dictate: speak, press again to put the text in the box (Esc cancels; turn it on in Settings > Speech to text)"); }
                     Row { keys: "Ctrl+Shift+I"; what: "Mark the next message as important"; }
                     Row { keys: "Up (empty composer)"; what: "Edit your last message"; }
                     Row { keys: "E (pointer over your message)"; what: @tr("Edit that message"); }
