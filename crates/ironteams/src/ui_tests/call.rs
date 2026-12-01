@@ -262,6 +262,11 @@ fn a_meeting_joined_late_shows_the_time_since_it_started() {
     assert!(near_21(timer(&c)), "the meeting's time, not ours");
     // Leaving and joining again does not restart it.
     click(&c.button("Leave"));
+    let ours = timer(&c);
+    assert!(
+        ours.starts_with("00:0"),
+        "the ended screen's call duration is ours, not the meeting's: {ours}"
+    );
     click(&c.button("Rejoin"));
     click(&c.button("Join now"));
     c.fake.emit(Event::Connected);

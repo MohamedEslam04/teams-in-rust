@@ -567,8 +567,9 @@ impl CallModel {
     }
 
     pub fn data(&self, now: Instant) -> CallData {
+        // The header counts the meeting's own time; the ended screen's "Call duration" is ours.
         let elapsed = match (self.phase, self.connected_at, self.duration) {
-            (Phase::Ended, _, Some(d)) => d + self.head_start,
+            (Phase::Ended, _, Some(d)) => d,
             (p, Some(t), _) if p.active() => now.saturating_duration_since(t) + self.head_start,
             _ => Duration::ZERO,
         };

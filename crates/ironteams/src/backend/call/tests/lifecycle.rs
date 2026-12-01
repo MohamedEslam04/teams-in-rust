@@ -490,7 +490,8 @@ fn the_timer_counts_the_meetings_head_start() {
     assert_eq!(m.data(t0 + Duration::from_secs(5)).timer, "21:05");
     assert!(m.leave(t0 + Duration::from_secs(30)));
     let d = m.data(t0 + Duration::from_secs(99));
-    assert_eq!((d.phase, d.timer.as_str()), ("ended", "21:30"));
+    // "Call duration" on the ended screen is how long we were in it, not the meeting's age.
+    assert_eq!((d.phase, d.timer.as_str()), ("ended", "00:30"));
     assert_eq!(m.duration, Some(Duration::from_secs(30)), "our own time");
 }
 
