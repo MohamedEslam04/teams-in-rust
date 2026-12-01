@@ -32,7 +32,7 @@
 // to its own size, so the cursor it draws there is cut off (padding around the input does not help,
 // and a TextInput has no padding of its own). So in that place the input draws no cursor and
 // `caret` (a child of the input) is drawn instead, `text-cursor-width` wide, just inside the edge.
-// It does not blink.
+// It does not blink. An input without the keyboard focus draws no cursor (`text-cursor-width` 0).
 //
 // Images between the lines (docs/designs/composer-inline-images.md): a line that is exactly one
 // image marker (`LineApi.image-slot`) of a live image in `images` is drawn as that picture with an
@@ -271,6 +271,11 @@ export component LineEditor inherits Rectangle {
                 color: self.is-image ? transparent : root.c.fg;
                 min-height: self.is-image ? 104px : root.row-height;
                 font-size: root.font-size;
+                // Only the input with the keyboard draws a cursor: Slint shows the cursor of every
+                // input whose selection is set (Ctrl+A sets each line's), focused or not, and it
+                // stays blinking at the end of each line once the selection ends (Esc). 1px is the style's own
+                // width (StyleMetrics.text-cursor-width, deprecated).
+                text-cursor-width: self.has-focus ? 1px : 0px;
                 single-line: false;
                 wrap: word-wrap;
                 // The last line takes the room below the text, so a click there is a click in it.
