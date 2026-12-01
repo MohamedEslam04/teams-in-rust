@@ -103,10 +103,18 @@ fn size_label(bytes: usize) -> String {
     }
 }
 
-/// The clipboard's image as PNG, unless it also holds text (then Ctrl+V pastes the text).
+/// The clipboard's image as PNG, unless it also holds text (then Ctrl+V pastes the text). Text
+/// the composer refuses to paste (`render::lines::too_long_to_paste`) is an error that says why.
 fn clipboard_png() -> anyhow::Result<Option<Vec<u8>>> {
     let mut cb = arboard::Clipboard::new().context("clipboard unavailable")?;
-    if cb.get_text().is_ok_and(|t| !t.is_empty()) {
+    if let Ok(text) = cb.get_text()
+        && !text.is_empty()
+    {
+        anyhow::ensure!(
+            !render::lines::too_long_to_paste(&text),
+            "The text is too long to paste into a message ({} lines). Send it as a file instead.",
+            render::lines::line_count(&text)
+        );
         return Ok(None);
     }
     let img = match cb.get_image() {
@@ -242,12 +250,13 @@ impl Engine {
     /// are forgotten.
     pub(super) fn settle_inline_images(&self, conv: &str, text: &str, editing: bool) -> String {
         if editing {
-            return inline_images::drop_dead(text, |_| false).trim().to_owned();
+            return render::lines::trimmed_for_send(&inline_images::drop_dead(text, |_| false))
+                .to_owned();
         }
         let live = self.inline_slots(conv);
-        let text = inline_images::drop_dead(text, |s| live.contains(&s))
-            .trim()
-            .to_owned();
+        let text =
+            render::lines::trimmed_for_send(&inline_images::drop_dead(text, |s| live.contains(&s)))
+                .to_owned();
         self.prune_inline_images(conv, &text);
         text
     }

@@ -28,7 +28,8 @@ pub(super) struct Prepared {
     pub mentions: Vec<Mention>,
 }
 
-/// Where each entry's `@Name` sits in `text`: the first occurrence that starts a word, is not
+/// Where each entry's `@Name` sits in `text`: the first occurrence that starts a word (after a
+/// space, punctuation or formatting: `(@Sara)`, `**@Sara**`, `،@سارة`, not `me@Sara`), is not
 /// followed by more letters and does not overlap another. Returns `(start, end, entry index)`
 /// in text order. An entry whose token is no longer in the text is dropped.
 fn spans(text: &str, entries: &[Entry]) -> Vec<(usize, usize, usize)> {
@@ -42,7 +43,7 @@ fn spans(text: &str, entries: &[Entry]) -> Vec<(usize, usize, usize)> {
             let word_start = text[..start]
                 .chars()
                 .next_back()
-                .is_none_or(char::is_whitespace);
+                .is_none_or(|c| !c.is_alphanumeric() && c != '_');
             let word_end = text[end..]
                 .chars()
                 .next()

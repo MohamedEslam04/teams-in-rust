@@ -296,6 +296,9 @@ struct View {
     /// The reply and forward quote blocks of the message being edited, as received: they stood
     /// before and after its own text, are not part of the composer text and go back unchanged.
     edit_quotes: (String, String),
+    /// The pictures of the message being edited (`render::image_blocks`): its text holds a line
+    /// `[image N]` for picture N, which goes back where that line is.
+    edit_images: Vec<String>,
     /// Sent messages (client message id, optimistic row) waiting for their echo.
     pending: Vec<(String, MessageRow)>,
     typing: typing::Typing,
@@ -1000,6 +1003,7 @@ impl Engine {
                     // sending it again gives the same message.
                     let split = ::render::split_quote_blocks(&r.content_html);
                     let text = ::render::composer_source(&::render::parse_rich_html(&split.body));
+                    let images = ::render::image_blocks(&split.body);
                     let text = self.restore_edit_mentions(&r, text);
                     // The editor is in the message's row; a reply bar over the composer would
                     // be for a reply this edit drops.
@@ -1009,6 +1013,7 @@ impl Engine {
                     v.reply_to = None;
                     v.editing = Some(r.id);
                     v.edit_quotes = (split.before, split.after);
+                    v.edit_images = images;
                 }
             }
             Cmd::SaveEdit(text) => {

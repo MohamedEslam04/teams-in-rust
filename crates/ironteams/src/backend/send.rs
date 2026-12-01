@@ -14,7 +14,7 @@ impl Engine {
         text: String,
         subject: String,
     ) -> anyhow::Result<()> {
-        let text = text.trim().to_string();
+        let text = render::lines::trimmed_for_send(&text).to_string();
         // The importance applies to this one message (and never to an edit or a chip).
         let importance = std::mem::take(&mut self.view.lock().unwrap().importance);
         let editing_now = self.view.lock().unwrap().editing.is_some();
@@ -28,6 +28,20 @@ impl Engine {
         // Images placed in the text: the lines of images that are gone are dropped, and images
         // the text no longer has are forgotten (docs/designs/composer-inline-images.md).
         let text = self.settle_inline_images(&current, &text, editing_now);
+        // Teams refuses a message that is too long: say so and keep the text, before anything
+        // (files, cards) goes out with it.
+        if let Some(why) = too_long(&text) {
+            let editing = self.view.lock().unwrap().editing.clone();
+            match editing {
+                Some(id) => self.ui.inline_edit(id, text),
+                None => {
+                    self.ui.set_draft(text.clone());
+                    self.view.lock().unwrap().draft_text = text;
+                    self.schedule_draft_save();
+                }
+            }
+            anyhow::bail!(why);
+        }
         // Files go first, each as its own outbox item (a file card). The images go in the message
         // of the typed text (one message: the text, then the images), or on their own without it.
         let images = if editing_now {
@@ -70,13 +84,14 @@ impl Engine {
             p.entries.clear();
             prepared
         };
-        let (target, reply, editing, quotes) = {
+        let (target, reply, editing, quotes, edit_images) = {
             let mut v = self.view.lock().unwrap();
             (
                 self.current_target_locked(&v),
                 v.reply_to.take(),
                 v.editing.take(),
                 std::mem::take(&mut v.edit_quotes),
+                std::mem::take(&mut v.edit_images),
             )
         };
         self.ui.reply_bar(String::new(), String::new(), false);
@@ -89,10 +104,7 @@ impl Engine {
             // The editor in the message's row goes; the composer was not touched.
             self.ui.inline_edit(String::new(), String::new());
             // The forwarded or quoted message of the original goes back exactly as it was.
-            let html = mentions::finish(
-                &render::markdown_to_composer_html(&prepared.text),
-                &prepared,
-            );
+            let html = mentions::finish(&edit_body_html(&prepared.text, &edit_images), &prepared);
             let html = format!("{}{html}{}", quotes.0, quotes.1);
             if prepared.mentions.is_empty() {
                 self.client
@@ -122,11 +134,10 @@ impl Engine {
         }
         let html = match &reply {
             Some(r) => {
-                let preview: String =
-                    render::plain_text(&render::parse_teams_html(&r.content_html))
-                        .chars()
-                        .take(200)
-                        .collect();
+                let preview = render::clip_graphemes(
+                    &render::plain_text(&render::parse_teams_html(&r.content_html)),
+                    200,
+                );
                 // The composer's source is Markdown-style (plan chat 5.4): the quote block is
                 // followed by the converted body.
                 let mut quote = render::reply_quote_html(
@@ -399,6 +410,29 @@ impl Engine {
         self.add_attachment(file.file_name(), file.read().await)
             .await
     }
+}
+
+/// Teams refuses a message whose HTML is longer than about 28 KB.
+const MAX_MESSAGE_HTML: usize = 28_000;
+
+/// Why the composer source `src` cannot be sent as one message, or `None`.
+fn too_long(src: &str) -> Option<String> {
+    let size = render::markdown_to_composer_html(src).len();
+    (size > MAX_MESSAGE_HTML).then(|| {
+        format!(
+            "This message is too long to send ({} KB; Teams takes about 28 KB). Shorten it, or send the text as a file.",
+            size.div_ceil(1024)
+        )
+    })
+}
+
+/// The HTML of an edited text: its `[image N]` lines become the message's own pictures again
+/// (`images`, from `render::image_blocks`), where those lines now stand; a picture whose line
+/// was deleted is left out.
+fn edit_body_html(text: &str, images: &[String]) -> String {
+    let (src, picks) = inline_images::edit_placeholders(text, images.len());
+    let blocks: Vec<String> = picks.iter().map(|&i| images[i].clone()).collect();
+    inline_images::fill_placeholders(&render::markdown_to_composer_html(&src), &blocks)
 }
 
 #[cfg(test)]

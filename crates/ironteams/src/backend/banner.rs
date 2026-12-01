@@ -125,9 +125,9 @@ pub const CARD_TEXT_MAX: usize = 4000;
 /// The most of a message the desktop notification shows: it is a glance, not a reader.
 pub const NOTIFICATION_TEXT_MAX: usize = 200;
 
-/// The first `max` characters of `text`.
+/// The first `max` characters of `text`, never half an emoji or a letter without its marks.
 fn clip(text: &str, max: usize) -> String {
-    text.chars().take(max).collect()
+    render::clip_graphemes(text, max)
 }
 
 /// What a message notification carries as its text, for the cards (the notification clips it
@@ -165,6 +165,11 @@ fn is_group(sender: &str, title: &str) -> bool {
 
 /// What a card shows: the chat in bold, "Name:" in a group (nothing in a 1:1 chat) and the text.
 pub fn card_lines(sender: &str, title: &str, line: &str) -> (String, String, String) {
+    let (sender, title) = (
+        render::strip_bidi_controls(sender),
+        render::strip_bidi_controls(title),
+    );
+    let (sender, title) = (sender.as_str(), title.as_str());
     if is_group(sender, title) {
         (title.to_string(), format!("{sender}:"), line.to_string())
     } else {
@@ -181,6 +186,12 @@ pub fn is_meeting(conversation: &str, kind_meeting: bool) -> bool {
 /// `line` the message as [`message_line`] made it (or "New message" when previews are off); the
 /// notification shows its first [`NOTIFICATION_TEXT_MAX`] characters.
 pub fn compose(sender: &str, title: &str, line: &str, markup: bool) -> Banner {
+    // Names come from other people: no bidi control may turn the notification around.
+    let (sender, title) = (
+        render::strip_bidi_controls(sender),
+        render::strip_bidi_controls(title),
+    );
+    let (sender, title) = (sender.as_str(), title.as_str());
     let line = clip(line, NOTIFICATION_TEXT_MAX);
     let line = line.as_str();
     let group = is_group(sender, title);
