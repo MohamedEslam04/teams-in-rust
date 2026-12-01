@@ -104,6 +104,16 @@ fn payload_name(item: &OutboxItem) -> String {
         .unwrap_or_default()
 }
 
+/// The reply quote block `html` starts with (`render::reply_quote_html`), or "" when it starts
+/// with anything else. A voice message keeps its quote there in front of its card.
+pub(super) fn leading_quote(html: &str) -> &str {
+    const END: &str = "</blockquote>";
+    if !html.starts_with("<blockquote") {
+        return "";
+    }
+    html.find(END).map_or("", |at| &html[..at + END.len()])
+}
+
 /// The optimistic row shown for an outbox item (id `pending-<client message id>`).
 pub(super) fn row_from_outbox(item: &OutboxItem, me: &str, my_name: &str) -> MessageRow {
     let (conv, parent) = split_target(&item.conversation_id);
@@ -571,8 +581,16 @@ impl Engine {
                     .and_then(|(_, clips)| clips.first().map(|c| c.duration_ms))
                     .unwrap_or(0);
                 let id = self.client.upload_voice(chat, &name, data).await?;
+                // A reply: the quote block the item's html starts with, linked by `reply_to`.
+                let quote =
+                    item.reply_to
+                        .as_deref()
+                        .map(|qtd_msgs| teams_proto::voice::VoiceQuote {
+                            html: leading_quote(&item.html),
+                            qtd_msgs,
+                        });
                 self.client
-                    .send_voice_as(target, &id, duration_ms, &self.my_name, cmid)
+                    .send_voice_as(target, &id, duration_ms, &self.my_name, cmid, quote)
                     .await
             }
             // A video clip: the MP4 goes to the media service, then a message with its video
@@ -877,6 +895,15 @@ mod tests {
         let (kept, dropped) = without_sent_copies(&[theirs], extra, "8:me");
         assert_eq!(kept.len(), 1);
         assert!(dropped.is_empty());
+    }
+
+    #[test]
+    fn the_quote_in_front_of_a_voice_card_is_found_and_nothing_else_is() {
+        let quote = render::reply_quote_html("9", "8:a", "A", 5, "hi");
+        let card = "<p><b>🎤 Voice message · 0:09</b></p>";
+        assert_eq!(leading_quote(&format!("{quote}{card}")), quote);
+        assert_eq!(leading_quote(card), "");
+        assert_eq!(leading_quote("<blockquote>never closed"), "");
     }
 
     #[test]

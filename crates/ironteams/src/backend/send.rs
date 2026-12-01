@@ -122,20 +122,9 @@ impl Engine {
         }
         let html = match &reply {
             Some(r) => {
-                let preview: String =
-                    render::plain_text(&render::parse_teams_html(&r.content_html))
-                        .chars()
-                        .take(200)
-                        .collect();
                 // The composer's source is Markdown-style (plan chat 5.4): the quote block is
                 // followed by the converted body.
-                let mut quote = render::reply_quote_html(
-                    &r.id,
-                    &r.sender_mri,
-                    &self.sender_display_name(r),
-                    r.compose_ms,
-                    &preview,
-                );
+                let mut quote = self.reply_quote_html(r);
                 quote.push_str(&render::markdown_to_composer_html(&prepared.text));
                 quote
             }
@@ -205,6 +194,22 @@ impl Engine {
     /// Who wrote a stored message, for a reply quote or the reply bar. The server leaves the
     /// display name off some messages (Teams then shows "Display Name" for a quote without one),
     /// so it falls back to the cached profile and, in a 1:1 chat, to the chat's title.
+    /// The quote block of a reply to `r` (its author, time and the first 200 characters of its
+    /// text), for a text or a voice message.
+    pub(super) fn reply_quote_html(&self, r: &store::MessageRow) -> String {
+        let preview: String = render::plain_text(&render::parse_teams_html(&r.content_html))
+            .chars()
+            .take(200)
+            .collect();
+        render::reply_quote_html(
+            &r.id,
+            &r.sender_mri,
+            &self.sender_display_name(r),
+            r.compose_ms,
+            &preview,
+        )
+    }
+
     pub(super) fn sender_display_name(&self, r: &store::MessageRow) -> String {
         if !r.sender_name.is_empty() {
             return r.sender_name.clone();
