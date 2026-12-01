@@ -33,7 +33,7 @@ Video we send and receive. Screen sharing and the camera are captured by a `gst-
 - Spawns `gst-launch-1.0` (path from `IRONTEAMS_GST_LAUNCH`, else the installed GStreamer, else `PATH`) with `kill_on_drop`, and tasks that log its stderr and read its stdout [gst.rs:spawn]; also `pw-dump` (3 s timeout) and `gst-device-monitor-1.0` [camera.rs:pw_dump, system_cameras].
 - D-Bus portal calls through `ashpd`: Registry, ScreenCast, Camera and RemoteDesktop (the latter injects real input into the desktop) [portal.rs, screencast.rs, camera.rs, remote_input.rs].
 - Wayland connection and wlr-layer-shell surface on a `control-cursor` thread; runs `fc-match` and reads Noto or DejaVu font files for the label [control_overlay.rs:run, load_font].
-- `pump` spawns an encode and send task; `spawn_decoder` a thread named `ironteams-video-decode`; `tap` a forwarder task.
+- `pump` spawns an encode and send task, which logs a failing send at warn on the 1st, 2nd, 4th... failure in a row and at info when frames go out again; `spawn_decoder` a thread named `ironteams-video-decode`; `tap` a forwarder task [mod.rs:pump].
 - Reads `/.flatpak-info`; reads Windows/macOS GStreamer location env vars and paths [camera.rs:open_sources, gst.rs].
 - `tracing` logs at info, warn and debug levels: `gst-launch-1.0` stderr lines at debug, the camera encoder's tier changes at info, and the remote decoder's "remote video decoding" (first picture and each decoded-size change, with decoded/drawn size and step), "remote video stats" (per line every 5 s: decoded/drawn WxH, step, fps, kbit/s, packets, lost, au_dropped, queue_full, plis) and "remote video not decoding" (at most every 5 s) at info [gst.rs:spawn, h264.rs:H264Encoder::adapt, receive.rs:spawn_decoder].
 

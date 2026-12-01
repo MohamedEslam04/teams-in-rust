@@ -118,6 +118,30 @@ async fn empty_packet_is_concealed_not_dropped() {
     assert_eq!(read_wav(&output).1.len(), FRAME_SAMPLES * 4);
 }
 
+/// A packet that is not Opus (SRTP authenticated it, so it is no corrupted audio: another payload
+/// type on the line) carries no time. It was concealed as 20 ms of audio each time (1349
+/// "corrupted stream" in one meeting, live 2026-11-30, about four a second), which pushed the
+/// playout behind until its buffer dropped real speech. It is now skipped, and playback goes on.
+#[tokio::test]
+async fn a_packet_that_does_not_decode_adds_no_audio_and_playback_goes_on() {
+    let (tx, rx) = mpsc::channel::<OpusPacket>(8);
+    let output = tmp("not-opus.wav");
+    let done = spawn_decoder_playback(rx, WavSink::create(&output).unwrap());
+    let mut enc = calling::audio::OpusEncoder::new().unwrap();
+    let frames: Vec<Vec<i16>> = sine(1000.0, 48_000.0, 0.5, FRAME_SAMPLES * 3)
+        .chunks(FRAME_SAMPLES)
+        .map(<[i16]>::to_vec)
+        .collect();
+    tx.send(enc.encode(&frames[0]).unwrap()).await.unwrap();
+    tx.send(vec![0xff; 3]).await.unwrap();
+    tx.send(enc.encode(&frames[1]).unwrap()).await.unwrap();
+    tx.send(vec![0xff; 3]).await.unwrap();
+    tx.send(enc.encode(&frames[2]).unwrap()).await.unwrap();
+    drop(tx);
+    done.await.unwrap().unwrap();
+    assert_eq!(read_wav(&output).1.len(), FRAME_SAMPLES * 3);
+}
+
 #[tokio::test]
 async fn paced_source_emits_one_frame_per_20ms() {
     let mut paced = Paced::new(ToneSource::new(440.0, 5));
