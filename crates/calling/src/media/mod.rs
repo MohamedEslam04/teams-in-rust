@@ -37,7 +37,6 @@ use rtc::peer_connection::configuration::interceptor_registry::register_default_
 use rtc::peer_connection::configuration::media_engine::MIME_TYPE_H264;
 use rtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
 use rtc::rtp;
-use rtc::rtp::extension::HeaderExtension;
 use rtc::rtp::extension::audio_level_extension::AudioLevelExtension;
 use rtc::rtp_transceiver::rtp_sender::{
     RTCPFeedback, RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters,
@@ -221,6 +220,9 @@ pub struct AudioSender {
     ssrc: u32,
     formats: Formats,
     outgoing: Arc<Mutex<Outgoing>>,
+    /// The audio line's sender, whose negotiated parameters say whether the audio level may go
+    /// out; `None` in tests, which send no level.
+    rtp_sender: Option<Arc<dyn RtpSender>>,
 }
 
 /// Our outgoing audio stream: its RTP clock, the Opus-to-G.711 transcoder once G.711 is
@@ -369,7 +371,12 @@ impl MediaSession {
                     .map_err(media_err("audio codecs"))?;
             }
         }
-        let sender = AudioSender::new(track, ssrc, Arc::clone(&formats));
+        let sender = AudioSender::new(
+            track,
+            ssrc,
+            Arc::clone(&formats),
+            Some(Arc::clone(&audio_rtp_sender)),
+        );
         // The web client's join puts the sharing line after the gallery (see `VideoLayout`).
         let sharing_last = options.receive_slots > 0 && options.layout == VideoLayout::WebClient;
         let after_slots = |role: VideoRole| sharing_last && role == VideoRole::ApplicationSharing;
@@ -705,8 +712,49 @@ fn audio_track(ssrc: u32, codec: AudioCodec) -> Arc<TrackLocalStaticRTP> {
     )))
 }
 
+/// Writes `level` into `rtp` under the id the line negotiated for the audio-level extension
+/// (`negotiated`: each extension's URI and id), and nothing when the line did not negotiate it.
+/// The id comes from the negotiation, not from the track: webrtc-rs binds a track before the
+/// answer and keeps every registered extension, while its sender drops each packet with an
+/// extension id the answer did not take.
+fn write_level<'a>(
+    rtp: &mut rtp::Packet,
+    negotiated: impl IntoIterator<Item = (&'a str, u16)>,
+    level: AudioLevelExtension,
+) {
+    let Some(id) = negotiated
+        .into_iter()
+        .find_map(|(uri, id)| (uri == AUDIO_LEVEL_URI).then_some(id))
+    else {
+        return;
+    };
+    let Ok(id) = u8::try_from(id) else {
+        return;
+    };
+    let header = &mut rtp.header;
+    if !header.extension {
+        header.extension = true;
+        header.extension_profile = if (1..=14).contains(&id) {
+            rtp::header::EXTENSION_PROFILE_ONE_BYTE
+        } else {
+            rtp::header::EXTENSION_PROFILE_TWO_BYTE
+        };
+    }
+    // RFC 6464: the voice flag in the top bit, the level (-dBov, 0..=127) below it.
+    let byte = (u8::from(level.voice) << 7) | level.level.min(127);
+    if header.set_extension(id, Bytes::from(vec![byte])).is_err() && header.extensions.is_empty() {
+        header.extension = false;
+        header.extension_profile = 0;
+    }
+}
+
 impl AudioSender {
-    fn new(track: Arc<TrackLocalStaticRTP>, ssrc: u32, formats: Formats) -> Self {
+    fn new(
+        track: Arc<TrackLocalStaticRTP>,
+        ssrc: u32,
+        formats: Formats,
+        rtp_sender: Option<Arc<dyn RtpSender>>,
+    ) -> Self {
         Self {
             track,
             ssrc,
@@ -717,19 +765,32 @@ impl AudioSender {
                 meter: None,
                 talkspurt: true,
             })),
+            rtp_sender,
         }
     }
 
     /// Sends one Opus packet as one 20 ms frame, transcoded when G.711 was negotiated, with its
-    /// RFC 6464 audio level (written only when the other side took the extension). Before the
-    /// session is negotiated this is an error; before the connection is up the packet goes
-    /// nowhere.
+    /// RFC 6464 audio level only when the other side took the extension: webrtc-rs drops a
+    /// packet whose extension the line did not negotiate, and a meeting's media server answers
+    /// without it. Before the session is negotiated this is an error; before the connection is
+    /// up the packet goes nowhere.
     pub async fn send(&self, packet: OpusPacket) -> Result<()> {
-        let Some((rtp, level)) = self.packetize(packet)? else {
+        let Some((mut rtp, level)) = self.packetize(packet)? else {
             return Ok(());
         };
+        // Looked up per packet, not cached: a renegotiation can add or drop the extension.
+        if let Some(sender) = &self.rtp_sender
+            && let Ok(params) = sender.get_parameters().await
+        {
+            let negotiated = params.rtp_parameters.header_extensions;
+            write_level(
+                &mut rtp,
+                negotiated.iter().map(|e| (e.uri.as_str(), e.id)),
+                level,
+            );
+        }
         self.track
-            .write_rtp_with_extensions(rtp, &[HeaderExtension::AudioLevel(level)])
+            .write_rtp_with_extensions(rtp, &[])
             .await
             .map_err(media_err("send audio"))
     }
@@ -1146,7 +1207,67 @@ mod tests {
             codec: AudioCodec::Opus,
             payload_type: codec::OPUS_PAYLOAD_TYPE,
         });
-        AudioSender::new(audio_track(7, AudioCodec::Opus), 7, formats)
+        AudioSender::new(audio_track(7, AudioCodec::Opus), 7, formats, None)
+    }
+
+    /// A meeting's media server answered our audio line without the audio-level extension, and
+    /// webrtc-rs drops every packet that carries an extension the line did not negotiate
+    /// ("Failed to send RTP: extension not found", live 2026-12-01): nobody heard us, and the
+    /// service ended the call (410/301005 MediaConnectivityFailure). The level goes out only
+    /// when the answer took it.
+    #[test]
+    fn the_audio_level_goes_out_only_when_the_answer_took_it() {
+        let sender = opus_sender();
+        let packet = || sender.packetize(OPUS_SILENCE.to_vec()).unwrap().unwrap().0;
+        let level = AudioLevelExtension {
+            level: 127,
+            voice: false,
+        };
+
+        let mut none = packet();
+        write_level(&mut none, [], level);
+        assert!(!none.header.extension && none.header.extensions.is_empty());
+
+        let mut other = packet();
+        write_level(
+            &mut other,
+            [("urn:ietf:params:rtp-hdrext:sdes:mid", 3)],
+            level,
+        );
+        assert!(
+            other.header.extensions.is_empty(),
+            "another extension is not the audio level"
+        );
+
+        // Under the id the answer gave it, whatever id the track was bound with.
+        let mut taken = packet();
+        write_level(
+            &mut taken,
+            [
+                ("urn:ietf:params:rtp-hdrext:sdes:mid", 3),
+                (AUDIO_LEVEL_URI, 1),
+            ],
+            level,
+        );
+        assert_eq!(taken.header.get_extension(1).as_deref(), Some(&[127u8][..]));
+        assert_eq!(
+            taken.header.extension_profile,
+            rtp::header::EXTENSION_PROFILE_ONE_BYTE
+        );
+
+        let mut loud = packet();
+        write_level(
+            &mut loud,
+            [(AUDIO_LEVEL_URI, 2)],
+            AudioLevelExtension {
+                level: 20,
+                voice: true,
+            },
+        );
+        assert_eq!(
+            loud.header.get_extension(2).as_deref(),
+            Some(&[0x80 | 20u8][..])
+        );
     }
 
     #[test]
