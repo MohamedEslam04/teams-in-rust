@@ -158,20 +158,57 @@ pub fn parse_files(props: Option<&Value>) -> Vec<FileRef> {
         .unwrap_or_default()
 }
 
-/// Message content as displayable HTML: cards (bots, workflows) are flattened into HTML.
+/// Message content as displayable HTML: cards (bots, workflows) are flattened into HTML. The
+/// reply quotes of the content stay in front of the card: a voice message that replies to another
+/// keeps its quote block in `content` and its player in `properties.cards`.
 fn message_content(v: &Value, props: Option<&Value>) -> String {
     let raw = str_field(v, "content").unwrap_or_default();
     if let Some(cards) = json_or_string(props.and_then(|p| p.get("cards")))
         && let Some(html) = crate::cards::attachments_html(&cards)
     {
-        return html;
+        return format!("{}{html}", reply_quotes(raw));
     }
     if raw.contains("<Swift b64=")
         && let Some(html) = crate::cards::swift_html(raw)
     {
-        return html;
+        return format!("{}{html}", reply_quotes(raw));
     }
     raw.to_string()
+}
+
+/// The reply quote blocks (`<blockquote itemtype="http://schema.skype.com/Reply">`, each with
+/// what it holds) of `html`, in order, and nothing else.
+fn reply_quotes(html: &str) -> String {
+    const OPEN: &str = "<blockquote";
+    const CLOSE: &str = "</blockquote>";
+    let mut out = String::new();
+    let mut rest = html;
+    while let Some(at) = rest.find(OPEN) {
+        let block = &rest[at..];
+        let mut depth = 0usize;
+        let mut end = None;
+        for (i, _) in block.match_indices('<') {
+            let t = &block[i..];
+            if t.starts_with(OPEN) {
+                depth += 1;
+            } else if t.starts_with(CLOSE) {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(i + CLOSE.len());
+                    break;
+                }
+            }
+        }
+        let Some(end) = end else {
+            break;
+        };
+        let tag = &block[..block.find('>').unwrap_or(0)];
+        if tag.contains("schema.skype.com/Reply") {
+            out.push_str(&block[..end]);
+        }
+        rest = &block[end..];
+    }
+    out
 }
 
 /// The card attachments of a message as JSON, if there is something to draw.
@@ -721,5 +758,34 @@ mod tests {
         let mut voice = msg_json();
         voice["properties"] = json!({"cards": [{"contentType": "application/vnd.microsoft.card.audio", "content": {"media": [{"url": "https://x"}]}}]});
         assert!(message_from_json(&voice, "c").unwrap().card.is_none());
+    }
+
+    #[test]
+    fn a_voice_reply_keeps_its_quote_in_front_of_the_player() {
+        let quote = r#"<blockquote itemscope itemtype="http://schema.skype.com/Reply" itemid="17"><strong itemprop="mri" itemid="8:orgid:a">Ada</strong><span itemprop="time" itemid="1700000000000"></span><p itemprop="preview">the plan | CPS-173</p></blockquote>"#;
+        let mut v = msg_json();
+        v["content"] = json!(format!(
+            r#"{quote}<div><span itemid="c1" itemscope="" itemtype="http://schema.skype.com/InputExtension"></span></div>"#
+        ));
+        v["properties"] = json!({"cards": [{"cardClientId": "c1", "contentType": "application/vnd.microsoft.card.audio", "content": {"duration": "PT2S", "media": [{"url": "https://eu-api.asm.skype.com/v1/objects/0-x/views/audio"}]}}]});
+        let m = message_from_json(&v, "c").unwrap();
+        assert!(m.content.starts_with(quote), "{}", m.content);
+        let (rest, clips) = crate::cards::split_voice(&m.content).unwrap();
+        assert_eq!(clips.len(), 1);
+        assert_eq!(rest, quote);
+        // Without a quote the content is the player alone, and a plain quote is not a reply.
+        v["content"] = json!("<blockquote><p>said</p></blockquote><div>x</div>");
+        let plain = message_from_json(&v, "c").unwrap();
+        assert!(plain.content.starts_with("<p><b>"), "{}", plain.content);
+        assert_eq!(
+            reply_quotes(
+                "<blockquote itemtype=\"http://schema.skype.com/Reply\"><blockquote>in</blockquote></blockquote>tail"
+            ),
+            "<blockquote itemtype=\"http://schema.skype.com/Reply\"><blockquote>in</blockquote></blockquote>"
+        );
+        assert_eq!(
+            reply_quotes("<blockquote itemtype=\"http://schema.skype.com/Reply\">open"),
+            ""
+        );
     }
 }

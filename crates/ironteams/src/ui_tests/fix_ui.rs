@@ -294,3 +294,34 @@ fn the_own_notes_row_opens_our_card_from_its_photo() {
         .expect("the notes row");
     assert_eq!(notes.person, demo::ME);
 }
+
+#[test]
+fn the_recorder_bar_keeps_the_message_it_replies_to_in_view() {
+    let h = Harness::new();
+    h.select(NOTES);
+    h.app.set_reply_author("Ada".into());
+    h.app.set_reply_preview("the plan".into());
+    assert_eq!(find_label(&h.app, "Replying to Ada").len(), 1);
+
+    // The recorder's bar covers the box but not the reply: it is drawn again above the bar.
+    rec(&h.app).set_state("recording".into());
+    let replies = find_label(&h.app, "Replying to Ada");
+    assert_eq!(replies.len(), 2, "the reply over the recorder bar");
+    let bottom = replies
+        .iter()
+        .map(|e| e.absolute_position().y + e.size().height)
+        .fold(f32::MIN, f32::max);
+    let clock = &find_label(&h.app, "Recording, 0:00")[0];
+    assert!(
+        clock.absolute_position().y >= bottom,
+        "the bar sits under the reply: {} < {bottom}",
+        clock.absolute_position().y
+    );
+
+    // Its close button drops the reply, as the one under the text does.
+    let cancelled = Rc::new(std::cell::Cell::new(false));
+    let c = cancelled.clone();
+    h.app.on_cancel_reply(move || c.set(true));
+    click(buttons(&h.app, "Cancel reply").last().unwrap());
+    assert!(cancelled.get());
+}

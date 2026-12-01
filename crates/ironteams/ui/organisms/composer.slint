@@ -26,6 +26,27 @@ import { DictationPanel, DictationStore } from "dictation.slint";
 import { VoiceStore } from "../molecules/voice_player.slint";
 export { EmojiApi } from "../stores/emoji_api.slint";
 
+// The message the box replies to, or "Editing message", over the text and over a voice
+// message's recorder bar: a voice message recorded while it shows is sent as that reply.
+component ReplyBar inherits Rectangle {
+    in property <string> author;
+    in property <string> preview;
+    in property <bool> editing;
+    callback close();
+    background: Theme.panel;
+    border-radius: 4px;
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 8px;
+        Rectangle { width: 3px; background: Theme.accent; }
+        VerticalLayout {
+            Text { text: root.editing ? @tr("Editing message") : @tr("Replying to {}", root.author); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; overflow: elide; }
+            Text { text: root.preview; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; }
+        }
+        IconButton { icon: @image-url("../icons/close.svg"); size: 24px; tooltip: root.editing ? @tr("Cancel editing") : @tr("Cancel reply"); clicked => { root.close(); } }
+    }
+}
+
 export component Composer inherits Rectangle {
     in property <bool> current-is-channel;
     in property <string> thread-root;
@@ -314,19 +335,11 @@ export component Composer inherits Rectangle {
             border-width: 1px;
             border-color: Theme.border;
             VerticalLayout {
-                if root.reply-preview != "": Rectangle {
-                    background: Theme.panel;
-                    border-radius: 4px;
-                    HorizontalLayout {
-                        padding: 8px;
-                        spacing: 8px;
-                        Rectangle { width: 3px; background: Theme.accent; }
-                        VerticalLayout {
-                            Text { text: root.editing-id != "" ? @tr("Editing message") : @tr("Replying to {}", root.reply-author); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; overflow: elide; }
-                            Text { text: root.reply-preview; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; }
-                        }
-                        IconButton { icon: @image-url("../icons/close.svg"); size: 24px; clicked => { root.cancel-reply(); } }
-                    }
+                if root.reply-preview != "": ReplyBar {
+                    author: root.reply-author;
+                    preview: root.reply-preview;
+                    editing: root.editing-id != "";
+                    close => { root.cancel-reply(); }
                 }
                 if root.pending-attachments.length > 0: ComposerAttachments {
                     pending-attachments: root.pending-attachments;
@@ -542,15 +555,25 @@ export component Composer inherits Rectangle {
                 height: 2px;
                 background: composer-input.focused ? Theme.accent : transparent;
             }
-            // While a voice message is recorded or listened back, its bar takes the box.
+            // While a voice message is recorded or listened back, its bar takes the box, under the
+            // message it replies to.
             if VoiceRecStore.state != "idle" && !root.inline-edit && root.in-use: Rectangle {
                 background: Theme.surface;
                 border-radius: Theme.radius;
-                VoiceRecorderBar {
-                    x: 8px;
-                    width: parent.width - 16px;
-                    y: (parent.height - self.height) / 2;
-                    init => { self.focus(); }
+                VerticalLayout {
+                    if root.reply-preview != "" && root.editing-id == "": ReplyBar {
+                        author: root.reply-author;
+                        preview: root.reply-preview;
+                        close => { root.cancel-reply(); }
+                    }
+                    Rectangle {
+                        VoiceRecorderBar {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            y: (parent.height - self.height) / 2;
+                            init => { self.focus(); }
+                        }
+                    }
                 }
             }
         }
