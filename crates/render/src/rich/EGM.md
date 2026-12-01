@@ -10,6 +10,8 @@ Re-exported from `[../lib.rs]` at the crate root: `RichDoc`, `RichBlock`, `RichL
 - `[mod.rs:RichList]` `{ ordered, start, items }`; `[mod.rs:ListItem]` `{ spans, children }`; `[mod.rs:RichTable]` `{ rows }`; `[mod.rs:TableCell]` `{ header, colspan, rowspan, spans }` with `TableCell::new(spans)`.
 - `[mod.rs:markdown_to_rich]` `fn(&str) -> RichDoc` (via `crate::markdown_out::markdown_html` then `parse_rich_html`); `[mod.rs:markdown_to_composer_html]` `fn(&str) -> String` (`markdown_to_rich(src).to_html()`).
 - `[decode.rs:parse_rich_html]` `fn(&str) -> RichDoc`.
+- `[mod.rs:RichTable::plain]` `fn(&self) -> String`: one line per row, cells joined by `" | "`, whitespace (line breaks included) inside a cell collapsed to single spaces, rows with no words left out.
+- `[decode.rs:display_table]` `pub(crate) fn(ElementRef, &Style, link, mention, depth) -> RichTable`: the cells of a `<table>` for the display parser (`crate::parse`), read exactly as `RichBlock::Table` reads them.
 - Everything else (`parse_css_color`, `is_safe_link`, `is_http_url`, `clean_language`, `HIGHLIGHT_PALETTE`, the decode `Walker` and encode helpers) is private to `rich`.
 
 ## Invariants
@@ -23,6 +25,7 @@ Re-exported from `[../lib.rs]` at the crate root: `RichDoc`, `RichBlock`, `RichL
 - `[encode.rs:text_html]` collapsible spaces become `&nbsp;` and `\n` becomes `<br>`; empty lists and tables emit nothing; `<ol start=N>` is written only when `start` is `Some(n)` with n != 1; table header-only leading rows go into `<thead>`; `colspan`/`rowspan` are written only when > 1 and decoded only within 1..=1000.
 - `[decode.rs:parse_rich_html]` markup-free input is parsed as plain lines (paragraphs only); recursion stops past depth 256 (`parse::MAX_DEPTH`); `script`, `style`, `head`, `title`, `template`, `iframe`, `object`, `embed`, `noscript`, `svg` and `math` are dropped; only a fixed set of CSS properties is honoured; it is documented to never panic on malformed input.
 - `[decode.rs:quote_spans]` a `/reply` blockquote reduces to its `itemprop="preview"` content.
+- `[decode.rs:table/collect_rows]` the `background-color` of a `<table>` or a `<td>`/`<th>` is its box's and never becomes a `highlight` of the cell's words (as a text colour a white cell made them invisible); text colour, bold and the other styles of a cell still apply, and a highlight inside the cell (a `<span>`) is kept.
 
 ## Side Effects
 - None.
