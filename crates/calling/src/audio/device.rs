@@ -6,7 +6,8 @@ use super::{Frame, FrameSink, FrameSource, InputConverter, JitterBuffer};
 use crate::{Error, FRAME_SAMPLES, Result};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{Device, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
@@ -16,13 +17,20 @@ const CAPTURE_DEPTH: usize = 50;
 const PLAYOUT_PREFILL_FRAMES: usize = 3;
 /// Above this many queued frames the oldest audio is dropped.
 const PLAYOUT_MAX_FRAMES: usize = 10;
-/// How long the microphone may deliver nothing before its stream counts as stopped and is
-/// opened again.
+/// How long the microphone may deliver nothing, or the speaker ask for nothing while it is given
+/// audio, before its stream counts as stopped and is opened again.
 const STALL: Duration = Duration::from_secs(1);
 /// How often a stopped device that did not open again is retried.
 const REOPEN_EVERY: Duration = Duration::from_secs(2);
 /// One frame's time: the pace of the silence that stands in for a stopped microphone.
 const FRAME_TIME: Duration = Duration::from_millis(20);
+
+/// The guard of `mutex`, poisoned or not. The playout buffer holds plain samples: a speaker that
+/// played silence for the rest of the call, and a playback task that ended, because a panic once
+/// held the lock would be worse than anything in it.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn dev_err(what: &str, e: impl std::fmt::Display) -> Error {
     Error::Audio(format!("{what}: {e}"))
@@ -276,10 +284,21 @@ impl FrameSource for Capture {
 
 /// Speaker: takes 20 ms 48 kHz mono frames, resamples/upmixes to the device format and plays
 /// them through a [`JitterBuffer`] (silence while priming or when the supply runs dry).
+///
+/// A stream that stops asking for audio while it is given some (cpal only logs why: an ALSA
+/// error that does not clear, the device unplugged) is opened again, the wanted device first,
+/// then the default one; the speaker used to stay silent for the rest of the call.
 pub struct Playback {
-    _stream: Stream,
+    stream: Stream,
     buffer: Arc<Mutex<JitterBuffer>>,
     conv: OutputConverter,
+    /// The device asked for, opened again by the same rule when the stream stops.
+    wanted: Option<String>,
+    /// The played-audio tap, kept across the streams it is opened with.
+    tap: Option<SharedTap>,
+    /// The output callbacks so far: a count that stops moving is a stopped stream.
+    beats: Arc<AtomicU64>,
+    heartbeat: Heartbeat,
 }
 
 impl Playback {
@@ -301,6 +320,73 @@ impl Playback {
     }
 
     fn open(device: Option<&str>, tap: Option<Tap>) -> Result<Self> {
+        let output = Output {
+            buffer: Arc::new(Mutex::new(JitterBuffer::new(0, 0, 0))),
+            tap: tap.map(|t| Arc::new(Mutex::new(t))),
+            beats: Arc::new(AtomicU64::new(0)),
+        };
+        let (stream, conv) = output.open(device)?;
+        Ok(Self {
+            stream,
+            buffer: output.buffer,
+            conv,
+            wanted: device.map(str::to_owned),
+            tap: output.tap,
+            beats: output.beats,
+            heartbeat: Heartbeat::new(STALL, REOPEN_EVERY, Instant::now()),
+        })
+    }
+
+    /// Opens the device again (the wanted one, else the default) after its stream stopped.
+    async fn reopen(&mut self) {
+        let output = Output {
+            buffer: Arc::clone(&self.buffer),
+            tap: self.tap.clone(),
+            beats: Arc::clone(&self.beats),
+        };
+        let wanted = self.wanted.clone();
+        let opened = tokio::task::spawn_blocking(move || {
+            output.open(wanted.as_deref()).or_else(|e| match &wanted {
+                Some(name) => {
+                    tracing::warn!("speaker {name:?} not opened ({e}); trying the default one");
+                    output.open(None)
+                }
+                None => Err(e),
+            })
+        })
+        .await;
+        match opened {
+            Ok(Ok((stream, conv))) => {
+                let stopped = std::mem::replace(&mut self.stream, stream);
+                self.conv = conv;
+                // Dropping a cpal stream joins its audio thread: not on the runtime.
+                tokio::task::spawn_blocking(move || drop(stopped));
+                tracing::info!("speaker opened again");
+            }
+            Ok(Err(e)) => tracing::warn!("speaker not opened again: {e}"),
+            Err(e) => tracing::warn!("speaker not opened again: {e}"),
+        }
+    }
+
+    /// Underruns heard so far (a rough health indicator for the call).
+    pub fn underruns(&self) -> usize {
+        lock(&self.buffer).underruns()
+    }
+}
+
+/// What every output stream of one [`Playback`] shares: the playout buffer it plays from, the
+/// played-audio tap, and the count of its callbacks.
+struct Output {
+    buffer: Arc<Mutex<JitterBuffer>>,
+    tap: Option<SharedTap>,
+    beats: Arc<AtomicU64>,
+}
+
+impl Output {
+    /// Opens the default output device, or the one matching `device`, and starts its stream,
+    /// playing from a buffer made anew for the device's format. Returns the stream and the
+    /// converter from our frames to that format.
+    fn open(&self, device: Option<&str>) -> Result<(Stream, OutputConverter)> {
         let device = pick_device(device, false)?;
         let supported = device
             .default_output_config()
@@ -314,19 +400,20 @@ impl Playback {
             config.channels
         );
         let frame_len = config.sample_rate as usize / 50 * usize::from(config.channels);
-        let buffer = Arc::new(Mutex::new(JitterBuffer::new(
-            frame_len,
-            PLAYOUT_PREFILL_FRAMES,
-            PLAYOUT_MAX_FRAMES,
-        )));
+        *lock(&self.buffer) =
+            JitterBuffer::new(frame_len, PLAYOUT_PREFILL_FRAMES, PLAYOUT_MAX_FRAMES);
         let conv = OutputConverter::new(config.sample_rate, config.channels);
-        let tap = tap.map(|t| PlayedTap::new(config.sample_rate, config.channels, t));
+        let tap = self
+            .tap
+            .as_ref()
+            .map(|t| PlayedTap::new(config.sample_rate, config.channels, Arc::clone(t)));
+        let (buffer, beats) = (&self.buffer, &self.beats);
         let stream = match format {
-            SampleFormat::I16 => build_output::<i16>(&device, config, buffer.clone(), tap),
-            SampleFormat::U16 => build_output::<u16>(&device, config, buffer.clone(), tap),
-            SampleFormat::I32 => build_output::<i32>(&device, config, buffer.clone(), tap),
-            SampleFormat::F32 => build_output::<f32>(&device, config, buffer.clone(), tap),
-            SampleFormat::F64 => build_output::<f64>(&device, config, buffer.clone(), tap),
+            SampleFormat::I16 => build_output::<i16>(&device, config, buffer, tap, beats),
+            SampleFormat::U16 => build_output::<u16>(&device, config, buffer, tap, beats),
+            SampleFormat::I32 => build_output::<i32>(&device, config, buffer, tap, beats),
+            SampleFormat::F32 => build_output::<f32>(&device, config, buffer, tap, beats),
+            SampleFormat::F64 => build_output::<f64>(&device, config, buffer, tap, beats),
             other => Err(Error::Audio(format!(
                 "unsupported output sample format {other}"
             ))),
@@ -334,16 +421,58 @@ impl Playback {
         stream
             .play()
             .map_err(|e| dev_err("start output stream", e))?;
-        Ok(Self {
-            _stream: stream,
-            buffer,
-            conv,
-        })
+        Ok((stream, conv))
+    }
+}
+
+/// Tells a stopped output stream by its callback count: one that has not moved for `stall` while
+/// frames are written. A stream that never asks for audio again is reopened, and retried every
+/// `retry` while it does not come back.
+#[derive(Debug)]
+struct Heartbeat {
+    stall: Duration,
+    retry: Duration,
+    /// The count last seen, and since when it has not moved.
+    seen: u64,
+    since: Instant,
+    /// While the stream is stopped: when to try opening it again next.
+    retry_at: Option<Instant>,
+}
+
+impl Heartbeat {
+    fn new(stall: Duration, retry: Duration, now: Instant) -> Self {
+        Self {
+            stall,
+            retry,
+            seen: 0,
+            since: now,
+            retry_at: None,
+        }
     }
 
-    /// Underruns heard so far (a rough health indicator for the call).
-    pub fn underruns(&self) -> usize {
-        self.buffer.lock().map(|b| b.underruns()).unwrap_or(0)
+    /// Whether to open the stream again now, given its callback count `beats` at `now`.
+    fn reopen(&mut self, beats: u64, now: Instant) -> bool {
+        if beats != self.seen {
+            self.seen = beats;
+            self.since = now;
+            if self.retry_at.take().is_some() {
+                tracing::info!("speaker plays again");
+            }
+            return false;
+        }
+        if now.saturating_duration_since(self.since) < self.stall
+            || self.retry_at.is_some_and(|at| now < at)
+        {
+            return false;
+        }
+        if self.retry_at.is_none() {
+            tracing::warn!(
+                "speaker asked for no audio for {:?}; opening it again",
+                self.stall
+            );
+        }
+        self.retry_at = Some(now + self.retry);
+        true
     }
 }
 
@@ -356,15 +485,19 @@ impl Drop for Playback {
 /// Receives played 48 kHz mono frames on the audio thread.
 type Tap = Box<dyn FnMut(&[i16]) + Send>;
 
+/// A [`Tap`] that outlives the stream it was opened with: a stream opened again feeds the same
+/// one. Only one stream at a time calls it, so its lock is never contended.
+type SharedTap = Arc<Mutex<Tap>>;
+
 /// Turns what the output callback hands the device (device rate and channels) back into the
 /// 48 kHz mono frames the rest of the crate speaks, for a played-audio tap.
 struct PlayedTap {
     conv: InputConverter,
-    tap: Tap,
+    tap: SharedTap,
 }
 
 impl PlayedTap {
-    fn new(sample_rate: u32, channels: u16, tap: Tap) -> Self {
+    fn new(sample_rate: u32, channels: u16, tap: SharedTap) -> Self {
         Self {
             conv: InputConverter::new(sample_rate, channels),
             tap,
@@ -372,8 +505,9 @@ impl PlayedTap {
     }
 
     fn played(&mut self, device_samples: &[i16]) {
+        let mut tap = lock(&self.tap);
         for frame in self.conv.push(device_samples) {
-            (self.tap)(&frame);
+            (*tap)(&frame);
         }
     }
 }
@@ -381,24 +515,24 @@ impl PlayedTap {
 fn build_output<T>(
     device: &Device,
     config: StreamConfig,
-    buffer: Arc<Mutex<JitterBuffer>>,
+    buffer: &Arc<Mutex<JitterBuffer>>,
     mut tap: Option<PlayedTap>,
+    beats: &Arc<AtomicU64>,
 ) -> Result<Stream>
 where
     T: SizedSample + FromSample<i16>,
 {
+    let (buffer, beats) = (Arc::clone(buffer), Arc::clone(beats));
     let mut scratch: Vec<i16> = Vec::new();
     device
         .build_output_stream(
             config,
             move |data: &mut [T], info| {
+                beats.fetch_add(1, Ordering::Relaxed);
                 let ts = info.timestamp();
                 device_latency().set_output(ts.playback.checked_duration_since(ts.callback));
                 scratch.resize(data.len(), 0);
-                match buffer.lock() {
-                    Ok(mut b) => b.pop_into(&mut scratch),
-                    Err(_) => scratch.fill(0),
-                }
+                lock(&buffer).pop_into(&mut scratch);
                 if let Some(tap) = &mut tap {
                     tap.played(&scratch);
                 }
@@ -414,12 +548,13 @@ where
 
 impl FrameSink for Playback {
     async fn write_frame(&mut self, frame: &[i16]) -> Result<()> {
+        let beats = self.beats.load(Ordering::Relaxed);
+        if self.heartbeat.reopen(beats, Instant::now()) {
+            self.reopen().await;
+        }
         let frame = super::volume::scale(frame, super::volume::played_volume());
         let samples = self.conv.convert(&frame);
-        self.buffer
-            .lock()
-            .map_err(|_| Error::Audio("playback buffer poisoned".into()))?
-            .push(&samples);
+        lock(&self.buffer).push(&samples);
         Ok(())
     }
 }
@@ -456,6 +591,32 @@ mod tests {
         }
         let l = device_latency();
         assert!(l.output().is_some() && l.input().is_some());
+    }
+
+    /// The speaker's stream stopped asking for audio (cpal only logs why): the frames written
+    /// went into a buffer nobody played, and the call was silent to the end. A callback count
+    /// that has not moved for the stall while frames are written opens the speaker again, and
+    /// again every retry while it stays stopped; a moving count is a playing speaker.
+    #[test]
+    fn a_speaker_whose_callbacks_stop_is_opened_again_and_retried() {
+        let (stall, retry) = (Duration::from_secs(1), Duration::from_secs(2));
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut heart = Heartbeat::new(stall, retry, t0);
+        // Playing: the count moves.
+        assert!(!heart.reopen(5, at(20)));
+        assert!(!heart.reopen(9, at(900)));
+        // Stopped at 9: not yet a second.
+        assert!(!heart.reopen(9, at(1_800)));
+        assert!(heart.reopen(9, at(1_900)), "a second without a callback");
+        // Still stopped: retried every two seconds, not at every frame.
+        assert!(!heart.reopen(9, at(1_920)));
+        assert!(!heart.reopen(9, at(3_800)));
+        assert!(heart.reopen(9, at(3_900)));
+        // Playing again: nothing to do, and a new stall counts from the last callback.
+        assert!(!heart.reopen(10, at(4_000)));
+        assert!(!heart.reopen(10, at(4_900)));
+        assert!(heart.reopen(10, at(5_000)));
     }
 
     /// A stand-in for a microphone stream: `frames` frames of ones, then nothing. The sender is
@@ -525,11 +686,8 @@ mod tests {
         let stereo = OutputConverter::new(48_000, 2).convert(&frame);
         let seen = Arc::new(Mutex::new(Vec::new()));
         let sink = seen.clone();
-        let mut tap = PlayedTap::new(
-            48_000,
-            2,
-            Box::new(move |f: &[i16]| sink.lock().unwrap().push(f.to_vec())),
-        );
+        let played: Tap = Box::new(move |f: &[i16]| sink.lock().unwrap().push(f.to_vec()));
+        let mut tap = PlayedTap::new(48_000, 2, Arc::new(Mutex::new(played)));
         // The device pulls in callback-sized pieces, not whole frames.
         for piece in stereo.chunks(256) {
             tap.played(piece);
