@@ -516,3 +516,38 @@ fn the_pop_out_header_shows_the_persons_picture_and_presence() {
     assert_eq!(cw.get_initials(), "AA");
     assert_eq!(cw.get_kind(), "chat");
 }
+
+#[test]
+fn the_pop_out_has_dictation_when_settings_turn_it_on() {
+    let h = Harness::new();
+    wire_media(&h);
+    h.select(NOTES);
+    h.app.global::<crate::SettingsStore>().set_dictation(true);
+    let toggled = Rc::new(RefCell::new(0));
+    {
+        let t = toggled.clone();
+        h.app
+            .global::<crate::DictationStore>()
+            .on_toggle(move || *t.borrow_mut() += 1);
+    }
+    let cw = open_popout(&h, BACKEND);
+    // The switch is copied into the window, so its toolbar has the button.
+    assert!(cw.global::<crate::SettingsStore>().get_dictation());
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&cw, "Dictate: speak to type (Ctrl+Shift+S)")
+            .count(),
+        1
+    );
+    // Its button reaches the engine through the main window's store.
+    cw.global::<crate::DictationStore>().invoke_toggle();
+    assert_eq!(*toggled.borrow(), 1);
+    // The panel follows the main window's state.
+    h.app
+        .global::<crate::DictationStore>()
+        .set_state("listening".into());
+    crate::ui::popout::mirror_dictation(&h.app);
+    assert_eq!(
+        cw.global::<crate::DictationStore>().get_state(),
+        "listening"
+    );
+}

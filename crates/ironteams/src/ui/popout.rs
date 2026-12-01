@@ -13,9 +13,9 @@ use crate::data::{HeaderData, MsgData};
 use crate::support::inline_images;
 use crate::{
     AiAccessStore, AppWindow, CalStore, ChatWindow, ClipStore, ComposeStore, ComposerApps,
-    DriveStore, EmojiApi, FormatApi, GifStore, InlineImageStore, LineApi, MediaStore, MentionApi,
-    Msg, PeopleStore, SendStore, SettingsStore, SnippetApi, SnippetStore, SpellApi, SplitStore,
-    Theme, VoiceRecStore,
+    DictationStore, DriveStore, EmojiApi, FormatApi, GifStore, InlineImageStore, LineApi,
+    MediaStore, MentionApi, Msg, PeopleStore, SendStore, SettingsStore, SnippetApi, SnippetStore,
+    SpellApi, SplitStore, Theme, VoiceRecStore, VoiceStore,
 };
 use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
@@ -245,6 +245,10 @@ fn wire_composer(app: &AppWindow, cw: &ChatWindow) {
         on_preview_toggle => invoke_preview_toggle(),
         on_preview_seek => invoke_preview_seek(a),
     );
+    forward!(cw, app, DictationStore:
+        on_toggle => invoke_toggle(),
+        on_cancel => invoke_cancel(),
+    );
     forward!(cw, app, ClipStore:
         on_open => invoke_open(),
         on_record => invoke_record(),
@@ -369,8 +373,31 @@ fn mirror_into(app: &AppWindow, cw: &ChatWindow) {
         .set_generation(app.global::<SpellApi>().get_generation());
     cw.global::<InlineImageStore>()
         .set_images(app.global::<InlineImageStore>().get_images());
-    cw.global::<SettingsStore>()
-        .set_check_spelling(app.global::<SettingsStore>().get_check_spelling());
+    let (a, b) = (app.global::<SettingsStore>(), cw.global::<SettingsStore>());
+    b.set_check_spelling(a.get_check_spelling());
+    b.set_dictation(a.get_dictation());
+    cw.global::<VoiceStore>()
+        .set_stt_installed(app.global::<VoiceStore>().get_stt_installed());
+    dictation_into(app, cw);
+}
+
+/// The dictation panel's state (`DictationStore`), copied into the pop-out window: alone, as it
+/// changes ten times a second while a dictation runs.
+pub(crate) fn mirror_dictation(app: &AppWindow) {
+    with_popout(|cw| dictation_into(app, cw));
+}
+
+fn dictation_into(app: &AppWindow, cw: &ChatWindow) {
+    let (a, b) = (
+        app.global::<DictationStore>(),
+        cw.global::<DictationStore>(),
+    );
+    b.set_state(a.get_state());
+    b.set_elapsed_ms(a.get_elapsed_ms());
+    b.set_level(a.get_level());
+    b.set_preview(a.get_preview());
+    b.set_uncertain(a.get_uncertain());
+    b.set_left(a.get_left());
 }
 
 /// Shows `which` as the box in use in the main window and in the pop-out.
@@ -568,6 +595,14 @@ pub(crate) fn set_draft(conv: &str, text: &str) {
 /// Puts the line of an image into the pop-out window's box at its cursor when it shows `conv`
 /// (`UiHandle::insert_inline_image`), as the main window's box does; false when it does not.
 pub(crate) fn insert_inline_image(conv: &str, slot: u32) -> bool {
+    edit_at_caret(conv, |draft, caret| {
+        inline_images::insert(draft, caret, slot)
+    })
+}
+
+/// Edits the pop-out window's box at its cursor, as one edit, when the window shows `conv` (an
+/// inline image's line, a dictated text); false when it does not show that chat.
+pub(crate) fn edit_at_caret(conv: &str, edit: impl FnOnce(&str, usize) -> (String, usize)) -> bool {
     let mut done = false;
     with_popout(|cw| {
         if cw.get_conv_id().as_str() != conv {
@@ -575,7 +610,7 @@ pub(crate) fn insert_inline_image(conv: &str, slot: u32) -> bool {
         }
         let store = cw.global::<InlineImageStore>();
         let caret = usize::try_from(store.get_caret()).unwrap_or(0);
-        let (text, caret) = inline_images::insert(&cw.get_draft(), caret, slot);
+        let (text, caret) = edit(&cw.get_draft(), caret);
         let caret = i32::try_from(caret).unwrap_or(i32::MAX);
         cw.set_draft(text.into());
         store.set_caret(caret);

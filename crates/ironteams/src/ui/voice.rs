@@ -64,6 +64,7 @@ impl UiHandle {
     pub fn speech_installed(&self, installed: bool) {
         self.run(move |w: AppWindow| {
             w.global::<VoiceStore>().set_stt_installed(installed);
+            super::popout::mirror(&w);
         });
     }
 

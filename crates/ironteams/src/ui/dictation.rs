@@ -19,6 +19,8 @@ impl UiHandle {
             s.set_preview(v.preview.into());
             s.set_uncertain(v.uncertain);
             s.set_left(v.left);
+            // The pop-out window's box shows the same panel while it is the box in use.
+            super::popout::mirror_dictation(&w);
         });
     }
 }

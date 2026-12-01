@@ -796,11 +796,18 @@ impl UiHandle {
     }
 
     /// Puts dictated `text` into a message box at its cursor, as one edit, and the cursor after it
-    /// (`support::dictation_text::insert`): the open chat's box, or with `to` the split pane's box
-    /// of that chat. The engine sends it only while that box is the one in use, so the cursor is
+    /// (`support::dictation_text::insert`): the open chat's box, or with `to` the pop-out window's
+    /// or the split pane's box of that chat. The engine sends it only while that box is the one in use, so the cursor is
     /// that box's.
     pub fn insert_dictation(&self, text: String, to: Option<String>) {
         self.run(move |w| {
+            if let Some(conv) = &to
+                && popout::edit_at_caret(conv, |draft, caret| {
+                    crate::support::dictation_text::insert(draft, caret, &text)
+                })
+            {
+                return;
+            }
             edit_at_caret(&w, to.as_deref(), |draft, caret| {
                 crate::support::dictation_text::insert(draft, caret, &text)
             });

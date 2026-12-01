@@ -389,6 +389,8 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     g.set_banner_actions(gp.banner_actions);
     g.set_check_spelling(gp.check_spelling);
     g.set_dictation(gp.dictation);
+    // The pop-out window's box follows the switches (dictation, spelling).
+    crate::ui::popout::mirror(w);
     if gp.check_spelling {
         crate::spell::ensure_loaded(w);
     }
