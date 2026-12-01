@@ -149,6 +149,13 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     people who are off screen. If the service refuses a size, or a resized picture stays empty,
     the call falls back to 360p for everyone for the rest of the call.
     `IRONTEAMS_VIDEO_SUBSCRIBE=static` keeps the older latest-speaker selection.
+  - When the service drops a call (a media, timeout or server failure), the end screen says you
+    were disconnected and why instead of "You left"; a dropped meeting rejoins by itself, at most
+    twice, showing "Reconnecting…" and keeping your mute, devices, camera and hold. The call keeps
+    sending while a microphone or speaker fails to open or stops (silence, then the device is
+    opened again every 3 s), in-call requests are sent again after an expired token or a network
+    blip, the keep-alive survives a failure, and a silent connection to the service is replaced
+    after 100 s. The end screen's duration is your own time in the call. Not yet confirmed live.
   - Outgoing 1:1 calls: the ring carries the 1:1 chat, so the callee's devices ring again. A call
     forwarded to voicemail shows "Forwarded to voicemail", and when the voicemail picks up the
     window is titled "<name> (voicemail)" with a banner "<name> didn't answer: you're leaving a
@@ -163,8 +170,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     placed (the first offer opens the sharing line receive-only) and when a
     share starts again on a new line, and stopping your own share no longer leaves the peer's
     share waiting. A meeting's 40 and 60 ms Opus packets decode whole (each was dropped and
-    concealed, and meeting audio broke up). Every audio packet carries its audio level
-    (`ssrc-audio-level`, from what is actually sent), and only a talkspurt's first packet is
+    concealed, and meeting audio broke up). Audio packets carry their audio level
+    (`ssrc-audio-level`, from what is actually sent) only when the other side took it: a
+    meeting's media server does not, and in 0.2.0-beta.3 and beta.4 every packet was then
+    dropped, so nobody heard you and the call ended after about three minutes. Only a talkspurt's first packet is
     marked, so the silence sent while muted no longer looks like speech; mute changes and how the
     service shows our mute are logged (not yet confirmed live). Meeting gallery slots survive a media restart (lobby admission) and a camera
     picture shows only in its sender's tile. Quitting IronTeams leaves the call on the service,
