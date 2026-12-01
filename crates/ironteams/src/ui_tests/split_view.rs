@@ -1,10 +1,11 @@
 //! Split view: a second chat in a pane right of the open one, inside the main window. It takes the
 //! pop-out window's path (`MediaStore` "split", "split-send" and "split-close"), so the engine
-//! fills it and its composer sends through the outbox.
+//! fills it, and its message box is the main composer, which sends through the engine's send
+//! path to the pane's chat.
 
 use super::*;
 use crate::backend::MediaCmd;
-use crate::{MediaStore, SplitStore};
+use crate::{ComposeStore, MediaStore, PendingAttachment, SplitStore, VoiceRecStore};
 use i_slint_backend_testing::AccessibleRole;
 
 const CHANNEL: &str = "19:team1@thread.tacv2";
@@ -30,10 +31,27 @@ fn pane(app: &AppWindow) -> Option<ElementHandle> {
     ElementHandle::find_by_element_type_name(app, "ChatColumn").next()
 }
 
+/// `ComposeStore.choose` goes to the engine, as `ui::popout::install` wires it.
+fn wire_compose(h: &Harness) {
+    let run = h.runner();
+    h.app
+        .global::<ComposeStore>()
+        .on_choose(move |which, conv| {
+            let to = (which != "main" && !conv.is_empty()).then(|| conv.to_string());
+            run(Cmd::ComposeTo(to));
+        });
+}
+
+/// The split pane's message box: the second composer of the window (the main one is first).
 fn split_input(app: &AppWindow) -> ElementHandle {
-    ElementHandle::find_by_element_id(app, "ChatColumn::pop-input")
-        .next()
-        .expect("the split pane's message box")
+    let boxes: Vec<_> =
+        ElementHandle::find_by_element_id(app, "Composer::composer-input").collect();
+    assert_eq!(boxes.len(), 2, "the main composer and the split pane's");
+    boxes[1].clone()
+}
+
+fn count(app: &AppWindow, type_name: &str) -> usize {
+    ElementHandle::find_by_element_type_name(app, type_name).count()
 }
 
 fn button(app: &AppWindow, label: &str) -> ElementHandle {
@@ -241,4 +259,137 @@ fn the_divider_drags_the_split_pane_wider_and_keeps_both_panes_readable() {
     // The main conversation starts left of its composer box; the divider stays 300px past it.
     let room = divider.absolute_position().x - composer(&h.app).absolute_position().x;
     assert!(room >= 300., "the main conversation keeps room: {room}");
+}
+#[test]
+fn the_split_pane_has_the_main_composer_and_a_header_with_the_chats_picture() {
+    let h = Harness::new();
+    wire_media(&h);
+    h.select(NOTES);
+    assert_eq!(count(&h.app, "ComposerToolbar"), 1);
+    open_split(&h, BACKEND);
+    assert_eq!(
+        count(&h.app, "ComposerToolbar"),
+        2,
+        "the pane's box has the main composer's toolbar"
+    );
+    let p = pane(&h.app).expect("the split pane");
+    let px = p.absolute_position().x;
+    let in_pane = |label: &str| {
+        ElementHandle::find_by_accessible_label(&h.app, label)
+            .filter(|e| e.absolute_position().x >= px)
+            .count()
+    };
+    assert_eq!(in_pane("Attach file"), 1, "Attach in the pane");
+    assert_eq!(in_pane("Show formatting options"), 1, "Format in the pane");
+    // A group chat without a photo shows the group glyph, as the open chat's header does.
+    let s = h.app.global::<SplitStore>();
+    assert_eq!(s.get_kind(), "group");
+    assert_eq!(in_pane("Group chat"), 1);
+
+    // A 1:1 chat: the other person's initials and their presence on the picture.
+    let ahmed = "8:orgid:00000000-0000-0000-0000-000000000002";
+    h.engine.test_set_presence(ahmed, "Busy");
+    open_split(
+        &h,
+        "19:00000000-0000-0000-0000-000000000001_00000000-0000-0000-0000-000000000002@unq.gbl.spaces",
+    );
+    assert_eq!(s.get_person(), ahmed);
+    assert_eq!(s.get_presence(), "Busy");
+    assert_eq!(s.get_initials(), "AA");
+    assert_eq!(s.get_kind(), "chat");
+
+    click(&button(&h.app, "Close split view"));
+    assert_eq!(count(&h.app, "ComposerToolbar"), 1);
+}
+
+#[test]
+fn the_box_in_use_follows_the_focus_and_the_engine_writes_to_its_chat() {
+    let h = Harness::new();
+    wire_media(&h);
+    wire_compose(&h);
+    h.select(NOTES);
+    open_split(&h, BACKEND);
+    let compose = h.app.global::<ComposeStore>();
+    split_input(&h.app).mock_single_click(PointerEventButton::Left);
+    assert_eq!(compose.get_in_use(), "split");
+    assert_eq!(h.engine.compose_to_for_test().as_deref(), Some(BACKEND));
+
+    composer(&h.app).mock_single_click(PointerEventButton::Left);
+    assert_eq!(compose.get_in_use(), "main");
+    assert_eq!(h.engine.compose_to_for_test(), None);
+
+    // A toolbar button of the pane's box makes it the one in use before it acts.
+    let px = pane(&h.app).expect("the split pane").absolute_position().x;
+    let format = ElementHandle::find_by_accessible_label(&h.app, "Show formatting options")
+        .find(|e| e.absolute_position().x >= px)
+        .expect("the pane's Format button");
+    click(&format);
+    assert_eq!(compose.get_in_use(), "split");
+    assert_eq!(h.engine.compose_to_for_test().as_deref(), Some(BACKEND));
+
+    // Closing the pane gives the keys back to the open chat's box.
+    click(&button(&h.app, "Close split view"));
+    assert_eq!(compose.get_in_use(), "main");
+    assert_eq!(h.engine.compose_to_for_test(), None);
+}
+
+#[test]
+fn only_the_box_in_use_shows_the_chips_and_the_recorder() {
+    let h = Harness::new();
+    wire_media(&h);
+    h.select(NOTES);
+    open_split(&h, BACKEND);
+    h.app
+        .set_pending_attachments(ModelRc::new(VecModel::from(vec![PendingAttachment {
+            name: "report.pdf".into(),
+            detail: "1.2 MB".into(),
+            ..Default::default()
+        }])));
+    h.app
+        .global::<VoiceRecStore>()
+        .set_state("recording".into());
+    let px = pane(&h.app).expect("the split pane").absolute_position().x;
+    let where_is = |type_name: &str| -> Vec<bool> {
+        ElementHandle::find_by_element_type_name(&h.app, type_name)
+            .map(|e| e.absolute_position().x >= px)
+            .collect()
+    };
+    // The open chat's box is in use.
+    composer(&h.app).mock_single_click(PointerEventButton::Left);
+    assert_eq!(where_is("ComposerAttachments"), [false]);
+    assert_eq!(where_is("VoiceRecorderBar"), [false]);
+
+    split_input(&h.app).mock_single_click(PointerEventButton::Left);
+    assert_eq!(where_is("ComposerAttachments"), [true]);
+    assert_eq!(where_is("VoiceRecorderBar"), [true]);
+    h.app.global::<VoiceRecStore>().set_state("idle".into());
+}
+
+#[test]
+fn the_split_box_sends_its_importance_and_never_to_the_open_chat() {
+    let h = Harness::new();
+    wire_media(&h);
+    h.select(NOTES);
+    open_split(&h, BACKEND);
+    let before = h
+        .engine
+        .test_store(|st| st.outbox_for(BACKEND).unwrap().len());
+    split_input(&h.app).mock_single_click(PointerEventButton::Left);
+    let s = h.app.global::<SplitStore>();
+    s.set_urgent(true);
+    type_text(&h.app, "right now");
+    enter(&h.app);
+    assert!(!s.get_urgent(), "used up by the send");
+    let queued = h.engine.test_store(|st| st.outbox_for(BACKEND).unwrap());
+    assert_eq!(queued.len(), before + 1);
+    let last = queued.last().unwrap();
+    assert!(last.html.contains("right now"), "{}", last.html);
+    assert_eq!(last.importance, "urgent");
+    assert!(
+        h.engine
+            .test_store(|st| st.outbox_for(NOTES).unwrap())
+            .is_empty(),
+        "nothing for the open chat"
+    );
+    assert_eq!(h.app.get_draft(), "");
 }

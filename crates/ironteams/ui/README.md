@@ -262,7 +262,14 @@ write it) and callbacks:
 
 `Composer` keeps the text box, its keys and the popups' state; `ComposerToolbar`,
 `ComposerAttachments`, `ImportanceTag` and `organisms/composer_popups.slint` (emoji suggestions,
-the emoji panel, the "…" menu, the Attach menu) draw the rest.
+the emoji panel, the "…" menu, the Attach menu) draw the rest. The same `Composer` is the open
+chat's box, the split pane's box (a child of `ChatColumn`, through its `@children`) and the editor
+of a sent message (`inline-edit`). `stores/compose_store.slint` (`ComposeStore.in-use`: "main",
+"split" or "popout") says which box is in use: the box whose text box took the focus or whose
+toolbar was pressed (`Composer.used`, which the owner turns into `ComposeStore.choose`). Only the
+box in use (`Composer.in-use`) draws what the shared stores drive: the voice message and clip
+recorders, the Loop editor, the schedule banner, the @mention picker, the chips and the images in
+the text; the engine writes the composer paths to its chat.
 
 Two things stay larger than the plan's target on purpose: `app.slint` (about 1290 lines, roughly 410 of
 them the property, callback and function declarations Rust binds by name) and `Composer` (the text box

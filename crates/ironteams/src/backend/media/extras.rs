@@ -109,6 +109,7 @@ impl Engine {
             }
         }
         self.render_second(to);
+        self.render_second_headers();
         let empty = self
             .store
             .lock()
@@ -139,6 +140,15 @@ impl Engine {
     /// Pushes the split chat's messages (and its queued sends) to the split pane.
     pub(in crate::backend) fn render_split(self: &Arc<Self>) {
         self.render_second(Second::Split);
+    }
+
+    /// Pushes the header of the split chat (its photo or initials, and a 1:1 chat's person and
+    /// presence) to the split pane.
+    pub(in crate::backend) fn render_second_headers(self: &Arc<Self>) {
+        let split = self.media.lock().unwrap().split.clone();
+        if let Some(conv) = split {
+            self.ui.split_header(self.header_data(&conv, ""));
+        }
     }
 
     fn render_second(self: &Arc<Self>, to: Second) {

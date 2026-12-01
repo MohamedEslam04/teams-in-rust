@@ -54,9 +54,12 @@ export global ComposerApps {
 
 // The "+" in the composer's button row.
 export component ComposerAppsButton inherits IconButton {
+    // Pressed: the composer it is in becomes the message box in use first (`ComposeStore`).
+    callback used();
     icon: @image-url("../icons/plus.svg");
     tooltip: "Actions and apps";
     clicked => {
+        root.used();
         ComposerApps.open = true;
         ComposerApps.command("list", "");
     }

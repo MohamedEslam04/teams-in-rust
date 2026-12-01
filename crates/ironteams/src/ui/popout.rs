@@ -4,10 +4,12 @@
 //! (`split.rs`) shows a second chat the same way, in a pane of the main window.
 
 use super::{UiHandle, model, model_sync, msg, row_fingerprint, settings};
+use crate::backend::Cmd;
 use crate::backend::settings::Look;
 use crate::data::MsgData;
 use crate::{
-    AiAccessStore, AppWindow, CalStore, ChatWindow, MediaStore, Msg, SettingsStore, Theme,
+    AiAccessStore, AppWindow, CalStore, ChatWindow, ComposeStore, MediaStore, Msg, SettingsStore,
+    SplitStore, Theme,
 };
 use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
@@ -117,40 +119,54 @@ fn new_window(app: &AppWindow) -> Option<ChatWindow> {
     Some(cw)
 }
 
-/// Fills the pop-out's AI access chip from the main window's `AiAccessStore` (the pop-out has
-/// globals of its own, so it cannot read that one): available when this build has the feature and
-/// the chat is a chat, the level of this chat (a conversation that is not in the store's rows is
-/// Blocked), and why it is paused. Run when the pop-out opens a chat and whenever the store changes.
+/// The AI access chip of a second chat `conv`, from the main window's `AiAccessStore`: available
+/// when this build has the feature and the chat is a chat, the level of this chat (a
+/// conversation that is not in the store's rows is Blocked), and why it is paused.
+fn ai_access_of(app: &AppWindow, conv: &str) -> (bool, String, &'static str) {
+    let store = app.global::<AiAccessStore>();
+    let key = match mcp::Resource::from_conversation_id(conv) {
+        Ok(mcp::Resource::Chat(k)) => Some(k),
+        _ => None,
+    };
+    let level = key
+        .as_deref()
+        .and_then(|k| {
+            store
+                .get_rows()
+                .iter()
+                .find(|r| r.id.as_str() == k)
+                .map(|r| r.level.to_string())
+        })
+        .unwrap_or_else(|| "blocked".to_string());
+    let paused = if store.get_master_paused() {
+        "Paused by master switch"
+    } else if store.get_account_paused() {
+        "Paused for this account"
+    } else {
+        ""
+    };
+    (store.get_available() && key.is_some(), level, paused)
+}
+
+/// Fills the AI access chips of the second chats: the pop-out's (it has globals of its own, so it
+/// cannot read the main window's store) and the split pane's (`SplitStore`). Run when either
+/// opens a chat and whenever the store changes.
 pub(crate) fn sync_ai_access(app: &AppWindow) {
     POPOUT.with(|p| {
         let p = p.borrow();
         let Some(cw) = p.as_ref() else { return };
-        let store = app.global::<AiAccessStore>();
-        let key = match mcp::Resource::from_conversation_id(cw.get_conv_id().as_str()) {
-            Ok(mcp::Resource::Chat(k)) => Some(k),
-            _ => None,
-        };
-        let level = key
-            .as_deref()
-            .and_then(|k| {
-                store
-                    .get_rows()
-                    .iter()
-                    .find(|r| r.id.as_str() == k)
-                    .map(|r| r.level.to_string())
-            })
-            .unwrap_or_else(|| "blocked".to_string());
-        let paused = if store.get_master_paused() {
-            "Paused by master switch"
-        } else if store.get_account_paused() {
-            "Paused for this account"
-        } else {
-            ""
-        };
-        cw.set_ai_available(store.get_available() && key.is_some());
+        let (available, level, paused) = ai_access_of(app, cw.get_conv_id().as_str());
+        cw.set_ai_available(available);
         cw.set_ai_level(level.into());
         cw.set_ai_paused_text(paused.into());
     });
+    let split = app.global::<SplitStore>();
+    if split.get_open() {
+        let (available, level, paused) = ai_access_of(app, split.get_conv_id().as_str());
+        split.set_ai_available(available);
+        split.set_ai_level(level.into());
+        split.set_ai_paused_text(paused.into());
+    }
 }
 
 impl UiHandle {
@@ -227,6 +243,19 @@ pub(super) fn patch_rows(
         set(ModelRc::from(m.clone()));
     }
     model_sync::patch(m, prints, new, msg);
+}
+
+/// Wires the message box in use (`ComposeStore`): a box used becomes the box in use, and the
+/// engine writes the composer paths to its chat (`Cmd::ComposeTo`; "main" is the open chat's).
+pub(crate) fn install(app: &AppWindow, tx: tokio::sync::mpsc::UnboundedSender<Cmd>) {
+    let weak = app.as_weak();
+    app.global::<ComposeStore>().on_choose(move |which, conv| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<ComposeStore>().set_in_use(which.clone());
+        }
+        let to = (which != "main" && !conv.is_empty()).then(|| conv.to_string());
+        let _ = tx.send(Cmd::ComposeTo(to));
+    });
 }
 
 /// Puts `text` in the pop-out window's box when it shows `conv` (`UiHandle::second_draft`).

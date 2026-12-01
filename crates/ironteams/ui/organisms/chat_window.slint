@@ -5,8 +5,73 @@
 import { Theme } from "../tokens/theme.slint";
 import { Msg } from "../tokens/types.slint";
 import { ChatColumn } from "chat_column.slint";
+import { IconButton } from "../atoms/widgets.slint";
 import { ReactionCard } from "reaction_card.slint";
 import { ReactionHover } from "../atoms/reaction_hover.slint";
+
+// The plain box under the messages: Enter or Send sends its text.
+component PlainBox inherits Rectangle {
+    in-out property <string> draft;
+    callback send(string);
+
+    function send-now() {
+        if root.draft != "" {
+            root.send(root.draft);
+            root.draft = "";
+        }
+    }
+
+    height: 84px;
+    background: Theme.main;
+    Rectangle {
+        x: 12px;
+        y: 6px;
+        width: parent.width - 24px;
+        height: parent.height - 12px;
+        border-radius: 4px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: pop-input.has-focus ? Theme.accent : Theme.border;
+        FocusScope {
+            width: parent.width - 44px;
+            capture-key-pressed(event) => {
+                if event.text == Key.Return && !event.modifiers.shift {
+                    root.send-now();
+                    return accept;
+                }
+                reject
+            }
+            pop-input := TextInput {
+                x: 10px;
+                y: 8px;
+                width: parent.width - 20px;
+                height: parent.height - 16px;
+                text <=> root.draft;
+                color: Theme.fg;
+                font-size: 14px * Theme.font-scale;
+                wrap: word-wrap;
+                accessible-role: text-input;
+                accessible-label: @tr("Type a message");
+                init => { self.focus(); }
+            }
+        }
+        if root.draft == "": Text {
+            x: 10px;
+            y: 8px;
+            text: @tr("Type a message");
+            color: Theme.fg-subtle;
+            font-size: 14px * Theme.font-scale;
+        }
+        // Send, as in the main composer (Enter sends too).
+        IconButton {
+            x: parent.width - self.width - 6px;
+            y: parent.height - self.height - 6px;
+            icon: @image-url("../icons/send.svg");
+            tooltip: @tr("Send");
+            clicked => { root.send-now(); }
+        }
+    }
+}
 
 export component ChatWindow inherits Window {
     in property <string> conv-id;
@@ -40,15 +105,17 @@ export component ChatWindow inherits Window {
         height: root.height;
         chat-title: root.chat-title;
         messages: root.messages;
-        draft <=> root.draft;
         scroll-tick: root.scroll-tick;
-        send(t) => { root.send(t); }
         react(id, k) => { root.react(id, k); }
         open-url(u) => { root.open-url(u); }
         ai-available: root.ai-available;
         ai-level: root.ai-level;
         ai-paused-text: root.ai-paused-text;
         ai-set-level(l) => { root.ai-set-level(l); }
+        PlainBox {
+            draft <=> root.draft;
+            send(t) => { root.send(t); }
+        }
     }
 
     // Who reacted, under the chip being hovered.

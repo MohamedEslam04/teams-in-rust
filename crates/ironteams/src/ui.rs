@@ -830,6 +830,7 @@ impl UiHandle {
             let split = w.global::<SplitStore>();
             if split.get_open() && split.get_conv_id().as_str() == conv {
                 split.set_draft(text.as_str().into());
+                split.set_cursor_tick(split.get_cursor_tick() + 1);
             }
             popout::set_draft(&conv, &text);
         });

@@ -18,6 +18,10 @@ export component ComposerToolbar inherits HorizontalLayout {
     in property <bool> narrow-bar;
     // The editor of a sent message: no attachments, GIF, Loop, apps, voice message or Send options.
     in property <bool> inline-edit;
+    // The composer is the message box in use (`ComposeStore`): an open Loop paragraph is its.
+    in property <bool> in-use: true;
+    // A button that goes to the shared stores was pressed: the composer becomes the box in use.
+    callback used;
     callback cancel;
     callback open-gifs;
     in property <[PendingAttachment]> pending-attachments;
@@ -32,7 +36,7 @@ export component ComposerToolbar inherits HorizontalLayout {
     padding-bottom: 6px;
     spacing: 2px;
     alignment: end;
-    FormatToggle { on: root.format-open; clicked => { root.format-open = !root.format-open; } }
+    FormatToggle { on: root.format-open; clicked => { root.used(); root.format-open = !root.format-open; } }
     IconButton { icon: @image-url("../icons/emoji.svg"); clicked => { root.emoji-query = ""; root.show-emoji(); } }
     if !root.inline-edit: IconButton { icon: @image-url("../icons/attach.svg"); tooltip: @tr("Attach file"); clicked => { root.show-attach(); } }
     if !root.inline-edit: IconButton { icon: @image-url("../icons/more.svg"); clicked => { root.show-more(); } }
@@ -44,14 +48,14 @@ export component ComposerToolbar inherits HorizontalLayout {
     if !root.narrow-bar && !root.inline-edit: IconButton {
         icon: @image-url("../icons/loop.svg");
         tooltip: @tr("Loop paragraph");
-        active: LoopStore.open;
-        clicked => { LoopStore.open = true; }
+        active: LoopStore.open && root.in-use;
+        clicked => { root.used(); LoopStore.open = true; }
     }
-    if !root.inline-edit: ComposerAppsButton { }
+    if !root.inline-edit: ComposerAppsButton { used => { root.used(); } }
     if !root.inline-edit: IconButton {
         icon: @image-url("../icons/mic.svg");
         tooltip: @tr("Record a voice message (Ctrl+Shift+R)");
-        clicked => { VoiceRecStore.start(); }
+        clicked => { root.used(); VoiceRecStore.start(); }
     }
     Rectangle { width: 1px; background: Theme.border; }
     if root.inline-edit: Button {
@@ -67,7 +71,7 @@ export component ComposerToolbar inherits HorizontalLayout {
         clicked => { root.submit(); }
     }
     if !root.inline-edit: SendButton {
-        ready: root.has-text || root.pending-attachments.length > 0 || LoopStore.open;
+        ready: root.has-text || root.pending-attachments.length > 0 || (LoopStore.open && root.in-use);
         send => { root.submit(); }
         options => { root.show-send-options(); }
     }
