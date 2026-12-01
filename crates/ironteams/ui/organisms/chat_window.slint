@@ -20,7 +20,7 @@ export component ChatWindow inherits Window {
     in property <image> avatar;
     in property <bool> has-avatar;
     in property <string> initials;
-    in property <color> color: Theme.accent-strong;
+    in property <color> avatar-color: Theme.accent-strong;
     in property <string> kind;
     in property <string> person;
     in property <string> presence;
@@ -76,7 +76,7 @@ export component ChatWindow inherits Window {
         avatar: root.avatar;
         has-avatar: root.has-avatar;
         initials: root.initials;
-        tone: root.color;
+        tone: root.avatar-color;
         kind: root.kind;
         person: root.person;
         presence: root.presence;

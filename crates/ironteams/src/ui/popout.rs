@@ -488,7 +488,7 @@ impl UiHandle {
                 cw.set_avatar(avatar);
                 cw.set_has_avatar(has);
                 cw.set_initials(h.initials.as_str().into());
-                cw.set_color(rgb(h.color));
+                cw.set_avatar_color(rgb(h.color));
                 cw.set_kind(h.kind.as_str().into());
                 cw.set_person(h.person.as_str().into());
                 cw.set_presence(h.presence.as_str().into());
