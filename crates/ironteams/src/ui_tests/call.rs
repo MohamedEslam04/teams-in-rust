@@ -1763,7 +1763,7 @@ fn the_invite_box_rings_a_person_into_the_call() {
 
 const GROUP_CHAT: &str = "19:00000000000000000000000000000009@thread.v2";
 /// Ada, the other person of [`DM`] (we are its `...0001`).
-const ADA: &str = "8:orgid:00000000-0000-0000-0000-000000000002";
+const DM_PEER: &str = "8:orgid:00000000-0000-0000-0000-000000000002";
 const CY: &str = "8:orgid:00000000-0000-0000-0000-000000000004";
 
 type Made = Arc<std::sync::Mutex<Vec<Vec<String>>>>;
@@ -1803,7 +1803,7 @@ fn adding_a_person_to_a_one_on_one_call_makes_a_group_chat_and_moves_the_call_th
     c.invite_bo();
     assert_eq!(
         *made.lock().unwrap(),
-        [vec![ADA.to_owned(), BO.to_owned()]],
+        [vec![DM_PEER.to_owned(), BO.to_owned()]],
         "the chat holds the 1:1 chat's other person and Bo (and us)"
     );
     assert_eq!(c.fake.calls(), [format!("add {BO} in {GROUP_CHAT}")]);
