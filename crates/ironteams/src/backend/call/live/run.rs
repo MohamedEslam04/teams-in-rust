@@ -516,6 +516,12 @@ impl Call {
             }
         };
 
+        // We leave (Leave, or a finished transfer): the window already shows the end, so nothing
+        // more is sent or played while the leave request runs (it can take seconds on a bad
+        // network, and the media below stops only after it).
+        if ended.is_none() || hang_up {
+            audio.held.store(true, Ordering::Relaxed);
+        }
         if ended.is_none() || hang_up || lost {
             let leave = async {
                 if self.links.get("leave").is_some() || self.links.get("callLeg").is_some() {
