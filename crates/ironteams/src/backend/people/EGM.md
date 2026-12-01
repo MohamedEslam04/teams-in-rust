@@ -8,7 +8,7 @@ Files:
 - `members.rs`: Guest/standing lookup, add-people search/pick, group_from_direct, leave group, profile card build and fill (profile_in)
 - `mention_flow.rs`: @mention candidate query/picker state, team tags cache, mention pruning and edit-restore
 - `model.rs`: PeopleCmd enum + parse, NewChat and people State structs, CardFacts, card fill/badge/facts helpers, CARD_FRESH
-- `new_chat.rs`: New chat pane search/add/send, open_with chat planner/creator, direct row ensure, quick_message, rename, push_members
+- `new_chat.rs`: New chat pane search/add/send, open_with chat planner/creator, `create_group` (shared by New chat and a call's group chat), `create_call_group` (the group chat a 1:1 call escalates into, `call/escalate.rs`), direct row ensure, quick_message, rename, push_members
 - `pins_and_receipts.rs`: Pinned messages refresh/unpin/jump+flash, history jumps (to the first message, a date, or a quoted message: `begin_nav`, `load_to_start`, `load_back` over `Engine::walk_back`/`Engine::fetch_page` of `backend/page_fetch.rs`, `walk_ended`, `nav_retry`, `jump_to_first`, `jump_to_date`, `jump_to_quote`, `land_on_row` (an anchored window around the target, `Engine::landing_window`, holes in its range read first with `fill_landing_gaps`), pure `day_start`), read-receipt setting/horizons/receipt_marks, unread-mention check
 - `pure.rs`: Pure (no I/O) helpers for people/chat: open-chat planning, name matching, mention re-insertion, pin sorting, read receipts (`receipt` for groups, `delivery_states` for 1:1), conv-kind check, pin preview.
 
@@ -46,6 +46,7 @@ Files:
 - `[mention_flow.rs:Engine::restore_edit_mentions]` pub(in backend) fn(&self,&MessageRow,String)->String; restores entries and adds @ signs for an edit
 - `[mention_flow.rs:Engine::mention_query/set_candidates/team_tags/tag_subtitle/mention_pick]` pub(super) mention picker flow
 - `[new_chat.rs:Engine::open_with]` pub(in backend) async fn(&Arc<Self>,&[String],group_name:&str,create:bool)->Result<String>; open or create chat via plan()
+- `[new_chat.rs:Engine::create_call_group]` pub(in backend) async fn(&Arc<Self>, members: Vec<String>) -> Result<(id, title)>; a new group chat (no topic, title = first four names) listed but not opened; bails when the engine is offline (tests, demo)
 - `[new_chat.rs:Engine::push_new_chat/groups/new_chat_query/new_chat_add/new_chat_send/quick_message/rename/push_members/ensure_direct_row]` pub(super) New chat and group management
 - `[new_chat.rs:Engine::new_chat_seq_for_test]` cfg(test) only; excluded
 - `[pins_and_receipts.rs:Engine::refresh_pins]` pub(in backend) async fn(&Arc<Self>,conv); fetch/resolve pins and push to UI
@@ -92,6 +93,7 @@ Files:
 - `[members.rs:add_pick/leave]` network add_member/leave_thread; store delete_conversation/upsert_user
 - `[members.rs:profile_in]` network profile_card, directory_details, get_presence, schedule/org reads; applies presence
 - `[new_chat.rs:open_with]` network create_group_chat; upsert conversation row; opens chat
+- `[new_chat.rs:create_call_group]` network create_group_chat; upsert conversation row and members; marks the chat list dirty; does not open the chat
 - `[new_chat.rs:quick_message/new_chat_send]` enqueue outbox item and flush_outbox (network send)
 - `[new_chat.rs:rename]` network rename_thread; store upsert_conversation
 - `[pins_and_receipts.rs:load_back]` network `client.messages` pages back for a jump (through `Engine::fetch_page`, with retries and waits), storing messages and driving the loading line (`ui.loading_older`, `ui.loading_progress`); a failed walk sets `ui.nav_error`

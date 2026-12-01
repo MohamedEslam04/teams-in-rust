@@ -278,7 +278,8 @@ fn a_direct_call_holds_invites_and_transfers_people_from_the_search() {
         m.invite("8:orgid:b", t0),
         Some(Control::AddPerson {
             mri: "8:orgid:b".into(),
-            name: "Bo".into()
+            name: "Bo".into(),
+            thread: None,
         })
     );
     assert_eq!(m.data(t0).invite_status, "Calling Bo…");

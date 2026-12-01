@@ -7,6 +7,9 @@ pub struct CallModel {
     pub kind: CallKind,
     pub target: Option<JoinTarget>,
     pub chat_id: String,
+    /// The 1:1 chat a call came from before it became a group chat's call (`escalate.rs`), or
+    /// empty: that chat's header no longer offers the call.
+    pub former_chat: String,
     pub my_name: String,
     /// The pre-join microphone choice.
     pub mic_on: bool,

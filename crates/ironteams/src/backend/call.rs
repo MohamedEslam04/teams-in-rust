@@ -67,6 +67,8 @@ mod global;
 pub use global::*;
 mod fake;
 pub use fake::*;
+mod escalate;
+pub use escalate::*;
 
 #[cfg(test)]
 mod tests;

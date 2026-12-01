@@ -189,6 +189,8 @@ impl Engine {
                 return Ok(self.call_people_open());
             }
             CallCmd::ShareInvite => self.call_share_invite(),
+            // A 1:1 call gets a group chat first (`escalate.rs`), which waits on the network.
+            CallCmd::Invite(mri) => return Ok(self.calls.invite(&mri, &self.me)),
             #[cfg(all(feature = "calls", not(test)))]
             CallCmd::Fx(video_fx::FxCmd::AddBackground) => {
                 let e = self.clone();

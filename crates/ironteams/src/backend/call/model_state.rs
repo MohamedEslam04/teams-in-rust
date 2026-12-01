@@ -511,8 +511,15 @@ impl CallModel {
 
     /// The invite box's pick: ring that person into the call.
     pub fn invite(&mut self, mri: &str, now: Instant) -> Option<Control> {
-        let c = self.pick(mri, |mri, name| Control::AddPerson { mri, name })?;
-        if let Control::AddPerson { mri, name } = &c {
+        let group = self.group_thread();
+        let mut c = self.pick(mri, |mri, name| Control::AddPerson {
+            mri,
+            name,
+            thread: None,
+        })?;
+        if let Control::AddPerson { mri, name, thread } = &mut c {
+            // A group chat's call (an escalated one too) adds people with its chat's thread.
+            *thread = group;
             self.invite_status = format!("Calling {name}…");
             self.inviting = Some((mri.clone(), now));
         }

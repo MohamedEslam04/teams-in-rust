@@ -74,6 +74,7 @@ impl CallManager {
                 ui,
                 photos: Mutex::new(None),
                 meeting_start: Mutex::new(None),
+                group_chats: Mutex::new(None),
                 feedback_file: Mutex::new(None),
                 #[cfg(feature = "calls")]
                 fx: Mutex::new(video_fx::VideoFx::load(config_dir)),

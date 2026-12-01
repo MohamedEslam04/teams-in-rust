@@ -1749,6 +1749,7 @@ fn the_invite_box_rings_a_person_into_the_call() {
         "the one box finds people to invite and filters the panel"
     );
     click(&c.row("Bo Example"));
+    // The harness is offline, so no group chat can be made: the 1:1 call gets the plain add.
     assert_eq!(c.fake.calls(), [format!("add {BO}")]);
     assert_eq!(c.sent().last().unwrap(), &format!("invite {BO}"));
     assert!(c.shows("Calling Bo Example…"));
@@ -1758,6 +1759,109 @@ fn the_invite_box_rings_a_person_into_the_call() {
             .all(|e| e.accessible_role() != Some(AccessibleRole::ListItem)),
         "the results close after a pick"
     );
+}
+
+const GROUP_CHAT: &str = "19:00000000000000000000000000000009@thread.v2";
+/// Ada, the other person of [`DM`] (we are its `...0001`).
+const ADA: &str = "8:orgid:00000000-0000-0000-0000-000000000002";
+const CY: &str = "8:orgid:00000000-0000-0000-0000-000000000004";
+
+type Made = Arc<std::sync::Mutex<Vec<Vec<String>>>>;
+
+impl CallHarness {
+    /// Group chats for an escalated call are made by a stand-in: `ok` makes [`GROUP_CHAT`], else
+    /// the service refuses. Returns who each chat was asked for.
+    fn group_chats(&self, ok: bool) -> Made {
+        let made: Made = Arc::default();
+        let m = made.clone();
+        self.h.engine.calls.set_group_chats(move |members| {
+            m.lock().unwrap().push(members);
+            Box::pin(async move {
+                if ok {
+                    Ok((GROUP_CHAT.to_owned(), "Ada Example, Bo Example".to_owned()))
+                } else {
+                    Err(anyhow::anyhow!("refused"))
+                }
+            })
+        });
+        made
+    }
+
+    /// Picks Bo in the People panel's invite box.
+    fn invite_bo(&self) {
+        click(&self.button("People"));
+        self.search("Type a name", "bo");
+        click(&self.row("Bo Example"));
+    }
+}
+
+#[test]
+fn adding_a_person_to_a_one_on_one_call_makes_a_group_chat_and_moves_the_call_there() {
+    let c = CallHarness::new();
+    c.direct();
+    let made = c.group_chats(true);
+    c.invite_bo();
+    assert_eq!(
+        *made.lock().unwrap(),
+        [vec![ADA.to_owned(), BO.to_owned()]],
+        "the chat holds the 1:1 chat's other person and Bo (and us)"
+    );
+    assert_eq!(c.fake.calls(), [format!("add {BO} in {GROUP_CHAT}")]);
+    assert!(c.shows("Calling Bo Example…"));
+    // The call is the group chat's now: the window's title and Chat follow it.
+    assert_eq!(cs(&c.h.app).get_chat_id(), GROUP_CHAT);
+    assert_eq!(cs(&c.h.app).get_title(), "Ada Example, Bo Example");
+    assert!(c.h.engine.calls.roster_of(GROUP_CHAT).is_some());
+    assert!(c.h.engine.calls.roster_of(DM).is_none());
+    assert!(c.h.engine.calls.moved_from(DM));
+
+    // Adding someone else names the same chat, and no other chat is made.
+    c.h.engine
+        .calls
+        .test_found(vec![crate::backend::call::Found {
+            mri: CY.into(),
+            name: "Cy Example".into(),
+            subtitle: String::new(),
+        }]);
+    c.h.runner()(Cmd::Call(CallCmd::Invite(CY.into())));
+    assert_eq!(
+        c.fake.calls().last().unwrap(),
+        &format!("add {CY} in {GROUP_CHAT}")
+    );
+    assert_eq!(made.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn when_no_group_chat_can_be_made_the_person_is_added_to_the_one_on_one_call() {
+    let c = CallHarness::new();
+    c.direct();
+    let made = c.group_chats(false);
+    c.invite_bo();
+    assert_eq!(made.lock().unwrap().len(), 1, "it was tried");
+    assert_eq!(c.fake.calls(), [format!("add {BO}")]);
+    assert_eq!(
+        cs(&c.h.app).get_chat_id(),
+        DM,
+        "the call stays the 1:1 chat's"
+    );
+    assert!(!c.h.engine.calls.moved_from(DM));
+}
+
+#[test]
+fn a_call_that_ends_while_its_group_chat_is_made_rings_nobody() {
+    let c = CallHarness::new();
+    c.direct();
+    let made: Made = Arc::default();
+    let (m, calls) = (made.clone(), c.h.engine.calls.clone());
+    c.h.engine.calls.set_group_chats(move |members| {
+        m.lock().unwrap().push(members);
+        // The call is left while the chat service answers.
+        calls.command(CallCmd::Leave);
+        Box::pin(async { Ok((GROUP_CHAT.to_owned(), "Ada Example, Bo Example".to_owned())) })
+    });
+    c.invite_bo();
+    assert_eq!(made.lock().unwrap().len(), 1);
+    assert_eq!(c.fake.calls(), ["leave"]);
 }
 
 #[test]
