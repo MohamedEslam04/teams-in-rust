@@ -1831,6 +1831,9 @@ msgstr "عرض الكل ({})"
 msgid "Show less"
 msgstr "عرض أقل"
 
+msgid "Show more"
+msgstr "عرض المزيد"
+
 msgid "Meeting chat"
 msgstr "دردشة اجتماع"
 

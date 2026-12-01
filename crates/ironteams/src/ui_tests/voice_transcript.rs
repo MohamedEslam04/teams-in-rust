@@ -618,3 +618,53 @@ fn the_toggle_switches_to_teams_text_and_label_and_back() {
     assert_eq!(find_label(&h.app, WHISPER_LABEL).len(), 1);
     assert!(find_label(&h.app, LABEL).is_empty());
 }
+
+#[test]
+fn a_long_transcript_is_folded_under_show_more_and_a_short_one_is_not() {
+    let sentence =
+        "The release waits for the database move, and the team checks the numbers again.";
+    let cues: Vec<(i64, &str)> = (0..14).map(|i| (i * 2_000, sentence)).collect();
+    let h = open_with(
+        voice_row("7101", "0-voice-long", false),
+        "0-voice-long",
+        &cues,
+    );
+    let more = in_player(&h, "Show more");
+    assert_eq!(more.len(), 1, "a long transcript has Show more");
+    let folded = player_heights(&h.app)[0];
+    let widths: Vec<f32> = ElementHandle::find_by_element_type_name(&h.app, "VoicePlayer")
+        .map(|e| e.size().width)
+        .collect();
+    assert!(
+        widths[0] > 360.0,
+        "the transcript widens the bubble: {widths:?}"
+    );
+
+    click(&more[0]);
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+    assert_eq!(in_player(&h, "Show less").len(), 1);
+    let open = player_heights(&h.app)[0];
+    assert!(
+        open > folded + 20.0,
+        "Show more shows it all: {folded} -> {open}"
+    );
+
+    click(&in_player(&h, "Show less")[0]);
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+    assert_eq!(
+        player_heights(&h.app)[0],
+        folded,
+        "Show less folds it again"
+    );
+
+    let short = open_with(
+        voice_row("7102", "0-voice-short", false),
+        "0-voice-short",
+        &[(0, "The build is green again.")],
+    );
+    assert!(in_player(&short, "Show more").is_empty());
+}

@@ -119,6 +119,57 @@ export component PlayButton inherits Rectangle {
     }
 }
 
+// A transcript under a voice message: at most `fold-lines` lines until "Show more" is clicked
+// ("Show less" folds it again), so a long message is not a tall narrow column. Another message in
+// the same row starts folded.
+component TranscriptText inherits VerticalLayout {
+    in property <Tokens> c;
+    in property <styled-text> text;
+    in property <bool> rtl;
+    in property <string> key;
+    callback link-clicked(string);
+    property <length> line: Theme.font-body * 1.45;
+    property <length> fold: 5 * self.line;
+    // Longer than the fold by more than half a line: a last half line is not worth a button.
+    property <bool> long: body.preferred-height > self.fold + self.line / 2;
+    property <bool> open;
+    changed key => { self.open = false; }
+    spacing: 2px;
+    Rectangle {
+        clip: true;
+        preferred-width: body.preferred-width;
+        height: root.long && !root.open ? root.fold : body.preferred-height;
+        body := StyledText {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: self.preferred-height;
+            text: root.text;
+            default-color: root.c.fg;
+            default-font-size: Theme.font-body;
+            link-color: root.c.accent;
+            selectable: true;
+            horizontal-alignment: root.rtl ? right : left;
+            link-clicked(url) => { root.link-clicked(url); }
+        }
+    }
+    if root.long: HorizontalLayout {
+        alignment: start;
+        Text {
+            text: root.open ? @tr("Show less") : @tr("Show more");
+            color: root.c.accent;
+            font-size: Theme.font-small;
+            accessible-role: button;
+            accessible-label: self.text;
+            accessible-action-default => { root.open = !root.open; }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.open = !root.open; }
+            }
+        }
+    }
+}
+
 // One voice message. Its height follows its content: the player, then the transcript.
 export component VoicePlayer inherits Rectangle {
     in property <Tokens> c: Theme.content;
@@ -133,7 +184,8 @@ export component VoicePlayer inherits Rectangle {
     property <bool> teams-picked: can-switch && item.show-teams;
     property <bool> teams-shown: item.has-teams && (item.stt-state == "none" || item.stt-state == "queued" || item.stt-state == "failed" || teams-picked);
     min-width: 240px;
-    max-width: 360px;
+    // A transcript widens the bubble, so it takes fewer lines.
+    max-width: root.teams-shown || root.whisper-shown ? 520px : 360px;
     accessible-role: groupbox;
     accessible-label: @tr("Voice message, {}", VoiceStore.clock(item.duration-ms));
     VerticalLayout {
@@ -236,14 +288,11 @@ export component VoicePlayer inherits Rectangle {
         // pick over Whisper's.
         if root.teams-shown: VerticalLayout {
             spacing: 2px;
-            StyledText {
+            TranscriptText {
+                c: root.c;
                 text: root.item.teams-text;
-                min-width: 0px;
-                default-color: root.c.fg;
-                default-font-size: Theme.font-body;
-                link-color: root.c.accent;
-                selectable: true;
-                horizontal-alignment: root.item.rtl ? right : left;
+                rtl: root.item.rtl;
+                key: root.item.key;
             }
             Text {
                 text: @tr("Teams' transcript. It may miss words, English words inside Arabic in particular.");
@@ -285,14 +334,11 @@ export component VoicePlayer inherits Rectangle {
         // Whisper's text: an unsure part is a link to its start, which plays the message from there.
         if root.whisper-shown && !root.teams-picked: VerticalLayout {
             spacing: 2px;
-            whisper-text := StyledText {
+            TranscriptText {
+                c: root.c;
                 text: root.item.whisper-text;
-                min-width: 0px;
-                default-color: root.c.fg;
-                default-font-size: Theme.font-body;
-                link-color: root.c.accent;
-                selectable: true;
-                horizontal-alignment: root.item.rtl ? right : left;
+                rtl: root.item.rtl;
+                key: root.item.key;
                 link-clicked(url) => {
                     VoiceStore.seek(root.item.key, root.item.url, VoiceStore.mark-fraction(url, root.item.duration-ms));
                 }
