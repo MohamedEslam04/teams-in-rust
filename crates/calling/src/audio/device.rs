@@ -18,10 +18,12 @@ const PLAYOUT_PREFILL_FRAMES: usize = 3;
 /// Above this many queued frames the oldest audio is dropped.
 const PLAYOUT_MAX_FRAMES: usize = 10;
 /// How long the microphone may deliver nothing, or the speaker ask for nothing while it is given
-/// audio, before its stream counts as stopped and is opened again.
+/// audio, before its stream counts as stopped (and silence stands in for the microphone).
 const STALL: Duration = Duration::from_secs(1);
-/// How often a stopped device that did not open again is retried.
-const REOPEN_EVERY: Duration = Duration::from_secs(2);
+/// How long a stopped device waits before it is opened again, and between tries. Not at once: a
+/// Bluetooth headset switching profiles as the microphone opens pauses both streams for a second
+/// or two, and opening them again then would only start the switch over.
+const REOPEN_EVERY: Duration = Duration::from_secs(3);
 /// One frame's time: the pace of the silence that stands in for a stopped microphone.
 const FRAME_TIME: Duration = Duration::from_millis(20);
 
@@ -141,7 +143,7 @@ struct Watched<K> {
     open: OpenInput<K>,
     /// How long nothing may come before the stream counts as stopped.
     stall: Duration,
-    /// How often a stream that did not open again is retried.
+    /// How long a stopped stream waits before it is opened again, and between tries.
     retry: Duration,
     /// While the stream delivers nothing: when to try opening it again next.
     stalled: Option<Instant>,
@@ -161,7 +163,7 @@ impl<K: Send + 'static> Watched<K> {
     }
 
     /// The next frame: the stream's, or silence one frame time apart once it has delivered
-    /// nothing for `stall`, while it is opened again every `retry`.
+    /// nothing for `stall`, while it is opened again every `retry` from then on.
     async fn next_frame(&mut self) -> Frame {
         let wait = if self.stalled.is_some() {
             FRAME_TIME
@@ -180,15 +182,20 @@ impl<K: Send + 'static> Watched<K> {
             Err(_) => {}
         }
         let now = Instant::now();
-        if self.stalled.is_none() {
-            tracing::warn!(
-                "microphone delivered nothing for {:?}; sending silence and opening it again",
-                self.stall
-            );
-        }
-        if self.stalled.is_none_or(|at| now >= at) {
-            self.stalled = Some(now + self.retry);
-            self.reopen().await;
+        match self.stalled {
+            None => {
+                tracing::warn!(
+                    "microphone delivered nothing for {:?}; sending silence, and opening it again in {:?}",
+                    self.stall,
+                    self.retry
+                );
+                self.stalled = Some(now + self.retry);
+            }
+            Some(at) if now >= at => {
+                self.stalled = Some(now + self.retry);
+                self.reopen().await;
+            }
+            Some(_) => {}
         }
         vec![0; FRAME_SAMPLES]
     }
@@ -426,8 +433,8 @@ impl Output {
 }
 
 /// Tells a stopped output stream by its callback count: one that has not moved for `stall` while
-/// frames are written. A stream that never asks for audio again is reopened, and retried every
-/// `retry` while it does not come back.
+/// frames are written. A stream that does not ask for audio again within `retry` after that is
+/// opened again, and retried every `retry` while it does not come back.
 #[derive(Debug)]
 struct Heartbeat {
     stall: Duration,
@@ -460,19 +467,25 @@ impl Heartbeat {
             }
             return false;
         }
-        if now.saturating_duration_since(self.since) < self.stall
-            || self.retry_at.is_some_and(|at| now < at)
-        {
+        if now.saturating_duration_since(self.since) < self.stall {
             return false;
         }
-        if self.retry_at.is_none() {
-            tracing::warn!(
-                "speaker asked for no audio for {:?}; opening it again",
-                self.stall
-            );
+        match self.retry_at {
+            None => {
+                tracing::warn!(
+                    "speaker asked for no audio for {:?}; opening it again in {:?}",
+                    self.stall,
+                    self.retry
+                );
+                self.retry_at = Some(now + self.retry);
+                false
+            }
+            Some(at) if now >= at => {
+                self.retry_at = Some(now + self.retry);
+                true
+            }
+            Some(_) => false,
         }
-        self.retry_at = Some(now + self.retry);
-        true
     }
 }
 
@@ -595,8 +608,10 @@ mod tests {
 
     /// The speaker's stream stopped asking for audio (cpal only logs why): the frames written
     /// went into a buffer nobody played, and the call was silent to the end. A callback count
-    /// that has not moved for the stall while frames are written opens the speaker again, and
-    /// again every retry while it stays stopped; a moving count is a playing speaker.
+    /// that has not moved for the stall, and the wait after it, while frames are written opens
+    /// the speaker again, and again every wait while it stays stopped; a moving count is a
+    /// playing speaker (a Bluetooth headset's pause while it switches profiles stays within the
+    /// wait).
     #[test]
     fn a_speaker_whose_callbacks_stop_is_opened_again_and_retried() {
         let (stall, retry) = (Duration::from_secs(1), Duration::from_secs(2));
@@ -606,17 +621,25 @@ mod tests {
         // Playing: the count moves.
         assert!(!heart.reopen(5, at(20)));
         assert!(!heart.reopen(9, at(900)));
-        // Stopped at 9: not yet a second.
+        // Stopped at 9: not yet a second, then a second, then not yet the wait after it.
         assert!(!heart.reopen(9, at(1_800)));
-        assert!(heart.reopen(9, at(1_900)), "a second without a callback");
-        // Still stopped: retried every two seconds, not at every frame.
-        assert!(!heart.reopen(9, at(1_920)));
+        assert!(!heart.reopen(9, at(1_900)), "stopped: the wait starts");
         assert!(!heart.reopen(9, at(3_800)));
-        assert!(heart.reopen(9, at(3_900)));
+        assert!(
+            heart.reopen(9, at(3_900)),
+            "stopped for the stall and the wait"
+        );
+        // Still stopped: retried every wait, not at every frame.
+        assert!(!heart.reopen(9, at(3_920)));
+        assert!(!heart.reopen(9, at(5_800)));
+        assert!(heart.reopen(9, at(5_900)));
         // Playing again: nothing to do, and a new stall counts from the last callback.
-        assert!(!heart.reopen(10, at(4_000)));
-        assert!(!heart.reopen(10, at(4_900)));
-        assert!(heart.reopen(10, at(5_000)));
+        assert!(!heart.reopen(10, at(6_000)));
+        assert!(
+            !heart.reopen(10, at(7_000)),
+            "stopped again: the wait starts"
+        );
+        assert!(heart.reopen(10, at(9_000)));
     }
 
     /// A stand-in for a microphone stream: `frames` frames of ones, then nothing. The sender is
@@ -632,7 +655,8 @@ mod tests {
     /// The microphone's stream stopped delivering (an ALSA "snd_pcm_avail_delay I/O error", a
     /// headset unplugged): the capture waited for a frame forever, nothing went out any more,
     /// not even the silence sent while muted, and the service ends a call that sends no RTP. Once
-    /// stalled it gives silence and opens the device again, and the new stream's frames follow.
+    /// stalled it gives silence, opens the device again after the wait, and the new stream's
+    /// frames follow.
     #[tokio::test]
     async fn a_microphone_that_stops_gives_silence_and_is_opened_again() {
         let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -642,18 +666,24 @@ mod tests {
             // The first stream delivers one frame and stops; the one opened again delivers.
             fake_mic(if again { 5 } else { 1 })
         });
-        let stall = Duration::from_millis(50);
-        let mut mic = Watched::new(open, stall, Duration::from_secs(60)).unwrap();
-        assert_eq!(mic.next_frame().await, vec![1; FRAME_SAMPLES]);
+        let (stall, retry) = (Duration::from_millis(50), Duration::from_millis(40));
+        let mut mic = Watched::new(open, stall, retry).unwrap();
+        let (sound, silence) = (vec![1; FRAME_SAMPLES], vec![0; FRAME_SAMPLES]);
+        assert_eq!(mic.next_frame().await, sound);
         let asked = Instant::now();
-        assert_eq!(mic.next_frame().await, vec![0; FRAME_SAMPLES], "silence");
-        assert!(asked.elapsed() >= stall, "only once stalled");
+        let mut silent = 0;
+        loop {
+            let frame = mic.next_frame().await;
+            if frame == sound {
+                break;
+            }
+            assert_eq!(frame, silence);
+            silent += 1;
+            assert!(silent < 50, "never opened again");
+        }
+        assert!(silent >= 2, "silence until it is opened again: {silent}");
+        assert!(asked.elapsed() >= stall + retry, "{:?}", asked.elapsed());
         assert_eq!(opened.load(std::sync::atomic::Ordering::SeqCst), 2);
-        assert_eq!(
-            mic.next_frame().await,
-            vec![1; FRAME_SAMPLES],
-            "the new stream"
-        );
     }
 
     /// A microphone that cannot be opened again (unplugged, no other) keeps giving silence, one
@@ -668,7 +698,7 @@ mod tests {
             }
         });
         let stall = Duration::from_millis(30);
-        let mut mic = Watched::new(open, stall, Duration::from_secs(60)).unwrap();
+        let mut mic = Watched::new(open, stall, Duration::from_millis(30)).unwrap();
         let asked = Instant::now();
         for _ in 0..5 {
             assert_eq!(mic.next_frame().await, vec![0; FRAME_SAMPLES]);
