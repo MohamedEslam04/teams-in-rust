@@ -108,7 +108,7 @@ jobs:
         timeout-minutes: 20
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/ci-clippy/cgroup.procs >/dev/null
-          cargo clippy -p ironteams --bins -- -D warnings
+          cargo clippy -p ironteams --bins --timings -- -D warnings
       # The MCP server (the `mcp` crate's `server` feature), then the desktop binary with it
       # compiled in. The binary only: the GUI crate's test build is checked in `clippy-tests`.
       - name: Clippy, the MCP server
@@ -121,6 +121,14 @@ jobs:
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/ci-clippy/cgroup.procs >/dev/null
           cargo clippy -p ironteams --bins --features mcp -- -D warnings
+      # Where the build's time went, crate by crate (cargo --timings): open the HTML in a browser.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: timings-clippy
+          path: target/cargo-timings/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Clippy on the GUI crate's test build, on a runner of its own. Each of the GUI crate's clippy
   # passes takes about 7.5 minutes, and in the `clippy` job they ran one after another (17-25
@@ -160,7 +168,15 @@ jobs:
         timeout-minutes: 20
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/ci-clippy/cgroup.procs >/dev/null
-          cargo clippy -p ironteams --tests -- -D warnings
+          cargo clippy -p ironteams --tests --timings -- -D warnings
+      # Where the build's time went, crate by crate (cargo --timings): open the HTML in a browser.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: timings-clippy-tests
+          path: target/cargo-timings/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The Linux tests. The job is named `check` so test-build.yml restores this job's cache.
   check:
@@ -207,7 +223,7 @@ jobs:
         timeout-minutes: 35
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs >/dev/null
-          cargo test --workspace --no-run
+          cargo test --workspace --no-run --timings
       - name: Run the tests
         timeout-minutes: 15
         run: |
@@ -226,6 +242,14 @@ jobs:
           cargo nextest run -p mcp --features server --profile ci
       # How close the build and the tests came to the fence, and whether the kernel killed
       # anything in it (oom_kill).
+      # Where the build's time went, crate by crate (cargo --timings): open the HTML in a browser.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: timings-test-build
+          path: target/cargo-timings/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Memory used
         if: always()
         run: |
