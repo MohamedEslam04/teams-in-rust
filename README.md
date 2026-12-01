@@ -98,8 +98,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   - select across messages: press in a message and drag up or down past it, as in Teams on the web;
     Ctrl+C (or Copy text) copies them with a "Name, time" line before each. A click, Esc or typing
     clears it. Main chat, thread, split pane and pop-out
-  - reply with a voice message: choose Reply, then record; the quote goes with the voice message
-    (how Teams draws it is not yet confirmed live)
+  - reply with a voice message: choose Reply, then record (the reply stays shown above the
+    recorder); the quote goes with the voice message and shows above its player, here and in
+    Teams mobile
   - Markdown tables and quotes typed in the composer show as tables and quote lines, also in
     received messages; whatever is typed is sent and shown as typed (spaces, indentation,
     backslashes, `>_<`, `2*3*4`, list numbers), a message over about 28 KB is refused with its
@@ -253,6 +254,8 @@ whisper.cpp. New in 0.2.0-beta.4 (beta). The design is in
 - **One download, in Settings.** Settings › Speech to text checks that the computer can run it, then
   downloads the model once (about 874 MB) and times it, so the page can say how long a message takes
   on this machine. Nothing is downloaded without your click, and Remove deletes the files.
+- **Long transcripts.** A transcript longer than five lines is folded under Show more, and a voice
+  message with a transcript is drawn wider.
 - **Teams' preview.** Where Teams already made a transcript of a voice message, it shows at once,
   labelled as Teams' text; Transcribe replaces it with Whisper's.
 - **AI apps.** The MCP server can hand the same text to an AI app, only for conversations where you
