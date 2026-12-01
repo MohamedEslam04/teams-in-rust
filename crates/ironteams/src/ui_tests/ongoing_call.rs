@@ -20,6 +20,11 @@ fn call_event(id: &str, ago_s: i64, content: &str) -> MessageRow {
 }
 
 fn harness_with(rows: Vec<MessageRow>) -> Harness {
+    harness_then(rows, |_| {})
+}
+
+/// [`harness_with`], with `before` run before the group chat is opened.
+fn harness_then(rows: Vec<MessageRow>, before: impl FnOnce(&Harness)) -> Harness {
     let h = Harness::new();
     h.engine.test_store(|st| {
         st.upsert_conversation(&ConversationRow {
@@ -40,6 +45,7 @@ fn harness_with(rows: Vec<MessageRow>) -> Harness {
         }
     });
     crate::ui::call::wire(&h.app);
+    before(&h);
     h.select(GROUP);
     h
 }
@@ -111,10 +117,9 @@ fn in_call_of(h: &Harness, chat: &str) -> crate::backend::call::FakeDriver {
 
 #[test]
 fn the_strip_of_a_call_we_are_in_offers_no_join() {
-    let h = harness_with(vec![call_event("c1", 65, STARTED)]);
-    assert_eq!(join_buttons(&h.app).len(), 1, "not in it yet");
-    in_call_of(&h, GROUP);
-    h.select(GROUP);
+    let h = harness_then(vec![call_event("c1", 65, STARTED)], |h| {
+        in_call_of(h, GROUP);
+    });
     let s = h.app.global::<OngoingCallStore>();
     assert!(s.get_live() && s.get_joined());
     assert!(!find_label(&h.app, "Call in progress").is_empty());

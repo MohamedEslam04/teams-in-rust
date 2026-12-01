@@ -268,6 +268,9 @@ pub(crate) struct State {
     names_logged: bool,
     /// The call-like properties last logged, by conversation (kept across openings).
     captured: HashMap<String, String>,
+    /// How our call related to the strip drawn last: in it, or moved away from it
+    /// ([`Engine::push_ongoing`]); the tick draws the strip again when that changes.
+    ours: (bool, bool),
 }
 
 /// What tells one drawn strip from another, the timer aside.
@@ -367,6 +370,7 @@ impl Engine {
                 .filter(|_| !moved);
             s.live = ongoing.is_some();
             s.started_ms = ongoing.as_ref().and_then(|o| o.started_ms);
+            s.ours = (roster.is_some(), moved);
             ongoing
         };
         let people: Vec<OngoingPersonData> = match &ongoing {
@@ -479,9 +483,15 @@ impl Engine {
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 let Some(e) = weak.upgrade() else { return };
-                let (conv, live, started, due) = {
+                let (conv, live, started, due, ours) = {
                     let s = e.ongoing.lock().unwrap();
-                    (s.conv.clone(), s.live, s.started_ms, s.due(Instant::now()))
+                    (
+                        s.conv.clone(),
+                        s.live,
+                        s.started_ms,
+                        s.due(Instant::now()),
+                        s.ours,
+                    )
                 };
                 let open = {
                     let v = e.view.lock().unwrap();
@@ -491,8 +501,12 @@ impl Engine {
                     continue;
                 }
                 // In this conversation's call: people join and leave (drawn only on a change). Or
-                // our call just moved from it to a group chat: its strip goes.
-                if e.calls.roster_of(&conv).is_some() || e.calls.moved_from(&conv) {
+                // our call just ended, or moved from it to a group chat: the strip follows.
+                let now_ours = (
+                    e.calls.roster_of(&conv).is_some(),
+                    e.calls.moved_from(&conv),
+                );
+                if now_ours.0 || now_ours != ours {
                     e.push_ongoing();
                 }
                 if live && let Some(started) = started {
