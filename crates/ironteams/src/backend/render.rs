@@ -3,7 +3,7 @@
 use super::Engine;
 use super::avatar_placeholder::{self, Verdict};
 use super::msg_memo;
-use super::outbox::{PENDING_PREFIX, row_from_outbox};
+use super::outbox::{PENDING_PREFIX, row_from_outbox, without_sent_copies};
 use super::outsider::{Outsider, classify, is_guest_upn, tagged};
 use super::unread::{divider_index, open_at_divider, unread_after};
 use super::util::*;
@@ -1078,13 +1078,13 @@ impl Engine {
             let mut failed: HashSet<String> = HashSet::new();
             // Sent messages still waiting for their echo, then the outbox (queued, sending,
             // failed), oldest first: they follow the newest message, which an anchored window
-            // does not hold.
+            // does not hold. One whose server copy is stored already is not shown twice, and
+            // nothing keeps waiting for it.
             if !anchored {
-                rows.extend(
-                    pending
-                        .into_iter()
-                        .filter(|p| p.conversation_id == conv && p.parent_id == thread),
-                );
+                let mut extra: Vec<MessageRow> = pending
+                    .into_iter()
+                    .filter(|p| p.conversation_id == conv && p.parent_id == thread)
+                    .collect();
                 let target = match &thread {
                     Some(root) => format!("{conv};messageid={root}"),
                     None => conv.clone(),
@@ -1094,8 +1094,24 @@ impl Engine {
                     if item.state == OutboxState::Failed {
                         failed.insert(row.id.clone());
                     }
-                    rows.push(row);
+                    extra.push(row);
                 }
+                let (extra, sent) = without_sent_copies(&rows, extra, &self.me);
+                if !sent.is_empty() {
+                    tracing::info!(
+                        count = sent.len(),
+                        "chat: pending copies of sent messages left out"
+                    );
+                    for cmid in &sent {
+                        let _ = st.remove(cmid);
+                    }
+                    self.view
+                        .lock()
+                        .unwrap()
+                        .pending
+                        .retain(|(c, _)| !sent.contains(c));
+                }
+                rows.extend(extra);
             }
             let counts: HashMap<String, usize> = if is_channel && thread.is_none() {
                 rows.iter()
