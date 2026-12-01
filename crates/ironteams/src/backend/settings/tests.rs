@@ -552,14 +552,15 @@ fn the_speech_page_is_listed_after_storage_and_its_settings_are_found() {
             .collect::<Vec<_>>()
     };
     for word in ["transcribe", "whisper", "speech", "voice"] {
-        assert_eq!(on_speech(word).len(), 4, "{word}");
+        assert_eq!(on_speech(word).len(), 5, "{word}");
     }
+    assert_eq!(on_speech("dictate"), ["Dictation in the message box"]);
     assert_eq!(on_speech("speed test"), ["Run the speed test again"]);
     assert_eq!(on_speech("delete transcripts"), ["Delete transcripts"]);
     assert_eq!(on_speech("set up"), ["Download"]);
     assert_eq!(on_speech("uninstall"), ["Remove speech to text"]);
     // The page title is searched too.
-    assert_eq!(on_speech("speech to text").len(), 4);
+    assert_eq!(on_speech("speech to text").len(), 5);
 }
 
 #[test]

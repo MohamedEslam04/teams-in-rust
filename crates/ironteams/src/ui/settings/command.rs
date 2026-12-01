@@ -748,6 +748,15 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             push_local(w, &c);
             saved(w, r);
         }
+        // Settings > Speech to text "Dictation in the message box": the composer's button and
+        // Ctrl+Shift+S show only while it is on.
+        "dictation" => {
+            let mut c = shared.borrow_mut();
+            c.local.general.dictation = bit(arg);
+            let r = c.local.save_general();
+            push_local(w, &c);
+            saved(w, r);
+        }
         "check-now" => {
             let mut c = shared.borrow_mut();
             if c.env.hooks.updates.is_some() {

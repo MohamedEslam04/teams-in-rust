@@ -427,6 +427,10 @@ pub struct GeneralPrefs {
     /// Misspelled words in the message box get a red underline.
     #[serde(deserialize_with = "lenient")]
     pub check_spelling: bool,
+    /// Dictation in the message box (Ctrl+Shift+S, and a button next to the voice message's): a
+    /// preview, off until the user turns it on in Settings > Speech to text.
+    #[serde(deserialize_with = "lenient")]
+    pub dictation: bool,
     /// Quiet hours: no banners and no notification sound on this device.
     #[serde(deserialize_with = "lenient")]
     pub quiet_hours: QuietHoursPrefs,
@@ -478,6 +482,7 @@ impl Default for GeneralPrefs {
             banner_actions: true,
             notification_style: NotificationStyle::Cards,
             check_spelling: true,
+            dictation: false,
             quiet_hours: QuietHoursPrefs::default(),
             focus_until_ms: None,
             focus_duration: FocusDuration::default(),
@@ -904,6 +909,7 @@ mod tests {
             p.check_spelling,
             "spell check is on for files saved before it existed"
         );
+        assert!(!p.dictation, "dictation is off until it is turned on");
     }
 
     #[test]
@@ -984,6 +990,7 @@ mod tests {
             banner_actions: true,
             notification_style: NotificationStyle::System,
             check_spelling: false,
+            dictation: true,
             quiet_hours: QuietHoursPrefs {
                 enabled: true,
                 days: [true, true, true, true, true, false, false],

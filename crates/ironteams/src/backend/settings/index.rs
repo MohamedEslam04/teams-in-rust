@@ -270,6 +270,11 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "speech",
+        "Dictation in the message box",
+        "transcribe whisper speech voice dictate dictation speak type microphone",
+    ),
+    (
+        "speech",
         "Run the speed test again",
         "transcribe whisper speech voice speed test fast slow gpu",
     ),
