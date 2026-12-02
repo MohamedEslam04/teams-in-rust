@@ -577,16 +577,20 @@ fn the_speech_page_is_listed_after_storage_and_its_settings_are_found() {
             .map(|f| f.label)
             .collect::<Vec<_>>()
     };
-    for word in ["transcribe", "whisper", "speech", "voice"] {
-        assert_eq!(on_speech(word).len(), 5, "{word}");
+    for word in ["transcribe", "speech", "voice"] {
+        assert_eq!(on_speech(word).len(), 7, "{word}");
     }
+    assert_eq!(on_speech("whisper").len(), 6, "all but the key row");
+    // The engine rows (ElevenLabs) are found by their own words, and the page title finds all.
+    assert_eq!(on_speech("elevenlabs"), ["Engine", "ElevenLabs key"]);
+    assert_eq!(on_speech("api key"), ["ElevenLabs key"]);
     assert_eq!(on_speech("dictate"), ["Dictation in the message box"]);
     assert_eq!(on_speech("speed test"), ["Run the speed test again"]);
     assert_eq!(on_speech("delete transcripts"), ["Delete transcripts"]);
     assert_eq!(on_speech("set up"), ["Download"]);
     assert_eq!(on_speech("uninstall"), ["Remove speech to text"]);
     // The page title is searched too.
-    assert_eq!(on_speech("speech to text").len(), 5);
+    assert_eq!(on_speech("speech to text").len(), 7);
 }
 
 #[test]
