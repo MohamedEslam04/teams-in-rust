@@ -128,11 +128,21 @@ fn meeting_invitation(s: &CallSession, offer: &SdpBlob, modalities: &[Modality])
         return call_invitation(s, offer, &plain, false);
     }
     let mut inv = call_invitation(s, offer, modalities, false);
-    let media = &mut inv["mediaContent"];
+    describe_video(
+        &mut inv["mediaContent"],
+        &declared_video_mids(&sdp, modalities),
+    );
+    inv
+}
+
+/// Tells the media controller our video lines `mids`, each receive-only until the camera or a
+/// share switches it (`mediaDescriptions`), and seeds the send bandwidth
+/// (`applyChannelParameters`), as the web client and mautrix-teams join a meeting with video.
+fn describe_video(media: &mut Value, mids: &[String]) {
     media["mediaDescriptions"] = json!({
-        "descriptions": declared_video_mids(&sdp, modalities)
-            .into_iter()
-            .map(|mid| MediaDescription::receive_only(mid).wire())
+        "descriptions": mids
+            .iter()
+            .map(|mid| MediaDescription::receive_only(mid.as_str()).wire())
             .collect::<Vec<_>>(),
         "requestId": JOIN_REQUEST_ID,
     });
@@ -140,7 +150,6 @@ fn meeting_invitation(s: &CallSession, offer: &SdpBlob, modalities: &[Modality])
         "mids": ["*"],
         "mediaParameter": format!(r#"{{"sendSideBWSeed":{{"seedValueBitsPerSec":{SEND_BANDWIDTH_SEED}}}}}"#),
     }});
-    inv
 }
 
 /// The video mids a meeting join with `offer_sdp` and `modalities` declares in its
@@ -348,6 +357,24 @@ pub fn acceptance_body(s: &CallSession, modalities: &[Modality], answer: &SdpBlo
         "pstnContent": {"emergencyCallCountry": "", "platformName": "ironteams", "publicApiCall": false},
         "callKeepAliveInterval": null,
     }})
+}
+
+/// `POST <acceptance>` of a multi-party call's ring (a group chat's call): [`acceptance_body`] with
+/// our answer's video lines `mids` declared as a meeting join declares its own
+/// ([`describe_video`]; none declared when `mids` is empty). The media server of such a call
+/// closed every video and sharing line of a participant that accepted with `Audio` alone and
+/// no descriptions (live 2026-12-02), as it does for a meeting join without them. UNVERIFIED live.
+pub fn participant_acceptance_body(
+    s: &CallSession,
+    modalities: &[Modality],
+    answer: &SdpBlob,
+    mids: &[String],
+) -> Value {
+    let mut b = acceptance_body(s, modalities, answer);
+    if !mids.is_empty() {
+        describe_video(&mut b["callAcceptance"]["mediaContent"], mids);
+    }
+    b
 }
 
 /// `POST <acceptance>` with OUR offer as `mediaContent` (UNVERIFIED). The acceptance's media
