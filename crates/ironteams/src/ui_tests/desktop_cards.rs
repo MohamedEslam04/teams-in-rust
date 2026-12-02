@@ -6,7 +6,7 @@
 use super::*;
 use crate::CardHost;
 use crate::desktop_cards::host::{self, Core};
-use crate::desktop_cards::protocol::{Action, Card, FromHost, Kind, ToHost};
+use crate::desktop_cards::protocol::{Action, Card, FromHost, Kind, MentionItem, ToHost};
 use i_slint_backend_testing::AccessibleRole;
 use std::time::Duration;
 
@@ -456,6 +456,271 @@ fn the_wheel_scrolls_a_long_message_on_the_desktop_card() {
         "the wheel neither opens nor closes the card"
     );
     assert_eq!(cards(&core), 1);
+}
+
+fn reply_boxes(h: &CardHost) -> Vec<ElementHandle> {
+    settle();
+    let mut boxes: Vec<_> =
+        ElementHandle::find_by_element_id(h, "MessageToast::reply-input").collect();
+    boxes.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+    boxes
+}
+
+fn type_in(h: &CardHost, text: &str) {
+    for ch in text.chars() {
+        h.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: ch.into() });
+        h.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: ch.into() });
+    }
+    settle();
+}
+
+fn press(h: &CardHost, key: Key) {
+    h.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+    h.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    settle();
+}
+
+const SARA: &str = "8:orgid:00000000-0000-0000-0000-000000000003";
+
+/// `n` suggestions, Sara Hassan first.
+fn people(n: usize) -> Vec<MentionItem> {
+    (0..n)
+        .map(|i| MentionItem {
+            id: if i == 0 {
+                SARA.into()
+            } else {
+                format!("8:orgid:{i}")
+            },
+            name: if i == 0 {
+                "Sara Hassan".into()
+            } else {
+                format!("Person {i}")
+            },
+            initials: "SH".into(),
+            color: 0x5b5fc7,
+            kind: "person".into(),
+            ..MentionItem::default()
+        })
+        .collect()
+}
+
+/// The topmost y of the elements with this label (a row has its label on more than one element).
+fn top_of(h: &CardHost, label: &str) -> f32 {
+    let found = labelled(h, label);
+    assert!(!found.is_empty(), "'{label}' is shown");
+    found
+        .iter()
+        .map(|e| e.absolute_position().y)
+        .fold(f32::MAX, f32::min)
+}
+
+fn queries(sent: &Sent) -> Vec<(u32, String)> {
+    actions(sent)
+        .into_iter()
+        .filter_map(|(id, a)| match a {
+            Action::MentionQuery { query } => Some((id, query)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The reply box of a card on the desktop asks the app for the people of its chat, shows what
+/// the app answers, a pick inserts `@Name ` and tells the app, and the reply carries the card's
+/// number. The list opens above the box, where the small window has no room: the window grows
+/// while it is open, so the first row is not cut off at the top.
+#[test]
+fn the_reply_box_of_a_desktop_card_offers_mentions_and_the_window_grows_for_the_list() {
+    let (h, core, sent) = host();
+    show(&core, message(11));
+    let closed = host::wanted_size(&h).1;
+    click(&reply_boxes(&h)[0]);
+    type_in(&h, "hi @sa");
+    let asked = queries(&sent);
+    assert_eq!(asked.last(), Some(&(11, "sa".to_string())), "{asked:?}");
+    assert!(asked.iter().all(|(id, _)| *id == 11));
+
+    // Eight people: the biggest list.
+    assert!(!host::apply(
+        &core,
+        ToHost::MentionItems {
+            id: 11,
+            items: people(8)
+        }
+    ));
+    settle();
+    let first = top_of(&h, "Sara Hassan");
+    assert!(first >= 0.0, "the list is not cut off at the top: {first}");
+    let open = host::wanted_size(&h).1;
+    assert!(
+        open > closed + 100.0,
+        "grown for the list: {open} vs {closed}"
+    );
+    assert_eq!(h.global::<crate::MessageToastStore>().get_picker_card(), 11);
+
+    // Escape closes only the list; the window shrinks back and the card stays.
+    press(&h, Key::Escape);
+    assert_eq!(cards(&core), 1);
+    near(host::wanted_size(&h).1, closed, "the window shrinks back");
+    assert_eq!(h.global::<crate::MessageToastStore>().get_picker_card(), -1);
+
+    // Typing on opens it again; Down and Enter pick the second row.
+    type_in(&h, "x");
+    assert!(top_of(&h, "Sara Hassan") >= 0.0);
+    press(&h, Key::DownArrow);
+    press(&h, Key::Return);
+    let last = actions(&sent).pop().unwrap();
+    assert_eq!(
+        last,
+        (
+            11,
+            Action::MentionPick {
+                mri: "8:orgid:1".into()
+            }
+        )
+    );
+    near(
+        host::wanted_size(&h).1,
+        closed,
+        "picked: the list is closed",
+    );
+
+    // Enter on the closed list sends; the picked name is in the text.
+    press(&h, Key::Return);
+    let acts = actions(&sent);
+    assert_eq!(
+        acts[acts.len() - 2..],
+        [
+            (
+                11,
+                Action::Reply {
+                    text: "hi @Person 1 ".into()
+                }
+            ),
+            (11, Action::Closed)
+        ],
+        "{acts:?}"
+    );
+}
+
+/// Backspace after a picked name removes the whole name; picks and the list belong to the card
+/// that asked, and go when it closes.
+#[test]
+fn a_desktop_cards_list_belongs_to_the_card_that_asked_and_goes_with_it() {
+    let (h, core, sent) = host();
+    show(&core, message(11));
+    show(&core, message(12));
+    let boxes = reply_boxes(&h);
+    assert_eq!(boxes.len(), 2);
+    click(&boxes[1]);
+    type_in(&h, "@");
+    assert_eq!(queries(&sent).last(), Some(&(12, String::new())));
+
+    // The answer to a card that did not ask last is late: nothing shown.
+    host::apply(
+        &core,
+        ToHost::MentionItems {
+            id: 11,
+            items: people(3),
+        },
+    );
+    settle();
+    assert!(labelled(&h, "Sara Hassan").is_empty());
+    host::apply(
+        &core,
+        ToHost::MentionItems {
+            id: 12,
+            items: people(8),
+        },
+    );
+    settle();
+    top_of(&h, "Sara Hassan");
+    assert!(host::wanted_size(&h).1 > 0.0);
+
+    // Pick, then one Backspace takes the whole name away and the box drops its picks.
+    press(&h, Key::Return);
+    assert_eq!(
+        actions(&sent).last(),
+        Some(&(12, Action::MentionPick { mri: SARA.into() }))
+    );
+    press(&h, Key::Backspace);
+    let mut texts: Vec<_> = ElementHandle::find_by_element_id(&h, "MentionInput::input").collect();
+    texts.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+    assert_eq!(texts[1].accessible_value().as_deref(), Some(""));
+    assert_eq!(actions(&sent).last(), Some(&(12, Action::MentionDrop)));
+
+    // The card closes with its list open: its room goes with it.
+    type_in(&h, "@");
+    host::apply(
+        &core,
+        ToHost::MentionItems {
+            id: 12,
+            items: people(8),
+        },
+    );
+    settle();
+    assert_eq!(h.global::<crate::MessageToastStore>().get_picker_card(), 12);
+    assert!(!host::apply(&core, ToHost::Dismiss { id: 12 }));
+    settle();
+    host::wanted_size(&h);
+    let s = h.global::<crate::MessageToastStore>();
+    assert_eq!((s.get_picker_card(), s.get_picker_room()), (-1, 0.0));
+    assert_eq!(core.items.row_count(), 0, "the list went with the card");
+}
+
+#[test]
+fn a_reply_boxs_commands_name_their_card_and_nothing_else_is_a_mention() {
+    use crate::desktop_cards::host::mention_action;
+    assert_eq!(
+        mention_action("mention-query", "card:4\t4\tsa"),
+        Some((4, Action::MentionQuery { query: "sa".into() }))
+    );
+    assert_eq!(
+        mention_action("mention-query", "card:4\t4\t"),
+        Some((
+            4,
+            Action::MentionQuery {
+                query: String::new()
+            }
+        ))
+    );
+    assert_eq!(
+        mention_action("mention-pick", "card:4\t8:orgid:1"),
+        Some((
+            4,
+            Action::MentionPick {
+                mri: "8:orgid:1".into()
+            }
+        ))
+    );
+    assert_eq!(
+        mention_action("mention-drop", "card:4"),
+        Some((4, Action::MentionDrop))
+    );
+    // Not a card's box, a broken argument, another command: ignored.
+    assert_eq!(mention_action("mention-query", "toast\t4\tsa"), None);
+    assert_eq!(mention_action("mention-query", "card:4"), None);
+    assert_eq!(mention_action("mention-query", ""), None);
+    assert_eq!(mention_action("mention-pick", "card:4"), None);
+    assert_eq!(mention_action("mention-drop", "card:x"), None);
+    assert_eq!(mention_action("new-chat-open", "card:4"), None);
+}
+
+#[test]
+fn a_late_or_unknown_list_is_ignored() {
+    let (_h, core, _) = host();
+    // No card at all, and a card that was never shown: nothing to draw it in.
+    assert!(!host::apply(
+        &core,
+        ToHost::MentionItems {
+            id: 99,
+            items: people(2)
+        }
+    ));
+    assert_eq!(core.items.row_count(), 0);
 }
 
 #[test]

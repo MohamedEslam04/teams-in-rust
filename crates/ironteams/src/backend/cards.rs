@@ -10,7 +10,7 @@
 use super::banner::{self, Pending, Route, Source, Where};
 use super::{CalCmd, Cmd, Engine, ListsCmd};
 use crate::desktop_cards::client::{self, Handler};
-use crate::desktop_cards::protocol::{Action, Card, Kind};
+use crate::desktop_cards::protocol::{self, Action, Card, Kind};
 use crate::support::quiet::Decision;
 use appearance::NotificationStyle;
 use std::sync::Arc;
@@ -121,18 +121,55 @@ impl Engine {
             can_mute: p.can_mute,
             can_join: false,
         };
+        let on_action = self.message_handler(
+            card.id,
+            p.conversation.clone(),
+            p.target.clone(),
+            p.message.clone(),
+        );
+        let e = self.clone();
+        self.card_or_system(Source::Message, card, on_action, move || e.show_banner(p));
+    }
+
+    /// What the user does with a message card `id` (about chat `conv`; a reply goes to `target`,
+    /// a reaction to `msg`). Its reply box has @mentions: the picks are kept under the card's own
+    /// box ([`protocol::mention_box`]), so two cards never share them, and are used up by its
+    /// reply or dropped with the card.
+    pub(super) fn message_handler(
+        self: &Arc<Self>,
+        id: u32,
+        conv: String,
+        target: String,
+        msg: String,
+    ) -> Handler {
         let rt = tokio::runtime::Handle::current();
         let e = self.clone();
-        let (conv, target, msg) = (p.conversation.clone(), p.target.clone(), p.message.clone());
-        let on_action: Handler = Box::new(move |a| {
+        Box::new(move |a| {
             let (e, conv, target, msg) = (e.clone(), conv.clone(), target.clone(), msg.clone());
+            let mbox = protocol::mention_box(id);
             match a {
                 Action::Reply { text } => {
+                    // Taken here, on the host's reader thread: the card's `Closed` follows at
+                    // once and drops what is left.
+                    let picked = e.take_box_mentions(&mbox);
                     rt.spawn(async move {
-                        if let Err(err) = e.quick_reply(&target, &text).await {
+                        if let Err(err) = e.quick_reply_with(&target, &text, &picked).await {
                             tracing::warn!(%err, "card: could not send the reply");
                         }
                     });
+                }
+                Action::MentionQuery { query } => {
+                    rt.spawn(async move {
+                        if let Err(err) = e.mention_query_for_card(id, &conv, &query).await {
+                            tracing::warn!(%err, "card: could not list the people to mention");
+                        }
+                    });
+                }
+                Action::MentionPick { mri } => {
+                    e.mention_pick(&format!("{mbox}\t{mri}"));
+                }
+                Action::MentionDrop | Action::Closed => {
+                    e.take_box_mentions(&mbox);
                 }
                 Action::React { key } => {
                     rt.spawn(async move {
@@ -155,9 +192,7 @@ impl Engine {
                 Action::Settings => e.ui.show_settings("notifications"),
                 _ => {}
             }
-        });
-        let e = self.clone();
-        self.card_or_system(Source::Message, card, on_action, move || e.show_banner(p));
+        })
     }
 
     /// A calendar reminder or start notice as a desktop card (Join for a Teams meeting, Snooze
@@ -354,5 +389,179 @@ impl Engine {
         });
         self.card_or_system(Source::Message, card, on_action, system);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::desktop_cards::protocol::MentionItem;
+    use std::sync::atomic::Ordering;
+    use store::{ConvKind, ConversationRow, UserRow};
+
+    const GROUP: &str = "19:grp@thread.v2";
+    const SARA: &str = "8:orgid:00000000-0000-0000-0000-000000000003";
+    const AHMED: &str = "8:orgid:00000000-0000-0000-0000-000000000002";
+
+    /// An engine on an in-memory store with a group chat of three, no network.
+    fn engine() -> Arc<Engine> {
+        i_slint_backend_testing::init_no_event_loop();
+        let window = crate::AppWindow::new().unwrap();
+        let ui = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(&window));
+        let store = store::Store::open_in_memory().unwrap();
+        store
+            .upsert_conversation(&ConversationRow {
+                id: GROUP.into(),
+                kind: ConvKind::Group,
+                title: "Backend".into(),
+                team_id: None,
+                team_name: None,
+                last_activity_ms: 1,
+                last_preview: String::new(),
+                unread: false,
+                favorite: false,
+                read_horizon_ms: 0,
+            })
+            .unwrap();
+        for (mri, name) in [(SARA, "Sara Hassan"), (AHMED, "Ahmed Ali")] {
+            store
+                .upsert_user(&UserRow {
+                    mri: mri.into(),
+                    display_name: name.into(),
+                    email: None,
+                    avatar: None,
+                    updated_ms: 1,
+                })
+                .unwrap();
+        }
+        let client = teams_proto::Client::offline("test").unwrap();
+        let e = Engine::new(
+            client,
+            store,
+            session::Config::default(),
+            ui,
+            "8:me".into(),
+            "Me".into(),
+        );
+        e.offline.store(true, Ordering::Relaxed);
+        e.connected.store(false, Ordering::Relaxed);
+        e.test_set_members(GROUP, &["8:me", SARA, AHMED]);
+        e
+    }
+
+    /// Lets the tasks the handler spawned run (the test's runtime has one thread).
+    async fn settle() {
+        for _ in 0..30 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    fn names(items: &[MentionItem]) -> Vec<&str> {
+        items.iter().map(|i| i.name.as_str()).collect()
+    }
+
+    fn sent(e: &Engine) -> Vec<store::OutboxItem> {
+        e.store.lock().unwrap().outbox_for(GROUP).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_cards_reply_box_is_offered_the_people_of_its_chat_not_the_windows_picker() {
+        let e = engine();
+        let id = client::next_id();
+        let card = e.message_handler(id, GROUP.into(), GROUP.into(), "m".into());
+        card(Action::MentionQuery { query: "sa".into() });
+        settle().await;
+        let lists = client::test_sent_items(id);
+        assert_eq!(lists.len(), 1, "one answer for the one query");
+        assert_eq!(names(&lists[0]), ["Sara Hassan"]);
+        assert_eq!(lists[0][0].id, SARA);
+        assert_eq!(lists[0][0].initials, "SH");
+        assert_eq!(lists[0][0].kind, "person");
+        // No @query: everyone of the chat, and "Everyone".
+        card(Action::MentionQuery {
+            query: String::new(),
+        });
+        settle().await;
+        let all = client::test_sent_items(id).pop().unwrap();
+        assert!(names(&all).contains(&"Everyone"), "{:?}", names(&all));
+        assert!(names(&all).contains(&"Ahmed Ali"), "{:?}", names(&all));
+    }
+
+    #[tokio::test]
+    async fn a_card_reply_sends_its_picks_as_real_mentions_and_uses_up_only_its_own() {
+        let e = engine();
+        let (a, b) = (client::next_id(), client::next_id());
+        let card_a = e.message_handler(a, GROUP.into(), GROUP.into(), "m".into());
+        let card_b = e.message_handler(b, GROUP.into(), GROUP.into(), "m".into());
+        // Each card asks and picks in turn, as a user does.
+        card_a(Action::MentionQuery { query: "sa".into() });
+        settle().await;
+        card_a(Action::MentionPick { mri: SARA.into() });
+        card_b(Action::MentionQuery { query: "ah".into() });
+        settle().await;
+        card_b(Action::MentionPick { mri: AHMED.into() });
+        let mbox = protocol::mention_box;
+        assert_eq!(e.test_picked(&mbox(b)).1, ["Ahmed Ali"]);
+
+        card_b(Action::Reply {
+            text: "@Ahmed Ali have a look".into(),
+        });
+        settle().await;
+        let q = sent(&e);
+        assert_eq!(q.len(), 1, "the reply is queued for the card's chat");
+        assert!(
+            q[0].html.contains("Ahmed Ali") && q[0].html.contains("itemtype"),
+            "{}",
+            q[0].html
+        );
+        let property = q[0].mentions.clone().expect("a mentions property");
+        assert!(property.contains(AHMED), "{property}");
+        assert!(!property.contains(SARA), "{property}");
+
+        // B's picks are used up; A's are still there for A's reply.
+        assert!(e.test_picked(&mbox(b)).1.is_empty());
+        assert_eq!(e.test_picked(&mbox(a)).1, ["Sara Hassan"]);
+        // The card's Closed that follows its reply changes nothing for A.
+        card_b(Action::Closed);
+        assert_eq!(e.test_picked(&mbox(a)).1.len(), 1);
+        card_a(Action::Reply {
+            text: "@Sara Hassan ok".into(),
+        });
+        settle().await;
+        let property = sent(&e)[1].mentions.clone().unwrap();
+        assert!(property.contains(SARA) && !property.contains(AHMED));
+    }
+
+    #[tokio::test]
+    async fn the_picks_of_a_card_go_when_its_box_is_emptied_or_the_card_closes() {
+        let e = engine();
+        let id = client::next_id();
+        let card = e.message_handler(id, GROUP.into(), GROUP.into(), "m".into());
+        let pick = |mri: &str| card(Action::MentionPick { mri: mri.into() });
+        e.test_offer_mention(SARA, "Sara Hassan");
+        pick(SARA);
+        assert_eq!(e.test_picked(&protocol::mention_box(id)).1.len(), 1);
+        card(Action::MentionDrop);
+        assert!(e.test_picked(&protocol::mention_box(id)).1.is_empty());
+        pick(SARA);
+        card(Action::Closed);
+        assert!(e.test_picked(&protocol::mention_box(id)).1.is_empty());
+        // The reply of a card that never picked anyone is a plain reply.
+        card(Action::Reply { text: "hi".into() });
+        settle().await;
+        assert_eq!(sent(&e)[0].mentions, None);
+    }
+
+    #[tokio::test]
+    async fn a_reply_with_no_pick_in_a_card_that_could_not_ask_stays_a_plain_message() {
+        let e = engine();
+        let card = e.message_handler(client::next_id(), GROUP.into(), GROUP.into(), "m".into());
+        card(Action::Reply {
+            text: "@Sara not picked".into(),
+        });
+        settle().await;
+        let q = sent(&e);
+        assert_eq!(q.len(), 1);
+        assert_eq!(q[0].mentions, None);
     }
 }

@@ -54,6 +54,15 @@ export global MessageToastStore {
     in-out property <[ToastCard]> toasts;
     // Square cards without the shadow: the card host's opaque window (X11, Windows, macOS).
     in-out property <bool> square: false;
+    // Each card's reply box keeps its picked @mentions under its own name, `card:<id>` (the card
+    // host: two cards never share picks); false: one name, `toast`, for the cards in the window.
+    in-out property <bool> per-card-boxes: false;
+    // The card whose @mention list is open (-1: none) and how far the list reaches above the
+    // stack. The card host's window grows by it, since the list opens above the reply box.
+    in-out property <int> picker-card: -1;
+    in-out property <length> picker-room: 0px;
+    // The list of a card opened, changed its size or closed: the card host places its window again.
+    callback picker-changed();
     // The text typed in the reply box, for the card's `target`.
     callback reply(string, string);
     // The chat of a card was clicked.
@@ -461,7 +470,7 @@ export component MessageToast inherits Rectangle {
                     reply-input := MentionInput {
                         horizontal-stretch: 1;
                         fg: Fixed.white;
-                        mention-box: "toast";
+                        mention-box: MessageToastStore.per-card-boxes ? "card:" + root.card.id : "toast";
                         mention-conv: root.card.conversation;
                         // The list starts at the card's left edge, not the box's, so it stays in the card.
                         picker-x: -20px;
@@ -469,6 +478,8 @@ export component MessageToast inherits Rectangle {
                         accepted => { reply-box.submit(); }
                         edited => { root.busy = self.text != ""; }
                         changed has-focus => { root.busy = self.has-focus || self.text != ""; }
+                        changed picker-open => { reply-box.sync-picker(); }
+                        changed picker-height => { reply-box.sync-picker(); }
                     }
                     Rectangle {
                         width: 32px;
@@ -501,6 +512,19 @@ export component MessageToast inherits Rectangle {
                     vertical-alignment: center;
                     overflow: elide;
                     accessible-role: none;
+                }
+                // The card host's window has no room above the stack for the list: it asks for the
+                // height the list reaches above the top of the stack (`root.y` is this card's place
+                // in it, the box's place in the card is the difference of the window positions).
+                function sync-picker() {
+                    if reply-input.picker-open {
+                        MessageToastStore.picker-card = root.card.id;
+                        MessageToastStore.picker-room = max(0px, reply-input.picker-height + 4px - (root.y + reply-input.absolute-position.y - root.absolute-position.y));
+                    } else if MessageToastStore.picker-card == root.card.id {
+                        MessageToastStore.picker-card = -1;
+                        MessageToastStore.picker-room = 0px;
+                    }
+                    MessageToastStore.picker-changed();
                 }
                 function submit() {
                     if reply-input.text != "" {
@@ -576,7 +600,9 @@ export component CardHost inherits Window {
     // Around the stack, for the shadow; none for square cards in an opaque window.
     out property <length> pad: MessageToastStore.square ? 0px : 16px;
     out property <length> wanted-width: 340px + 2 * root.pad;
-    out property <length> wanted-height: MessageToastStore.toasts.length == 0 ? 0px : cards.height + 2 * root.pad;
+    // While a card's @mention list is open the window is taller by `picker-room`: the list opens
+    // above the reply box and the stack stays at the bottom.
+    out property <length> wanted-height: MessageToastStore.toasts.length == 0 ? 0px : cards.height + 2 * root.pad + MessageToastStore.picker-room;
     title: "IronTeams notifications";
     no-frame: true;
     always-on-top: true;
@@ -584,6 +610,6 @@ export component CardHost inherits Window {
     default-font-size: 14px * Theme.font-scale;
     cards := MessageToasts {
         x: root.pad;
-        y: root.pad;
+        y: root.pad + MessageToastStore.picker-room;
     }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::desktop_cards::protocol::MentionItem;
 
 impl Engine {
     // ---- 6.1 @mentions -------------------------------------------------------
@@ -8,6 +9,29 @@ impl Engine {
     /// open chat; [`mentions::NEW_CHAT_CONV`]: the people picked in New chat's To: field;
     /// [`mentions::FORWARD_CONV`]: the people of the recipients chosen in Forward).
     pub(super) async fn mention_query(self: &Arc<Self>, q: String) -> anyhow::Result<()> {
+        self.mention_query_to(q, None).await
+    }
+
+    /// [`Engine::mention_query`] for the reply box of a desktop card: the suggestions go to the
+    /// card host (`card`) and not to the window's picker.
+    pub(in super::super) async fn mention_query_for_card(
+        self: &Arc<Self>,
+        card: u32,
+        conv: &str,
+        query: &str,
+    ) -> anyhow::Result<()> {
+        let q = format!(
+            "{}{MENTION_SEP}{conv}{MENTION_SEP}{query}",
+            crate::desktop_cards::protocol::mention_box(card)
+        );
+        self.mention_query_to(q, Some(card)).await
+    }
+
+    async fn mention_query_to(
+        self: &Arc<Self>,
+        q: String,
+        card: Option<u32>,
+    ) -> anyhow::Result<()> {
         let (conv, q) = match scoped_query(&q) {
             Some((_, conv, query)) if !conv.is_empty() => (Some(conv.to_owned()), query.to_owned()),
             Some((_, _, query)) => (self.current_chat(), query.to_owned()),
@@ -45,7 +69,7 @@ impl Engine {
         if self.people.lock().unwrap().mention_seq != seq {
             return Ok(());
         }
-        self.set_candidates(list.clone());
+        self.set_candidates_for(list.clone(), card);
         if wants_search && let Ok(found) = self.client.search_people(&self.me, q.trim()).await {
             let p = self.people.lock().unwrap();
             if p.mention_seq == seq {
@@ -58,7 +82,7 @@ impl Engine {
                     }
                 }
                 drop(p);
-                self.set_candidates(list);
+                self.set_candidates_for(list, card);
             }
         }
         Ok(())
@@ -183,30 +207,51 @@ impl Engine {
         Ok((list, any_search))
     }
 
-    /// Stores the candidate list and shows it in the picker.
-    pub(super) fn set_candidates(self: &Arc<Self>, list: Vec<Entry>) {
+    /// Stores the candidate list and shows it: in the window's picker, or (`card`) in the reply
+    /// box of that desktop card, which the card host draws.
+    pub(super) fn set_candidates_for(self: &Arc<Self>, list: Vec<Entry>, card: Option<u32>) {
+        let subtitle = |e: &Entry| -> String {
+            match e.kind {
+                MentionKind::Everyone => "Everyone in this chat".into(),
+                MentionKind::Team => "Team".into(),
+                MentionKind::Channel => "Channel".into(),
+                MentionKind::Tag => self.tag_subtitle(&e.mri),
+                _ => String::new(),
+            }
+        };
+        let kind = |e: &Entry| match e.kind {
+            MentionKind::Everyone => "everyone",
+            MentionKind::Team => "team",
+            MentionKind::Channel => "channel",
+            MentionKind::Tag => "tag",
+            _ => "person",
+        };
+        if let Some(card) = card {
+            let items = list
+                .iter()
+                .map(|e| MentionItem {
+                    id: e.mri.clone(),
+                    name: e.name.clone(),
+                    subtitle: subtitle(e),
+                    initials: crate::data::initials(&e.name),
+                    color: crate::data::color_for(&e.mri),
+                    kind: kind(e).into(),
+                })
+                .collect();
+            self.people.lock().unwrap().candidates = list;
+            crate::desktop_cards::client::mention_items(card, items);
+            return;
+        }
         let data: Vec<PersonData> = list
             .iter()
             .map(|e| PersonData {
                 id: e.mri.clone(),
                 name: e.name.clone(),
-                subtitle: match e.kind {
-                    MentionKind::Everyone => "Everyone in this chat".into(),
-                    MentionKind::Team => "Team".into(),
-                    MentionKind::Channel => "Channel".into(),
-                    MentionKind::Tag => self.tag_subtitle(&e.mri),
-                    _ => String::new(),
-                },
+                subtitle: subtitle(e),
                 avatar: matches!(e.kind, MentionKind::Person)
                     .then(|| self.avatar(&e.mri))
                     .flatten(),
-                kind: match e.kind {
-                    MentionKind::Everyone => "everyone",
-                    MentionKind::Team => "team",
-                    MentionKind::Channel => "channel",
-                    MentionKind::Tag => "tag",
-                    _ => "person",
-                },
+                kind: kind(e),
                 presence: String::new(),
             })
             .collect();
@@ -267,7 +312,7 @@ impl Engine {
 
     /// A suggestion picked: kept for the box it was picked in ([`scoped_pick`]), else for the open
     /// chat's composer.
-    pub(super) fn mention_pick(&self, arg: &str) {
+    pub(in super::super) fn mention_pick(&self, arg: &str) {
         let (mbox, id) = scoped_pick(arg).unwrap_or(("", arg));
         let mut p = self.people.lock().unwrap();
         let Some(e) = p.candidates.iter().find(|e| e.mri == id).cloned() else {
