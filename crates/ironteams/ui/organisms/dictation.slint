@@ -11,6 +11,11 @@ import { VoiceStore } from "../molecules/voice_player.slint";
 export global DictationStore {
     // "idle" | "starting" | "listening" | "finishing"
     in property <string> state: "idle";
+    // What the stop waits for (backend/dictation/cloud.rs): "listening", "uploading" (to
+    // ElevenLabs, `progress` percent), "transcribing", "whisper" (the fallback on this computer),
+    // or empty.
+    in property <string> phase;
+    in property <int> progress;
     in property <int> elapsed-ms;
     // The microphone's level, 0 to 1.
     in property <float> level;
@@ -29,6 +34,9 @@ export component DictationPanel inherits Rectangle {
     property <bool> listening: DictationStore.state == "listening";
     property <bool> finishing: DictationStore.state == "finishing";
     property <string> status: DictationStore.state == "starting" ? @tr("Starting dictation…")
+        : DictationStore.phase == "uploading" ? @tr("Sending to ElevenLabs… {}%", clamp(DictationStore.progress, 0, 100))
+        : DictationStore.phase == "transcribing" ? @tr("Transcribing…")
+        : DictationStore.phase == "whisper" ? @tr("ElevenLabs failed: using Whisper on this computer…")
         : root.finishing ? (DictationStore.left == 1 ? @tr("Finishing: 1 part left") : @tr("Finishing: {} parts left", DictationStore.left))
         : @tr("Listening");
     background: Theme.panel;
@@ -92,7 +100,8 @@ export component DictationPanel inherits Rectangle {
                 }
                 Rectangle { horizontal-stretch: 1; }
             }
-            Text {
+            // The hint is for before the stop; while it sends, the status line says what happens.
+            if DictationStore.preview != "" || !root.finishing: Text {
                 text: DictationStore.preview != "" ? DictationStore.preview : @tr("Speak, then press Ctrl+Shift+S: the text goes into the box. Esc cancels.");
                 color: DictationStore.preview != "" ? Theme.fg : Theme.fg-subtle;
                 font-size: 13px * Theme.font-scale;

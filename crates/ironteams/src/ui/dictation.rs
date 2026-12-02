@@ -14,6 +14,8 @@ impl UiHandle {
         self.run(move |w: AppWindow| {
             let s = w.global::<DictationStore>();
             s.set_state(v.state.into());
+            s.set_phase(v.phase.into());
+            s.set_progress(v.progress);
             s.set_elapsed_ms(v.elapsed_ms);
             s.set_level(v.level);
             s.set_preview(v.preview.into());

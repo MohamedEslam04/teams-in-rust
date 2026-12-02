@@ -420,6 +420,8 @@ fn dictation_into(app: &AppWindow, cw: &ChatWindow) {
         cw.global::<DictationStore>(),
     );
     b.set_state(a.get_state());
+    b.set_phase(a.get_phase());
+    b.set_progress(a.get_progress());
     b.set_elapsed_ms(a.get_elapsed_ms());
     b.set_level(a.get_level());
     b.set_preview(a.get_preview());

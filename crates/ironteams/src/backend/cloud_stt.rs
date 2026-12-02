@@ -90,8 +90,6 @@ pub(super) enum Audio<'a> {
     M4a { bytes: &'a [u8], audio_ms: i64 },
     /// 16 kHz mono samples (dictation), sent as 16-bit little-endian PCM
     /// (`file_format=pcm_s16le_16`).
-    // Dictation sends it (docs/designs/elevenlabs-stt.md, PR 4); the tests already do.
-    #[cfg_attr(not(test), allow(dead_code))]
     Pcm16(&'a [i16]),
 }
 

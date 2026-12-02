@@ -124,6 +124,48 @@ fn a_running_dictation_shows_its_panel_and_takes_esc_and_ctrl_shift_s_first() {
 }
 
 #[test]
+fn after_the_stop_with_elevenlabs_the_panel_shows_the_upload_then_the_wait() {
+    let h = Harness::new();
+    h.select(NOTES);
+    h.app.global::<SettingsStore>().set_dictation(true);
+    composer(&h.app).mock_single_click(PointerEventButton::Left);
+    let ui = UiHandle::new(h.app.as_weak());
+    let shown = |state: &'static str, phase: &'static str, progress: i32| {
+        ui.dictation(DictationView {
+            state,
+            phase,
+            progress,
+            ..DictationView::default()
+        });
+        settle();
+        value(&h.app, "Dictation status")
+    };
+    assert_eq!(shown("listening", "listening", 0), "Listening");
+    assert_eq!(
+        shown("finishing", "uploading", 40),
+        "Sending to ElevenLabs… 40%"
+    );
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&h.app, "Dictated text").count(),
+        0,
+        "the hint about speaking is not shown while it sends"
+    );
+    assert_eq!(shown("finishing", "transcribing", 100), "Transcribing…");
+    assert_eq!(
+        shown("finishing", "whisper", 0),
+        "ElevenLabs failed: using Whisper on this computer…"
+    );
+    // A Whisper dictation after the stop still counts its parts.
+    ui.dictation(DictationView {
+        state: "finishing",
+        left: 1,
+        ..DictationView::default()
+    });
+    settle();
+    assert_eq!(value(&h.app, "Dictation status"), "Finishing: 1 part left");
+}
+
+#[test]
 fn the_text_goes_in_at_the_cursor_of_the_box_it_was_said_in_as_one_edit() {
     let h = Harness::new();
     h.select(NOTES);

@@ -129,7 +129,7 @@ pub(super) fn fill(v: &mut SpeechView, k: &KeyView) {
 }
 
 impl Engine {
-    fn stt_prefs_path(&self) -> Option<PathBuf> {
+    pub(super) fn stt_prefs_path(&self) -> Option<PathBuf> {
         Some(
             self.cache_paths()?
                 .config_dir
@@ -168,6 +168,18 @@ impl Engine {
             st.keys.key.get_or_insert(key);
         }
         self.stt_load_prefs();
+    }
+
+    /// The engine in use without waiting: Whisper when that is the saved choice, ElevenLabs when
+    /// the key was read already; `None` when ElevenLabs is chosen and the keyring was not read
+    /// yet (dictation then calls `stt_engine().await` first and starts at once otherwise).
+    pub(super) fn stt_engine_now(&self) -> Option<SttEngine> {
+        self.stt_load_prefs();
+        let st = self.speech.lock().unwrap();
+        match st.keys.prefs {
+            Some((SttEngine::ElevenLabs, _)) => st.keys.key.is_some().then(|| st.keys.engine()),
+            _ => Some(SttEngine::Whisper),
+        }
     }
 
     /// The saved ElevenLabs key, read from the keyring once per run.

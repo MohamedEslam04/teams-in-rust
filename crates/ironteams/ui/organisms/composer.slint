@@ -23,7 +23,6 @@ import { EmojiSuggestions, EmojiPanel, ComposerMoreMenu, AttachMenu } from "comp
 import { EmojiApi } from "../stores/emoji_api.slint";
 import { ComposerToolbar } from "composer_toolbar.slint";
 import { DictationPanel, DictationStore } from "dictation.slint";
-import { VoiceStore } from "../molecules/voice_player.slint";
 export { EmojiApi } from "../stores/emoji_api.slint";
 
 // The message the box replies to, or "Editing message", over the text and over a voice
@@ -310,16 +309,14 @@ export component Composer inherits Rectangle {
         gif-popup.show();
     }
 
-    // The dictation button and Ctrl+Shift+S (src/ui/dictation.rs): start, or stop listening; before
-    // speech to text is set up, its Settings page. While a dictation runs the window's keys take
-    // Ctrl+Shift+S and Esc first (app_keys.slint), wherever the focus is.
+    // The dictation button and Ctrl+Shift+S (src/ui/dictation.rs): start, or stop listening. The
+    // engine decides whether it may start (Whisper installed, or ElevenLabs with a key); when
+    // neither, it shows the Settings page of speech to text (backend/dictation.rs). While a
+    // dictation runs the window's keys take Ctrl+Shift+S and Esc first (app_keys.slint),
+    // wherever the focus is.
     function dictate() {
         root.used();
-        if !VoiceStore.stt-installed && DictationStore.state == "idle" {
-            SettingsStore.show("speech");
-        } else {
-            DictationStore.toggle();
-        }
+        DictationStore.toggle();
     }
 
     function open-schedule() {

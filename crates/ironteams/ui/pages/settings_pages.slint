@@ -1399,7 +1399,7 @@ export component SpeechPage inherits SettingsSections {
         title: @tr("Dictation");
         SettingsSwitchRow {
             label: @tr("Dictation in the message box");
-            description: @tr("A preview. Press Ctrl+Shift+S, or the dictation button next to the voice message button, and speak; press it again to stop, Esc cancels. The text goes into the message box for you to check and send. Turned into text on this computer: no audio leaves it or is saved.");
+            description: SettingsStore.speech-engine == "elevenlabs" ? @tr("A preview. Press Ctrl+Shift+S, or the dictation button next to the voice message button, and speak; press it again to stop, Esc cancels. The text goes into the message box for you to check and send. With ElevenLabs chosen, what you say is sent to ElevenLabs under your own key when you stop; it is not saved on this computer.") : @tr("A preview. Press Ctrl+Shift+S, or the dictation button next to the voice message button, and speak; press it again to stop, Esc cancels. The text goes into the message box for you to check and send. Turned into text on this computer: no audio leaves it or is saved.");
             checked: SettingsStore.dictation;
             toggled(on) => { SettingsStore.dictation = on; SettingsStore.command("dictation", on ? "1" : "0"); }
         }
