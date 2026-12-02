@@ -2129,21 +2129,38 @@ fn activity_harness() -> (Harness, Vec<teams_proto::activity::ActivityItem>) {
     h.app.on_activity_reply(move |t| {
         run(Cmd::Activity(ActivityCmd::Reply(t.into())));
     });
+    let run = h.runner();
+    h.app.on_activity_select(move |id| {
+        run(Cmd::Activity(ActivityCmd::Select(id.into())));
+    });
     h.engine.seed_activity(items.clone());
     h.select(NOTES);
     h.app.set_view("activity".into());
     (h, items)
 }
 
+/// Clicks the Activity items from the top until the preview shows `conv`: the reply box is there
+/// only for an item selected in the list, as a click selects it.
+fn open_preview_of(h: &Harness, conv: &str) {
+    let mut rows: Vec<ElementHandle> =
+        ElementHandle::find_by_element_type_name(&h.app, "ActivityItem").collect();
+    rows.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+    for row in rows {
+        row.mock_single_click(PointerEventButton::Left);
+        settle();
+        if h.app.get_activity_preview_conv() == conv {
+            return;
+        }
+    }
+    panic!("no Activity item previews {conv}");
+}
+
 #[test]
 fn the_activity_reply_offers_the_people_of_the_chat_and_sends_the_mention() {
-    use crate::backend::ActivityCmd;
-    let (h, items) = activity_harness();
+    let (h, _items) = activity_harness();
     h.engine
         .test_set_members(BACKEND, &[demo::ME, &mri(3), &mri(4)]);
-    h.runner()(Cmd::Activity(ActivityCmd::Select(items[0].id.clone())));
-    settle();
-    assert_eq!(h.app.get_activity_preview_conv(), BACKEND);
+    open_preview_of(&h, BACKEND);
 
     click(&ids(&h.app, "ActivityView::reply-input")[0]);
     type_text(&h.app, "@sa");
@@ -2171,14 +2188,11 @@ fn the_activity_reply_offers_the_people_of_the_chat_and_sends_the_mention() {
 
 #[test]
 fn the_activity_reply_to_a_channel_post_is_scoped_to_the_channel_and_goes_to_its_thread() {
-    use crate::backend::ActivityCmd;
     const CHANNEL: &str = "19:team1@thread.tacv2";
     let (h, items) = activity_harness();
     // The third item is a post of the channel.
     let post = items[2].clone();
-    h.runner()(Cmd::Activity(ActivityCmd::Select(post.id.clone())));
-    settle();
-    assert_eq!(h.app.get_activity_preview_conv(), CHANNEL);
+    open_preview_of(&h, CHANNEL);
 
     click(&ids(&h.app, "ActivityView::reply-input")[0]);
     type_text(&h.app, "@");
