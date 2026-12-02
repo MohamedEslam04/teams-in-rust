@@ -103,8 +103,8 @@ pub(super) fn refuse(f: Facts) -> Option<&'static str> {
 /// The message box a dictation started in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Bound {
-    /// `None`: the open chat's box; `Some(chat)`: the split pane's box of that chat
-    /// (`View.compose_to`).
+    /// `None`: the open chat's box; `Some(chat)`: the split pane's box of that chat, or the
+    /// channel thread panel's box of that thread (`View.compose_to`).
     pub to: Option<String>,
     /// Where that box sent then (`box_target_locked`): the chat, or the open thread.
     pub target: String,
@@ -366,6 +366,7 @@ impl Engine {
             Some(c) => {
                 self.split_conv().as_deref() == Some(c.as_str())
                     || self.popout_conv().as_deref() == Some(c.as_str())
+                    || self.thread_box_open().as_deref() == Some(c.as_str())
             }
         }
     }
@@ -566,6 +567,19 @@ impl Engine {
 
     /// Puts `text` where the dictation of `bound` belongs ([`route`]).
     pub(crate) fn dictation_deliver(&self, bound: &Bound, text: &str) {
+        // The thread panel's box: its text is the panel's only (no stored draft), so the words go
+        // into it while the panel shows that thread, at its cursor or, while another box is in
+        // use, at its end (`UiHandle::insert_dictation`).
+        if let Some(c) = bound
+            .to
+            .as_deref()
+            .filter(|c| super::channels::is_thread_box(c))
+        {
+            if self.thread_box_open().as_deref() == Some(c) {
+                self.ui.insert_dictation(text.to_owned(), bound.to.clone());
+            }
+            return;
+        }
         let split = self.split_conv();
         let r = {
             let v = self.view.lock().unwrap();

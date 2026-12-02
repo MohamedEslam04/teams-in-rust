@@ -3,10 +3,10 @@
 //! the engine the way `main.rs` wires them; the engine has no network.
 
 use super::*;
-use crate::backend::{ChannelCmd, DriveCmd};
-use crate::{ChannelStore, DriveStore, Replier};
+use crate::backend::{ChannelCmd, DriveCmd, ScheduledCmd};
+use crate::{ChannelStore, ComposeStore, DriveStore, Replier, SendStore};
 use serde_json::json;
-use store::MessageRow;
+use store::{MessageRow, OutboxKind};
 
 const TECH: &str = "19:tech@thread.tacv2";
 const TECH_TITLE: &str = "Contoso Ltd. › tech only";
@@ -558,7 +558,10 @@ fn a_reply_from_the_panel_goes_into_the_thread_and_updates_the_summary() {
     key(&h.app, Key::Backspace, true);
     key(&h.app, Key::Backspace, false);
     enter(&h.app);
-    assert_eq!(*log.borrow(), vec!["thread 1000", "reply 1000 | ship it"]);
+    assert_eq!(
+        *log.borrow(),
+        vec!["thread 1000", "reply 1000 |  | ship it"]
+    );
     assert_eq!(cs(&h.app).get_thread_text(), "", "the composer empties");
     assert_eq!(
         h.app.get_draft(),
@@ -599,6 +602,7 @@ fn a_mention_picked_in_the_thread_box_goes_into_the_reply() {
     assert_eq!(thread, vec!["Sara Hassan"]);
     run(Cmd::Channels(ChannelCmd::Reply(
         "1000".into(),
+        String::new(),
         "@Sara Hassan have a look".into(),
     )));
     // A thread reply is queued for the post's thread (`<channel>;messageid=<root>`).
@@ -732,7 +736,7 @@ fn a_mention_typed_in_the_thread_composer_is_picked_and_sent_into_the_thread() {
     enter(&h.app);
     assert_eq!(
         log.borrow().last().unwrap(),
-        "reply 1000 | @Sara Hassan have a look"
+        "reply 1000 |  | @Sara Hassan have a look"
     );
     let thread = format!("{TECH};messageid=1000");
     let queued = h.engine.test_store(|s| s.outbox_for(&thread).unwrap());
@@ -748,6 +752,295 @@ fn a_mention_typed_in_the_thread_composer_is_picked_and_sent_into_the_thread() {
             .test_store(|s| s.outbox_for(TECH).unwrap())
             .is_empty()
     );
+}
+
+// ---- the thread panel's composer: everything the chat's box has, for the thread ------------
+
+/// The chat of the thread panel's box for the first post: its thread.
+const THREAD: &str = "19:tech@thread.tacv2;messageid=1000";
+
+/// `ComposeStore.choose` goes to the engine, as `ui::popout::install` wires it.
+fn wire_compose(h: &Harness) {
+    let run = h.runner();
+    h.app
+        .global::<ComposeStore>()
+        .on_choose(move |which, conv| {
+            let to = (which != "main" && !conv.is_empty()).then(|| conv.to_string());
+            run(Cmd::ComposeTo(to));
+        });
+}
+
+/// `SendStore` commands (Schedule) go to the engine, as `main.rs` wires them.
+fn wire_send(h: &Harness) {
+    let run = h.runner();
+    h.app.global::<SendStore>().on_command(move |name, arg| {
+        if let Some(c) = ScheduledCmd::parse(&name, &arg) {
+            run(Cmd::Scheduled(c));
+        }
+    });
+}
+
+/// The first post's thread open, with its box used (the box in use).
+fn use_thread_box(h: &Harness) {
+    click(&reply_fields(&h.app)[0]);
+    settle();
+    click(&thread_input(&h.app).expect("the panel's composer"));
+    settle();
+}
+
+fn queued(h: &Harness, conv: &str) -> Vec<store::OutboxItem> {
+    h.engine.test_store(|s| s.outbox_for(conv).unwrap())
+}
+
+/// Descendants of the thread panel of a type.
+fn in_panel(app: &AppWindow, type_name: &str) -> usize {
+    thread_panel(app)
+        .expect("the thread panel")
+        .query_descendants()
+        .match_type_name(type_name)
+        .find_all()
+        .len()
+}
+
+/// The panel's pending replies go (their files sit in the cache).
+fn discard_thread_pending(h: &Harness) {
+    let run = h.runner();
+    let ids: Vec<String> = cs(&h.app)
+        .get_thread_replies()
+        .iter()
+        .filter(|m| m.pending || m.failed)
+        .map(|m| m.id.to_string())
+        .collect();
+    for id in ids {
+        run(Cmd::DiscardSend(id));
+    }
+}
+
+/// The panel's box has the chat box's whole toolbar, inside the panel (GIF and Loop fold into
+/// "…" at its width); used, it is the box in use and the engine writes to the thread; closing
+/// the panel gives the keys back to the open chat's box.
+#[test]
+fn the_thread_box_has_the_full_toolbar_and_is_the_box_in_use_while_used() {
+    let h = channel_harness(1);
+    let _log = wire(&h);
+    wire_compose(&h);
+    use_thread_box(&h);
+    assert_eq!(h.app.global::<ComposeStore>().get_in_use(), "thread");
+    assert_eq!(h.engine.compose_to_for_test().as_deref(), Some(THREAD));
+
+    let (pl, _, pr, _) = edges(&thread_panel(&h.app).unwrap());
+    for name in [
+        "Show formatting options",
+        "Attach file",
+        "Record a voice message (Ctrl+Shift+R)",
+        "Send",
+        "Send options",
+    ] {
+        let b = ElementHandle::find_by_accessible_label(&h.app, name)
+            .find(|e| edges(e).0 >= pl)
+            .unwrap_or_else(|| panic!("{name:?} in the thread panel"));
+        let (l, _, r, _) = edges(&b);
+        assert!(
+            l >= pl && r <= pr + 0.5,
+            "{name:?} at {l}..{r} is inside the panel {pl}..{pr}"
+        );
+    }
+    assert!(
+        ElementHandle::find_by_accessible_label(&h.app, "GIF").all(|e| edges(&e).0 < pl),
+        "GIF is in the panel's \"…\" menu"
+    );
+
+    click(&first(&h.app, "Close thread"));
+    assert_eq!(h.app.global::<ComposeStore>().get_in_use(), "main");
+    assert_eq!(h.engine.compose_to_for_test(), None);
+}
+
+/// A file attached in the panel's box is its chip (in the panel), and Send queues it in the
+/// thread's outbox before the reply. The channel's own box keeps its chip and draft.
+#[test]
+fn a_file_attached_in_the_thread_box_is_queued_in_the_thread_with_the_reply() {
+    let h = channel_harness(0);
+    let log = wire(&h);
+    wire_compose(&h);
+    // The channel's box ("Post in channel") has a draft and a chip of its own.
+    h.app.set_draft("my post draft".into());
+    h.rt.block_on(h.engine.add_attachment("post.txt".into(), b"post".to_vec()))
+        .unwrap();
+    use_thread_box(&h);
+    h.rt.block_on(
+        h.engine
+            .add_attachment("report.txt".into(), b"numbers".to_vec()),
+    )
+    .unwrap();
+    assert_eq!(h.engine.test_chips(THREAD), ["report.txt"]);
+    assert_eq!(in_panel(&h.app, "ComposerAttachments"), 1, "its chip shows");
+
+    type_text(&h.app, "numbers attached");
+    enter(&h.app);
+    assert_eq!(
+        log.borrow().last().unwrap(),
+        "reply 1000 |  | numbers attached"
+    );
+    let q = queued(&h, THREAD);
+    assert_eq!(q.len(), 2, "the file, then the reply");
+    let file = q
+        .iter()
+        .find(|i| i.kind == OutboxKind::File)
+        .expect("a file");
+    assert!(
+        file.payload_path
+            .as_deref()
+            .is_some_and(|p| p.ends_with("report.txt")),
+        "{:?}",
+        file.payload_path
+    );
+    let text = q
+        .iter()
+        .find(|i| i.kind == OutboxKind::Text)
+        .expect("a text");
+    assert!(text.html.contains("numbers attached"), "{}", text.html);
+    assert!(h.engine.test_chips(THREAD).is_empty(), "used up");
+    assert_eq!(in_panel(&h.app, "ComposerAttachments"), 0);
+
+    assert_eq!(h.engine.test_chips(TECH), ["post.txt"]);
+    assert_eq!(h.app.get_draft(), "my post draft");
+    assert!(queued(&h, TECH).is_empty(), "nothing went to the channel");
+    discard_thread_pending(&h);
+}
+
+/// An image added while the panel's box is in use goes into its text at the cursor, and Send
+/// puts it in the thread's reply, with the typed text.
+#[test]
+fn an_image_added_in_the_thread_box_goes_into_the_thread_reply() {
+    let h = channel_harness(0);
+    let _log = wire(&h);
+    wire_compose(&h);
+    h.app.set_draft("my post draft".into());
+    use_thread_box(&h);
+    type_text(&h.app, "look");
+    settle();
+    let (png, _) = sample_files("thread");
+    h.runner()(Cmd::AddFile(png));
+    settle();
+    let shown = crate::support::inline_images::readable(&cs(&h.app).get_thread_text());
+    assert!(
+        shown.starts_with("look\n🖼"),
+        "in the panel's text: {shown:?}"
+    );
+    assert_eq!(inline_images(&h.app), 1);
+    assert_eq!(h.app.get_draft(), "my post draft");
+
+    enter(&h.app);
+    let q = queued(&h, THREAD);
+    assert_eq!(q.len(), 1, "one reply holds the text and the image");
+    assert_eq!(q[0].kind, OutboxKind::Images);
+    assert!(q[0].html.contains("look"), "{}", q[0].html);
+    assert_eq!(cs(&h.app).get_thread_text(), "");
+    assert!(h.engine.test_chips(THREAD).is_empty());
+    assert_eq!(h.app.get_draft(), "my post draft");
+    assert!(queued(&h, TECH).is_empty());
+    discard_thread_pending(&h);
+}
+
+/// Urgent chosen in the panel's box goes with the thread reply and is used up by it.
+#[test]
+fn the_importance_chosen_in_the_thread_box_goes_with_the_reply() {
+    let h = channel_harness(0);
+    let log = wire(&h);
+    use_thread_box(&h);
+    cs(&h.app).set_thread_urgent(true);
+    assert_eq!(in_panel(&h.app, "ImportanceTag"), 1);
+    type_text(&h.app, "now please");
+    enter(&h.app);
+    assert_eq!(
+        log.borrow().last().unwrap(),
+        "reply 1000 | urgent | now please"
+    );
+    let q = queued(&h, THREAD);
+    assert_eq!(q.len(), 1);
+    assert_eq!(q[0].importance, "urgent");
+    assert!(!cs(&h.app).get_thread_urgent(), "used up by the send");
+
+    cs(&h.app).set_thread_important(true);
+    type_text(&h.app, "soon");
+    enter(&h.app);
+    let q = queued(&h, THREAD);
+    assert_eq!(q.len(), 2);
+    let soon = q.iter().find(|i| i.html.contains("soon")).expect("soon");
+    assert_eq!(soon.importance, "high");
+}
+
+/// A send time chosen in the panel's box schedules the reply for the thread (its draft is the
+/// thread's `<channel>;messageid=<root>`); nothing is queued and the channel's box is untouched.
+#[test]
+fn a_scheduled_thread_reply_keeps_the_thread_as_its_target() {
+    let h = channel_harness(0);
+    let _log = wire(&h);
+    wire_compose(&h);
+    wire_send(&h);
+    h.app.set_draft("my post draft".into());
+    use_thread_box(&h);
+    let at = teams_proto::time::now_ms() + 3_600_000;
+    let send = h.app.global::<SendStore>();
+    send.set_schedule_at(at.to_string().into());
+    send.set_schedule_label("Tomorrow".into());
+    assert_eq!(in_panel(&h.app, "ScheduleBanner"), 1);
+    type_text(&h.app, "later then");
+    enter(&h.app);
+    let scheduled = h.engine.test_scheduled();
+    assert_eq!(scheduled.len(), 1);
+    assert_eq!(scheduled[0].conversation_id, THREAD);
+    assert_eq!(scheduled[0].send_at_ms, at);
+    assert!(scheduled[0].html.contains("later then"));
+    assert_eq!(cs(&h.app).get_thread_text(), "");
+    assert!(queued(&h, THREAD).is_empty(), "scheduled, not sent");
+    assert_eq!(h.app.get_draft(), "my post draft");
+
+    // A time chosen for one box is never the other's: the box in use changing drops it.
+    send.set_schedule_at(at.to_string().into());
+    h.runner()(Cmd::ComposeTo(None));
+    assert_eq!(send.get_schedule_at(), "");
+}
+
+/// A voice message recorded in the panel's box is queued in the thread. A reply chosen in the
+/// channel's own box stays there: the recording does not take it.
+#[test]
+fn a_voice_message_recorded_in_the_thread_box_is_queued_in_the_thread() {
+    let h = channel_harness(0);
+    let _log = wire(&h);
+    wire_compose(&h);
+    h.runner()(Cmd::Reply("2000".into()));
+    use_thread_box(&h);
+    h.rt.block_on(async { h.engine.test_send_recording(b"not really m4a") })
+        .unwrap();
+    let q = queued(&h, THREAD);
+    assert_eq!(q.len(), 1);
+    assert_eq!(q[0].kind, OutboxKind::Voice);
+    assert_eq!(q[0].reply_to, None, "no quote of the channel box's reply");
+    assert_eq!(h.engine.reply_target_id().as_deref(), Some("2000"));
+    assert!(queued(&h, TECH).is_empty());
+    discard_thread_pending(&h);
+}
+
+/// The panel's box's chips belong to its thread: closing the panel drops them (as it drops its
+/// text) and leaves the channel's box's chips alone.
+#[test]
+fn closing_the_thread_drops_its_chips_and_keeps_the_channel_boxs() {
+    let h = channel_harness(0);
+    let _log = wire(&h);
+    wire_compose(&h);
+    h.rt.block_on(h.engine.add_attachment("post.txt".into(), b"post".to_vec()))
+        .unwrap();
+    use_thread_box(&h);
+    h.rt.block_on(
+        h.engine
+            .add_attachment("reply.txt".into(), b"reply".to_vec()),
+    )
+    .unwrap();
+    click(&first(&h.app, "Close thread"));
+    assert!(h.engine.test_chips(THREAD).is_empty());
+    assert_eq!(h.engine.test_chips(TECH), ["post.txt"]);
+    assert_eq!(h.engine.compose_to_for_test(), None);
 }
 
 /// Every reply in the thread panel fits the panel: a long unbroken address wraps, a long right to

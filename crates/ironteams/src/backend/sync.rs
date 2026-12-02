@@ -398,6 +398,8 @@ impl Engine {
         self.ui.selection(false, 0);
         self.ui.new_count(0);
         self.ui.unavailable(String::new(), String::new());
+        // The thread panel (and its message box) was the previous channel's.
+        self.thread_panel_left();
         // Shows the chat's stored draft and reply target (or clears the reply bar).
         self.restore_draft(&id);
         // And its private note.

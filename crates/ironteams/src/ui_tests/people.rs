@@ -2244,12 +2244,71 @@ fn forward_offers_the_people_of_its_first_recipient_and_its_note_carries_the_men
     assert_eq!(note, "@Sara Hassan fyi");
     assert_eq!(h.engine.test_picked("forward").1, vec!["Sara Hassan"]);
 
-    let (html, mentions) = h.engine.test_forward_note(&note, 1);
+    let groups = h.engine.test_forward_notes(&note, &[BACKEND]);
+    assert_eq!(groups.len(), 1);
+    let (_, html, mentions) = groups.into_iter().next().unwrap();
     let html = html.unwrap();
     assert!(html.contains(">Sara Hassan</span>"), "{html}");
     assert!(html.contains("fyi"));
     assert_eq!(mentions, 1);
     assert!(h.engine.test_picked("forward").1.is_empty(), "used up");
+}
+
+#[test]
+fn forward_to_several_recipients_offers_all_their_people_and_mentions_per_recipient() {
+    let h = Harness::new();
+    wire(&h);
+    h.engine
+        .test_set_members(BACKEND, &[demo::ME, &mri(3), &mri(4)]);
+    h.engine.test_set_members(ONE_ON_ONE, &[demo::ME, &mri(2)]);
+    h.select(NOTES);
+    let msg = h
+        .engine
+        .test_store(|s| s.messages_before(BACKEND, None, 5).unwrap()[0].id.clone());
+    let run = h.runner();
+    h.app.set_forward_open(true);
+    run(Cmd::ForwardBegin(Some(msg)));
+    run(Cmd::ForwardToggle(BACKEND.into()));
+    run(Cmd::ForwardToggle(ONE_ON_ONE.into()));
+    settle();
+
+    click(&ids(&h.app, "ForwardDialog::note")[0]);
+    type_text(&h.app, "@");
+    let offered = mention_names(&h.app);
+    assert!(offered.contains(&"Everyone".to_string()), "{offered:?}");
+    assert!(offered.contains(&"Sara Hassan".to_string()), "{offered:?}");
+    assert!(
+        offered.contains(&"Ahmed Ali".to_string()),
+        "the 1:1 chat's person too: {offered:?}"
+    );
+    let mut sorted = offered.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), offered.len(), "each once: {offered:?}");
+
+    type_text(&h.app, "eve");
+    assert_eq!(mention_names(&h.app), vec!["Everyone"]);
+    enter(&h.app);
+    type_text(&h.app, "and @sa");
+    assert_eq!(mention_names(&h.app), vec!["Sara Hassan"]);
+    enter(&h.app);
+    type_text(&h.app, "fyi");
+    let note = box_text(&h.app);
+    assert_eq!(note, "@Everyone and @Sara Hassan fyi");
+
+    let groups = h.engine.test_forward_notes(&note, &[BACKEND, ONE_ON_ONE]);
+    assert_eq!(groups.len(), 2, "one request per different note");
+    let (to, html, count) = &groups[0];
+    assert_eq!(to, &[BACKEND.to_string()]);
+    assert_eq!(*count, 2, "Everyone and the person in the group chat");
+    assert!(html.as_deref().unwrap().contains(">Everyone</span>"));
+    let (to, html, count) = &groups[1];
+    assert_eq!(to, &[ONE_ON_ONE.to_string()]);
+    assert_eq!(*count, 1, "only the person in the 1:1 chat");
+    let html = html.as_deref().unwrap();
+    assert!(html.contains(">Sara Hassan</span>"), "{html}");
+    assert!(html.contains("@Everyone and"), "plain text: {html}");
+    assert!(!html.contains(">Everyone</span>"), "{html}");
 }
 
 #[test]

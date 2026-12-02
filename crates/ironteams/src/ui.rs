@@ -79,8 +79,12 @@ fn forget_previous_chat(w: &AppWindow) {
     });
     let posts = w.global::<crate::ChannelStore>();
     posts.set_posts(ModelRc::default());
-    // The thread panel belongs to the channel it was opened in.
+    // The thread panel belongs to the channel it was opened in; its box was the one in use.
     posts.set_thread_id("".into());
+    let compose = w.global::<crate::ComposeStore>();
+    if compose.get_in_use() == "thread" {
+        compose.set_in_use("main".into());
+    }
     w.set_current_meeting_live(false);
 }
 
@@ -905,9 +909,15 @@ impl UiHandle {
     }
 
     /// Puts `text` in the message box of the second chat `conv`: the split pane's or the pop-out
-    /// window's, whichever shows it (a restored draft, or a send that could not go out).
+    /// window's, whichever shows it (a restored draft, or a send that could not go out), or the
+    /// channel thread panel's box when `conv` is the thread it shows.
     pub fn second_draft(&self, conv: String, text: String) {
         self.run(move |w| {
+            if thread_box(&w).as_deref() == Some(conv.as_str()) {
+                w.global::<crate::ChannelStore>()
+                    .set_thread_text(text.as_str().into());
+                return;
+            }
             let split = w.global::<SplitStore>();
             if split.get_open() && split.get_conv_id().as_str() == conv {
                 split.set_draft(text.as_str().into());
@@ -1318,6 +1328,12 @@ fn edit_at_caret(
     to: Option<&str>,
     edit: impl FnOnce(&str, usize) -> (String, usize),
 ) {
+    if let Some(conv) = to
+        && thread_box(w).as_deref() == Some(conv)
+    {
+        edit_thread_box(w, edit);
+        return;
+    }
     let split = w.global::<SplitStore>();
     if let Some(conv) = to
         && split.get_conv_id().as_str() != conv
@@ -1354,6 +1370,36 @@ fn edit_at_caret(
             w.invoke_draft_edited(text);
         }
     });
+}
+
+/// The chat of the channel thread panel's message box while the panel is open: its thread,
+/// `<channel>;messageid=<root>` (the engine's `channels::thread_box_conv`).
+fn thread_box(w: &AppWindow) -> Option<String> {
+    let root = w.global::<crate::ChannelStore>().get_thread_id();
+    (!root.is_empty()).then(|| format!("{};messageid={root}", w.get_current_id()))
+}
+
+/// [`edit_at_caret`] for the thread panel's box: at its cursor while it is the box in use, else
+/// at the end of its text. Its text is the panel's only (no stored draft), so the engine is not
+/// told.
+fn edit_thread_box(w: &AppWindow, edit: impl FnOnce(&str, usize) -> (String, usize)) {
+    let cs = w.global::<crate::ChannelStore>();
+    let draft = cs.get_thread_text();
+    let store = w.global::<InlineImageStore>();
+    let in_use = w.global::<crate::ComposeStore>().get_in_use() == "thread";
+    let caret = if in_use {
+        usize::try_from(store.get_caret()).unwrap_or(0)
+    } else {
+        draft.len()
+    };
+    let (text, caret) = edit(&draft, caret);
+    cs.set_thread_text(text.into());
+    if in_use {
+        let caret = i32::try_from(caret).unwrap_or(i32::MAX);
+        store.set_caret(caret);
+        store.set_place(caret);
+        store.set_place_tick(store.get_place_tick() + 1);
+    }
 }
 
 #[cfg(test)]

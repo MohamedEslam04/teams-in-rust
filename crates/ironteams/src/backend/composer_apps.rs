@@ -527,11 +527,13 @@ impl Engine {
             self.ca_push();
             return Ok(());
         };
+        // A channel thread's box (its cards are the thread's own) lists its channel's apps.
+        let chat = super::channels::box_chat(&conv);
         let kind = self
             .store
             .lock()
             .unwrap()
-            .conversation(&conv)?
+            .conversation(chat)?
             .map_or(ConvKind::Group, |c| c.kind);
         {
             let mut s = self.composer_apps.lock().unwrap();
@@ -547,7 +549,7 @@ impl Engine {
             s.generation += 1;
         }
         self.ca_push();
-        let listed = self.ca_source(&conv, kind).await;
+        let listed = self.ca_source(chat, kind).await;
         let mut s = self.composer_apps.lock().unwrap();
         if !s.open || s.conv != conv {
             return Ok(());

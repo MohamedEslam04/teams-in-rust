@@ -62,6 +62,37 @@ pub struct Card {
     pub can_join: bool,
 }
 
+/// One suggestion in the @mention list of a card's reply box: a person, or a channel, team,
+/// tag or "Everyone". The host draws it as it is; picking it sends back only `id`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MentionItem {
+    /// What the app needs to know the pick again (the person's MRI).
+    pub id: String,
+    pub name: String,
+    /// "Everyone in this chat", "Team", ...; empty for a person.
+    pub subtitle: String,
+    pub initials: String,
+    /// The avatar's colour, `0xRRGGBB`. The list has no photos: they would be files to write
+    /// for every keystroke.
+    pub color: u32,
+    /// `person`, `team`, `channel`, `tag` or `everyone`.
+    pub kind: String,
+}
+
+const MENTION_BOX_PREFIX: &str = "card:";
+
+/// The box a card's reply box keeps its picked mentions under in the app (`card:<id>`), so two
+/// cards never share picks. The Slint card builds the same name (`MessageToast::mention-box`).
+pub fn mention_box(id: u32) -> String {
+    format!("{MENTION_BOX_PREFIX}{id}")
+}
+
+/// The card a [`mention_box`] name belongs to.
+pub fn card_of_box(mbox: &str) -> Option<u32> {
+    mbox.strip_prefix(MENTION_BOX_PREFIX)?.parse().ok()
+}
+
 /// From the app to the host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -70,6 +101,9 @@ pub enum ToHost {
     Show(Card),
     /// Takes a card away (the call stopped ringing).
     Dismiss { id: u32 },
+    /// The people to suggest for the `@query` last asked ([`Action::MentionQuery`]) in this
+    /// card's reply box. Dropped when the card is gone or another card asked since.
+    MentionItems { id: u32, items: Vec<MentionItem> },
     /// The app is quitting.
     Quit,
 }
@@ -101,6 +135,17 @@ pub enum Action {
     Settings,
     /// "Turn off notifications for this chat".
     Mute,
+    /// An `@query` typed in the reply box: the app answers with [`ToHost::MentionItems`].
+    MentionQuery {
+        query: String,
+    },
+    /// A suggestion picked in the reply box (`MentionItem::id`); the next `Reply` of the card
+    /// sends it as a real mention.
+    MentionPick {
+        mri: String,
+    },
+    /// The reply box no longer holds what was picked (it was emptied): forget the picks.
+    MentionDrop,
     /// The card is gone (any reason: a button, the ×, the timeout, a newer card pushing it out).
     /// Always the last word about a card.
     Closed,
@@ -180,6 +225,29 @@ mod tests {
         }
         round_trip(ToHost::Dismiss { id: 3 });
         round_trip(ToHost::Quit);
+        round_trip(ToHost::MentionItems {
+            id: 7,
+            items: vec![
+                item("8:orgid:1", "Sara Hassan", ""),
+                item("19:chat@thread.v2", "Everyone", "Everyone in this chat"),
+                MentionItem::default(),
+            ],
+        });
+        round_trip(ToHost::MentionItems {
+            id: 8,
+            items: Vec::new(),
+        });
+    }
+
+    fn item(id: &str, name: &str, subtitle: &str) -> MentionItem {
+        MentionItem {
+            id: id.into(),
+            name: name.into(),
+            subtitle: subtitle.into(),
+            initials: "SH".into(),
+            color: 0x5b5fc7,
+            kind: "person".into(),
+        }
     }
 
     #[test]
@@ -199,6 +267,11 @@ mod tests {
             Action::Decline,
             Action::Settings,
             Action::Mute,
+            Action::MentionQuery { query: "sa".into() },
+            Action::MentionPick {
+                mri: "8:orgid:1".into(),
+            },
+            Action::MentionDrop,
             Action::Closed,
         ] {
             round_trip(FromHost::Action { id: 9, action });
@@ -224,6 +297,16 @@ mod tests {
                 text: "نعم جاهز".into(),
             },
         });
+        round_trip(FromHost::Action {
+            id: 1,
+            action: Action::MentionQuery {
+                query: "سا".into()
+            },
+        });
+        round_trip(ToHost::MentionItems {
+            id: 1,
+            items: vec![item("8:orgid:2", "سارة أحمد", "")],
+        });
     }
 
     #[test]
@@ -243,6 +326,47 @@ mod tests {
         );
         assert_eq!(line(&ToHost::Dismiss { id: 2 }), r#"{"dismiss":{"id":2}}"#);
         assert_eq!(line(&ToHost::Quit), r#""quit""#);
+        assert_eq!(
+            line(&FromHost::Action {
+                id: 4,
+                action: Action::MentionQuery { query: "sa".into() }
+            }),
+            r#"{"action":{"id":4,"action":{"type":"mention_query","query":"sa"}}}"#
+        );
+        assert_eq!(
+            line(&FromHost::Action {
+                id: 4,
+                action: Action::MentionPick {
+                    mri: "8:orgid:1".into()
+                }
+            }),
+            r#"{"action":{"id":4,"action":{"type":"mention_pick","mri":"8:orgid:1"}}}"#
+        );
+        assert_eq!(
+            line(&FromHost::Action {
+                id: 4,
+                action: Action::MentionDrop
+            }),
+            r#"{"action":{"id":4,"action":{"type":"mention_drop"}}}"#
+        );
+        assert_eq!(
+            line(&ToHost::MentionItems {
+                id: 4,
+                items: vec![item("8:orgid:1", "Sara", "")]
+            }),
+            r#"{"mention_items":{"id":4,"items":[{"id":"8:orgid:1","name":"Sara","subtitle":"","initials":"SH","color":5988295,"kind":"person"}]}}"#
+        );
+        // An item with only a name is enough; the rest has defaults.
+        assert_eq!(
+            parse::<ToHost>(r#"{"mention_items":{"id":4,"items":[{"name":"Sara"}]}}"#),
+            Some(ToHost::MentionItems {
+                id: 4,
+                items: vec![MentionItem {
+                    name: "Sara".into(),
+                    ..MentionItem::default()
+                }]
+            })
+        );
         // A card with only an id and a title is enough; the rest has defaults.
         assert_eq!(
             parse::<ToHost>(r#"{"show":{"id":1,"title":"x"}}"#),
@@ -255,12 +379,32 @@ mod tests {
     }
 
     #[test]
+    fn a_cards_mention_box_names_its_card() {
+        assert_eq!(mention_box(7), "card:7");
+        assert_eq!(card_of_box(&mention_box(7)), Some(7));
+        assert_eq!(card_of_box("toast"), None);
+        assert_eq!(card_of_box("card:x"), None);
+        assert_eq!(card_of_box("card:"), None);
+    }
+
+    #[test]
     fn junk_and_unknown_messages_are_ignored() {
         assert_eq!(parse::<ToHost>(""), None);
         assert_eq!(parse::<ToHost>("not json"), None);
         assert_eq!(parse::<ToHost>(r#"{"explode":{}}"#), None);
         assert_eq!(
             parse::<FromHost>(r#"{"action":{"id":1,"action":{"type":"fly"}}}"#),
+            None
+        );
+        // The mention messages with the wrong shape are junk too.
+        assert_eq!(parse::<ToHost>(r#"{"mention_items":{"id":"x"}}"#), None);
+        assert_eq!(parse::<ToHost>(r#"{"mention_items":{"items":[]}}"#), None);
+        assert_eq!(
+            parse::<ToHost>(r#"{"mention_items":{"id":1,"items":[{"color":"red"}]}}"#),
+            None
+        );
+        assert_eq!(
+            parse::<FromHost>(r#"{"action":{"id":1,"action":{"type":"mention_query"}}}"#),
             None
         );
         // Surrounding white space (a CRLF from Windows) is fine.

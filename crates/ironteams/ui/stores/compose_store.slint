@@ -1,5 +1,6 @@
-// Which message box is in use: "main" (the open chat's), "split" (the split pane's) or "popout"
-// (the pop-out window's). The box with the keyboard focus, or whose toolbar was used last, is the
+// Which message box is in use: "main" (the open chat's), "split" (the split pane's), "popout"
+// (the pop-out window's) or "thread" (the channel thread panel's, writing to
+// `<channel>;messageid=<root>`). The box with the keyboard focus, or whose toolbar was used last, is the
 // one in use: only it draws what the shared stores drive (the voice message and video clip
 // recorders, the Loop editor, the schedule banner, the @mention picker, the chips and the images
 // in the text), and the engine writes the composer paths to its chat (`Cmd::ComposeTo`). Rust

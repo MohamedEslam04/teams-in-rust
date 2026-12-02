@@ -919,6 +919,12 @@ export component AppWindow inherits Window {
                                     picker-x <=> root.picker-x;
                                     picker-y <=> root.picker-y;
                                     posts-mode: root.posts-mode;
+                                    // The channel thread panel's composer: the chips of the box in use.
+                                    pending-attachments: root.pending-attachments;
+                                    paste-image => { root.paste-image(); }
+                                    remove-attachment(i) => { root.remove-attachment(i); }
+                                    attach-image => { root.attach-image(); }
+                                    attach-file => { root.attach-file(); }
                                     react(a0, a1) => { root.react(a0, a1); }
                                     readers-bottom <=> root.readers-bottom;
                                     readers-msg <=> root.readers-msg;

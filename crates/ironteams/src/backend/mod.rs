@@ -1338,12 +1338,20 @@ impl Engine {
     /// The message box in use changed (`Cmd::ComposeTo`): the chips, the images in the text and
     /// the apps picker's cards shown are now those of the chat that box writes to.
     fn set_compose_to(self: &Arc<Self>, to: Option<String>) {
-        {
+        let thread = {
             let mut v = self.view.lock().unwrap();
             if v.compose_to == to {
                 return;
             }
-            v.compose_to = to;
+            let old = std::mem::replace(&mut v.compose_to, to);
+            old.iter()
+                .chain(v.compose_to.iter())
+                .any(|c| channels::is_thread_box(c))
+        };
+        // The send time is chosen in the main window's shared `SendStore`: the thread panel's box
+        // and the box it takes over from (or gives back to) never schedule with the other's time.
+        if thread {
+            self.ui.schedule_choice(None);
         }
         self.push_attachments();
         self.ca_follow_compose();
