@@ -9,11 +9,15 @@
 //!   needs a saved key and an accepted notice (`NOTICE_VERSION`, stored as
 //!   `GeneralPrefs.elevenlabs_notice`). A switch without the accepted notice only sets
 //!   `notice_needed`; Cancel on the notice is `SetEngine(Whisper)`.
-//! - This module sends no request: the key check against ElevenLabs' hosts comes with the client.
+//! - **Save key** stores the key, then checks it with ElevenLabs without sending audio
+//!   (`cloud_stt::Cloud::find_host`, then `check_permission`): the host it belongs to is kept in
+//!   `GeneralPrefs.elevenlabs_host` (not a secret) and the status line says "Key works (EU data
+//!   residency)" or the failure's text. A save ends any cool-off. Remove key forgets the host.
 //!
 //! The preferences are read from `general.json` once and kept; every change is written back at
 //! once. Settings' own saves of that file take these three fields from the file (see
-//! `settings::prefs::Local::save_general`).
+//! `settings::prefs::Local::save_general`). `stt_engine` reads the keyring only when ElevenLabs
+//! is the saved choice, so a Whisper user's keyring is never asked.
 
 use super::Engine;
 use crate::ui_api::SpeechView;
@@ -26,7 +30,7 @@ use std::sync::Arc;
 /// The version of the ElevenLabs notice. A wording change bumps it, so the notice is asked again.
 pub(super) const NOTICE_VERSION: u32 = 1;
 
-const KEY_SAVED: &str = "Key saved";
+const KEY_CHECKING: &str = "Key saved. Checking it with ElevenLabs…";
 const KEY_REMOVED: &str = "Key removed";
 const KEY_EMPTY: &str = "Paste your ElevenLabs key first.";
 const KEY_ODD: &str = "That is not an ElevenLabs key: it has spaces or odd characters.";
@@ -53,6 +57,8 @@ pub(super) struct Keys {
     key: Option<Option<String>>,
     /// `general.json`'s `stt_engine` and `elevenlabs_notice`, once read.
     prefs: Option<(SttEngine, u32)>,
+    /// `general.json`'s `elevenlabs_host`, read with `prefs`: the host the key belongs to.
+    host: Option<String>,
     status: String,
     busy: bool,
     notice_needed: bool,
@@ -69,6 +75,7 @@ impl Default for Keys {
             store,
             key: None,
             prefs: None,
+            host: None,
             status: String::new(),
             busy: false,
             notice_needed: false,
@@ -130,6 +137,22 @@ impl Engine {
         )
     }
 
+    /// Reads `general.json`'s speech-to-text fields once.
+    fn stt_load_prefs(&self) {
+        if self.speech.lock().unwrap().keys.prefs.is_some() {
+            return;
+        }
+        let p = self
+            .stt_prefs_path()
+            .map(|path| GeneralPrefs::load_from(&path))
+            .unwrap_or_default();
+        let mut st = self.speech.lock().unwrap();
+        if st.keys.prefs.is_none() {
+            st.keys.prefs = Some((p.stt_engine, p.elevenlabs_notice));
+            st.keys.host = p.elevenlabs_host;
+        }
+    }
+
     /// Reads the key (the keyring, off the async threads) and the preferences, once each.
     pub(super) async fn stt_load(self: &Arc<Self>) {
         let store = {
@@ -144,32 +167,48 @@ impl Engine {
             // A Save that ran meanwhile wins.
             st.keys.key.get_or_insert(key);
         }
-        let read = self.speech.lock().unwrap().keys.prefs.is_none();
-        if read {
-            let p = self
-                .stt_prefs_path()
-                .map(|path| GeneralPrefs::load_from(&path))
-                .unwrap_or_default();
-            let mut st = self.speech.lock().unwrap();
-            st.keys
-                .prefs
-                .get_or_insert((p.stt_engine, p.elevenlabs_notice));
-        }
+        self.stt_load_prefs();
     }
 
     /// The saved ElevenLabs key, read from the keyring once per run.
-    #[allow(dead_code)] // the ElevenLabs client reads it (docs/designs/elevenlabs-stt.md, PR 3)
     pub(super) async fn stt_key(self: &Arc<Self>) -> Option<String> {
         self.stt_load().await;
         self.speech.lock().unwrap().keys.key.clone().flatten()
     }
 
     /// The engine voice messages and dictation use: Whisper unless ElevenLabs was chosen and a
-    /// key is saved.
-    #[allow(dead_code)] // the Transcribe button and dictation read it (PR 3, PR 4)
+    /// key is saved. The keyring is read only when ElevenLabs is the saved choice.
     pub(super) async fn stt_engine(self: &Arc<Self>) -> SttEngine {
+        self.stt_load_prefs();
+        let chosen = matches!(
+            self.speech.lock().unwrap().keys.prefs,
+            Some((SttEngine::ElevenLabs, _))
+        );
+        if !chosen {
+            return SttEngine::Whisper;
+        }
         self.stt_load().await;
         self.speech.lock().unwrap().keys.engine()
+    }
+
+    /// The host the saved key belongs to (`GeneralPrefs.elevenlabs_host`), when known.
+    pub(super) fn stt_host(&self) -> Option<String> {
+        self.stt_load_prefs();
+        self.speech.lock().unwrap().keys.host.clone()
+    }
+
+    /// Remembers the key's host in `general.json` and in memory (`None` forgets it). A failed
+    /// write is logged; the host is then found again next time.
+    pub(super) fn stt_save_host(&self, host: Option<&str>) {
+        self.stt_load_prefs();
+        if let Some(path) = self.stt_prefs_path() {
+            let mut p = GeneralPrefs::load_from(&path);
+            p.elevenlabs_host = host.map(str::to_owned);
+            if let Err(err) = p.save_to(&path) {
+                tracing::warn!(%err, "speech: could not save the ElevenLabs host");
+            }
+        }
+        self.speech.lock().unwrap().keys.host = host.map(str::to_owned);
     }
 
     fn stt_set_status(&self, status: &str, busy: bool) {
@@ -202,7 +241,8 @@ impl Engine {
         true
     }
 
-    /// "Save key": the key goes to the keyring and into memory. The host check comes later.
+    /// "Save key": the key goes to the keyring and into memory, then it is checked with
+    /// ElevenLabs (`stt_check_key`).
     pub(super) async fn stt_save_key(self: &Arc<Self>, raw: &str) {
         let key = match clean_key(raw) {
             Ok(k) => k,
@@ -215,8 +255,8 @@ impl Engine {
         let saved = tokio::task::spawn_blocking(move || session::set_stt_key(&*store, &k)).await;
         match saved {
             Ok(Ok(())) => {
-                self.speech.lock().unwrap().keys.key = Some(Some(key));
-                self.stt_set_status(KEY_SAVED, false);
+                self.speech.lock().unwrap().keys.key = Some(Some(key.clone()));
+                self.stt_check_key(&key).await;
             }
             other => {
                 if let Ok(Err(err)) = other {
@@ -227,7 +267,29 @@ impl Engine {
         }
     }
 
-    /// "Remove key": out of the keyring and out of memory; the engine goes back to Whisper.
+    /// After Save: finds the key's host and checks its speech-to-text permission, sending no
+    /// audio. The page shows "busy" meanwhile, then "Key works (<region>)" or why not. A found
+    /// host is kept even when the permission check fails. The cool-off of an earlier failure ends.
+    async fn stt_check_key(self: &Arc<Self>, key: &str) {
+        self.stt_set_status(KEY_CHECKING, true);
+        let cloud = self.speech_cloud();
+        cloud.clear_cool_off();
+        let host = match cloud.find_host(key).await {
+            Ok(host) => host,
+            Err(failure) => return self.stt_set_status(failure.text(), false),
+        };
+        self.stt_save_host(Some(&host));
+        match cloud.check_permission(key, &host).await {
+            Ok(()) => {
+                let works = format!("Key works ({})", super::cloud_stt::region_name(&host));
+                self.stt_set_status(&works, false);
+            }
+            Err(failure) => self.stt_set_status(failure.text(), false),
+        }
+    }
+
+    /// "Remove key": out of the keyring and out of memory, with its host; the engine goes back to
+    /// Whisper.
     pub(super) async fn stt_remove_key(self: &Arc<Self>) {
         self.stt_load().await;
         self.stt_set_status("", true);
@@ -244,6 +306,7 @@ impl Engine {
             st.keys.key = Some(None);
             st.keys.notice_needed = false;
         }
+        self.stt_save_host(None);
         let was = self.speech.lock().unwrap().keys.prefs;
         if matches!(was, Some((SttEngine::ElevenLabs, _))) {
             let notice = was.map(|(_, n)| n);
@@ -301,6 +364,19 @@ impl Engine {
     #[cfg(test)]
     pub(crate) fn test_set_token_store(&self, store: Arc<dyn TokenStore>) {
         self.speech.lock().unwrap().keys.store = store;
+    }
+
+    /// Tests: ElevenLabs chosen (notice accepted) with `key` saved on `host`, in memory only, and
+    /// the rows told so.
+    #[cfg(test)]
+    pub(crate) fn test_choose_elevenlabs(&self, key: &str, host: &str) {
+        {
+            let mut st = self.speech.lock().unwrap();
+            st.keys.key = Some(Some(key.to_owned()));
+            st.keys.prefs = Some((SttEngine::ElevenLabs, NOTICE_VERSION));
+            st.keys.host = Some(host.to_owned());
+        }
+        self.ui.speech_cloud(true);
     }
 
     /// Tests: what the page shows of the key and the engine.

@@ -16,8 +16,8 @@
 //! - Only a failed connection is tried again (nothing was uploaded, so nothing was billed), up to
 //!   [`CONNECT_TRIES`] tries in all. Once a connection is made, a failure is final.
 //!
-//! Nothing calls it yet: the Transcribe queue (`speech.rs`), Settings (`speech_install.rs`) and
-//! dictation are wired to it in the next pull requests.
+//! Callers: the Transcribe queue (`speech.rs`, one [`Cloud`] in `speech::State`, shared through
+//! `Engine::speech_cloud`) and Save key (`speech_key.rs`: `find_host`, then `check_permission`).
 
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -50,7 +50,7 @@ const COOL_OFF_OFFLINE: Duration = Duration::from_secs(60);
 const CONNECT_TRIES: u32 = 3;
 /// Wait before a failed connection is tried again.
 const RETRY_PAUSE: Duration = Duration::from_secs(2);
-/// The fixed part of a request's deadline; 2 s per second of audio come on top.
+/// The fixed part of a request's deadline; 4 s per second of audio come on top.
 const DEADLINE_BASE: Duration = Duration::from_secs(30);
 /// How often a request looks at the cancel flag, the deadline and the upload progress.
 const TICK: Duration = Duration::from_millis(100);
@@ -63,9 +63,23 @@ const SEGMENT_GAP_S: f64 = 1.0;
 const STT_PATH: &str = "/v1/speech-to-text";
 const MODELS_PATH: &str = "/v1/models";
 
-/// The deadline of one transcription: `base` (30 s in the app) plus 2 s per second of audio.
+/// The deadline of one transcription: `base` (30 s in the app) plus 4 s per second of audio
+/// (Gate E1 saw a 46 s message take 164 s on a slow link, almost all of it upload).
 pub(super) fn deadline(base: Duration, audio_ms: i64) -> Duration {
-    base + Duration::from_millis(u64::try_from(audio_ms).unwrap_or(0).saturating_mul(2))
+    base + Duration::from_millis(u64::try_from(audio_ms).unwrap_or(0).saturating_mul(4))
+}
+
+/// What Settings calls the stack a key belongs to: "global", "US", or "EU", "India" or
+/// "Singapore data residency". Another host is named as it is.
+pub(super) fn region_name(host: &str) -> &str {
+    match host {
+        "api.elevenlabs.io" => "global",
+        "api.us.elevenlabs.io" => "US",
+        "api.eu.residency.elevenlabs.io" => "EU data residency",
+        "api.in.residency.elevenlabs.io" => "India data residency",
+        "api.sg.residency.elevenlabs.io" => "Singapore data residency",
+        other => other,
+    }
 }
 
 /// The audio to transcribe.
@@ -76,6 +90,8 @@ pub(super) enum Audio<'a> {
     M4a { bytes: &'a [u8], audio_ms: i64 },
     /// 16 kHz mono samples (dictation), sent as 16-bit little-endian PCM
     /// (`file_format=pcm_s16le_16`).
+    // Dictation sends it (docs/designs/elevenlabs-stt.md, PR 4); the tests already do.
+    #[cfg_attr(not(test), allow(dead_code))]
     Pcm16(&'a [i16]),
 }
 
@@ -851,4 +867,4 @@ fn speech_ms(words: &[Word]) -> i64 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

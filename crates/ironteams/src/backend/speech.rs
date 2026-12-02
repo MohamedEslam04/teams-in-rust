@@ -11,10 +11,21 @@
 //! runs the job again on the CPU and counts the failure in `choice.json`. Segments and progress
 //! stream into the running job's state, and every one redraws the rows. Only `Done` and
 //! `NoSpeech` are stored (`stt::db`); a failure stays in memory with its error text.
+//!
+//! ElevenLabs (docs/designs/elevenlabs-stt.md, Technical Plan 3): every job carries the engine of
+//! the setting at the click ([`Job`]), so a later switch relabels nothing. An ElevenLabs job sends
+//! the cached `.m4a` as it is (`cloud_stt::Cloud::transcribe`), its row showing the upload, then
+//! "Transcribing…"; it holds no Whisper slot, so dictation does not stop it. When ElevenLabs gives
+//! no transcript and Whisper is installed, the same job goes on with Whisper and the row keeps the
+//! reason in memory (`State.notes`); without Whisper the row fails with the reason. An answer
+//! that comes after Cancel, quitting or an account switch is dropped. "Transcribe again" runs the
+//! other engine and replaces the stored text only when it brings one.
 
 use super::Engine;
+use super::cloud_stt::{self, Audio, CloudText, Failure};
 use super::speech_install::{self, Layout};
 use crate::data::SegmentData;
+use appearance::general::SttEngine;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -67,6 +78,13 @@ pub enum SpeechCmd {
         key: String,
         url: String,
     },
+    /// A finished row's "Transcribe again with …", after the row asked for confirmation: queue
+    /// `key` on the engine other than its stored text's. The stored text is replaced only when the
+    /// job brings a transcript with speech.
+    TranscribeAgain {
+        key: String,
+        url: String,
+    },
     /// A row's Cancel: drop the waiting job of `key`, or stop the running one.
     CancelJob {
         key: String,
@@ -96,23 +114,77 @@ const RATE: u64 = 16_000;
 const UNMEASURED_SPEED: f32 = 4.0;
 /// GPU jobs failing in a row before the GPU is switched off (`Choice::gpu_off`).
 const GPU_FAILURES_OFF: u32 = 3;
+/// A running ElevenLabs job's phase: the recording is being sent, then ElevenLabs works on it.
+const PHASE_UPLOADING: &str = "uploading";
+const PHASE_TRANSCRIBING: &str = "transcribing";
+/// Said under the kept text when "Transcribe again" brought no transcript.
+const KEPT: &str = "The current text was kept.";
+const KEPT_NO_SPEECH: &str = "No speech found. The current text was kept.";
+
+/// The note of an ElevenLabs failure that Whisper made up for.
+pub(super) fn fallback_note(failure: Failure) -> String {
+    format!(
+        "ElevenLabs: {} Used Whisper on this computer instead.",
+        failure.text()
+    )
+}
+
+/// A transcription asked for: the message, its media URL, the engine (the setting at the click,
+/// kept to the end) and whether it is a "Transcribe again".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Job {
+    pub key: String,
+    pub url: String,
+    pub engine: SttEngine,
+    /// "Transcribe again": no fallback, and the stored text is replaced only by a transcript.
+    pub again: bool,
+}
+
+impl Job {
+    pub(super) fn new(key: &str, url: &str, engine: SttEngine) -> Job {
+        Job {
+            key: key.to_owned(),
+            url: url.to_owned(),
+            engine,
+            again: false,
+        }
+    }
+}
 
 /// The running job: the segments received so far and the share of the audio done.
 pub(super) struct Running {
     key: String,
     /// Its media URL, to queue it again when dictation takes the Whisper slot.
     url: String,
+    /// The engine it runs on: the queued one, or Whisper once an ElevenLabs failure fell back.
+    engine: SttEngine,
+    again: bool,
     segments: Vec<Segment>,
+    /// Whisper's share of the audio done, or ElevenLabs' share of the upload.
     progress: u8,
-    /// Set by Cancel and at quit; the job's loop then kills the helper.
+    /// An ElevenLabs job's phase (`PHASE_UPLOADING`, `PHASE_TRANSCRIBING`); "" for Whisper.
+    phase: &'static str,
+    /// Set by Cancel and at quit; the job's loop then kills the helper (or drops the request).
     job_cancel: Arc<AtomicBool>,
+}
+
+impl Running {
+    /// The job as it would be queued again.
+    fn job(&self) -> Job {
+        Job {
+            key: self.key.clone(),
+            url: self.url.clone(),
+            engine: self.engine,
+            again: self.again,
+        }
+    }
 }
 
 /// One running job and the waiting ones, first in, first out. In memory only.
 #[derive(Default)]
 pub(super) struct Queue {
     running: Option<Running>,
-    waiting: VecDeque<(String, String)>,
+    waiting: VecDeque<Job>,
 }
 
 impl Queue {
@@ -124,45 +196,66 @@ impl Queue {
     }
 
     fn is_waiting(&self, key: &str) -> bool {
-        self.waiting.iter().any(|(k, _)| k == key)
+        self.waiting.iter().any(|j| j.key == key)
     }
 
-    /// A click on Transcribe. Ignored (false) for a message still being sent (`local-…`), and
-    /// for one already waiting or running.
-    pub(super) fn push(&mut self, key: &str, url: &str) -> bool {
-        if key.is_empty()
-            || key.starts_with("local-")
-            || self.running(key).is_some()
-            || self.is_waiting(key)
+    /// A click on Transcribe (or Transcribe again). Ignored (false) for a message still being
+    /// sent (`local-…`), and for one already waiting or running.
+    pub(super) fn push(&mut self, job: Job) -> bool {
+        if job.key.is_empty()
+            || job.key.starts_with("local-")
+            || self.running(&job.key).is_some()
+            || self.is_waiting(&job.key)
         {
             return false;
         }
-        self.waiting.push_back((key.to_owned(), url.to_owned()));
+        self.waiting.push_back(job);
         true
     }
 
-    /// When nothing runs, the first waiting job becomes the running one: its key, URL and cancel
+    /// When nothing runs, the first waiting job becomes the running one: the job and its cancel
     /// flag.
-    pub(super) fn start_next(&mut self) -> Option<(String, String, Arc<AtomicBool>)> {
+    pub(super) fn start_next(&mut self) -> Option<(Job, Arc<AtomicBool>)> {
         if self.running.is_some() {
             return None;
         }
-        let (key, url) = self.waiting.pop_front()?;
+        let job = self.waiting.pop_front()?;
         let cancel = Arc::new(AtomicBool::new(false));
         self.running = Some(Running {
-            key: key.clone(),
-            url: url.clone(),
+            key: job.key.clone(),
+            url: job.url.clone(),
+            engine: job.engine,
+            again: job.again,
             segments: Vec::new(),
             progress: 0,
+            phase: if job.engine == SttEngine::ElevenLabs {
+                PHASE_UPLOADING
+            } else {
+                ""
+            },
             job_cancel: cancel.clone(),
         });
-        Some((key, url, cancel))
+        Some((job, cancel))
+    }
+
+    /// The first waiting job needs the Whisper slot.
+    fn whisper_next(&self) -> bool {
+        self.waiting
+            .front()
+            .is_some_and(|j| j.engine == SttEngine::Whisper)
+    }
+
+    /// A Whisper helper runs (or is being stopped).
+    fn whisper_running(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|r| r.engine == SttEngine::Whisper)
     }
 
     /// Cancel: a waiting `key` leaves the list; the running one is told to stop (its helper is
     /// killed). Whether there was a job of `key`.
     pub(super) fn cancel(&mut self, key: &str) -> bool {
-        if let Some(i) = self.waiting.iter().position(|(k, _)| k == key) {
+        if let Some(i) = self.waiting.iter().position(|j| j.key == key) {
             self.waiting.remove(i);
             return true;
         }
@@ -175,19 +268,24 @@ impl Queue {
         }
     }
 
-    /// Dictation takes the Whisper slot: the running job is stopped (its helper is killed) and
-    /// goes back to the front of the waiting list, so it runs first once dictation ends. A stop is
-    /// not a failure: nothing is stored and no GPU failure is counted. Whether one was running.
+    /// Dictation takes the Whisper slot: a running Whisper job is stopped (its helper is killed)
+    /// and goes back to the front of the waiting list, so it runs first once dictation ends. A
+    /// stop is not a failure: nothing is stored and no GPU failure is counted. An ElevenLabs job
+    /// holds no Whisper slot and goes on. Whether a job was stopped.
     pub(super) fn preempt(&mut self) -> bool {
         let Some(r) = self.running.as_ref() else {
             return false;
         };
+        if r.engine != SttEngine::Whisper {
+            return false;
+        }
         // Already being stopped by its Cancel: it is not put back.
         if r.job_cancel.swap(true, Ordering::SeqCst) {
             return false;
         }
-        if !self.is_waiting(&r.key) {
-            self.waiting.push_front((r.key.clone(), r.url.clone()));
+        let job = r.job();
+        if !self.is_waiting(&job.key) {
+            self.waiting.push_front(job);
         }
         true
     }
@@ -215,9 +313,16 @@ pub(super) struct RowState {
     pub state: &'static str,
     pub whisper: Vec<SegmentData>,
     pub warn: bool,
-    /// 0 to 100 while running.
+    /// 0 to 100 while running: Whisper's share of the audio, or ElevenLabs' share of the upload.
     pub progress: i32,
     pub error: String,
+    /// The engine of the job or of the stored text (`whisper`, `elevenlabs`); "" when neither.
+    pub engine: &'static str,
+    /// A running ElevenLabs job's phase: `uploading` or `transcribing`; "" otherwise.
+    pub phase: &'static str,
+    /// Under the text: why ElevenLabs' text is not there (Whisper made up for it), or why
+    /// "Transcribe again" kept the text. Memory only.
+    pub note: String,
 }
 
 impl Default for RowState {
@@ -228,7 +333,19 @@ impl Default for RowState {
             warn: false,
             progress: 0,
             error: String::new(),
+            engine: "",
+            phase: "",
+            note: String::new(),
         }
+    }
+}
+
+/// The slug of a stored transcript's engine: `elevenlabs`, else `whisper`.
+fn engine_slug(engine: &str) -> &'static str {
+    if engine == stt::db::ENGINE_ELEVENLABS {
+        SttEngine::ElevenLabs.slug()
+    } else {
+        SttEngine::Whisper.slug()
     }
 }
 
@@ -254,10 +371,12 @@ fn stored_row(t: &Stored) -> RowState {
                 .map(|s| segment_data(&s.text, rules && s.low, s.t0_ms))
                 .collect(),
             warn: rules && stt::warn(t.mean_p),
+            engine: engine_slug(&t.engine),
             ..RowState::default()
         },
         Status::NoSpeech => RowState {
             state: "no-speech",
+            engine: engine_slug(&t.engine),
             ..RowState::default()
         },
     }
@@ -279,16 +398,25 @@ pub(super) struct State {
     queue: Queue,
     /// Keys whose last job failed, with the row's error text. Memory only.
     failed: HashMap<String, String>,
-    /// Dictation holds the Whisper slot: no transcript job starts (`backend/dictation.rs`).
+    /// Dictation holds the Whisper slot: no Whisper job starts (`backend/dictation.rs`).
     dictating: bool,
     /// The ElevenLabs key and the engine choice (`speech_key.rs`).
     pub(super) keys: super::speech_key::Keys,
+    /// The row's note by key (`RowState.note`): an ElevenLabs failure Whisper made up for, or a
+    /// "Transcribe again" that kept the text. Memory only; the next Transcribe clears it.
+    notes: HashMap<String, String>,
+    /// The ElevenLabs client, made on first use (`Engine::speech_cloud`).
+    cloud: Option<Arc<cloud_stt::Cloud>>,
+    /// Tests: recordings by key, used instead of the cache and the network.
+    #[cfg(test)]
+    test_audio: HashMap<String, Vec<u8>>,
 }
 
 impl State {
     /// What the row of `key` shows: the running job, a waiting one, a failure, else the stored
     /// transcript.
     pub(super) fn row(&self, key: &str, stored: Option<&Stored>) -> RowState {
+        let note = self.notes.get(key).cloned().unwrap_or_default();
         if let Some(r) = self.queue.running(key) {
             return RowState {
                 state: "running",
@@ -298,12 +426,17 @@ impl State {
                     .map(|s| segment_data(&s.text, stt::rules::low(s), s.t0_ms))
                     .collect(),
                 progress: i32::from(r.progress),
+                engine: r.engine.slug(),
+                phase: r.phase,
+                note,
                 ..RowState::default()
             };
         }
-        if self.queue.is_waiting(key) {
+        if let Some(job) = self.queue.waiting.iter().find(|j| j.key == key) {
             return RowState {
                 state: "queued",
+                engine: job.engine.slug(),
+                note,
                 ..RowState::default()
             };
         }
@@ -311,10 +444,14 @@ impl State {
             return RowState {
                 state: "failed",
                 error: error.clone(),
+                note,
                 ..RowState::default()
             };
         }
-        stored.map_or_else(RowState::default, stored_row)
+        RowState {
+            note,
+            ..stored.map_or_else(RowState::default, stored_row)
+        }
     }
 
     /// The transcripts file at `path`, opened read-write when needed. A missing file is opened
@@ -573,6 +710,58 @@ pub(super) fn stored(
     }
 }
 
+/// The transcript to store for an ElevenLabs answer: engine `elevenlabs`, model `scribe_v3`, no
+/// helper version, and neutral numbers where Whisper has its confidence (`mean_p` and every `p`
+/// 1, `no_speech` 0, no marks): the engine column, not these numbers, says that none exists. No
+/// words is no speech.
+pub(super) fn cloud_stored(
+    key: &str,
+    text: &CloudText,
+    audio_ms: i64,
+    wall_ms: i64,
+    created_ms: i64,
+) -> Stored {
+    Stored {
+        object_id: key.to_owned(),
+        status: if text.speech_ms > 0 && !text.segments.is_empty() {
+            Status::Done
+        } else {
+            Status::NoSpeech
+        },
+        model: cloud_stt::MODEL.to_owned(),
+        helper_version: String::new(),
+        created_ms,
+        audio_ms,
+        speech_ms: text.speech_ms,
+        mean_p: 1.0,
+        wall_ms,
+        engine: stt::db::ENGINE_ELEVENLABS.to_owned(),
+        segments: text
+            .segments
+            .iter()
+            .enumerate()
+            .map(|(idx, s)| StoredSegment {
+                idx: u32::try_from(idx).unwrap_or(u32::MAX),
+                t0_ms: s.t0_ms,
+                t1_ms: s.t1_ms,
+                text: s.text.clone(),
+                p: 1.0,
+                no_speech: 0.0,
+                low: false,
+            })
+            .collect(),
+    }
+}
+
+/// How an ElevenLabs job ended.
+enum CloudEnd {
+    Stored(Stored),
+    /// Cancelled, or the answer came after Cancel, quitting or an account switch: nothing is
+    /// stored.
+    Dropped,
+    Failed(Failure),
+}
+
 /// A file name without its SQLite `-wal` or `-shm` suffix.
 fn db_base(name: &str) -> &str {
     name.strip_suffix("-wal")
@@ -706,7 +895,8 @@ impl Engine {
             SpeechCmd::Remove => self.speech_remove().await,
             SpeechCmd::RunSpeedTest => self.speech_start_test(),
             SpeechCmd::DeleteTranscripts => self.speech_delete_transcripts().await,
-            SpeechCmd::Transcribe { key, url } => self.speech_transcribe(key, url),
+            SpeechCmd::Transcribe { key, url } => self.speech_transcribe(key, url).await,
+            SpeechCmd::TranscribeAgain { key, url } => self.speech_transcribe_again(key, url).await,
             SpeechCmd::CancelJob { key } => self.speech_cancel_job(&key),
             SpeechCmd::SaveKey(key) => self.stt_save_key(key.expose()).await,
             SpeechCmd::RemoveKey => self.stt_remove_key().await,
@@ -723,7 +913,7 @@ impl Engine {
     }
 
     /// At start: deletes the transcripts files of removed accounts and reads whether speech to
-    /// text is installed, for the rows' button.
+    /// text is installed and whether ElevenLabs is chosen, for the rows' button.
     pub(super) fn speech_start(self: &Arc<Self>) {
         let e = self.clone();
         tokio::spawn(async move {
@@ -734,7 +924,19 @@ impl Engine {
             })
             .await;
             e.speech_read_installed().await;
+            let cloud = e.stt_engine().await == SttEngine::ElevenLabs;
+            e.ui.speech_cloud(cloud);
         });
+    }
+
+    /// The ElevenLabs client, made on first use; one per engine.
+    pub(super) fn speech_cloud(&self) -> Arc<cloud_stt::Cloud> {
+        self.speech
+            .lock()
+            .unwrap()
+            .cloud
+            .get_or_insert_with(|| Arc::new(cloud_stt::Cloud::new()))
+            .clone()
     }
 
     /// Once a session, before the transcripts file is first opened: the files of accounts no
@@ -782,16 +984,57 @@ impl Engine {
         st.row(key, stored)
     }
 
-    /// Transcribe: queues `key` when speech to text is installed (the button opened Settings
-    /// otherwise) and starts it when nothing runs.
-    fn speech_transcribe(self: &Arc<Self>, key: String, url: String) {
+    /// Transcribe: queues `key` on the engine of the setting now (`stt_engine`) and starts it
+    /// when nothing runs.
+    async fn speech_transcribe(self: &Arc<Self>, key: String, url: String) {
+        let engine = self.stt_engine().await;
+        self.speech_queue(Job::new(&key, &url, engine));
+    }
+
+    /// Transcribe again: queues `key` on the engine other than its stored text's, when that one
+    /// can run (Whisper installed; ElevenLabs chosen with a key). Only a finished row has it.
+    async fn speech_transcribe_again(self: &Arc<Self>, key: String, url: String) {
+        let row = self.speech_row(&key);
+        if !matches!(row.state, "done" | "no-speech") {
+            return;
+        }
+        let engine = if row.engine == SttEngine::ElevenLabs.slug() {
+            SttEngine::Whisper
+        } else {
+            SttEngine::ElevenLabs
+        };
+        let usable = match engine {
+            SttEngine::Whisper => self.speech_installed(),
+            SttEngine::ElevenLabs => self.stt_engine().await == SttEngine::ElevenLabs,
+        };
+        if !usable {
+            tracing::info!(
+                engine = engine.slug(),
+                "speech: transcribe again: that engine is not set up"
+            );
+            return;
+        }
+        self.speech_queue(Job {
+            again: true,
+            ..Job::new(&key, &url, engine)
+        });
+    }
+
+    /// Queues `job` (a Whisper job only when Whisper is installed: the button opened Settings
+    /// otherwise) and starts it when nothing runs. Its row's last failure and note go.
+    fn speech_queue(self: &Arc<Self>, job: Job) {
         let queued = {
             let mut st = self.speech.lock().unwrap();
-            if !st.install.installed() {
+            if job.engine == SttEngine::Whisper && !st.install.installed() {
                 return;
             }
-            st.failed.remove(&key);
-            st.queue.push(&key, &url)
+            let key = job.key.clone();
+            let queued = st.queue.push(job);
+            if queued {
+                st.failed.remove(&key);
+                st.notes.remove(&key);
+            }
+            queued
         };
         if queued {
             self.mark(|d| d.messages = true);
@@ -799,8 +1042,17 @@ impl Engine {
         }
     }
 
+    /// Cancel: the job of `key` stops (an ElevenLabs request is dropped) and its note goes.
     fn speech_cancel_job(&self, key: &str) {
-        if self.speech.lock().unwrap().queue.cancel(key) {
+        let cancelled = {
+            let mut st = self.speech.lock().unwrap();
+            let cancelled = st.queue.cancel(key);
+            if cancelled {
+                st.notes.remove(key);
+            }
+            cancelled
+        };
+        if cancelled {
             self.mark(|d| d.messages = true);
         }
     }
@@ -810,43 +1062,222 @@ impl Engine {
         self.speech.lock().unwrap().queue.stop_all();
     }
 
-    /// Starts the next waiting job when none runs and dictation does not hold the Whisper slot;
-    /// when it ends, the one after.
+    /// Starts the next waiting job when none runs, unless it needs the Whisper slot while
+    /// dictation holds it; when it ends, the one after.
     fn speech_next(self: &Arc<Self>) {
         let next = {
             let mut st = self.speech.lock().unwrap();
-            if st.dictating {
+            if st.dictating && st.queue.whisper_next() {
                 None
             } else {
                 st.queue.start_next()
             }
         };
-        let Some((key, url, cancel)) = next else {
+        let Some((job, cancel)) = next else {
             return;
         };
         self.mark(|d| d.messages = true);
         let e = self.clone();
         tokio::spawn(async move {
-            let result = e.speech_job(&key, &url, cancel).await;
+            let result = e.speech_job(&job, cancel).await;
             let f = e.clone();
+            let key = job.key;
             let _ = tokio::task::spawn_blocking(move || f.speech_finish(&key, result)).await;
             e.speech_next();
         });
     }
 
-    /// One job: the stored transcript, `None` when cancelled, or the row's error text.
+    /// The recording of `key`: the cache or the network (`voice_bytes`); a test's bytes in tests.
+    async fn speech_audio(&self, key: &str, url: &str) -> anyhow::Result<Vec<u8>> {
+        #[cfg(test)]
+        {
+            let bytes = self.speech.lock().unwrap().test_audio.get(key).cloned();
+            if let Some(bytes) = bytes {
+                return Ok(bytes);
+            }
+        }
+        self.voice_bytes(key, url).await
+    }
+
+    /// One job: the stored transcript, `None` when there is nothing to store (cancelled, a late
+    /// answer, or put back behind dictation), or the row's error text. An ElevenLabs job that gets
+    /// no transcript goes on with Whisper when it is installed, except "Transcribe again".
     async fn speech_job(
         self: &Arc<Self>,
-        key: &str,
-        url: &str,
+        job: &Job,
         cancel: Arc<AtomicBool>,
     ) -> Result<Option<Stored>, String> {
         let started = Instant::now();
-        let layout = self.speech_layout().ok_or_else(|| FAILED.to_string())?;
-        let bytes = self.voice_bytes(key, url).await.map_err(|err| {
+        let bytes = self.speech_audio(&job.key, &job.url).await.map_err(|err| {
             tracing::info!(%err, "speech: the voice message did not load");
             NO_AUDIO.to_string()
         })?;
+        if job.engine == SttEngine::ElevenLabs {
+            let failure = match self.cloud_job(&job.key, &bytes, &cancel, started).await? {
+                CloudEnd::Stored(t) => return Ok(Some(t)),
+                CloudEnd::Dropped => return Ok(None),
+                CloudEnd::Failed(failure) => failure,
+            };
+            if let Failure::Server(status) = failure {
+                tracing::warn!(status, "speech: ElevenLabs had a server error");
+            } else {
+                tracing::info!(?failure, "speech: ElevenLabs gave no transcript");
+            }
+            if job.again || !self.speech_installed() {
+                return Err(failure.text().to_owned());
+            }
+            if !self.speech_fall_back(&job.key, failure) {
+                return Ok(None);
+            }
+        }
+        self.whisper_job(&job.key, bytes, cancel, started).await
+    }
+
+    /// An ElevenLabs job: the key, its host (searched now when none is known), the recording's
+    /// length (known from its waveform, else decoded once, for the request's deadline), then one
+    /// request with the recording as it is. The row follows the upload, then "Transcribing…".
+    /// `Err` is the row's error when the recording does not decode.
+    async fn cloud_job(
+        self: &Arc<Self>,
+        key: &str,
+        bytes: &[u8],
+        cancel: &AtomicBool,
+        started: Instant,
+    ) -> Result<CloudEnd, String> {
+        let cloud = self.speech_cloud();
+        // During a cool-off not even the host is searched.
+        if let Some(why) = cloud.cooling() {
+            return Ok(CloudEnd::Failed(why));
+        }
+        let Some(api_key) = self.stt_key().await else {
+            return Ok(CloudEnd::Failed(Failure::BadKey));
+        };
+        let audio_ms = match self.voice_duration_ms(key) {
+            Some(ms) => ms,
+            None => {
+                let owned = bytes.to_vec();
+                tokio::task::spawn_blocking(move || {
+                    voice::decode(&owned)
+                        .ok()
+                        .map(|clip| clip.duration().as_millis())
+                })
+                .await
+                .ok()
+                .flatten()
+                .map(|ms| u64::try_from(ms).unwrap_or(u64::MAX))
+                .ok_or_else(|| {
+                    tracing::info!("speech: the voice message does not decode");
+                    NO_AUDIO.to_string()
+                })?
+            }
+        };
+        let audio_ms = i64::try_from(audio_ms).unwrap_or(i64::MAX);
+        let host = match self.stt_host() {
+            Some(host) => host,
+            None => match cloud.find_host(&api_key).await {
+                Ok(host) => {
+                    self.stt_save_host(Some(&host));
+                    host
+                }
+                Err(failure) => return Ok(CloudEnd::Failed(failure)),
+            },
+        };
+        let account = self.transcripts_path();
+        tracing::info!(audio_ms, "speech: sending a voice message to ElevenLabs");
+        let (e, k) = (self.clone(), key.to_owned());
+        let answer = cloud
+            .transcribe(
+                &api_key,
+                &host,
+                Audio::M4a { bytes, audio_ms },
+                cancel,
+                move |pct| e.speech_upload(&k, pct),
+            )
+            .await;
+        if cancel.load(Ordering::SeqCst) || self.transcripts_path() != account {
+            tracing::info!("speech: the ElevenLabs job was stopped; its answer is dropped");
+            return Ok(CloudEnd::Dropped);
+        }
+        match answer {
+            Ok(text) => {
+                if text.host != host {
+                    self.stt_save_host(Some(&text.host));
+                }
+                let wall_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+                tracing::info!(
+                    audio_ms,
+                    wall_ms,
+                    speech_ms = text.speech_ms,
+                    chars = text.text.chars().count(),
+                    "speech: ElevenLabs done"
+                );
+                Ok(CloudEnd::Stored(cloud_stored(
+                    key,
+                    &text,
+                    audio_ms,
+                    wall_ms,
+                    teams_proto::time::now_ms(),
+                )))
+            }
+            Err(Failure::Cancelled) => Ok(CloudEnd::Dropped),
+            Err(failure) => Ok(CloudEnd::Failed(failure)),
+        }
+    }
+
+    /// The running ElevenLabs job of `key` has sent `pct` percent of the recording; at 100
+    /// ElevenLabs works on it.
+    fn speech_upload(&self, key: &str, pct: u8) {
+        {
+            let mut st = self.speech.lock().unwrap();
+            let Some(r) = st.queue.running.as_mut().filter(|r| r.key == key) else {
+                return;
+            };
+            r.progress = pct.min(100);
+            r.phase = if pct >= 100 {
+                PHASE_TRANSCRIBING
+            } else {
+                PHASE_UPLOADING
+            };
+        }
+        self.mark(|d| d.messages = true);
+    }
+
+    /// The ElevenLabs job of `key` failed with `failure` and Whisper is installed: the row keeps
+    /// the reason, and the job goes on with Whisper (true), or, while dictation holds the Whisper
+    /// slot, goes back to the front of the queue as a Whisper job (false).
+    fn speech_fall_back(&self, key: &str, failure: Failure) -> bool {
+        let goes_on = {
+            let mut st = self.speech.lock().unwrap();
+            st.notes.insert(key.to_owned(), fallback_note(failure));
+            let dictating = st.dictating;
+            let job = {
+                let Some(r) = st.queue.running.as_mut().filter(|r| r.key == key) else {
+                    return false;
+                };
+                r.engine = SttEngine::Whisper;
+                r.phase = "";
+                r.progress = 0;
+                r.job()
+            };
+            if dictating && !st.queue.is_waiting(key) {
+                st.queue.waiting.push_front(job);
+            }
+            !dictating
+        };
+        tracing::info!(goes_on, "speech: ElevenLabs failed; Whisper takes the job");
+        self.mark(|d| d.messages = true);
+        goes_on
+    }
+
+    /// A Whisper job on `bytes`: decode, resample, then the helper on the pick of `choice.json`.
+    async fn whisper_job(
+        self: &Arc<Self>,
+        key: &str,
+        bytes: Vec<u8>,
+        cancel: Arc<AtomicBool>,
+        started: Instant,
+    ) -> Result<Option<Stored>, String> {
+        let layout = self.speech_layout().ok_or_else(|| FAILED.to_string())?;
         let prepared = {
             let layout = layout.clone();
             tokio::task::spawn_blocking(move || prepare(&layout, &bytes))
@@ -947,11 +1378,23 @@ impl Engine {
     }
 
     /// A job of `key` ended (blocking): a transcript is stored and kept for the rows, an error is
-    /// kept in memory; then the queue moves on.
+    /// kept in memory; then the queue moves on. "Transcribe again" replaces the stored text only
+    /// with a transcript that has speech: otherwise the text stays and the row says why.
     fn speech_finish(&self, key: &str, result: Result<Option<Stored>, String>) {
         {
             let mut st = self.speech.lock().unwrap();
+            let again = st
+                .queue
+                .running
+                .as_ref()
+                .is_some_and(|r| r.key == key && r.again);
             match result {
+                Ok(Some(t)) if again && matches!(t.status, Status::NoSpeech) => {
+                    st.notes.insert(key.to_owned(), KEPT_NO_SPEECH.to_owned());
+                }
+                Err(why) if again => {
+                    st.notes.insert(key.to_owned(), format!("{why} {KEPT}"));
+                }
                 Ok(Some(t)) => {
                     if let Some(db) = self.speech_open(&mut st, true)
                         && let Err(err) = db.put(&t)
@@ -990,9 +1433,10 @@ impl Engine {
         self.speech_next();
     }
 
-    /// A transcript job's helper still runs (a stopped one until it has ended).
+    /// A transcript job's Whisper helper still runs (a stopped one until it has ended). A running
+    /// ElevenLabs job is not counted: it holds no Whisper slot.
     pub(super) fn speech_job_running(&self) -> bool {
-        self.speech.lock().unwrap().queue.running.is_some()
+        self.speech.lock().unwrap().queue.whisper_running()
     }
 
     /// Every file of speech to text is in place.
@@ -1048,7 +1492,9 @@ impl Engine {
     /// `key` waits in the queue.
     pub(crate) fn test_speech_queued(&self, key: &str, url: &str) {
         let mut st = self.speech.lock().unwrap();
-        st.queue.waiting.push_back((key.into(), url.into()));
+        st.queue
+            .waiting
+            .push_back(Job::new(key, url, SttEngine::Whisper));
     }
 
     /// `key` runs, `progress` percent done, with these `(t0_ms, t1_ms, text)` segments so far.
@@ -1062,6 +1508,9 @@ impl Engine {
         st.queue.running = Some(Running {
             key: key.into(),
             url: String::new(),
+            engine: SttEngine::Whisper,
+            again: false,
+            phase: "",
             segments: segments
                 .iter()
                 .enumerate()
@@ -1077,6 +1526,56 @@ impl Engine {
             progress,
             job_cancel: Arc::new(AtomicBool::new(false)),
         });
+    }
+
+    /// `key` runs on ElevenLabs, `progress` percent of the recording sent (100: ElevenLabs
+    /// works on it).
+    pub(crate) fn test_speech_cloud_running(&self, key: &str, progress: u8) {
+        let mut st = self.speech.lock().unwrap();
+        st.queue.running = Some(Running {
+            key: key.into(),
+            url: String::new(),
+            engine: SttEngine::ElevenLabs,
+            again: false,
+            segments: Vec::new(),
+            progress,
+            phase: if progress >= 100 {
+                PHASE_TRANSCRIBING
+            } else {
+                PHASE_UPLOADING
+            },
+            job_cancel: Arc::new(AtomicBool::new(false)),
+        });
+    }
+
+    /// `key` has a stored ElevenLabs transcript of these `(t0_ms, text)` segments.
+    pub(crate) fn test_speech_stored_elevenlabs(&self, key: &str, segments: &[(i64, &str)]) {
+        let marked: Vec<(i64, &str, bool)> =
+            segments.iter().map(|(t, s)| (*t, *s, false)).collect();
+        self.test_speech_stored(key, 1.0, &marked);
+        let mut st = self.speech.lock().unwrap();
+        if let Some(Some(t)) = st.stored.get_mut(key) {
+            t.engine = stt::db::ENGINE_ELEVENLABS.into();
+            t.model = cloud_stt::MODEL.into();
+            t.helper_version = String::new();
+        }
+    }
+
+    /// The row of `key` says `note` (a fallback's reason).
+    pub(crate) fn test_speech_note(&self, key: &str, note: &str) {
+        let mut st = self.speech.lock().unwrap();
+        st.notes.insert(key.into(), note.into());
+    }
+
+    /// Jobs read `bytes` as the recording of `key`.
+    pub(crate) fn test_speech_audio(&self, key: &str, bytes: &[u8]) {
+        let mut st = self.speech.lock().unwrap();
+        st.test_audio.insert(key.into(), bytes.to_vec());
+    }
+
+    /// ElevenLabs requests go to `cloud` (a loopback server's).
+    pub(crate) fn test_set_cloud(&self, cloud: cloud_stt::Cloud) {
+        self.speech.lock().unwrap().cloud = Some(Arc::new(cloud));
     }
 
     /// `key` has a stored transcript: `(t0_ms, text, low)` segments, no speech when empty.
@@ -1138,7 +1637,7 @@ impl Engine {
     pub(crate) fn test_speech_queue(&self) -> (Vec<String>, Option<String>) {
         let st = self.speech.lock().unwrap();
         (
-            st.queue.waiting.iter().map(|(k, _)| k.clone()).collect(),
+            st.queue.waiting.iter().map(|j| j.key.clone()).collect(),
             st.queue.running.as_ref().map(|r| r.key.clone()),
         )
     }

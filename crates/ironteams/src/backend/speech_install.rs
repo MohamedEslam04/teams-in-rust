@@ -658,16 +658,19 @@ impl Engine {
     }
 
     /// Draws the page from the state, and tells the voice-message rows whether they can
-    /// transcribe.
+    /// transcribe: with Whisper installed, or with ElevenLabs chosen and a key saved.
     pub(super) fn push_speech(&self) {
-        let (v, installed) = {
+        let (v, installed, cloud) = {
             let st = self.speech.lock().unwrap();
             let i = &st.install;
-            let v = view(&i.shown(), i.installed, i.transcripts, &st.keys.view());
-            (v, i.installed)
+            let keys = st.keys.view();
+            let v = view(&i.shown(), i.installed, i.transcripts, &keys);
+            let cloud = keys.engine == appearance::general::SttEngine::ElevenLabs;
+            (v, i.installed, cloud)
         };
         self.ui.settings_speech(v);
         self.ui.speech_installed(installed);
+        self.ui.speech_cloud(cloud);
     }
 
     /// At start: whether every file is in place, for the rows' Transcribe button. The page reads
