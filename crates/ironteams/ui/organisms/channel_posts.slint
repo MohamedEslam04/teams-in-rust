@@ -966,6 +966,8 @@ export component ChannelPosts inherits Rectangle {
         property <bool> shown: false;
         z: 10;
         width: root.panel-w;
+        // At the top: an element taller than its parent is centred in it by default.
+        y: 0px;
         height: root.height + root.below;
         x: self.shown ? root.width - root.panel-w : root.width;
         animate x { duration: Theme.reduced-motion ? 0ms : 180ms; easing: ease-out; }
