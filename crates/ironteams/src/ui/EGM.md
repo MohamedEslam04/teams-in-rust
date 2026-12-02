@@ -58,6 +58,7 @@ Files:
 - `[appstore.rs:UiHandle::apps_rail]` pub fn apps_rail(&self, RailData)
 - `[channels.rs:UiHandle::posts_inactive]` pub fn(&self) - ChannelStore.active=false
 - `[channels.rs:UiHandle::posts_land]` pub fn(&self, index: usize) - a jump landed on that card: sets ChannelStore.land-index and bumps land-tick (the Posts list scrolls to it)
+- `[channels.rs:UiHandle::post_filter]` pub fn(&self, filter: String, name: String, authors: Vec<(String, String)>) - ChannelStore.author-filter ("", "me" or an MRI), its name and the authors menu list (set only when it changed)
 - `[people.rs:UiHandle::mention_items]` pub fn(&self,Vec<PersonData>)
 - `[appstore.rs:UiHandle::apps_store]` pub fn apps_store(&self, StoreData)
 - `[clip.rs:UiHandle::clip_recorder]` pub fn(&self, v:ClipView) - fills ClipStore, validates picture buffer size

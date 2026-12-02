@@ -25,6 +25,12 @@ export struct Replier {
     has-avatar: bool,
 }
 
+// A person whose posts are loaded: a choice of the author filter.
+export struct PostAuthor {
+    mri: string,
+    name: string,
+}
+
 export struct PostItem {
     post: Msg,
     // Non-empty: a day divider above the card.
@@ -58,6 +64,11 @@ export global ChannelStore {
     // tab coming back from a thread in the render that lands) finds `land-tick` ahead of it and
     // goes to `land-index` when it is built.
     in-out property <int> landed-tick;
+    // The author filter: "" every post, "me" mine, otherwise the person's MRI (named in
+    // `author-filter-name`). Rust filters the cards; `authors` are the people whose posts are loaded.
+    in property <string> author-filter;
+    in property <string> author-filter-name;
+    in property <[PostAuthor]> authors;
     // The post whose thread the panel shows ("" when it is closed).
     in-out property <string> thread-id;
     // The thread as Rust read it: it is the open one when `thread-post.id` is `thread-id`.
@@ -68,7 +79,7 @@ export global ChannelStore {
     in-out property <bool> thread-focus;
     in-out property <int> thread-focus-tick;
     // Names: thread, close-thread, reply, follow, unfollow, follow-msg, order, announce,
-    // jump-first.
+    // jump-first, filter-author.
     callback command(string, string);
 
     // Opens a post's thread in the panel; `focus` puts the cursor in its composer.
@@ -89,6 +100,24 @@ export global ChannelStore {
             root.thread-id = "";
             root.command("close-thread", "");
         }
+    }
+
+    // The filter button's label, and the empty list's text while it hides every loaded post.
+    public pure function filter-label(filter: string, name: string) -> string {
+        if filter == "" {
+            return @tr("All posts");
+        }
+        if filter == "me" {
+            return @tr("My posts");
+        }
+        @tr("Posts by {}", name)
+    }
+
+    public pure function filter-empty(filter: string, name: string) -> string {
+        if filter == "me" {
+            return @tr("No posts by you yet");
+        }
+        @tr("No posts by {} yet", name)
     }
 
     // "1 reply from Sara", "2 replies from Sara and Omar", "5 replies from Sara, Omar and others".
@@ -227,12 +256,23 @@ component PostCard inherits TouchArea {
         spacing: 6px;
         if root.item.day != "": Divider { label: root.item.day; }
         card := Rectangle {
+            // The bar below is a second child, so the card no longer takes the body's size by itself.
+            height: body.preferred-height;
             border-radius: 8px;
-            background: Theme.panel;
+            // My own post is tinted like my chat bubbles and has an accent bar on its left edge.
+            background: root.item.post.mine ? Theme.bubble-mine : Theme.panel;
             border-width: 1px;
             // A post that mentions me is outlined in the accent colour.
             border-color: root.item.post.mentions-me ? Theme.accent : Theme.border;
-            VerticalLayout {
+            if root.item.post.mine: mine-bar := Rectangle {
+                x: 1px;
+                y: 8px;
+                width: 4px;
+                height: parent.height - 16px;
+                border-radius: 2px;
+                background: Theme.accent;
+            }
+            body := VerticalLayout {
                 padding-top: 14px;
                 MessageRow {
                     m: root.item.post;
@@ -468,6 +508,29 @@ component ThreadPanel inherits Rectangle {
     if !root.ready: Spinner { x: (parent.width - self.width) / 2; y: 90px; }
 }
 
+// A choice of the author filter's menu.
+component FilterRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> checked;
+    callback picked();
+    height: 32px;
+    border-radius: 4px;
+    background: touch.has-hover ? Theme.surface-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.picked(); }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Text { text: root.label; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; accessible-role: none; }
+        if root.checked: Text { text: "✓"; color: Theme.accent; font-size: 13px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.picked(); } }
+}
+
 export component ChannelPosts inherits Rectangle {
     callback react(string, string);
     callback edit(string);
@@ -528,6 +591,46 @@ export component ChannelPosts inherits Rectangle {
                     post-touch := TouchArea { mouse-cursor: pointer; clicked => { ChannelStore.compose-open = !ChannelStore.compose-open; } }
                 }
                 Rectangle { horizontal-stretch: 1; }
+                // The author filter: its label is the filter, and with one on, the chip is
+                // outlined in the accent colour and has a × that clears it.
+                filter-chip := Rectangle {
+                    property <bool> filtered: ChannelStore.author-filter != "";
+                    width: filter-text.preferred-width + (self.filtered ? 52px : 34px);
+                    height: 30px;
+                    y: 7px;
+                    border-radius: 15px;
+                    border-width: 1px;
+                    border-color: self.filtered ? Theme.accent : Theme.border;
+                    background: self.filtered ? Theme.accent-wash : (filter-touch.has-hover ? Theme.surface-hover : transparent);
+                    accessible-role: button;
+                    accessible-label: @tr("Filter posts");
+                    accessible-description: filter-text.text;
+                    accessible-action-default => { filter-menu.show(); }
+                    filter-text := Text {
+                        x: 12px;
+                        text: ChannelStore.filter-label(ChannelStore.author-filter, ChannelStore.author-filter-name);
+                        color: filter-chip.filtered ? Theme.accent : Theme.fg;
+                        font-size: 12px * Theme.font-scale;
+                        font-weight: filter-chip.filtered ? 600 : 400;
+                        vertical-alignment: center;
+                        accessible-role: none;
+                    }
+                    if !filter-chip.filtered: Text { x: parent.width - 20px; text: "▾"; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+                    filter-touch := TouchArea { mouse-cursor: pointer; clicked => { filter-menu.show(); } }
+                    if filter-chip.filtered: Rectangle {
+                        x: parent.width - 28px;
+                        y: 4px;
+                        width: 22px;
+                        height: 22px;
+                        border-radius: 11px;
+                        background: clear-touch.has-hover ? Theme.accent-tint : transparent;
+                        accessible-role: button;
+                        accessible-label: @tr("Show all posts");
+                        accessible-action-default => { ChannelStore.command("filter-author", ""); }
+                        Text { text: "×"; color: Theme.accent; font-size: 15px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+                        clear-touch := TouchArea { mouse-cursor: pointer; clicked => { ChannelStore.command("filter-author", ""); } }
+                    }
+                }
                 IconButton {
                     icon: @image-url("../icons/more.svg");
                     tooltip: "Posts options";
@@ -754,13 +857,30 @@ export component ChannelPosts inherits Rectangle {
                 discard-send(id) => { root.discard-send(id); }
             }
         }
-        if ChannelStore.posts.length == 0: Text {
+        if ChannelStore.posts.length == 0 && ChannelStore.author-filter == "": Text {
             text: "No posts yet. Start the conversation with Post in channel.";
             color: Theme.fg-subtle;
             font-size: 13px * Theme.font-scale;
             horizontal-alignment: center;
             vertical-alignment: center;
             vertical-stretch: 1;
+        }
+        // The filter hides every post loaded: an older page may hold the person's posts (the list
+        // only asks for one while it has a card to scroll).
+        if ChannelStore.posts.length == 0 && ChannelStore.author-filter != "": VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: 6px;
+            Text {
+                text: ChannelStore.filter-empty(ChannelStore.author-filter, ChannelStore.author-filter-name);
+                color: Theme.fg-subtle;
+                font-size: 13px * Theme.font-scale;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                Link { label: @tr("Load older posts"); clicked => { root.load-older(); } }
+            }
         }
     }
 
@@ -852,6 +972,40 @@ export component ChannelPosts inherits Rectangle {
             interval: 16ms;
             running: !panel.shown;
             triggered => { panel.shown = true; }
+        }
+    }
+
+    filter-menu := PopupWindow {
+        x: filter-chip.absolute-position.x - root.absolute-position.x;
+        y: 44px;
+        width: 260px;
+        height: 8px + 64px + min(ChannelStore.authors.length, 7) * 32px;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.border;
+            VerticalLayout {
+                padding: 4px;
+                FilterRow {
+                    label: @tr("All posts");
+                    checked: ChannelStore.author-filter == "";
+                    picked => { ChannelStore.command("filter-author", ""); }
+                }
+                FilterRow {
+                    label: @tr("My posts");
+                    checked: ChannelStore.author-filter == "me";
+                    picked => { ChannelStore.command("filter-author", "me"); }
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for a in ChannelStore.authors: FilterRow {
+                        label: a.name;
+                        checked: ChannelStore.author-filter == a.mri;
+                        picked => { ChannelStore.command("filter-author", a.mri); }
+                    }
+                }
+            }
         }
     }
 
