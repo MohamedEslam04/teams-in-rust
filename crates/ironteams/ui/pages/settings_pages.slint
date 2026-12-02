@@ -1275,13 +1275,76 @@ export component StoragePage inherits SettingsSections {
     }
 }
 
-// Speech to text (docs/designs/speech-to-text.md): the setup check or the measured speed, the
-// download with its progress, the speed test and the stored transcripts. The engine decides every
-// text and switch (backend/speech_install.rs); the page only shows them.
+// Speech to text (docs/designs/speech-to-text.md, docs/designs/elevenlabs-stt.md): the engine
+// (Whisper on this computer, or ElevenLabs with the user's key) and the key, then Whisper's setup
+// check or measured speed, the download with its progress, the speed test and the stored
+// transcripts. The engine decides every text and switch (backend/speech_install.rs,
+// backend/speech_key.rs); the page only shows them. The saved key is never shown: only whether
+// one is saved.
 export component SpeechPage inherits SettingsSections {
     SettingsSection {
-        title: @tr("Status");
-        description: @tr("Voice messages are turned into text on this computer, with the Whisper speech model. No audio leaves it.");
+        title: @tr("Engine");
+        description: @tr("Voice messages and dictation are turned into text by one engine.");
+        SettingsChoiceRow {
+            label: @tr("Engine");
+            description: SettingsStore.speech-engine == "elevenlabs" ? @tr("The audio of every voice message you transcribe, and of every dictation, goes to ElevenLabs under your own key.") : @tr("Whisper runs on this computer; no audio leaves it.");
+            options: [{v: "whisper", l: @tr("Whisper, on this computer")}, {v: "elevenlabs", l: @tr("ElevenLabs, with your key")}];
+            value: SettingsStore.speech-engine;
+            picked(v) => { SettingsStore.command("stt-engine", v); }
+        }
+    }
+    SettingsSection {
+        title: @tr("ElevenLabs key");
+        description: @tr("Your own ElevenLabs API key, kept in the system keyring and never shown again. It needs the speech-to-text permission.");
+        SettingsBlock {
+            key-field := Field {
+                variant: FieldVariant.settings;
+                label: @tr("ElevenLabs key");
+                placeholder: SettingsStore.speech-key-saved ? @tr("Key saved: paste a new key to replace it") : @tr("Paste your ElevenLabs key");
+                input-type: InputType.password;
+                accepted(t) => {
+                    if !SettingsStore.speech-key-busy && t != "" {
+                        SettingsStore.command("stt-key-save", t);
+                        key-field.text = "";
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: Space.s;
+                alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                Button {
+                    variant: ButtonVariant.settings;
+                    label: @tr("Save key");
+                    primary: true;
+                    enabled: !SettingsStore.speech-key-busy && key-field.text != "";
+                    clicked => {
+                        SettingsStore.command("stt-key-save", key-field.text);
+                        key-field.text = "";
+                    }
+                }
+                Button {
+                    variant: ButtonVariant.settings;
+                    label: @tr("Remove key");
+                    danger: true;
+                    enabled: SettingsStore.speech-key-saved && !SettingsStore.speech-key-busy;
+                    clicked => { SettingsStore.command("stt-key-remove", ""); }
+                }
+            }
+            if SettingsStore.speech-key-status != "": Text {
+                text: SettingsStore.speech-key-status;
+                color: Theme.fg;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.start-align;
+                accessible-role: text;
+                accessible-label: @tr("ElevenLabs key status");
+                accessible-value: SettingsStore.speech-key-status;
+            }
+        }
+    }
+    SettingsSection {
+        title: @tr("Whisper status");
+        description: @tr("Whisper runs on this computer; no audio leaves it.");
         SettingsBlock {
             Text {
                 text: SettingsStore.speech-status;

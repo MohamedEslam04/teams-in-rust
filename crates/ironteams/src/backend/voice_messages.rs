@@ -370,6 +370,9 @@ impl Engine {
                 stt_warn: transcript.warn,
                 stt_progress: transcript.progress,
                 stt_error: transcript.error,
+                stt_engine: transcript.engine,
+                stt_phase: transcript.phase,
+                stt_note: transcript.note,
                 teams,
                 can_transcribe: !local,
             });
@@ -427,6 +430,18 @@ impl Engine {
         });
     }
 
+    /// Tests: the recording of `key` was measured at `duration_ms`.
+    #[cfg(test)]
+    pub(crate) fn test_voice_duration(&self, key: &str, duration_ms: u64) {
+        self.voice.lock().unwrap().waves.insert(
+            key.into(),
+            Waveform {
+                peaks: Vec::new(),
+                duration_ms,
+            },
+        );
+    }
+
     /// Tests: Teams' transcript of `key` is known, as if fetched now.
     #[cfg(test)]
     pub(crate) fn test_teams_preview(&self, key: &str, cues: &[(i64, &str)]) {
@@ -473,6 +488,17 @@ impl Engine {
                 .set_kv(&format!("{PLAYED_PREFIX}{}", self.me), &json);
             self.mark(|d| d.messages = true);
         }
+    }
+
+    /// The length of `key`'s recording, when its waveform was measured (its row drew it).
+    pub(super) fn voice_duration_ms(&self, key: &str) -> Option<u64> {
+        self.voice
+            .lock()
+            .unwrap()
+            .waves
+            .get(key)
+            .map(|w| w.duration_ms)
+            .filter(|&ms| ms > 0)
     }
 
     /// The recording of `key`: from the cache, or fetched into it.

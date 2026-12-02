@@ -8,10 +8,10 @@ use std::sync::LazyLock;
 
 /// Header lines whose whole value is secret.
 const HEADER_LINES: &str =
-    r"(?im)\b(authorization|proxy-authorization|(?:set-)?cookie)[ \t]*:[^\n]*";
+    r"(?im)\b(authorization|proxy-authorization|xi-api-key|(?:set-)?cookie)[ \t]*:[^\n]*";
 
 /// Token-like keys, as `key=value`, `key: value` or `"key":"value"` (also JSON-escaped).
-const SECRET_KEYS: &str = r"access_token|refresh_token|id_token|skype_?token(?:_asm)?|x-skypetoken|token|client_secret|client_assertion|assertion|password|passwd|secret|device_code|user_code|sig";
+const SECRET_KEYS: &str = r"access_token|refresh_token|id_token|skype_?token(?:_asm)?|x-skypetoken|xi-api-key|token|client_secret|client_assertion|assertion|password|passwd|secret|device_code|user_code|sig";
 
 /// JSON fields that carry names or message content.
 const PERSONAL_KEYS: &str = r"displayname|imdisplayname|givenname|surname|mail|userprincipalname|upn|content|subject|topic|preview";
@@ -36,6 +36,8 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             r"\beyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*",
             "<jwt>",
         ),
+        // An ElevenLabs key by its shape: `sk_` and a long run of letters and digits.
+        rule(r"\bsk_[A-Za-z0-9]{20,}", "<api-key>"),
         rule(
             &format!(r#"(?i)(\\?"?\b(?:{SECRET_KEYS})\b\\?"?\s*[:=]\s*\\?"?)[^\s"&,;}}\\]+"#),
             "${1}<redacted>",
@@ -160,6 +162,51 @@ mod tests {
             "DEVSECRET1234",
         );
         gone("client_secret=shh-secret", "shh-secret");
+    }
+
+    #[test]
+    fn elevenlabs_key_in_every_shape() {
+        let key = "sk_0123456789abcdef0123456789abcdef0123456789abcdef";
+        let out = redact(&format!(
+            "POST /v1/speech-to-text xi-api-key: {key}\nkept line"
+        ));
+        assert!(!out.contains("sk_0123"), "{out}");
+        assert!(out.contains("kept line"), "{out}");
+        gone(&format!("XI-API-KEY:{key}"), "0123456789abcdef");
+        gone(
+            &format!(r#"{{"xi-api-key":"{key}","x":1}}"#),
+            "0123456789abcdef",
+        );
+        gone(
+            &format!(r#"{{\"xi-api-key\":\"{key}\"}}"#),
+            "0123456789abcdef",
+        );
+        gone(&format!("xi-api-key={key}&b=2"), "0123456789abcdef");
+        // The key alone, with no label.
+        let out = redact(&format!("the key {key} was rejected"));
+        assert!(
+            !out.contains("sk_0123") && !out.contains("0123456789abcdef"),
+            "{out}"
+        );
+        assert!(
+            out.starts_with("the key ") && out.ends_with(" was rejected"),
+            "{out}"
+        );
+        assert_eq!(redact(&out), out, "idempotent");
+    }
+
+    #[test]
+    fn a_short_word_that_starts_with_sk_is_kept() {
+        for s in [
+            "sk_x",
+            "the sk_name field",
+            "sk_0123456789012345678",
+            "my_sk_01234567890123456789 is a name",
+        ] {
+            assert_eq!(redact(s), s);
+        }
+        // 20 letters and digits is the shortest run that counts.
+        gone("sk_01234567890123456789", "01234567890123456789");
     }
 
     #[test]

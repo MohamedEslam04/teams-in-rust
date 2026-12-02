@@ -1,5 +1,10 @@
 # On-device speech-to-text with Whisper
 
+> **See also:** [ElevenLabs as a second speech-to-text engine](elevenlabs-stt.md) adds an
+> optional cloud engine, chosen by the user with their own key. Whisper stays the default and
+> the fallback. That design moves the transcripts schema to version 2 (an `engine` column), so
+> release 2's search index below becomes version 3.
+
 - **Author:** Mohamed Eslam
 - **Status:** Accepted
 - **Progress (2026-11-30):** slices 1 to 4 are merged into `dev`; slices 5 to 9 are in review;
@@ -163,7 +168,8 @@ All goals are release 1.
 - Transcription that starts on its own when a message arrives. The author decided this during the
   probe (probe plan line 87): no CPU or battery use unless the user starts a job.
 - Pausing on battery. No job runs without a click, so no battery detection is needed.
-- Cloud speech-to-text of any kind.
+- Cloud speech-to-text of any kind. (Later reversed as an opt-in: see
+  [elevenlabs-stt.md](elevenlabs-stt.md). Nothing here changes for a user who does not choose it.)
 - Translation.
 - Search and the "Transcribe older voice messages" backfill (release 2 design).
 - Dictation (release 3 design).
@@ -543,7 +549,7 @@ Every component below is release 1.
 - **The key.** The AMS object id, from `teams_proto::voice::object_id(url)`. The app's
   `object_key` calls it, so the media cache and the transcripts use one rule, and the MCP server
   computes the same id from the message text.
-- **Schema, version 1** (`PRAGMA user_version = 1`).
+- **Schema, version 1** (`PRAGMA user_version = 1`; release 1 of the feature. Version 2 adds `engine TEXT NOT NULL DEFAULT 'whisper'` to `transcript`: see [elevenlabs-stt.md](elevenlabs-stt.md)).
 
   ```text
   transcript(object_id TEXT PRIMARY KEY,
@@ -684,7 +690,7 @@ It contains no transcript text and no conversation names.
   "Transcribe older voice messages" button, started by the user, can be paused, and pauses during
   calls and resumes after the call. Coverage counts the voice messages on this computer. It
   relies on: the object id key, and the schema's `user_version` (release 2 adds its index as
-  version 2).
+  version 3: version 2 is the `engine` column of [elevenlabs-stt.md](elevenlabs-stt.md)).
 - **Release 3: dictation.** The user records into the composer, stops, and the text is inserted.
   It relies on: the helper protocol, `stt::runner::Runner`, and `stt::audio::to_16k`.
   **Started (stages 0 to 2 of the dictation brief, `docs/egm/concepts_brief_dictation.md`; its
@@ -1019,7 +1025,9 @@ Each line points to where the mitigation is.
 
 - **Privacy**:
   - Speech recognition runs locally. IronTeams sends no audio and no transcript over the network
-    for it. Fetching Teams' transcript reads text Teams already holds; nothing is uploaded.
+    for it. Fetching Teams' transcript reads text Teams already holds; nothing is uploaded. This
+    holds while Whisper is the engine; if the user chooses ElevenLabs (an opt-in with their own
+    key), the audio is sent to ElevenLabs, as [elevenlabs-stt.md](elevenlabs-stt.md) describes.
   - Transcript text leaves the machine only when the user enables MCP access for a conversation
     and its attachments switch. The AI app that receives it may send it onward.
   - Logs, the access log and `speech.txt` hold counts, timings and ids, never text.

@@ -123,6 +123,9 @@ fn voice(h: &mut impl Hasher, v: &VoiceData) {
         stt_warn,
         stt_progress,
         stt_error,
+        stt_engine,
+        stt_phase,
+        stt_note,
         teams,
         can_transcribe,
     } = v;
@@ -139,6 +142,7 @@ fn voice(h: &mut impl Hasher, v: &VoiceData) {
         can_transcribe,
     )
         .hash(h);
+    (stt_engine, stt_phase, stt_note).hash(h);
     for p in peaks {
         float(h, *p);
     }

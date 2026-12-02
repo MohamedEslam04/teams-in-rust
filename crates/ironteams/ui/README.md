@@ -103,7 +103,7 @@ sizing overrides `base-width`, `pad`, `text-size`. Callback: `clicked()`. Out: `
 ### `atoms/field.slint`: `Field`, `FieldVariant`
 
 Properties: `label`, `placeholder`, `text` (in-out; a binding is the starting text), `multiline`,
-`field-height`, `autofocus`. Callbacks: `edited(string)`, `accepted(string)` (Enter),
+`field-height`, `autofocus`, `input-type` (`InputType.password` hides what is typed). Callbacks: `edited(string)`, `accepted(string)` (Enter),
 `committed(string)` (Enter or focus leaving). Function: `focus-input()`.
 
 | Variant | Was |

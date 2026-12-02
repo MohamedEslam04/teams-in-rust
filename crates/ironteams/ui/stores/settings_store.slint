@@ -263,6 +263,17 @@ export global SettingsStore {
     // Stage 1 passed and nothing is installed yet (or a download failed).
     in-out property <bool> speech-can-download: false;
     in-out property <int> speech-transcript-count: 0;
+    // The engine for voice messages and dictation: "whisper" | "elevenlabs". The engine decides
+    // it (a switch to ElevenLabs waits for the notice), so the page never sets it itself.
+    in-out property <string> speech-engine: "whisper";
+    // An ElevenLabs key is in the system keyring. The key itself never reaches the page.
+    in-out property <bool> speech-key-saved: false;
+    // The key's status line ("Key saved", why it was not).
+    in-out property <string> speech-key-status;
+    // The key is being written to (or removed from) the keyring.
+    in-out property <bool> speech-key-busy: false;
+    // The first switch to ElevenLabs asks for the notice to be accepted (the dialog is open).
+    in-out property <bool> speech-notice-needed: false;
     // Dictation in the message box (General prefs `dictation`): its button and Ctrl+Shift+S.
     in-out property <bool> dictation: false;
 

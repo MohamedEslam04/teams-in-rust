@@ -125,6 +125,12 @@ pub struct VoiceData {
     pub stt_progress: i32,
     /// Why the last transcription failed (`stt_state` "failed").
     pub stt_error: String,
+    /// The engine of the job or of the stored text: `whisper`, `elevenlabs`, or "" when neither.
+    pub stt_engine: &'static str,
+    /// A running ElevenLabs job's phase: `uploading` or `transcribing`; "" otherwise.
+    pub stt_phase: &'static str,
+    /// Said under the text: why ElevenLabs was not used, or why "Transcribe again" kept the text.
+    pub stt_note: String,
     /// Teams' own transcript, shown as a preview while there is no Whisper transcript. Empty when
     /// Teams has none, the message is still being sent or it was deleted.
     pub teams: Vec<SegmentData>,

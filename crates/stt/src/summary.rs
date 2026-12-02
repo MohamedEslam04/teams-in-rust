@@ -132,6 +132,16 @@ fn counts_text(out: &mut String, transcripts: Option<&Path>) {
             return;
         }
     }
+    match db.count_by_engine() {
+        Ok(engines) if engines.is_empty() => out.push_str("transcripts by engine: none\n"),
+        Ok(engines) => {
+            let list: Vec<String> = engines.iter().map(|(e, n)| format!("{e} {n}")).collect();
+            let _ = writeln!(out, "transcripts by engine: {}", list.join(", "));
+        }
+        Err(e) => {
+            let _ = writeln!(out, "transcripts by engine: unreadable ({e})");
+        }
+    }
     match db.median_wall_per_30s() {
         Ok(Some(ms)) => {
             let _ = writeln!(

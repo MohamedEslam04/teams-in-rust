@@ -4,7 +4,10 @@
 // (docs/designs/speech-to-text.md, section 9): Teams' own transcript with its label until
 // Whisper's text runs or is done, then Whisper's text, whose unsure parts are links that play the
 // message from there (a message with both texts offers a switch between them once Whisper is
-// done, D7c); and the button or line of the transcription's state.
+// done, D7c); and the button or line of the transcription's state. The machine text is Whisper's
+// or ElevenLabs' (docs/designs/elevenlabs-stt.md, section 7): its label, the switch's pill and the
+// progress line name the engine; a note under it says why ElevenLabs was not used; a finished text
+// offers "Transcribe again" with the other engine, after saying that the text will be replaced.
 //
 // One message plays at a time. What plays lives in `VoiceStore` (filled by `src/ui/voice.rs`
 // about every 50 ms while something plays); a row only knows its own `VoiceItem`.
@@ -28,12 +31,19 @@ export global VoiceStore {
     callback seek(/* key */ string, /* url */ string, /* fraction */ float);
     // 1× → 1.5× → 2× → 1×.
     callback cycle-speed();
-    // Speech to text is set up: a row offers "Transcribe", else "Set up transcription".
+    // Whisper is set up: a row offers "Transcribe", else "Set up transcription" (unless
+    // `stt-cloud`).
     in property <bool> stt-installed;
+    // ElevenLabs is the chosen engine and a key is saved: a row offers "Transcribe" without
+    // Whisper, and "Transcribe again with ElevenLabs" under a Whisper text.
+    in property <bool> stt-cloud;
     // The reader picked Teams' text (`teams` true) or Whisper's of `key`, when it has both.
     callback pick-text(/* key */ string, /* teams */ bool);
     // Transcribe `key` (its `url` is the media object) with Whisper, or queue it.
     callback transcribe(/* key */ string, /* url */ string);
+    // Transcribe `key` again with the engine other than its text's; the text is replaced when the
+    // job brings one.
+    callback transcribe-again(/* key */ string, /* url */ string);
     // Stop the transcription of `key`, or take it out of the queue.
     callback cancel-transcribe(/* key */ string);
     // The fraction of a message a transcript link plays from: the link's target is the segment's
@@ -196,6 +206,16 @@ export component VoicePlayer inherits Rectangle {
     property <bool> can-switch: item.has-teams && (item.stt-state == "done" || item.stt-state == "no-speech");
     property <bool> teams-picked: can-switch && item.show-teams;
     property <bool> teams-shown: item.has-teams && (item.stt-state == "none" || item.stt-state == "queued" || item.stt-state == "failed" || teams-picked);
+    // The job or the stored text is ElevenLabs'.
+    property <bool> by-cloud: item.stt-engine == "elevenlabs";
+    // Transcribe can run: Whisper is installed, or ElevenLabs is chosen with a key.
+    property <bool> stt-ready: VoiceStore.stt-installed || VoiceStore.stt-cloud;
+    // A finished text can be made again with the other engine, when that one can run.
+    property <bool> can-again: item.can-transcribe && (item.stt-state == "done" || item.stt-state == "no-speech") && (root.by-cloud ? VoiceStore.stt-installed : VoiceStore.stt-cloud);
+    // "Transcribe again" was clicked: the row asks before the text is replaced.
+    property <bool> confirm-again;
+    property <string> shown-key: item.key;
+    changed shown-key => { root.confirm-again = false; }
     min-width: 240px;
     // A transcript widens the bubble, so it takes fewer lines.
     max-width: root.teams-shown || root.whisper-shown ? 520px : 360px;
@@ -282,8 +302,8 @@ export component VoicePlayer inherits Rectangle {
             Pill {
                 c: root.c;
                 variant: PillVariant.toggle;
-                label: @tr("Whisper");
-                a11y-label: @tr("Show Whisper's transcript");
+                label: root.by-cloud ? @tr("ElevenLabs") : @tr("Whisper");
+                a11y-label: root.by-cloud ? @tr("Show ElevenLabs' transcript") : @tr("Show Whisper's transcript");
                 active: !root.teams-picked;
                 width: self.natural-width;
                 clicked => { VoiceStore.pick-text(root.item.key, false); }
@@ -316,10 +336,19 @@ export component VoicePlayer inherits Rectangle {
                 horizontal-alignment: Theme.start-align;
             }
         }
-        // Running: a progress bar and Cancel, then the text received so far.
+        // Running: a progress bar (ElevenLabs: the upload's share, then its own work, in words)
+        // and Cancel, then the text received so far.
         if root.item.stt-state == "running": HorizontalLayout {
             spacing: 8px;
-            VerticalLayout {
+            if root.by-cloud: Text {
+                horizontal-stretch: 1;
+                text: root.item.stt-phase == "transcribing" ? @tr("Transcribing…") : @tr("Sending to ElevenLabs… {}%", root.item.stt-progress);
+                color: root.c.fg-subtle;
+                font-size: Theme.font-small;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            if !root.by-cloud: VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 1;
                 Rectangle {
@@ -358,7 +387,7 @@ export component VoicePlayer inherits Rectangle {
                 }
             }
             if root.item.stt-state == "done": Text {
-                text: @tr("Automatic transcript, made on this device, may contain errors");
+                text: root.by-cloud ? @tr("ElevenLabs transcript. May contain errors.") : @tr("Automatic transcript, made on this device, may contain errors");
                 color: root.c.fg-subtle;
                 font-size: Theme.font-small;
                 wrap: word-wrap;
@@ -376,6 +405,15 @@ export component VoicePlayer inherits Rectangle {
             text: @tr("No speech found");
             color: root.c.fg-subtle;
             font-size: Theme.font-small;
+            horizontal-alignment: Theme.start-align;
+        }
+        // Why ElevenLabs' text is not there (Whisper made up for it), or why "Transcribe again"
+        // kept the text.
+        if root.item.stt-note != "" && !root.teams-picked && root.item.stt-state != "none": Text {
+            text: root.item.stt-note;
+            color: root.c.fg-subtle;
+            font-size: Theme.font-small;
+            wrap: word-wrap;
             horizontal-alignment: Theme.start-align;
         }
         if root.item.stt-state == "queued": HorizontalLayout {
@@ -411,20 +449,58 @@ export component VoicePlayer inherits Rectangle {
                 clicked => { VoiceStore.transcribe(root.item.key, root.item.url); }
             }
         }
-        // No Whisper text yet: Transcribe, or Settings > Speech to text when it is not set up.
+        // No machine text yet: Transcribe, or Settings > Speech to text when neither Whisper nor
+        // ElevenLabs is set up.
         if root.item.stt-state == "none" && root.item.can-transcribe: HorizontalLayout {
             alignment: start;
             Button {
                 c: root.c;
                 variant: ButtonVariant.subtle;
-                label: VoiceStore.stt-installed ? @tr("Transcribe") : @tr("Set up transcription");
+                label: root.stt-ready ? @tr("Transcribe") : @tr("Set up transcription");
                 clicked => {
-                    if VoiceStore.stt-installed {
+                    if root.stt-ready {
                         VoiceStore.transcribe(root.item.key, root.item.url);
                     } else {
                         SettingsStore.show("speech");
                     }
                 }
+            }
+        }
+        // A finished text made again with the other engine: the row first says that the text
+        // will be replaced.
+        if root.can-again && !root.confirm-again: HorizontalLayout {
+            alignment: start;
+            Button {
+                c: root.c;
+                variant: ButtonVariant.subtle;
+                label: root.by-cloud ? @tr("Transcribe again with Whisper") : @tr("Transcribe again with ElevenLabs");
+                clicked => { root.confirm-again = true; }
+            }
+        }
+        if root.can-again && root.confirm-again: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Text {
+                text: root.by-cloud ? @tr("Whisper's text will replace the current text.") : @tr("ElevenLabs' text will replace the current text.");
+                color: root.c.fg-subtle;
+                font-size: Theme.font-small;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            Button {
+                c: root.c;
+                variant: ButtonVariant.subtle;
+                label: @tr("Replace");
+                clicked => {
+                    root.confirm-again = false;
+                    VoiceStore.transcribe-again(root.item.key, root.item.url);
+                }
+            }
+            Button {
+                c: root.c;
+                variant: ButtonVariant.subtle;
+                label: @tr("Cancel");
+                clicked => { root.confirm-again = false; }
             }
         }
     }

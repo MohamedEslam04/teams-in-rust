@@ -260,6 +260,16 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "speech",
+        "Engine",
+        "transcribe whisper elevenlabs eleven labs cloud speech voice text engine",
+    ),
+    (
+        "speech",
+        "ElevenLabs key",
+        "transcribe elevenlabs eleven labs api key save remove cloud speech voice text",
+    ),
+    (
+        "speech",
         "Download",
         "transcribe whisper speech voice text model install set up",
     ),

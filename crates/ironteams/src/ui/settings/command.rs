@@ -625,6 +625,30 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             };
             let _ = tx.send(Cmd::Speech(cmd));
         }
+        // The ElevenLabs key and engine (the engine keeps the key and decides; the key is never
+        // logged or kept by the page).
+        "stt-key-save" | "stt-key-remove" | "stt-engine" | "stt-notice-accept" => {
+            use crate::backend::SpeechCmd;
+            use appearance::general::SttEngine;
+            let c = shared.borrow();
+            let Some(tx) = &c.tx else {
+                notice(
+                    w,
+                    "Sign in first: speech to text is set up by the running IronTeams.",
+                );
+                return;
+            };
+            let cmd = match name {
+                "stt-key-save" => SpeechCmd::SaveKey(crate::backend::SecretKey::new(arg)),
+                "stt-key-remove" => SpeechCmd::RemoveKey,
+                "stt-notice-accept" => SpeechCmd::AcceptNotice,
+                _ => match SttEngine::from_slug(arg) {
+                    Some(engine) => SpeechCmd::SetEngine(engine),
+                    None => return,
+                },
+            };
+            let _ = tx.send(Cmd::Speech(cmd));
+        }
         "perm" => {
             let mut c = shared.borrow_mut();
             let (Some(app), Some(p)) = (

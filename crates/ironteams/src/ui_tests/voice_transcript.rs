@@ -4,7 +4,10 @@
 //! waiting, running with part of the text, done with a mark and the warning, no speech, failed),
 //! a message being sent without a button, and a mark that plays the message from its start. The
 //! row is drawn again when any of it changes, and with both texts the reader switches between
-//! them (D7c). The fixtures are synthetic English sentences.
+//! them (D7c). An ElevenLabs text (docs/designs/elevenlabs-stt.md) has its own label and pill
+//! name, a running ElevenLabs job its progress line, a fallback its note, and a finished text
+//! "Transcribe again" with the other engine after a confirmation. The fixtures are synthetic
+//! English sentences.
 
 use super::*;
 use crate::data::{SegmentData, VoiceData};
@@ -170,6 +173,9 @@ fn the_fingerprint_changes_when_a_cue_changes() {
             stt_warn: false,
             stt_progress: 0,
             stt_error: String::new(),
+            stt_engine: "",
+            stt_phase: "",
+            stt_note: String::new(),
             teams: vec![SegmentData {
                 text: text.into(),
                 low,
@@ -229,6 +235,9 @@ fn the_fingerprint_changes_with_every_part_of_whispers_state() {
             stt_warn: s.warn,
             stt_progress: s.progress,
             stt_error: s.error.into(),
+            stt_engine: "whisper",
+            stt_phase: "",
+            stt_note: String::new(),
             teams: vec![],
             can_transcribe: true,
         });
@@ -667,4 +676,247 @@ fn a_long_transcript_is_folded_under_show_more_and_a_short_one_is_not() {
         &[(0, "The build is green again.")],
     );
     assert!(in_player(&short, "Show more").is_empty());
+}
+
+const ELEVENLABS_LABEL: &str = "ElevenLabs transcript. May contain errors.";
+const SHOW_ELEVENLABS: &str = "Show ElevenLabs' transcript";
+const AGAIN_ELEVENLABS: &str = "Transcribe again with ElevenLabs";
+const AGAIN_WHISPER: &str = "Transcribe again with Whisper";
+/// A made-up key; the rows never see it.
+const KEY: &str = "sk_0123456789abcdef0123456789abcdef";
+
+fn settle() {
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+}
+
+/// The keys and URLs the row's "Transcribe again" sends.
+fn record_again(h: &Harness) -> Log {
+    let log: Log = Rc::default();
+    let l = log.clone();
+    h.app
+        .global::<crate::VoiceStore>()
+        .on_transcribe_again(move |key, url| l.borrow_mut().push(format!("again {key} {url}")));
+    log
+}
+
+#[test]
+fn an_elevenlabs_text_has_its_own_label_and_pill_name() {
+    let h = open_after(
+        voice_row("7301", "0-voice-s", false),
+        "0-voice-s",
+        &[(0, "Teams heard this.")],
+        |e| e.test_speech_stored_elevenlabs("0-voice-s", &[(0, "ElevenLabs heard that.")]),
+    );
+    let v = voice_of(&h, "7301");
+    assert_eq!(
+        (v.stt_state.as_str(), v.stt_engine.as_str()),
+        ("done", "elevenlabs")
+    );
+    assert_eq!(find_label(&h.app, ELEVENLABS_LABEL).len(), 1);
+    assert!(find_label(&h.app, WHISPER_LABEL).is_empty());
+    assert_eq!(
+        player_buttons(&h, SHOW_ELEVENLABS).len(),
+        1,
+        "the pill names it"
+    );
+    assert!(player_buttons(&h, SHOW_WHISPER).is_empty());
+    assert_eq!(player_buttons(&h, SHOW_TEAMS).len(), 1);
+    assert!(
+        ElementHandle::find_by_element_id(&h.app, "VoicePlayer::whisper-text")
+            .next()
+            .is_some(),
+        "the text is drawn where Whisper's is"
+    );
+}
+
+#[test]
+fn a_fallback_note_shows_under_the_text() {
+    let note = "ElevenLabs: No ElevenLabs credits left. Used Whisper on this computer instead.";
+    let h = open_after(
+        voice_row("7302", "0-voice-t", false),
+        "0-voice-t",
+        &[],
+        |e| {
+            e.test_speech_stored("0-voice-t", 0.9, &[(0, "Whisper heard that.", false)]);
+            e.test_speech_note("0-voice-t", note);
+        },
+    );
+    assert_eq!(voice_of(&h, "7302").stt_note, note);
+    assert_eq!(find_label(&h.app, note).len(), 1);
+    assert_eq!(
+        find_label(&h.app, WHISPER_LABEL).len(),
+        1,
+        "Whisper's label"
+    );
+}
+
+#[test]
+fn an_elevenlabs_job_shows_the_upload_then_transcribing_with_cancel() {
+    let h = open_after(
+        voice_row("7303", "0-voice-u", false),
+        "0-voice-u",
+        &[],
+        |e| e.test_speech_cloud_running("0-voice-u", 40),
+    );
+    let log = record_transcribe(&h);
+    let v = voice_of(&h, "7303");
+    assert_eq!(
+        (v.stt_state.as_str(), v.stt_phase.as_str(), v.stt_progress),
+        ("running", "uploading", 40)
+    );
+    assert_eq!(find_label(&h.app, "Sending to ElevenLabs… 40%").len(), 1);
+    assert!(
+        find_label(&h.app, "Transcribing, 40%").is_empty(),
+        "no Whisper bar"
+    );
+    click(&in_player(&h, "Cancel")[0]);
+    assert_eq!(*log.borrow(), ["cancel 0-voice-u"]);
+}
+
+// One harness per test: the message rows' model is a thread-local bound to the first window a
+// thread opens (`ui::MESSAGES`), so a second harness in the same test draws no rows of its own.
+#[test]
+fn an_elevenlabs_job_says_transcribing_once_the_upload_is_done() {
+    let h = open_after(
+        voice_row("7304", "0-voice-v", false),
+        "0-voice-v",
+        &[],
+        |e| e.test_speech_cloud_running("0-voice-v", 100),
+    );
+    assert_eq!(find_label(&h.app, "Transcribing…").len(), 1);
+}
+
+#[test]
+fn with_elevenlabs_chosen_transcribe_needs_no_whisper() {
+    let h = open_after(
+        voice_row("7305", "0-voice-w", false),
+        "0-voice-w",
+        &[],
+        |e| {
+            e.test_speech_installed(false);
+            e.test_choose_elevenlabs(KEY, "api.elevenlabs.io");
+        },
+    );
+    let log = record_transcribe(&h);
+    assert!(in_player(&h, "Set up transcription").is_empty());
+    click(&in_player(&h, "Transcribe")[0]);
+    assert_eq!(
+        *log.borrow(),
+        [format!("transcribe 0-voice-w {}", audio_url("0-voice-w"))]
+    );
+}
+
+#[test]
+fn transcribe_again_asks_before_the_text_is_replaced() {
+    let h = open_after(
+        voice_row("7306", "0-voice-x", false),
+        "0-voice-x",
+        &[],
+        |e| {
+            e.test_speech_stored("0-voice-x", 0.9, &[(0, "Whisper heard that.", false)]);
+            e.test_choose_elevenlabs(KEY, "api.elevenlabs.io");
+        },
+    );
+    let log = record_again(&h);
+    let confirm = "ElevenLabs' text will replace the current text.";
+    assert!(find_label(&h.app, confirm).is_empty());
+    click(&player_buttons(&h, AGAIN_ELEVENLABS)[0]);
+    settle();
+    assert!(log.borrow().is_empty(), "nothing is sent before the answer");
+    assert_eq!(find_label(&h.app, confirm).len(), 1);
+    assert!(player_buttons(&h, AGAIN_ELEVENLABS).is_empty());
+
+    // Cancel keeps the text and sends nothing.
+    click(&player_buttons(&h, "Cancel")[0]);
+    settle();
+    assert!(log.borrow().is_empty());
+    assert!(find_label(&h.app, confirm).is_empty());
+
+    click(&player_buttons(&h, AGAIN_ELEVENLABS)[0]);
+    settle();
+    click(&player_buttons(&h, "Replace")[0]);
+    settle();
+    assert_eq!(
+        *log.borrow(),
+        [format!("again 0-voice-x {}", audio_url("0-voice-x"))]
+    );
+    assert!(find_label(&h.app, confirm).is_empty());
+}
+
+#[test]
+fn transcribe_again_offers_nothing_when_the_other_engine_cannot_run() {
+    // A Whisper text, ElevenLabs not chosen: nothing to offer.
+    let h = open_after(
+        voice_row("7307", "0-voice-y", false),
+        "0-voice-y",
+        &[],
+        |e| {
+            e.test_speech_installed(true);
+            e.test_speech_stored("0-voice-y", 0.9, &[(0, "Whisper heard that.", false)]);
+        },
+    );
+    assert_eq!(
+        find_label(&h.app, WHISPER_LABEL).len(),
+        1,
+        "the row is drawn"
+    );
+    assert!(player_buttons(&h, AGAIN_ELEVENLABS).is_empty());
+    assert!(player_buttons(&h, AGAIN_WHISPER).is_empty());
+}
+
+#[test]
+fn transcribe_again_with_whisper_shows_once_whisper_is_installed() {
+    let h = open_after(
+        voice_row("7308", "0-voice-z", false),
+        "0-voice-z",
+        &[],
+        |e| e.test_speech_stored_elevenlabs("0-voice-z", &[(0, "ElevenLabs heard that.")]),
+    );
+    assert_eq!(
+        find_label(&h.app, ELEVENLABS_LABEL).len(),
+        1,
+        "the row is drawn"
+    );
+    assert!(
+        player_buttons(&h, AGAIN_WHISPER).is_empty(),
+        "Whisper is not installed"
+    );
+    h.engine.test_speech_installed(true);
+    settle();
+    assert_eq!(player_buttons(&h, AGAIN_WHISPER).len(), 1);
+    assert!(player_buttons(&h, AGAIN_ELEVENLABS).is_empty());
+}
+
+#[test]
+fn the_fingerprint_changes_with_the_engine_the_phase_and_the_note() {
+    use crate::ui::row_fingerprint::{of, sample_row};
+    let row = |engine: &'static str, phase: &'static str, note: &str| {
+        let mut m = sample_row("1", "");
+        m.voices.push(VoiceData {
+            key: "0-voice-d".into(),
+            url: audio_url("0-voice-d"),
+            duration_ms: 13_000,
+            peaks: vec![],
+            unplayed: false,
+            failed: false,
+            stt_state: "running",
+            whisper: vec![],
+            stt_warn: false,
+            stt_progress: 40,
+            stt_error: String::new(),
+            stt_engine: engine,
+            stt_phase: phase,
+            stt_note: note.into(),
+            teams: vec![],
+            can_transcribe: true,
+        });
+        of(&m)
+    };
+    let base = row("elevenlabs", "uploading", "");
+    assert_eq!(base, row("elevenlabs", "uploading", ""));
+    assert_ne!(base, row("whisper", "uploading", ""), "its engine");
+    assert_ne!(base, row("elevenlabs", "transcribing", ""), "its phase");
+    assert_ne!(base, row("elevenlabs", "uploading", "A note."), "its note");
 }

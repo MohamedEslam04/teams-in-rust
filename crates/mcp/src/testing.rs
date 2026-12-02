@@ -156,6 +156,7 @@ pub fn stored(object: &str, status: Status) -> Stored {
         // The highest mean: never below the warning threshold, whatever the D8 run sets.
         mean_p: 1.0,
         wall_ms: 4_000,
+        engine: stt::db::ENGINE_WHISPER.into(),
         segments,
     }
 }

@@ -25,6 +25,7 @@ fn transcript(id: &str, status: Status, audio_ms: i64, wall_ms: i64) -> Stored {
         speech_ms: audio_ms / 2,
         mean_p: 0.75,
         wall_ms,
+        engine: ENGINE_WHISPER.into(),
         segments: vec![
             seg(0, "مرحبا بكم", false),
             seg(1, "ال deploy تأخر", true),
@@ -108,7 +109,7 @@ fn a_failed_put_keeps_the_old_transcript() {
 }
 
 #[test]
-fn a_new_file_is_wal_with_foreign_keys_and_version_1() {
+fn a_new_file_is_wal_with_foreign_keys_and_version_2() {
     let d = dir();
     let db = TranscriptDb::open_rw(&d.path().join("t.sqlite")).unwrap();
     let mode: String = db
@@ -121,7 +122,7 @@ fn a_new_file_is_wal_with_foreign_keys_and_version_1() {
         .unwrap();
     assert_eq!(mode, "wal");
     assert_eq!(fk, 1);
-    assert_eq!(user_version(&db.conn).unwrap(), 1);
+    assert_eq!(user_version(&db.conn).unwrap(), 2);
 }
 
 #[test]
@@ -213,22 +214,151 @@ fn a_newer_user_version_is_newer_for_the_writer_and_none_for_the_reader() {
     {
         let db = TranscriptDb::open_rw(&path).unwrap();
         db.put(&t).unwrap();
-        db.conn.pragma_update(None, "user_version", 2).unwrap();
+        db.conn.pragma_update(None, "user_version", 3).unwrap();
     }
     match TranscriptDb::open_rw(&path) {
-        Err(DbError::Newer(2)) => {}
-        other => panic!("expected Newer(2), got {other:?}"),
+        Err(DbError::Newer(3)) => {}
+        other => panic!("expected Newer(3), got {other:?}"),
     }
     assert!(TranscriptDb::open_ro(&path).unwrap().is_none());
 
-    // The file was not touched: back at version 1 the data is all there.
+    // The file was not touched: back at version 2 the data is all there.
     let conn = Connection::open(&path).unwrap();
-    conn.pragma_update(None, "user_version", 1).unwrap();
+    conn.pragma_update(None, "user_version", 2).unwrap();
     drop(conn);
     assert_eq!(
         TranscriptDb::open_rw(&path).unwrap().get("a").unwrap(),
         Some(t)
     );
+}
+
+/// The schema of release 1: no `engine` column, `user_version` 1, with two stored transcripts.
+fn write_v1_file(path: &Path) {
+    let conn = Connection::open(path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE transcript(
+            object_id TEXT PRIMARY KEY,
+            status TEXT NOT NULL CHECK(status IN ('done','no_speech')),
+            model TEXT NOT NULL,
+            helper_version TEXT NOT NULL,
+            created_ms INTEGER NOT NULL,
+            audio_ms INTEGER NOT NULL,
+            speech_ms INTEGER NOT NULL,
+            mean_p REAL NOT NULL,
+            wall_ms INTEGER NOT NULL
+        );
+        CREATE TABLE segment(
+            object_id TEXT NOT NULL REFERENCES transcript(object_id) ON DELETE CASCADE,
+            idx INTEGER NOT NULL,
+            t0_ms INTEGER NOT NULL,
+            t1_ms INTEGER NOT NULL,
+            text TEXT NOT NULL,
+            p REAL NOT NULL,
+            no_speech REAL NOT NULL,
+            low INTEGER NOT NULL,
+            PRIMARY KEY(object_id, idx)
+        );
+        INSERT INTO transcript VALUES('a', 'done', 'ggml-small-q8_0', '1.9.6-1',
+                                      1700000000000, 30000, 15000, 0.75, 12000);
+        INSERT INTO transcript VALUES('b', 'no_speech', 'ggml-small-q8_0', '1.9.6-1',
+                                      1700000000000, 4000, 0, 0.0, 900);
+        INSERT INTO segment VALUES('a', 0, 0, 2500, 'مرحبا بكم', 0.875, 0.0625, 0);
+        INSERT INTO segment VALUES('a', 1, 3000, 5500, 'ال deploy تأخر', 0.875, 0.0625, 1);
+        PRAGMA user_version = 1;",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_version_1_file_is_upgraded_in_place_and_keeps_its_rows_as_whisper() {
+    let d = dir();
+    let path = d.path().join("t.sqlite");
+    write_v1_file(&path);
+
+    let db = TranscriptDb::open_rw(&path).unwrap();
+    assert_eq!(user_version(&db.conn).unwrap(), 2);
+    let a = db.get("a").unwrap().unwrap();
+    assert_eq!(a.engine, ENGINE_WHISPER);
+    assert_eq!(a.segments.len(), 2);
+    assert!(a.segments[1].low);
+    assert_eq!(db.get("b").unwrap().unwrap().engine, ENGINE_WHISPER);
+    assert_eq!(db.count_by_engine().unwrap(), vec![("whisper".into(), 2)]);
+
+    // New rows of either engine are stored next to the old ones.
+    let mut cloud = transcript("c", Status::Done, 30_000, 2000);
+    cloud.engine = ENGINE_ELEVENLABS.into();
+    db.put(&cloud).unwrap();
+    assert_eq!(db.get("c").unwrap(), Some(cloud));
+}
+
+#[test]
+fn open_ro_reads_a_version_1_file_as_whisper_without_changing_it() {
+    let d = dir();
+    let path = d.path().join("t.sqlite");
+    write_v1_file(&path);
+
+    let db = TranscriptDb::open_ro(&path)
+        .unwrap()
+        .expect("v1 is readable");
+    assert_eq!(db.get("a").unwrap().unwrap().engine, ENGINE_WHISPER);
+    assert_eq!(db.get("b").unwrap().unwrap().status, Status::NoSpeech);
+    assert_eq!(db.count_by_engine().unwrap(), vec![("whisper".into(), 2)]);
+    assert_eq!(db.count_by_status().unwrap(), (1, 1));
+    drop(db);
+
+    let conn = Connection::open(&path).unwrap();
+    assert_eq!(user_version(&conn).unwrap(), 1, "a reader never upgrades");
+}
+
+#[test]
+fn a_version_2_round_trip_keeps_the_engine() {
+    let d = dir();
+    let path = d.path().join("t.sqlite");
+    let mut cloud = transcript("a", Status::Done, 30_000, 2000);
+    cloud.engine = ENGINE_ELEVENLABS.into();
+    cloud.model = "scribe_v3".into();
+    let local = transcript("b", Status::Done, 30_000, 12_000);
+    {
+        let db = TranscriptDb::open_rw(&path).unwrap();
+        db.put(&cloud).unwrap();
+        db.put(&local).unwrap();
+    }
+    let reader = TranscriptDb::open_ro(&path)
+        .unwrap()
+        .expect("v2 is readable");
+    assert_eq!(reader.get("a").unwrap(), Some(cloud));
+    assert_eq!(reader.get("b").unwrap(), Some(local));
+    assert_eq!(
+        reader.count_by_engine().unwrap(),
+        vec![("elevenlabs".into(), 1), ("whisper".into(), 1)]
+    );
+}
+
+#[test]
+fn a_failed_upgrade_leaves_the_file_at_version_1() {
+    let d = dir();
+    let path = d.path().join("t.sqlite");
+    write_v1_file(&path);
+    // A column of that name is already there, so the ALTER fails.
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("ALTER TABLE transcript ADD COLUMN engine TEXT")
+        .unwrap();
+
+    assert!(TranscriptDb::open_rw(&path).is_err());
+    let conn = Connection::open(&path).unwrap();
+    assert_eq!(user_version(&conn).unwrap(), 1);
+    let n: i64 = conn
+        .query_row("SELECT COUNT(*) FROM transcript", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 2, "no row was lost");
+}
+
+#[test]
+fn only_whisper_gets_the_whisper_rules() {
+    assert!(whisper_rules(ENGINE_WHISPER));
+    assert!(!whisper_rules(ENGINE_ELEVENLABS));
+    assert!(!whisper_rules(""));
 }
 
 #[test]

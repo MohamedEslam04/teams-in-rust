@@ -11,8 +11,23 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
-/// The schema this build writes and reads. A file with a larger `user_version` is left alone.
-pub const SCHEMA_VERSION: u32 = 1;
+/// The schema this build writes. A file with a larger `user_version` is left alone; a version 1
+/// file (no `engine` column) is upgraded in place by [`TranscriptDb::open_rw`] and read as it is
+/// by [`TranscriptDb::open_ro`].
+pub const SCHEMA_VERSION: u32 = 2;
+
+/// The engine of a transcript made by the local Whisper helper.
+pub const ENGINE_WHISPER: &str = "whisper";
+/// The engine of a transcript made by ElevenLabs (cloud).
+pub const ENGINE_ELEVENLABS: &str = "elevenlabs";
+
+/// Whether the Whisper confidence rules (`warn`, `rules::low`, the hallucination and speed
+/// filters) apply to a transcript of this engine. Only Whisper has confidences; any other engine
+/// stores neutral numbers (`mean_p` 1, every `p` 1), so those rules must not run on it. Every
+/// reader (the app, the MCP server) asks here instead of comparing the string itself.
+pub fn whisper_rules(engine: &str) -> bool {
+    engine == ENGINE_WHISPER
+}
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS transcript(
@@ -24,7 +39,8 @@ CREATE TABLE IF NOT EXISTS transcript(
     audio_ms INTEGER NOT NULL,
     speech_ms INTEGER NOT NULL,
     mean_p REAL NOT NULL,
-    wall_ms INTEGER NOT NULL
+    wall_ms INTEGER NOT NULL,
+    engine TEXT NOT NULL DEFAULT 'whisper'
 );
 CREATE TABLE IF NOT EXISTS segment(
     object_id TEXT NOT NULL REFERENCES transcript(object_id) ON DELETE CASCADE,
@@ -67,7 +83,8 @@ pub struct StoredSegment {
     pub low: bool,
 }
 
-/// A whole transcript: the job's facts and its segments in order.
+/// A whole transcript: the job's facts and its segments in order. `engine` is [`ENGINE_WHISPER`],
+/// [`ENGINE_ELEVENLABS`] or another free-text name; see [`whisper_rules`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stored {
     pub object_id: String,
@@ -79,6 +96,7 @@ pub struct Stored {
     pub speech_ms: i64,
     pub mean_p: f32,
     pub wall_ms: i64,
+    pub engine: String,
     pub segments: Vec<StoredSegment>,
 }
 
@@ -95,6 +113,8 @@ pub enum DbError {
 #[derive(Debug)]
 pub struct TranscriptDb {
     conn: Connection,
+    /// The file's `user_version` when opened (1 has no `engine` column).
+    version: u32,
 }
 
 fn user_version(conn: &Connection) -> rusqlite::Result<u32> {
@@ -103,7 +123,9 @@ fn user_version(conn: &Connection) -> rusqlite::Result<u32> {
 
 impl TranscriptDb {
     /// Opens the file for reading and writing, creating it and its schema when it does not
-    /// exist. WAL mode, foreign keys on. `Err(Newer)` for a file written by a newer schema.
+    /// exist. WAL mode, foreign keys on. A version 1 file gets its `engine` column (every old row
+    /// is `whisper`) and version 2 in one transaction; if that fails the file stays at version 1.
+    /// `Err(Newer)` for a file written by a newer schema.
     pub fn open_rw(path: &Path) -> Result<TranscriptDb, DbError> {
         let conn = Connection::open(path)?;
         conn.busy_timeout(Duration::from_secs(5))?;
@@ -115,14 +137,25 @@ impl TranscriptDb {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
         if version < SCHEMA_VERSION {
-            conn.execute_batch(SCHEMA)?;
-            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            let tx = conn.unchecked_transaction()?;
+            if version == 0 {
+                tx.execute_batch(SCHEMA)?;
+            } else {
+                tx.execute_batch(
+                    "ALTER TABLE transcript ADD COLUMN engine TEXT NOT NULL DEFAULT 'whisper'",
+                )?;
+            }
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            tx.commit()?;
         }
-        Ok(TranscriptDb { conn })
+        Ok(TranscriptDb {
+            conn,
+            version: SCHEMA_VERSION,
+        })
     }
 
-    /// Opens the file read-only and never creates it. `Ok(None)` when the file is missing, is
-    /// from a newer schema, or has no schema yet (a writer is between creating the file and
+    /// Opens the file read-only and never creates it. Versions 1 and 2 are read (a version 1 row
+    /// is engine `whisper`). `Ok(None)` when the file is missing, is from a newer schema, or has no schema yet (a writer is between creating the file and
     /// writing the tables): all three mean "no transcripts here". A reader of a WAL file needs
     /// the `-shm` file; it runs as the same user, who can create it.
     pub fn open_ro(path: &Path) -> Result<Option<TranscriptDb>, DbError> {
@@ -135,17 +168,25 @@ impl TranscriptDb {
         if version == 0 || version > SCHEMA_VERSION {
             return Ok(None);
         }
-        Ok(Some(TranscriptDb { conn }))
+        Ok(Some(TranscriptDb { conn, version }))
     }
 
     /// The transcript stored under `object_id`, with its segments in order.
     pub fn get(&self, object_id: &str) -> Result<Option<Stored>, DbError> {
+        // A version 1 file has no engine column; its rows are all Whisper's.
+        let engine = if self.version >= 2 {
+            "engine"
+        } else {
+            "'whisper'"
+        };
         let head = self
             .conn
             .query_row(
-                "SELECT status, model, helper_version, created_ms, audio_ms, speech_ms, mean_p,
-                        wall_ms
-                 FROM transcript WHERE object_id = ?1",
+                &format!(
+                    "SELECT status, model, helper_version, created_ms, audio_ms, speech_ms,
+                            mean_p, wall_ms, {engine}
+                     FROM transcript WHERE object_id = ?1"
+                ),
                 [object_id],
                 |r| {
                     let status: String = r.get(0)?;
@@ -170,6 +211,7 @@ impl TranscriptDb {
                         speech_ms: r.get(5)?,
                         mean_p: r.get::<_, f64>(6)? as f32,
                         wall_ms: r.get(7)?,
+                        engine: r.get(8)?,
                         segments: Vec::new(),
                     })
                 },
@@ -209,8 +251,8 @@ impl TranscriptDb {
         )?;
         tx.execute(
             "INSERT INTO transcript(object_id, status, model, helper_version, created_ms,
-                                    audio_ms, speech_ms, mean_p, wall_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                                    audio_ms, speech_ms, mean_p, wall_ms, engine)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 t.object_id,
                 t.status.as_str(),
@@ -221,6 +263,7 @@ impl TranscriptDb {
                 t.speech_ms,
                 f64::from(t.mean_p),
                 t.wall_ms,
+                t.engine,
             ],
         )?;
         let mut insert = tx.prepare(
@@ -260,6 +303,24 @@ impl TranscriptDb {
             }
         }
         Ok((done, none))
+    }
+
+    /// How many transcripts each engine made, as (engine, count) in engine order. A version 1
+    /// file counts everything as `whisper`.
+    pub fn count_by_engine(&self) -> Result<Vec<(String, u64)>, DbError> {
+        let sql = if self.version >= 2 {
+            "SELECT engine, COUNT(*) FROM transcript GROUP BY engine ORDER BY engine"
+        } else {
+            "SELECT 'whisper', COUNT(*) FROM transcript HAVING COUNT(*) > 0"
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (engine, n) = row?;
+            out.push((engine, n.max(0) as u64));
+        }
+        Ok(out)
     }
 
     /// The median wall-clock time of a job, in milliseconds per 30 s of audio. A transcript with

@@ -19,6 +19,7 @@ fn stored(id: &str, status: Status, audio_ms: i64, wall_ms: i64) -> Stored {
         speech_ms: audio_ms / 2,
         mean_p: 0.75,
         wall_ms,
+        engine: crate::db::ENGINE_WHISPER.into(),
         segments: vec![StoredSegment {
             idx: 0,
             t0_ms: 0,
@@ -152,4 +153,23 @@ fn no_transcript_text_and_no_object_id_appear() {
     assert!(!text.contains("SECRET"), "{text}");
     assert!(!text.contains("كلمة"), "{text}");
     assert!(!text.contains("secretobjectid"), "{text}");
+}
+
+#[test]
+fn transcripts_are_counted_per_engine() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("transcripts.sqlite");
+    let db = TranscriptDb::open_rw(&path).unwrap();
+    db.put(&stored("a", Status::Done, 30_000, 12_000)).unwrap();
+    db.put(&stored("b", Status::Done, 30_000, 16_000)).unwrap();
+    let mut cloud = stored("c", Status::Done, 30_000, 2_000);
+    cloud.engine = crate::db::ENGINE_ELEVENLABS.into();
+    db.put(&cloud).unwrap();
+    drop(db);
+
+    let text = bundle_text(d.path(), Some(&path));
+    assert!(
+        text.contains("transcripts by engine: elevenlabs 1, whisper 2"),
+        "{text}"
+    );
 }
