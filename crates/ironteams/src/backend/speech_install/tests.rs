@@ -210,6 +210,7 @@ fn the_page_texts_follow_the_status() {
         },
         false,
         0,
+        &KeyView::default(),
     );
     assert_eq!(v.status, "Downloading… 50%");
     assert_eq!(v.detail, "437.0 MB of 874.0 MB");
