@@ -6,7 +6,7 @@ use crate::lists_data::{CardCellData, CardRowData, PostData, PostThreadData, Rep
 use crate::{
     AppWindow, CardButton, CardCell, CardRow, ChannelStore, Msg, PostAuthor, PostItem, Replier,
 };
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 
