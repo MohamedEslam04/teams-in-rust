@@ -224,6 +224,11 @@ pub const MAX_TRANSCRIPT: usize = 20_000;
 /// Before Whisper's text: the label the app shows under it (docs/designs/speech-to-text.md).
 pub const VOICE_WHISPER_LABEL: &str =
     "Automatic transcript, made on this device, may contain errors.";
+/// Before an ElevenLabs transcript's text: the audio was sent to ElevenLabs (cloud).
+pub const VOICE_ELEVENLABS_LABEL: &str =
+    "Automatic transcript by ElevenLabs (cloud), may contain errors.";
+/// Before the text of a transcript whose engine this build does not know by name.
+pub const VOICE_OTHER_LABEL: &str = "Automatic transcript, may contain errors.";
 /// After Whisper's text when it was unsure about the whole message (`stt::warn`).
 pub const VOICE_WARNING: &str =
     "Whisper was unsure about this message. Check it against the audio.";
@@ -235,7 +240,9 @@ pub const VOICE_TEAMS_LABEL: &str = "Teams' own transcript, not made by IronTeam
 pub const VOICE_NOT_TRANSCRIBED: &str = "This voice message has not been transcribed yet. The user can click Transcribe under it in IronTeams.";
 
 /// The text `read_attachment` gives for a voice message: its label, then the text on one line.
-/// Whisper's marked segments read `[unsure: …]`; nothing is left out (a marked segment can hold
+/// The label names the transcript's engine. Whisper's marked segments read `[unsure: …]` and its
+/// unsure messages end with the warning; both are Whisper's confidence rules, so they apply only
+/// when `stt::db::whisper_rules(engine)` holds. Nothing is left out (a marked segment can hold
 /// real speech). The text is other people's speech: the tool description says it is data.
 pub fn voice_text(v: &VoiceText) -> String {
     fn joined<'a>(parts: impl Iterator<Item = (&'a str, bool)>) -> String {
@@ -254,9 +261,15 @@ pub fn voice_text(v: &VoiceText) -> String {
     }
     match v {
         VoiceText::Whisper(t) => {
-            let text = joined(t.segments.iter().map(|s| (s.text.as_str(), s.low)));
-            let mut out = format!("{VOICE_WHISPER_LABEL}\n{text}");
-            if stt::warn(t.mean_p) {
+            let rules = stt::db::whisper_rules(&t.engine);
+            let text = joined(t.segments.iter().map(|s| (s.text.as_str(), rules && s.low)));
+            let label = match t.engine.as_str() {
+                stt::db::ENGINE_WHISPER => VOICE_WHISPER_LABEL,
+                stt::db::ENGINE_ELEVENLABS => VOICE_ELEVENLABS_LABEL,
+                _ => VOICE_OTHER_LABEL,
+            };
+            let mut out = format!("{label}\n{text}");
+            if rules && stt::warn(t.mean_p) {
                 out.push('\n');
                 out.push_str(VOICE_WARNING);
             }
@@ -420,8 +433,19 @@ mod tests {
             speech_ms: 5_500,
             mean_p,
             wall_ms: 900,
+            engine: stt::db::ENGINE_WHISPER.into(),
             segments,
         })
+    }
+
+    fn with_engine(v: VoiceText, engine: &str) -> VoiceText {
+        match v {
+            VoiceText::Whisper(mut t) => {
+                t.engine = engine.into();
+                VoiceText::Whisper(t)
+            }
+            other => other,
+        }
     }
 
     #[test]
@@ -433,6 +457,10 @@ mod tests {
         assert_eq!(
             VOICE_WARNING,
             "Whisper was unsure about this message. Check it against the audio."
+        );
+        assert_eq!(
+            VOICE_ELEVENLABS_LABEL,
+            "Automatic transcript by ElevenLabs (cloud), may contain errors."
         );
         assert_eq!(VOICE_NO_SPEECH, "No speech found in this voice message.");
         assert_eq!(
@@ -475,6 +503,34 @@ mod tests {
         assert_eq!(
             voice_text(&v),
             format!("{VOICE_WHISPER_LABEL}\nMeet at noon.\n{VOICE_WARNING}")
+        );
+    }
+
+    #[test]
+    fn an_elevenlabs_text_has_its_label_and_neither_marks_nor_the_warning() {
+        // Even with a mark and a mean below the threshold: ElevenLabs has no Whisper confidence.
+        let v = with_engine(
+            whisper(
+                stt::MEAN_P_WARN - 0.1,
+                vec![seg(0, "Meet at noon.", true), seg(1, "Thanks.", false)],
+            ),
+            stt::db::ENGINE_ELEVENLABS,
+        );
+        assert_eq!(
+            voice_text(&v),
+            format!("{VOICE_ELEVENLABS_LABEL}\nMeet at noon. Thanks.")
+        );
+    }
+
+    #[test]
+    fn an_engine_this_build_does_not_know_gets_a_plain_label_and_no_whisper_rules() {
+        let v = with_engine(
+            whisper(stt::MEAN_P_WARN - 0.1, vec![seg(0, "Meet at noon.", true)]),
+            "future-engine",
+        );
+        assert_eq!(
+            voice_text(&v),
+            format!("{VOICE_OTHER_LABEL}\nMeet at noon.")
         );
     }
 

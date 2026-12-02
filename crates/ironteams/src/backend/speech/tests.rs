@@ -140,6 +140,7 @@ fn stored_of(status: Status, mean_p: f32, segments: &[(&str, bool)]) -> Stored {
         speech_ms: 8_000,
         mean_p,
         wall_ms: 3_000,
+        engine: stt::db::ENGINE_WHISPER.into(),
         segments: segments
             .iter()
             .enumerate()
@@ -154,6 +155,36 @@ fn stored_of(status: Status, mean_p: f32, segments: &[(&str, bool)]) -> Stored {
             })
             .collect(),
     }
+}
+
+#[test]
+fn a_stored_elevenlabs_transcript_shows_no_warning_and_no_marks() {
+    let st = State::default();
+    // Whatever the numbers say, ElevenLabs text has no Whisper confidence: neutral mean_p and
+    // p are stored, and a mark or a mean below the threshold must not show.
+    let mut cloud = stored_of(
+        Status::Done,
+        stt::MEAN_P_WARN - 0.1,
+        &[("The build is green.", true), ("maybe", true)],
+    );
+    cloud.engine = stt::db::ENGINE_ELEVENLABS.into();
+    let row = st.row("0-a", Some(&cloud));
+    assert_eq!(row.state, "done");
+    assert!(!row.warn);
+    assert_eq!(
+        row.whisper,
+        [
+            segment_data("The build is green.", false, 0),
+            segment_data("maybe", false, 2_000),
+        ]
+    );
+
+    // The same numbers under Whisper do show both.
+    let mut local = cloud.clone();
+    local.engine = stt::db::ENGINE_WHISPER.into();
+    let row = st.row("0-a", Some(&local));
+    assert!(row.warn);
+    assert!(row.whisper.iter().all(|s| s.low));
 }
 
 #[test]

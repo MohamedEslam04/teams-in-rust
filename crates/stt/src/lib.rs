@@ -31,7 +31,9 @@ pub mod summary;
 /// shows the same warning.
 pub const MEAN_P_WARN: f32 = 0.5;
 
-/// Whether a message's `mean_p` earns the one warning for the whole message.
+/// Whether a message's `mean_p` earns the one warning for the whole message. It applies to
+/// Whisper text only: a reader asks `db::whisper_rules(engine)` first, because a transcript from
+/// another engine stores a neutral `mean_p` of 1.
 pub fn warn(mean_p: f32) -> bool {
     mean_p < MEAN_P_WARN
 }

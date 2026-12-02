@@ -208,17 +208,20 @@ fn segment_data(text: &str, low: bool, t0_ms: i64) -> SegmentData {
     }
 }
 
-/// The row of a stored transcript: Whisper's text with its marks and the warning, or no speech.
+/// The row of a stored transcript: its text with the marks and the warning, or no speech. The
+/// marks and the warning are Whisper's confidence rules, so they apply only when the transcript's
+/// engine is Whisper (`whisper_rules`); another engine's text shows neither.
 fn stored_row(t: &Stored) -> RowState {
+    let rules = stt::db::whisper_rules(&t.engine);
     match t.status {
         Status::Done => RowState {
             state: "done",
             whisper: t
                 .segments
                 .iter()
-                .map(|s| segment_data(&s.text, s.low, s.t0_ms))
+                .map(|s| segment_data(&s.text, rules && s.low, s.t0_ms))
                 .collect(),
-            warn: stt::warn(t.mean_p),
+            warn: rules && stt::warn(t.mean_p),
             ..RowState::default()
         },
         Status::NoSpeech => RowState {
@@ -518,6 +521,7 @@ pub(super) fn stored(
         speech_ms: done.speech_ms,
         mean_p: done.mean_p,
         wall_ms,
+        engine: stt::db::ENGINE_WHISPER.to_owned(),
         segments: done
             .segments
             .iter()
@@ -1058,6 +1062,7 @@ impl Engine {
             speech_ms: if segments.is_empty() { 0 } else { 13_000 },
             mean_p,
             wall_ms: 4_000,
+            engine: stt::db::ENGINE_WHISPER.into(),
             segments: segments
                 .iter()
                 .enumerate()
