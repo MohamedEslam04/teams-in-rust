@@ -390,12 +390,7 @@ impl Engine {
                 })
                 .collect()
         };
-        let tags = self.people.lock().unwrap().tags.clone();
-        let tag_team = |mri: &str| {
-            tags.iter()
-                .find(|(_, t)| t.iter().any(|t| t.mri() == mri))
-                .map(|(team, _)| team.clone())
-        };
+        let tag_team = |mri: &str| self.tag_team(mri);
         note_groups(
             note,
             &picked,

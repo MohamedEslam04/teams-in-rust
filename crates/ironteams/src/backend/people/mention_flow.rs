@@ -238,6 +238,15 @@ impl Engine {
         }
     }
 
+    /// The team that owns a tag, among the tags fetched so far.
+    pub(in super::super) fn tag_team(&self, mri: &str) -> Option<String> {
+        let p = self.people.lock().unwrap();
+        p.tags
+            .iter()
+            .find(|(_, t)| t.iter().any(|t| t.mri() == mri))
+            .map(|(team, _)| team.clone())
+    }
+
     /// "Tag · 3 people" under a tag in the mention picker.
     pub(super) fn tag_subtitle(&self, mri: &str) -> String {
         let count = self
