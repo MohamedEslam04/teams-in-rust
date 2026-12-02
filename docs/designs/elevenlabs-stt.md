@@ -232,7 +232,8 @@ What stands against it, and what this design must handle:
 
 *   **Retries and deadline.** Only a failed connection is tried again (nothing was uploaded, so
     nothing was billed). Once the server took the upload, a failure is not repeated, so one
-    request is never billed twice. The deadline is 30 s plus 2 s per second of audio.
+    request is never billed twice. The deadline is 30 s plus 4 s per second of audio (Gate E1
+    saw a 46 s message take 164 s, so twice the audio was too short).
 *   **Cool-off.** After `BadKey`, `NoPermission` or `NoCredit` the engine does not call
     ElevenLabs again until the key is saved again or 10 minutes pass; after `Offline`, for
     1 minute. During a cool-off a job goes straight to Whisper (or fails) with the same reason, so
@@ -453,7 +454,7 @@ the next starts. No local builds (repository rule). Every crate whose code chang
 *   `crates/ironteams/src/backend/cloud_stt.rs` (new):
     *   `HOSTS` (the five hosts, in order), `MODEL = "scribe_v3"`, `CONNECT_TIMEOUT = 10 s`,
         `MAX_ANSWER = 2 MB`, `COOL_OFF_KEY = 10 min`, `COOL_OFF_OFFLINE = 1 min`,
-        `CONNECT_TRIES = 3`, `fn deadline(audio_ms) = 30 s + 2 × audio`.
+        `CONNECT_TRIES = 3`, `fn deadline(audio_ms) = 30 s + 4 × audio`.
     *   `pub(super) struct Cloud { client, base: Option<String> /* tests */, cool_off: Mutex<…> }`.
     *   `pub(super) enum Audio<'a> { M4a(&'a [u8]), Pcm16(&'a [i16]) }`.
     *   `pub(super) enum Failure { BadKey, NoPermission, WrongHost, NoCredit, Busy, BadAudio,
