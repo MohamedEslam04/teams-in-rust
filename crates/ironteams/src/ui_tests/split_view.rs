@@ -441,9 +441,8 @@ fn the_pop_out_has_the_main_composer_and_its_box_writes_to_its_own_chat() {
 
     // Its box is used (the composer reports it through `ComposeStore.choose`, which the window
     // forwards): the box in use is the pop-out's in both windows, and the main window heard the
-    // chat. Key events in a second window do not reach its focused box in the testing backend,
-    // so the composer's own typing and Enter are covered by the split pane's test (the same
-    // `Composer`) and checked live here.
+    // chat. Typing in its box is checked below
+    // (`the_pop_out_box_has_a_line_to_type_in_and_takes_a_click_and_keys`).
     cw.global::<ComposeStore>()
         .invoke_choose("popout".into(), BACKEND.into());
     assert_eq!(cw.global::<ComposeStore>().get_in_use(), "popout");
@@ -467,6 +466,41 @@ fn the_pop_out_has_the_main_composer_and_its_box_writes_to_its_own_chat() {
             .is_empty()
     );
     assert_eq!(h.app.get_draft(), "");
+}
+
+#[test]
+fn the_pop_out_box_has_a_line_to_type_in_and_takes_a_click_and_keys() {
+    // Its composer is built with the window, before `popout::wire_composer` gives its `LineApi`
+    // the main window's functions: the editor's first split came back empty and the box had no
+    // input at all (seen live: no click or key reached it).
+    let h = Harness::new();
+    wire_media(&h);
+    h.select(NOTES);
+    let cw = open_popout(&h, BACKEND);
+    cw.show().unwrap();
+    settle();
+    assert_eq!(
+        ElementHandle::find_by_element_id(&cw, "LineEditor::ti").count(),
+        1,
+        "one line input in the box"
+    );
+    ElementHandle::find_by_element_id(&cw, "Composer::composer-input")
+        .next()
+        .expect("the pop-out's box")
+        .mock_single_click(PointerEventButton::Left);
+    settle();
+    for ch in "hi".chars() {
+        cw.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: ch.into() });
+        cw.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: ch.into() });
+    }
+    settle();
+    assert_eq!(
+        cw.get_draft(),
+        "hi",
+        "the keys typed into the pop-out's box"
+    );
 }
 
 #[test]

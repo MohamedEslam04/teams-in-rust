@@ -227,6 +227,7 @@ fn wire_composer(app: &AppWindow, cw: &ChatWindow) {
         on_printable => invoke_printable(a),
         on_image_slot => invoke_image_slot(a),
         on_has_images => invoke_has_images(a),
+        on_paste_too_long => invoke_paste_too_long(a),
     );
     forward!(cw, app, MentionApi:
         on_active => invoke_active(a, b),

@@ -243,6 +243,13 @@ export component LineEditor inherits Rectangle {
     init => {
         root.lines = LineApi.split(root.text);
         root.own = root.text;
+        // A window whose `LineApi` is wired after it is built (the pop-out, `popout::wire_composer`)
+        // gets no rows from the split: it still starts with one line to type in, else the box
+        // has no input at all and takes no click or key. The text joins it at its next change.
+        if root.lines.length == 0 {
+            root.lines = [""];
+            root.own = "";
+        }
     }
     changed text => { root.sync(); }
 
