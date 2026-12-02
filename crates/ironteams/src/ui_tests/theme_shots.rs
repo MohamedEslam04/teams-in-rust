@@ -29,7 +29,7 @@ const W: u32 = 1280;
 const H: u32 = 800;
 const HOUR: i64 = 3_600_000;
 
-fn color(name: &str) -> Color {
+pub(super) fn color(name: &str) -> Color {
     let c = crate::data::color_for(name);
     Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
@@ -51,7 +51,7 @@ fn chat(id: &str, title: &str, kind: &str, preview: &str, time: &str) -> ChatRow
 
 /// A message as the chat shows it, its body made the way the app makes it: from Teams HTML, so a
 /// mention takes the colour of the theme drawn now (`markdown::set_mention_color`).
-fn message(id: &str, sender: &str, mine: bool, time: &str, html: &str) -> Msg {
+pub(super) fn message(id: &str, sender: &str, mine: bool, time: &str, html: &str) -> Msg {
     let rt = render::parse_teams_html(html);
     let r = crate::markdown::render_blocks(&rt);
     Msg {

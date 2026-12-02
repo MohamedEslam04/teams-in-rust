@@ -29,6 +29,7 @@ mod call_direct;
 #[cfg(feature = "calls")]
 mod call_waiting;
 mod catch_up;
+mod channel_shots;
 mod channels;
 mod chat_header;
 mod chat_navigation;
