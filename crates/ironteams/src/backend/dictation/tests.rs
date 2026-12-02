@@ -536,11 +536,10 @@ async fn the_text_of_an_elevenlabs_dictation_goes_into_the_draft_of_the_chat_it_
 }
 
 #[tokio::test]
-async fn the_engine_is_known_to_dictation_once_the_key_and_preferences_were_read() {
+async fn whisper_is_known_to_dictation_at_once_and_the_awaited_engine_agrees() {
     let e = engine();
-    assert_eq!(e.stt_engine_now(), None, "not read yet");
-    e.stt_load().await;
     assert_eq!(e.stt_engine_now(), Some(SttEngine::Whisper));
+    assert_eq!(e.stt_engine().await, SttEngine::Whisper);
 }
 
 #[tokio::test]
