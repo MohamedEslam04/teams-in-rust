@@ -548,4 +548,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 9a6d9168 ("feat(speech): transcribe voice messages with ElevenLabs", 2026-12-02)
+Docs synced to commit 657d8cea ("chore(release): version 0.2.0-beta.8", 2026-12-02)
