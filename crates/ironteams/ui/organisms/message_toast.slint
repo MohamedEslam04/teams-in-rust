@@ -460,7 +460,7 @@ export component MessageToast inherits Rectangle {
                     // @mentions: the people of the card's chat (a channel message: the channel).
                     reply-input := MentionInput {
                         horizontal-stretch: 1;
-                        color: Fixed.white;
+                        fg: Fixed.white;
                         mention-box: "toast";
                         mention-conv: root.card.conversation;
                         // The list starts at the card's left edge, not the box's, so it stays in the card.

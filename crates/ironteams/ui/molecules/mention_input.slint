@@ -22,7 +22,7 @@ export component MentionInput inherits Rectangle {
     in property <string> mention-conv;
     // The accessible label and placeholder text of the box.
     in property <string> label;
-    in property <color> color: root.c.fg;
+    in property <color> fg: root.c.fg;
     in property <length> font-size: 13px * Theme.font-scale;
     // false: several lines, and Enter (not Shift+Enter) sends instead of starting a new line.
     in property <bool> single-line: true;
@@ -35,7 +35,6 @@ export component MentionInput inherits Rectangle {
     callback accepted();
     // The user changed the text.
     callback edited();
-    public function focus() { input.focus(); }
 
     // The names picked so far, one per line (for the Backspace that removes a whole name), the
     // `@query` before the cursor and the list.
@@ -121,7 +120,7 @@ export component MentionInput inherits Rectangle {
         input := TextInput {
             width: parent.width;
             height: parent.height;
-            color: root.color;
+            color: root.fg;
             font-size: root.font-size;
             single-line: root.single-line;
             wrap: root.single-line ? TextWrap.no-wrap : TextWrap.word-wrap;
