@@ -30,6 +30,12 @@ onedrive = { version = "0.0.0", path = "../onedrive" }
 open = "5.4.5"
 preview = { version = "0.0.0", path = "../preview" }
 reqwest = { version = "0.13.5", default-features = false }
+# The ElevenLabs upload (`backend/cloud_stt.rs`) is an `http_body::Body` wrapped with
+# `reqwest::Body::wrap`, so the bytes taken by the connection can be counted for the progress line.
+# reqwest's `stream` feature would do it too but adds `wasm-streams` to the lockfile; both crates
+# here are already in the tree through reqwest, at these versions.
+bytes = "1.12.2"
+http-body = "1.1.0"
 render = { version = "0.0.0", path = "../render" }
 rfd = "0.18.0"
 serde_json = "1.0.154"

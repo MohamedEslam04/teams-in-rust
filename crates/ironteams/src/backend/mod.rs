@@ -40,6 +40,10 @@ mod channel_tabs;
 mod channels;
 mod chat_note;
 mod clip_capture;
+// Nothing calls the ElevenLabs client yet: the Transcribe wiring pull request
+// (docs/designs/elevenlabs-stt.md, PR 3) removes this allow.
+#[cfg_attr(not(test), allow(dead_code))]
+mod cloud_stt;
 pub(crate) mod composer_apps;
 mod dictation;
 mod dirty_stats;
