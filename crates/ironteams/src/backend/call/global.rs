@@ -122,8 +122,7 @@ impl CallManager {
         let chat = group.as_ref().and_then(|g| g.thread.clone());
         let mut parts = Some((session, links, media, events, group, early));
         let adopted = self.adopt_handle(kind, |sink| {
-            let (session, links, media, events, group, early) =
-                parts.take().expect("taken once");
+            let (session, links, media, events, group, early) = parts.take().expect("taken once");
             let mut opts = shared.model.lock().unwrap().options();
             opts.camera = camera::take_accept_with_video();
             live::adopt(hub, session, links, media, events, opts, sink, group, early)

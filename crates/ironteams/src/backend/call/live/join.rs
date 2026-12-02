@@ -295,12 +295,17 @@ pub fn adopt(
         }
         call.start_keep_alive(None);
         let mut rx = rx;
-        match call.run(events, pushes, opts, sink.clone(), &mut rx, vec![]).await {
+        match call
+            .run(events, pushes, opts, sink.clone(), &mut rx, vec![])
+            .await
+        {
             Outcome::Over => {}
             // No join is known for a group chat's call, so neither is redone here: the ended
             // screen says what happened.
             Outcome::VideoRefused => {
-                tracing::info!("the group call refused our video lines; next rings answer audio only");
+                tracing::info!(
+                    "the group call refused our video lines; next rings answer audio only"
+                );
                 hub.video.remember_refusal();
                 sink.send(Event::Ended(GROUP_VIDEO_REFUSED.into()));
             }

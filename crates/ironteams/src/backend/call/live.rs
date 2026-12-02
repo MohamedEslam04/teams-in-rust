@@ -193,8 +193,7 @@ pub fn participant_media_options() -> MediaOptions {
 /// What the ended screen of a group call says when the media servers refused our declared video
 /// lines: the call cannot be rejoined from here (no join is known for a group chat's call), and
 /// the next group call is answered with audio.
-pub const GROUP_VIDEO_REFUSED: &str =
-    "The call didn't accept video from IronTeams and ended. Join it again from the chat; calls answered from now on use audio only.";
+pub const GROUP_VIDEO_REFUSED: &str = "The call didn't accept video from IronTeams and ended. Join it again from the chat; calls answered from now on use audio only.";
 
 /// What the call says when `presenter` shares but this call has no open sharing line to show it.
 pub(crate) fn share_unavailable_text(presenter: &str) -> String {

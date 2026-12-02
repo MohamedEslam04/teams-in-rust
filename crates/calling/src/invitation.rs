@@ -391,7 +391,11 @@ pub fn ring_summary(inv: &CallInvitation) -> String {
         inv.modalities,
         link_names(&inv.links),
         is_multi_party(inv),
-        if group_thread(inv).is_some() { "yes" } else { "no" },
+        if group_thread(inv).is_some() {
+            "yes"
+        } else {
+            "no"
+        },
         body_keys(&inv.raw)
     )
 }
