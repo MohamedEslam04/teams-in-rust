@@ -1,0 +1,144 @@
+// A plain text box with @mention suggestions, for the message boxes that are not the main
+// composer: the Activity reply, a notification card's quick reply, Forward's message and New
+// chat's first message. It works like the composer's picker (`ui/organisms/composer.slint`): an
+// `@query` before the cursor opens the list above the box, Up/Down choose, Enter or Tab pick,
+// Escape closes only the list, and one Backspace after a picked `@Name` removes the whole name.
+//
+// Each box names itself (`mention-box`) and the conversation it sends to (`mention-conv`; empty is
+// the open chat; `newchat:` is the people picked in New chat's To: field). The engine suggests that
+// conversation's people, keeps the picks under the box's name, and the box's send turns them into
+// real mentions and uses them up (`Engine::take_box_mentions`). The picks are dropped when the
+// user empties the box or the conversation changes, so they never ride on another box's send.
+import { Theme } from "../tokens/theme.slint";
+import { Edited } from "../tokens/types.slint";
+import { PeopleStore } from "./people.slint";
+import { MentionApi, MentionPicker } from "./mention_picker.slint";
+
+export component MentionInput inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> mention-box;
+    in property <string> mention-conv;
+    // The accessible label and placeholder text of the box.
+    in property <string> label;
+    in property <color> color: Theme.fg;
+    in property <length> font-size: 13px * Theme.font-scale;
+    // false: several lines, and Enter (not Shift+Enter) sends instead of starting a new line.
+    in property <bool> single-line: true;
+    // Where the list sits sideways, from the box's left edge, for a box near the edge of its card.
+    in property <length> picker-x: 0px;
+    out property <bool> has-focus: input.has-focus;
+    // The list of suggestions is showing (the box's owner leaves Escape to it).
+    out property <bool> picker-open: root.mention-open;
+    // Enter: the owner sends.
+    callback accepted();
+    // The user changed the text.
+    callback edited();
+    public function focus() { input.focus(); }
+
+    // The names picked so far, one per line (for the Backspace that removes a whole name), the
+    // `@query` before the cursor and the list.
+    property <string> mention-names;
+    property <int> mention-index: 0;
+    property <string> mention-dismissed; // the text for which Escape closed the list
+    property <bool> mention-active: MentionApi.active(input.text, input.cursor-position-byte-offset);
+    property <string> mention-query: MentionApi.query(input.text, input.cursor-position-byte-offset);
+    property <bool> mention-open: input.has-focus && root.mention-active && PeopleStore.mention-items.length > 0 && root.mention-dismissed != input.text;
+    property <int> mention-count: PeopleStore.mention-items.length;
+    changed mention-count => { root.mention-index = 0; }
+    changed mention-active => { if root.mention-active { root.ask(); } }
+    changed mention-query => { if root.mention-active { root.ask(); } }
+    // Another conversation has other people: what was picked for the old one goes.
+    changed mention-conv => { root.forget(); }
+
+    function ask() {
+        PeopleStore.command("mention-query", root.mention-box + "\u{9}" + root.mention-conv + "\u{9}" + root.mention-query);
+    }
+    function forget() {
+        if root.mention-names != "" {
+            root.mention-names = "";
+            PeopleStore.command("mention-drop", root.mention-box);
+        }
+    }
+    // The user changed the text (the owner's send clears the box after the engine took the picks,
+    // which is not this): emptying the box drops its picks.
+    function user-edited() {
+        if input.text == "" { root.forget(); }
+        root.edited();
+    }
+    function put(e: Edited) {
+        input.text = e.text;
+        input.set-selection-offsets(e.cursor, e.cursor);
+        root.user-edited();
+    }
+    function pick(i: int) {
+        if i >= 0 && i < PeopleStore.mention-items.length {
+            root.put(MentionApi.complete(input.text, input.cursor-position-byte-offset, "@" + PeopleStore.mention-items[i].name + " "));
+            root.mention-names += PeopleStore.mention-items[i].name + "\n";
+            // The text now ends with the name and a space: keep the list closed until it changes.
+            root.mention-dismissed = input.text;
+            PeopleStore.command("mention-pick", root.mention-box + "\u{9}" + PeopleStore.mention-items[i].id);
+        }
+    }
+
+    scope := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        capture-key-pressed(event) => {
+            if root.mention-open {
+                if event.text == Key.DownArrow {
+                    root.mention-index = min(root.mention-index + 1, PeopleStore.mention-items.length - 1);
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    root.mention-index = max(root.mention-index - 1, 0);
+                    return accept;
+                }
+                if event.text == Key.Escape {
+                    root.mention-dismissed = input.text;
+                    return accept;
+                }
+                if event.text == Key.Tab || (event.text == Key.Return && !event.modifiers.shift) {
+                    root.pick(root.mention-index);
+                    return accept;
+                }
+            }
+            if event.text == Key.Backspace && root.mention-names != "" && input.anchor-position-byte-offset == input.cursor-position-byte-offset {
+                if MentionApi.backspace(input.text, input.cursor-position-byte-offset, root.mention-names).cursor >= 0 {
+                    root.put(MentionApi.backspace(input.text, input.cursor-position-byte-offset, root.mention-names));
+                    return accept;
+                }
+            }
+            // A one-line box sends on Enter by itself (`accepted`); a several-line one needs this.
+            if !root.single-line && event.text == Key.Return && !event.modifiers.shift {
+                root.accepted();
+                return accept;
+            }
+            reject
+        }
+
+        input := TextInput {
+            width: parent.width;
+            height: parent.height;
+            color: root.color;
+            font-size: root.font-size;
+            single-line: root.single-line;
+            wrap: root.single-line ? TextWrap.no-wrap : TextWrap.word-wrap;
+            vertical-alignment: root.single-line ? TextVerticalAlignment.center : TextVerticalAlignment.top;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            accessible-placeholder-text: root.label;
+            accessible-value: self.text;
+            accepted => { root.accepted(); }
+            edited => { root.user-edited(); }
+        }
+    }
+
+    if root.mention-open: MentionPicker {
+        z: 100;
+        x: root.picker-x;
+        y: -self.height - 4px;
+        items: PeopleStore.mention-items;
+        index: root.mention-index;
+        picked(i) => { root.pick(i); }
+    }
+}

@@ -351,6 +351,8 @@ export component AppWindow inherits Window {
     in property <string> activity-preview-id;
     in property <string> activity-preview-title;
     in property <string> activity-preview-location;
+    // The conversation the reply box sends to (the channel for a channel post): its @mention scope.
+    in property <string> activity-preview-conv;
     in property <bool> activity-preview-is-channel;
     in property <bool> activity-preview-loading;
     in property <[Msg]> activity-preview;
@@ -1168,6 +1170,7 @@ export component AppWindow inherits Window {
                     preview-id: root.activity-preview-id;
                     preview-title: root.activity-preview-title;
                     preview-location: root.activity-preview-location;
+                    preview-conv: root.activity-preview-conv;
                     preview-is-channel: root.activity-preview-is-channel;
                     preview-loading: root.activity-preview-loading;
                     loading: root.connected && !root.synced;
