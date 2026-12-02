@@ -10,8 +10,9 @@ Latin letters, then the gate's verdict (docs/egm/concepts_brief_elevenlabs_stt.m
     pass when ElevenLabs makes at least 20% fewer word errors than Whisper,
     over at least 20 clips that have a reference.
 
-Run it isolated, with your ElevenLabs key in the environment (it is sent only to the API host,
-never printed or written):
+Run it isolated, with your ElevenLabs key in the environment (it is sent only to ElevenLabs'
+hosts, never printed or written; a key made on a data-residency stack is matched to its regional
+host first, with requests that carry no audio):
 
     ELEVENLABS_API_KEY=... python3 -I scripts/stt-compare-e1.py clip1.m4a clip2.wav ...
 
@@ -109,11 +110,13 @@ def multipart(fields, file_field, file_name, file_bytes):
     out = bytearray()
     for k, v in fields:
         out += f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
-    out += (
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"{file_field}\"; "
-        f"filename=\"{os.path.basename(file_name)}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
-    ).encode()
-    out += file_bytes + f"\r\n--{boundary}--\r\n".encode()
+    if file_field:
+        out += (
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"{file_field}\"; "
+            f"filename=\"{os.path.basename(file_name)}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+        ).encode()
+        out += file_bytes + b"\r\n"
+    out += f"--{boundary}--\r\n".encode()
     return bytes(out), f"multipart/form-data; boundary={boundary}"
 
 
@@ -122,6 +125,36 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, *a, **k):
         return None
+
+
+REGIONS = [
+    "https://api.elevenlabs.io",
+    "https://api.us.elevenlabs.io",
+    "https://api.eu.residency.elevenlabs.io",
+    "https://api.in.residency.elevenlabs.io",
+    "https://api.sg.residency.elevenlabs.io",
+]
+
+
+def find_host(key, timeout):
+    """The host this key belongs to: a key made on a data-residency stack is refused by the global
+    one ("401 ... data residency stack"). Each host gets a request with no audio (only the model):
+    the key's own host answers that the file is missing (400/422), the others 401."""
+    opener = urllib.request.build_opener(NoRedirect)
+    for host in REGIONS:
+        body, ctype = multipart([("model_id", "scribe_v3")], None, None, None)
+        req = urllib.request.Request(host + "/v1/speech-to-text", data=body, method="POST")
+        req.add_header("xi-api-key", key)
+        req.add_header("Content-Type", ctype)
+        try:
+            with opener.open(req, timeout=timeout):
+                return host
+        except urllib.error.HTTPError as e:
+            if e.code != 401:
+                return host
+        except (urllib.error.URLError, OSError):
+            continue
+    return None
 
 
 def elevenlabs(args, path, key):
@@ -161,7 +194,7 @@ def main():
     p.add_argument("--vad-model", help="the Silero VAD model file")
     p.add_argument("--device", type=int, help="GPU index for Whisper; CPU when left out")
     p.add_argument("--threads", type=int, default=max(1, min(8, (os.cpu_count() or 1) * 2 // 3)))
-    p.add_argument("--url", default="https://api.elevenlabs.io/v1/speech-to-text", help="ElevenLabs' endpoint")
+    p.add_argument("--url", help="ElevenLabs' endpoint (found from the key's region when left out)")
     p.add_argument("--model-id", default="scribe_v3", help="ElevenLabs' speech-to-text model (scribe_v1 is deprecated)")
     p.add_argument("--language", default="ara", help="language code sent to ElevenLabs ('' to let it detect)")
     p.add_argument("--secondary", default="eng", help="other languages expected in the speech, comma separated ('' for none)")
@@ -175,6 +208,12 @@ def main():
     key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
     if not key:
         sys.exit("ELEVENLABS_API_KEY is not set")
+    if not args.url:
+        host = find_host(key, 30)
+        if not host:
+            sys.exit("no ElevenLabs host accepted this key (wrong key, or no network)")
+        args.url = host + "/v1/speech-to-text"
+        print(f"ElevenLabs host for this key: {host}")
     models = os.path.join(args.data_dir, "models", "whisper")
     args.helper = args.helper or S0.find_helper(args.data_dir)
     args.model = args.model or os.path.join(models, "ggml-large-v3-turbo-q8_0.bin")
