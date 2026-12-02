@@ -264,14 +264,6 @@ component PostCard inherits TouchArea {
             border-width: 1px;
             // A post that mentions me is outlined in the accent colour.
             border-color: root.item.post.mentions-me ? Theme.accent : Theme.border;
-            if root.item.post.mine: mine-bar := Rectangle {
-                x: 1px;
-                y: 8px;
-                width: 4px;
-                height: parent.height - 16px;
-                border-radius: 2px;
-                background: Theme.accent;
-            }
             body := VerticalLayout {
                 padding-top: 14px;
                 MessageRow {
@@ -340,6 +332,16 @@ component PostCard inherits TouchArea {
                     }
                     reply-touch := TouchArea { mouse-cursor: pointer; clicked => { ChannelStore.open-thread(root.item.post.id, true); } }
                 }
+            }
+            // Declared after the body so the bar is drawn over the line above "Reply" and the
+            // Reply field's hover: it runs unbroken from top to bottom.
+            if root.item.post.mine: mine-bar := Rectangle {
+                x: 1px;
+                y: 8px;
+                width: 4px;
+                height: parent.height - 16px;
+                border-radius: 2px;
+                background: Theme.accent;
             }
         }
         // The reactions sit under the card, as in Teams, with the chip that adds another.
@@ -568,6 +570,15 @@ export component ChannelPosts inherits Rectangle {
     // re-flow to the narrower column (their `max-bubble` follows their own width). Closing the
     // panel gives the width back.
     property <length> posts-w: ChannelStore.thread-id != "" && root.panel-w < root.width ? root.width - root.panel-w : root.width;
+    // What the pane's button bar needs: the posts column's width (the bar centres on it, not on
+    // the panel's side), the panel covering the whole tab (the bar is hidden then), and the posts
+    // fitting the list without scrolling.
+    out property <length> column-w: root.posts-w;
+    out property <bool> covered: ChannelStore.thread-id != "" && root.panel-w >= root.width;
+    out property <bool> fits: posts-list.content-height <= posts-list.visible-height;
+    // The room the pane keeps under the posts for its button bar: the panel runs through it, to
+    // the pane's bottom.
+    in property <length> below: 0px;
     background: Theme.main;
 
     VerticalLayout {
@@ -955,7 +966,7 @@ export component ChannelPosts inherits Rectangle {
         property <bool> shown: false;
         z: 10;
         width: root.panel-w;
-        height: root.height;
+        height: root.height + root.below;
         x: self.shown ? root.width - root.panel-w : root.width;
         animate x { duration: Theme.reduced-motion ? 0ms : 180ms; easing: ease-out; }
         channel: root.channel;
@@ -976,7 +987,8 @@ export component ChannelPosts inherits Rectangle {
     }
 
     filter-menu := PopupWindow {
-        x: filter-chip.absolute-position.x - root.absolute-position.x;
+        // Kept 12px inside the posts column, which ends at the thread panel when it is open.
+        x: max(8px, min(filter-chip.absolute-position.x - root.absolute-position.x, root.posts-w - 260px - 12px));
         y: 44px;
         width: 260px;
         height: 8px + 64px + min(ChannelStore.authors.length, 7) * 32px;

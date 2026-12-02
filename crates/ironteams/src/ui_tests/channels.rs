@@ -1070,6 +1070,38 @@ fn the_posts_tab_has_the_button_bar_with_jump_to_first_and_jump_to_newest() {
     );
 }
 
+/// With the thread panel beside the posts, it runs to the pane's bottom (nothing is left empty
+/// under it), and "Jump to first" centres on the posts column, not on the whole tab.
+#[test]
+fn the_thread_panel_runs_to_the_bottom_and_jump_to_first_centres_on_the_posts() {
+    let h = many_posts(30);
+    h.app.window().set_size(LogicalSize::new(1600., 900.));
+    let _log = wire(&h);
+    let pane = ElementHandle::find_by_element_type_name(&h.app, "MessagePane")
+        .next()
+        .expect("the message pane");
+    let (_, _, _, pane_bottom) = edges(&pane);
+    cs(&h.app).invoke_open_thread("3000".into(), false);
+    settle();
+    let panel = thread_panel(&h.app).expect("the thread panel");
+    let (panel_left, _, _, panel_bottom) = edges(&panel);
+    assert!(
+        (panel_bottom - pane_bottom).abs() < 0.5,
+        "the panel ends at the pane's bottom: panel {panel_bottom}, pane {pane_bottom}"
+    );
+    let (pane_left, ..) = edges(&pane);
+    let first = find_label(&h.app, "↑ Jump to first");
+    assert_eq!(first.len(), 1, "Jump to first shows beside the panel");
+    let (l, _, r, _) = edges(&first[0]);
+    let mid = (l + r) / 2.;
+    let column_mid = (pane_left + panel_left) / 2.;
+    assert!(
+        (mid - column_mid).abs() < 20.,
+        "Jump to first is in the middle of the posts: at {mid}, the column's middle {column_mid}"
+    );
+    assert!(r <= panel_left, "Jump to first is not under the panel");
+}
+
 /// With the keyboard in the message pane (Alt+Shift+M), Home and End scroll the Posts tab's list to its oldest and newest post (in
 /// either order of "See new posts at top"), and Ctrl+Home is "Jump to first".
 #[test]

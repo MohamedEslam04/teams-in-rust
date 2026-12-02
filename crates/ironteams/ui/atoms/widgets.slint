@@ -116,7 +116,9 @@ export component ReactionChip inherits Rectangle {
     border-radius: 12px;
     border-width: 1px;
     border-color: r.mine ? root.c.accent : root.c.border;
-    background: r.mine ? root.c.accent-subtle : root.c.surface;
+    // Mine: a dark region keeps the opaque dark accent fill; a light one gets the accent as a light
+    // tint (`accent-subtle` is a dark navy there), under the normal text.
+    background: r.mine ? (root.c.dark ? root.c.accent-subtle : root.c.accent-tint) : root.c.surface;
     animate background { duration: Motion.quick; }
     // A reaction pops in (fade and grow, 150 ms).
     property <bool> shown: Theme.reduced-motion;
