@@ -83,7 +83,8 @@ impl Core {
     fn offer(&self, id: u32, items: &[MentionItem]) {
         let shown = self.model.iter().any(|c| c.id as u32 == id);
         if shown && self.asked.get() == Some(id) {
-            self.items.set_vec(items.iter().map(to_person).collect());
+            self.items
+                .set_vec(items.iter().map(to_person).collect::<Vec<_>>());
         }
     }
 }
