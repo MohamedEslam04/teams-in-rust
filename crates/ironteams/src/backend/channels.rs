@@ -13,7 +13,6 @@
 //! in a window around the first post (docs/designs/conversation-navigation.md).
 
 use super::Engine;
-use super::mentions;
 use super::outbox::row_from_outbox;
 use super::page_fetch::{Fetched, JumpKind, JumpLog, Outcome, Walk, WalkEnd};
 use super::people::NavRetry;
@@ -25,10 +24,10 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
-use store::{MessageRow, OutboxKind, OutboxState};
+use store::{MessageRow, OutboxState};
 use teams_proto::cards::bold_each_line;
 use teams_proto::chat_card::{BANNER_THEMES, Band, Kind, Row, Tone, rows_for_attachments};
-use teams_proto::delivery::{Announcement as Banner, Delivery};
+use teams_proto::delivery::{Announcement as Banner, Delivery, Importance};
 
 /// People whose photos the replies summary shows.
 const REPLIERS_SHOWN: usize = 3;
@@ -46,8 +45,9 @@ pub enum ChannelCmd {
     /// Open a post's thread in the panel.
     Thread(String),
     CloseThread,
-    /// Post id and the reply text.
-    Reply(String, String),
+    /// Post id, the importance chosen in the thread's box ("high", "urgent" or "" for standard)
+    /// and the reply text.
+    Reply(String, String, String),
     Follow(String, bool),
     /// A message id of a post or a reply (from the message menu).
     FollowMessage(String),
@@ -71,11 +71,18 @@ pub struct Announcement {
 
 impl ChannelCmd {
     pub fn parse(name: &str, arg: &str) -> Option<ChannelCmd> {
-        let (a, b) = arg.split_once('\t').unwrap_or((arg, ""));
+        let a = arg.split_once('\t').map_or(arg, |(a, _)| a);
         Some(match name {
             "thread" => ChannelCmd::Thread(a.into()),
             "close-thread" => ChannelCmd::CloseThread,
-            "reply" => ChannelCmd::Reply(a.into(), b.into()),
+            "reply" => {
+                let mut p = arg.splitn(3, '\t');
+                ChannelCmd::Reply(
+                    p.next()?.into(),
+                    p.next().unwrap_or_default().into(),
+                    p.next().unwrap_or_default().into(),
+                )
+            }
             "follow" => ChannelCmd::Follow(a.into(), true),
             "unfollow" => ChannelCmd::Follow(a.into(), false),
             "follow-msg" => ChannelCmd::FollowMessage(a.into()),
@@ -99,6 +106,25 @@ impl ChannelCmd {
 /// The mention box of the thread panel's composer (`PeopleStore` `mention-query` / `mention-pick`
 /// name it): what is picked there goes only into the thread's replies.
 pub(crate) const THREAD_BOX: &str = "thread";
+
+/// The chat the thread panel's message box writes to: the post's thread,
+/// `<channel>;messageid=<root>`. While that box is in use it is `View.compose_to` (as a second
+/// chat's box is), so its chips, pasted images, app cards, GIFs, voice messages, video clips, Loop
+/// paragraphs, dictation and schedule go to the thread, and `send_from` sends it.
+pub(super) fn thread_box_conv(channel: &str, root: &str) -> String {
+    format!("{channel};messageid={root}")
+}
+
+/// Whether a message box's chat is the thread panel's box: the split pane and the pop-out window
+/// show whole chats, never a thread.
+pub(super) fn is_thread_box(conv: &str) -> bool {
+    conv.contains(";messageid=")
+}
+
+/// The chat (or channel) a message box's chat is in: the channel of a thread.
+pub(super) fn box_chat(conv: &str) -> &str {
+    conv.split(";messageid=").next().unwrap_or(conv)
+}
 
 /// Engine state of the Posts tab.
 #[derive(Default)]
@@ -591,10 +617,12 @@ impl Engine {
         match cmd {
             ChannelCmd::Thread(root) => self.open_post_thread(&root).await,
             ChannelCmd::CloseThread => {
-                self.channels.lock().unwrap().thread = None;
+                self.thread_panel_left();
                 Ok(())
             }
-            ChannelCmd::Reply(root, text) => self.reply_in_thread(&root, &text).await,
+            ChannelCmd::Reply(root, importance, text) => {
+                self.reply_in_thread(&root, &importance, text).await
+            }
             ChannelCmd::Follow(root, on) => self.follow_thread(&root, on).await,
             ChannelCmd::FollowMessage(id) => {
                 let Some(row) = self.store.lock().unwrap().message(&id)? else {
@@ -757,7 +785,19 @@ impl Engine {
         let Some(conv) = self.view.lock().unwrap().current.clone() else {
             return Ok(());
         };
-        self.channels.lock().unwrap().thread = Some((conv.clone(), root.to_string()));
+        let old = self
+            .channels
+            .lock()
+            .unwrap()
+            .thread
+            .replace((conv.clone(), root.to_string()));
+        // Another thread: the box goes with the text the panel drops, and stays the one in use.
+        let new = thread_box_conv(&conv, root);
+        if let Some((c, r)) = old
+            && thread_box_conv(&c, &r) != new
+        {
+            self.thread_box_gone(&thread_box_conv(&c, &r), Some(new));
+        }
         self.mark(|d| d.messages = true);
         if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
             return Ok(());
@@ -837,30 +877,52 @@ impl Engine {
         self.channels.lock().unwrap().history_start.contains(conv)
     }
 
-    /// The thread panel's composer: queue the text as a reply in the post's thread, with the
-    /// mentions picked in that box ([`THREAD_BOX`]).
-    async fn reply_in_thread(self: &Arc<Self>, root: &str, text: &str) -> anyhow::Result<()> {
-        let text = text.trim();
-        let conv = self.view.lock().unwrap().current.clone();
-        let picked = self.take_box_mentions(THREAD_BOX);
-        let (Some(conv), false) = (conv, text.is_empty()) else {
+    /// The thread panel's composer: the text goes out as a reply in the post's thread through the
+    /// send path of every message box (`send_from`, with the thread as the box's chat): the box's
+    /// chips and pasted images, app cards, formatting, the importance chosen in it and the
+    /// mentions picked in it ([`THREAD_BOX`]).
+    async fn reply_in_thread(
+        self: &Arc<Self>,
+        root: &str,
+        importance: &str,
+        text: String,
+    ) -> anyhow::Result<()> {
+        let Some(conv) = self.view.lock().unwrap().current.clone() else {
             return Ok(());
         };
-        let prepared = mentions::prepare(text, &picked);
-        let html = mentions::finish(&render::text_to_teams_html(&prepared.text), &prepared);
-        let mut item = self.new_outbox_item(
-            format!("{conv};messageid={root}"),
-            OutboxKind::Text,
-            html,
-            None,
-            None,
-            None,
-        );
-        item.mentions = mentions::property(&prepared);
-        self.enqueue(item)?;
-        self.flush_outbox(false).await;
+        self.view.lock().unwrap().importance =
+            Importance::from_wire(Some(&Value::String(importance.into())));
+        self.send_from(Some(thread_box_conv(&conv, root)), text, String::new())
+            .await?;
         self.mark(|d| d.messages = true);
         Ok(())
+    }
+
+    /// The thread open in the panel, as its message box's chat ([`thread_box_conv`]).
+    pub(super) fn thread_box_open(&self) -> Option<String> {
+        let st = self.channels.lock().unwrap();
+        st.thread.as_ref().map(|(c, r)| thread_box_conv(c, r))
+    }
+
+    /// The thread panel's box of `conv` went away (the panel showed another thread, or it
+    /// closed): its chips, pasted images and app cards go with the text the panel drops, and the
+    /// box in use is the open chat's again, or follows the panel to `next`.
+    pub(super) fn thread_box_gone(self: &Arc<Self>, conv: &str, next: Option<String>) {
+        let had = self.view.lock().unwrap().attachments.remove(conv).is_some();
+        self.take_composer_cards(conv);
+        self.second_box_gone(conv, next);
+        if had {
+            self.push_attachments();
+        }
+    }
+
+    /// The thread panel closed, or another conversation opened (the panel was the previous
+    /// one's): its box goes ([`Engine::thread_box_gone`]).
+    pub(super) fn thread_panel_left(self: &Arc<Self>) {
+        let old = self.channels.lock().unwrap().thread.take();
+        if let Some((c, r)) = old {
+            self.thread_box_gone(&thread_box_conv(&c, &r), None);
+        }
     }
 
     async fn follow_thread(self: &Arc<Self>, root: &str, on: bool) -> anyhow::Result<()> {
@@ -973,8 +1035,9 @@ impl Engine {
             .await;
         self.ui.banner(String::new());
         sent?;
+        // A thread's reply comes with its channel's newest page.
         if let Some(conv) = conv {
-            self.fetch_latest(&conv).await;
+            self.fetch_latest(box_chat(&conv)).await;
         }
         self.mark(|d| {
             d.chats = true;
@@ -1121,8 +1184,12 @@ mod tests {
             Some(ChannelCmd::CloseThread)
         );
         assert_eq!(
-            ChannelCmd::parse("reply", "1700\thello there"),
-            Some(ChannelCmd::Reply("1700".into(), "hello there".into()))
+            ChannelCmd::parse("reply", "1700\turgent\thello\tthere"),
+            Some(ChannelCmd::Reply(
+                "1700".into(),
+                "urgent".into(),
+                "hello\tthere".into()
+            ))
         );
         assert_eq!(
             ChannelCmd::parse("unfollow", "1700"),

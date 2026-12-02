@@ -6,12 +6,14 @@
 // the posts.
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
-import { Msg } from "../tokens/types.slint";
+import { Msg, PendingAttachment } from "../tokens/types.slint";
 import { AddReactionChip, IconButton, ReactionChip } from "../atoms/widgets.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { MessageRow } from "message_row.slint";
 import { Composer } from "composer.slint";
 import { EditStore } from "../stores/edit_store.slint";
+import { ComposeStore } from "../stores/compose_store.slint";
+import { DriveStore } from "../stores/drive_store.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { Motion, Spinner, WheelGlide } from "../tokens/motion.slint";
 import { Fixed } from "../tokens/fixed.slint";
@@ -74,8 +76,12 @@ export global ChannelStore {
     // The thread as Rust read it: it is the open one when `thread-post.id` is `thread-id`.
     in property <Msg> thread-post;
     in property <[Msg]> thread-replies;
-    // The panel composer's text, and whether it takes the cursor when the panel opens.
+    // The panel composer's text, and whether it takes the cursor when the panel opens. Its text,
+    // importance and (in the engine) chips, images and app cards are the open thread's: another
+    // thread, or closing the panel, drops them.
     in-out property <string> thread-text;
+    in-out property <bool> thread-important;
+    in-out property <bool> thread-urgent;
     in-out property <bool> thread-focus;
     in-out property <int> thread-focus-tick;
     // Names: thread, close-thread, reply, follow, unfollow, follow-msg, order, announce,
@@ -86,6 +92,8 @@ export global ChannelStore {
     public function open-thread(id: string, focus: bool) {
         if root.thread-id != id {
             root.thread-text = "";
+            root.thread-important = false;
+            root.thread-urgent = false;
         }
         root.thread-id = id;
         root.thread-focus = focus;
@@ -98,6 +106,9 @@ export global ChannelStore {
     public function close-thread() {
         if root.thread-id != "" {
             root.thread-id = "";
+            // Its box was the one in use: the open chat's is again (the engine hears it from
+            // close-thread).
+            if ComposeStore.in-use == "thread" { ComposeStore.in-use = "main"; }
             root.command("close-thread", "");
         }
     }
@@ -365,6 +376,8 @@ component ThreadPanel inherits Rectangle {
     in property <string> channel;
     // The channel's conversation id: the composer's @mention suggestions are its people.
     in property <string> channel-id;
+    // The chips of the box in use (the engine pushes its chat's): the composer's while it is.
+    in property <[PendingAttachment]> pending-attachments;
     callback react(string, string);
     callback edit(string);
     callback more-reactions(string, length, length);
@@ -373,6 +386,11 @@ component ThreadPanel inherits Rectangle {
     callback profile(string);
     callback retry-send(string);
     callback discard-send(string);
+    // The composer's paste, chip X and file pickers: the window's, which act on the box in use.
+    callback paste-image();
+    callback remove-attachment(int);
+    callback attach-image();
+    callback attach-file();
     // Rust pushed the thread that is open.
     property <bool> ready: ChannelStore.thread-post.id == ChannelStore.thread-id;
     property <int> count: ChannelStore.thread-replies.length;
@@ -382,9 +400,10 @@ component ThreadPanel inherits Rectangle {
     drop-shadow-blur: 18px;
     drop-shadow-color: Fixed.black-59;
 
-    // The composer's text goes into the open thread (`ChannelCmd::Reply`), never to the chat.
+    // The composer's text goes into the open thread (`ChannelCmd::Reply`, with the importance
+    // chosen in it), never to the chat.
     function send(text: string) {
-        ChannelStore.command("reply", ChannelStore.thread-id + "\u{9}" + text);
+        ChannelStore.command("reply", ChannelStore.thread-id + "\u{9}" + (ChannelStore.thread-urgent ? "urgent" : (ChannelStore.thread-important ? "high" : "")) + "\u{9}" + text);
         root.follow-down = true;
     }
 
@@ -486,15 +505,31 @@ component ThreadPanel inherits Rectangle {
         // The chat's composer in its `thread-box` mode: Enter sends the reply into the thread,
         // Shift+Enter starts a new line, @ suggests the channel's people (the picker opens above
         // the box, inside the panel), and Esc closes the thread. Its draft is the thread's own.
+        // Used (focused, or a toolbar button), it is the box in use ("thread", writing to
+        // `<channel>;messageid=<root>`): its chips, pasted images, GIFs, apps, Loop, voice message,
+        // video clip, dictation and schedule go to the thread. The panel's width folds GIF and
+        // Loop into "…".
         thread-composer := Composer {
             vertical-stretch: 0;
             thread-box: true;
-            in-use: false;
+            in-use: ComposeStore.in-use == "thread";
+            used => {
+                ComposeStore.in-use = "thread";
+                ComposeStore.choose("thread", root.channel-id + ";messageid=" + ChannelStore.thread-id);
+            }
             mention-box: "thread";
             mention-conv: root.channel-id;
             window-width: root.width;
             draft <=> ChannelStore.thread-text;
             focus-tick <=> ChannelStore.thread-focus-tick;
+            important <=> ChannelStore.thread-important;
+            urgent <=> ChannelStore.thread-urgent;
+            pending-attachments: ComposeStore.in-use == "thread" ? root.pending-attachments : [];
+            paste-image => { root.paste-image(); }
+            remove-attachment(i) => { root.remove-attachment(i); }
+            attach-image => { root.attach-image(); }
+            attach-file => { root.attach-file(); }
+            attach-cloud => { DriveStore.command("pick-begin", "attach"); }
             // The composer settings and recent emoji, as the editor of a sent message has them.
             enter-sends <=> EditStore.enter-sends;
             skin-tone <=> EditStore.skin-tone;
@@ -534,6 +569,12 @@ component FilterRow inherits Rectangle {
 }
 
 export component ChannelPosts inherits Rectangle {
+    // The window's chips, paste and file pickers, for the thread panel's composer.
+    in property <[PendingAttachment]> pending-attachments;
+    callback paste-image();
+    callback remove-attachment(int);
+    callback attach-image();
+    callback attach-file();
     callback react(string, string);
     callback edit(string);
     callback more-reactions(string, length, length);
@@ -973,6 +1014,11 @@ export component ChannelPosts inherits Rectangle {
         animate x { duration: Theme.reduced-motion ? 0ms : 180ms; easing: ease-out; }
         channel: root.channel;
         channel-id: root.channel-id;
+        pending-attachments: root.pending-attachments;
+        paste-image => { root.paste-image(); }
+        remove-attachment(i) => { root.remove-attachment(i); }
+        attach-image => { root.attach-image(); }
+        attach-file => { root.attach-file(); }
         react(id, k) => { root.react(id, k); }
         edit(id) => { root.edit(id); }
         more-reactions(id, x, y) => { root.more-reactions(id, x, y); }

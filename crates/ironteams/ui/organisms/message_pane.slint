@@ -8,7 +8,7 @@ import { JumpDateDialog } from "jump_date.slint";
 import { ListView } from "std-widgets.slint";
 import { MessageRow } from "message_row.slint";
 import { MsgSelect } from "../stores/msg_select_store.slint";
-import { Msg } from "../tokens/types.slint";
+import { Msg, PendingAttachment } from "../tokens/types.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { Motion, SkeletonMessages, Spinner, WheelGlide } from "../tokens/motion.slint";
 import { Theme } from "../tokens/theme.slint";
@@ -66,6 +66,12 @@ export component MessagePane inherits Rectangle {
     in-out property <length> picker-x;
     in-out property <length> picker-y;
     in property <bool> posts-mode;
+    // The window's chips, paste and file pickers, for the channel thread panel's composer.
+    in property <[PendingAttachment]> pending-attachments;
+    callback paste-image();
+    callback remove-attachment(int);
+    callback attach-image();
+    callback attach-file();
     callback react(string, string);
     in-out property <length> readers-bottom;
     in-out property <Msg> readers-msg;
@@ -415,6 +421,11 @@ export component MessagePane inherits Rectangle {
         window-anchored: root.window-anchored;
         channel: root.current-title;
         channel-id: root.current-id;
+        pending-attachments: root.pending-attachments;
+        paste-image => { root.paste-image(); }
+        remove-attachment(i) => { root.remove-attachment(i); }
+        attach-image => { root.attach-image(); }
+        attach-file => { root.attach-file(); }
         load-older => { root.load-older(); }
         load-newer => { root.load-newer(); }
         rows-shown(top, bottom) => { root.rows-shown(top, bottom); }

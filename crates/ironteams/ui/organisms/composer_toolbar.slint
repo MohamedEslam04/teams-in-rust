@@ -2,8 +2,8 @@
 // there is room), the apps, the voice message, dictation (once Settings turns it on), and Send
 // with its options. The composer owns the
 // popups these open. In `inline-edit` (the editor of a sent message) only Format and Emoji stay,
-// and Cancel and Save take the place of Send. In a thread's reply box (`thread-box`) only Format,
-// Emoji and a plain Send stay: a thread reply carries text only.
+// and Cancel and Save take the place of Send. A channel thread's reply box has the full row: its
+// narrow panel folds GIF and Loop into "…" (`narrow-bar`).
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { ComposerAppsButton } from "composer_apps.slint";
 import { FormatToggle } from "composer_format.slint";
@@ -22,10 +22,8 @@ export component ComposerToolbar inherits HorizontalLayout {
     in property <bool> narrow-bar;
     // The editor of a sent message: no attachments, GIF, Loop, apps, voice message or Send options.
     in property <bool> inline-edit;
-    // The reply box of a channel thread: Format, Emoji and Send, without its options.
-    in property <bool> thread-box;
-    // Neither of the two: the full row.
-    property <bool> full: !root.inline-edit && !root.thread-box;
+    // Not the editor of a sent message: the full row.
+    property <bool> full: !root.inline-edit;
     // The composer is the message box in use (`ComposeStore`): an open Loop paragraph is its.
     in property <bool> in-use: true;
     // A button that goes to the shared stores was pressed: the composer becomes the box in use.
@@ -84,12 +82,6 @@ export component ComposerToolbar inherits HorizontalLayout {
         label: @tr("Save");
         primary: true;
         enabled: root.has-text;
-        clicked => { root.submit(); }
-    }
-    if root.thread-box: IconButton {
-        icon: @image-url("../icons/send.svg");
-        tooltip: @tr("Send reply");
-        tint: root.has-text ? Theme.accent : Theme.fg-subtle;
         clicked => { root.submit(); }
     }
     if root.full: SendButton {

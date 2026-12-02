@@ -58,12 +58,12 @@ export component Composer inherits Rectangle {
     // Cancel instead of Send, and Esc cancels. Everything else is the composer: lines aligned by
     // their own direction, formatting, @mentions, emoji, snippets and spell check.
     in property <bool> inline-edit: false;
-    // The reply box of a channel post's thread panel (`channel_posts.slint`): the text goes out
-    // through `send` (the thread's own reply path, not the open chat's), with the @mentions picked
-    // in its own `mention-box`. A thread reply carries text only, so there are no attachments,
-    // pasted images, GIFs, Loop, apps, voice message, video clip, dictation, importance or send
-    // options; Esc (with no picker open) calls `cancel-reply`, which closes the thread. It is never
-    // the box in use (`in-use` false): the shared recorders and images stay with the chat's box.
+    // The reply box of a channel post's thread panel (`channel_posts.slint`): everything the chat's
+    // box has (attachments, pasted images, GIFs, Loop, apps, voice message, video clip, dictation,
+    // importance and schedule), for the thread. While it is the box in use ("thread" in
+    // `ComposeStore`) the engine writes those to the thread, and its `send` goes out as a reply
+    // with the @mentions picked in its own `mention-box`. Esc (with no picker open) calls
+    // `cancel-reply`, which closes the thread.
     in property <bool> thread-box: false;
     // This is the message box in use (`ComposeStore`): the open chat's, the split pane's or the
     // pop-out window's. Only the box in use draws what the shared stores drive (the voice message
@@ -227,7 +227,7 @@ export component Composer inherits Rectangle {
     // A toolbar action or shortcut on the selection (`a`, `c`: anchor and cursor byte offsets).
     function format(act: string, a: int, c: int) {
         if act == "important" {
-            if root.inline-edit || root.thread-box { return; }
+            if root.inline-edit { return; }
             root.important = !root.important;
             root.urgent = false;
             root.focus-tick += 1;
@@ -269,8 +269,9 @@ export component Composer inherits Rectangle {
         root.put(EmojiApi.complete(root.draft, composer-input.cursor-position-byte-offset, root.suggestions[root.sug-index].ch));
     }
 
-    // "Schedule message" is offered for a chat message (not a channel post, a reply or an edit).
-    property <bool> can-schedule: !root.current-is-channel && root.thread-root == "" && root.editing-id == "";
+    // "Schedule message" is offered for a chat message and a channel thread's reply (not a channel
+    // post, a reply in the chat or an edit).
+    property <bool> can-schedule: root.thread-box || (!root.current-is-channel && root.thread-root == "" && root.editing-id == "");
 
     function submit() {
         root.used();
@@ -408,7 +409,7 @@ export component Composer inherits Rectangle {
                     composer-scope := FocusScope {
                         capture-key-pressed(event) => {
                             // Not consumed: a text paste still happens. Rust adds an image if the clipboard holds one.
-                            if event.text == "v" && (event.modifiers.control || event.modifiers.meta) && !root.inline-edit && !root.thread-box {
+                            if event.text == "v" && (event.modifiers.control || event.modifiers.meta) && !root.inline-edit {
                                 root.paste-image();
                             }
                             if root.try-shortcut(event) {
@@ -486,14 +487,14 @@ export component Composer inherits Rectangle {
                             }
                             // Ctrl+Shift+S dictates, once Settings > Speech to text turns it on. A
                             // held key's repeats are taken and do nothing: each one toggled it.
-                            if event.modifiers.control && event.modifiers.shift && (event.text == "S" || event.text == "s") && !root.inline-edit && !root.thread-box && SettingsStore.dictation {
+                            if event.modifiers.control && event.modifiers.shift && (event.text == "S" || event.text == "s") && !root.inline-edit && SettingsStore.dictation {
                                 if !event.repeat {
                                     root.dictate();
                                 }
                                 return accept;
                             }
                             // Ctrl+Shift+R records a voice message (ui/organisms/voice_recorder.slint).
-                            if event.modifiers.control && event.modifiers.shift && (event.text == "R" || event.text == "r") && !root.inline-edit && !root.thread-box {
+                            if event.modifiers.control && event.modifiers.shift && (event.text == "R" || event.text == "r") && !root.inline-edit {
                                 VoiceRecStore.start();
                                 return accept;
                             }
@@ -553,7 +554,6 @@ export component Composer inherits Rectangle {
                 }
                 ComposerToolbar {
                     inline-edit: root.inline-edit;
-                    thread-box: root.thread-box;
                     in-use: root.in-use;
                     used => { root.used(); }
                     cancel => { root.cancel-reply(); }

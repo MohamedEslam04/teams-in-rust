@@ -52,6 +52,11 @@ impl Engine {
     /// Puts `text` back in a message box (`to` as in `send_from`) when what was sent from it could
     /// not go out, and keeps it as the draft of its chat `conv`.
     pub(super) fn put_back_draft(self: &Arc<Self>, to: Option<&str>, conv: &str, text: String) {
+        // The thread panel's box keeps its text in the panel only: it is no stored draft.
+        if let Some(c) = to.filter(|c| super::channels::is_thread_box(c)) {
+            self.ui.second_draft(c.to_owned(), text);
+            return;
+        }
         {
             let mut v = self.view.lock().unwrap();
             v.draft_conv = Some(conv.to_owned());

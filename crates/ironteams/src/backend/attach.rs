@@ -360,6 +360,16 @@ impl Engine {
         result.map(|()| Vec::new())
     }
 
+    /// The names of the chips and images waiting in the message box of `conv`.
+    #[cfg(test)]
+    pub(crate) fn test_chips(&self, conv: &str) -> Vec<String> {
+        let v = self.view.lock().unwrap();
+        v.attachments
+            .get(conv)
+            .map(|l| l.iter().map(|a| a.name.clone()).collect())
+            .unwrap_or_default()
+    }
+
     /// Puts chips back at the front of a chat's chips, when the message they were taken for
     /// could not be queued.
     pub(super) fn restore_attachments(&self, conv: &str, mut chips: Vec<Attachment>) {

@@ -272,7 +272,7 @@ chat's box, the split pane's and the pop-out window's box (each a child of `Chat
 its `@children`) and the editor of a sent message (`inline-edit`). The pop-out (`ChatWindow`) has
 globals of its own: Rust forwards its composer stores' callbacks to the main window's and copies
 their state back (src/ui/popout.rs), and it has its own `ComposerAppsOverlay`. `stores/compose_store.slint` (`ComposeStore.in-use`: "main",
-"split" or "popout") says which box is in use: the box whose text box took the focus or whose
+"split", "popout" or "thread", the channel thread panel's) says which box is in use: the box whose text box took the focus or whose
 toolbar was pressed (`Composer.used`, which the owner turns into `ComposeStore.choose`). Only the
 box in use (`Composer.in-use`) draws what the shared stores drive: the voice message and clip
 recorders, the dictation panel, the Loop editor, the schedule banner, the @mention picker, the
@@ -281,12 +281,17 @@ recorder's bar covers the box under the reply it will be sent as (`ReplyBar`, al
 the text).
 
 The channel thread panel's reply box (`ThreadPanel` in `organisms/channel_posts.slint`) is the
-same `Composer` with `thread-box: true`: never the box in use, its own draft
-(`ChannelStore.thread-text`), its own @mention box (`mention-box: "thread"`, `mention-conv`: the
-channel) whose picker it draws itself, above the box inside the panel, and `send` goes to
-`ChannelStore.command("reply", …)`. A thread reply carries text only, so its toolbar is Format,
-Emoji and a plain Send (no attachments, GIF, Loop, apps, voice message, dictation, importance or
-send options) and Esc calls `cancel-reply` (closes the thread). The panel is a column of its own:
+same `Composer` with `thread-box: true` and the full toolbar (the panel's width folds GIF and Loop
+into "…"). Used, it is the box in use `"thread"` (`ComposeStore.choose("thread",
+"<channel>;messageid=<root>")`), so the engine writes chips, pasted images, GIFs, apps, Loop, voice
+messages, video clips, dictation and the schedule to the thread. It has its own draft
+(`ChannelStore.thread-text`), importance (`thread-important`, `thread-urgent`) and @mention box
+(`mention-box: "thread"`, `mention-conv`: the channel) whose picker it draws itself, above the box
+inside the panel; `send` goes to `ChannelStore.command("reply", root TAB importance TAB text)`,
+which the engine sends through the same path as every box (`send_from`). Opening another thread or
+closing the panel drops its text, importance, chips, images and app cards and gives the box in use
+back to the open chat's; a send time chosen in one box is dropped when the box in use moves to or
+from the thread's. Esc calls `cancel-reply` (closes the thread). The panel is a column of its own:
 the posts list takes the width it leaves (`ChannelPosts.posts-w`; below 760 px the panel takes
 the whole tab), and its replies' view is never wider than the panel (`viewport-width`), while
 `MessageRow` shrinks pictures and file cards to `max-bubble`.
