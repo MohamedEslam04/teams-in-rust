@@ -19,7 +19,7 @@ IronTeams diagnostics: a "Report a problem" feature that writes a local `.tar.gz
 - Every section's text goes through `redact` like the other text entries; this crate does not know what a section holds and does not depend on `mcp` [bundle.rs:write_bundle_with].
 - Only `config.json`, logs, `/etc/os-release` and `/proc/sys/kernel/osrelease` are read; the keyring, cache database and message content are never read [bundle.rs:write_bundle].
 - In `config.json`, `self_mri`, `display_name` and `epid` are replaced with `"<redacted>"`, and the pretty-printed result is redacted again [bundle.rs:redact_config].
-- Redaction is rule-ordered and idempotent, favouring over-redaction: auth headers, bearer tokens, JWTs, secret-like keys, personal JSON fields, conversation ids, MRIs, phone numbers, emails, tenant hosts, home paths, GUIDs, long blobs [redact.rs:RULES].
+- Redaction is rule-ordered and idempotent, favouring over-redaction: auth headers (also an `xi-api-key` header line and `"xi-api-key": "…"` fields), an ElevenLabs key by its shape (`sk_` and 20 or more letters or digits, replaced by `<api-key>`; a shorter `sk_` word is kept), bearer tokens, JWTs, secret-like keys, personal JSON fields, conversation ids, MRIs, phone numbers, emails, tenant hosts, home paths, GUIDs, long blobs [redact.rs:RULES].
 - Output file is created with mode 0600 on unix; tar entries are 0600 [bundle.rs:write_bundle].
 - Argument errors: a flag without a value or an unknown argument yields an `Error::Io`; an `--out` that is an existing directory gets the default file name [bundle.rs:report_from_args].
 - A missing `<data_dir>/logs` is ignored; an unreadable log is an error [bundle.rs:write_bundle].

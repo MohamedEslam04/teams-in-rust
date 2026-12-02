@@ -200,7 +200,13 @@ impl Local {
         }
         // The browser is chosen from a banner, not from Settings: the file is the truth.
         let path = self.dir.join(appearance::general::FILE_NAME);
-        general.browser_path = appearance::GeneralPrefs::load_from(&path).browser_path;
+        let on_disk = appearance::GeneralPrefs::load_from(&path);
+        general.browser_path = on_disk.browser_path;
+        // The speech-to-text engine choice is the engine's (`backend/speech_key.rs`): the file is
+        // the truth for it too, so this copy never undoes it.
+        general.stt_engine = on_disk.stt_engine;
+        general.elevenlabs_host = on_disk.elevenlabs_host;
+        general.elevenlabs_notice = on_disk.elevenlabs_notice;
         Ok(general.save_to(&path)?)
     }
 

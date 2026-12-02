@@ -23,6 +23,7 @@
 use super::Engine;
 use super::ffmpeg_tool;
 use super::pinned_download::{self, DownloadEnv, DownloadError, PinnedFile};
+use super::speech_key::{self, KeyView};
 use crate::ui_api::SpeechView;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -275,14 +276,20 @@ fn size_label(bytes: u64) -> String {
     super::drive::state::size_label(bytes)
 }
 
-/// What the page shows for `status`.
-pub(super) fn view(status: &SpeechStatus, installed: bool, transcripts: u64) -> SpeechView {
+/// What the page shows for `status`, and for the ElevenLabs key and the engine (`keys`).
+pub(super) fn view(
+    status: &SpeechStatus,
+    installed: bool,
+    transcripts: u64,
+    keys: &KeyView,
+) -> SpeechView {
     let mut v = SpeechView {
         progress: -1,
         installed,
         transcript_count: i32::try_from(transcripts).unwrap_or(i32::MAX),
         ..SpeechView::default()
     };
+    speech_key::fill(&mut v, keys);
     match status {
         SpeechStatus::NotAvailable => v.status = NOT_AVAILABLE.into(),
         SpeechStatus::NotSupported(why) => {
@@ -652,11 +659,12 @@ impl Engine {
 
     /// Draws the page from the state, and tells the voice-message rows whether they can
     /// transcribe.
-    fn push_speech(&self) {
+    pub(super) fn push_speech(&self) {
         let (v, installed) = {
             let st = self.speech.lock().unwrap();
             let i = &st.install;
-            (view(&i.shown(), i.installed, i.transcripts), i.installed)
+            let v = view(&i.shown(), i.installed, i.transcripts, &st.keys.view());
+            (v, i.installed)
         };
         self.ui.settings_speech(v);
         self.ui.speech_installed(installed);
@@ -686,6 +694,7 @@ impl Engine {
     /// the transcripts count, and draws the page. A complete install without a choice starts the
     /// speed test, unless one failed this session (the page then offers to run it again).
     pub(super) async fn speech_load_status(self: &Arc<Self>) {
+        self.stt_load().await;
         let transcripts = self.count_transcripts().await;
         let read = match self.speech_layout() {
             Some(layout) => tokio::task::spawn_blocking(move || disk_status(&layout))

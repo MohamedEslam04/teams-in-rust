@@ -162,6 +162,32 @@ pub enum TimeFormat {
     H24,
 }
 
+/// The engine that turns speech into text (Settings > Speech to text): Whisper on this computer,
+/// or ElevenLabs with the user's own key (docs/designs/elevenlabs-stt.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SttEngine {
+    #[default]
+    Whisper,
+    ElevenLabs,
+}
+
+impl SttEngine {
+    /// The name the UI and the file use: `whisper` or `elevenlabs`.
+    pub fn slug(self) -> &'static str {
+        match self {
+            SttEngine::Whisper => "whisper",
+            SttEngine::ElevenLabs => "elevenlabs",
+        }
+    }
+
+    pub fn from_slug(s: &str) -> Option<SttEngine> {
+        [SttEngine::Whisper, SttEngine::ElevenLabs]
+            .into_iter()
+            .find(|e| e.slug() == s)
+    }
+}
+
 /// The page IronTeams opens on when it starts (Settings > General). `Chat` is how IronTeams
 /// started before the setting existed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -462,6 +488,16 @@ pub struct GeneralPrefs {
     /// none was found. `IRONTEAMS_BROWSER` still wins; a path that is gone is ignored at launch.
     #[serde(deserialize_with = "lenient")]
     pub browser_path: Option<String>,
+    /// The speech-to-text engine for voice messages and dictation. Whisper until the user picks
+    /// ElevenLabs (which needs a saved key and an accepted notice).
+    #[serde(deserialize_with = "lenient")]
+    pub stt_engine: SttEngine,
+    /// The ElevenLabs host the saved key belongs to (set by the key check). Never the key.
+    #[serde(deserialize_with = "lenient")]
+    pub elevenlabs_host: Option<String>,
+    /// The version of the ElevenLabs notice the user accepted; 0 when none was.
+    #[serde(deserialize_with = "lenient")]
+    pub elevenlabs_notice: u32,
 }
 
 impl Default for GeneralPrefs {
@@ -492,6 +528,9 @@ impl Default for GeneralPrefs {
             quick_reactions: default_quick_reactions(),
             start_page: StartPage::default(),
             browser_path: None,
+            stt_engine: SttEngine::Whisper,
+            elevenlabs_host: None,
+            elevenlabs_notice: 0,
         }
     }
 }
@@ -746,6 +785,45 @@ mod tests {
             assert_eq!(p.browser_path, None, "{bad}");
             assert!(p.auto_start, "a bad value only resets its own field");
         }
+    }
+
+    #[test]
+    fn the_speech_engine_defaults_to_whisper_and_a_bad_value_resets_only_it() {
+        let d = GeneralPrefs::default();
+        assert_eq!(d.stt_engine, SttEngine::Whisper);
+        assert_eq!((d.elevenlabs_host, d.elevenlabs_notice), (None, 0));
+        let old: GeneralPrefs = serde_json::from_str(r#"{"language":"ar"}"#).unwrap();
+        assert_eq!(old.stt_engine, SttEngine::Whisper, "a file from before it");
+        assert_eq!((old.elevenlabs_host, old.elevenlabs_notice), (None, 0));
+        let p: GeneralPrefs = serde_json::from_str(
+            r#"{"stt_engine":"elevenlabs","elevenlabs_host":"api.eu.residency.elevenlabs.io","elevenlabs_notice":1}"#,
+        )
+        .unwrap();
+        assert_eq!(p.stt_engine, SttEngine::ElevenLabs);
+        assert_eq!(
+            p.elevenlabs_host.as_deref(),
+            Some("api.eu.residency.elevenlabs.io")
+        );
+        assert_eq!(p.elevenlabs_notice, 1);
+        for bad in [r#""deepgram""#, "3", "null", r#"["elevenlabs"]"#] {
+            let p: GeneralPrefs = serde_json::from_str(&format!(
+                r#"{{"stt_engine":{bad},"elevenlabs_notice":"x","elevenlabs_host":5,"auto_start":true}}"#
+            ))
+            .unwrap();
+            assert_eq!(p.stt_engine, SttEngine::Whisper, "{bad}");
+            assert_eq!((p.elevenlabs_host, p.elevenlabs_notice), (None, 0));
+            assert!(p.auto_start, "a bad value only resets its own field");
+        }
+        let json = serde_json::to_string(&GeneralPrefs {
+            stt_engine: SttEngine::ElevenLabs,
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(json.contains(r#""stt_engine":"elevenlabs""#));
+        for e in [SttEngine::Whisper, SttEngine::ElevenLabs] {
+            assert_eq!(SttEngine::from_slug(e.slug()), Some(e));
+        }
+        assert_eq!(SttEngine::from_slug("x"), None);
     }
 
     #[test]
@@ -1005,6 +1083,9 @@ mod tests {
             quick_reactions: vec!["fire".into(), "like".into()],
             start_page: StartPage::Last,
             browser_path: Some("/opt/google/chrome/chrome".into()),
+            stt_engine: SttEngine::ElevenLabs,
+            elevenlabs_host: Some("api.eu.residency.elevenlabs.io".into()),
+            elevenlabs_notice: 1,
         };
         p.save_to(&path).unwrap();
         assert_eq!(GeneralPrefs::load_from(&path), p);
