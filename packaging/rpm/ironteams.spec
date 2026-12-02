@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.0~beta.8
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -121,6 +121,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Wed Dec 02 2026 IronTeams contributors - 0.2.0-1
+- 0.2.0: the stable release of the 0.2.0 betas (same code as 0.2.0-beta.8), for Linux, Windows and macOS
+
 * Wed Dec 02 2026 IronTeams contributors - 0.2.0~beta.8-1
 - 0.2.0-beta.8: ElevenLabs speech to text with your own key for Transcribe and dictation (visible fallback to Whisper), pop-out message box takes clicks and keys, quieter voice transcript under a full-width player, no People button in 1:1 chats, guests named from their messages, a group-chat call is answered as a group call, channel mentions per box, thread panel with a full message box (attachments, GIF, voice, schedule in thread replies), mentions per forward target and in the desktop card reply, own-posts filter, group chats show their members' photos like Teams
 
