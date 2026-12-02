@@ -549,4 +549,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 4596fb6e ("chore(release): group chat photos in the 0.2.0-beta.8 changelog", 2026-12-02)
+Docs synced to commit 7e50ac3d ("chore(release): version 0.2.0", 2026-12-02)
