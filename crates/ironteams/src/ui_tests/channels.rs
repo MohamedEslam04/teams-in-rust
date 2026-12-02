@@ -542,15 +542,21 @@ fn a_mention_picked_in_the_thread_box_goes_into_the_reply() {
     let sara = "8:orgid:00000000-0000-0000-0000-000000000003";
     let h = channel_harness(0);
     let _log = wire(&h);
-    h.engine.test_set_members(TECH, &[demo::ME, sara]);
     let run = h.runner();
     run(Cmd::People(PeopleCmd::MentionQuery(format!(
         "thread\t{TECH}\tsa"
     ))));
+    // A channel's people come from the directory search, which needs the network.
+    h.engine.test_offer_mention(sara, "Sara Hassan");
     run(Cmd::People(PeopleCmd::MentionPick(format!(
         "thread\t{sara}"
     ))));
-    assert!(h.engine.test_picked("thread").0.is_empty());
+    let (composer, thread) = h.engine.test_picked("thread");
+    assert!(
+        composer.is_empty(),
+        "the channel's composer got {composer:?}"
+    );
+    assert_eq!(thread, vec!["Sara Hassan"]);
     run(Cmd::Channels(ChannelCmd::Reply(
         "1000".into(),
         "@Sara Hassan have a look".into(),
