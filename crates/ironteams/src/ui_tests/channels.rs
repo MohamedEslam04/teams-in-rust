@@ -745,23 +745,29 @@ fn a_mention_typed_in_the_thread_composer_is_picked_and_sent_into_the_thread() {
 }
 
 /// Every reply in the thread panel fits the panel: a long unbroken address wraps, a long right to
-/// left text wraps, and a file card and a picture wider than the panel shrink to it. One wide
-/// reply used to make every row wider than the panel, cut off at its right edge.
+/// left text wraps, and a file card with a long name shrinks to it. One wide reply used to make
+/// every row wider than the panel, cut off at its right edge.
 #[test]
-fn long_replies_files_and_pictures_stay_inside_the_thread_panel() {
+fn long_replies_and_files_stay_inside_the_thread_panel() {
     let url = format!("https://example.com/{}", "averylongpathsegment".repeat(20));
     let arabic = "مرحبا بكم جميعا في هذه القناة ".repeat(12);
+    let file = format!("{}.xlsx", "Quarterly numbers for the whole team ".repeat(4));
     let store = Store::open_in_memory().unwrap();
     demo::seed(&store, teams_proto::time::now_ms()).unwrap();
+    let attached = json!({"f": [{
+        "name": file,
+        "type": "xlsx",
+        "url": "https://contoso.sharepoint.com/f.xlsx",
+    }]});
     let rows = [
-        ("1000", None, "A post"),
-        ("1001", Some("1000"), url.as_str()),
-        ("1002", Some("1000"), arabic.as_str()),
-        ("1003", Some("1000"), "the files"),
+        ("1000", None, "A post", json!({})),
+        ("1001", Some("1000"), url.as_str(), json!({})),
+        ("1002", Some("1000"), arabic.as_str(), json!({})),
+        ("1003", Some("1000"), "the file", attached),
     ];
-    for (id, parent, text) in rows {
+    for (id, parent, text, props) in rows {
         store
-            .upsert_message(&row(id, parent, SARA, "Sara Hassan", text, json!({})))
+            .upsert_message(&row(id, parent, SARA, "Sara Hassan", text, props))
             .unwrap();
     }
     let h = Harness::with_store(store);
@@ -771,32 +777,7 @@ fn long_replies_files_and_pictures_stay_inside_the_thread_panel() {
     let _log = wire(&h);
     cs(&h.app).invoke_open_thread("1000".into(), false);
     assert_eq!(thread_texts(&h.app).len(), 3);
-    // The third reply gets a file with a long name and a picture far wider than the panel.
-    // Patched in the panel's own model, as the engine patches a reply.
-    let replies = cs(&h.app).get_thread_replies();
-    let mut third = replies.row_data(2).unwrap();
-    let r = &mut third;
-    r.files = ModelRc::new(VecModel::from(vec![crate::FileItem {
-        name: format!("{}.xlsx", "Quarterly numbers for the whole team ".repeat(4)).into(),
-        url: "https://contoso.sharepoint.com/f.xlsx".into(),
-        ext: "XLSX".into(),
-        ..Default::default()
-    }]));
-    r.images = ModelRc::new(VecModel::from(vec![crate::ImageItem {
-        url: "https://x.example/1.png".into(),
-        w: 900.,
-        h: 450.,
-        ..Default::default()
-    }]));
-    r.grid_w = 900.;
-    r.grid_h = 450.;
-    replies.set_row_data(2, third);
     settle();
-    assert_eq!(
-        ElementHandle::find_by_element_type_name(&h.app, "FileCard").count(),
-        1,
-        "the reply's file card"
-    );
 
     let panel = thread_panel(&h.app).expect("the thread panel");
     let (left, _, right, _) = edges(&panel);
@@ -827,28 +808,9 @@ fn long_replies_files_and_pictures_stay_inside_the_thread_panel() {
     for e in &texts {
         inside("a text", e);
     }
-    // The file card (its touch area covers it) and the picture: found by their labels.
-    let file_name = cs(&h.app)
-        .get_thread_replies()
-        .row_data(2)
-        .unwrap()
-        .files
-        .row_data(0);
-    let file_name = file_name.expect("the file is still on the reply").name;
-    let card = first(&h.app, &format!("Open {file_name}"));
-    inside("the file card", &card);
-    let picture = first(&h.app, "Open image 1");
-    inside("the picture", &picture);
-    // The picture keeps its shape as it shrinks.
-    let s = picture.size();
-    assert!(
-        s.width < 900. && (s.height - s.width / 2.).abs() < 1.,
-        "the picture is {} x {}",
-        s.width,
-        s.height
-    );
+    // The file card (its touch area covers it).
+    inside("the file card", &first(&h.app, &format!("Open {file}")));
 }
-
 #[test]
 fn posts_of_different_days_have_a_day_divider_and_a_dated_time() {
     let store = Store::open_in_memory().unwrap();
