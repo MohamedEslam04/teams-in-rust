@@ -194,44 +194,4 @@ mod tests {
         assert_eq!(t[0].initials, "AA");
         assert_eq!((t[0].x, t[0].y, t[0].w, t[0].h), (0.0, 0.0, 1.0, 1.0));
     }
-
-    #[test]
-    fn a_changed_photo_changes_the_rows_fingerprint() {
-        use crate::ui::row_fingerprint::of_chat;
-        let all = named(&[("8:orgid:a", "Ann"), ("8:orgid:b", "Bo")]);
-        let picked = pick(&all, ME);
-        let (old, new) = (Pixels::new(4, 4), Pixels::new(4, 4));
-        let row = |photo: &Pixels| crate::data::ChatData {
-            id: "19:g@thread.v2".into(),
-            kind: "group",
-            group: true,
-            tiles: tiles(&picked, |m| (m == "8:orgid:a").then(|| photo.clone())),
-            ..Default::default()
-        };
-        let none = crate::data::ChatData {
-            tiles: tiles(&picked, |_| None),
-            ..row(&old)
-        };
-        assert_eq!(
-            of_chat(&row(&old)),
-            of_chat(&row(&old)),
-            "same photo, same row"
-        );
-        assert_ne!(
-            of_chat(&row(&old)),
-            of_chat(&row(&new)),
-            "a new photo redraws"
-        );
-        assert_ne!(
-            of_chat(&none),
-            of_chat(&row(&old)),
-            "a photo arriving redraws"
-        );
-        let other = named(&[("8:orgid:a", "Ann"), ("8:orgid:c", "Cy")]);
-        let moved = crate::data::ChatData {
-            tiles: tiles(&pick(&other, ME), |_| None),
-            ..row(&old)
-        };
-        assert_ne!(of_chat(&none), of_chat(&moved), "other members redraw");
-    }
 }

@@ -657,4 +657,55 @@ mod tests {
         assert_ne!(of(&a), base);
         assert_eq!(of(&a), of(&b));
     }
+
+    /// A group chat's avatar tile: a member's photo (or none) at a place.
+    fn tile(photo: Option<&Pixels>, initials: &str, x: f32) -> TileData {
+        TileData {
+            photo: photo.cloned(),
+            initials: initials.into(),
+            color: 0x5b5fc7,
+            x,
+            y: 0.0,
+            w: 0.5,
+            h: 1.0,
+        }
+    }
+
+    #[test]
+    fn a_group_rows_print_follows_its_members_photos() {
+        let (old, new): (Pixels, Pixels) =
+            (SharedPixelBuffer::new(4, 4), SharedPixelBuffer::new(4, 4));
+        let row = |photo: Option<&Pixels>| ChatData {
+            id: "19:g@thread.v2".into(),
+            kind: "group",
+            group: true,
+            tiles: vec![tile(photo, "A", 0.0), tile(None, "B", 0.5)],
+            ..Default::default()
+        };
+        assert_eq!(of_chat(&row(Some(&old))), of_chat(&row(Some(&old))));
+        assert_ne!(
+            of_chat(&row(Some(&old))),
+            of_chat(&row(Some(&new))),
+            "a new photo draws the row again"
+        );
+        assert_ne!(
+            of_chat(&row(None)),
+            of_chat(&row(Some(&old))),
+            "an arriving photo draws the row again"
+        );
+        let other = ChatData {
+            tiles: vec![tile(None, "A", 0.0), tile(None, "C", 0.5)],
+            ..row(None)
+        };
+        assert_ne!(of_chat(&row(None)), of_chat(&other), "another member too");
+        let glyph = ChatData {
+            tiles: Vec::new(),
+            ..row(None)
+        };
+        assert_ne!(
+            of_chat(&glyph),
+            of_chat(&row(None)),
+            "members becoming known"
+        );
+    }
 }
