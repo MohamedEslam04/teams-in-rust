@@ -898,6 +898,57 @@ export component ProfileMenu inherits Rectangle {
     init => { menu-keys.focus(); }
 }
 
+// The ElevenLabs notice, asked on the first switch to that engine (docs/designs/elevenlabs-stt.md):
+// what leaves the computer and who keeps it. Accept switches; Cancel (or Esc) keeps Whisper.
+export component SttNoticeLayer inherits Rectangle {
+    background: Theme.scrim;
+    TouchArea { }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { SettingsStore.command("stt-engine", "whisper"); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: max(8px, (root.height - self.height) / 2);
+        width: min(440px, root.width - 32px);
+        height: box.preferred-height;
+        border-radius: 8px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: Theme.scrim;
+        accessible-role: groupbox;
+        accessible-label: @tr("Send audio to ElevenLabs?");
+        // Keeps clicks on the dialog from reaching the scrim.
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Text { text: @tr("Send audio to ElevenLabs?"); color: Theme.fg; font-size: Theme.font-heading; font-weight: 700; wrap: word-wrap; accessible-role: none; }
+            Text {
+                text: @tr("The audio of every voice message you transcribe, other people's included, and of every dictation goes to ElevenLabs under your own key. ElevenLabs keeps it under your account settings.");
+                color: Theme.fg;
+                font-size: Theme.font-body;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: @tr("What is sent");
+                accessible-value: self.text;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                padding-top: 4px;
+                Button { variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.command("stt-engine", "whisper"); } }
+                Button { variant: ButtonVariant.settings; label: @tr("Accept"); primary: true; clicked => { SettingsStore.command("stt-notice-accept", ""); } }
+            }
+        }
+    }
+    init => { keys.focus(); }
+}
+
 // The account switch's question: what switching now would cut short (a call, a recording,
 // unsent messages, uploads), over a scrim. Switch goes on; Cancel leaves everything as it was.
 export component SwitchConfirmLayer inherits Rectangle {

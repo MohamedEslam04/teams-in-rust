@@ -26,6 +26,28 @@ use stt::pins::{self, Build};
 use stt::runner::{self, Device, Event, JobSpec, Runner, Segment};
 use stt::speed::{self, Choice, Pick};
 
+/// An API key on its way to the keyring. `Debug` prints no characters, so a command that is
+/// formatted into a log line cannot leak it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SecretKey(String);
+
+impl SecretKey {
+    pub fn new(key: impl Into<String>) -> SecretKey {
+        SecretKey(key.into())
+    }
+
+    /// The key, for the one place that stores it.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for SecretKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretKey(<hidden>)")
+    }
+}
+
 /// Commands of Settings > Speech to text and of the voice-message rows.
 #[derive(Debug, Clone)]
 pub enum SpeechCmd {
@@ -49,6 +71,16 @@ pub enum SpeechCmd {
     CancelJob {
         key: String,
     },
+    /// "Save key": the ElevenLabs key goes to the system keyring (`speech_key.rs`). The key is
+    /// never logged, echoed or sent back to the page.
+    SaveKey(SecretKey),
+    /// "Remove key": out of the keyring; the engine goes back to Whisper.
+    RemoveKey,
+    /// The engine picked on the page. ElevenLabs needs a saved key and the accepted notice;
+    /// Whisper also answers the notice's Cancel.
+    SetEngine(appearance::general::SttEngine),
+    /// The notice's Accept: remembers `speech_key::NOTICE_VERSION` and switches to ElevenLabs.
+    AcceptNotice,
 }
 
 /// The row's text while a job fails, by why.
@@ -246,6 +278,8 @@ pub(super) struct State {
     failed: HashMap<String, String>,
     /// Dictation holds the Whisper slot: no transcript job starts (`backend/dictation.rs`).
     dictating: bool,
+    /// The ElevenLabs key and the engine choice (`speech_key.rs`).
+    pub(super) keys: super::speech_key::Keys,
 }
 
 impl State {
@@ -670,6 +704,10 @@ impl Engine {
             SpeechCmd::DeleteTranscripts => self.speech_delete_transcripts().await,
             SpeechCmd::Transcribe { key, url } => self.speech_transcribe(key, url),
             SpeechCmd::CancelJob { key } => self.speech_cancel_job(&key),
+            SpeechCmd::SaveKey(key) => self.stt_save_key(key.expose()).await,
+            SpeechCmd::RemoveKey => self.stt_remove_key().await,
+            SpeechCmd::SetEngine(engine) => self.stt_set_engine(engine).await,
+            SpeechCmd::AcceptNotice => self.stt_accept_notice().await,
         }
         Ok(())
     }
@@ -1102,4 +1140,4 @@ impl Engine {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

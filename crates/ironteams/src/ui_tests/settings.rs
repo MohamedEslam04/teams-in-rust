@@ -2743,6 +2743,148 @@ fn the_speech_page_asks_the_engine_and_its_buttons_follow_the_answer() {
     }
 }
 
+/// A made-up ElevenLabs key.
+const STT_KEY: &str = "sk_0123456789abcdef0123456789abcdef";
+
+#[test]
+fn the_elevenlabs_key_field_hides_what_is_typed_and_never_shows_the_saved_key() {
+    use crate::backend::SpeechCmd;
+    use crate::ui_api::SpeechView;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("stt-key"), Some(tx), false);
+    let app = &ui.app;
+    open_page(app, "speech");
+    tall_window(app);
+    while rx.try_recv().is_ok() {}
+    let enabled = |label: &str| control(app, label).accessible_enabled() == Some(true);
+    let handle = UiHandle::new(app.as_weak());
+    let key_text = || {
+        control(app, "ElevenLabs key")
+            .accessible_value()
+            .unwrap_or_default()
+            .to_string()
+    };
+
+    // No key yet: nothing to save or remove.
+    assert!(!enabled("Save key"), "nothing typed");
+    assert!(!enabled("Remove key"), "nothing saved");
+    control(app, "ElevenLabs key").set_accessible_value(STT_KEY);
+    assert!(enabled("Save key"));
+
+    // Save sends the key to the engine and empties the field at once.
+    press(app, "Save key");
+    match rx.try_recv() {
+        Ok(Cmd::Speech(SpeechCmd::SaveKey(k))) => assert_eq!(k.expose(), STT_KEY),
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        !format!(
+            "{:?}",
+            SpeechCmd::SaveKey(crate::backend::SecretKey::new(STT_KEY))
+        )
+        .contains("0123456789abcdef")
+    );
+    assert_eq!(key_text(), "", "the field does not keep the key");
+    assert!(!enabled("Save key"));
+
+    // The engine answers with a flag, never the key.
+    handle.settings_speech(SpeechView {
+        progress: -1,
+        engine: "whisper".into(),
+        key_saved: true,
+        key_status: "Key saved".into(),
+        ..SpeechView::default()
+    });
+    assert_eq!(value_of(app, "ElevenLabs key status"), "Key saved");
+    assert_eq!(key_text(), "");
+    assert!(enabled("Remove key"));
+    let g = store(app);
+    for shown in [
+        g.get_speech_status(),
+        g.get_speech_detail(),
+        g.get_speech_engine(),
+        g.get_speech_key_status(),
+    ] {
+        assert!(!shown.contains("0123456789abcdef"), "{shown}");
+    }
+    assert!(g.get_speech_key_saved());
+    press(app, "Remove key");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Cmd::Speech(SpeechCmd::RemoveKey))
+    ));
+    assert!(rx.try_recv().is_err(), "nothing else was sent");
+}
+
+#[test]
+fn the_elevenlabs_notice_opens_on_the_first_switch_and_cancel_keeps_whisper() {
+    use crate::backend::SpeechCmd;
+    use crate::ui_api::SpeechView;
+    use appearance::general::SttEngine;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("stt-notice"), Some(tx), false);
+    let app = &ui.app;
+    open_page(app, "speech");
+    tall_window(app);
+    while rx.try_recv().is_ok() {}
+    let handle = UiHandle::new(app.as_weak());
+    let whisper = "Engine: Whisper, on this computer";
+    let eleven = "Engine: ElevenLabs, with your key";
+    let view = |engine: &str, notice_needed: bool| SpeechView {
+        progress: -1,
+        engine: engine.into(),
+        key_saved: true,
+        notice_needed,
+        ..SpeechView::default()
+    };
+    let notice_open = || {
+        ElementHandle::find_by_accessible_label(app, "What is sent")
+            .next()
+            .is_some()
+    };
+    handle.settings_speech(view("whisper", false));
+    assert!(checked(app, whisper) && !checked(app, eleven));
+    assert!(!notice_open());
+
+    // The pick goes to the engine; the page keeps Whisper until the engine says otherwise.
+    press(app, eleven);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Cmd::Speech(SpeechCmd::SetEngine(SttEngine::ElevenLabs)))
+    ));
+    assert!(checked(app, whisper) && !checked(app, eleven));
+
+    // The engine asks for the notice: its text says what is sent.
+    handle.settings_speech(view("whisper", true));
+    assert!(store(app).get_speech_notice_needed());
+    let text = value_of(app, "What is sent");
+    assert!(text.contains("other people's included"), "{text}");
+    assert!(text.contains("every dictation"), "{text}");
+    assert!(text.contains("under your own key"), "{text}");
+
+    // Cancel asks for Whisper and the engine closes the notice.
+    press(app, "Cancel");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Cmd::Speech(SpeechCmd::SetEngine(SttEngine::Whisper)))
+    ));
+    handle.settings_speech(view("whisper", false));
+    assert!(!notice_open());
+    assert!(checked(app, whisper) && !checked(app, eleven));
+    assert!(rx.try_recv().is_err());
+
+    // Asked again, Accept goes to the engine, which then reports ElevenLabs.
+    handle.settings_speech(view("whisper", true));
+    press(app, "Accept");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Cmd::Speech(SpeechCmd::AcceptNotice))
+    ));
+    handle.settings_speech(view("elevenlabs", false));
+    assert!(!notice_open());
+    assert!(checked(app, eleven) && !checked(app, whisper));
+}
+
 #[test]
 fn dictation_is_off_until_its_switch_on_the_speech_page_turns_it_on() {
     let ui = window(Home::new("dictation"));

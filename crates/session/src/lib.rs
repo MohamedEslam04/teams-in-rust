@@ -948,6 +948,34 @@ pub fn forget_account_tokens(store: &dyn TokenStore, account: &Account) -> Resul
     Ok(())
 }
 
+/// The keyring entry of the user's ElevenLabs key (service `ironteams`). It holds a `:`, which an
+/// account label cannot ([`valid_label`]), so no account's token ever has this name and signing
+/// out or removing an account ([`forget_account_tokens`]) leaves the key alone: it belongs to the
+/// computer user, not to a Teams account (docs/designs/elevenlabs-stt.md).
+pub const STT_KEY_ENTRY: &str = "stt:elevenlabs";
+
+/// The saved ElevenLabs key. A keyring error logs a warning (never the value) and gives `None`:
+/// the caller treats it as "no key".
+pub fn stt_key(store: &dyn TokenStore) -> Option<String> {
+    match store.get(STT_KEY_ENTRY) {
+        Ok(key) => key.filter(|k| !k.is_empty()),
+        Err(err) => {
+            tracing::warn!(%err, "could not read the speech-to-text key from the keyring");
+            None
+        }
+    }
+}
+
+/// Saves the ElevenLabs key in the keyring.
+pub fn set_stt_key(store: &dyn TokenStore, key: &str) -> Result<()> {
+    store.set(STT_KEY_ENTRY, key)
+}
+
+/// Removes the ElevenLabs key from the keyring (nothing to remove is fine).
+pub fn delete_stt_key(store: &dyn TokenStore) -> Result<()> {
+    store.delete(STT_KEY_ENTRY)
+}
+
 /// Stores the refresh token in the system keyring.
 pub fn save_refresh_token(account: &str, token: &str) -> Result<()> {
     SystemKeyring.set(account, token)
@@ -1992,5 +2020,65 @@ mod tests {
         }]);
         c.switch_tenant("home-id").unwrap();
         assert_eq!(c.active_token_key(), "work");
+    }
+
+    // ---- the ElevenLabs key ----
+
+    /// A store whose reads fail.
+    struct Broken;
+    impl TokenStore for Broken {
+        fn get(&self, _: &str) -> Result<Option<String>> {
+            Err(Error::Account("keyring down".into()))
+        }
+        fn set(&self, _: &str, _: &str) -> Result<()> {
+            Err(Error::Account("keyring down".into()))
+        }
+        fn delete(&self, _: &str) -> Result<()> {
+            Err(Error::Account("keyring down".into()))
+        }
+    }
+
+    #[test]
+    fn the_stt_key_entry_cannot_be_an_account_label() {
+        assert_eq!(STT_KEY_ENTRY, "stt:elevenlabs");
+        assert!(!valid_label(STT_KEY_ENTRY));
+    }
+
+    #[test]
+    fn the_stt_key_is_saved_read_and_removed() {
+        let store = MemoryStore::default();
+        assert_eq!(stt_key(&store), None);
+        set_stt_key(&store, "sk_abc").unwrap();
+        assert_eq!(store.keys(), [STT_KEY_ENTRY]);
+        assert_eq!(stt_key(&store).as_deref(), Some("sk_abc"));
+        delete_stt_key(&store).unwrap();
+        assert_eq!(stt_key(&store), None);
+        assert!(store.keys().is_empty());
+        delete_stt_key(&store).unwrap();
+    }
+
+    #[test]
+    fn a_keyring_error_reads_as_no_key() {
+        assert_eq!(stt_key(&Broken), None);
+        assert!(set_stt_key(&Broken, "k").is_err());
+    }
+
+    #[test]
+    fn forgetting_account_tokens_leaves_the_stt_key() {
+        let store = MemoryStore::default();
+        set_stt_key(&store, "sk_abc").unwrap();
+        let mut c = config_with(
+            "work",
+            vec![acct("work", None, None), acct("other", None, None)],
+        );
+        c.switch_tenant("guest-1").unwrap();
+        store.set("work", "t1").unwrap();
+        store.set("work@guest-1", "t2").unwrap();
+        store.set("other", "t3").unwrap();
+        for a in c.accounts.clone() {
+            forget_account_tokens(&store, &a).unwrap();
+        }
+        assert_eq!(store.keys(), [STT_KEY_ENTRY]);
+        assert_eq!(stt_key(&store).as_deref(), Some("sk_abc"));
     }
 }

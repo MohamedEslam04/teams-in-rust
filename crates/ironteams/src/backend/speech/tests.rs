@@ -666,7 +666,7 @@ fn engine(cfg: session::Config) -> (Arc<Engine>, crate::AppWindow) {
 }
 
 /// An engine of the `default` account working in a temporary home.
-fn engine_at_home() -> (
+pub(in crate::backend) fn engine_at_home() -> (
     Arc<Engine>,
     crate::AppWindow,
     tempfile::TempDir,

@@ -86,6 +86,7 @@ mod shared;
 pub(crate) mod sounds;
 mod speech;
 mod speech_install;
+mod speech_key;
 mod stickers;
 pub(crate) mod storyline;
 mod sync;
@@ -140,7 +141,7 @@ pub use people::PeopleCmd;
 pub use quit::{QUIT_WITHIN, QuitDone};
 pub use remind::{LaterData, RemindCmd, ReminderData, SnoozedData};
 pub use scheduled::ScheduledCmd;
-pub use speech::SpeechCmd;
+pub use speech::{SecretKey, SpeechCmd};
 pub(crate) use speech::remove_account_transcripts;
 #[cfg(test)]
 pub(crate) use video_clips::RecordedClip;

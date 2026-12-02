@@ -83,7 +83,7 @@ fn an_empty_helper_list_is_not_available() {
     assert_eq!(files.missing_bytes, MODEL_BYTES + VAD_BYTES);
     let status = status_of(&gate, &files, None);
     assert_eq!(status, SpeechStatus::NotAvailable);
-    let v = view(&status, false, 0);
+    let v = view(&status, false, 0, &KeyView::default());
     assert_eq!(v.status, "Not available on this system yet");
     assert_eq!(v.detail, "");
     assert!(!v.can_download && !v.busy && !v.installed);
@@ -100,7 +100,7 @@ fn a_failed_gate_says_why_and_offers_no_download() {
             "This computer's processor lacks AVX2, FMA, which the speech recognizer needs.".into()
         )
     );
-    let v = view(&status, false, 0);
+    let v = view(&status, false, 0, &KeyView::default());
     assert_eq!(v.status, "Not supported");
     assert!(!v.can_download);
 
@@ -144,7 +144,7 @@ fn a_partial_install_offers_the_download() {
     assert_eq!(files.missing_bytes, 20 + MODEL_BYTES);
     let status = status_of(&supported(), &files, None);
     assert_eq!(status, SpeechStatus::NotInstalled);
-    let v = view(&status, files.complete(), 0);
+    let v = view(&status, files.complete(), 0, &KeyView::default());
     assert_eq!(v.status, "Supported");
     assert_eq!(v.detail, SUPPORTED_DETAIL);
     assert!(v.can_download && !v.installed && !v.busy);
@@ -175,7 +175,7 @@ fn a_complete_install_needs_the_speed_test_until_choice_json_is_there() {
     assert_eq!(gate, Gate::Supported, "nothing left to download");
     let none = speed::load_choice(&layout.models());
     assert_eq!(status_of(&gate, &files, none), SpeechStatus::Testing);
-    let v = view(&SpeechStatus::Testing, true, 0);
+    let v = view(&SpeechStatus::Testing, true, 0, &KeyView::default());
     assert_eq!(v.status, "Measuring the speed…");
     assert!(v.busy && v.installed && !v.can_download);
 
@@ -183,7 +183,7 @@ fn a_complete_install_needs_the_speed_test_until_choice_json_is_there() {
     let stored = speed::load_choice(&layout.models());
     let status = status_of(&gate, &files, stored);
     assert_eq!(status, SpeechStatus::Ready(choice()));
-    let v = view(&status, true, 3);
+    let v = view(&status, true, 3, &KeyView::default());
     assert_eq!(v.status, "Ready");
     assert_eq!(v.detail, "About 12 s per 30-second message (usable).");
     assert!(v.installed && !v.can_download && !v.busy);
@@ -236,13 +236,13 @@ fn the_page_texts_follow_the_status() {
 
     // A failed download offers it again; a failed speed test of an install does not.
     let failed = SpeechStatus::Failed("Couldn't download.".into());
-    let v = view(&failed, false, 0);
+    let v = view(&failed, false, 0, &KeyView::default());
     assert_eq!(
         (v.status.as_str(), v.detail.as_str()),
         ("Setup failed", "Couldn't download.")
     );
     assert!(v.can_download);
-    assert!(!view(&failed, true, 0).can_download);
+    assert!(!view(&failed, true, 0, &KeyView::default()).can_download);
 }
 
 #[test]

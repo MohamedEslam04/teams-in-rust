@@ -31,6 +31,32 @@ fn local_prefs_round_trip_through_their_files() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_settings_save_keeps_the_speech_engine_the_engine_chose() {
+    use appearance::general::SttEngine;
+    let dir = tempfile_dir("stt-engine");
+    // Settings loaded its copy of the preferences while Whisper was the engine.
+    let mut stale = Local::load(&dir);
+    assert_eq!(stale.general.stt_engine, SttEngine::Whisper);
+    // The engine then switched (`backend/speech_key.rs` writes the file itself).
+    let mut chosen = Local::load(&dir).general;
+    chosen.stt_engine = SttEngine::ElevenLabs;
+    chosen.elevenlabs_notice = 1;
+    chosen.elevenlabs_host = Some("api.elevenlabs.io".into());
+    chosen
+        .save_to(&dir.join(appearance::general::FILE_NAME))
+        .unwrap();
+    // Saving another switch from the stale copy leaves those three alone.
+    stale.general.check_spelling = false;
+    stale.save_general().unwrap();
+    let saved = Local::load(&dir).general;
+    assert!(!saved.check_spelling, "the page's own change is saved");
+    assert_eq!(saved.stt_engine, SttEngine::ElevenLabs);
+    assert_eq!(saved.elevenlabs_notice, 1);
+    assert_eq!(saved.elevenlabs_host.as_deref(), Some("api.elevenlabs.io"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn tempfile_dir(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
         "ironteams-settings-{tag}-{}-{:?}",

@@ -95,6 +95,16 @@ pub struct SpeechView {
     pub installed: bool,
     pub can_download: bool,
     pub transcript_count: i32,
+    /// The engine in use: "whisper" or "elevenlabs" (ElevenLabs only while a key is saved).
+    pub engine: String,
+    /// An ElevenLabs key is in the system keyring. The key itself never reaches the page.
+    pub key_saved: bool,
+    /// The key's status line: "Key saved", or why a save or removal failed. Empty for none.
+    pub key_status: String,
+    /// The key is being written to, or removed from, the keyring.
+    pub key_busy: bool,
+    /// The first switch to ElevenLabs waits for the notice to be accepted.
+    pub notice_needed: bool,
 }
 
 /// One picture: packed 8-bit RGB, `width * height * 3` bytes.
