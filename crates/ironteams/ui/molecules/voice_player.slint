@@ -66,9 +66,11 @@ export component Waveform inherits Rectangle {
         for p[i] in root.peaks: Rectangle {
             min-width: 2px;
             horizontal-stretch: 1;
+            // At most 3 px wide, centred in its slot: a wide bubble spreads the bars, not fattens them.
             bar := Rectangle {
                 y: (parent.height - self.height) / 2;
-                width: parent.width;
+                width: min(parent.width, 3px);
+                x: (parent.width - self.width) / 2;
                 height: max(3px, p * root.height);
                 border-radius: 1.5px;
                 background: (i + 0.5) / max(root.peaks.length, 1) <= root.progress ? root.played : root.rest;
@@ -128,13 +130,20 @@ component TranscriptText inherits VerticalLayout {
     in property <bool> rtl;
     in property <string> key;
     callback link-clicked(string);
-    property <length> line: Theme.font-body * 1.45;
+    // Quieter than a message's text: smaller and muted, under a thin line, so the player stays
+    // the message and the text reads as its caption.
+    property <length> size: 12px * Theme.font-scale;
+    property <length> line: root.size * 1.45;
     property <length> fold: 5 * self.line;
     // Longer than the fold by more than half a line: a last half line is not worth a button.
     property <bool> long: body.preferred-height > self.fold + self.line / 2;
     property <bool> open;
     changed key => { self.open = false; }
     spacing: 2px;
+    Rectangle {
+        height: 1px;
+        background: root.c.border;
+    }
     Rectangle {
         clip: true;
         preferred-width: body.preferred-width;
@@ -145,8 +154,8 @@ component TranscriptText inherits VerticalLayout {
             width: parent.width;
             height: self.preferred-height;
             text: root.text;
-            default-color: root.c.fg;
-            default-font-size: Theme.font-body;
+            default-color: root.c.fg-muted;
+            default-font-size: root.size;
             link-color: root.c.accent;
             selectable: true;
             horizontal-alignment: root.rtl ? right : left;
@@ -194,10 +203,11 @@ export component VoicePlayer inherits Rectangle {
     accessible-label: @tr("Voice message, {}", VoiceStore.clock(item.duration-ms));
     VerticalLayout {
         spacing: 4px;
+        // The player takes the bubble's width: the waveform stretches (a transcript widens the
+        // bubble, and the player stayed a small island on its left).
         HorizontalLayout {
             height: 48px;
             spacing: 10px;
-            alignment: start;
             VerticalLayout {
                 alignment: center;
                 PlayButton {
