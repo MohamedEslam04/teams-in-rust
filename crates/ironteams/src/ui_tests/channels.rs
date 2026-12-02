@@ -772,8 +772,10 @@ fn long_replies_files_and_pictures_stay_inside_the_thread_panel() {
     cs(&h.app).invoke_open_thread("1000".into(), false);
     assert_eq!(thread_texts(&h.app).len(), 3);
     // The third reply gets a file with a long name and a picture far wider than the panel.
-    let mut replies: Vec<_> = cs(&h.app).get_thread_replies().iter().collect();
-    let r = &mut replies[2];
+    // Patched in the panel's own model, as the engine patches a reply.
+    let replies = cs(&h.app).get_thread_replies();
+    let mut third = replies.row_data(2).unwrap();
+    let r = &mut third;
     r.files = ModelRc::new(VecModel::from(vec![crate::FileItem {
         name: format!("{}.xlsx", "Quarterly numbers for the whole team ".repeat(4)).into(),
         url: "https://contoso.sharepoint.com/f.xlsx".into(),
@@ -788,8 +790,13 @@ fn long_replies_files_and_pictures_stay_inside_the_thread_panel() {
     }]));
     r.grid_w = 900.;
     r.grid_h = 450.;
-    cs(&h.app).set_thread_replies(ModelRc::new(VecModel::from(replies)));
+    replies.set_row_data(2, third);
     settle();
+    assert_eq!(
+        ElementHandle::find_by_element_type_name(&h.app, "FileCard").count(),
+        1,
+        "the reply's file card"
+    );
 
     let panel = thread_panel(&h.app).expect("the thread panel");
     let (left, _, right, _) = edges(&panel);
