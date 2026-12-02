@@ -191,9 +191,9 @@ pub(super) fn notice(o: &Outcome) -> Option<String> {
     }
     if let Some(f) = o.cloud {
         lines.push(match (o.whisper_tried, &o.failed) {
-            (false, _) => f.text().to_owned(),
-            (true, None) => format!("{} Used Whisper on this computer instead.", f.text()),
-            (true, Some(why)) => format!("{} Whisper failed too: {why}.", f.text()),
+            (false, _) => format!("ElevenLabs: {}", f.text()),
+            (true, None) => super::speech::fallback_note(f),
+            (true, Some(why)) => format!("ElevenLabs: {} Whisper failed too: {why}.", f.text()),
         });
     }
     // With a reason for ElevenLabs' failure and no Whisper text, the reason is all there is to say.
@@ -281,17 +281,16 @@ impl Engine {
             None => {
                 let e = self.clone();
                 tokio::spawn(async move {
-                    e.stt_load().await;
-                    if let Some(engine) = e.stt_engine_now() {
-                        e.dictation_start(engine);
-                    }
+                    let engine = e.stt_engine().await;
+                    e.dictation_start(engine);
                 });
             }
         }
     }
 
     fn dictation_start(self: &Arc<Self>, engine: SttEngine) {
-        let cloud_ready = engine == SttEngine::ElevenLabs && self.cloud().cooling().is_none();
+        let cloud_ready =
+            engine == SttEngine::ElevenLabs && self.speech_cloud().cooling().is_none();
         let facts = Facts {
             installed: self.speech_installed(),
             cloud_ready,

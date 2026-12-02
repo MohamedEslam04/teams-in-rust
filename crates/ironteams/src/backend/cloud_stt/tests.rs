@@ -3,10 +3,10 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 
 /// A made-up key in ElevenLabs' shape.
-const KEY: &str = "sk_test0123456789abcdef0123456789abcdef0123456789ab";
+pub(in crate::backend) const KEY: &str = "sk_test0123456789abcdef0123456789abcdef0123456789ab";
 
 // Synthetic, shaped like ElevenLabs' docs; replace with a captured answer (date) before release.
-const ANSWER: &str = r#"{
+pub(in crate::backend) const ANSWER: &str = r#"{
   "language_code": "ara",
   "language_probability": 0.98,
   "text": "بص الـ response جه؟ OK يا ريس Deploy بكرة.",
@@ -36,23 +36,23 @@ const ANSWER: &str = r#"{
 // concepts_brief_elevenlabs_stt.md); replace with captured answers (date) before release.
 const INVALID_KEY: &str =
     r#"{"detail": {"status": "invalid_api_key", "message": "Invalid API key"}}"#;
-const MISSING_PERMISSION: &str = r#"{"detail": {"status": "missing_permissions", "message": "The API key you used is missing the permission speech_to_text to execute this operation."}}"#;
-const RESIDENCY: &str = r#"{"detail": {"status": "invalid_api_key", "message": "This API key belongs to a data residency stack. Use the API host of that stack."}}"#;
-const NO_CREDITS: &str = r#"{"detail": {"type": "payment_required", "code": "insufficient_credits", "message": "You have 0 credits remaining."}}"#;
+pub(in crate::backend) const MISSING_PERMISSION: &str = r#"{"detail": {"status": "missing_permissions", "message": "The API key you used is missing the permission speech_to_text to execute this operation."}}"#;
+pub(in crate::backend) const RESIDENCY: &str = r#"{"detail": {"status": "invalid_api_key", "message": "This API key belongs to a data residency stack. Use the API host of that stack."}}"#;
+pub(in crate::backend) const NO_CREDITS: &str = r#"{"detail": {"type": "payment_required", "code": "insufficient_credits", "message": "You have 0 credits remaining."}}"#;
 const FORBIDDEN: &str = r#"{"detail": {"type": "forbidden", "code": "insufficient_permissions", "message": "This key may not use this model."}}"#;
 const RATE_LIMIT: &str = r#"{"detail": {"type": "rate_limited", "code": "rate_limit_exceeded", "message": "Too many requests."}}"#;
 const BAD_AUDIO: &str = r#"{"detail": {"type": "invalid_request", "code": "invalid_audio_format", "message": "The audio file could not be decoded."}}"#;
-const MISSING_FILE: &str = r#"{"detail": {"status": "invalid_parameters", "message": "Must provide either file or cloud_storage_url parameter."}}"#;
+pub(in crate::backend) const MISSING_FILE: &str = r#"{"detail": {"status": "invalid_parameters", "message": "Must provide either file or cloud_storage_url parameter."}}"#;
 const SERVER_ERROR: &str = r#"{"detail": "Internal Server Error"}"#;
-const MODELS: &str = r#"[{"model_id": "scribe_v3", "name": "Scribe v3"}]"#;
+pub(in crate::backend) const MODELS: &str = r#"[{"model_id": "scribe_v3", "name": "Scribe v3"}]"#;
 
 /// One request as the test server saw it.
 #[derive(Debug, Clone)]
-struct Req {
+pub(in crate::backend) struct Req {
     /// The Host header without the port.
-    host: String,
-    method: String,
-    path: String,
+    pub host: String,
+    pub method: String,
+    pub path: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
 }
@@ -122,13 +122,15 @@ fn read_request(stream: &mut TcpStream) -> Option<Req> {
 
 /// A hand-written HTTP server on loopback, one request per connection: `handler` turns each
 /// request into the raw reply.
-struct Server {
-    port: u16,
+pub(in crate::backend) struct Server {
+    pub port: u16,
     seen: Arc<Mutex<Vec<Req>>>,
 }
 
 impl Server {
-    fn start(handler: impl Fn(&Req) -> Vec<u8> + Send + Sync + 'static) -> Server {
+    pub(in crate::backend) fn start(
+        handler: impl Fn(&Req) -> Vec<u8> + Send + Sync + 'static,
+    ) -> Server {
         Server::on(TcpListener::bind("127.0.0.1:0").unwrap(), handler)
     }
 
@@ -156,12 +158,12 @@ impl Server {
         Server { port, seen }
     }
 
-    fn requests(&self) -> Vec<Req> {
+    pub(in crate::backend) fn requests(&self) -> Vec<Req> {
         self.seen.lock().unwrap().clone()
     }
 }
 
-fn reply(status: &str, body: &str) -> Vec<u8> {
+pub(in crate::backend) fn reply(status: &str, body: &str) -> Vec<u8> {
     format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
@@ -182,7 +184,7 @@ fn loopback_client() -> reqwest::Client {
 
 impl Cloud {
     /// Tests: plain http to `port` on loopback (allowed under `suppressed()`), short pauses.
-    fn loopback(port: u16) -> Cloud {
+    pub(in crate::backend) fn loopback(port: u16) -> Cloud {
         Cloud {
             client: Some(loopback_client()),
             base: Some(port),
@@ -640,10 +642,11 @@ async fn no_answer_within_the_deadline_is_too_long() {
 }
 
 #[test]
-fn the_deadline_is_30_s_plus_twice_the_audio() {
+fn the_deadline_is_30_s_plus_four_times_the_audio() {
+    // Gate E1: a 46 s message took 164 s; twice the audio (122 s) would have cut it off.
     assert_eq!(
         deadline(DEADLINE_BASE, 46_000),
-        Duration::from_secs(30 + 92)
+        Duration::from_secs(30 + 184)
     );
     assert_eq!(deadline(DEADLINE_BASE, 0), Duration::from_secs(30));
     assert_eq!(deadline(DEADLINE_BASE, -5), Duration::from_secs(30));
@@ -945,4 +948,19 @@ fn the_hosts_and_the_model() {
         cloud.url(HOSTS[2], STT_PATH),
         "https://api.eu.residency.elevenlabs.io/v1/speech-to-text"
     );
+}
+
+#[test]
+fn every_host_has_a_region_name_for_settings() {
+    assert_eq!(
+        HOSTS.map(region_name),
+        [
+            "global",
+            "US",
+            "EU data residency",
+            "India data residency",
+            "Singapore data residency"
+        ]
+    );
+    assert_eq!(region_name("other.test"), "other.test");
 }

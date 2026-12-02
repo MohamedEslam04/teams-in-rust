@@ -1,9 +1,12 @@
 //! The ElevenLabs key and the engine choice through the engine, with an in-memory keyring and a
-//! temporary config folder. No request goes out. The key is a made-up string.
+//! temporary config folder. Requests go only to the loopback server of `cloud_stt/tests.rs` (the
+//! app's client sends nothing under test). The key is a made-up string.
 
 use super::*;
 use crate::backend::SecretKey;
 use crate::backend::SpeechCmd;
+use crate::backend::cloud_stt::tests::{MISSING_FILE, MODELS, RESIDENCY, Server, reply};
+use crate::backend::cloud_stt::{Cloud, Failure};
 use crate::backend::speech::tests::engine_at_home;
 use session::MemoryStore;
 
@@ -45,7 +48,11 @@ async fn saving_a_key_puts_it_in_the_keyring_and_the_page_only_learns_that_one_i
     assert_eq!(session::stt_key(&*store).as_deref(), Some(KEY), "trimmed");
     let view = e.test_key_view();
     assert!(view.saved && !view.busy, "{view:?}");
-    assert_eq!(view.status, "Key saved");
+    assert_eq!(
+        view.status,
+        Failure::Offline.text(),
+        "the check after Save cannot reach ElevenLabs in a test"
+    );
     assert_eq!(view.engine, SttEngine::Whisper, "saving does not switch");
     // Nothing the page gets, a log line or a file holds the key.
     assert!(!format!("{view:?}").contains("0123456789abcdef"));
@@ -219,4 +226,56 @@ async fn a_saved_choice_of_elevenlabs_without_a_key_reads_as_whisper() {
     .unwrap();
     assert_eq!(e.stt_engine().await, SttEngine::Whisper);
     assert_eq!(e.test_key_view().engine, SttEngine::Whisper);
+}
+
+#[tokio::test]
+async fn saving_a_key_finds_its_host_checks_it_and_names_the_region() {
+    const EU: &str = "api.eu.residency.elevenlabs.io";
+    let server = Server::start(|req| match (req.method.as_str(), req.host.as_str()) {
+        ("GET", EU) => reply("200 OK", MODELS),
+        ("GET", _) => reply("401 Unauthorized", RESIDENCY),
+        // The permission check sends no file: a missing-file answer means it may transcribe.
+        _ => reply("400 Bad Request", MISSING_FILE),
+    });
+    let (e, _w, _tmp, paths, _store) = setup(false).await;
+    e.test_set_cloud(Cloud::loopback(server.port));
+    e.speech_cmd(save_key(KEY)).await.unwrap();
+    let view = e.test_key_view();
+    assert_eq!(
+        (view.status.as_str(), view.busy),
+        ("Key works (EU data residency)", false)
+    );
+    assert_eq!(on_disk(&paths).elevenlabs_host.as_deref(), Some(EU));
+    assert_eq!(e.stt_host().as_deref(), Some(EU));
+    let posts: Vec<_> = server
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "POST")
+        .collect();
+    assert_eq!(posts.len(), 1, "one permission check");
+    assert_eq!(posts[0].host, EU);
+
+    // Remove forgets the host.
+    e.speech_cmd(SpeechCmd::RemoveKey).await.unwrap();
+    assert_eq!(on_disk(&paths).elevenlabs_host, None);
+    assert_eq!(e.stt_host(), None);
+}
+
+#[tokio::test]
+async fn a_key_without_the_permission_says_so_and_keeps_its_host() {
+    let server = Server::start(|req| match req.method.as_str() {
+        "GET" => reply("200 OK", MODELS),
+        _ => reply(
+            "401 Unauthorized",
+            crate::backend::cloud_stt::tests::MISSING_PERMISSION,
+        ),
+    });
+    let (e, _w, _tmp, paths, _store) = setup(false).await;
+    e.test_set_cloud(Cloud::loopback(server.port));
+    e.speech_cmd(save_key(KEY)).await.unwrap();
+    assert_eq!(e.test_key_view().status, Failure::NoPermission.text());
+    assert_eq!(
+        on_disk(&paths).elevenlabs_host.as_deref(),
+        Some("api.elevenlabs.io")
+    );
 }

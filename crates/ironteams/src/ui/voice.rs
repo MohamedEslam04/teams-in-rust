@@ -68,6 +68,14 @@ impl UiHandle {
         });
     }
 
+    /// ElevenLabs is the chosen engine and a key is saved: the rows offer Transcribe without
+    /// Whisper, and "Transcribe again with ElevenLabs" under a Whisper text.
+    pub fn speech_cloud(&self, cloud: bool) {
+        self.run(move |w: AppWindow| {
+            w.global::<VoiceStore>().set_stt_cloud(cloud);
+        });
+    }
+
     pub fn voice_recorder(&self, v: RecorderView) {
         self.run(move |w: AppWindow| {
             let s = w.global::<VoiceRecStore>();
@@ -90,6 +98,15 @@ pub fn wire(window: &AppWindow, tx: UnboundedSender<Cmd>) {
         let tx = tx.clone();
         player.on_transcribe(move |key, url| {
             let _ = tx.send(Cmd::Speech(SpeechCmd::Transcribe {
+                key: key.into(),
+                url: url.into(),
+            }));
+        });
+    }
+    {
+        let tx = tx.clone();
+        player.on_transcribe_again(move |key, url| {
+            let _ = tx.send(Cmd::Speech(SpeechCmd::TranscribeAgain {
                 key: key.into(),
                 url: url.into(),
             }));

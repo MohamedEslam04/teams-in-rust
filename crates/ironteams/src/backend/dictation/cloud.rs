@@ -19,7 +19,6 @@ use crate::backend::Engine;
 use crate::backend::cloud_stt::Audio;
 use crate::backend::speech_install::Layout;
 use crate::ui_api::DictationView;
-use appearance::GeneralPrefs;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -302,7 +301,7 @@ impl Engine {
 
     /// Sends `pcm` (16 kHz mono) to ElevenLabs with the saved key, on the saved host (found and
     /// saved first when there is none); the text, or why there is none.
-    async fn dictation_upload(
+    pub(super) async fn dictation_upload(
         self: &Arc<Self>,
         pcm: &[i16],
         cancel: &AtomicBool,
@@ -311,12 +310,12 @@ impl Engine {
         let Some(key) = self.stt_key().await else {
             return Err(Failure::BadKey);
         };
-        let cloud = self.cloud();
-        let host = match self.dictation_host() {
+        let cloud = self.speech_cloud();
+        let host = match self.stt_host() {
             Some(h) => h,
             None => {
                 let found = cloud.find_host(&key).await?;
-                self.dictation_save_host(&found);
+                self.stt_save_host(Some(&found));
                 found
             }
         };
@@ -324,27 +323,8 @@ impl Engine {
             .transcribe(&key, &host, Audio::Pcm16(pcm), cancel, progress)
             .await?;
         if answer.host != host {
-            self.dictation_save_host(&answer.host);
+            self.stt_save_host(Some(&answer.host));
         }
         Ok(answer.text)
-    }
-
-    /// The host `general.json` names for the key, if one was found before.
-    fn dictation_host(&self) -> Option<String> {
-        let path = self.stt_prefs_path()?;
-        GeneralPrefs::load_from(&path)
-            .elevenlabs_host
-            .filter(|h| !h.is_empty())
-    }
-
-    fn dictation_save_host(&self, host: &str) {
-        let Some(path) = self.stt_prefs_path() else {
-            return;
-        };
-        let mut prefs = GeneralPrefs::load_from(&path);
-        prefs.elevenlabs_host = Some(host.to_owned());
-        if let Err(err) = prefs.save_to(&path) {
-            tracing::warn!(%err, "dictation: could not save the ElevenLabs host");
-        }
     }
 }

@@ -4,6 +4,8 @@
 
 use super::cloud::{Heard, finish, whisper_over};
 use super::*;
+use crate::backend::cloud_stt::tests::{ANSWER, KEY, NO_CREDITS, Server, reply};
+use crate::backend::cloud_stt::{Cloud, HOSTS};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
@@ -429,7 +431,7 @@ fn when_elevenlabs_fails_the_kept_audio_is_cut_and_run_on_whisper_and_the_notice
     assert!(fed.iter().all(|n| *n > 16_000), "{fed:?}");
     assert_eq!(
         notice(&out).as_deref(),
-        Some("No ElevenLabs credits left. Used Whisper on this computer instead.")
+        Some("ElevenLabs: No ElevenLabs credits left. Used Whisper on this computer instead.")
     );
     // The panel went from the upload to Whisper.
     let phases: Vec<_> = panel.lines().into_iter().map(|l| l.0).collect();
@@ -449,7 +451,10 @@ fn without_whisper_a_failed_upload_gives_the_reason_and_no_text() {
     });
     assert!(asked.load(Ordering::SeqCst));
     assert!(out.text.is_empty() && !out.whisper_tried && !out.cancelled);
-    assert_eq!(notice(&out).as_deref(), Some(Failure::Offline.text()));
+    assert_eq!(
+        notice(&out),
+        Some(format!("ElevenLabs: {}", Failure::Offline.text()))
+    );
 }
 
 #[test]
@@ -463,7 +468,7 @@ fn a_whisper_fallback_that_fails_too_says_both() {
     assert_eq!(
         notice(&out).as_deref(),
         Some(
-            "ElevenLabs is busy (rate limit). Try again in a minute. Whisper failed too: no helper program is installed."
+            "ElevenLabs: ElevenLabs is busy (rate limit). Try again in a minute. Whisper failed too: no helper program is installed."
         )
     );
 }
@@ -536,4 +541,43 @@ async fn the_engine_is_known_to_dictation_once_the_key_and_preferences_were_read
     assert_eq!(e.stt_engine_now(), None, "not read yet");
     e.stt_load().await;
     assert_eq!(e.stt_engine_now(), Some(SttEngine::Whisper));
+}
+
+#[tokio::test]
+async fn the_upload_goes_to_the_saved_host_with_the_key_and_gives_the_text() {
+    let server = Server::start(|_| reply("200 OK", ANSWER));
+    let e = engine();
+    e.test_set_cloud(Cloud::loopback(server.port));
+    e.test_choose_elevenlabs(KEY, HOSTS[0]);
+    assert_eq!(e.stt_engine_now(), Some(SttEngine::ElevenLabs));
+    let cancel = AtomicBool::new(false);
+    let seen = Mutex::new(Vec::new());
+    let text = e
+        .dictation_upload(&[100i16; 16_000], &cancel, &|p| {
+            seen.lock().unwrap().push(p)
+        })
+        .await
+        .unwrap();
+    assert!(
+        text.contains("response") && text.contains("Deploy"),
+        "{text}"
+    );
+    assert_eq!(seen.lock().unwrap().last(), Some(&100));
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1, "no host search: the host was saved");
+    assert_eq!(requests[0].path, "/v1/speech-to-text");
+    assert_eq!(requests[0].host, HOSTS[0]);
+}
+
+#[tokio::test]
+async fn out_of_credits_is_the_failure_and_the_next_dictation_goes_to_whisper() {
+    let server = Server::start(|_| reply("402 Payment Required", NO_CREDITS));
+    let e = engine();
+    e.test_set_cloud(Cloud::loopback(server.port));
+    e.test_choose_elevenlabs(KEY, HOSTS[0]);
+    let cancel = AtomicBool::new(false);
+    let got = e.dictation_upload(&[0i16; 16_000], &cancel, &|_| {}).await;
+    assert_eq!(got, Err(Failure::NoCredit));
+    // The cool-off is the shared client's: `cloud_ready` is off until it ends.
+    assert_eq!(e.speech_cloud().cooling(), Some(Failure::NoCredit));
 }

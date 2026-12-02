@@ -1,11 +1,20 @@
 //! The transcription queue, the row states, a job's loop on scripted helper events (no helper
 //! runs), the pick of a build, the GPU count, what is stored, and the transcripts files of
-//! removed accounts. The texts are synthetic English sentences.
+//! removed accounts. The texts are synthetic English sentences. ElevenLabs jobs run against the
+//! loopback server of `cloud_stt/tests.rs`; Whisper never runs (a made-up recording does not
+//! decode, so a job that reaches Whisper ends with "Couldn't load the voice message.").
 
 use super::*;
+use crate::backend::cloud_stt::tests::{ANSWER, KEY, NO_CREDITS, Server, reply};
+use crate::backend::cloud_stt::{Cloud, HOSTS};
 use std::sync::atomic::AtomicUsize;
 
 const URL: &str = "https://example.invalid/v1/objects/0-a/views/audio";
+
+/// A Whisper job of `key`.
+fn job(key: &str) -> Job {
+    Job::new(key, URL, SttEngine::Whisper)
+}
 
 fn seg(i: u32, t0_ms: i64, t1_ms: i64, text: &str) -> Segment {
     Segment {
@@ -23,18 +32,18 @@ fn seg(i: u32, t0_ms: i64, t1_ms: i64, text: &str) -> Segment {
 #[test]
 fn a_click_on_a_waiting_or_running_message_is_ignored_and_the_order_is_first_in_first_out() {
     let mut q = Queue::default();
-    assert!(q.push("0-a", URL));
-    assert!(q.push("0-b", URL));
-    assert!(!q.push("0-a", URL), "already waiting");
-    let (key, url, _) = q.start_next().unwrap();
-    assert_eq!((key.as_str(), url.as_str()), ("0-a", URL));
+    assert!(q.push(job("0-a")));
+    assert!(q.push(job("0-b")));
+    assert!(!q.push(job("0-a")), "already waiting");
+    let (j, _) = q.start_next().unwrap();
+    assert_eq!((j.key.as_str(), j.url.as_str()), ("0-a", URL));
     assert!(q.start_next().is_none(), "one job at a time");
-    assert!(!q.push("0-a", URL), "already running");
-    assert!(q.push("0-c", URL));
+    assert!(!q.push(job("0-a")), "already running");
+    assert!(q.push(job("0-c")));
     q.finish("0-a");
-    assert_eq!(q.start_next().unwrap().0, "0-b");
+    assert_eq!(q.start_next().unwrap().0.key, "0-b");
     q.finish("0-b");
-    assert_eq!(q.start_next().unwrap().0, "0-c");
+    assert_eq!(q.start_next().unwrap().0.key, "0-c");
     q.finish("0-c");
     assert!(q.start_next().is_none());
 }
@@ -42,17 +51,17 @@ fn a_click_on_a_waiting_or_running_message_is_ignored_and_the_order_is_first_in_
 #[test]
 fn a_message_being_sent_or_without_a_key_is_never_queued() {
     let mut q = Queue::default();
-    assert!(!q.push("local-1795000000000", URL));
-    assert!(!q.push("", URL));
+    assert!(!q.push(job("local-1795000000000")));
+    assert!(!q.push(job("")));
     assert!(q.waiting.is_empty());
 }
 
 #[test]
 fn cancel_takes_a_waiting_message_out_and_stops_the_running_one() {
     let mut q = Queue::default();
-    q.push("0-a", URL);
-    q.push("0-b", URL);
-    let (_, _, flag) = q.start_next().unwrap();
+    q.push(job("0-a"));
+    q.push(job("0-b"));
+    let (_, flag) = q.start_next().unwrap();
     assert!(q.cancel("0-b"), "the waiting one");
     assert!(q.waiting.is_empty());
     assert!(!flag.load(Ordering::SeqCst));
@@ -60,14 +69,14 @@ fn cancel_takes_a_waiting_message_out_and_stops_the_running_one() {
     assert!(flag.load(Ordering::SeqCst), "its helper is told to stop");
     assert!(!q.cancel("0-c"), "no job of that key");
     // Clicked again while it is being stopped: it waits for the stop.
-    assert!(q.push("0-a", URL));
+    assert!(q.push(job("0-a")));
     assert!(
         q.start_next().is_none(),
         "the stopped job has not ended yet"
     );
     q.finish("0-a");
-    let (key, _, fresh) = q.start_next().unwrap();
-    assert_eq!(key, "0-a");
+    let (j, fresh) = q.start_next().unwrap();
+    assert_eq!(j.key, "0-a");
     assert!(!fresh.load(Ordering::SeqCst), "a new flag");
 }
 
@@ -75,22 +84,22 @@ fn cancel_takes_a_waiting_message_out_and_stops_the_running_one() {
 fn dictation_stops_the_running_job_and_puts_it_back_first_in_line() {
     let mut q = Queue::default();
     assert!(!q.preempt(), "nothing runs");
-    q.push("0-a", URL);
-    q.push("0-b", URL);
-    let (_, _, flag) = q.start_next().unwrap();
+    q.push(job("0-a"));
+    q.push(job("0-b"));
+    let (_, flag) = q.start_next().unwrap();
     assert!(q.preempt());
     assert!(flag.load(Ordering::SeqCst), "its helper is told to stop");
-    let waiting: Vec<&str> = q.waiting.iter().map(|(k, _)| k.as_str()).collect();
+    let waiting: Vec<&str> = q.waiting.iter().map(|j| j.key.as_str()).collect();
     assert_eq!(waiting, ["0-a", "0-b"], "back at the front, with its URL");
-    assert_eq!(q.waiting[0].1, URL);
+    assert_eq!(q.waiting[0].url, URL);
     assert!(!q.preempt(), "already stopped");
     // Once its helper has ended it runs again first.
     q.finish("0-a");
-    assert_eq!(q.start_next().unwrap().0, "0-a");
+    assert_eq!(q.start_next().unwrap().0.key, "0-a");
 
     // A job its Cancel is stopping is not put back.
     let mut q = Queue::default();
-    q.push("0-c", URL);
+    q.push(job("0-c"));
     q.start_next();
     q.cancel("0-c");
     assert!(!q.preempt());
@@ -119,9 +128,9 @@ async fn no_transcript_job_starts_while_dictation_holds_the_whisper_slot() {
 #[test]
 fn quitting_stops_the_running_job_and_drops_the_waiting_ones() {
     let mut q = Queue::default();
-    q.push("0-a", URL);
-    q.push("0-b", URL);
-    let (_, _, flag) = q.start_next().unwrap();
+    q.push(job("0-a"));
+    q.push(job("0-b"));
+    let (_, flag) = q.start_next().unwrap();
     q.stop_all();
     assert!(flag.load(Ordering::SeqCst));
     assert!(q.waiting.is_empty());
@@ -217,7 +226,7 @@ fn a_row_shows_the_running_job_then_a_waiting_one_then_a_failure_then_the_stored
     let row = st.row("0-a", Some(&done));
     assert_eq!((row.state, row.error.as_str()), ("failed", FAILED));
 
-    st.queue.push("0-a", URL);
+    st.queue.push(job("0-a"));
     assert_eq!(st.row("0-a", Some(&done)).state, "queued");
 
     st.queue.start_next();
@@ -724,7 +733,7 @@ async fn a_finished_job_is_stored_in_the_accounts_file_and_read_back_by_the_rows
     // A file of an account that was removed while it ran goes before the file is first opened.
     let orphan = paths.data_dir.join("transcripts-gone.sqlite");
     std::fs::write(&orphan, "x").unwrap();
-    e.speech.lock().unwrap().queue.push("0-a", URL);
+    e.speech.lock().unwrap().queue.push(job("0-a"));
     e.speech.lock().unwrap().queue.start_next();
     let done = Done {
         segments: vec![seg(0, 0, 1_500, "The build is green.")],
@@ -753,7 +762,7 @@ async fn a_finished_job_is_stored_in_the_accounts_file_and_read_back_by_the_rows
 async fn a_failed_or_cancelled_job_stores_nothing() {
     let (e, _w, _tmp, _paths) = engine_at_home();
     for key in ["0-a", "0-b"] {
-        e.speech.lock().unwrap().queue.push(key, URL);
+        e.speech.lock().unwrap().queue.push(job(key));
         e.speech.lock().unwrap().queue.start_next();
         let result = if key == "0-a" {
             Err(TOO_LONG.to_string())
@@ -789,4 +798,378 @@ async fn cancel_job_takes_a_waiting_message_out() {
         .await
         .unwrap();
     assert_eq!(e.test_speech_queue(), (vec!["0-b".to_string()], None));
+}
+
+// ---- ElevenLabs ----
+
+/// The key's host in these tests.
+const HOST: &str = HOSTS[0];
+
+/// An engine at home with ElevenLabs chosen and a key on `HOST`, its requests going to `server`,
+/// and `key` a 13 s message whose recording is made-up bytes.
+fn cloud_engine(
+    server: &Server,
+    key: &str,
+) -> (
+    Arc<Engine>,
+    crate::AppWindow,
+    tempfile::TempDir,
+    session::Paths,
+) {
+    let (e, w, tmp, paths) = engine_at_home();
+    e.test_set_cloud(Cloud::loopback(server.port));
+    e.test_choose_elevenlabs(KEY, HOST);
+    e.test_speech_audio(key, b"not really an m4a file");
+    e.test_voice_duration(key, 13_000);
+    (e, w, tmp, paths)
+}
+
+fn cloud_job(key: &str) -> Job {
+    Job::new(key, URL, SttEngine::ElevenLabs)
+}
+
+/// Runs the first waiting job to its end, as `speech_next` does, on this task.
+async fn run_next(e: &Arc<Engine>) -> Result<Option<Stored>, String> {
+    let (job, cancel) = e
+        .speech
+        .lock()
+        .unwrap()
+        .queue
+        .start_next()
+        .expect("a job waits");
+    let result = e.speech_job(&job, cancel).await;
+    e.speech_finish(&job.key, result.clone());
+    result
+}
+
+#[tokio::test]
+async fn the_engine_is_fixed_when_the_job_is_queued() {
+    let server = Server::start(|_| reply("200 OK", ANSWER));
+    let (e, _w, _tmp, _paths) = cloud_engine(&server, "0-b");
+    // Another job runs, so the click waits in the queue.
+    e.test_speech_running("0-a", 10, &[]);
+    e.speech_cmd(SpeechCmd::Transcribe {
+        key: "0-b".into(),
+        url: URL.into(),
+    })
+    .await
+    .unwrap();
+    // The setting changes while it waits.
+    e.speech_cmd(SpeechCmd::SetEngine(SttEngine::Whisper))
+        .await
+        .unwrap();
+    assert_eq!(e.stt_engine().await, SttEngine::Whisper);
+    let row = e.speech_row("0-b");
+    assert_eq!((row.state, row.engine), ("queued", "elevenlabs"));
+    assert_eq!(
+        e.speech.lock().unwrap().queue.waiting[0],
+        cloud_job("0-b"),
+        "still ElevenLabs'"
+    );
+    assert!(server.requests().is_empty(), "nothing was sent yet");
+}
+
+#[test]
+fn dictation_does_not_stop_an_elevenlabs_job() {
+    let mut q = Queue::default();
+    q.push(cloud_job("0-a"));
+    let (_, flag) = q.start_next().unwrap();
+    assert!(!q.whisper_running(), "it holds no Whisper slot");
+    assert!(!q.preempt());
+    assert!(!flag.load(Ordering::SeqCst), "it goes on");
+    assert!(q.waiting.is_empty(), "and is not put back");
+    // A Whisper job behind it waits for the slot; an ElevenLabs one would not.
+    q.push(job("0-b"));
+    assert!(q.whisper_next());
+    q.waiting.clear();
+    q.push(cloud_job("0-c"));
+    assert!(!q.whisper_next());
+}
+
+#[tokio::test]
+async fn dictation_neither_stops_nor_waits_for_an_elevenlabs_job() {
+    let (e, _w) = engine(session::Config::default());
+    e.test_speech_cloud_running("0-a", 40);
+    assert!(!e.speech_job_running(), "dictation need not wait for it");
+    e.speech_hold_for_dictation();
+    assert_eq!(e.test_speech_queue(), (vec![], Some("0-a".to_string())));
+    let row = e.speech_row("0-a");
+    assert_eq!(
+        (row.state, row.engine, row.phase),
+        ("running", "elevenlabs", "uploading")
+    );
+    assert_eq!(row.progress, 40);
+}
+
+#[tokio::test]
+async fn an_elevenlabs_transcript_is_stored_with_its_engine() {
+    let server = Server::start(|_| reply("200 OK", ANSWER));
+    let (e, _w, _tmp, _paths) = cloud_engine(&server, "0-a");
+    e.speech.lock().unwrap().queue.push(cloud_job("0-a"));
+    let stored = run_next(&e).await.unwrap().expect("a transcript");
+    assert_eq!(stored.engine, stt::db::ENGINE_ELEVENLABS);
+    assert_eq!(stored.audio_ms, 13_000, "the measured length, not a decode");
+    let posts = server.requests();
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0].host, HOST);
+    let row = e.speech_row("0-a");
+    assert_eq!((row.state, row.engine), ("done", "elevenlabs"));
+    assert!(!row.warn);
+    assert!(
+        row.whisper.iter().any(|s| s.text.contains("Deploy")),
+        "{:?}",
+        row.whisper
+    );
+    let db = TranscriptDb::open_ro(&e.transcripts_path().unwrap())
+        .unwrap()
+        .expect("the file was made");
+    assert_eq!(
+        db.get("0-a").unwrap().unwrap().engine,
+        stt::db::ENGINE_ELEVENLABS
+    );
+}
+
+#[tokio::test]
+async fn an_elevenlabs_failure_goes_on_with_whisper_and_the_row_says_why() {
+    let server = Server::start(|_| reply("402 Payment Required", NO_CREDITS));
+    let (e, _w, _tmp, _paths) = cloud_engine(&server, "0-a");
+    e.test_speech_installed(true);
+    e.speech.lock().unwrap().queue.push(cloud_job("0-a"));
+    let (job, cancel) = e.speech.lock().unwrap().queue.start_next().unwrap();
+    let result = e.speech_job(&job, cancel).await;
+    assert_eq!(
+        result,
+        Err(NO_AUDIO.to_string()),
+        "Whisper took the job (the made-up recording does not decode for it)"
+    );
+    assert_eq!(server.requests().len(), 1);
+    let note = fallback_note(Failure::NoCredit);
+    assert_eq!(
+        note,
+        "ElevenLabs: No ElevenLabs credits left. Used Whisper on this computer instead."
+    );
+    let row = e.speech_row("0-a");
+    assert_eq!(
+        (row.state, row.engine, row.phase),
+        ("running", "whisper", ""),
+        "the same job, now Whisper's"
+    );
+    assert_eq!(row.note, note);
+    e.speech_finish("0-a", result);
+    assert_eq!(e.speech_row("0-a").note, note, "kept with the outcome");
+}
+
+#[tokio::test]
+async fn without_whisper_an_elevenlabs_failure_fails_the_row_with_the_reason() {
+    let server = Server::start(|_| reply("402 Payment Required", NO_CREDITS));
+    let (e, _w, _tmp, _paths) = cloud_engine(&server, "0-a");
+    e.speech.lock().unwrap().queue.push(cloud_job("0-a"));
+    let result = run_next(&e).await;
+    assert_eq!(result, Err(Failure::NoCredit.text().to_string()));
+    let row = e.speech_row("0-a");
+    assert_eq!(
+        (row.state, row.error.as_str(), row.note.as_str()),
+        ("failed", "No ElevenLabs credits left.", "")
+    );
+}
+
+#[tokio::test]
+async fn while_dictation_holds_whisper_the_fallback_waits_at_the_front_of_the_queue() {
+    let server = Server::start(|_| reply("500 Internal Server Error", "{}"));
+    let (e, _w, _tmp, _paths) = cloud_engine(&server, "0-a");
+    e.test_speech_installed(true);
+    e.speech.lock().unwrap().queue.push(cloud_job("0-a"));
+    let (job, cancel) = e.speech.lock().unwrap().queue.start_next().unwrap();
+    e.speech_hold_for_dictation();
+    assert_eq!(e.speech_job(&job, cancel).await, Ok(None));
+    let st = e.speech.lock().unwrap();
+    assert_eq!(
+        st.queue.waiting[0],
+        Job::new("0-a", URL, SttEngine::Whisper),
+        "it runs with Whisper once dictation ends"
+    );
+    assert_eq!(
+        st.notes.get("0-a").map(String::as_str),
+        Some(fallback_note(Failure::Server(500)).as_str())
+    );
+}
+
+#[tokio::test]
+async fn during_a_cool_off_the_next_job_goes_straight_to_whisper() {
+    let server = Server::start(|_| reply("402 Payment Required", NO_CREDITS));
+    let (e, _w, _tmp, _paths) = cloud_engine(&server, "0-a");
+    e.test_speech_audio("0-b", b"not an m4a file either");
+    e.test_voice_duration("0-b", 9_000);
+    e.test_speech_installed(true);
+    for key in ["0-a", "0-b"] {
+        e.speech.lock().unwrap().queue.push(cloud_job(key));
+        assert_eq!(
+            run_next(&e).await,
+            Err(NO_AUDIO.to_string()),
+            "{key}: Whisper took it"
+        );
+        assert_eq!(e.speech_row(key).note, fallback_note(Failure::NoCredit));
+    }
+    assert_eq!(server.requests().len(), 1, "the second job sent nothing");
+}
+
+#[tokio::test]
+async fn transcribe_again_replaces_the_stored_text_only_with_a_transcript() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let n = calls.clone();
+    // Busy first (no cool-off), then a transcript.
+    let server = Server::start(move |_| {
+        if n.fetch_add(1, Ordering::SeqCst) == 0 {
+            reply("429 Too Many Requests", "{}")
+        } else {
+            reply("200 OK", ANSWER)
+        }
+    });
+    let (e, _w, _tmp, _paths) = cloud_engine(&server, "0-a");
+    // Whisper is installed, but "Transcribe again" never falls back to it.
+    e.test_speech_installed(true);
+    e.test_speech_stored("0-a", 0.9, &[(0, "Whisper heard this.", false)]);
+    let again = || Job {
+        again: true,
+        ..cloud_job("0-a")
+    };
+
+    // The command queues the engine other than the stored text's. Another job runs, so it waits.
+    e.test_speech_running("0-z", 0, &[]);
+    e.speech_cmd(SpeechCmd::TranscribeAgain {
+        key: "0-a".into(),
+        url: URL.into(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(e.speech.lock().unwrap().queue.waiting[0], again());
+    e.speech.lock().unwrap().queue.running = None;
+
+    // ElevenLabs is busy: the text stays and the row says why.
+    assert_eq!(run_next(&e).await, Err(Failure::Busy.text().to_string()));
+    let row = e.speech_row("0-a");
+    assert_eq!((row.state, row.engine), ("done", "whisper"));
+    assert_eq!(row.whisper, [segment_data("Whisper heard this.", false, 0)]);
+    assert_eq!(row.note, format!("{} {KEPT}", Failure::Busy.text()));
+
+    // A transcript replaces it.
+    e.speech.lock().unwrap().queue.push(again());
+    run_next(&e).await.unwrap().expect("a transcript");
+    let row = e.speech_row("0-a");
+    assert_eq!((row.state, row.engine), ("done", "elevenlabs"));
+    assert!(
+        row.whisper.iter().any(|s| s.text.contains("Deploy")),
+        "{:?}",
+        row.whisper
+    );
+    let db = TranscriptDb::open_ro(&e.transcripts_path().unwrap())
+        .unwrap()
+        .expect("the file was made");
+    assert_eq!(
+        db.get("0-a").unwrap().unwrap().engine,
+        stt::db::ENGINE_ELEVENLABS
+    );
+}
+
+#[tokio::test]
+async fn transcribe_again_needs_the_other_engine_set_up() {
+    let (e, _w, _tmp, _paths) = engine_at_home();
+    e.test_speech_stored_elevenlabs("0-a", &[(0, "ElevenLabs heard this.")]);
+    e.test_speech_stored("0-b", 0.9, &[(0, "Whisper heard this.", false)]);
+    e.test_speech_running("0-z", 0, &[]);
+    for key in ["0-a", "0-b"] {
+        e.speech_cmd(SpeechCmd::TranscribeAgain {
+            key: key.into(),
+            url: URL.into(),
+        })
+        .await
+        .unwrap();
+    }
+    assert_eq!(
+        e.test_speech_queue().0,
+        Vec::<String>::new(),
+        "neither Whisper nor ElevenLabs is set up"
+    );
+    e.test_speech_installed(true);
+    e.speech_cmd(SpeechCmd::TranscribeAgain {
+        key: "0-a".into(),
+        url: URL.into(),
+    })
+    .await
+    .unwrap();
+    let st = e.speech.lock().unwrap();
+    assert_eq!(
+        st.queue.waiting[0],
+        Job {
+            again: true,
+            ..Job::new("0-a", URL, SttEngine::Whisper)
+        }
+    );
+}
+
+#[tokio::test]
+async fn an_answer_after_cancel_is_dropped_and_nothing_is_stored() {
+    let flag: Arc<std::sync::Mutex<Option<Arc<AtomicBool>>>> = Arc::default();
+    let slot = flag.clone();
+    // The user cancels while ElevenLabs works; its answer still comes.
+    let server = Server::start(move |_| {
+        if let Some(cancel) = slot.lock().unwrap().as_ref() {
+            cancel.store(true, Ordering::SeqCst);
+        }
+        reply("200 OK", ANSWER)
+    });
+    let (e, _w, _tmp, _paths) = cloud_engine(&server, "0-a");
+    e.speech.lock().unwrap().queue.push(cloud_job("0-a"));
+    let (job, cancel) = e.speech.lock().unwrap().queue.start_next().unwrap();
+    *flag.lock().unwrap() = Some(cancel.clone());
+    let result = e.speech_job(&job, cancel).await;
+    assert_eq!(result, Ok(None));
+    e.speech_finish("0-a", result);
+    assert_eq!(server.requests().len(), 1, "the request went out");
+    assert_eq!(e.speech_row("0-a").state, "none");
+    assert!(
+        !e.transcripts_path().unwrap().exists(),
+        "nothing was stored"
+    );
+}
+
+#[test]
+fn an_elevenlabs_answer_is_stored_with_neutral_numbers_and_no_marks() {
+    let text = CloudText {
+        segments: vec![seg(0, 120, 1_500, "The build is green.")],
+        speech_ms: 1_200,
+        text: "The build is green.".into(),
+        host: HOST.into(),
+    };
+    let want = Stored {
+        object_id: "0-a".into(),
+        status: Status::Done,
+        model: "scribe_v3".into(),
+        helper_version: String::new(),
+        created_ms: 7,
+        audio_ms: 13_000,
+        speech_ms: 1_200,
+        mean_p: 1.0,
+        wall_ms: 4_000,
+        engine: stt::db::ENGINE_ELEVENLABS.into(),
+        segments: vec![StoredSegment {
+            idx: 0,
+            t0_ms: 120,
+            t1_ms: 1_500,
+            text: "The build is green.".into(),
+            p: 1.0,
+            no_speech: 0.0,
+            low: false,
+        }],
+    };
+    assert_eq!(cloud_stored("0-a", &text, 13_000, 4_000, 7), want);
+    let silent = CloudText {
+        segments: vec![],
+        speech_ms: 0,
+        ..text
+    };
+    assert_eq!(
+        cloud_stored("0-a", &silent, 13_000, 4_000, 7).status,
+        Status::NoSpeech
+    );
 }
