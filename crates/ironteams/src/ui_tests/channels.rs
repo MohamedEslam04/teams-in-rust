@@ -39,6 +39,11 @@ fn row(
 
 /// The tech channel with a post that has `replies` replies, and a second post without any.
 fn channel_harness(replies: usize) -> Harness {
+    channel_harness_with(replies, |_| ())
+}
+
+/// [`channel_harness`] with more rows stored before the channel opens.
+fn channel_harness_with(replies: usize, more: impl FnOnce(&Store)) -> Harness {
     let store = Store::open_in_memory().unwrap();
     demo::seed(&store, teams_proto::time::now_ms()).unwrap();
     let other = "8:orgid:00000000-0000-0000-0000-000000000003";
@@ -74,6 +79,7 @@ fn channel_harness(replies: usize) -> Harness {
             json!({}),
         ))
         .unwrap();
+    more(&store);
     let h = Harness::with_store(store);
     h.runner()(Cmd::SelectChannel(TECH.into(), TECH_TITLE.into()));
     h
@@ -1010,6 +1016,100 @@ fn the_posts_menu_puts_new_posts_at_the_top() {
     // And back.
     h.runner()(Cmd::Channels(ChannelCmd::Order(false)));
     assert_eq!(post_ids(&h.app), vec!["1000", "2000"]);
+}
+
+/// The author filter of the Posts tab: Sara started posts 1000 and 2000 (and I replied to the
+/// first), I started post 3000.
+fn author_harness() -> Harness {
+    channel_harness_with(1, |store| {
+        store
+            .upsert_message(&row("3000", None, demo::ME, "Me", "My own post", json!({})))
+            .unwrap();
+    })
+}
+
+#[test]
+fn the_author_filter_shows_only_the_posts_a_person_started() {
+    let h = author_harness();
+    let log = wire(&h);
+    let sara = "8:orgid:00000000-0000-0000-0000-000000000003";
+    assert_eq!(post_ids(&h.app), vec!["1000", "2000", "3000"]);
+    assert_eq!(cs(&h.app).get_author_filter(), "");
+    // The list offers the people whose posts are loaded, not me.
+    let people: Vec<_> = cs(&h.app)
+        .get_authors()
+        .iter()
+        .map(|a| (a.mri.to_string(), a.name.to_string()))
+        .collect();
+    assert_eq!(people, vec![(sara.to_string(), "Sara Hassan".to_string())]);
+
+    // My posts: only the one I started, not the post I replied to.
+    click(&first(&h.app, "Filter posts"));
+    click(&first(&h.app, "My posts"));
+    assert_eq!(*log.borrow(), vec!["filter-author me"]);
+    assert_eq!(post_ids(&h.app), vec!["3000"]);
+    assert!(cs(&h.app).get_posts().row_data(0).unwrap().post.mine);
+    assert_eq!(cs(&h.app).get_author_filter(), "me");
+
+    // A person from the list.
+    h.runner()(Cmd::Channels(ChannelCmd::FilterAuthor(sara.into())));
+    assert_eq!(post_ids(&h.app), vec!["1000", "2000"]);
+    assert_eq!(cs(&h.app).get_author_filter_name(), "Sara Hassan");
+    // My own MRI is "my posts".
+    h.runner()(Cmd::Channels(ChannelCmd::FilterAuthor(demo::ME.into())));
+    assert_eq!(cs(&h.app).get_author_filter(), "me");
+
+    // The × on the active filter clears it.
+    click(&first(&h.app, "Show all posts"));
+    assert_eq!(log.borrow().last().unwrap(), "filter-author ");
+    assert_eq!(post_ids(&h.app), vec!["1000", "2000", "3000"]);
+    assert!(find_label(&h.app, "Show all posts").is_empty());
+}
+
+#[test]
+fn a_filter_that_hides_every_loaded_post_says_so_and_offers_older_posts() {
+    // Only Sara posted: nothing of mine is loaded.
+    let h = channel_harness(0);
+    assert!(find_label(&h.app, "Load older posts").is_empty());
+    h.runner()(Cmd::Channels(ChannelCmd::FilterAuthor("me".into())));
+    assert!(post_ids(&h.app).is_empty());
+    assert!(!find_label(&h.app, "No posts by you yet").is_empty());
+    assert!(!find_label(&h.app, "Load older posts").is_empty());
+    assert!(
+        find_label(
+            &h.app,
+            "No posts yet. Start the conversation with Post in channel."
+        )
+        .is_empty()
+    );
+    h.runner()(Cmd::Channels(ChannelCmd::FilterAuthor("".into())));
+    assert_eq!(post_ids(&h.app), vec!["1000", "2000"]);
+    assert!(find_label(&h.app, "Load older posts").is_empty());
+}
+
+#[test]
+fn the_author_filter_ends_when_another_conversation_is_shown() {
+    let h = author_harness();
+    h.runner()(Cmd::Channels(ChannelCmd::FilterAuthor("me".into())));
+    assert_eq!(post_ids(&h.app), vec!["3000"]);
+    h.select(NOTES);
+    h.runner()(Cmd::SelectChannel(TECH.into(), TECH_TITLE.into()));
+    assert_eq!(cs(&h.app).get_author_filter(), "");
+    assert_eq!(post_ids(&h.app), vec!["1000", "2000", "3000"]);
+}
+
+#[test]
+fn my_posts_have_an_accent_bar_and_a_tinted_card() {
+    let h = author_harness();
+    let cards = post_cards(&h.app);
+    assert_eq!(cards.len(), 3);
+    // One bar, on the card of my post (the last), hugging its left edge.
+    let bars: Vec<_> = ElementHandle::find_by_element_id(&h.app, "PostCard::mine-bar").collect();
+    assert_eq!(bars.len(), 1, "only my post has the bar");
+    let (bar, card) = (&bars[0], &cards[2]);
+    assert!(bar.absolute_position().x < card.absolute_position().x + 6.);
+    assert!(bar.absolute_position().y > card.absolute_position().y);
+    assert!(bar.size().height < card.size().height);
 }
 
 #[test]

@@ -1200,6 +1200,9 @@ impl Engine {
             let land = jump.map(|i| out[i].id.clone());
             self.render_posts(&conv, &rows, &out, land.as_deref());
         } else {
+            if !is_channel {
+                self.clear_author_filter();
+            }
             self.ui.posts_inactive();
         }
         let mode = {
