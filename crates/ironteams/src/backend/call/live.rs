@@ -182,6 +182,40 @@ async fn next_state(next: &mut Option<NextMedia>) -> Option<MediaState> {
     }
 }
 
+/// The media of a multi-party call's ring answered as a meeting participant
+/// ([`calling::incoming::AnswerAs::Participant`]): a meeting join's lines (the gallery, camera,
+/// sharing and data lines), so the answer to the media server's offer keeps them as a meeting's
+/// media restart keeps them ([`restart_options`]).
+pub fn participant_media_options() -> MediaOptions {
+    media_options(true, true)
+}
+
+/// What the ended screen of a group call says when the media servers refused our declared video
+/// lines: the call cannot be rejoined from here (no join is known for a group chat's call), and
+/// the next group call is answered with audio.
+pub const GROUP_VIDEO_REFUSED: &str =
+    "The call didn't accept video from IronTeams and ended. Join it again from the chat; calls answered from now on use audio only.";
+
+/// What the call says when `presenter` shares but this call has no open sharing line to show it.
+pub(crate) fn share_unavailable_text(presenter: &str) -> String {
+    format!(
+        "{presenter} is presenting, but this call isn't sending the shared screen to IronTeams. Open the call in Teams on the web to see it."
+    )
+}
+
+/// A multi-party call's ring answered as a meeting participant: the call runs as a meeting's
+/// does (gallery and sharing subscriptions, camera and share through `UpdateMediaDescriptions`,
+/// the roster), not as a 1:1 call's.
+#[derive(Debug, Clone, Default)]
+pub struct Participating {
+    /// The group chat the call belongs to, when the ring named it.
+    pub thread: Option<String>,
+    /// The video lines our acceptance declared (empty after an audio acceptance).
+    pub declared: Vec<String>,
+    /// The media server's offer we answered: its lines' stream ids.
+    pub offer: Option<String>,
+}
+
 /// How [`Call::run`] ended, for the join loop ([`run_meeting`]).
 pub(super) enum Outcome {
     /// Over: we left, or the ended screen shows why the call ended.

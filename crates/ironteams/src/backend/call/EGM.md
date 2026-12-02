@@ -107,6 +107,8 @@ Files:
 - `[share.rs:Share::pick_via]` no-op when already picking or sharing; picker always ShareKind::Any (sharing never asks for control; control is asked on grant via ask_input)
 - `[camera.rs:Camera::start]` clears `opening` first; errors if media has no main-video sender (video_sender(ROLE) None)
 - `[model_state.rs:CallModel::adopted]` returns false (no state change) when a call is already active; otherwise resets model to Phase::Connected
+- `[global.rs:CallManager::adopt]` a group call (`Some(live::Participating)`, a multi-party ring answered as a meeting participant) runs with `meeting: true`, its declared mids and the offer's stream ids, and the window's `chat_id` is the group chat; roster updates received while answering (`early`) seed the roster. Its end by video refusal remembers the refusal (later rings answer audio only) and shows `GROUP_VIDEO_REFUSED`; a drop shows the ending (no rejoin is known for a group chat's call)
+- `[live/run.rs]` a presenter with no open sharing line (`RemoteVideo::can_show_share` false) gets a notice (`share_unavailable_text`) instead of a stage waiting for good
 - `[remote_control.rs:ECHO]` a key within 300 ms of an injected key is treated as its echo and does not take control back (Escape twice still does)
 - `[share.rs:GRANT_WAIT]` 5s wait for meeting content-sharing grant, then ShareMsg::GrantTimeout (marked UNVERIFIED)
 - `[camera.rs:self_view]` only the self-view/preview is mirrored; sent video is never mirrored

@@ -204,7 +204,12 @@ pub(super) async fn join_meeting(
     Ok((call, events, pushes))
 }
 
-/// Runs a connected direct call handed over by the ringing flows.
+/// Runs a connected call handed over by the ringing flows: a 1:1 call, or (`group`) a multi-party
+/// call whose ring was answered as a meeting participant. `early`: the roster updates that came
+/// while the ring was being answered (the first ones list who is already in the call; before
+/// 2026-12-02 they were dropped, and a group call showed only the people who changed something
+/// later).
+#[allow(clippy::too_many_arguments)]
 pub fn adopt(
     hub: Arc<Hub>,
     session: CallSession,
@@ -213,6 +218,8 @@ pub fn adopt(
     events: MediaEvents,
     opts: JoinOptions,
     sink: EventSink,
+    group: Option<Participating>,
+    early: Vec<serde_json::Value>,
 ) -> Box<dyn CallHandle> {
     let (tx, rx) = mpsc::unbounded_channel();
     let pushes = hub.add_session(session.callbacks.session_id());
@@ -233,8 +240,21 @@ pub fn adopt(
             .get(calling::signaling::bodies::CONVERSATION_CONTROLLER)
             .unwrap_or_default()
             .to_owned();
+        let meeting = group.is_some();
+        let group = group.unwrap_or_default();
+        let mut roster = Roster::default();
+        for delta in &early {
+            roster.apply(delta);
+        }
+        tracing::info!(
+            meeting,
+            declared = ?group.declared,
+            early_roster_updates = early.len(),
+            people = roster.participants().len(),
+            "answered call adopted"
+        );
         let mut call = Call {
-            hub,
+            hub: hub.clone(),
             ngc,
             s: session,
             links,
@@ -242,29 +262,50 @@ pub fn adopt(
             media,
             ice: vec![],
             answered: true,
-            roster: Roster::default(),
+            roster,
             controls: Controls::default(),
-            meeting: false,
+            meeting,
             video_lines: true,
-            declared: Vec::new(),
+            declared: group.declared,
             keep_alive: None,
             reoffers: Reoffers::default(),
             next: None,
             transferring: None,
             link: Link::Connected,
             share: Share::default(),
-            bots: Bots::new(None, false),
+            bots: Bots::new(group.thread, meeting),
             camera: Camera::default(),
             video: RemoteVideo::default(),
             control: RemoteControl::default(),
         };
-        // A direct call's sharing line shows the other side's screen (no subscription).
-        call.video
-            .negotiated(&call.media, "", remote_video::Phase::Direct)
-            .await;
+        match group.offer.as_deref().filter(|_| meeting) {
+            // The media server's offer names each line's stream ids: the gallery and the shared
+            // screen are subscribed as in a meeting.
+            Some(offer) => {
+                call.video
+                    .negotiated(&call.media, offer, remote_video::Phase::Join)
+                    .await
+            }
+            // A direct call's sharing line shows the other side's screen (no subscription).
+            None => {
+                call.video
+                    .negotiated(&call.media, "", remote_video::Phase::Direct)
+                    .await
+            }
+        }
         call.start_keep_alive(None);
         let mut rx = rx;
-        call.run(events, pushes, opts, sink, &mut rx, vec![]).await;
+        match call.run(events, pushes, opts, sink.clone(), &mut rx, vec![]).await {
+            Outcome::Over => {}
+            // No join is known for a group chat's call, so neither is redone here: the ended
+            // screen says what happened.
+            Outcome::VideoRefused => {
+                tracing::info!("the group call refused our video lines; next rings answer audio only");
+                hub.video.remember_refusal();
+                sink.send(Event::Ended(GROUP_VIDEO_REFUSED.into()));
+            }
+            Outcome::Dropped { ending, .. } => sink.send(Event::Ended(ending.text().to_owned())),
+        }
     });
     Box::new(LiveHandle(tx))
 }

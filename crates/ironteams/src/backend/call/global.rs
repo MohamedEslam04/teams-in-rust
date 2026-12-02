@@ -89,10 +89,19 @@ impl CallManager {
         }
     }
 
-    /// The entry point for a connected 1:1 call (answered or placed by the ringing flows): the
-    /// manager runs it from here on (keepAlive, roster, controls, audio through cpal with echo
+    /// No media server refused our declared video lines in this session: a group call's ring
+    /// may be answered as a meeting participant.
+    pub fn video_allowed(&self) -> bool {
+        self.hub.video_allowed()
+    }
+
+    /// The entry point for a connected call answered or placed by the ringing flows: the manager
+    /// runs it from here on (keepAlive, roster, controls, audio through cpal with echo
     /// cancellation, leave). Needs a tokio runtime. `current`: what happens to the call in
-    /// progress (call waiting). Errors while another call runs.
+    /// progress (call waiting). `group`: a multi-party call's ring answered as a meeting
+    /// participant, run as a meeting is, its window the group chat's. `early`: roster updates that
+    /// came while the ring was answered. Errors while another call runs.
+    #[allow(clippy::too_many_arguments)]
     pub fn adopt(
         &self,
         session: calling::signaling::CallSession,
@@ -101,6 +110,8 @@ impl CallManager {
         events: calling::media::MediaEvents,
         kind: CallKind,
         current: Option<CurrentCall>,
+        group: Option<live::Participating>,
+        early: Vec<Value>,
     ) -> anyhow::Result<()> {
         // Call waiting: the call in progress goes on hold (or ends) only now that the new one is
         // answered, so a failed answer leaves it untouched.
@@ -108,15 +119,23 @@ impl CallManager {
             self.make_room(c);
         }
         let (hub, shared) = (self.hub.clone(), self.shared.clone());
-        let mut parts = Some((session, links, media, events));
+        let chat = group.as_ref().and_then(|g| g.thread.clone());
+        let mut parts = Some((session, links, media, events, group, early));
         let adopted = self.adopt_handle(kind, |sink| {
-            let (session, links, media, events) = parts.take().expect("taken once");
+            let (session, links, media, events, group, early) =
+                parts.take().expect("taken once");
             let mut opts = shared.model.lock().unwrap().options();
             opts.camera = camera::take_accept_with_video();
-            live::adopt(hub, session, links, media, events, opts, sink)
+            live::adopt(hub, session, links, media, events, opts, sink, group, early)
         });
+        // A group call's window is its group chat's: Chat opens it, its header shows the call as
+        // ours, and the People panel lists its members.
+        if adopted && let Some(chat) = chat {
+            self.shared.model.lock().unwrap().chat_id = chat;
+            self.shared.push();
+        }
         if !adopted {
-            if let Some((_, _, media, _)) = parts {
+            if let Some((_, _, media, ..)) = parts {
                 tokio::spawn(async move {
                     let _ = media.close().await;
                 });
