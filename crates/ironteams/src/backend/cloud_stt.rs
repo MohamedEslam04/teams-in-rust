@@ -543,12 +543,12 @@ impl Cloud {
     ) -> Result<(u16, Vec<u8>), Step> {
         let total = call.payload.len();
         let report = |shown: &mut Option<u8>| {
-            if total > 0 {
-                let pct = (sent.load(Ordering::Relaxed).min(total) * 100 / total) as u8;
-                if *shown != Some(pct) {
-                    *shown = Some(pct);
-                    (call.progress)(pct);
-                }
+            // A GET has no upload to report.
+            if let Some(pct) = (sent.load(Ordering::Relaxed).min(total) * 100).checked_div(total)
+                && *shown != Some(pct as u8)
+            {
+                *shown = Some(pct as u8);
+                (call.progress)(pct as u8);
             }
         };
         let mut send = std::pin::pin!(request.send());
