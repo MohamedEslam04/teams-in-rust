@@ -504,6 +504,9 @@ pub struct PreviewData {
     pub id: String,
     pub title: String,
     pub location: String,
+    /// The conversation a reply goes to (the channel itself for a channel post): the reply box's
+    /// @mention scope.
+    pub conv: String,
     /// Channel posts get an inline reply box.
     pub is_channel: bool,
     pub loading: bool,

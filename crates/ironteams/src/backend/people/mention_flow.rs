@@ -5,7 +5,7 @@ impl Engine {
 
     /// An `@query` typed in a message box: the open chat's composer (`q` is the query), or another
     /// box naming the conversation it sends to ([`scoped_query`]; an empty conversation is the
-    /// open chat).
+    /// open chat; [`mentions::NEW_CHAT_CONV`]: the people picked in New chat's To: field).
     pub(super) async fn mention_query(self: &Arc<Self>, q: String) -> anyhow::Result<()> {
         let (conv, q) = match scoped_query(&q) {
             Some((_, conv, query)) if !conv.is_empty() => (Some(conv.to_owned()), query.to_owned()),
@@ -54,6 +54,12 @@ impl Engine {
                 }
             }
             ConvKind::Notes => list.push(person(&self.me, self.my_name.clone())),
+            // New chat's first message: the chat does not exist yet (no row, so a group), and the
+            // people it will have are the ones picked in To:.
+            ConvKind::Group if conv == mentions::NEW_CHAT_CONV => {
+                let to = self.people.lock().unwrap().new_chat.to.clone();
+                list.extend(to.iter().map(|x| person(&x.mri, x.display_name.clone())));
+            }
             ConvKind::Group | ConvKind::OneOnOne => {
                 let members = self.ensure_members(&conv).await;
                 self.resolve_names(&members).await;

@@ -36,6 +36,10 @@ fn commands_parse_by_name() {
         Some(PeopleCmd::MentionQuery("sa".into()))
     );
     assert_eq!(
+        PeopleCmd::parse("mention-drop", "toast"),
+        Some(PeopleCmd::MentionDrop("toast".into()))
+    );
+    assert_eq!(
         PeopleCmd::parse("add-history", "on"),
         Some(PeopleCmd::AddHistory(true))
     );

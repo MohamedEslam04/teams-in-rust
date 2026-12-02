@@ -260,14 +260,12 @@ impl Engine {
         let id = self.open_with(&picked, &name, true).await?;
         self.people.lock().unwrap().new_chat = NewChat::default();
         self.push_new_chat(false);
-        let item = self.new_outbox_item(
-            id,
-            OutboxKind::Text,
-            render::text_to_teams_html(&text),
-            None,
-            None,
-            None,
-        );
+        // The first message carries the mentions picked among the people of To:.
+        let picks = self.take_box_mentions(mentions::NEW_CHAT_BOX);
+        let (html, prepared) =
+            mentions::html_with_mentions(&text, &picks, render::text_to_teams_html);
+        let mut item = self.new_outbox_item(id, OutboxKind::Text, html, None, None, None);
+        item.mentions = mentions::property(&prepared);
         self.enqueue(item)?;
         self.flush_outbox(false).await;
         Ok(())

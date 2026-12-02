@@ -1,10 +1,12 @@
 //! Message menu actions: copy link, save, pin, mark as unread, forward and multi-select.
 
+use super::mentions::{self, Entry};
 use super::{Engine, ForwardState};
 use crate::data::{ReactorData, RecipientData, color_for, initials};
 use serde_json::Value;
 use std::sync::Arc;
 use store::{ConvFilter, ConvKind, MessageRow, SavedMessage, UserRow};
+use teams_proto::mentions::MentionKind;
 use teams_proto::time::now_ms;
 
 /// Teams forwards at most this many messages in one request.
@@ -12,6 +14,18 @@ pub(super) const MAX_FORWARD: usize = 5;
 
 /// Rows the forward dialog lists before the user narrows the search.
 const RECIPIENT_LIMIT: usize = 40;
+
+/// The picks of Forward's note that go out with it: all of them for one target, only the people
+/// for several (the other kinds name something in one conversation).
+fn forward_mentions(picked: Vec<Entry>, targets: usize) -> Vec<Entry> {
+    if targets == 1 {
+        return picked;
+    }
+    picked
+        .into_iter()
+        .filter(|e| e.kind == MentionKind::Person)
+        .collect()
+}
 
 /// Link that opens a message in Teams ("Copy message link").
 ///
@@ -208,6 +222,8 @@ impl Engine {
 
     /// Opens the forward state for one message, or for the ticked messages when `id` is `None`.
     pub(super) fn forward_begin(&self, id: Option<String>) -> anyhow::Result<()> {
+        // A new dialog starts with a clean note: nothing picked in an earlier one.
+        self.take_box_mentions(mentions::FORWARD_BOX);
         {
             let mut v = self.view.lock().unwrap();
             let ids = match id {
@@ -290,6 +306,24 @@ impl Engine {
         Ok(())
     }
 
+    /// The note of a forward as HTML (`None` when blank) and its mentions: the ones picked in the
+    /// note's box ([`mentions::FORWARD_BOX`]), used up. Everyone, team, channel and tag mentions
+    /// belong to one conversation, so with several targets only people are kept (a person's id means
+    /// the same in every chat); the others stay plain `@Name` text.
+    fn forward_note(&self, note: &str, targets: usize) -> (Option<String>, mentions::Prepared) {
+        let picked = forward_mentions(self.take_box_mentions(mentions::FORWARD_BOX), targets);
+        let (html, prepared) =
+            mentions::html_with_mentions(note.trim(), &picked, render::text_to_teams_html);
+        ((!note.trim().is_empty()).then_some(html), prepared)
+    }
+
+    /// Tests: [`Engine::forward_note`], with the HTML and how many mentions it carries.
+    #[cfg(test)]
+    pub(crate) fn test_forward_note(&self, note: &str, targets: usize) -> (Option<String>, usize) {
+        let (html, prepared) = self.forward_note(note, targets);
+        (html, prepared.mentions.len())
+    }
+
     pub(super) async fn forward_send(self: &Arc<Self>, note: &str) -> anyhow::Result<()> {
         let Some((ids, targets)) = self
             .view
@@ -315,10 +349,17 @@ impl Engine {
         };
         let source = target_of(first);
         let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
-        let note_html = (!note.trim().is_empty()).then(|| render::text_to_teams_html(note.trim()));
+        let (note_html, prepared) = self.forward_note(note, targets.len());
         let results = self
             .client
-            .forward(&source, &ids, &targets, note_html.as_deref(), &self.my_name)
+            .forward_with_mentions(
+                &source,
+                &ids,
+                &targets,
+                note_html.as_deref(),
+                &self.my_name,
+                &prepared.mentions,
+            )
             .await?;
         let ok = results.iter().filter(|r| r.status / 100 == 2).count();
         {
@@ -418,6 +459,23 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn several_forward_targets_keep_only_the_people_mentions() {
+        let entry = |mri: &str, kind| Entry {
+            mri: mri.into(),
+            name: mri.into(),
+            kind,
+        };
+        let picked = vec![
+            entry("8:orgid:a", MentionKind::Person),
+            entry("19:chat@thread.v2", MentionKind::Everyone),
+        ];
+        assert_eq!(forward_mentions(picked.clone(), 1).len(), 2);
+        let several = forward_mentions(picked, 2);
+        assert_eq!(several.len(), 1);
+        assert_eq!(several[0].mri, "8:orgid:a");
+    }
 
     #[test]
     fn chat_link_has_the_chat_context() {

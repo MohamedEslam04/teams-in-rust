@@ -5,6 +5,9 @@ use super::*;
 pub enum PeopleCmd {
     MentionQuery(String),
     MentionPick(String),
+    /// A box's picked mentions are no longer wanted (its text was cleared, or it moved to another
+    /// conversation): the argument is the box name.
+    MentionDrop(String),
     NewChatOpen,
     NewChatClose,
     NewChatQuery(String),
@@ -52,6 +55,7 @@ impl PeopleCmd {
         Some(match name {
             "mention-query" => PeopleCmd::MentionQuery(a),
             "mention-pick" => PeopleCmd::MentionPick(a),
+            "mention-drop" => PeopleCmd::MentionDrop(a),
             "new-chat-open" => PeopleCmd::NewChatOpen,
             "new-chat-close" => PeopleCmd::NewChatClose,
             "new-chat-query" => PeopleCmd::NewChatQuery(a),
