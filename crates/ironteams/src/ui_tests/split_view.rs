@@ -396,6 +396,13 @@ fn the_split_box_sends_its_importance_and_never_to_the_open_chat() {
 
 // ---- the pop-out window's message box: the same composer, in a window with globals of its own ----
 
+/// Lets the window run its timers and layout for a few frames.
+fn settle() {
+    for _ in 0..4 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+}
+
 fn open_popout(h: &Harness, conv: &str) -> crate::ChatWindow {
     h.app
         .global::<MediaStore>()
