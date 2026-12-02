@@ -211,7 +211,11 @@ impl Engine {
         if at_ms <= now_ms() {
             return Err(refuse("Pick a time in the future"));
         }
-        let prepared = {
+        // The thread panel's box schedules a reply in its thread (`innerThreadId` is
+        // `<channel>;messageid=<root>`), with the mentions picked in it.
+        let prepared = if to.as_deref().is_some_and(super::channels::is_thread_box) {
+            mentions::prepare(&text, &self.take_box_mentions(super::channels::THREAD_BOX))
+        } else {
             let mut p = self.people.lock().unwrap();
             let prepared = mentions::prepare(&text, &p.entries);
             p.entries.clear();

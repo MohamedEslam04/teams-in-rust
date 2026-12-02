@@ -625,6 +625,13 @@ impl RemoteVideo {
         std::mem::replace(&mut self.own_share, on) != on
     }
 
+    /// The negotiation left us a sharing line someone else's screen can arrive on. None when the
+    /// media server closed it (live 2026-12-02: a group chat's call answered as a 1:1 call, whose
+    /// re-offer closed every video line; the stage waited for the shared screen for good).
+    pub fn can_show_share(&self) -> bool {
+        lock(&self.routes).share.is_some()
+    }
+
     /// The presenter's name when it changed since last told: someone else in the roster shares
     /// a screen, or the roster names them the content-sharing session's presenter
     /// (`contentSharing`, UNVERIFIED) before their stream sends (empty: nobody).

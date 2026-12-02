@@ -755,6 +755,15 @@ impl UiHandle {
             g.set_speech_installed(view.installed);
             g.set_speech_can_download(view.can_download);
             g.set_speech_transcript_count(view.transcript_count);
+            g.set_speech_engine(s(if view.engine.is_empty() {
+                "whisper".into()
+            } else {
+                view.engine
+            }));
+            g.set_speech_key_saved(view.key_saved);
+            g.set_speech_key_status(s(view.key_status));
+            g.set_speech_key_busy(view.key_busy);
+            g.set_speech_notice_needed(view.notice_needed);
         });
     }
 

@@ -282,6 +282,43 @@ impl Answering {
 /// `caller-answer`) are SDPs.
 pub type Observe<'a> = &'a (dyn Fn(&str, &str) + Send + Sync);
 
+/// How a ring is answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AnswerAs {
+    /// A 1:1 call: `Audio`, and our video lines only receive until a re-offer.
+    #[default]
+    Direct,
+    /// A multi-party call (a group chat's call; [`crate::invitation::is_multi_party`]): accepted
+    /// as a meeting join is made, `Audio` and `ScreenViewer` with our answer's send-capable video
+    /// lines declared receive-only, so the media server keeps video and sharing for us. When the
+    /// service refuses that acceptance, it is accepted once more as [`AnswerAs::Direct`] accepts
+    /// (audio). UNVERIFIED live.
+    Participant,
+}
+
+impl AnswerAs {
+    fn modalities(self) -> &'static [Modality] {
+        match self {
+            AnswerAs::Direct => &[Modality::Audio],
+            AnswerAs::Participant => &[Modality::Audio, Modality::ScreenViewer],
+        }
+    }
+}
+
+/// A ring answered: what the call manager runs the call with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Answered {
+    /// The call's links.
+    pub links: Links,
+    /// The video lines our acceptance declared (`mediaDescriptions`); empty when it declared
+    /// none (a 1:1 call, or the audio acceptance after a refusal). Only these may later be
+    /// switched to send (camera, share) with `UpdateMediaDescriptions`.
+    pub declared: Vec<String>,
+    /// The offer we answered (decoded SDP), when we answered one: it names the media server's
+    /// stream ids, which the gallery and sharing subscriptions need.
+    pub offer: Option<String>,
+}
+
 /// Answers `inv` with audio on `media`: attach (when forked), report ringing, then either answer
 /// the caller's offer or offer ourselves and apply the caller's answer. `events` carries the
 /// callbacks of `s`'s session (the caller's `mediaAnswer`). Returns the call's links, ready for
@@ -295,14 +332,40 @@ pub async fn answer_invitation(
     no_offer: NoOffer,
     observe: Observe<'_>,
 ) -> Result<Links> {
+    answer_invitation_as(
+        ngc,
+        s,
+        inv,
+        media,
+        events,
+        no_offer,
+        AnswerAs::Direct,
+        observe,
+    )
+    .await
+    .map(|a| a.links)
+}
+
+/// [`answer_invitation`], answered `how`.
+#[allow(clippy::too_many_arguments)]
+pub async fn answer_invitation_as(
+    ngc: &NgcClient,
+    s: &mut CallSession,
+    inv: &CallInvitation,
+    media: &MediaSession,
+    events: &mut mpsc::UnboundedReceiver<CallEvent>,
+    no_offer: NoOffer,
+    how: AnswerAs,
+    observe: Observe<'_>,
+) -> Result<Answered> {
     step(
         observe,
         &format!(
-            "ring: {}, mode {no_offer:?}",
+            "ring: {}, mode {no_offer:?}, as {how:?}",
             crate::invitation::ring_summary(inv)
         ),
     );
-    let r = drive(ngc, s, inv, media, events, no_offer, observe).await;
+    let r = drive(ngc, s, inv, media, events, no_offer, how, observe).await;
     match &r {
         Ok(_) => observe("step", "adopt"),
         Err(e) => observe("step", &format!("failed: {e}")),
@@ -337,6 +400,7 @@ fn decode(observe: Observe<'_>, name: &str, blob: &SdpBlob) -> Result<String> {
     Ok(sdp)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn drive(
     ngc: &NgcClient,
     s: &mut CallSession,
@@ -344,9 +408,12 @@ async fn drive(
     media: &MediaSession,
     events: &mut mpsc::UnboundedReceiver<CallEvent>,
     no_offer: NoOffer,
+    how: AnswerAs,
     observe: Observe<'_>,
-) -> Result<Links> {
-    let modalities = [Modality::Audio];
+) -> Result<Answered> {
+    let modalities = how.modalities();
+    let mut declared: Vec<String> = Vec::new();
+    let mut answered_offer: Option<String> = None;
     let mut a = Answering::new(inv, no_offer);
     let mut rang = false;
     let mut our_offer: Option<String> = None;
@@ -408,14 +475,18 @@ async fn drive(
                 step(observe, "answer the caller's offer");
                 ring(ngc, s, a.links(), &mut rang).await;
                 let sdp = decode(observe, "caller-offer", &offer)?;
-                // The camera starts, and a share goes out, after the call runs (re-offers):
-                // until then our video lines only receive.
-                let answer = crate::media::sdp::direct_answer(
-                    &media.accept_offer(&sdp).await?,
-                    &sdp,
-                    false,
-                    false,
-                );
+                let raw = media.accept_offer(&sdp).await?;
+                let answer = match how {
+                    // The camera starts, and a share goes out, after the call runs (re-offers):
+                    // until then our video lines only receive.
+                    AnswerAs::Direct => crate::media::sdp::direct_answer(&raw, &sdp, false, false),
+                    // As a meeting join: the lines say what they can do, and the descriptions
+                    // that they only receive until the camera or a share switches them.
+                    AnswerAs::Participant => {
+                        declared = crate::media::sdp::send_capable_video_mids(&raw);
+                        raw
+                    }
+                };
                 // What the other side's media stack must take as our final answer: the lines,
                 // and each side's transport (BUNDLE, ICE lite, DTLS role, candidate kinds; no
                 // address or password).
@@ -431,12 +502,38 @@ async fn drive(
                     ours_transport = %crate::media::sdp::transport_summary(&answer),
                     theirs_bundle = bundled(&sdp),
                     ours_bundle = bundled(&answer),
+                    answer_as = ?how,
+                    ?declared,
                     "1:1 call answered"
                 );
                 observe("our-answer", &answer);
                 // Kept for the log should the caller refuse it (406/4122 `FinalAnswerError`).
                 media.set_answered(&sdp, &answer);
-                let links = ngc.accept(s, a.links(), &modalities, &blob).await?;
+                let links = match how {
+                    AnswerAs::Direct => ngc.accept(s, a.links(), modalities, &blob).await?,
+                    AnswerAs::Participant => {
+                        match ngc
+                            .accept_as_participant(s, a.links(), modalities, &blob, &declared)
+                            .await
+                        {
+                            Ok(links) => links,
+                            // Refused (not gone: a caller who gave up is no reason to retry):
+                            // accepted once more with audio, as a 1:1 call is.
+                            Err(e) if answer_error_text(&e) != ENDED_BEFORE_ANSWER => {
+                                tracing::warn!(
+                                    %e,
+                                    "the participant acceptance was refused; accepting with audio"
+                                );
+                                step(observe, "participant acceptance refused; audio acceptance");
+                                declared.clear();
+                                ngc.accept(s, a.links(), AnswerAs::Direct.modalities(), &blob)
+                                    .await?
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    }
+                };
+                answered_offer = Some(sdp);
                 a.on_accepted(links, None);
             }
             Step::SendOffer(via) => {
@@ -453,16 +550,16 @@ async fn drive(
                 let blob = SdpBlob::ngc(offer);
                 let (links, inline) = match &via {
                     OfferVia::Acceptance => {
-                        ngc.accept_with_offer(s, a.links(), &modalities, &blob)
+                        ngc.accept_with_offer(s, a.links(), modalities, &blob)
                             .await?
                     }
                     OfferVia::NewOffer(url) => {
-                        let inline = ngc.send_offer(s, url, &modalities, &blob).await?;
+                        let inline = ngc.send_offer(s, url, modalities, &blob).await?;
                         let (links, acked) =
-                            ngc.accept_without_media(s, a.links(), &modalities).await?;
+                            ngc.accept_without_media(s, a.links(), modalities).await?;
                         (links, inline.or(acked))
                     }
-                    OfferVia::Attach => ngc.accept_without_media(s, a.links(), &modalities).await?,
+                    OfferVia::Attach => ngc.accept_without_media(s, a.links(), modalities).await?,
                 };
                 // An answer that raced the HTTP answers is already queued.
                 while let Ok(ev) = events.try_recv() {
@@ -491,7 +588,11 @@ async fn drive(
                     media.set_answer(&sdp).await?;
                     step(observe, "caller's answer applied");
                 }
-                return Ok(a.into_links());
+                return Ok(Answered {
+                    links: a.into_links(),
+                    declared,
+                    offer: answered_offer,
+                });
             }
             Step::Failed(why) => return Err(Error::Protocol(why)),
         }

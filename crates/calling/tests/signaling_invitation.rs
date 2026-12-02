@@ -1,8 +1,9 @@
 //! Parsing pushed call invitations and in-call callbacks (offline, hand-written fixtures).
 
 use calling::invitation::{
-    CallEvent, EndReason, NgcPush, classify, conversation_controller, media_leg_id, mri_kind,
-    own_participant_id, parse_call_event, parse_callback_path, parse_invitation, ring_summary,
+    CallEvent, EndReason, NgcPush, classify, conversation_controller, group_thread, is_multi_party,
+    media_leg_id, mri_kind, own_participant_id, parse_call_event, parse_callback_path,
+    parse_invitation, ring_summary,
 };
 use calling::{Modality, SdpBlob};
 use serde_json::{Value, json};
@@ -370,11 +371,22 @@ fn an_mri_kind_drops_the_id() {
 #[test]
 fn a_ring_summary_tells_the_caller_kind_tenants_offer_and_links() {
     let inv = parse_invitation(&fixture("call_invitation")).unwrap();
-    assert_eq!(
-        ring_summary(&inv),
-        "from=8:orgid tenants=? offer=application/sdp-ngc-1.0 modalities=[Audio, Video] \
-         links=[attach,mediaAnswer,progress,reject]"
+    let s = ring_summary(&inv);
+    assert!(
+        s.starts_with(
+            "from=8:orgid tenants=? offer=application/sdp-ngc-1.0 modalities=[Audio, Video] \
+             links=[attach,mediaAnswer,progress,reject] multiParty=false groupChat=no keys=["
+        ),
+        "{s}"
     );
+    for key in [
+        "callNotification",
+        "conversationInvitation",
+        "debugContent",
+        "groupChat",
+    ] {
+        assert!(s.contains(key), "{key} in {s}");
+    }
     let mut body = fixture("call_invitation");
     body["callNotification"]["mediaContent"] = Value::Null;
     body["callNotification"]["from"]["id"] = json!("8:live:.cid.0123abcd");
@@ -389,6 +401,41 @@ fn a_ring_summary_tells_the_caller_kind_tenants_offer_and_links() {
     let s = ring_summary(&parse_invitation(&body).unwrap());
     assert!(s.contains(" tenants=same "), "{s}");
     assert!(!s.contains("https://"), "{s}");
+}
+
+/// A group chat's call rings like a 1:1 call (live 2026-12-02, a `huddleGroupCall`): the ring's
+/// `isMultiParty` or its group chat thread tells it apart, so it is answered as a meeting
+/// participant and not as a 1:1 call. A 1:1 chat's thread is no group chat.
+#[test]
+fn a_group_call_ring_is_multi_party_and_names_its_group_chat() {
+    let one_to_one = parse_invitation(&fixture("call_invitation")).unwrap();
+    assert!(!is_multi_party(&one_to_one));
+    assert_eq!(group_thread(&one_to_one), None);
+
+    let mut body = fixture("call_invitation");
+    body["groupChat"]["threadId"] = json!("19:abc123@thread.v2");
+    let by_thread = parse_invitation(&body).unwrap();
+    assert!(is_multi_party(&by_thread));
+    assert_eq!(group_thread(&by_thread), Some("19:abc123@thread.v2"));
+    let s = ring_summary(&by_thread);
+    assert!(s.contains(" multiParty=true groupChat=yes "), "{s}");
+    assert!(!s.contains("abc123"), "no thread id in the log: {s}");
+
+    let mut body = fixture("call_invitation");
+    body["groupChat"] = Value::Null;
+    body["groupContext"] = json!({"threadId": "19:ctx@thread.v2"});
+    assert_eq!(
+        group_thread(&parse_invitation(&body).unwrap()),
+        Some("19:ctx@thread.v2")
+    );
+
+    let mut body = fixture("call_invitation");
+    body["conversationInvitation"]["isMultiParty"] = json!(true);
+    let flagged = parse_invitation(&body).unwrap();
+    assert!(is_multi_party(&flagged));
+    assert_eq!(group_thread(&flagged), None);
+    body["conversationInvitation"]["isMultiParty"] = json!("True");
+    assert!(is_multi_party(&parse_invitation(&body).unwrap()));
 }
 
 /// The callee's voicemail answering an unanswered 1:1 call, as live 2026-11-25 (ids redacted):

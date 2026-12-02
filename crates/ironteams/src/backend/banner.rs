@@ -328,12 +328,24 @@ impl Engine {
         target: &str,
         text: &str,
     ) -> anyhow::Result<()> {
+        self.quick_reply_with(target, text, &[]).await
+    }
+
+    /// [`Engine::quick_reply`] whose text names the people in `picked` (the mentions picked in a
+    /// card's reply box, `mentions::TOAST_BOX`).
+    pub(super) async fn quick_reply_with(
+        self: &Arc<Self>,
+        target: &str,
+        text: &str,
+        picked: &[super::mentions::Entry],
+    ) -> anyhow::Result<()> {
         let text = text.trim();
         if target.is_empty() || text.is_empty() {
             return Ok(());
         }
-        let html = render::markdown_to_composer_html(text);
-        let item = self.new_outbox_item(
+        let (html, prepared) =
+            super::mentions::html_with_mentions(text, picked, render::markdown_to_composer_html);
+        let mut item = self.new_outbox_item(
             target.to_string(),
             store::OutboxKind::Text,
             html,
@@ -341,6 +353,7 @@ impl Engine {
             None,
             None,
         );
+        item.mentions = super::mentions::property(&prepared);
         self.enqueue(item)?;
         self.flush_outbox(false).await;
         Ok(())

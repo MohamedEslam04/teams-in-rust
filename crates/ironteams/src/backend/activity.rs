@@ -2,6 +2,7 @@
 //! filters, search, the preview pane and the badge counts.
 
 use super::Engine;
+use super::mentions;
 use super::render::MsgMarks;
 use crate::data::{ActivityData, PreviewData, color_for, initials};
 use crate::markdown::reaction_emoji;
@@ -612,7 +613,9 @@ impl Engine {
         });
     }
 
-    /// Posts a reply in the thread of the selected channel post and reloads the preview.
+    /// Posts a reply in the thread of the selected channel post and reloads the preview. The reply
+    /// goes through the outbox (like every message), with the mentions picked in the reply box
+    /// ([`mentions::ACTIVITY_BOX`]).
     async fn activity_reply(self: &Arc<Self>, text: String) -> anyhow::Result<()> {
         let text = text.trim().to_string();
         let Some(item) = self.activity.lock().unwrap().selected_item() else {
@@ -622,15 +625,20 @@ impl Engine {
         if text.is_empty() || conv.is_empty() {
             return Ok(());
         }
-        let html = render::text_to_teams_html(&text);
-        self.client
-            .send_message(
-                &reply_target(&conv, root.as_deref()),
-                &html,
-                &self.my_name,
-                None,
-            )
-            .await?;
+        let picked = self.take_box_mentions(mentions::ACTIVITY_BOX);
+        let (html, prepared) =
+            mentions::html_with_mentions(&text, &picked, render::text_to_teams_html);
+        let mut queued = self.new_outbox_item(
+            reply_target(&conv, root.as_deref()),
+            store::OutboxKind::Text,
+            html,
+            None,
+            None,
+            None,
+        );
+        queued.mentions = mentions::property(&prepared);
+        self.enqueue(queued)?;
+        self.flush_outbox(false).await;
         self.load_source(&item).await;
         self.mark(|d| d.activity = true);
         Ok(())
@@ -724,6 +732,7 @@ impl Engine {
             id: item.id.clone(),
             title: title(&item),
             location: loc,
+            conv,
             is_channel: root.is_some(),
             loading: loading && msgs.is_empty(),
             highlight: item.source_message_id.clone(),

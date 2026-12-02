@@ -6,7 +6,7 @@
 //! at a time; popping out another replaces it. The split view (`split.rs`) shows a second chat the
 //! same way, in a pane of the main window.
 
-use super::{UiHandle, img, model, model_sync, msg, rgb, row_fingerprint, settings};
+use super::{UiHandle, img, model, model_sync, msg, rgb, row_fingerprint, settings, tiles};
 use crate::backend::Cmd;
 use crate::backend::settings::Look;
 use crate::data::{HeaderData, MsgData};
@@ -227,6 +227,7 @@ fn wire_composer(app: &AppWindow, cw: &ChatWindow) {
         on_printable => invoke_printable(a),
         on_image_slot => invoke_image_slot(a),
         on_has_images => invoke_has_images(a),
+        on_paste_too_long => invoke_paste_too_long(a),
     );
     forward!(cw, app, MentionApi:
         on_active => invoke_active(a, b),
@@ -419,6 +420,8 @@ fn dictation_into(app: &AppWindow, cw: &ChatWindow) {
         cw.global::<DictationStore>(),
     );
     b.set_state(a.get_state());
+    b.set_phase(a.get_phase());
+    b.set_progress(a.get_progress());
     b.set_elapsed_ms(a.get_elapsed_ms());
     b.set_level(a.get_level());
     b.set_preview(a.get_preview());
@@ -507,6 +510,7 @@ impl UiHandle {
                     cw.set_urgent(false);
                     cw.set_avatar(Default::default());
                     cw.set_has_avatar(false);
+                    cw.set_tiles(Default::default());
                     cw.set_initials("".into());
                     cw.set_kind("".into());
                     cw.set_person("".into());
@@ -540,6 +544,7 @@ impl UiHandle {
                 }
                 cw.set_avatar(avatar);
                 cw.set_has_avatar(has);
+                cw.set_tiles(tiles(&h.tiles));
                 cw.set_initials(h.initials.as_str().into());
                 cw.set_avatar_color(rgb(h.color));
                 cw.set_kind(h.kind.as_str().into());

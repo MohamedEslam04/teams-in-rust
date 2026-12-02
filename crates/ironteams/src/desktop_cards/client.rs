@@ -8,7 +8,7 @@
 //! [`MAX_STARTS`] times per run; after that the app stays on system notifications. When the app
 //! exits, the host reads the end of its stdin and quits too.
 
-use super::protocol::{self, Action, Card, FromHost, ToHost};
+use super::protocol::{self, Action, Card, FromHost, MentionItem, ToHost};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
@@ -247,4 +247,44 @@ pub fn dismiss(id: u32) {
         }
         g.withdrawn.push(id);
     }
+}
+
+/// The people to suggest in the reply box of card `id` (the answer to [`Action::MentionQuery`]).
+/// Nothing happens for a card the host does not have, or without a host.
+pub fn mention_items(id: u32, items: Vec<MentionItem>) {
+    // Tests never start a host; what would have been sent can be read back.
+    #[cfg(test)]
+    sent_items().lock().unwrap().push((id, items));
+    #[cfg(not(test))]
+    {
+        let c = client();
+        let mut g = lock(c);
+        if g.phase != Phase::Ready || !g.handlers.contains_key(&id) {
+            return;
+        }
+        if let Err(err) = write(&mut g, &ToHost::MentionItems { id, items }) {
+            tracing::warn!(%err, "desktop cards: the card host went away");
+            g.stdin = None;
+        }
+    }
+}
+
+#[cfg(test)]
+type SentItems = Mutex<Vec<(u32, Vec<MentionItem>)>>;
+
+/// What [`mention_items`] was asked to send (tests only).
+#[cfg(test)]
+fn sent_items() -> &'static SentItems {
+    static SENT: SentItems = Mutex::new(Vec::new());
+    &SENT
+}
+
+/// The lists sent for card `id`, oldest first (tests only).
+#[cfg(test)]
+pub(crate) fn test_sent_items(id: u32) -> Vec<Vec<MentionItem>> {
+    let sent = sent_items().lock().unwrap();
+    sent.iter()
+        .filter(|(i, _)| *i == id)
+        .map(|(_, items)| items.clone())
+        .collect()
 }

@@ -103,7 +103,7 @@ sizing overrides `base-width`, `pad`, `text-size`. Callback: `clicked()`. Out: `
 ### `atoms/field.slint`: `Field`, `FieldVariant`
 
 Properties: `label`, `placeholder`, `text` (in-out; a binding is the starting text), `multiline`,
-`field-height`, `autofocus`. Callbacks: `edited(string)`, `accepted(string)` (Enter),
+`field-height`, `autofocus`, `input-type` (`InputType.password` hides what is typed). Callbacks: `edited(string)`, `accepted(string)` (Enter),
 `committed(string)` (Enter or focus leaving). Function: `focus-input()`.
 
 | Variant | Was |
@@ -126,14 +126,17 @@ Properties: `label`, `placeholder`, `text` (in-out; a binding is the starting te
 - `SwitchTrack`: the track and knob of a settings switch alone (no label, no click target, hidden
   from screen readers); `SettingsSwitchRow` is the switch it belongs to.
 
-### `atoms/avatar.slint`: `Avatar`, `PresenceDot`, `GlyphAvatar`
+### `atoms/avatar.slint`: `Avatar`, `PresenceDot`, `GroupAvatar`, `GlyphAvatar`
 
 `Avatar`: a photo or initials on `tone`, with an optional `presence` dot. `corner` squares it
 (team pictures), `text-size`/`text-weight` size the initials, `tone-under-img` keeps the tone
 behind the photo, `photo-label` names the photo. It replaced the hand-drawn circles of the
 Seen-by list, the readers under a message (`ReaderAvatar` keeps its slide-in animation around
 it), the chat list's channel and team pictures and the Teams page's team tiles.
-`PresenceDot` is the availability dot.
+`PresenceDot` is the availability dot. `GroupAvatar` draws a group chat's members (`[AvatarTile]`,
+picked and placed by Rust: photo or initials on `tone`, at `x`/`y`/`w`/`h` fractions of `size`)
+in one circle, `gap` apart, as Teams does; the chat list, the open chat's header and `ChatColumn`
+(split pane, pop-out) use it while the tiles are known, else `GlyphAvatar`.
 
 ### `atoms/chip.slint`: `Pill`, `Badge`
 
@@ -272,13 +275,29 @@ chat's box, the split pane's and the pop-out window's box (each a child of `Chat
 its `@children`) and the editor of a sent message (`inline-edit`). The pop-out (`ChatWindow`) has
 globals of its own: Rust forwards its composer stores' callbacks to the main window's and copies
 their state back (src/ui/popout.rs), and it has its own `ComposerAppsOverlay`. `stores/compose_store.slint` (`ComposeStore.in-use`: "main",
-"split" or "popout") says which box is in use: the box whose text box took the focus or whose
+"split", "popout" or "thread", the channel thread panel's) says which box is in use: the box whose text box took the focus or whose
 toolbar was pressed (`Composer.used`, which the owner turns into `ComposeStore.choose`). Only the
 box in use (`Composer.in-use`) draws what the shared stores drive: the voice message and clip
 recorders, the dictation panel, the Loop editor, the schedule banner, the @mention picker, the
 chips and the images in the text; the engine writes the composer paths to its chat. The voice
 recorder's bar covers the box under the reply it will be sent as (`ReplyBar`, also the one over
 the text).
+
+The channel thread panel's reply box (`ThreadPanel` in `organisms/channel_posts.slint`) is the
+same `Composer` with `thread-box: true` and the full toolbar (the panel's width folds GIF and Loop
+into "…"). Used, it is the box in use `"thread"` (`ComposeStore.choose("thread",
+"<channel>;messageid=<root>")`), so the engine writes chips, pasted images, GIFs, apps, Loop, voice
+messages, video clips, dictation and the schedule to the thread. It has its own draft
+(`ChannelStore.thread-text`), importance (`thread-important`, `thread-urgent`) and @mention box
+(`mention-box: "thread"`, `mention-conv`: the channel) whose picker it draws itself, above the box
+inside the panel; `send` goes to `ChannelStore.command("reply", root TAB importance TAB text)`,
+which the engine sends through the same path as every box (`send_from`). Opening another thread or
+closing the panel drops its text, importance, chips, images and app cards and gives the box in use
+back to the open chat's; a send time chosen in one box is dropped when the box in use moves to or
+from the thread's. Esc calls `cancel-reply` (closes the thread). The panel is a column of its own:
+the posts list takes the width it leaves (`ChannelPosts.posts-w`; below 760 px the panel takes
+the whole tab), and its replies' view is never wider than the panel (`viewport-width`), while
+`MessageRow` shrinks pictures and file cards to `max-bubble`.
 
 Dictation (`organisms/dictation.slint`, src/ui/dictation.rs, backend/dictation.rs):
 `DictationStore` (state `idle` | `starting` | `listening` | `finishing`, elapsed-ms, level,
@@ -287,8 +306,10 @@ box in use while a dictation runs: the status in words ("Dictation status"), the
 microphone level while listening, the text understood so far ("Dictated text", read only), a
 warning when some of it may be wrong, Stop and Cancel. The toolbar's dictation button (its own
 icon, `icons/dictate.svg`) and Ctrl+Shift+S in the composer exist only while
-`SettingsStore.dictation` is on; before speech to text is set up (`VoiceStore.stt-installed`)
-they open Settings > Speech to text. The text goes into the box from Rust once, when the
+`SettingsStore.dictation` is on; they always send `DictationStore.toggle`, and the engine opens
+Settings > Speech to text when neither Whisper nor ElevenLabs is set up. The panel's status line
+follows `DictationStore.phase` after the stop (uploading with `progress`, transcribing, or
+Whisper's fallback). The text goes into the box from Rust once, when the
 dictation ends. The pop-out window's composer has its own, unwired copies of these stores, so it
 shows no dictation yet.
 

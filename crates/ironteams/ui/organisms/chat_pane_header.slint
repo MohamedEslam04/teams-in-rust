@@ -2,7 +2,8 @@
 // the meeting, call, participants, find, details and … buttons. When it is narrow (half a laptop
 // screen), participants, find, details and Schedule a meeting move into the … menu so the name
 // stays readable.
-import { Avatar, GlyphAvatar } from "../atoms/avatar.slint";
+import { Avatar, GlyphAvatar, GroupAvatar } from "../atoms/avatar.slint";
+import { AvatarTile } from "../tokens/types.slint";
 import { CallHeaderButtons } from "call_outgoing.slint";
 import { CallStore } from "../stores/call_store.slint";
 import { ChannelMeetButton, MeetingJoinButton } from "web_parity.slint";
@@ -46,6 +47,8 @@ export component ChatPaneHeader inherits Rectangle {
     in property <image> current-avatar;
     in property <color> current-color;
     in property <bool> current-has-avatar;
+    // A group chat's members' tiles (`header-glyph` "tiles").
+    in property <[AvatarTile]> current-tiles;
     in property <string> current-id;
     in property <string> current-initials;
     in property <bool> current-is-channel;
@@ -88,6 +91,12 @@ export component ChatPaneHeader inherits Rectangle {
             tone: Theme.accent.transparentize(0.8);
             tint: Theme.accent;
             accessible-label: @tr("Meeting chat");
+        }
+        if root.header-glyph == "tiles": GroupAvatar {
+            y: 12px;
+            size: 36px;
+            tiles: root.current-tiles;
+            accessible-label: @tr("Group chat");
         }
         if root.header-glyph == "group": GlyphAvatar {
             y: 12px;
@@ -233,8 +242,10 @@ export component ChatPaneHeader inherits Rectangle {
             schedule-meeting => { root.schedule-meeting(root.current-id); }
         }
         if root.thread-root == "" && !root.current-is-channel: CallHeaderButtons { chat-id: root.current-id; y: 14px; height: 32px; }
-        // "View and add participants": group and 1:1 chats (a 1:1 starts a group).
-        if (PeopleStore.header-group || PeopleStore.member-count > 0) && !root.current-is-channel && root.thread-root == "" && !root.compact: people-btn := Rectangle {
+        // "View and add participants": group chats only. A 1:1 chat has no people list or Add
+        // people (the user, 2026-12-02): a group with a third person comes from adding them to
+        // a call, which makes the group chat itself.
+        if PeopleStore.header-group && !root.current-is-channel && root.thread-root == "" && !root.compact: people-btn := Rectangle {
             width: people-count.preferred-width + 40px;
             height: 32px;
             y: 14px;

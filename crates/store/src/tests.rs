@@ -586,6 +586,72 @@ fn users_missing_profile() {
 }
 
 #[test]
+fn display_names_skips_unknown_and_blank_names_in_input_order() {
+    let s = Store::open_in_memory().unwrap();
+    s.upsert_user(&user("8:b", "Bo", Some(b"photo".to_vec())))
+        .unwrap();
+    s.upsert_user(&user("8:a", "Ann", None)).unwrap();
+    s.upsert_user(&user("8:blank", "  ", None)).unwrap();
+    let q: Vec<String> = ["8:b", "8:x", "8:blank", "8:a", "8:b"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    assert_eq!(
+        s.display_names(&q).unwrap(),
+        [
+            ("8:b".to_string(), "Bo".to_string()),
+            ("8:a".to_string(), "Ann".to_string())
+        ]
+    );
+    assert!(s.display_names(&[]).unwrap().is_empty());
+}
+
+#[test]
+fn a_message_names_its_sender_until_a_profile_does() {
+    // A guest from another tenant: no profile comes back, only the messages name them.
+    let mut s = Store::open_in_memory().unwrap();
+    let mut m = msg("m1", "c1", 1);
+    m.sender_mri = "8:orgid:guest".into();
+    m.sender_name = "Bader S. Madani".into();
+    s.upsert_messages(&[m.clone()]).unwrap();
+    let got = s.user("8:orgid:guest").unwrap().unwrap();
+    assert_eq!(got.display_name, "Bader S. Madani");
+    // Only a message's name: the profile is still asked for.
+    assert_eq!(
+        s.users_missing_profile(&["8:orgid:guest".to_string()])
+            .unwrap(),
+        ["8:orgid:guest"]
+    );
+    // A profile's name wins, a later message does not replace it, and an empty profile name
+    // keeps the one stored.
+    s.upsert_user(&user("8:orgid:guest", "Bader Madani", None))
+        .unwrap();
+    m.id = "m2".into();
+    m.sender_name = "Someone else".into();
+    s.upsert_message(&m).unwrap();
+    assert_eq!(
+        s.user("8:orgid:guest").unwrap().unwrap().display_name,
+        "Bader Madani"
+    );
+    s.upsert_user(&user("8:orgid:guest", "", None)).unwrap();
+    assert_eq!(
+        s.user("8:orgid:guest").unwrap().unwrap().display_name,
+        "Bader Madani"
+    );
+    assert!(
+        s.users_missing_profile(&["8:orgid:guest".to_string()])
+            .unwrap()
+            .is_empty()
+    );
+    // No name, no row.
+    m.id = "m3".into();
+    m.sender_mri = "8:orgid:quiet".into();
+    m.sender_name = "  ".into();
+    s.upsert_message(&m).unwrap();
+    assert!(s.user("8:orgid:quiet").unwrap().is_none());
+}
+
+#[test]
 fn teams_and_channels() {
     let s = Store::open_in_memory().unwrap();
     s.upsert_team(&TeamRow {

@@ -10,8 +10,10 @@ use teams_proto::time::now_ms;
 
 impl Engine {
     /// Send in a message box: `to` is the chat of a second chat's box (the split pane's or the
-    /// pop-out window's), `None` the open chat's own box. The text, that box's chat's chips and
-    /// cards go to that chat only; a reply or an edit belongs to the open chat's box.
+    /// pop-out window's) or the thread of the channel thread panel's box
+    /// (`channels::thread_box_conv`), `None` the open chat's own box. The text, that box's chat's
+    /// chips and cards go to that chat only; a reply or an edit belongs to the open chat's box.
+    /// The thread panel's box sends the @mentions picked in it (`channels::THREAD_BOX`).
     pub(super) async fn send_from(
         self: &Arc<Self>,
         to: Option<String>,
@@ -20,6 +22,7 @@ impl Engine {
     ) -> anyhow::Result<()> {
         let text = render::lines::trimmed_for_send(&text).to_string();
         let second = to.is_some();
+        let thread_box = to.as_deref().is_some_and(super::channels::is_thread_box);
         // The importance applies to this one message (and never to an edit or a chip).
         let importance = std::mem::take(&mut self.view.lock().unwrap().importance);
         let editing_now = !second && self.view.lock().unwrap().editing.is_some();
@@ -38,6 +41,8 @@ impl Engine {
             let editing = self.view.lock().unwrap().editing.clone();
             match editing {
                 Some(id) => self.ui.inline_edit(id, text),
+                // A second box's text goes back to that box, never to the open chat's.
+                None if second => self.put_back_draft(to.as_deref(), &current, text),
                 None => {
                     self.ui.set_draft(text.clone());
                     self.view.lock().unwrap().draft_text = text;
@@ -80,7 +85,9 @@ impl Engine {
         // images are put in the order of their lines.
         let (body, images) = super::attach::order_images(&text, images);
         // The @Name tokens the user picked become mention spans; the entries are used up.
-        let prepared = {
+        let prepared = if thread_box {
+            mentions::prepare(&body, &self.take_box_mentions(super::channels::THREAD_BOX))
+        } else {
             let mut p = self.people.lock().unwrap();
             let prepared = mentions::prepare(&body, &p.entries);
             p.entries.clear();
@@ -153,8 +160,11 @@ impl Engine {
             None => render::markdown_to_composer_html(&prepared.text),
         };
         let html = mentions::finish(&html, &prepared);
-        // The draft is sent: forget it. It comes back if the message cannot even be queued.
-        self.clear_draft(&current);
+        // The draft is sent: forget it. It comes back if the message cannot even be queued. The
+        // thread panel's box has no stored draft.
+        if !thread_box {
+            self.clear_draft(&current);
+        }
         let mut item = self.new_outbox_item(
             target,
             OutboxKind::Text,

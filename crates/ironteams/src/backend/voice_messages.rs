@@ -370,6 +370,9 @@ impl Engine {
                 stt_warn: transcript.warn,
                 stt_progress: transcript.progress,
                 stt_error: transcript.error,
+                stt_engine: transcript.engine,
+                stt_phase: transcript.phase,
+                stt_note: transcript.note,
                 teams,
                 can_transcribe: !local,
             });
@@ -427,6 +430,18 @@ impl Engine {
         });
     }
 
+    /// Tests: the recording of `key` was measured at `duration_ms`.
+    #[cfg(test)]
+    pub(crate) fn test_voice_duration(&self, key: &str, duration_ms: u64) {
+        self.voice.lock().unwrap().waves.insert(
+            key.into(),
+            Waveform {
+                peaks: Vec::new(),
+                duration_ms,
+            },
+        );
+    }
+
     /// Tests: Teams' transcript of `key` is known, as if fetched now.
     #[cfg(test)]
     pub(crate) fn test_teams_preview(&self, key: &str, cues: &[(i64, &str)]) {
@@ -473,6 +488,17 @@ impl Engine {
                 .set_kv(&format!("{PLAYED_PREFIX}{}", self.me), &json);
             self.mark(|d| d.messages = true);
         }
+    }
+
+    /// The length of `key`'s recording, when its waveform was measured (its row drew it).
+    pub(super) fn voice_duration_ms(&self, key: &str) -> Option<u64> {
+        self.voice
+            .lock()
+            .unwrap()
+            .waves
+            .get(key)
+            .map(|w| w.duration_ms)
+            .filter(|&ms| ms > 0)
     }
 
     /// The recording of `key`: from the cache, or fetched into it.
@@ -834,13 +860,28 @@ impl Engine {
             Ok(Err(err)) => anyhow::bail!("The recording could not be encoded: {err}"),
             Err(err) => return Err(err.into()),
         };
-        // A reply chosen in this chat (the bar over the composer) goes with the recording.
+        self.send_recording(target, &m4a, peaks, duration_ms)
+    }
+
+    /// Queues an encoded recording for `target` (the chat of the box it was started in) and
+    /// sends it.
+    fn send_recording(
+        self: &Arc<Self>,
+        target: String,
+        m4a: &[u8],
+        peaks: Vec<f32>,
+        duration_ms: u64,
+    ) -> anyhow::Result<()> {
+        // A reply chosen in this chat (the bar over the composer) goes with the recording: the
+        // open chat's box's, so not one recorded in the channel thread panel's box.
         let reply = {
             let mut v = self.view.lock().unwrap();
             let (chat, _) = target.split_once(";messageid=").unwrap_or((&target, ""));
-            if v.reply_to
-                .as_ref()
-                .is_some_and(|r| r.conversation_id == chat)
+            let open_box = self.current_target_locked(&v).as_deref() == Some(target.as_str());
+            if open_box
+                && v.reply_to
+                    .as_ref()
+                    .is_some_and(|r| r.conversation_id == chat)
             {
                 v.reply_to.take()
             } else {
@@ -853,7 +894,7 @@ impl Engine {
                 teams_proto::chatsvc::quoted_messages_property(&r.id, &r.sender_mri, r.compose_ms),
             )
         });
-        if let Err(err) = self.queue_voice(target, &m4a, peaks, duration_ms, quote) {
+        if let Err(err) = self.queue_voice(target, m4a, peaks, duration_ms, quote) {
             if let Some(r) = reply {
                 self.view.lock().unwrap().reply_to = Some(r);
             }
@@ -865,6 +906,16 @@ impl Engine {
         let e = self.clone();
         tokio::spawn(async move { e.flush_outbox(false).await });
         Ok(())
+    }
+
+    /// A recording made in the message box in use now (the chat `record_start` binds it to) and
+    /// sent, as if it had been recorded and encoded. Needs the runtime (it spawns the send).
+    #[cfg(test)]
+    pub(crate) fn test_send_recording(self: &Arc<Self>, m4a: &[u8]) -> anyhow::Result<()> {
+        let target = self
+            .compose_target()
+            .ok_or_else(|| anyhow::anyhow!("no chat"))?;
+        self.send_recording(target, m4a, vec![0.5; BARS], 3_000)
     }
 
     /// Puts a recorded message in the outbox. The pending row's card points at a local key whose

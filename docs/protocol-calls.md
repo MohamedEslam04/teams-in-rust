@@ -1105,3 +1105,47 @@ Captured live on a scheduled meeting's chat (`19:meeting_…@thread.v2`) with it
   has carried `111 0 8 101` since 1b67fa86 and was taken with PCMU from 18:09 on. IronTeams now
   titles such a call "<name> (voicemail)" and logs the endpoint type, the offered audio formats,
   whether the 1:1 chat went with the ring and the conversation's region.
+
+## A group chat's call rings like a 1:1 call (live 2026-12-02; fix UNVERIFIED live)
+
+Someone started a call ("Meet now") in an external group chat of four. The message the call left in
+the chat says `conversationType: huddleGroupCall`, `meetingType: Adhoc`, and names the running
+conversation's URL; no meeting code or `meetingInfo`.
+
+- The ring came like a 1:1 ring: `from=8:orgid tenants=different offer=none modalities=[Audio]`,
+  `attach` with `requireMediaContent: true` brought the offer.
+- That offer was the media server's: audio (mid 1), eleven `main-video` lines (2, 5-13), the
+  sharing line (3) and data (4), every one `sendrecv` with an `x-ssrc-range`.
+- IronTeams answered it as a 1:1 call: `callModalities: ["Audio"]`, no `mediaDescriptions`, the
+  camera and sharing lines `recvonly`, every other video line and data declined.
+- 7 s later, as soon as audio flowed, the media server re-offered audio alone: every video line,
+  the sharing line and data at port 0. The call stayed audio only. When someone presented, the
+  roster said so (`applicationsharing-video:sendonly`) and the stage waited for good.
+- This is what the meeting join without descriptions got on 2026-11-20 (every video line at
+  port 0), and the join with `ScreenViewer` and `mediaDescriptions` fixed it for meetings.
+- Who was in the call: the roster updates that came while the ring was answered were dropped, so
+  the window showed only the people whose state changed afterwards.
+
+What IronTeams does now:
+
+1. A ring is multi-party when `conversationInvitation.isMultiParty` is true or it names a group
+   chat (`groupChat.threadId` / `groupContext.threadId`, not a 1:1 chat's). The ring's log line
+   says `multiParty=`, `groupChat=yes|no` and the ring's top-level keys (no values).
+2. A multi-party ring is answered as a meeting participant (`AnswerAs::Participant`): the media
+   session has a meeting join's lines (gallery, camera, sharing, data), the answer keeps them as
+   webrtc-rs answers them, and the acceptance names `Audio` and `ScreenViewer` and declares the
+   send-capable video lines receive-only (`mediaDescriptions`, `applyChannelParameters`), as a
+   meeting join does.
+3. If the service refuses that acceptance, it is sent once more as a 1:1 acceptance (audio), and
+   the window says the call is audio only. If the call later ends refusing the declared lines
+   (410, `...MediaDescriptions`), the ended screen says so and later rings in this session are
+   answered audio only.
+4. The call runs as a meeting does: gallery and share subscriptions from the offer's stream ids,
+   camera and share through `UpdateMediaDescriptions`, the group chat as the window's chat.
+5. Roster updates that came during the answer seed the call's roster.
+6. When someone presents and no sharing line is open, the window says so and points to Teams on
+   the web, instead of waiting.
+
+Still unknown: whether the service takes the participant acceptance (the live check), whether the
+first roster update lists everyone already in the call, and how to rejoin a group chat's call
+(no join by thread is known for a `huddleGroupCall`).

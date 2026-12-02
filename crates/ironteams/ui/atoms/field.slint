@@ -25,6 +25,8 @@ export component Field inherits Rectangle {
     in property <string> label;
     in property <string> placeholder;
     in-out property <string> text <=> input.text;
+    // `text`, or `password` for a secret: the box then shows dots, never the characters.
+    in property <InputType> input-type: InputType.text;
     // `bare`: a box of several lines.
     in property <bool> multiline: false;
     // `bare`: the height of a single-line box.
@@ -75,6 +77,7 @@ export component Field inherits Rectangle {
                 color: root.c.fg;
                 font-size: root.text-size;
                 single-line: !root.multiline;
+                input-type: root.input-type;
                 wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
                 vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
                 accessible-role: text-input;

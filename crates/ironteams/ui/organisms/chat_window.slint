@@ -5,7 +5,7 @@
 // done here through the main window's callbacks and stores. The window's content is a
 // `ChatColumn`, as the split view's pane in the main window is.
 import { Theme } from "../tokens/theme.slint";
-import { ComposerEmoji, Msg, PendingAttachment } from "../tokens/types.slint";
+import { AvatarTile, ComposerEmoji, Msg, PendingAttachment } from "../tokens/types.slint";
 import { ChatColumn } from "chat_column.slint";
 import { Composer } from "composer.slint";
 import { ComposerAppsOverlay } from "composer_apps.slint";
@@ -20,6 +20,8 @@ export component ChatWindow inherits Window {
     // The header's picture, as the open chat's header draws it (src/ui/popout.rs `popout_header`).
     in property <image> avatar;
     in property <bool> has-avatar;
+    // A group chat's members' tiles (see `ChatColumn.tiles`).
+    in property <[AvatarTile]> tiles;
     in property <string> initials;
     in property <color> avatar-color: Theme.accent-strong;
     in property <string> kind;
@@ -89,6 +91,7 @@ export component ChatWindow inherits Window {
             chat-title: root.chat-title;
             avatar: root.avatar;
             has-avatar: root.has-avatar;
+            tiles: root.tiles;
             initials: root.initials;
             tone: root.avatar-color;
             kind: root.kind;

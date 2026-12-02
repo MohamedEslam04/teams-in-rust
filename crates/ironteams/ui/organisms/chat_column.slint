@@ -5,10 +5,10 @@
 // it is active.
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
-import { Msg } from "../tokens/types.slint";
+import { AvatarTile, Msg } from "../tokens/types.slint";
 import { MessageRow } from "message_row.slint";
 import { IconButton } from "../atoms/widgets.slint";
-import { Avatar, GlyphAvatar } from "../atoms/avatar.slint";
+import { Avatar, GlyphAvatar, GroupAvatar } from "../atoms/avatar.slint";
 import { AiAccessControl } from "ai_access.slint";
 import { WheelGlide } from "../tokens/motion.slint";
 import { MsgSelect } from "../stores/msg_select_store.slint";
@@ -20,12 +20,14 @@ export component ChatColumn inherits Rectangle {
     // and their `presence` draw the availability dot.
     in property <image> avatar;
     in property <bool> has-avatar;
+    // A group chat's members' tiles: its avatar when it has no photo (empty: the glyph).
+    in property <[AvatarTile]> tiles;
     in property <string> initials;
     in property <color> tone: Theme.accent-strong;
     in property <string> kind;
     in property <string> person;
     in property <string> presence;
-    property <string> glyph: root.kind == "meeting" ? "meeting" : (root.kind == "group" && !root.has-avatar ? "group" : "");
+    property <string> glyph: root.kind == "meeting" ? "meeting" : (root.kind == "group" && !root.has-avatar ? (root.tiles.length > 0 ? "tiles" : "group") : "");
     in property <[Msg]> messages;
     // Bumped when a chat opens here: the list goes to the newest message.
     in property <int> scroll-tick;
@@ -90,6 +92,12 @@ export component ChatColumn inherits Rectangle {
                     tone: Theme.accent.transparentize(0.8);
                     tint: Theme.accent;
                     accessible-label: @tr("Meeting chat");
+                }
+                if root.glyph == "tiles": GroupAvatar {
+                    y: (parent.height - self.height) / 2;
+                    size: 32px;
+                    tiles: root.tiles;
+                    accessible-label: @tr("Group chat");
                 }
                 if root.glyph == "group": GlyphAvatar {
                     y: (parent.height - self.height) / 2;

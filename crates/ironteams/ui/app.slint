@@ -2,7 +2,7 @@
 // The pieces live in sibling modules; this file keeps the AppWindow state, callbacks and wiring.
 import { ListView } from "std-widgets.slint";
 import { Theme } from "tokens/theme.slint";
-import { ActivityRow, ChatRow, ComposerEmoji, EmojiItem, Msg, PendingAttachment, Recipient, TeamRow } from "tokens/types.slint";
+import { ActivityRow, AvatarTile, ChatRow, ComposerEmoji, EmojiItem, Msg, PendingAttachment, Recipient, TeamRow } from "tokens/types.slint";
 import { Icon, IconButton } from "atoms/widgets.slint";
 import { Pill } from "atoms/chip.slint";
 import { Avatar, GlyphAvatar } from "atoms/avatar.slint";
@@ -60,7 +60,7 @@ import { AppsStore, TasksStore } from "stores/apps_store.slint";
 import { RailApps, AppsOverlays } from "organisms/apps_rail.slint";
 import { AppsHost } from "pages/apps_host.slint";
 import { RecapsChatPane } from "pages/apps_recaps.slint";
-import { SettingsPage, ProfileMenu, SettingsStore, SwitchConfirmLayer } from "pages/settings.slint";
+import { SettingsPage, ProfileMenu, SettingsStore, SttNoticeLayer, SwitchConfirmLayer } from "pages/settings.slint";
 import { EngageView, EngageStore } from "pages/engage.slint";
 import { CallWindow, CallStore } from "pages/call_window.slint";
 import { CallMini } from "organisms/call_mini.slint";
@@ -103,7 +103,7 @@ export { ListStore, SectionRow, SectionChoice } from "organisms/lists.slint";
 export { RemindStore, ReminderRow, SnoozedRow, LaterRow } from "organisms/remind.slint";
 export { ChatNoteStore } from "organisms/chat_note.slint";
 export { AiAccessRow, AiAccessStore } from "organisms/ai_access.slint";
-export { ChannelStore, PostItem, Replier } from "organisms/channel_posts.slint";
+export { ChannelStore, PostAuthor, PostItem, Replier } from "organisms/channel_posts.slint";
 export { FindStore, HitRow, PickRow, SharedRow } from "stores/find_store.slint";
 export { MediaStore } from "organisms/media.slint";
 export { EngageStore, EPost } from "pages/engage.slint";
@@ -225,11 +225,14 @@ export component AppWindow inherits Window {
     in property <color> current-color: Theme.accent-strong;
     in property <image> current-avatar;
     in property <bool> current-has-avatar;
+    // A group chat's members' tiles, its avatar when it has no picture (empty: not known yet).
+    in property <[AvatarTile]> current-tiles;
     // The kind of the open chat ("group", "meeting", "chat", "notes" or "channel").
     in property <string> current-kind;
-    // The header draws a glyph instead of initials, as the chat list does: a calendar for a
-    // meeting chat, the people for a group chat without a picture.
-    property <string> header-glyph: root.current-kind == "meeting" ? "meeting" : (root.current-kind == "group" && !root.current-has-avatar ? "group" : "");
+    // The header draws what the chat list does instead of initials: a calendar for a meeting
+    // chat, and for a group chat without a picture its members' tiles ("tiles"), or the people
+    // glyph while they are not known.
+    property <string> header-glyph: root.current-kind == "meeting" ? "meeting" : (root.current-kind == "group" && !root.current-has-avatar ? (root.current-tiles.length > 0 ? "tiles" : "group") : "");
     // The other person of an open 1:1 chat ("" otherwise) and their availability.
     in property <string> current-person;
     in property <string> current-presence;
@@ -351,6 +354,8 @@ export component AppWindow inherits Window {
     in property <string> activity-preview-id;
     in property <string> activity-preview-title;
     in property <string> activity-preview-location;
+    // The conversation the reply box sends to (the channel for a channel post): its @mention scope.
+    in property <string> activity-preview-conv;
     in property <bool> activity-preview-is-channel;
     in property <bool> activity-preview-loading;
     in property <[Msg]> activity-preview;
@@ -838,6 +843,7 @@ export component AppWindow inherits Window {
                                     current-avatar: root.current-avatar;
                                     current-color: root.current-color;
                                     current-has-avatar: root.current-has-avatar;
+                                    current-tiles: root.current-tiles;
                                     current-id: root.current-id;
                                     current-initials: root.current-initials;
                                     current-is-channel: root.current-is-channel;
@@ -880,6 +886,7 @@ export component AppWindow inherits Window {
                                     at-bottom-changed(a0) => { root.at-bottom-changed(a0); }
                                     current-is-channel: root.current-is-channel;
                                     current-title: root.current-title;
+                                    current-id: root.current-id;
                                     discard-send(a0) => { root.discard-send(a0); }
                                     divider-index: root.divider-index;
                                     divider-tick: root.divider-tick;
@@ -912,6 +919,12 @@ export component AppWindow inherits Window {
                                     picker-x <=> root.picker-x;
                                     picker-y <=> root.picker-y;
                                     posts-mode: root.posts-mode;
+                                    // The channel thread panel's composer: the chips of the box in use.
+                                    pending-attachments: root.pending-attachments;
+                                    paste-image => { root.paste-image(); }
+                                    remove-attachment(i) => { root.remove-attachment(i); }
+                                    attach-image => { root.attach-image(); }
+                                    attach-file => { root.attach-file(); }
                                     react(a0, a1) => { root.react(a0, a1); }
                                     readers-bottom <=> root.readers-bottom;
                                     readers-msg <=> root.readers-msg;
@@ -1069,6 +1082,7 @@ export component AppWindow inherits Window {
                             chat-title: SplitStore.title;
                             avatar: SplitStore.avatar;
                             has-avatar: SplitStore.has-avatar;
+                            tiles: SplitStore.tiles;
                             initials: SplitStore.initials;
                             tone: SplitStore.color;
                             kind: SplitStore.kind;
@@ -1168,6 +1182,7 @@ export component AppWindow inherits Window {
                     preview-id: root.activity-preview-id;
                     preview-title: root.activity-preview-title;
                     preview-location: root.activity-preview-location;
+                    preview-conv: root.activity-preview-conv;
                     preview-is-channel: root.activity-preview-is-channel;
                     preview-loading: root.activity-preview-loading;
                     loading: root.connected && !root.synced;
@@ -1547,6 +1562,12 @@ export component AppWindow inherits Window {
     // The account switch's question, above Settings and the profile menu it can come from.
     if root.login-state == "ready" && SettingsStore.switch-confirm-open: SwitchConfirmLayer {
         z: 75;
+        width: root.width;
+        height: root.height;
+    }
+    // The ElevenLabs notice, on the first switch to that engine (Settings > Speech to text).
+    if root.login-state == "ready" && SettingsStore.speech-notice-needed: SttNoticeLayer {
+        z: 76;
         width: root.width;
         height: root.height;
     }

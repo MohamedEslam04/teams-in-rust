@@ -40,6 +40,7 @@ mod channel_tabs;
 mod channels;
 mod chat_note;
 mod clip_capture;
+mod cloud_stt;
 pub(crate) mod composer_apps;
 mod dictation;
 mod dirty_stats;
@@ -50,6 +51,7 @@ pub(crate) mod expiry;
 pub(crate) mod ffmpeg_tool;
 mod find;
 mod gifs;
+mod group_avatar;
 mod in_order;
 pub(crate) mod inflight;
 mod lists;
@@ -86,6 +88,7 @@ mod shared;
 pub(crate) mod sounds;
 mod speech;
 mod speech_install;
+mod speech_key;
 mod stickers;
 pub(crate) mod storyline;
 mod sync;
@@ -140,8 +143,8 @@ pub use people::PeopleCmd;
 pub use quit::{QUIT_WITHIN, QuitDone};
 pub use remind::{LaterData, RemindCmd, ReminderData, SnoozedData};
 pub use scheduled::ScheduledCmd;
-pub use speech::SpeechCmd;
 pub(crate) use speech::remove_account_transcripts;
+pub use speech::{SecretKey, SpeechCmd};
 #[cfg(test)]
 pub(crate) use video_clips::RecordedClip;
 pub use video_clips::{ClipCamera, ClipCmd, ClipDevices};
@@ -985,7 +988,11 @@ impl Engine {
                 self.mark(|d| d.chats = true);
             }
             Cmd::Send(text, subject) => self.send_from(None, text, subject).await?,
-            Cmd::QuickReply(target, text) => self.quick_reply(&target, &text).await?,
+            Cmd::QuickReply(target, text) => {
+                // The card in the window: its reply box has its own mention picks.
+                let picked = self.take_box_mentions(mentions::TOAST_BOX);
+                self.quick_reply_with(&target, &text, &picked).await?
+            }
             Cmd::TypingTick => {
                 let target = {
                     let mut v = self.view.lock().unwrap();
@@ -1157,7 +1164,11 @@ impl Engine {
             Cmd::ForwardSearch(q) => self.forward_search(q)?,
             Cmd::ForwardToggle(id) => self.forward_toggle(&id)?,
             Cmd::ForwardSend(note) => self.forward_send(&note).await?,
-            Cmd::ForwardCancel => self.view.lock().unwrap().forward = None,
+            Cmd::ForwardCancel => {
+                self.view.lock().unwrap().forward = None;
+                // What was picked for the note goes with the dialog.
+                self.take_box_mentions(mentions::FORWARD_BOX);
+            }
             Cmd::SelectBegin(id) => self.select_begin(&id),
             Cmd::ToggleSelect(id) => self.toggle_select(&id),
             Cmd::SelectCancel => self.select_cancel(),
@@ -1327,12 +1338,20 @@ impl Engine {
     /// The message box in use changed (`Cmd::ComposeTo`): the chips, the images in the text and
     /// the apps picker's cards shown are now those of the chat that box writes to.
     fn set_compose_to(self: &Arc<Self>, to: Option<String>) {
-        {
+        let thread = {
             let mut v = self.view.lock().unwrap();
             if v.compose_to == to {
                 return;
             }
-            v.compose_to = to;
+            let old = std::mem::replace(&mut v.compose_to, to);
+            old.iter()
+                .chain(v.compose_to.iter())
+                .any(|c| channels::is_thread_box(c))
+        };
+        // The send time is chosen in the main window's shared `SendStore`: the thread panel's box
+        // and the box it takes over from (or gives back to) never schedule with the other's time.
+        if thread {
+            self.ui.schedule_choice(None);
         }
         self.push_attachments();
         self.ca_follow_compose();

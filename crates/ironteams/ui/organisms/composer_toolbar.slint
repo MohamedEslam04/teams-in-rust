@@ -2,7 +2,8 @@
 // there is room), the apps, the voice message, dictation (once Settings turns it on), and Send
 // with its options. The composer owns the
 // popups these open. In `inline-edit` (the editor of a sent message) only Format and Emoji stay,
-// and Cancel and Save take the place of Send.
+// and Cancel and Save take the place of Send. A channel thread's reply box has the full row: its
+// narrow panel folds GIF and Loop into "…" (`narrow-bar`).
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { ComposerAppsButton } from "composer_apps.slint";
 import { FormatToggle } from "composer_format.slint";
@@ -21,6 +22,8 @@ export component ComposerToolbar inherits HorizontalLayout {
     in property <bool> narrow-bar;
     // The editor of a sent message: no attachments, GIF, Loop, apps, voice message or Send options.
     in property <bool> inline-edit;
+    // Not the editor of a sent message: the full row.
+    property <bool> full: !root.inline-edit;
     // The composer is the message box in use (`ComposeStore`): an open Loop paragraph is its.
     in property <bool> in-use: true;
     // A button that goes to the shared stores was pressed: the composer becomes the box in use.
@@ -43,26 +46,26 @@ export component ComposerToolbar inherits HorizontalLayout {
     alignment: end;
     FormatToggle { on: root.format-open; clicked => { root.used(); root.format-open = !root.format-open; } }
     IconButton { icon: @image-url("../icons/emoji.svg"); clicked => { root.emoji-query = ""; root.show-emoji(); } }
-    if !root.inline-edit: IconButton { icon: @image-url("../icons/attach.svg"); tooltip: @tr("Attach file"); clicked => { root.show-attach(); } }
-    if !root.inline-edit: IconButton { icon: @image-url("../icons/more.svg"); clicked => { root.show-more(); } }
-    if !root.narrow-bar && !root.inline-edit: IconButton {
+    if root.full: IconButton { icon: @image-url("../icons/attach.svg"); tooltip: @tr("Attach file"); clicked => { root.show-attach(); } }
+    if root.full: IconButton { icon: @image-url("../icons/more.svg"); clicked => { root.show-more(); } }
+    if !root.narrow-bar && root.full: IconButton {
         icon: @image-url("../icons/gif.svg");
         tooltip: @tr("GIF");
         clicked => { root.open-gifs(); }
     }
-    if !root.narrow-bar && !root.inline-edit: IconButton {
+    if !root.narrow-bar && root.full: IconButton {
         icon: @image-url("../icons/loop.svg");
         tooltip: @tr("Loop paragraph");
         active: LoopStore.open && root.in-use;
         clicked => { root.used(); LoopStore.open = true; }
     }
-    if !root.inline-edit: ComposerAppsButton { used => { root.used(); } }
-    if !root.inline-edit: IconButton {
+    if root.full: ComposerAppsButton { used => { root.used(); } }
+    if root.full: IconButton {
         icon: @image-url("../icons/mic.svg");
         tooltip: @tr("Record a voice message (Ctrl+Shift+R)");
         clicked => { root.used(); VoiceRecStore.start(); }
     }
-    if !root.inline-edit && SettingsStore.dictation: IconButton {
+    if root.full && SettingsStore.dictation: IconButton {
         icon: @image-url("../icons/dictate.svg");
         tooltip: @tr("Dictate: speak to type (Ctrl+Shift+S)");
         active: DictationStore.state != "idle" && root.in-use;
@@ -81,7 +84,7 @@ export component ComposerToolbar inherits HorizontalLayout {
         enabled: root.has-text;
         clicked => { root.submit(); }
     }
-    if !root.inline-edit: SendButton {
+    if root.full: SendButton {
         ready: root.has-text || root.pending-attachments.length > 0 || (LoopStore.open && root.in-use);
         send => { root.submit(); }
         options => { root.show-send-options(); }

@@ -1,6 +1,6 @@
 // People and teams: a photo, or initials on a coloured shape, with an optional presence dot.
 import { Fixed } from "../tokens/fixed.slint";
-import { Tokens } from "../tokens/types.slint";
+import { AvatarTile, Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Icon } from "widgets.slint";
 
@@ -83,6 +83,47 @@ export component Avatar inherits Rectangle {
         width: max(8px, root.size * 0.3);
         x: root.size - self.width + 1px;
         y: root.size - self.height + 1px;
+    }
+}
+
+// A group chat's avatar, as Teams draws one for a group without a picture of its own: its
+// members' photos (or initials on their colour) in one circle, `gap` apart. One member fills it,
+// two are its halves, three are the left half and the right quarters; Rust picks and places the
+// tiles (`backend::group_avatar`). The gap shows what is behind the avatar.
+export component GroupAvatar inherits Rectangle {
+    in property <[AvatarTile]> tiles;
+    in property <length> size: 32px;
+    in property <length> gap: 1px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    clip: true;
+    accessible-role: image;
+    for t in root.tiles: Rectangle {
+        // Half the gap on each side that meets another tile.
+        x: t.x * root.size + (t.x > 0 ? root.gap / 2 : 0px);
+        y: t.y * root.size + (t.y > 0 ? root.gap / 2 : 0px);
+        width: t.w * root.size - (t.x > 0 ? root.gap / 2 : 0px) - (t.x + t.w < 1 ? root.gap / 2 : 0px);
+        height: t.h * root.size - (t.y > 0 ? root.gap / 2 : 0px) - (t.y + t.h < 1 ? root.gap / 2 : 0px);
+        background: t.has-img ? transparent : t.tone;
+        clip: true;
+        if t.has-img: Image {
+            width: parent.width;
+            height: parent.height;
+            source: t.img;
+            image-fit: cover;
+        }
+        if !t.has-img: Text {
+            width: parent.width;
+            height: parent.height;
+            text: t.initials;
+            color: Fixed.white;
+            // A whole circle's two letters as `Avatar` draws them; one letter in a split tile.
+            font-size: (t.w < 1 || t.h < 1) ? min(parent.width, parent.height) * 0.55 : root.size * 0.38;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
 }
 

@@ -10,7 +10,7 @@
 
 use crate::data::{
     ChatData, FileData, ImgData, LinkData, LoopData, MeetingCardData, MsgData, Pixels, ReactData,
-    SegmentData, VideoClipData, VoiceData,
+    SegmentData, TileData, VideoClipData, VoiceData,
 };
 use crate::lists_data::{CardCellData, CardRowData, PostData, ReplierData};
 use std::hash::{Hash, Hasher};
@@ -123,6 +123,9 @@ fn voice(h: &mut impl Hasher, v: &VoiceData) {
         stt_warn,
         stt_progress,
         stt_error,
+        stt_engine,
+        stt_phase,
+        stt_note,
         teams,
         can_transcribe,
     } = v;
@@ -139,6 +142,7 @@ fn voice(h: &mut impl Hasher, v: &VoiceData) {
         can_transcribe,
     )
         .hash(h);
+    (stt_engine, stt_phase, stt_note).hash(h);
     for p in peaks {
         float(h, *p);
     }
@@ -242,6 +246,7 @@ pub(crate) fn of_chat(c: &ChatData) -> u64 {
         private,
         kind,
         notify,
+        tiles,
     } = c;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (
@@ -273,7 +278,30 @@ pub(crate) fn of_chat(c: &ChatData) -> u64 {
     )
         .hash(&mut h);
     pixels(&mut h, avatar);
+    tiles.len().hash(&mut h);
+    for t in tiles {
+        tile(&mut h, t);
+    }
     h.finish()
+}
+
+/// A group avatar's tile: its photo (see `pixels`), initials, colour and place.
+fn tile(h: &mut impl Hasher, t: &TileData) {
+    let TileData {
+        photo,
+        initials,
+        color,
+        x,
+        y,
+        w,
+        h: height,
+    } = t;
+    initials.hash(h);
+    color.hash(h);
+    for f in [x, y, w, height] {
+        float(h, *f);
+    }
+    pixels(h, photo);
 }
 
 /// The fingerprint of a channel's post card: the post, its day divider and its replies summary.
@@ -628,5 +656,56 @@ mod tests {
         b.avatar = Some(photo);
         assert_ne!(of(&a), base);
         assert_eq!(of(&a), of(&b));
+    }
+
+    /// A group chat's avatar tile: a member's photo (or none) at a place.
+    fn tile(photo: Option<&Pixels>, initials: &str, x: f32) -> TileData {
+        TileData {
+            photo: photo.cloned(),
+            initials: initials.into(),
+            color: 0x5b5fc7,
+            x,
+            y: 0.0,
+            w: 0.5,
+            h: 1.0,
+        }
+    }
+
+    #[test]
+    fn a_group_rows_print_follows_its_members_photos() {
+        let (old, new): (Pixels, Pixels) =
+            (SharedPixelBuffer::new(4, 4), SharedPixelBuffer::new(4, 4));
+        let row = |photo: Option<&Pixels>| ChatData {
+            id: "19:g@thread.v2".into(),
+            kind: "group",
+            group: true,
+            tiles: vec![tile(photo, "A", 0.0), tile(None, "B", 0.5)],
+            ..Default::default()
+        };
+        assert_eq!(of_chat(&row(Some(&old))), of_chat(&row(Some(&old))));
+        assert_ne!(
+            of_chat(&row(Some(&old))),
+            of_chat(&row(Some(&new))),
+            "a new photo draws the row again"
+        );
+        assert_ne!(
+            of_chat(&row(None)),
+            of_chat(&row(Some(&old))),
+            "an arriving photo draws the row again"
+        );
+        let other = ChatData {
+            tiles: vec![tile(None, "A", 0.0), tile(None, "C", 0.5)],
+            ..row(None)
+        };
+        assert_ne!(of_chat(&row(None)), of_chat(&other), "another member too");
+        let glyph = ChatData {
+            tiles: Vec::new(),
+            ..row(None)
+        };
+        assert_ne!(
+            of_chat(&glyph),
+            of_chat(&row(None)),
+            "members becoming known"
+        );
     }
 }

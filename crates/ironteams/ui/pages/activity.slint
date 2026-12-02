@@ -8,6 +8,7 @@ import { Avatar } from "../atoms/avatar.slint";
 import { MessageRow } from "../organisms/message_row.slint";
 import { DirectCallStore } from "../organisms/call_incoming.slint";
 import { PersonHover } from "../molecules/people.slint";
+import { MentionInput } from "../molecules/mention_input.slint";
 import { SkeletonList, Spinner } from "../tokens/motion.slint";
 import { Fixed } from "../tokens/fixed.slint";
 
@@ -212,6 +213,9 @@ export component ActivityView inherits Rectangle {
     in property <string> preview-id;
     in property <string> preview-title;
     in property <string> preview-location;
+    // The conversation the reply goes to (the channel for a channel post): the reply box's
+    // @mention scope.
+    in property <string> preview-conv;
     in property <bool> preview-is-channel;
     in property <bool> preview-loading;
     // The first sync has not finished: the feed may still be empty because it is being read.
@@ -461,13 +465,12 @@ export component ActivityView inherits Rectangle {
                                 HorizontalLayout {
                                     padding-left: 10px;
                                     padding-right: 10px;
-                                    reply-input := TextInput {
+                                    // @mentions: the people of the conversation the reply goes to.
+                                    reply-input := MentionInput {
                                         text <=> root.reply-text;
-                                        color: Theme.fg;
-                                        font-size: 13px * Theme.font-scale;
-                                        vertical-alignment: center;
-                                        single-line: true;
-                                        accessible-label: root.preview-is-channel ? "Reply in thread" : "Reply";
+                                        mention-box: "activity";
+                                        mention-conv: root.preview-conv;
+                                        label: root.preview-is-channel ? "Reply in thread" : "Reply";
                                         accepted => { root.reply-now(); }
                                     }
                                 }

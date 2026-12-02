@@ -623,6 +623,28 @@ impl NgcClient {
         Ok(bodies::parse_acceptance_links(&r.body))
     }
 
+    /// Accepts a multi-party call's ring with `answer`, declaring its video lines `mids` as a
+    /// meeting join declares its own ([`bodies::participant_acceptance_body`]). UNVERIFIED live.
+    pub async fn accept_as_participant(
+        &self,
+        s: &CallSession,
+        links: &Links,
+        modalities: &[Modality],
+        answer: &SdpBlob,
+        mids: &[String],
+    ) -> Result<Links> {
+        let url = Self::link(links, "acceptance")?;
+        let r = self
+            .post(
+                "accept_as_participant",
+                s,
+                url,
+                &bodies::participant_acceptance_body(s, modalities, answer, mids),
+            )
+            .await?;
+        Ok(bodies::parse_acceptance_links(&r.body))
+    }
+
     /// Accepts a call that came without an offer, with OUR offer (the offerer path, UNVERIFIED
     /// live; see [`bodies::offer_acceptance_body`]). Returns the leg's links and the caller's
     /// answer when the acknowledgement carries it inline; otherwise it arrives on our

@@ -91,6 +91,7 @@ impl UiHandle {
             w.set_activity_preview_id(p.id.into());
             w.set_activity_preview_title(p.title.into());
             w.set_activity_preview_location(p.location.into());
+            w.set_activity_preview_conv(p.conv.into());
             w.set_activity_preview_is_channel(p.is_channel);
             w.set_activity_preview_loading(p.loading);
             w.set_activity_highlight(p.highlight.into());

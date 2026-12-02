@@ -14,6 +14,19 @@ pub(super) struct Entry {
     pub kind: MentionKind,
 }
 
+/// The mention boxes besides the open chat's composer and the thread panel's reply box
+/// (`channels::THREAD_BOX`). Each keeps its own picks, and its send uses them up.
+pub(super) const ACTIVITY_BOX: &str = "activity";
+pub(super) const TOAST_BOX: &str = "toast";
+pub(super) const FORWARD_BOX: &str = "forward";
+pub(super) const NEW_CHAT_BOX: &str = "newchat";
+/// The conversation New chat's box asks about: the chat does not exist yet, so the suggestions are
+/// the people picked in its To: field.
+pub(super) const NEW_CHAT_CONV: &str = "newchat:";
+/// The conversation Forward's box asks about once a recipient is chosen: the suggestions come from
+/// the recipients chosen in the dialog (`ForwardState::picked`), however many.
+pub(super) const FORWARD_CONV: &str = "forward:";
+
 /// Private-use markers around a placeholder, so the text can go through the normal text to HTML
 /// conversion (which escapes it) and the placeholders are swapped for real spans afterwards.
 const OPEN: char = '\u{E000}';
@@ -96,6 +109,18 @@ pub(super) fn finish(html: &str, p: &Prepared) -> String {
     out
 }
 
+/// A box's text as Teams HTML (`to_html` converts the text, whatever its markup) with the names it
+/// picked turned into mention spans. Every message box that is not the open composer sends this way.
+pub(super) fn html_with_mentions(
+    text: &str,
+    picked: &[Entry],
+    to_html: impl Fn(&str) -> String,
+) -> (String, Prepared) {
+    let prepared = prepare(text, picked);
+    let html = finish(&to_html(&prepared.text), &prepared);
+    (html, prepared)
+}
+
 /// The value of `properties.mentions` for a queued message; `None` when nothing is mentioned.
 pub(super) fn property(p: &Prepared) -> Option<String> {
     (!p.mentions.is_empty()).then(|| mentions_property(&p.mentions))
@@ -144,6 +169,22 @@ mod tests {
         assert_eq!(p.mentions[0].mri, "8:orgid:a");
         assert_eq!(p.mentions[0].item_id, 0);
         assert_eq!(p.mentions[1].display_name, "Omar Ali");
+    }
+
+    #[test]
+    fn a_box_message_has_its_spans_and_its_mentions() {
+        let entries = [person("8:orgid:a", "Sara")];
+        let (html, p) = html_with_mentions("hi @Sara <b>", &entries, |t| t.replace('<', "&lt;"));
+        assert!(html.contains(">Sara</span>"), "{html}");
+        assert!(html.contains("hi "), "{html}");
+        assert!(
+            html.contains("&lt;b>"),
+            "the text went through the converter: {html}"
+        );
+        assert_eq!(p.mentions.len(), 1);
+        let (plain, none) = html_with_mentions("hi @Sara", &[], str::to_string);
+        assert_eq!(plain, "hi @Sara");
+        assert!(property(&none).is_none());
     }
 
     #[test]

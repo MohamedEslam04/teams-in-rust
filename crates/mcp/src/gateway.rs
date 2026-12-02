@@ -460,7 +460,8 @@ impl AttachmentFailure {
 /// What `read_attachment` gives for a voice message (docs/designs/speech-to-text.md, section 10).
 #[derive(Debug, Clone, PartialEq)]
 pub enum VoiceText {
-    /// Whisper's stored transcript, with its segments and marks.
+    /// A stored transcript, with its segments and marks. The variant keeps its name from release
+    /// 1; the transcript's `engine` says whether it is Whisper's or another engine's.
     Whisper(Stored),
     /// Whisper found no speech in it.
     NoSpeech,

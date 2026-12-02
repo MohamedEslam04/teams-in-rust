@@ -405,7 +405,11 @@ fn a_chat_message_is_answered_in_place_from_the_preview() {
     let (app, _state, log) = feed();
     item_el(&app, 0).mock_single_click(PointerEventButton::Left);
     let reply = &by_id(&app, "ActivityView::reply-input")[0];
-    assert_eq!(label(reply), "Reply", "a chat, not a thread");
+    assert_eq!(
+        label(&by_id(&app, "MentionInput::input")[0]),
+        "Reply",
+        "a chat, not a thread"
+    );
     reply.mock_single_click(PointerEventButton::Left);
     type_text(&app, "on it");
     enter(&app);

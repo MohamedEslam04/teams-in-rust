@@ -193,6 +193,25 @@ fn insert_message(conn: &Connection, m: &MessageRow) -> Result<()> {
         m.client_message_id,
         m.reactions_json
     ])?;
+    remember_sender_name(conn, &m.sender_mri, &m.sender_name)
+}
+
+/// A message names its sender: that name is the user's until a profile gives one. A guest from
+/// another tenant has no profile the service returns, and was "Someone" in the members list,
+/// receipts and cards although every message showed the name. Written with `updated_ms` 0, so
+/// [`Store::users_missing_profile`] still asks for the profile; a stored name is never replaced.
+fn remember_sender_name(conn: &Connection, mri: &str, name: &str) -> Result<()> {
+    let name = name.trim();
+    if mri.is_empty() || name.is_empty() {
+        return Ok(());
+    }
+    conn.prepare_cached(
+        "INSERT INTO users (mri, display_name, email, avatar, updated_ms) \
+         VALUES (?1, ?2, NULL, NULL, 0) \
+         ON CONFLICT(mri) DO UPDATE SET display_name = excluded.display_name \
+         WHERE users.display_name = ''",
+    )?
+    .execute(params![mri, name])?;
     Ok(())
 }
 
@@ -844,7 +863,9 @@ impl Store {
                 "INSERT INTO users (mri, display_name, email, avatar, updated_ms) \
                  VALUES (?1, ?2, ?3, ?4, ?5) \
                  ON CONFLICT(mri) DO UPDATE SET \
-                     display_name = excluded.display_name, email = excluded.email, \
+                     display_name = CASE WHEN excluded.display_name <> '' \
+                         THEN excluded.display_name ELSE users.display_name END, \
+                     email = excluded.email, \
                      avatar = COALESCE(excluded.avatar, users.avatar), \
                      updated_ms = excluded.updated_ms",
             )?
@@ -876,12 +897,33 @@ impl Store {
             .optional()?)
     }
 
-    /// The subset of `mris` with no cached profile (no row, or an empty
-    /// display name), deduplicated, in input order.
-    pub fn users_missing_profile(&self, mris: &[String]) -> Result<Vec<String>> {
+    /// The display names of `mris` that have one stored, as (MRI, name), in input order and
+    /// without repeats. Reads no avatar: a chat list row asks for its members' names on every
+    /// render.
+    pub fn display_names(&self, mris: &[String]) -> Result<Vec<(String, String)>> {
         let mut stmt = self
             .conn
-            .prepare_cached("SELECT display_name <> '' FROM users WHERE mri = ?1")?;
+            .prepare_cached("SELECT display_name FROM users WHERE mri = ?1")?;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for mri in mris {
+            if !seen.insert(mri.as_str()) {
+                continue;
+            }
+            let name: Option<String> = stmt.query_row([mri], |r| r.get(0)).optional()?;
+            if let Some(name) = name.filter(|n| !n.trim().is_empty()) {
+                out.push((mri.clone(), name));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The subset of `mris` with no cached profile (no row, an empty display name, or only the
+    /// name a message gave, `updated_ms` 0), deduplicated, in input order.
+    pub fn users_missing_profile(&self, mris: &[String]) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT display_name <> '' AND updated_ms <> 0 FROM users WHERE mri = ?1",
+        )?;
         let mut seen = std::collections::HashSet::new();
         let mut out = Vec::new();
         for mri in mris {

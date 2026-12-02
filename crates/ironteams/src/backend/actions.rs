@@ -1,10 +1,12 @@
 //! Message menu actions: copy link, save, pin, mark as unread, forward and multi-select.
 
+use super::mentions::{self, Entry};
 use super::{Engine, ForwardState};
 use crate::data::{ReactorData, RecipientData, color_for, initials};
 use serde_json::Value;
 use std::sync::Arc;
 use store::{ConvFilter, ConvKind, MessageRow, SavedMessage, UserRow};
+use teams_proto::mentions::MentionKind;
 use teams_proto::time::now_ms;
 
 /// Teams forwards at most this many messages in one request.
@@ -12,6 +14,82 @@ pub(super) const MAX_FORWARD: usize = 5;
 
 /// Rows the forward dialog lists before the user narrows the search.
 const RECIPIENT_LIMIT: usize = 40;
+
+/// A recipient of a forward, as far as its mentions go.
+struct Target {
+    id: String,
+    kind: ConvKind,
+    team_id: Option<String>,
+}
+
+/// The picks of Forward's note that are real mentions in `target`; the others stay plain `@Name`
+/// text there. A person means the same in every chat. Everyone is the group chat it was picked in,
+/// so it becomes Everyone of each target that is a group chat (the 1:1 chat and the channel have
+/// none). A channel is only mentioned in itself, a team and a tag (`tag_team`: the team that owns
+/// it) in the channels of their team.
+fn mentions_for(
+    picked: &[Entry],
+    target: &Target,
+    tag_team: &dyn Fn(&str) -> Option<String>,
+) -> Vec<Entry> {
+    let in_channel = target.kind == ConvKind::Channel;
+    picked
+        .iter()
+        .filter_map(|e| {
+            let valid = match e.kind {
+                MentionKind::Person => true,
+                MentionKind::Everyone => target.kind == ConvKind::Group,
+                MentionKind::Channel => in_channel && e.mri == target.id,
+                MentionKind::Team => {
+                    in_channel && target.team_id.as_deref() == Some(e.mri.as_str())
+                }
+                MentionKind::Tag => {
+                    in_channel && target.team_id.is_some() && target.team_id == tag_team(&e.mri)
+                }
+            };
+            valid.then(|| match e.kind {
+                MentionKind::Everyone => Entry {
+                    mri: target.id.clone(),
+                    ..e.clone()
+                },
+                _ => e.clone(),
+            })
+        })
+        .collect()
+}
+
+/// One forward request: the recipients that get this note with these mentions.
+struct NoteGroup {
+    targets: Vec<String>,
+    /// `None` for a blank note.
+    html: Option<String>,
+    prepared: mentions::Prepared,
+}
+
+/// The note of a forward for each recipient (`mentions_for`; the span numbers count the mentions
+/// valid there), with the recipients whose note comes out the same sharing one group (one request).
+fn note_groups(
+    note: &str,
+    picked: &[Entry],
+    targets: &[Target],
+    tag_team: &dyn Fn(&str) -> Option<String>,
+    to_html: impl Fn(&str) -> String,
+) -> Vec<NoteGroup> {
+    let mut groups: Vec<NoteGroup> = Vec::new();
+    for t in targets {
+        let (html, prepared) =
+            mentions::html_with_mentions(note.trim(), &mentions_for(picked, t, tag_team), &to_html);
+        match groups.iter_mut().find(|g| g.prepared == prepared) {
+            Some(g) => g.targets.push(t.id.clone()),
+            None => groups.push(NoteGroup {
+                targets: vec![t.id.clone()],
+                html: (!note.trim().is_empty()).then_some(html),
+                prepared,
+            }),
+        }
+    }
+    groups
+}
 
 /// Link that opens a message in Teams ("Copy message link").
 ///
@@ -208,6 +286,8 @@ impl Engine {
 
     /// Opens the forward state for one message, or for the ticked messages when `id` is `None`.
     pub(super) fn forward_begin(&self, id: Option<String>) -> anyhow::Result<()> {
+        // A new dialog starts with a clean note: nothing picked in an earlier one.
+        self.take_box_mentions(mentions::FORWARD_BOX);
         {
             let mut v = self.view.lock().unwrap();
             let ids = match id {
@@ -290,6 +370,50 @@ impl Engine {
         Ok(())
     }
 
+    /// The note of a forward for each group of recipients ([`note_groups`]): the mentions picked in
+    /// the note's box ([`mentions::FORWARD_BOX`]), used up, each recipient getting the ones valid in
+    /// its conversation.
+    fn forward_notes(&self, note: &str, targets: &[String]) -> Vec<NoteGroup> {
+        let picked = self.take_box_mentions(mentions::FORWARD_BOX);
+        let targets: Vec<Target> = {
+            let st = self.store.lock().unwrap();
+            targets
+                .iter()
+                .map(|id| {
+                    let row = st.conversation(id).ok().flatten();
+                    Target {
+                        id: id.clone(),
+                        // A recipient the store does not know gets no Everyone or team mentions.
+                        kind: row.as_ref().map_or(ConvKind::OneOnOne, |r| r.kind),
+                        team_id: row.and_then(|r| r.team_id),
+                    }
+                })
+                .collect()
+        };
+        let tag_team = |mri: &str| self.tag_team(mri);
+        note_groups(
+            note,
+            &picked,
+            &targets,
+            &tag_team,
+            render::text_to_teams_html,
+        )
+    }
+
+    /// Tests: [`Engine::forward_notes`] as (recipients, HTML, how many mentions) per request.
+    #[cfg(test)]
+    pub(crate) fn test_forward_notes(
+        &self,
+        note: &str,
+        targets: &[&str],
+    ) -> Vec<(Vec<String>, Option<String>, usize)> {
+        let targets: Vec<String> = targets.iter().map(|t| t.to_string()).collect();
+        self.forward_notes(note, &targets)
+            .into_iter()
+            .map(|g| (g.targets, g.html, g.prepared.mentions.len()))
+            .collect()
+    }
+
     pub(super) async fn forward_send(self: &Arc<Self>, note: &str) -> anyhow::Result<()> {
         let Some((ids, targets)) = self
             .view
@@ -315,12 +439,30 @@ impl Engine {
         };
         let source = target_of(first);
         let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
-        let note_html = (!note.trim().is_empty()).then(|| render::text_to_teams_html(note.trim()));
-        let results = self
-            .client
-            .forward(&source, &ids, &targets, note_html.as_deref(), &self.my_name)
-            .await?;
-        let ok = results.iter().filter(|r| r.status / 100 == 2).count();
+        let mut ok = 0;
+        let mut failed: Option<anyhow::Error> = None;
+        for group in self.forward_notes(note, &targets) {
+            match self
+                .client
+                .forward_with_mentions(
+                    &source,
+                    &ids,
+                    &group.targets,
+                    group.html.as_deref(),
+                    &self.my_name,
+                    &group.prepared.mentions,
+                )
+                .await
+            {
+                Ok(results) => ok += results.iter().filter(|r| r.status / 100 == 2).count(),
+                Err(e) => failed = Some(e.into()),
+            }
+        }
+        if ok == 0
+            && let Some(e) = failed
+        {
+            return Err(e);
+        }
         {
             let mut v = self.view.lock().unwrap();
             v.forward = None;
@@ -418,6 +560,172 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entry(mri: &str, name: &str, kind: MentionKind) -> Entry {
+        Entry {
+            mri: mri.into(),
+            name: name.into(),
+            kind,
+        }
+    }
+
+    fn target(id: &str, kind: ConvKind, team: Option<&str>) -> Target {
+        Target {
+            id: id.into(),
+            kind,
+            team_id: team.map(str::to_string),
+        }
+    }
+
+    const GROUP: &str = "19:group@thread.v2";
+    const GROUP2: &str = "19:group2@thread.v2";
+    const DM: &str = "19:a_b@unq.gbl.spaces";
+    const GENERAL: &str = "19:general@thread.tacv2";
+    const TECH: &str = "19:tech@thread.tacv2";
+    const OTHER_CHANNEL: &str = "19:other@thread.tacv2";
+
+    fn tag_team(tag: &str) -> Option<String> {
+        (tag == "tag:t1").then(|| "19:team1@thread.tacv2".to_string())
+    }
+
+    /// The mris `mentions_for` keeps of one pick in each kind of target.
+    fn kept(pick: Entry) -> [(&'static str, Vec<String>); 6] {
+        let picked = [pick];
+        let team = Some("19:team1@thread.tacv2");
+        let of = |t: Target| -> Vec<String> {
+            mentions_for(&picked, &t, &tag_team)
+                .into_iter()
+                .map(|e| e.mri)
+                .collect()
+        };
+        [
+            ("group", of(target(GROUP, ConvKind::Group, None))),
+            ("other group", of(target(GROUP2, ConvKind::Group, None))),
+            ("1:1", of(target(DM, ConvKind::OneOnOne, None))),
+            ("general", of(target(GENERAL, ConvKind::Channel, team))),
+            ("tech", of(target(TECH, ConvKind::Channel, team))),
+            (
+                "other team",
+                of(target(
+                    OTHER_CHANNEL,
+                    ConvKind::Channel,
+                    Some("19:team2@thread.tacv2"),
+                )),
+            ),
+        ]
+    }
+
+    fn mris(ms: [&str; 6]) -> Vec<Vec<String>> {
+        ms.iter()
+            .map(|m| {
+                if m.is_empty() {
+                    vec![]
+                } else {
+                    vec![m.to_string()]
+                }
+            })
+            .collect()
+    }
+
+    fn check(pick: Entry, expected: [&str; 6]) {
+        let got: Vec<Vec<String>> = kept(pick).into_iter().map(|(_, v)| v).collect();
+        assert_eq!(got, mris(expected));
+    }
+
+    #[test]
+    fn a_person_is_mentioned_in_every_target() {
+        let sara = entry("8:orgid:a", "Sara", MentionKind::Person);
+        check(sara, ["8:orgid:a"; 6]);
+    }
+
+    #[test]
+    fn everyone_becomes_the_everyone_of_each_group_chat_only() {
+        let everyone = entry(GROUP, "Everyone", MentionKind::Everyone);
+        // The mri is rewritten to the target's own chat id; 1:1 chats and channels get plain text.
+        check(everyone, [GROUP, GROUP2, "", "", "", ""]);
+    }
+
+    #[test]
+    fn a_channel_is_mentioned_only_in_itself() {
+        let general = entry(GENERAL, "General", MentionKind::Channel);
+        check(general, ["", "", "", GENERAL, "", ""]);
+    }
+
+    #[test]
+    fn a_team_is_mentioned_in_the_channels_of_that_team() {
+        let team = entry("19:team1@thread.tacv2", "Contoso", MentionKind::Team);
+        check(
+            team,
+            [
+                "",
+                "",
+                "",
+                "19:team1@thread.tacv2",
+                "19:team1@thread.tacv2",
+                "",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_tag_is_mentioned_in_the_channels_of_its_team() {
+        let tag = entry("tag:t1", "Leads", MentionKind::Tag);
+        check(tag, ["", "", "", "tag:t1", "tag:t1", ""]);
+        // A tag whose team is not known is never a real mention.
+        let lost = entry("tag:gone", "Lost", MentionKind::Tag);
+        check(lost, [""; 6]);
+    }
+
+    #[test]
+    fn each_target_gets_its_own_note_with_its_own_numbering() {
+        let picked = [
+            entry("8:orgid:a", "Sara", MentionKind::Person),
+            entry(GROUP, "Everyone", MentionKind::Everyone),
+        ];
+        let targets = [
+            target(GROUP, ConvKind::Group, None),
+            target(DM, ConvKind::OneOnOne, None),
+            target(GROUP2, ConvKind::Group, None),
+        ];
+        let groups = note_groups(
+            "@Everyone and @Sara <hi>",
+            &picked,
+            &targets,
+            &tag_team,
+            render::text_to_teams_html,
+        );
+        assert_eq!(groups.len(), 3, "each group chat has its own Everyone");
+        let both = &groups[0];
+        assert_eq!(both.targets, [GROUP]);
+        assert_eq!(both.prepared.mentions.len(), 2);
+        assert_eq!(both.prepared.mentions[0].mri, GROUP);
+        assert_eq!(groups[2].prepared.mentions[0].mri, GROUP2);
+        let html = both.html.as_deref().unwrap();
+        assert!(html.contains(r#"itemid="0">Everyone</span>"#), "{html}");
+        assert!(html.contains(r#"itemid="1">Sara</span>"#), "{html}");
+        let dm = &groups[1];
+        assert_eq!(dm.targets, [DM]);
+        assert_eq!(dm.prepared.mentions.len(), 1);
+        assert_eq!(dm.prepared.mentions[0].item_id, 0, "renumbered");
+        assert_eq!(dm.prepared.mentions[0].mri, "8:orgid:a");
+        let html = dm.html.as_deref().unwrap();
+        assert!(html.contains(r#"itemid="0">Sara</span>"#), "{html}");
+        assert!(html.contains("@Everyone"), "plain text: {html}");
+        assert!(!html.contains("<hi>"), "escaped: {html}");
+        assert_eq!(html.matches("itemid=").count(), 1, "{html}");
+    }
+
+    #[test]
+    fn a_blank_note_has_no_html_and_one_group() {
+        let targets = [
+            target(GROUP, ConvKind::Group, None),
+            target(DM, ConvKind::OneOnOne, None),
+        ];
+        let groups = note_groups("  ", &[], &targets, &tag_team, str::to_string);
+        assert_eq!(groups.len(), 1);
+        assert!(groups[0].html.is_none());
+        assert_eq!(groups[0].targets.len(), 2);
+    }
 
     #[test]
     fn chat_link_has_the_chat_context() {

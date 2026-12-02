@@ -8,6 +8,7 @@
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
 use crate::error::Result;
+use crate::mentions::{Mention, mentions_property};
 use crate::time::now_ms;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -53,7 +54,26 @@ pub fn forward_body(
     display_name: &str,
     client_message_id: &str,
 ) -> Value {
-    json!({
+    forward_body_with_mentions(
+        message_ids,
+        targets,
+        note_html,
+        display_name,
+        client_message_id,
+        &[],
+    )
+}
+
+/// [`forward_body`] whose note carries `mentions` (one `mention_html` span each in the note).
+pub fn forward_body_with_mentions(
+    message_ids: &[String],
+    targets: &[String],
+    note_html: Option<&str>,
+    display_name: &str,
+    client_message_id: &str,
+    mentions: &[Mention],
+) -> Value {
+    let mut b = json!({
         "targetThreadIds": targets,
         "messageIds": message_ids.iter().take(5).collect::<Vec<_>>(),
         "additionalMessage": {
@@ -65,7 +85,12 @@ pub fn forward_body(
             "properties": {"importance": "", "subject": ""},
         },
         "templateId": "basic_forward_message_template",
-    })
+    });
+    if !mentions.is_empty() {
+        b["additionalMessage"]["properties"]["mentions"] =
+            Value::String(mentions_property(mentions));
+    }
+    b
 }
 
 /// Parses the forward answer `[{statusCode, threadId, messageId}]`.
@@ -244,17 +269,32 @@ impl Client {
         note_html: Option<&str>,
         display_name: &str,
     ) -> Result<Vec<Forwarded>> {
+        self.forward_with_mentions(source, message_ids, targets, note_html, display_name, &[])
+            .await
+    }
+
+    /// [`Client::forward`] with a note that mentions people.
+    pub async fn forward_with_mentions(
+        &self,
+        source: &str,
+        message_ids: &[String],
+        targets: &[String],
+        note_html: Option<&str>,
+        display_name: &str,
+        mentions: &[Mention],
+    ) -> Result<Vec<Forwarded>> {
         let url = format!(
             "{}/v1/users/ME/conversations/{}/messages/forward",
             self.chat_service().await,
             encode_conversation(source)
         );
-        let body = forward_body(
+        let body = forward_body_with_mentions(
             message_ids,
             targets,
             note_html,
             display_name,
             &now_ms().to_string(),
+            mentions,
         );
         let v = self
             .json("forward", Method::POST, &url, Some(&body))
@@ -420,6 +460,29 @@ mod tests {
         assert_eq!(b["targetThreadIds"][0], "48:notes");
         assert_eq!(b["additionalMessage"]["content"], "<p>fyi</p>");
         assert_eq!(b["templateId"], "basic_forward_message_template");
+    }
+
+    #[test]
+    fn a_forward_note_carries_its_mentions_property() {
+        use crate::mentions::MentionKind;
+        let m = Mention {
+            item_id: 0,
+            mri: "8:orgid:a".into(),
+            display_name: "Sara".into(),
+            kind: MentionKind::Person,
+        };
+        let b =
+            forward_body_with_mentions(&["1".into()], &["48:notes".into()], None, "Me", "9", &[m]);
+        let prop = b["additionalMessage"]["properties"]["mentions"]
+            .as_str()
+            .unwrap();
+        assert!(prop.contains("8:orgid:a"), "{prop}");
+        let plain = forward_body(&["1".into()], &["48:notes".into()], None, "Me", "9");
+        assert!(
+            plain["additionalMessage"]["properties"]
+                .get("mentions")
+                .is_none()
+        );
     }
 
     #[test]

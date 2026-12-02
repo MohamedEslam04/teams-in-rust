@@ -10,15 +10,15 @@ pub use voice::wire as install_voice;
 
 use crate::data::{
     AttachmentData, ChatData, HeaderData, ImgData, InlineImageData, MeetingCardData, MsgData,
-    Pixels, RecipientData, Scroll, SegmentData, TeamData,
+    Pixels, RecipientData, Scroll, SegmentData, TeamData, TileData,
 };
 use crate::markdown::{PostKind, Segment, TableSeg};
 use crate::reactions;
 use crate::support::inline_images;
 use crate::ui_api::UiHandle;
 use crate::{
-    AppWindow, BodyPart, ChannelRow, ChatRow, ComposerEmoji, EmojiItem, FileItem, ImageItem,
-    InlineImage, InlineImageStore, LinkCard, LoopCard, MeetingCard, MeetingPerson, Msg,
+    AppWindow, AvatarTile, BodyPart, ChannelRow, ChatRow, ComposerEmoji, EmojiItem, FileItem,
+    ImageItem, InlineImage, InlineImageStore, LinkCard, LoopCard, MeetingCard, MeetingPerson, Msg,
     PendingAttachment, PostBlock, QuoteItem, ReactionItem, Reactor, ReaderItem, Recipient,
     SplitStore, TableCellItem, TableRowItem, TeamRow, VideoClipItem, VoiceItem,
 };
@@ -79,8 +79,12 @@ fn forget_previous_chat(w: &AppWindow) {
     });
     let posts = w.global::<crate::ChannelStore>();
     posts.set_posts(ModelRc::default());
-    // The thread panel belongs to the channel it was opened in.
+    // The thread panel belongs to the channel it was opened in; its box was the one in use.
     posts.set_thread_id("".into());
+    let compose = w.global::<crate::ComposeStore>();
+    if compose.get_in_use() == "thread" {
+        compose.set_in_use("main".into());
+    }
     w.set_current_meeting_live(false);
 }
 
@@ -105,6 +109,7 @@ pub(crate) fn show_opening(
     w.set_current_color(rgb(color));
     w.set_current_avatar(Image::default());
     w.set_current_has_avatar(false);
+    w.set_current_tiles(ModelRc::default());
     w.set_current_is_channel(false);
     w.set_current_kind(kind.into());
     w.set_current_muted(false);
@@ -129,6 +134,30 @@ fn img(p: &Option<Pixels>) -> (Image, bool) {
         Some(px) => (Image::from_rgba8(px.clone()), true),
         None => (Image::default(), false),
     }
+}
+
+/// A group chat's avatar tiles (see `TileData`) as the UI draws them (`GroupAvatar`).
+fn tiles(t: &[TileData]) -> ModelRc<AvatarTile> {
+    if t.is_empty() {
+        return ModelRc::default();
+    }
+    model(
+        t.iter()
+            .map(|t| {
+                let (photo, has_photo) = img(&t.photo);
+                AvatarTile {
+                    img: photo,
+                    has_img: has_photo,
+                    initials: t.initials.as_str().into(),
+                    tone: rgb(t.color),
+                    x: t.x,
+                    y: t.y,
+                    w: t.w,
+                    h: t.h,
+                }
+            })
+            .collect(),
+    )
 }
 
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
@@ -190,6 +219,7 @@ fn chat_row(c: ChatData) -> ChatRow {
         private: c.private,
         kind: c.kind.into(),
         notify: c.notify.into(),
+        tiles: tiles(&c.tiles),
     }
 }
 
@@ -257,6 +287,9 @@ fn voice_item(v: crate::data::VoiceData) -> VoiceItem {
         stt_warn: v.stt_warn,
         stt_progress: v.stt_progress,
         stt_error: v.stt_error.into(),
+        stt_engine: v.stt_engine.into(),
+        stt_phase: v.stt_phase.into(),
+        stt_note: v.stt_note.into(),
         teams_text: styled(&transcript_markdown(&v.teams)),
         has_teams: !v.teams.is_empty(),
         rtl: render::base_direction(&plain.join(" ")) == render::Dir::Rtl,
@@ -876,9 +909,15 @@ impl UiHandle {
     }
 
     /// Puts `text` in the message box of the second chat `conv`: the split pane's or the pop-out
-    /// window's, whichever shows it (a restored draft, or a send that could not go out).
+    /// window's, whichever shows it (a restored draft, or a send that could not go out), or the
+    /// channel thread panel's box when `conv` is the thread it shows.
     pub fn second_draft(&self, conv: String, text: String) {
         self.run(move |w| {
+            if thread_box(&w).as_deref() == Some(conv.as_str()) {
+                w.global::<crate::ChannelStore>()
+                    .set_thread_text(text.as_str().into());
+                return;
+            }
             let split = w.global::<SplitStore>();
             if split.get_open() && split.get_conv_id().as_str() == conv {
                 split.set_draft(text.as_str().into());
@@ -1095,6 +1134,7 @@ impl UiHandle {
             w.set_current_color(rgb(h.color));
             w.set_current_avatar(avatar);
             w.set_current_has_avatar(has);
+            w.set_current_tiles(tiles(&h.tiles));
             w.set_current_is_channel(h.is_channel);
             w.set_current_kind(h.kind.into());
             w.set_current_muted(h.muted);
@@ -1288,6 +1328,12 @@ fn edit_at_caret(
     to: Option<&str>,
     edit: impl FnOnce(&str, usize) -> (String, usize),
 ) {
+    if let Some(conv) = to
+        && thread_box(w).as_deref() == Some(conv)
+    {
+        edit_thread_box(w, edit);
+        return;
+    }
     let split = w.global::<SplitStore>();
     if let Some(conv) = to
         && split.get_conv_id().as_str() != conv
@@ -1324,6 +1370,36 @@ fn edit_at_caret(
             w.invoke_draft_edited(text);
         }
     });
+}
+
+/// The chat of the channel thread panel's message box while the panel is open: its thread,
+/// `<channel>;messageid=<root>` (the engine's `channels::thread_box_conv`).
+fn thread_box(w: &AppWindow) -> Option<String> {
+    let root = w.global::<crate::ChannelStore>().get_thread_id();
+    (!root.is_empty()).then(|| format!("{};messageid={root}", w.get_current_id()))
+}
+
+/// [`edit_at_caret`] for the thread panel's box: at its cursor while it is the box in use, else
+/// at the end of its text. Its text is the panel's only (no stored draft), so the engine is not
+/// told.
+fn edit_thread_box(w: &AppWindow, edit: impl FnOnce(&str, usize) -> (String, usize)) {
+    let cs = w.global::<crate::ChannelStore>();
+    let draft = cs.get_thread_text();
+    let store = w.global::<InlineImageStore>();
+    let in_use = w.global::<crate::ComposeStore>().get_in_use() == "thread";
+    let caret = if in_use {
+        usize::try_from(store.get_caret()).unwrap_or(0)
+    } else {
+        draft.len()
+    };
+    let (text, caret) = edit(&draft, caret);
+    cs.set_thread_text(text.into());
+    if in_use {
+        let caret = i32::try_from(caret).unwrap_or(i32::MAX);
+        store.set_caret(caret);
+        store.set_place(caret);
+        store.set_place_tick(store.get_place_tick() + 1);
+    }
 }
 
 #[cfg(test)]
@@ -1370,6 +1446,9 @@ mod tests {
             stt_warn: false,
             stt_progress: 0,
             stt_error: String::new(),
+            stt_engine: "",
+            stt_phase: "",
+            stt_note: String::new(),
             teams: vec![],
             can_transcribe: true,
         });
@@ -1417,6 +1496,9 @@ mod tests {
             stt_warn: false,
             stt_progress: 0,
             stt_error: String::new(),
+            stt_engine: "",
+            stt_phase: "",
+            stt_note: String::new(),
             teams,
             can_transcribe: true,
         };
@@ -1459,6 +1541,9 @@ mod tests {
             stt_warn: true,
             stt_progress: 40,
             stt_error: "Transcription failed.".into(),
+            stt_engine: "whisper",
+            stt_phase: "",
+            stt_note: String::new(),
             teams: vec![seg("Hello there.", false)],
             can_transcribe: true,
         };

@@ -93,6 +93,34 @@ fn code_is_drawn_in_a_block_that_the_row_makes_room_for() {
     );
 }
 
+/// A picture wider than the bubble's room shrinks to it, keeping its shape: at its own size it
+/// pushed the bubble past `max-bubble` (in a channel thread's narrow panel, past the panel's edge).
+#[test]
+fn a_picture_wider_than_the_bubble_shrinks_to_fit_it() {
+    let mut m = msg("m1", "a wide picture", false);
+    m.images = ModelRc::new(VecModel::from(vec![crate::ImageItem {
+        url: "https://pics.invalid/wide.png".into(),
+        w: 2000.,
+        h: 1000.,
+        ..Default::default()
+    }]));
+    m.grid_w = 2000.;
+    m.grid_h = 1000.;
+    let app = app_with_messages(vec![m]);
+    let grids: Vec<_> = ElementHandle::find_by_element_type_name(&app, "ImageGrid").collect();
+    assert_eq!(grids.len(), 1);
+    let bubble = bubble_of(&app, &rows(&app)[0]);
+    let (g, b) = (&grids[0], &bubble);
+    let (gx, bx) = (g.absolute_position().x, b.absolute_position().x);
+    assert!(
+        g.size().width < 2000. && gx + g.size().width <= bx + b.size().width + 0.5,
+        "the grid ({gx}, {}) fits the bubble ({bx}, {})",
+        g.size().width,
+        b.size().width
+    );
+    assert!((g.size().height - g.size().width / 2.).abs() < 1.);
+}
+
 /// A picture put between two lines of a message is drawn between them. It was always drawn under
 /// all of the text, wherever it was placed.
 #[test]
