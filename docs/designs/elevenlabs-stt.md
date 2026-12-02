@@ -251,7 +251,7 @@ What stands against it, and what this design must handle:
     after Cancel or an account switch is thrown away and not stored.
 *   **Fallback.** When the job ends with a failure class and Whisper is installed, the same queue
     entry runs as a Whisper job at once (decode, `to_16k`, `run_plan`), and the row keeps the
-    reason in memory: "ElevenLabs: <reason> Used Whisper on this computer instead." Without
+    reason in memory: "<reason> Used Whisper on this computer instead." Without
     Whisper, the row shows the reason and "Try again", as a failed Whisper job does today.
 *   **Who may click Transcribe.** Today the button needs Whisper installed. Now it needs either
     Whisper installed, or ElevenLabs chosen with a saved key. "Set up transcription" shows only
@@ -293,7 +293,7 @@ What stands against it, and what this design must handle:
 *   **Fallback.** On a failure class with Whisper installed, the kept audio goes through the
     existing path at once: `Cutter` over the whole recording, then an `stt::dictation::Session`
     on `Spare::start` with the Whisper slot taken (`speech_hold_for_dictation`). The notice says
-    "ElevenLabs: <reason> Used Whisper on this computer instead." Without Whisper, the notice
+    "<reason> Used Whisper on this computer instead." Without Whisper, the notice
     gives the reason and no text is inserted; the audio is dropped.
 *   **The cost of this choice:** the user waits for the whole upload after the stop. About 32 KB
     per second of speech: 60 s is about 1.9 MB, which can take tens of seconds on a slow link.

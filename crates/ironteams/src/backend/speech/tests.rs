@@ -946,7 +946,7 @@ async fn an_elevenlabs_failure_goes_on_with_whisper_and_the_row_says_why() {
     let note = fallback_note(Failure::NoCredit);
     assert_eq!(
         note,
-        "ElevenLabs: No ElevenLabs credits left. Used Whisper on this computer instead."
+        "No ElevenLabs credits left. Used Whisper on this computer instead."
     );
     let row = e.speech_row("0-a");
     assert_eq!(

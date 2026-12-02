@@ -431,7 +431,7 @@ fn when_elevenlabs_fails_the_kept_audio_is_cut_and_run_on_whisper_and_the_notice
     assert!(fed.iter().all(|n| *n > 16_000), "{fed:?}");
     assert_eq!(
         notice(&out).as_deref(),
-        Some("ElevenLabs: No ElevenLabs credits left. Used Whisper on this computer instead.")
+        Some("No ElevenLabs credits left. Used Whisper on this computer instead.")
     );
     // The panel went from the upload to Whisper.
     let phases: Vec<_> = panel.lines().into_iter().map(|l| l.0).collect();
@@ -451,10 +451,7 @@ fn without_whisper_a_failed_upload_gives_the_reason_and_no_text() {
     });
     assert!(asked.load(Ordering::SeqCst));
     assert!(out.text.is_empty() && !out.whisper_tried && !out.cancelled);
-    assert_eq!(
-        notice(&out),
-        Some(format!("ElevenLabs: {}", Failure::Offline.text()))
-    );
+    assert_eq!(notice(&out), Some(Failure::Offline.text().to_owned()));
 }
 
 #[test]
@@ -468,7 +465,7 @@ fn a_whisper_fallback_that_fails_too_says_both() {
     assert_eq!(
         notice(&out).as_deref(),
         Some(
-            "ElevenLabs: ElevenLabs is busy (rate limit). Try again in a minute. Whisper failed too: no helper program is installed."
+            "ElevenLabs is busy (rate limit). Try again in a minute. Whisper failed too: no helper program is installed."
         )
     );
 }

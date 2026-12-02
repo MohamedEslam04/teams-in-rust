@@ -191,9 +191,9 @@ pub(super) fn notice(o: &Outcome) -> Option<String> {
     }
     if let Some(f) = o.cloud {
         lines.push(match (o.whisper_tried, &o.failed) {
-            (false, _) => format!("ElevenLabs: {}", f.text()),
+            (false, _) => f.text().to_owned(),
             (true, None) => super::speech::fallback_note(f),
-            (true, Some(why)) => format!("ElevenLabs: {} Whisper failed too: {why}.", f.text()),
+            (true, Some(why)) => format!("{} Whisper failed too: {why}.", f.text()),
         });
     }
     // With a reason for ElevenLabs' failure and no Whisper text, the reason is all there is to say.

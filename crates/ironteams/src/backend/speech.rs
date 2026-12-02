@@ -123,10 +123,7 @@ const KEPT_NO_SPEECH: &str = "No speech found. The current text was kept.";
 
 /// The note of an ElevenLabs failure that Whisper made up for.
 pub(super) fn fallback_note(failure: Failure) -> String {
-    format!(
-        "ElevenLabs: {} Used Whisper on this computer instead.",
-        failure.text()
-    )
+    format!("{} Used Whisper on this computer instead.", failure.text())
 }
 
 /// A transcription asked for: the message, its media URL, the engine (the setting at the click,

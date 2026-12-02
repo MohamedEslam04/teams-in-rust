@@ -733,7 +733,7 @@ fn an_elevenlabs_text_has_its_own_label_and_pill_name() {
 
 #[test]
 fn a_fallback_note_shows_under_the_text() {
-    let note = "ElevenLabs: No ElevenLabs credits left. Used Whisper on this computer instead.";
+    let note = "No ElevenLabs credits left. Used Whisper on this computer instead.";
     let h = open_after(
         voice_row("7302", "0-voice-t", false),
         "0-voice-t",
