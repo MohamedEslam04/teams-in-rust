@@ -171,15 +171,23 @@ def elevenlabs(args, path, key):
     req.add_header("Content-Type", ctype)
     opener = urllib.request.build_opener(NoRedirect)
     started = time.monotonic()
-    try:
-        with opener.open(req, timeout=args.timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        detail = e.read()[:300].decode("utf-8", "replace")
-        return "", f"HTTP {e.code}: {detail}", time.monotonic() - started, None
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        return "", f"request failed: {e}", time.monotonic() - started, None
-    return data.get("text", "").strip(), None, time.monotonic() - started, data.get("language_code")
+    # The regional host sometimes never answers the connection (seen: 3 of 8 timed out after
+    # 135 s): a shorter wait per try, and up to 3 tries.
+    last = None
+    for _ in range(3):
+        try:
+            with opener.open(req, timeout=args.timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            return data.get("text", "").strip(), None, time.monotonic() - started, data.get("language_code")
+        except urllib.error.HTTPError as e:
+            detail = e.read()[:300].decode("utf-8", "replace")
+            if e.code < 500 and e.code != 429:
+                return "", f"HTTP {e.code}: {detail}", time.monotonic() - started, None
+            last = f"HTTP {e.code}: {detail}"
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            last = f"request failed: {e}"
+        time.sleep(2)
+    return "", last, time.monotonic() - started, None
 
 
 # ---- the gate -------------------------------------------------------------------------------------
@@ -198,7 +206,7 @@ def main():
     p.add_argument("--model-id", default="scribe_v3", help="ElevenLabs' speech-to-text model (scribe_v1 is deprecated)")
     p.add_argument("--language", default="ara", help="language code sent to ElevenLabs ('' to let it detect)")
     p.add_argument("--secondary", default="eng", help="other languages expected in the speech, comma separated ('' for none)")
-    p.add_argument("--timeout", type=float, default=300)
+    p.add_argument("--timeout", type=float, default=60, help="seconds per try (3 tries)")
     p.add_argument("--min-clips", type=int, default=20)
     p.add_argument("--min-drop", type=float, default=0.20, help="relative WER drop needed to pass")
     p.add_argument("--json", help="write every text and number to this file")
