@@ -1896,3 +1896,412 @@ fn clicking_the_photo_on_a_card_opens_the_preview_of_that_person_and_escape_clos
     assert!(!viewer().get_viewer_open(), "Escape closes the preview");
     assert_eq!(h.engine.test_viewer_photo(), None);
 }
+// ---- @mentions in the other message boxes ------------------------------------
+//
+// The Activity reply, a notification card's quick reply, Forward's message and New chat's first
+// message each suggest the people of the conversation they send to, keep their picks to
+// themselves and send them as real mentions.
+
+/// The text of the one open mention box.
+fn box_text(app: &AppWindow) -> String {
+    let boxes = ids(app, "MentionInput::input");
+    assert_eq!(boxes.len(), 1, "one mention box is open");
+    boxes[0].accessible_value().unwrap_or_default().to_string()
+}
+
+fn picker_is_open(app: &AppWindow) -> bool {
+    !find_label(app, "Mention").is_empty()
+}
+
+fn escape(app: &AppWindow) {
+    key(app, Key::Escape, true);
+    key(app, Key::Escape, false);
+}
+
+/// The mentions an outbox item carries.
+fn item_mentions(item: &store::OutboxItem) -> Vec<Mention> {
+    parse_mentions(Some(&json!({"mentions": item.mentions.clone().unwrap()})))
+}
+
+fn quick_reply_card(conversation: &str) -> crate::ui_api::Toast {
+    crate::ui_api::Toast {
+        conversation: conversation.into(),
+        target: conversation.into(),
+        message: "1700".into(),
+        title: "Backend".into(),
+        sender: "Sara:".into(),
+        text: "ready?".into(),
+        initials: "SH".into(),
+        color: 0x5b5fc7,
+        avatar: None,
+        meeting: false,
+        can_reply: true,
+        can_mute: true,
+        rtl_title: false,
+        rtl_text: false,
+    }
+}
+
+/// The engine behind a card's reply box (`ui::message_toast::install` wires it like this).
+fn wire_quick_replies(h: &Harness) {
+    let run = h.runner();
+    h.app
+        .global::<crate::MessageToastStore>()
+        .on_reply(move |target, text| run(Cmd::QuickReply(target.into(), text.into())));
+}
+
+#[test]
+fn new_chat_offers_the_people_of_to_and_its_first_message_carries_the_mention() {
+    let h = Harness::new();
+    wire(&h);
+    // Another chat is open, with other people: they are not who New chat suggests.
+    h.engine.test_set_members(BACKEND, &[demo::ME, &mri(3)]);
+    h.select(BACKEND);
+    address(&h, &[(7, "Nour Samy")]);
+
+    click(&touch(&h.app, "NewChatPane::msg-input"));
+    type_text(&h.app, "hi @n");
+    assert_eq!(mention_names(&h.app), vec!["Nour Samy"]);
+    assert!(picker_is_open(&h.app));
+    enter(&h.app);
+    assert_eq!(box_text(&h.app), "hi @Nour Samy ");
+    assert!(
+        ps(&h.app).get_new_chat_open(),
+        "Enter picked, it did not send"
+    );
+    assert_eq!(h.engine.test_picked("newchat").1, vec!["Nour Samy"]);
+
+    type_text(&h.app, "look");
+    enter(&h.app);
+    let id = "19:00000000-0000-0000-0000-000000000001_00000000-0000-0000-0000-000000000007@unq.gbl.spaces";
+    let queued = h.engine.test_store(|s| s.outbox_for(id).unwrap());
+    assert_eq!(queued.len(), 1);
+    assert!(
+        queued[0]
+            .html
+            .contains(r#"itemtype="http://schema.skype.com/Mention""#),
+        "{}",
+        queued[0].html
+    );
+    assert!(queued[0].html.contains(">Nour Samy</span>"));
+    let ms = item_mentions(&queued[0]);
+    assert_eq!(ms.len(), 1);
+    assert_eq!(ms[0].mri, mri(7));
+    assert!(
+        h.engine.test_picked("newchat").1.is_empty(),
+        "the send used the pick up"
+    );
+}
+
+#[test]
+fn a_new_group_offers_everyone_in_to_and_drops_a_person_who_is_removed() {
+    let h = Harness::new();
+    wire(&h);
+    address(&h, &[(7, "Nour Samy"), (8, "Hana Fawzy")]);
+    click(&touch(&h.app, "NewChatPane::msg-input"));
+    type_text(&h.app, "@");
+    assert_eq!(mention_names(&h.app), vec!["Nour Samy", "Hana Fawzy"]);
+    enter(&h.app);
+    assert_eq!(h.engine.test_picked("newchat").1, vec!["Nour Samy"]);
+
+    // Taking the person out of To: means the first message cannot mention them.
+    h.runner()(Cmd::People(PeopleCmd::NewChatRemove(mri(7))));
+    assert!(h.engine.test_picked("newchat").1.is_empty());
+}
+
+#[test]
+fn in_new_chat_escape_closes_the_list_first_and_backspace_removes_a_whole_name() {
+    let h = Harness::new();
+    wire(&h);
+    address(&h, &[(7, "Nour Samy")]);
+    click(&touch(&h.app, "NewChatPane::msg-input"));
+    type_text(&h.app, "hi @n");
+    enter(&h.app);
+    backspace(&h.app);
+    assert_eq!(
+        box_text(&h.app),
+        "hi ",
+        "one Backspace removes the whole name"
+    );
+
+    type_text(&h.app, "@");
+    assert!(picker_is_open(&h.app));
+    escape(&h.app);
+    assert!(!picker_is_open(&h.app), "Escape closes the list");
+    assert!(ps(&h.app).get_new_chat_open(), "and only the list");
+    assert_eq!(box_text(&h.app), "hi @");
+    escape(&h.app);
+    assert!(
+        !ps(&h.app).get_new_chat_open(),
+        "the next Escape closes the pane"
+    );
+}
+
+#[test]
+fn closing_new_chat_drops_what_was_picked_in_it() {
+    let h = Harness::new();
+    wire(&h);
+    address(&h, &[(7, "Nour Samy")]);
+    click(&touch(&h.app, "NewChatPane::msg-input"));
+    type_text(&h.app, "@n");
+    enter(&h.app);
+    assert_eq!(h.engine.test_picked("newchat").1, vec!["Nour Samy"]);
+    h.runner()(Cmd::People(PeopleCmd::NewChatClose));
+    assert!(h.engine.test_picked("newchat").1.is_empty());
+}
+
+#[test]
+fn a_quick_reply_offers_its_chats_people_and_sends_the_mention() {
+    let h = Harness::new();
+    wire(&h);
+    wire_quick_replies(&h);
+    h.engine
+        .test_set_members(BACKEND, &[demo::ME, &mri(3), &mri(4)]);
+    // Another chat is open: the card is about the Backend chat.
+    h.select(NOTES);
+    UiHandle::new(h.app.as_weak()).message_toast(quick_reply_card(BACKEND));
+    click(&ids(&h.app, "MessageToast::reply-input")[0]);
+
+    type_text(&h.app, "@sa");
+    assert_eq!(mention_names(&h.app), vec!["Sara Hassan"]);
+    enter(&h.app);
+    assert_eq!(box_text(&h.app), "@Sara Hassan ");
+    assert_eq!(h.engine.test_picked("toast").1, vec!["Sara Hassan"]);
+    assert!(
+        h.engine.test_picked("toast").0.is_empty(),
+        "not the composer's"
+    );
+
+    type_text(&h.app, "on it");
+    enter(&h.app);
+    let queued = h.engine.test_store(|s| s.outbox_for(BACKEND).unwrap());
+    assert_eq!(queued.len(), 1, "the reply goes to the card's chat");
+    assert!(
+        queued[0].html.contains(">Sara Hassan</span>"),
+        "{}",
+        queued[0].html
+    );
+    assert!(queued[0].html.contains("on it"));
+    let ms = item_mentions(&queued[0]);
+    assert_eq!(ms.len(), 1);
+    assert_eq!(ms[0].mri, mri(3));
+    assert!(h.engine.test_picked("toast").1.is_empty(), "used up");
+    assert!(
+        h.engine
+            .test_store(|s| s.outbox_for(NOTES).unwrap().is_empty()),
+        "nothing for the chat that is open"
+    );
+}
+
+#[test]
+fn in_a_card_escape_closes_the_list_first_and_then_the_card() {
+    let h = Harness::new();
+    wire(&h);
+    h.engine.test_set_members(BACKEND, &[demo::ME, &mri(3)]);
+    UiHandle::new(h.app.as_weak()).message_toast(quick_reply_card(BACKEND));
+    let cards = || {
+        h.app
+            .global::<crate::MessageToastStore>()
+            .get_toasts()
+            .row_count()
+    };
+    click(&ids(&h.app, "MessageToast::reply-input")[0]);
+    type_text(&h.app, "@sa");
+    assert!(picker_is_open(&h.app));
+    escape(&h.app);
+    assert!(!picker_is_open(&h.app));
+    assert_eq!(cards(), 1, "the card stays");
+    escape(&h.app);
+    assert_eq!(cards(), 0, "the next Escape closes it");
+}
+
+/// A harness on the Activity view over the demo feed, with the window's callbacks wired to the
+/// engine. Returns the feed's items too.
+fn activity_harness() -> (Harness, Vec<teams_proto::activity::ActivityItem>) {
+    use crate::backend::ActivityCmd;
+    let now = teams_proto::time::now_ms();
+    let store = Store::open_in_memory().unwrap();
+    demo::seed(&store, now).unwrap();
+    let items = demo::activity(&store, now);
+    let h = Harness::with_store(store);
+    wire(&h);
+    let run = h.runner();
+    h.app.on_activity_reply(move |t| {
+        run(Cmd::Activity(ActivityCmd::Reply(t.into())));
+    });
+    let run = h.runner();
+    h.app.on_activity_select(move |id| {
+        run(Cmd::Activity(ActivityCmd::Select(id.into())));
+    });
+    h.engine.seed_activity(items.clone());
+    h.select(NOTES);
+    h.app.set_view("activity".into());
+    (h, items)
+}
+
+/// Clicks the Activity items from the top until the preview shows `conv`: the reply box is there
+/// only for an item selected in the list, as a click selects it.
+fn open_preview_of(h: &Harness, conv: &str) {
+    let mut rows: Vec<ElementHandle> =
+        ElementHandle::find_by_element_type_name(&h.app, "ActivityItem").collect();
+    rows.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+    for row in rows {
+        row.mock_single_click(PointerEventButton::Left);
+        settle();
+        if h.app.get_activity_preview_conv() == conv {
+            return;
+        }
+    }
+    panic!("no Activity item previews {conv}");
+}
+
+#[test]
+fn the_activity_reply_offers_the_people_of_the_chat_and_sends_the_mention() {
+    let (h, _items) = activity_harness();
+    h.engine
+        .test_set_members(BACKEND, &[demo::ME, &mri(3), &mri(4)]);
+    open_preview_of(&h, BACKEND);
+
+    click(&ids(&h.app, "ActivityView::reply-input")[0]);
+    type_text(&h.app, "@sa");
+    assert_eq!(
+        mention_names(&h.app),
+        vec!["Sara Hassan"],
+        "the previewed chat's people, not the open chat's"
+    );
+    enter(&h.app);
+    assert_eq!(box_text(&h.app), "@Sara Hassan ");
+    type_text(&h.app, "will do");
+    enter(&h.app);
+
+    let queued = h.engine.test_store(|s| s.outbox_for(BACKEND).unwrap());
+    assert_eq!(queued.len(), 1);
+    assert!(
+        queued[0].html.contains(">Sara Hassan</span>"),
+        "{}",
+        queued[0].html
+    );
+    assert!(queued[0].html.contains("will do"));
+    assert_eq!(item_mentions(&queued[0])[0].mri, mri(3));
+    assert!(h.engine.test_picked("activity").1.is_empty(), "used up");
+}
+
+#[test]
+fn the_activity_reply_to_a_channel_post_is_scoped_to_the_channel_and_goes_to_its_thread() {
+    const CHANNEL: &str = "19:team1@thread.tacv2";
+    let (h, items) = activity_harness();
+    // The third item is a post of the channel.
+    let post = items[2].clone();
+    open_preview_of(&h, CHANNEL);
+
+    click(&ids(&h.app, "ActivityView::reply-input")[0]);
+    type_text(&h.app, "@");
+    let row = h
+        .engine
+        .test_store(|s| s.conversation(CHANNEL).unwrap().unwrap());
+    let mut expected = vec![row.title.clone()];
+    expected.extend(row.team_name.clone());
+    assert_eq!(mention_names(&h.app), expected, "the channel and its team");
+    enter(&h.app);
+    type_text(&h.app, "thanks");
+    enter(&h.app);
+
+    let thread = format!("{CHANNEL};messageid={}", post.source_reply_chain_id);
+    let queued = h.engine.test_store(|s| s.outbox_for(&thread).unwrap());
+    assert_eq!(queued.len(), 1, "the reply goes to the post's thread");
+    let ms = item_mentions(&queued[0]);
+    assert_eq!(ms.len(), 1);
+    assert_eq!(ms[0].mri, CHANNEL);
+    assert_eq!(ms[0].kind, MentionKind::Channel);
+}
+
+#[test]
+fn forward_offers_the_people_of_its_first_recipient_and_its_note_carries_the_mention() {
+    let h = Harness::new();
+    wire(&h);
+    h.engine
+        .test_set_members(BACKEND, &[demo::ME, &mri(3), &mri(4)]);
+    h.select(NOTES);
+    let msg = h
+        .engine
+        .test_store(|s| s.messages_before(BACKEND, None, 5).unwrap()[0].id.clone());
+    let run = h.runner();
+    h.app.set_forward_open(true);
+    run(Cmd::ForwardBegin(Some(msg)));
+    run(Cmd::ForwardToggle(BACKEND.into()));
+    settle();
+
+    click(&ids(&h.app, "ForwardDialog::note")[0]);
+    type_text(&h.app, "@sa");
+    assert_eq!(
+        mention_names(&h.app),
+        vec!["Sara Hassan"],
+        "the people of the recipient, not of the open chat"
+    );
+    enter(&h.app);
+    type_text(&h.app, "fyi");
+    let note = box_text(&h.app);
+    assert_eq!(note, "@Sara Hassan fyi");
+    assert_eq!(h.engine.test_picked("forward").1, vec!["Sara Hassan"]);
+
+    let (html, mentions) = h.engine.test_forward_note(&note, 1);
+    let html = html.unwrap();
+    assert!(html.contains(">Sara Hassan</span>"), "{html}");
+    assert!(html.contains("fyi"));
+    assert_eq!(mentions, 1);
+    assert!(h.engine.test_picked("forward").1.is_empty(), "used up");
+}
+
+#[test]
+fn cancelling_forward_drops_what_was_picked_in_its_note() {
+    let h = Harness::new();
+    wire(&h);
+    h.engine.test_set_members(BACKEND, &[demo::ME, &mri(3)]);
+    let run = h.runner();
+    run(Cmd::People(PeopleCmd::MentionQuery(format!(
+        "forward\t{BACKEND}\tsa"
+    ))));
+    run(Cmd::People(PeopleCmd::MentionPick(format!(
+        "forward\t{}",
+        mri(3)
+    ))));
+    assert_eq!(h.engine.test_picked("forward").1, vec!["Sara Hassan"]);
+    run(Cmd::ForwardCancel);
+    assert!(h.engine.test_picked("forward").1.is_empty());
+}
+
+/// What is picked in one box is that box's: the open chat's composer does not send it, and it
+/// stays until its own box sends it or drops it.
+#[test]
+fn a_pick_in_another_box_does_not_appear_in_a_send_from_the_main_composer() {
+    let h = Harness::new();
+    wire(&h);
+    h.engine.test_set_members(BACKEND, &[demo::ME, &mri(3)]);
+    h.select(BACKEND);
+    let run = h.runner();
+    for mbox in ["activity", "toast", "forward", "newchat"] {
+        run(Cmd::People(PeopleCmd::MentionQuery(format!(
+            "{mbox}\t{BACKEND}\tsa"
+        ))));
+        run(Cmd::People(PeopleCmd::MentionPick(format!(
+            "{mbox}\t{}",
+            mri(3)
+        ))));
+    }
+    assert!(h.engine.test_picked("toast").0.is_empty());
+
+    // The same name typed into the main composer is plain text there.
+    run(Cmd::Send("hello @Sara Hassan there".into(), String::new()));
+    let queued = h.engine.test_store(|s| s.outbox_for(BACKEND).unwrap());
+    assert_eq!(queued.len(), 1);
+    assert!(queued[0].mentions.is_none(), "{:?}", queued[0].mentions);
+    assert!(!queued[0].html.contains("schema.skype.com/Mention"));
+    for mbox in ["activity", "toast", "forward", "newchat"] {
+        assert_eq!(h.engine.test_picked(mbox).1, vec!["Sara Hassan"], "{mbox}");
+    }
+
+    // A box's picks can be dropped by name (its text was emptied).
+    run(Cmd::People(PeopleCmd::MentionDrop("toast".into())));
+    assert!(h.engine.test_picked("toast").1.is_empty());
+    assert_eq!(h.engine.test_picked("activity").1, vec!["Sara Hassan"]);
+}

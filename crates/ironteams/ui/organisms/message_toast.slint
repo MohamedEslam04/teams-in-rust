@@ -19,6 +19,7 @@ import { Icon } from "../atoms/widgets.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { MentionInput } from "../molecules/mention_input.slint";
 
 export struct ToastCard {
     id: int,
@@ -456,15 +457,15 @@ export component MessageToast inherits Rectangle {
                     padding-left: 12px;
                     padding-right: 4px;
                     spacing: 6px;
-                    reply-input := TextInput {
+                    // @mentions: the people of the card's chat (a channel message: the channel).
+                    reply-input := MentionInput {
                         horizontal-stretch: 1;
-                        color: Fixed.white;
-                        font-size: 13px * Theme.font-scale;
-                        single-line: true;
-                        vertical-alignment: center;
-                        accessible-role: text-input;
-                        accessible-label: @tr("Send a quick reply");
-                        accessible-placeholder-text: @tr("Send a quick reply");
+                        fg: Fixed.white;
+                        mention-box: "toast";
+                        mention-conv: root.card.conversation;
+                        // The list starts at the card's left edge, not the box's, so it stays in the card.
+                        picker-x: -20px;
+                        label: @tr("Send a quick reply");
                         accepted => { reply-box.submit(); }
                         edited => { root.busy = self.text != ""; }
                         changed has-focus => { root.busy = self.has-focus || self.text != ""; }

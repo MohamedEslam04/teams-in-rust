@@ -985,7 +985,11 @@ impl Engine {
                 self.mark(|d| d.chats = true);
             }
             Cmd::Send(text, subject) => self.send_from(None, text, subject).await?,
-            Cmd::QuickReply(target, text) => self.quick_reply(&target, &text).await?,
+            Cmd::QuickReply(target, text) => {
+                // The card in the window: its reply box has its own mention picks.
+                let picked = self.take_box_mentions(mentions::TOAST_BOX);
+                self.quick_reply_with(&target, &text, &picked).await?
+            }
             Cmd::TypingTick => {
                 let target = {
                     let mut v = self.view.lock().unwrap();
@@ -1157,7 +1161,11 @@ impl Engine {
             Cmd::ForwardSearch(q) => self.forward_search(q)?,
             Cmd::ForwardToggle(id) => self.forward_toggle(&id)?,
             Cmd::ForwardSend(note) => self.forward_send(&note).await?,
-            Cmd::ForwardCancel => self.view.lock().unwrap().forward = None,
+            Cmd::ForwardCancel => {
+                self.view.lock().unwrap().forward = None;
+                // What was picked for the note goes with the dialog.
+                self.take_box_mentions(mentions::FORWARD_BOX);
+            }
             Cmd::SelectBegin(id) => self.select_begin(&id),
             Cmd::ToggleSelect(id) => self.toggle_select(&id),
             Cmd::SelectCancel => self.select_cancel(),
