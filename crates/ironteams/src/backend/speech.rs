@@ -1574,7 +1574,7 @@ impl Engine {
     }
 
     /// ElevenLabs requests go to `cloud` (a loopback server's).
-    pub(crate) fn test_set_cloud(&self, cloud: cloud_stt::Cloud) {
+    pub(super) fn test_set_cloud(&self, cloud: cloud_stt::Cloud) {
         self.speech.lock().unwrap().cloud = Some(Arc::new(cloud));
     }
 
