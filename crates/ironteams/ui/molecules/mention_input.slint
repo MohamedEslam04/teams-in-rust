@@ -10,17 +10,19 @@
 // real mentions and uses them up (`Engine::take_box_mentions`). The picks are dropped when the
 // user empties the box or the conversation changes, so they never ride on another box's send.
 import { Theme } from "../tokens/theme.slint";
-import { Edited } from "../tokens/types.slint";
+import { Edited, Tokens } from "../tokens/types.slint";
 import { PeopleStore } from "./people.slint";
 import { MentionApi, MentionPicker } from "./mention_picker.slint";
 
 export component MentionInput inherits Rectangle {
+    // The colours of the area the box sits in (a region's tokens, like every molecule).
+    in property <Tokens> c: Theme.content;
     in-out property <string> text <=> input.text;
     in property <string> mention-box;
     in property <string> mention-conv;
     // The accessible label and placeholder text of the box.
     in property <string> label;
-    in property <color> color: Theme.fg;
+    in property <color> color: root.c.fg;
     in property <length> font-size: 13px * Theme.font-scale;
     // false: several lines, and Enter (not Shift+Enter) sends instead of starting a new line.
     in property <bool> single-line: true;
@@ -137,6 +139,7 @@ export component MentionInput inherits Rectangle {
         z: 100;
         x: root.picker-x;
         y: -self.height - 4px;
+        c: root.c;
         items: PeopleStore.mention-items;
         index: root.mention-index;
         picked(i) => { root.pick(i); }
