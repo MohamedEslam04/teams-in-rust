@@ -3,8 +3,16 @@ use super::*;
 impl Engine {
     // ---- 6.1 @mentions -------------------------------------------------------
 
+    /// An `@query` typed in a message box: the open chat's composer (`q` is the query), or another
+    /// box naming the conversation it sends to ([`scoped_query`]; an empty conversation is the
+    /// open chat; [`mentions::NEW_CHAT_CONV`]: the people picked in New chat's To: field).
     pub(super) async fn mention_query(self: &Arc<Self>, q: String) -> anyhow::Result<()> {
-        let Some(conv) = self.current_chat() else {
+        let (conv, q) = match scoped_query(&q) {
+            Some((_, conv, query)) if !conv.is_empty() => (Some(conv.to_owned()), query.to_owned()),
+            Some((_, _, query)) => (self.current_chat(), query.to_owned()),
+            None => (self.current_chat(), q),
+        };
+        let Some(conv) = conv else {
             return Ok(());
         };
         let row = self.store.lock().unwrap().conversation(&conv)?;
@@ -46,6 +54,12 @@ impl Engine {
                 }
             }
             ConvKind::Notes => list.push(person(&self.me, self.my_name.clone())),
+            // New chat's first message: the chat does not exist yet (no row, so a group), and the
+            // people it will have are the ones picked in To:.
+            ConvKind::Group if conv == mentions::NEW_CHAT_CONV => {
+                let to = self.people.lock().unwrap().new_chat.to.clone();
+                list.extend(to.iter().map(|x| person(&x.mri, x.display_name.clone())));
+            }
             ConvKind::Group | ConvKind::OneOnOne => {
                 let members = self.ensure_members(&conv).await;
                 self.resolve_names(&members).await;
@@ -172,11 +186,30 @@ impl Engine {
         }
     }
 
-    pub(super) fn mention_pick(&self, id: &str) {
+    /// A suggestion picked: kept for the box it was picked in ([`scoped_pick`]), else for the open
+    /// chat's composer.
+    pub(super) fn mention_pick(&self, arg: &str) {
+        let (mbox, id) = scoped_pick(arg).unwrap_or(("", arg));
         let mut p = self.people.lock().unwrap();
-        if let Some(e) = p.candidates.iter().find(|e| e.mri == id).cloned() {
+        let Some(e) = p.candidates.iter().find(|e| e.mri == id).cloned() else {
+            return;
+        };
+        if mbox.is_empty() {
             p.entries.push(e);
+        } else {
+            p.box_entries.entry(mbox.to_owned()).or_default().push(e);
         }
+    }
+
+    /// The mentions picked in `mbox`, used up: its send turns their `@Name` into mentions
+    /// ([`mentions::prepare`]).
+    pub(in super::super) fn take_box_mentions(&self, mbox: &str) -> Vec<Entry> {
+        self.people
+            .lock()
+            .unwrap()
+            .box_entries
+            .remove(mbox)
+            .unwrap_or_default()
     }
 
     /// Drops picked mentions whose `@Name` is no longer in the composer text.

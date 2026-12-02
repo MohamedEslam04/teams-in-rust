@@ -13,6 +13,7 @@
 //! in a window around the first post (docs/designs/conversation-navigation.md).
 
 use super::Engine;
+use super::mentions;
 use super::outbox::row_from_outbox;
 use super::page_fetch::{Fetched, JumpKind, JumpLog, Outcome, Walk, WalkEnd};
 use super::people::NavRetry;
@@ -55,6 +56,8 @@ pub enum ChannelCmd {
     Announce(Announcement),
     /// "Jump to first": the channel's first post, reading its whole history.
     JumpFirst,
+    /// Show only the posts one person started: "" every post, "me" mine, otherwise their MRI.
+    FilterAuthor(String),
 }
 
 /// What the composer sends for "Announcement".
@@ -78,6 +81,7 @@ impl ChannelCmd {
             "follow-msg" => ChannelCmd::FollowMessage(a.into()),
             "order" => ChannelCmd::Order(a == "top"),
             "jump-first" => ChannelCmd::JumpFirst,
+            "filter-author" => ChannelCmd::FilterAuthor(a.into()),
             "announce" => {
                 let mut p = arg.splitn(4, '\t');
                 ChannelCmd::Announce(Announcement {
@@ -91,6 +95,10 @@ impl ChannelCmd {
         })
     }
 }
+
+/// The mention box of the thread panel's composer (`PeopleStore` `mention-query` / `mention-pick`
+/// name it): what is picked there goes only into the thread's replies.
+pub(crate) const THREAD_BOX: &str = "thread";
 
 /// Engine state of the Posts tab.
 #[derive(Default)]
@@ -106,6 +114,9 @@ pub(super) struct State {
     /// posts with the newest on top, older ones without): this post, at the view's top, stays
     /// where it is (`keep_post_in_view`).
     keep: Option<String>,
+    /// The author filter of the Posts tab and the channel it was set in: it ends when another
+    /// channel is shown.
+    author_filter: Option<(String, String)>,
 }
 
 fn tone(t: Tone) -> &'static str {
@@ -171,6 +182,23 @@ fn newest_repliers(replies: &[MessageRow], n: usize) -> Vec<&MessageRow> {
         .filter(|r| seen.insert(r.sender_mri.as_str()))
         .take(n)
         .collect()
+}
+
+/// Whether a post written by `sender` shows under the author filter: "" shows every post, "me"
+/// the ones I wrote, anything else the ones of that person (their MRI).
+fn post_by(filter: &str, sender: &str, me: &str) -> bool {
+    match filter {
+        "" => true,
+        "me" => sender == me,
+        who => sender == who,
+    }
+}
+
+/// The people of the filter's list: each author once, by name.
+fn filter_authors(mut authors: Vec<(String, String)>) -> Vec<(String, String)> {
+    authors.sort_by_cached_key(|(mri, name)| (name.to_lowercase(), mri.clone()));
+    authors.dedup_by(|a, b| a.0 == b.0);
+    authors
 }
 
 /// What an older page of a channel's history brought.
@@ -301,12 +329,23 @@ impl Engine {
         land: Option<&str>,
     ) {
         let newest_top = self.newest_top();
-        let followed = self.channels.lock().unwrap().followed.clone();
+        let (followed, filter) = {
+            let mut st = self.channels.lock().unwrap();
+            // The filter belongs to the channel it was set in.
+            if st.author_filter.as_ref().is_some_and(|(c, _)| c != conv) {
+                st.author_filter = None;
+            }
+            let filter = st.author_filter.as_ref().map(|(_, f)| f.clone());
+            (st.followed.clone(), filter.unwrap_or_default())
+        };
         let roots: Vec<&MessageRow> = rows
             .iter()
             .filter(|r| !r.message_type.starts_with("Control/"))
             .collect();
         let mut posts: Vec<(i64, PostData)> = Vec::with_capacity(roots.len());
+        // Who wrote the posts loaded (before the filter), for the filter's list. I am not in it:
+        // "My posts" is mine.
+        let mut authors: Vec<(String, String)> = Vec::new();
         // Thread activity (renames, settings, archiving) is not a post: no card, no Reply.
         for (root, data) in roots
             .iter()
@@ -326,6 +365,13 @@ impl Engine {
                 replies
             };
             if hidden_post(root.deleted, replies.len()) {
+                continue;
+            }
+            if root.sender_mri != self.me && !authors.iter().any(|(m, _)| *m == root.sender_mri) {
+                authors.push((root.sender_mri.clone(), self.sender_name(root)));
+            }
+            // Filtered here, not hidden in the list: the list pages by the cards it holds.
+            if !post_by(&filter, &root.sender_mri, &self.me) {
                 continue;
             }
             // The card draws its own day divider; inside it the post shows who wrote it.
@@ -374,6 +420,20 @@ impl Engine {
             keep.or(older)
                 .and_then(|id| posts.iter().position(|(_, p)| p.post.id == id))
         };
+        let authors = filter_authors(authors);
+        let filter_name = match filter.as_str() {
+            "" | "me" => String::new(),
+            who => authors
+                .iter()
+                .find(|(m, _)| m == who)
+                .map(|(_, n)| n.clone())
+                .or_else(|| {
+                    let u = self.store.lock().unwrap().user(who).ok().flatten();
+                    u.map(|u| u.display_name)
+                })
+                .unwrap_or_default(),
+        };
+        self.ui.post_filter(filter, filter_name, authors);
         self.ui.posts(
             posts.into_iter().map(|(_, p)| p).collect(),
             newest_top,
@@ -385,9 +445,14 @@ impl Engine {
         self.render_post_thread(conv);
     }
 
-    /// Name and photo of someone who replied.
-    fn replier(self: &Arc<Self>, r: &MessageRow) -> ReplierData {
-        let name = if r.sender_name.is_empty() {
+    /// A chat is open: the Posts tab's author filter ends, so a channel opens unfiltered again.
+    pub(super) fn clear_author_filter(&self) {
+        self.channels.lock().unwrap().author_filter = None;
+    }
+
+    /// The name a message carries, or the directory's when it has none.
+    fn sender_name(&self, r: &MessageRow) -> String {
+        if r.sender_name.is_empty() {
             self.store
                 .lock()
                 .unwrap()
@@ -398,7 +463,12 @@ impl Engine {
                 .unwrap_or_default()
         } else {
             r.sender_name.clone()
-        };
+        }
+    }
+
+    /// Name and photo of someone who replied.
+    fn replier(self: &Arc<Self>, r: &MessageRow) -> ReplierData {
+        let name = self.sender_name(r);
         ReplierData {
             initials: initials(&name),
             color: color_for(&r.sender_mri),
@@ -555,6 +625,19 @@ impl Engine {
             }
             ChannelCmd::Announce(a) => self.announce(a).await,
             ChannelCmd::JumpFirst => self.jump_to_first_post().await,
+            ChannelCmd::FilterAuthor(who) => {
+                let Some(conv) = self.view.lock().unwrap().current.clone() else {
+                    return Ok(());
+                };
+                let who = if who == self.me { "me".into() } else { who };
+                self.channels.lock().unwrap().author_filter =
+                    (!who.is_empty()).then_some((conv, who));
+                self.mark(|d| {
+                    d.messages = true;
+                    d.scroll = true;
+                });
+                Ok(())
+            }
         }
     }
 
@@ -754,15 +837,18 @@ impl Engine {
         self.channels.lock().unwrap().history_start.contains(conv)
     }
 
-    /// The thread panel's composer: queue the text as a reply in the post's thread.
+    /// The thread panel's composer: queue the text as a reply in the post's thread, with the
+    /// mentions picked in that box ([`THREAD_BOX`]).
     async fn reply_in_thread(self: &Arc<Self>, root: &str, text: &str) -> anyhow::Result<()> {
         let text = text.trim();
         let conv = self.view.lock().unwrap().current.clone();
+        let picked = self.take_box_mentions(THREAD_BOX);
         let (Some(conv), false) = (conv, text.is_empty()) else {
             return Ok(());
         };
-        let html = render::text_to_teams_html(text);
-        let item = self.new_outbox_item(
+        let prepared = mentions::prepare(text, &picked);
+        let html = mentions::finish(&render::text_to_teams_html(&prepared.text), &prepared);
+        let mut item = self.new_outbox_item(
             format!("{conv};messageid={root}"),
             OutboxKind::Text,
             html,
@@ -770,6 +856,7 @@ impl Engine {
             None,
             None,
         );
+        item.mentions = mentions::property(&prepared);
         self.enqueue(item)?;
         self.flush_outbox(false).await;
         self.mark(|d| d.messages = true);
@@ -987,6 +1074,43 @@ mod tests {
     }
 
     #[test]
+    fn the_author_filter_keeps_the_posts_of_that_person() {
+        let me = "8:orgid:me";
+        let sara = "8:orgid:sara";
+        assert!(post_by("", sara, me), "no filter: every post");
+        assert!(post_by("", me, me));
+        assert!(post_by("me", me, me));
+        assert!(!post_by("me", sara, me));
+        assert!(post_by(sara, sara, me));
+        assert!(!post_by(sara, me, me));
+        assert!(!post_by(sara, "8:orgid:omar", me));
+    }
+
+    #[test]
+    fn the_filter_lists_each_author_once_by_name() {
+        let list = |v: &[(&str, &str)]| {
+            filter_authors(
+                v.iter()
+                    .map(|(m, n)| (m.to_string(), n.to_string()))
+                    .collect(),
+            )
+        };
+        assert_eq!(
+            list(&[
+                ("m2", "sara"),
+                ("m1", "Omar"),
+                ("m2", "sara"),
+                ("m3", "Ahmed")
+            ]),
+            vec![
+                ("m3".to_string(), "Ahmed".to_string()),
+                ("m1".to_string(), "Omar".to_string()),
+                ("m2".to_string(), "sara".to_string()),
+            ]
+        );
+    }
+
+    #[test]
     fn parses_commands() {
         assert_eq!(
             ChannelCmd::parse("thread", "1700"),
@@ -1025,6 +1149,14 @@ mod tests {
         assert_eq!(
             ChannelCmd::parse("jump-first", ""),
             Some(ChannelCmd::JumpFirst)
+        );
+        assert_eq!(
+            ChannelCmd::parse("filter-author", "me"),
+            Some(ChannelCmd::FilterAuthor("me".into()))
+        );
+        assert_eq!(
+            ChannelCmd::parse("filter-author", ""),
+            Some(ChannelCmd::FilterAuthor("".into()))
         );
         assert_eq!(ChannelCmd::parse("announce", "only"), None);
         assert_eq!(ChannelCmd::parse("nope", ""), None);

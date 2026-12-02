@@ -58,6 +58,13 @@ export component Composer inherits Rectangle {
     // Cancel instead of Send, and Esc cancels. Everything else is the composer: lines aligned by
     // their own direction, formatting, @mentions, emoji, snippets and spell check.
     in property <bool> inline-edit: false;
+    // The reply box of a channel post's thread panel (`channel_posts.slint`): the text goes out
+    // through `send` (the thread's own reply path, not the open chat's), with the @mentions picked
+    // in its own `mention-box`. A thread reply carries text only, so there are no attachments,
+    // pasted images, GIFs, Loop, apps, voice message, video clip, dictation, importance or send
+    // options; Esc (with no picker open) calls `cancel-reply`, which closes the thread. It is never
+    // the box in use (`in-use` false): the shared recorders and images stay with the chat's box.
+    in property <bool> thread-box: false;
     // This is the message box in use (`ComposeStore`): the open chat's, the split pane's or the
     // pop-out window's. Only the box in use draws what the shared stores drive (the voice message
     // and video clip recorders, the Loop editor, the schedule banner, the @mention picker and the
@@ -117,11 +124,17 @@ export component Composer inherits Rectangle {
     // @mentions: the names picked so far (one per line), the `@query` before the cursor and the
     // picker. A picked name is plain `@Name` text; one Backspace after it removes it whole.
     property <string> mention-names;
+    // A composer that is not the open chat's (the channel thread's reply box) names its own
+    // mention box and the conversation it sends to (empty: the open chat), so its suggestions are
+    // that conversation's people and its picks go only into its own sends.
+    in property <string> mention-box;
+    in property <string> mention-conv;
     property <int> mention-index: 0;
     property <string> mention-dismissed; // the draft for which Escape closed the picker
     property <bool> mention-active: MentionApi.active(root.draft, composer-input.cursor-position-byte-offset);
     property <string> mention-query: MentionApi.query(root.draft, composer-input.cursor-position-byte-offset);
-    property <bool> mention-open: root.in-use && root.mention-active && PeopleStore.mention-items.length > 0 && root.mention-dismissed != root.draft;
+    // The thread box asks in its own mention box, so the picker is its own too.
+    property <bool> mention-open: (root.in-use || root.thread-box) && root.mention-active && PeopleStore.mention-items.length > 0 && root.mention-dismissed != root.draft;
 
     // Snippets: the saved quick replies that fit the `/query` before the cursor (src/snippets.rs).
     property <[SnippetItem]> snippet-matches: SnippetApi.matches(root.draft, composer-input.cursor-position-byte-offset, SnippetStore.items);
@@ -137,8 +150,11 @@ export component Composer inherits Rectangle {
     property <int> place-tick: InlineImageStore.place-tick;
     changed place-tick => { if root.in-use { composer-input.set-selection-offsets(InlineImageStore.place, InlineImageStore.place); } }
     changed suggestions => { root.sug-index = 0; }
-    changed mention-active => { if root.mention-active { PeopleStore.command("mention-query", root.mention-query); } }
-    changed mention-query => { if root.mention-active { PeopleStore.command("mention-query", root.mention-query); } }
+    function ask-mentions() {
+        PeopleStore.command("mention-query", root.mention-box == "" ? root.mention-query : root.mention-box + "\u{9}" + root.mention-conv + "\u{9}" + root.mention-query);
+    }
+    changed mention-active => { if root.mention-active { root.ask-mentions(); } }
+    changed mention-query => { if root.mention-active { root.ask-mentions(); } }
     changed draft => {
         if root.draft == "" { root.mention-names = ""; }
         spell-timer.running = true;
@@ -153,7 +169,7 @@ export component Composer inherits Rectangle {
             root.mention-names += PeopleStore.mention-items[i].name + "\n";
             // The text now ends with the name and a space: keep the picker closed until it changes.
             root.mention-dismissed = root.draft;
-            PeopleStore.command("mention-pick", PeopleStore.mention-items[i].id);
+            PeopleStore.command("mention-pick", root.mention-box == "" ? PeopleStore.mention-items[i].id : root.mention-box + "\u{9}" + PeopleStore.mention-items[i].id);
         }
     }
 
@@ -211,7 +227,7 @@ export component Composer inherits Rectangle {
     // A toolbar action or shortcut on the selection (`a`, `c`: anchor and cursor byte offsets).
     function format(act: string, a: int, c: int) {
         if act == "important" {
-            if root.inline-edit { return; }
+            if root.inline-edit || root.thread-box { return; }
             root.important = !root.important;
             root.urgent = false;
             root.focus-tick += 1;
@@ -392,7 +408,7 @@ export component Composer inherits Rectangle {
                     composer-scope := FocusScope {
                         capture-key-pressed(event) => {
                             // Not consumed: a text paste still happens. Rust adds an image if the clipboard holds one.
-                            if event.text == "v" && (event.modifiers.control || event.modifiers.meta) && !root.inline-edit {
+                            if event.text == "v" && (event.modifiers.control || event.modifiers.meta) && !root.inline-edit && !root.thread-box {
                                 root.paste-image();
                             }
                             if root.try-shortcut(event) {
@@ -462,21 +478,22 @@ export component Composer inherits Rectangle {
                                 root.edit-last();
                                 return accept;
                             }
-                            // Esc in the editor of a sent message drops the edit.
-                            if root.inline-edit && event.text == Key.Escape {
+                            // Esc in the editor of a sent message drops the edit; in a thread's
+                            // reply box it closes the thread.
+                            if (root.inline-edit || root.thread-box) && event.text == Key.Escape {
                                 root.cancel-reply();
                                 return accept;
                             }
                             // Ctrl+Shift+S dictates, once Settings > Speech to text turns it on. A
                             // held key's repeats are taken and do nothing: each one toggled it.
-                            if event.modifiers.control && event.modifiers.shift && (event.text == "S" || event.text == "s") && !root.inline-edit && SettingsStore.dictation {
+                            if event.modifiers.control && event.modifiers.shift && (event.text == "S" || event.text == "s") && !root.inline-edit && !root.thread-box && SettingsStore.dictation {
                                 if !event.repeat {
                                     root.dictate();
                                 }
                                 return accept;
                             }
                             // Ctrl+Shift+R records a voice message (ui/organisms/voice_recorder.slint).
-                            if event.modifiers.control && event.modifiers.shift && (event.text == "R" || event.text == "r") && !root.inline-edit {
+                            if event.modifiers.control && event.modifiers.shift && (event.text == "R" || event.text == "r") && !root.inline-edit && !root.thread-box {
                                 VoiceRecStore.start();
                                 return accept;
                             }
@@ -530,12 +547,13 @@ export component Composer inherits Rectangle {
                         y: 10px;
                         width: parent.width - 28px;
                         horizontal-alignment: Theme.start-align;
-                        text: root.current-is-channel && root.thread-root == "" ? @tr("Start a post") : @tr("Type a message");
+                        text: root.thread-box ? @tr("Reply") : (root.current-is-channel && root.thread-root == "" ? @tr("Start a post") : @tr("Type a message"));
                         color: Theme.fg-subtle;
                     }
                 }
                 ComposerToolbar {
                     inline-edit: root.inline-edit;
+                    thread-box: root.thread-box;
                     in-use: root.in-use;
                     used => { root.used(); }
                     cancel => { root.cancel-reply(); }

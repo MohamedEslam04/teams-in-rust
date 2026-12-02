@@ -103,7 +103,7 @@ export { ListStore, SectionRow, SectionChoice } from "organisms/lists.slint";
 export { RemindStore, ReminderRow, SnoozedRow, LaterRow } from "organisms/remind.slint";
 export { ChatNoteStore } from "organisms/chat_note.slint";
 export { AiAccessRow, AiAccessStore } from "organisms/ai_access.slint";
-export { ChannelStore, PostItem, Replier } from "organisms/channel_posts.slint";
+export { ChannelStore, PostAuthor, PostItem, Replier } from "organisms/channel_posts.slint";
 export { FindStore, HitRow, PickRow, SharedRow } from "stores/find_store.slint";
 export { MediaStore } from "organisms/media.slint";
 export { EngageStore, EPost } from "pages/engage.slint";
@@ -351,6 +351,8 @@ export component AppWindow inherits Window {
     in property <string> activity-preview-id;
     in property <string> activity-preview-title;
     in property <string> activity-preview-location;
+    // The conversation the reply box sends to (the channel for a channel post): its @mention scope.
+    in property <string> activity-preview-conv;
     in property <bool> activity-preview-is-channel;
     in property <bool> activity-preview-loading;
     in property <[Msg]> activity-preview;
@@ -880,6 +882,7 @@ export component AppWindow inherits Window {
                                     at-bottom-changed(a0) => { root.at-bottom-changed(a0); }
                                     current-is-channel: root.current-is-channel;
                                     current-title: root.current-title;
+                                    current-id: root.current-id;
                                     discard-send(a0) => { root.discard-send(a0); }
                                     divider-index: root.divider-index;
                                     divider-tick: root.divider-tick;
@@ -1168,6 +1171,7 @@ export component AppWindow inherits Window {
                     preview-id: root.activity-preview-id;
                     preview-title: root.activity-preview-title;
                     preview-location: root.activity-preview-location;
+                    preview-conv: root.activity-preview-conv;
                     preview-is-channel: root.activity-preview-is-channel;
                     preview-loading: root.activity-preview-loading;
                     loading: root.connected && !root.synced;

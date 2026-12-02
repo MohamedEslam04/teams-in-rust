@@ -10,9 +10,14 @@ impl Engine {
                 self.mention_pick(&id);
                 Ok(())
             }
+            PeopleCmd::MentionDrop(mbox) => {
+                self.take_box_mentions(&mbox);
+                Ok(())
+            }
             PeopleCmd::NewChatOpen => {
                 let mut p = self.people.lock().unwrap();
                 p.new_chat = NewChat::default();
+                p.box_entries.remove(mentions::NEW_CHAT_BOX);
                 p.new_chat_seq += 1;
                 drop(p);
                 self.push_new_chat(true);
@@ -21,6 +26,7 @@ impl Engine {
             PeopleCmd::NewChatClose => {
                 let mut p = self.people.lock().unwrap();
                 p.new_chat = NewChat::default();
+                p.box_entries.remove(mentions::NEW_CHAT_BOX);
                 p.new_chat_seq += 1;
                 drop(p);
                 self.push_new_chat(false);
@@ -32,12 +38,13 @@ impl Engine {
                 Ok(())
             }
             PeopleCmd::NewChatRemove(id) => {
-                self.people
-                    .lock()
-                    .unwrap()
-                    .new_chat
-                    .to
-                    .retain(|p| p.mri != id);
+                let mut p = self.people.lock().unwrap();
+                p.new_chat.to.retain(|x| x.mri != id);
+                // The first message can no longer mention someone who is not in To: any more.
+                if let Some(picked) = p.box_entries.get_mut(mentions::NEW_CHAT_BOX) {
+                    picked.retain(|e| e.mri != id);
+                }
+                drop(p);
                 self.push_new_chat(true);
                 Ok(())
             }

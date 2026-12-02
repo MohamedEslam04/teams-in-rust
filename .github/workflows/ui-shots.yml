@@ -1,4 +1,5 @@
-# Pictures of the Settings pages (src/ui_tests/settings_shots.rs): the real window drawn by
+# Pictures of the Settings pages (src/ui_tests/settings_shots.rs) and of a channel's Posts view
+# (src/ui_tests/channel_shots.rs, artifact `channel-shots`): the real window drawn by
 # Slint's software renderer, in the dark and light themes, wide, narrow and in Arabic. Push a
 # branch as ci/shots-<name>, or run it by hand on any branch, then fetch the pictures with
 # `gh run download <run> -n settings-shots -D <dir>`.
@@ -49,4 +50,13 @@ jobs:
         with:
           name: settings-shots
           path: shots/
+          if-no-files-found: error
+      - name: Draw the channel Posts view
+        env:
+          IRONTEAMS_SHOTS_DIR: ${{ github.workspace }}/channel-shots
+        run: cargo test -p ironteams --bin ironteams -- --ignored --exact ui_tests::channel_shots::channel_screens_to_png
+      - uses: actions/upload-artifact@v7
+        with:
+          name: channel-shots
+          path: channel-shots/
           if-no-files-found: error

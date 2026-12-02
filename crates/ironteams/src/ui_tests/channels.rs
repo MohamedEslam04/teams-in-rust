@@ -39,6 +39,11 @@ fn row(
 
 /// The tech channel with a post that has `replies` replies, and a second post without any.
 fn channel_harness(replies: usize) -> Harness {
+    channel_harness_with(replies, |_| ())
+}
+
+/// [`channel_harness`] with more rows stored before the channel opens.
+fn channel_harness_with(replies: usize, more: impl FnOnce(&Store)) -> Harness {
     let store = Store::open_in_memory().unwrap();
     demo::seed(&store, teams_proto::time::now_ms()).unwrap();
     let other = "8:orgid:00000000-0000-0000-0000-000000000003";
@@ -74,6 +79,7 @@ fn channel_harness(replies: usize) -> Harness {
             json!({}),
         ))
         .unwrap();
+    more(&store);
     let h = Harness::with_store(store);
     h.runner()(Cmd::SelectChannel(TECH.into(), TECH_TITLE.into()));
     h
@@ -123,6 +129,25 @@ fn reply_fields(app: &AppWindow) -> Vec<ElementHandle> {
 
 fn thread_panel(app: &AppWindow) -> Option<ElementHandle> {
     ElementHandle::find_by_element_type_name(app, "ThreadPanel").next()
+}
+
+/// The text box of the thread panel's composer (the chat's `Composer` in its `thread-box` mode).
+fn thread_input(app: &AppWindow) -> Option<ElementHandle> {
+    let panel = thread_panel(app)?;
+    let (left, right) = (
+        panel.absolute_position().x,
+        panel.absolute_position().x + panel.size().width,
+    );
+    ElementHandle::find_by_element_id(app, "Composer::composer-input").find(|e| {
+        let x = e.absolute_position().x;
+        x >= left && x < right
+    })
+}
+
+/// Left, top, right and bottom edges of an element.
+fn edges(e: &ElementHandle) -> (f32, f32, f32, f32) {
+    let (p, s) = (e.absolute_position(), e.size());
+    (p.x, p.y, p.x + s.width, p.y + s.height)
 }
 
 fn rows_in(e: &ElementHandle) -> usize {
@@ -515,16 +540,31 @@ fn escape_and_the_close_button_close_the_thread_panel() {
 fn a_reply_from_the_panel_goes_into_the_thread_and_updates_the_summary() {
     let h = channel_harness(1);
     let log = wire(&h);
-    // The Reply field under the first post opens its thread with the cursor in the composer.
+    // The Reply field under the first post opens its thread with the cursor in the composer: the
+    // chat's composer, keeping its own draft (the channel's composer draft is not touched).
+    h.app.set_draft("my post draft".into());
     click(&reply_fields(&h.app)[0]);
     assert_eq!(cs(&h.app).get_thread_id(), "1000");
-    assert!(!find_label(&h.app, "Reply in thread").is_empty());
+    assert!(thread_input(&h.app).is_some(), "the panel's composer");
     settle();
     type_text(&h.app, "ship it");
     assert_eq!(cs(&h.app).get_thread_text(), "ship it");
+    assert_eq!(h.app.get_draft(), "my post draft");
+    // Shift+Enter starts a new line, Enter sends.
+    key(&h.app, Key::Shift, true);
+    enter(&h.app);
+    key(&h.app, Key::Shift, false);
+    assert_eq!(cs(&h.app).get_thread_text(), "ship it\n");
+    key(&h.app, Key::Backspace, true);
+    key(&h.app, Key::Backspace, false);
     enter(&h.app);
     assert_eq!(*log.borrow(), vec!["thread 1000", "reply 1000 | ship it"]);
     assert_eq!(cs(&h.app).get_thread_text(), "", "the composer empties");
+    assert_eq!(
+        h.app.get_draft(),
+        "my post draft",
+        "the channel's draft stays"
+    );
     // The reply waits in the outbox: it shows in the panel and counts in the summary.
     let texts = thread_texts(&h.app);
     assert_eq!(texts.len(), 2, "{texts:?}");
@@ -533,6 +573,250 @@ fn a_reply_from_the_panel_goes_into_the_thread_and_updates_the_summary() {
     assert_eq!(cs(&h.app).get_posts().row_data(0).unwrap().reply_count, 2);
 }
 
+/// A mention picked in the thread panel's composer (its own mention box) goes into the reply as a
+/// mention span and property; the open channel's composer never sends it.
+#[test]
+fn a_mention_picked_in_the_thread_box_goes_into_the_reply() {
+    use crate::backend::PeopleCmd;
+    use teams_proto::mentions::parse_mentions;
+    let sara = "8:orgid:00000000-0000-0000-0000-000000000003";
+    let h = channel_harness(0);
+    let _log = wire(&h);
+    let run = h.runner();
+    run(Cmd::People(PeopleCmd::MentionQuery(format!(
+        "thread\t{TECH}\tsa"
+    ))));
+    // A channel's people come from the directory search, which needs the network.
+    h.engine.test_offer_mention(sara, "Sara Hassan");
+    run(Cmd::People(PeopleCmd::MentionPick(format!(
+        "thread\t{sara}"
+    ))));
+    let (composer, thread) = h.engine.test_picked("thread");
+    assert!(
+        composer.is_empty(),
+        "the channel's composer got {composer:?}"
+    );
+    assert_eq!(thread, vec!["Sara Hassan"]);
+    run(Cmd::Channels(ChannelCmd::Reply(
+        "1000".into(),
+        "@Sara Hassan have a look".into(),
+    )));
+    // A thread reply is queued for the post's thread (`<channel>;messageid=<root>`).
+    let thread = format!("{TECH};messageid=1000");
+    let queued = h.engine.test_store(|s| s.outbox_for(&thread).unwrap());
+    assert_eq!(queued.len(), 1);
+    let item = &queued[0];
+    assert!(item.html.contains(">Sara Hassan</span>"), "{}", item.html);
+    assert!(item.html.contains("have a look"));
+    let ms = parse_mentions(Some(&json!({"mentions": item.mentions.clone().unwrap()})));
+    assert_eq!(ms.len(), 1);
+    assert_eq!(ms[0].mri, sara);
+    assert_eq!(
+        h.engine.test_take_box_mentions("thread"),
+        0,
+        "used up by the reply"
+    );
+}
+
+/// The open thread panel is a column of its own beside the posts, as in Teams: the posts list
+/// ends where the panel starts (nothing of it is under the panel), its cards re-flow to the
+/// narrower width, and closing the panel gives the width back.
+#[test]
+fn the_thread_panel_sits_beside_the_posts_and_closing_it_gives_the_width_back() {
+    let h = channel_harness(3);
+    // Wide enough for the side by side layout (below 760 px the panel takes the whole tab).
+    h.app.window().set_size(LogicalSize::new(1600., 900.));
+    let _log = wire(&h);
+    let full = posts_list(&h.app).size().width;
+    click(&first(&h.app, "3 replies from Me and Sara Hassan"));
+    settle();
+    let panel = thread_panel(&h.app).expect("the thread panel");
+    let (panel_left, ..) = edges(&panel);
+    let (_, _, list_right, _) = edges(&posts_list(&h.app));
+    assert!(
+        list_right <= panel_left + 0.5,
+        "the posts end at the panel: posts end at {list_right}, panel starts at {panel_left}"
+    );
+    assert!(posts_list(&h.app).size().width < full - 300.);
+    let cards = post_cards(&h.app);
+    assert_eq!(cards.len(), 2);
+    for card in &cards {
+        let (_, _, right, _) = edges(card);
+        assert!(
+            right <= panel_left + 0.5,
+            "a card under the panel: ends at {right}"
+        );
+    }
+    // The panel's own composer fits it.
+    let (l, _, r, _) = edges(&thread_input(&h.app).expect("the panel's composer"));
+    assert!(l >= panel_left && r <= panel_left + panel.size().width + 0.5);
+
+    click(&first(&h.app, "Close thread"));
+    settle();
+    assert!(thread_panel(&h.app).is_none());
+    assert!(
+        (posts_list(&h.app).size().width - full).abs() < 0.5,
+        "the posts take the whole tab again"
+    );
+}
+
+/// "@sa" in the thread panel's composer suggests the channel's people in a picker that opens
+/// above the box, inside the panel; Enter picks Sara and the next Enter queues the reply in the
+/// post's thread (`<channel>;messageid=<root>`) with her mention.
+#[test]
+fn a_mention_typed_in_the_thread_composer_is_picked_and_sent_into_the_thread() {
+    use crate::PeopleStore;
+    use crate::backend::PeopleCmd;
+    use teams_proto::mentions::parse_mentions;
+    let h = channel_harness(0);
+    let log = wire(&h);
+    let people = Log::default();
+    {
+        let run = h.runner();
+        let l = people.clone();
+        h.app.global::<PeopleStore>().on_command(move |name, arg| {
+            l.borrow_mut()
+                .push(format!("{name} {}", arg.replace('\t', " | ")));
+            if let Some(c) = PeopleCmd::parse(&name, &arg) {
+                run(Cmd::People(c));
+            }
+        });
+    }
+    click(&reply_fields(&h.app)[0]);
+    settle();
+    let input = thread_input(&h.app).expect("the panel's composer");
+    click(&input);
+    type_text(&h.app, "@sa");
+    // The box asks in its own mention box, for the channel's people.
+    assert_eq!(
+        people.borrow().last().unwrap(),
+        &format!("mention-query thread | {TECH} | sa")
+    );
+    // A channel's people come from the directory search, which needs the network: Sara is
+    // offered as its answer would offer her.
+    h.engine.test_offer_mention(SARA, "Sara Hassan");
+    h.app
+        .global::<PeopleStore>()
+        .set_mention_items(ModelRc::new(VecModel::from(vec![crate::PersonItem {
+            id: SARA.into(),
+            name: "Sara Hassan".into(),
+            ..Default::default()
+        }])));
+    let names: Vec<String> = h
+        .app
+        .global::<PeopleStore>()
+        .get_mention_items()
+        .iter()
+        .map(|p| p.name.to_string())
+        .collect();
+    assert_eq!(names, ["Sara Hassan"]);
+    let panel = thread_panel(&h.app).unwrap();
+    let pickers = panel
+        .query_descendants()
+        .match_accessible_label("Mention")
+        .find_all();
+    assert_eq!(pickers.len(), 1, "the picker is the panel's");
+    let (pl, pt, pr, pb) = edges(&panel);
+    let (l, t, r, b) = edges(&pickers[0]);
+    let (_, input_top, ..) = edges(&input);
+    assert!(
+        l >= pl && r <= pr + 0.5 && t >= pt && b <= input_top,
+        "the picker {:?} sits above the box (top {input_top}) inside the panel {:?}",
+        (l, t, r, b),
+        (pl, pt, pr, pb)
+    );
+
+    enter(&h.app);
+    assert_eq!(cs(&h.app).get_thread_text(), "@Sara Hassan ");
+    type_text(&h.app, "have a look");
+    enter(&h.app);
+    assert_eq!(
+        log.borrow().last().unwrap(),
+        "reply 1000 | @Sara Hassan have a look"
+    );
+    let thread = format!("{TECH};messageid=1000");
+    let queued = h.engine.test_store(|s| s.outbox_for(&thread).unwrap());
+    assert_eq!(queued.len(), 1, "queued for the post's thread");
+    let item = &queued[0];
+    assert!(item.html.contains(">Sara Hassan</span>"), "{}", item.html);
+    let ms = parse_mentions(Some(&json!({"mentions": item.mentions.clone().unwrap()})));
+    assert_eq!(ms.len(), 1);
+    assert_eq!(ms[0].mri, SARA);
+    // Nothing went to the channel itself.
+    assert!(
+        h.engine
+            .test_store(|s| s.outbox_for(TECH).unwrap())
+            .is_empty()
+    );
+}
+
+/// Every reply in the thread panel fits the panel: a long unbroken address wraps, a long right to
+/// left text wraps, and a file card with a long name shrinks to it. One wide reply used to make
+/// every row wider than the panel, cut off at its right edge.
+#[test]
+fn long_replies_and_files_stay_inside_the_thread_panel() {
+    let url = format!("https://example.com/{}", "averylongpathsegment".repeat(20));
+    let arabic = "مرحبا بكم جميعا في هذه القناة ".repeat(12);
+    let file = format!("{}.xlsx", "Quarterly numbers for the whole team ".repeat(4));
+    let store = Store::open_in_memory().unwrap();
+    demo::seed(&store, teams_proto::time::now_ms()).unwrap();
+    let attached = json!({"f": [{
+        "name": file,
+        "type": "xlsx",
+        "url": "https://contoso.sharepoint.com/f.xlsx",
+    }]});
+    let rows = [
+        ("1000", None, "A post", json!({})),
+        ("1001", Some("1000"), url.as_str(), json!({})),
+        ("1002", Some("1000"), arabic.as_str(), json!({})),
+        ("1003", Some("1000"), "the file", attached),
+    ];
+    for (id, parent, text, props) in rows {
+        store
+            .upsert_message(&row(id, parent, SARA, "Sara Hassan", text, props))
+            .unwrap();
+    }
+    let h = Harness::with_store(store);
+    // Side by side: the posts' own bubbles are left of the panel.
+    h.app.window().set_size(LogicalSize::new(1600., 900.));
+    h.runner()(Cmd::SelectChannel(TECH.into(), TECH_TITLE.into()));
+    let _log = wire(&h);
+    cs(&h.app).invoke_open_thread("1000".into(), false);
+    assert_eq!(thread_texts(&h.app).len(), 3);
+    settle();
+
+    let panel = thread_panel(&h.app).expect("the thread panel");
+    let (left, _, right, _) = edges(&panel);
+    assert_eq!(rows_in(&panel), 4, "the post and three replies");
+    let inside = |what: &str, e: &ElementHandle| {
+        let (l, _, r, _) = edges(e);
+        assert!(
+            l >= left - 0.5 && r <= right + 0.5,
+            "{what} runs from {l} to {r}, the panel from {left} to {right}"
+        );
+    };
+    let bubbles: Vec<_> = ElementHandle::find_by_element_id(&h.app, "MessageRow::bubble")
+        .filter(|b| b.absolute_position().x >= left - 0.5)
+        .collect();
+    assert_eq!(bubbles.len(), 4);
+    for b in &bubbles {
+        inside("a bubble", b);
+    }
+    let texts = panel
+        .query_descendants()
+        .match_type_name("MessageText")
+        .find_all();
+    assert!(
+        texts.len() >= 3,
+        "the words of the post and the replies: {}",
+        texts.len()
+    );
+    for e in &texts {
+        inside("a text", e);
+    }
+    // The file card (its touch area covers it).
+    inside("the file card", &first(&h.app, &format!("Open {file}")));
+}
 #[test]
 fn posts_of_different_days_have_a_day_divider_and_a_dated_time() {
     let store = Store::open_in_memory().unwrap();
@@ -786,6 +1070,38 @@ fn the_posts_tab_has_the_button_bar_with_jump_to_first_and_jump_to_newest() {
     );
 }
 
+/// With the thread panel beside the posts, it runs to the pane's bottom (nothing is left empty
+/// under it), and "Jump to first" centres on the posts column, not on the whole tab.
+#[test]
+fn the_thread_panel_runs_to_the_bottom_and_jump_to_first_centres_on_the_posts() {
+    let h = many_posts(30);
+    h.app.window().set_size(LogicalSize::new(1600., 900.));
+    let _log = wire(&h);
+    let pane = ElementHandle::find_by_element_type_name(&h.app, "MessagePane")
+        .next()
+        .expect("the message pane");
+    let (_, _, _, pane_bottom) = edges(&pane);
+    cs(&h.app).invoke_open_thread("3000".into(), false);
+    settle();
+    let panel = thread_panel(&h.app).expect("the thread panel");
+    let (panel_left, _, _, panel_bottom) = edges(&panel);
+    assert!(
+        (panel_bottom - pane_bottom).abs() < 0.5,
+        "the panel ends at the pane's bottom: panel {panel_bottom}, pane {pane_bottom}"
+    );
+    let (pane_left, ..) = edges(&pane);
+    let first = find_label(&h.app, "↑ Jump to first");
+    assert_eq!(first.len(), 1, "Jump to first shows beside the panel");
+    let (l, _, r, _) = edges(&first[0]);
+    let mid = (l + r) / 2.;
+    let column_mid = (pane_left + panel_left) / 2.;
+    assert!(
+        (mid - column_mid).abs() < 20.,
+        "Jump to first is in the middle of the posts: at {mid}, the column's middle {column_mid}"
+    );
+    assert!(r <= panel_left, "Jump to first is not under the panel");
+}
+
 /// With the keyboard in the message pane (Alt+Shift+M), Home and End scroll the Posts tab's list to its oldest and newest post (in
 /// either order of "See new posts at top"), and Ctrl+Home is "Jump to first".
 #[test]
@@ -1010,6 +1326,100 @@ fn the_posts_menu_puts_new_posts_at_the_top() {
     // And back.
     h.runner()(Cmd::Channels(ChannelCmd::Order(false)));
     assert_eq!(post_ids(&h.app), vec!["1000", "2000"]);
+}
+
+/// The author filter of the Posts tab: Sara started posts 1000 and 2000 (and I replied to the
+/// first), I started post 3000.
+fn author_harness() -> Harness {
+    channel_harness_with(1, |store| {
+        store
+            .upsert_message(&row("3000", None, demo::ME, "Me", "My own post", json!({})))
+            .unwrap();
+    })
+}
+
+#[test]
+fn the_author_filter_shows_only_the_posts_a_person_started() {
+    let h = author_harness();
+    let log = wire(&h);
+    let sara = "8:orgid:00000000-0000-0000-0000-000000000003";
+    assert_eq!(post_ids(&h.app), vec!["1000", "2000", "3000"]);
+    assert_eq!(cs(&h.app).get_author_filter(), "");
+    // The list offers the people whose posts are loaded, not me.
+    let people: Vec<_> = cs(&h.app)
+        .get_authors()
+        .iter()
+        .map(|a| (a.mri.to_string(), a.name.to_string()))
+        .collect();
+    assert_eq!(people, vec![(sara.to_string(), "Sara Hassan".to_string())]);
+
+    // My posts: only the one I started, not the post I replied to.
+    click(&first(&h.app, "Filter posts"));
+    click(&first(&h.app, "My posts"));
+    assert_eq!(*log.borrow(), vec!["filter-author me"]);
+    assert_eq!(post_ids(&h.app), vec!["3000"]);
+    assert!(cs(&h.app).get_posts().row_data(0).unwrap().post.mine);
+    assert_eq!(cs(&h.app).get_author_filter(), "me");
+
+    // A person from the list.
+    h.runner()(Cmd::Channels(ChannelCmd::FilterAuthor(sara.into())));
+    assert_eq!(post_ids(&h.app), vec!["1000", "2000"]);
+    assert_eq!(cs(&h.app).get_author_filter_name(), "Sara Hassan");
+    // My own MRI is "my posts".
+    h.runner()(Cmd::Channels(ChannelCmd::FilterAuthor(demo::ME.into())));
+    assert_eq!(cs(&h.app).get_author_filter(), "me");
+
+    // The × on the active filter clears it.
+    click(&first(&h.app, "Show all posts"));
+    assert_eq!(log.borrow().last().unwrap(), "filter-author ");
+    assert_eq!(post_ids(&h.app), vec!["1000", "2000", "3000"]);
+    assert!(find_label(&h.app, "Show all posts").is_empty());
+}
+
+#[test]
+fn a_filter_that_hides_every_loaded_post_says_so_and_offers_older_posts() {
+    // Only Sara posted: nothing of mine is loaded.
+    let h = channel_harness(0);
+    assert!(find_label(&h.app, "Load older posts").is_empty());
+    h.runner()(Cmd::Channels(ChannelCmd::FilterAuthor("me".into())));
+    assert!(post_ids(&h.app).is_empty());
+    assert!(!find_label(&h.app, "No posts by you yet").is_empty());
+    assert!(!find_label(&h.app, "Load older posts").is_empty());
+    assert!(
+        find_label(
+            &h.app,
+            "No posts yet. Start the conversation with Post in channel."
+        )
+        .is_empty()
+    );
+    h.runner()(Cmd::Channels(ChannelCmd::FilterAuthor("".into())));
+    assert_eq!(post_ids(&h.app), vec!["1000", "2000"]);
+    assert!(find_label(&h.app, "Load older posts").is_empty());
+}
+
+#[test]
+fn the_author_filter_ends_when_another_conversation_is_shown() {
+    let h = author_harness();
+    h.runner()(Cmd::Channels(ChannelCmd::FilterAuthor("me".into())));
+    assert_eq!(post_ids(&h.app), vec!["3000"]);
+    h.select(NOTES);
+    h.runner()(Cmd::SelectChannel(TECH.into(), TECH_TITLE.into()));
+    assert_eq!(cs(&h.app).get_author_filter(), "");
+    assert_eq!(post_ids(&h.app), vec!["1000", "2000", "3000"]);
+}
+
+#[test]
+fn my_posts_have_an_accent_bar_and_a_tinted_card() {
+    let h = author_harness();
+    let cards = post_cards(&h.app);
+    assert_eq!(cards.len(), 3);
+    // One bar, on the card of my post (the last), hugging its left edge.
+    let bars: Vec<_> = ElementHandle::find_by_element_id(&h.app, "PostCard::mine-bar").collect();
+    assert_eq!(bars.len(), 1, "only my post has the bar");
+    let (bar, card) = (&bars[0], &cards[2]);
+    assert!(bar.absolute_position().x < card.absolute_position().x + 6.);
+    assert!(bar.absolute_position().y > card.absolute_position().y);
+    assert!(bar.size().height < card.size().height);
 }
 
 #[test]

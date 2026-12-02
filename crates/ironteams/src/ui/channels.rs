@@ -3,8 +3,10 @@
 
 use super::{UiHandle, img, model, model_sync, msg, post_blocks, rgb, row_fingerprint, styled};
 use crate::lists_data::{CardCellData, CardRowData, PostData, PostThreadData, ReplierData};
-use crate::{AppWindow, CardButton, CardCell, CardRow, ChannelStore, Msg, PostItem, Replier};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use crate::{
+    AppWindow, CardButton, CardCell, CardRow, ChannelStore, Msg, PostAuthor, PostItem, Replier,
+};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -124,6 +126,32 @@ impl UiHandle {
             if let Some(i) = anchor {
                 s.set_anchor_index(i as i32);
                 s.set_anchor_tick(s.get_anchor_tick() + 1);
+            }
+        });
+    }
+
+    /// The Posts tab's author filter: `filter` is "" (all posts), "me" or a person's MRI, whose
+    /// name is `name`; `authors` are the people (MRI and name) whose posts are loaded.
+    pub fn post_filter(&self, filter: String, name: String, authors: Vec<(String, String)>) {
+        self.channel_store(move |s| {
+            s.set_author_filter(filter.into());
+            s.set_author_filter_name(name.into());
+            // Every render sends the list: an open menu keeps its rows when nothing changed.
+            let shown: Vec<(String, String)> = s
+                .get_authors()
+                .iter()
+                .map(|a| (a.mri.to_string(), a.name.to_string()))
+                .collect();
+            if shown != authors {
+                s.set_authors(model(
+                    authors
+                        .into_iter()
+                        .map(|(mri, name)| PostAuthor {
+                            mri: mri.into(),
+                            name: name.into(),
+                        })
+                        .collect(),
+                ));
             }
         });
     }

@@ -21,6 +21,8 @@ export component MessagePane inherits Rectangle {
     callback at-bottom-changed(bool);
     in property <bool> current-is-channel;
     in property <string> current-title;
+    // The open conversation's id (a channel's in the Posts tab: its thread panel's @mentions).
+    in property <string> current-id;
     callback discard-send(string);
     in property <int> divider-index;
     in property <int> divider-tick;
@@ -102,8 +104,15 @@ export component MessagePane inherits Rectangle {
         : !root.at-bottom && root.messages.length > 0;
     // "Jump to first" in a chat and in the Posts tab, hidden when the first message (or post) is
     // already at the list's end on screen (`at-first`).
+    // In the Posts tab it also hides while an author filter shows posts that fit without
+    // scrolling.
     property <bool> show-first: root.thread-root == "" && (root.posts-mode ? ChannelStore.posts.length > 0 : root.messages.length > 0)
-        && !root.at-first;
+        && !root.at-first && !(root.posts-mode && ChannelStore.author-filter != "" && root.posts-fits);
+    // What the Posts tab reports for the bar: the width of its posts column (the thread panel
+    // takes the rest), whether the panel covers the whole tab, whether the posts fit the list.
+    property <length> posts-column-w: 0px;
+    property <bool> posts-covered: false;
+    property <bool> posts-fits: true;
     // Home in the Posts tab: its list goes to the oldest post loaded (`ChannelPosts.oldest-tick`).
     property <int> posts-oldest-tick;
     // The "New messages" divider is above the view. Rows that are not on screen only have an
@@ -389,13 +398,23 @@ export component MessagePane inherits Rectangle {
         width: parent.width;
         height: parent.height - root.bar-height;
         z: 4;
-        init => { root.posts-at-newest = self.at-newest; }
+        below: root.bar-height;
+        init => {
+            root.posts-at-newest = self.at-newest;
+            root.posts-column-w = self.column-w;
+            root.posts-covered = self.covered;
+            root.posts-fits = self.fits;
+        }
         changed at-newest => { root.posts-at-newest = self.at-newest; }
+        changed column-w => { root.posts-column-w = self.column-w; }
+        changed covered => { root.posts-covered = self.covered; }
+        changed fits => { root.posts-fits = self.fits; }
         scroll-tick: root.scroll-tick;
         oldest-tick: root.posts-oldest-tick;
         loading-older: root.loading-older;
         window-anchored: root.window-anchored;
         channel: root.current-title;
+        channel-id: root.current-id;
         load-older => { root.load-older(); }
         load-newer => { root.load-newer(); }
         rows-shown(top, bottom) => { root.rows-shown(top, bottom); }
@@ -572,7 +591,12 @@ export component MessagePane inherits Rectangle {
     // high whether or not a button shows: a button coming or going moves nothing.
     Rectangle {
         z: 5;
+        x: 0px;
         y: parent.height - self.height;
+        // In the Posts tab the bar centres on the posts column, and goes while the thread panel
+        // covers the whole tab.
+        width: root.posts-mode ? root.posts-column-w : parent.width;
+        visible: !(root.posts-mode && root.posts-covered);
         height: root.bar-height;
         HorizontalLayout {
             alignment: center;
