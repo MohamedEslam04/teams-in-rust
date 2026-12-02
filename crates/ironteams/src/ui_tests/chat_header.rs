@@ -1,5 +1,5 @@
 //! The chat header's Teams basics, driven through the real window: "View and add participants"
-//! for 1:1 chats too, the "More chat options" menu (Share screen, Mark as unread, Move to
+//! for group chats only (a 1:1 chat has none), the "More chat options" menu (Share screen, Mark as unread, Move to
 //! section, Mute, Copy link, Remove chat history) and the call button's dropdown. The engine is
 //! offline, so account calls are skipped and only the local state changes.
 
@@ -7,7 +7,6 @@ use super::*;
 use crate::backend::{ListsCmd, PeopleCmd};
 use crate::{ChatHeaderStore, ListStore, PeopleStore};
 use i_slint_backend_testing::AccessibleRole;
-use teams_proto::people::Person;
 
 const DIRECT: &str =
     "19:00000000-0000-0000-0000-000000000001_00000000-0000-0000-0000-000000000002@unq.gbl.spaces";
@@ -221,57 +220,14 @@ fn remove_chat_history_asks_first_then_clears_the_chat_for_me() {
 }
 
 #[test]
-fn a_one_on_one_chat_has_the_participants_button_without_leave() {
+fn a_one_on_one_chat_has_no_participants_button() {
+    // Its two people are in its title; a third joins through a call, which makes a group chat
+    // (the user, 2026-12-02: no People or Add people in a 1:1 chat).
     let h = Harness::new();
-    let log = wire_people(&h);
+    wire_people(&h);
     h.select(DIRECT);
-    let people = button(&h.app, "View and add participants");
     assert_eq!(h.app.global::<PeopleStore>().get_member_count(), 2);
-    click(&people);
-    assert!(h.app.global::<PeopleStore>().get_participants_open());
-    assert!(log.borrow().contains(&"participants-open ".to_string()));
-    assert_eq!(ids(&h.app, "ParticipantsPanel::member-row").len(), 2);
-    assert!(
-        ids(&h.app, "ParticipantsPanel::leave-btn").is_empty(),
-        "a 1:1 chat can't be left"
-    );
-}
-
-#[test]
-fn add_people_in_a_one_on_one_chat_starts_a_group_with_both() {
-    let h = Harness::new();
-    let log = wire_people(&h);
-    h.select(DIRECT);
-    click(&button(&h.app, "View and add participants"));
-    click(&ids(&h.app, "ParticipantsPanel::add-btn")[0]);
-    let picked = Person {
-        mri: "8:orgid:00000000-0000-0000-0000-000000000077".into(),
-        display_name: "Mona Example".into(),
-        email: None,
-        job_title: None,
-        department: None,
-    };
-    h.rt.block_on(async { h.engine.test_add_results(vec![picked.clone()]) });
-    click(&ids(&h.app, "ParticipantsPanel::add-hit")[0]);
-    assert_eq!(
-        log.borrow().last().unwrap(),
-        &format!("add-pick {}", picked.mri)
-    );
-    let ps = h.app.global::<PeopleStore>();
-    assert!(!ps.get_participants_open());
-    assert!(ps.get_new_chat_open(), "the New chat pane opens");
-    let to: Vec<String> = ps
-        .get_new_chat_to()
-        .iter()
-        .map(|p| p.id.to_string())
-        .collect();
-    assert_eq!(
-        to,
-        [
-            "8:orgid:00000000-0000-0000-0000-000000000002".to_string(),
-            picked.mri
-        ]
-    );
+    assert!(buttons(&h.app, "View and add participants").is_empty());
 }
 
 #[test]
