@@ -508,6 +508,8 @@ impl Engine {
                 } else {
                     "finishing"
                 },
+                phase: if recorder.is_some() { "listening" } else { "" },
+                progress: 0,
                 elapsed_ms: i32::try_from(heard.as_millis()).unwrap_or(i32::MAX),
                 level,
                 preview: session.text(),
@@ -527,6 +529,7 @@ impl Engine {
             stop,
             stats: session.stats().clone(),
             heard_ms: millis(heard),
+            ..Outcome::default()
         }
     }
 

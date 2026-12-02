@@ -221,7 +221,7 @@ impl Engine {
         let upload = |pcm: &[i16], cancel: &AtomicBool, progress: &(dyn Fn(u8) + Sync)| {
             runtime.block_on(self.dictation_upload(pcm, cancel, progress))
         };
-        let mut whisper = |h: &Heard| self.dictation_whisper(layout.as_ref()?, live, h, &panel);
+        let mut whisper = |h: &Heard| self.dictation_whisper(layout.as_ref(), live, h, &panel);
         let mut out = finish(&heard, &live.cancel, &panel, &upload, &mut whisper);
         out.stop = Some(stop);
         out
