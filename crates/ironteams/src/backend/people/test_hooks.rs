@@ -50,6 +50,17 @@ impl Engine {
         )
     }
 
+    /// A person among the @mention suggestions, as a directory search would add them (a channel's
+    /// people come only from that search, which tests cannot reach).
+    #[cfg(test)]
+    pub(crate) fn test_offer_mention(&self, mri: &str, name: &str) {
+        self.people.lock().unwrap().candidates.push(Entry {
+            mri: mri.into(),
+            name: name.into(),
+            kind: MentionKind::Person,
+        });
+    }
+
     /// [`Engine::take_box_mentions`], counted.
     #[cfg(test)]
     pub(crate) fn test_take_box_mentions(&self, mbox: &str) -> usize {
