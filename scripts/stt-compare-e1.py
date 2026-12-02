@@ -138,22 +138,22 @@ REGIONS = [
 
 def find_host(key, timeout):
     """The host this key belongs to: a key made on a data-residency stack is refused by the global
-    one ("401 ... data residency stack"). Each host gets a request with no audio (only the model):
-    the key's own host answers that the file is missing (400/422), the others 401."""
+    one ("401 ... data residency stack"). Each host is asked for its model list (no audio): the
+    key's own host answers 200 (or 403 when the key may not list models), the others 401."""
     opener = urllib.request.build_opener(NoRedirect)
     for host in REGIONS:
-        body, ctype = multipart([("model_id", "scribe_v3")], None, None, None)
-        req = urllib.request.Request(host + "/v1/speech-to-text", data=body, method="POST")
+        req = urllib.request.Request(host + "/v1/models", method="GET")
         req.add_header("xi-api-key", key)
-        req.add_header("Content-Type", ctype)
         try:
             with opener.open(req, timeout=timeout):
+                print(f"   {host}: accepts the key")
                 return host
         except urllib.error.HTTPError as e:
+            print(f"   {host}: HTTP {e.code}")
             if e.code != 401:
                 return host
-        except (urllib.error.URLError, OSError):
-            continue
+        except (urllib.error.URLError, OSError) as e:
+            print(f"   {host}: unreachable ({e})")
     return None
 
 
