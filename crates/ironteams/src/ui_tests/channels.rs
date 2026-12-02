@@ -808,21 +808,40 @@ fn long_replies_files_and_pictures_stay_inside_the_thread_panel() {
     for b in &bubbles {
         inside("a bubble", b);
     }
-    for kind in ["MessageText", "FileCard", "ImageGrid"] {
-        let found = panel.query_descendants().match_type_name(kind).find_all();
-        assert!(!found.is_empty(), "a {kind} in the panel");
-        for e in &found {
-            inside(kind, e);
-        }
-    }
-    // The picture keeps its shape as it shrinks.
-    let grid = &panel
+    let texts = panel
         .query_descendants()
-        .match_type_name("ImageGrid")
-        .find_all()[0];
-    let s = grid.size();
-    assert!(s.width < 900. && (s.height - s.width / 2.).abs() < 1.);
+        .match_type_name("MessageText")
+        .find_all();
+    assert!(
+        texts.len() >= 3,
+        "the words of the post and the replies: {}",
+        texts.len()
+    );
+    for e in &texts {
+        inside("a text", e);
+    }
+    // The file card (its touch area covers it) and the picture: found by their labels.
+    let file_name = cs(&h.app)
+        .get_thread_replies()
+        .row_data(2)
+        .unwrap()
+        .files
+        .row_data(0);
+    let file_name = file_name.expect("the file is still on the reply").name;
+    let card = first(&h.app, &format!("Open {file_name}"));
+    inside("the file card", &card);
+    let picture = first(&h.app, "Open image 1");
+    inside("the picture", &picture);
+    // The picture keeps its shape as it shrinks.
+    let s = picture.size();
+    assert!(
+        s.width < 900. && (s.height - s.width / 2.).abs() < 1.,
+        "the picture is {} x {}",
+        s.width,
+        s.height
+    );
 }
+
 #[test]
 fn posts_of_different_days_have_a_day_divider_and_a_dated_time() {
     let store = Store::open_in_memory().unwrap();
