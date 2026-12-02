@@ -1,5 +1,25 @@
 use super::*;
 
+/// A message box other than the open chat's composer: the channel thread's reply box, the Activity
+/// reply, a notification's quick reply, Forward's message, New chat's first message. Each keeps the
+/// mentions picked in it apart, and suggests the people of the conversation it sends to.
+pub(in super::super) const MENTION_SEP: char = '\t';
+
+/// A scoped `mention-query` argument, `box TAB conversation TAB query`: which box asks, the
+/// conversation it sends to (empty: the open chat) and the `@query`. `None` for the plain query of
+/// the open chat's composer (no TAB) or an empty box name.
+pub(in super::super) fn scoped_query(arg: &str) -> Option<(&str, &str, &str)> {
+    let mut it = arg.splitn(3, MENTION_SEP);
+    let (mbox, conv, query) = (it.next()?, it.next()?, it.next()?);
+    (!mbox.is_empty()).then_some((mbox, conv, query))
+}
+
+/// A scoped `mention-pick` argument, `box TAB id`. `None` for the open chat's composer's (no TAB).
+pub(in super::super) fn scoped_pick(arg: &str) -> Option<(&str, &str)> {
+    let (mbox, id) = arg.split_once(MENTION_SEP)?;
+    (!mbox.is_empty()).then_some((mbox, id))
+}
+
 /// Where a New chat or "Chat" button leads.
 #[derive(Debug, PartialEq)]
 pub(in super::super) enum Plan {

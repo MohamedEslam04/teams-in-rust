@@ -117,6 +117,11 @@ export component Composer inherits Rectangle {
     // @mentions: the names picked so far (one per line), the `@query` before the cursor and the
     // picker. A picked name is plain `@Name` text; one Backspace after it removes it whole.
     property <string> mention-names;
+    // A composer that is not the open chat's (the channel thread's reply box) names its own
+    // mention box and the conversation it sends to (empty: the open chat), so its suggestions are
+    // that conversation's people and its picks go only into its own sends.
+    in property <string> mention-box;
+    in property <string> mention-conv;
     property <int> mention-index: 0;
     property <string> mention-dismissed; // the draft for which Escape closed the picker
     property <bool> mention-active: MentionApi.active(root.draft, composer-input.cursor-position-byte-offset);
@@ -137,8 +142,11 @@ export component Composer inherits Rectangle {
     property <int> place-tick: InlineImageStore.place-tick;
     changed place-tick => { if root.in-use { composer-input.set-selection-offsets(InlineImageStore.place, InlineImageStore.place); } }
     changed suggestions => { root.sug-index = 0; }
-    changed mention-active => { if root.mention-active { PeopleStore.command("mention-query", root.mention-query); } }
-    changed mention-query => { if root.mention-active { PeopleStore.command("mention-query", root.mention-query); } }
+    function ask-mentions() {
+        PeopleStore.command("mention-query", root.mention-box == "" ? root.mention-query : root.mention-box + "\u{9}" + root.mention-conv + "\u{9}" + root.mention-query);
+    }
+    changed mention-active => { if root.mention-active { root.ask-mentions(); } }
+    changed mention-query => { if root.mention-active { root.ask-mentions(); } }
     changed draft => {
         if root.draft == "" { root.mention-names = ""; }
         spell-timer.running = true;
@@ -153,7 +161,7 @@ export component Composer inherits Rectangle {
             root.mention-names += PeopleStore.mention-items[i].name + "\n";
             // The text now ends with the name and a space: keep the picker closed until it changes.
             root.mention-dismissed = root.draft;
-            PeopleStore.command("mention-pick", PeopleStore.mention-items[i].id);
+            PeopleStore.command("mention-pick", root.mention-box == "" ? PeopleStore.mention-items[i].id : root.mention-box + "\u{9}" + PeopleStore.mention-items[i].id);
         }
     }
 

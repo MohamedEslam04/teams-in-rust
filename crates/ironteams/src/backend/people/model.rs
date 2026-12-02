@@ -115,6 +115,9 @@ pub(in super::super) struct State {
     pub(super) candidates: Vec<Entry>,
     /// Mentions picked in the composer for the draft.
     pub(in super::super) entries: Vec<Entry>,
+    /// Mentions picked in the other message boxes ([`MENTION_SEP`]), by box: each box sends its
+    /// own, and the open chat's composer never sends them.
+    pub(in super::super) box_entries: HashMap<String, Vec<Entry>>,
     /// The tags of each team (by team thread id), fetched the first time a channel mentions one.
     pub(super) tags: HashMap<String, Vec<Tag>>,
     /// Bumped by every search; a slow answer for an older one is dropped.

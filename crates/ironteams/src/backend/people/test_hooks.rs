@@ -39,6 +39,23 @@ impl Engine {
             .insert(mri.into(), standing);
     }
 
+    /// The names of the mentions picked in the open chat's composer, and in the box `mbox`.
+    #[cfg(test)]
+    pub(crate) fn test_picked(&self, mbox: &str) -> (Vec<String>, Vec<String>) {
+        let p = self.people.lock().unwrap();
+        let names = |v: &[Entry]| v.iter().map(|e| e.name.clone()).collect();
+        (
+            names(&p.entries),
+            names(p.box_entries.get(mbox).map_or(&[][..], Vec::as_slice)),
+        )
+    }
+
+    /// [`Engine::take_box_mentions`], counted.
+    #[cfg(test)]
+    pub(crate) fn test_take_box_mentions(&self, mbox: &str) -> usize {
+        self.take_box_mentions(mbox).len()
+    }
+
     #[cfg(test)]
     pub(crate) fn test_set_members(&self, conv: &str, members: &[&str]) {
         self.people

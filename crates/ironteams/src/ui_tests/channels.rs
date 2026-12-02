@@ -533,6 +533,45 @@ fn a_reply_from_the_panel_goes_into_the_thread_and_updates_the_summary() {
     assert_eq!(cs(&h.app).get_posts().row_data(0).unwrap().reply_count, 2);
 }
 
+/// A mention picked in the thread panel's composer (its own mention box) goes into the reply as a
+/// mention span and property; the open channel's composer never sends it.
+#[test]
+fn a_mention_picked_in_the_thread_box_goes_into_the_reply() {
+    use crate::backend::PeopleCmd;
+    use teams_proto::mentions::parse_mentions;
+    let sara = "8:orgid:00000000-0000-0000-0000-000000000003";
+    let h = channel_harness(0);
+    let _log = wire(&h);
+    h.engine.test_set_members(TECH, &[demo::ME, sara]);
+    let run = h.runner();
+    run(Cmd::People(PeopleCmd::MentionQuery(format!(
+        "thread\t{TECH}\tsa"
+    ))));
+    run(Cmd::People(PeopleCmd::MentionPick(format!(
+        "thread\t{sara}"
+    ))));
+    assert!(h.engine.test_picked("thread").0.is_empty());
+    run(Cmd::Channels(ChannelCmd::Reply(
+        "1000".into(),
+        "@Sara Hassan have a look".into(),
+    )));
+    // A thread reply is queued for the post's thread (`<channel>;messageid=<root>`).
+    let thread = format!("{TECH};messageid=1000");
+    let queued = h.engine.test_store(|s| s.outbox_for(&thread).unwrap());
+    assert_eq!(queued.len(), 1);
+    let item = &queued[0];
+    assert!(item.html.contains(">Sara Hassan</span>"), "{}", item.html);
+    assert!(item.html.contains("have a look"));
+    let ms = parse_mentions(Some(&json!({"mentions": item.mentions.clone().unwrap()})));
+    assert_eq!(ms.len(), 1);
+    assert_eq!(ms[0].mri, sara);
+    assert_eq!(
+        h.engine.test_take_box_mentions("thread"),
+        0,
+        "used up by the reply"
+    );
+}
+
 #[test]
 fn posts_of_different_days_have_a_day_divider_and_a_dated_time() {
     let store = Store::open_in_memory().unwrap();

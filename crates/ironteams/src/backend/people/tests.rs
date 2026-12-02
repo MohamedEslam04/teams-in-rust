@@ -9,6 +9,26 @@ fn s(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| x.to_string()).collect()
 }
 
+/// The other message boxes name themselves and the conversation they send to; the open chat's
+/// composer sends the bare query and id, as before.
+#[test]
+fn scoped_mention_arguments_name_their_box_and_conversation() {
+    assert_eq!(
+        scoped_query("thread\t19:c@thread.tacv2\tsa"),
+        Some(("thread", "19:c@thread.tacv2", "sa"))
+    );
+    assert_eq!(
+        scoped_query("activity\t\tsa ha"),
+        Some(("activity", "", "sa ha"))
+    );
+    assert_eq!(scoped_query("sa"), None);
+    assert_eq!(scoped_query("\tconv\tsa"), None);
+    assert_eq!(scoped_query("thread\tconv"), None);
+    assert_eq!(scoped_pick(&format!("thread\t{A}")), Some(("thread", A)));
+    assert_eq!(scoped_pick(A), None);
+    assert_eq!(scoped_pick(&format!("\t{A}")), None);
+}
+
 #[test]
 fn commands_parse_by_name() {
     assert_eq!(

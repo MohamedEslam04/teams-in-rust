@@ -102,6 +102,44 @@ fn backspace(app: &AppWindow) {
 
 // ---- 6.1 @mentions -----------------------------------------------------------
 
+/// A message box other than the open chat's composer (the channel thread's reply box, the Activity
+/// reply, ...) is offered the people of the conversation it sends to, even when another chat is
+/// open, and what is picked in it stays its own: the open chat's composer does not send it, and
+/// the box's send uses it up.
+#[test]
+fn another_box_suggests_its_conversations_people_and_keeps_its_picks() {
+    const OTHER: &str = "19:other-group@thread.v2";
+    let h = Harness::new();
+    let _log = wire(&h);
+    h.engine.test_set_members(BACKEND, &[demo::ME, &mri(3)]);
+    h.engine.test_set_members(OTHER, &[demo::ME, &mri(2)]);
+    h.select(BACKEND);
+
+    let run = h.runner();
+    run(Cmd::People(PeopleCmd::MentionQuery(format!(
+        "thread\t{OTHER}\tah"
+    ))));
+    assert_eq!(mention_names(&h.app), vec!["Ahmed Ali"]);
+
+    run(Cmd::People(PeopleCmd::MentionPick(format!(
+        "thread\t{}",
+        mri(2)
+    ))));
+    let (composer, thread) = h.engine.test_picked("thread");
+    assert!(
+        composer.is_empty(),
+        "the open chat's composer got {composer:?}"
+    );
+    assert_eq!(thread, vec!["Ahmed Ali"]);
+
+    assert_eq!(h.engine.test_take_box_mentions("thread"), 1);
+    assert_eq!(h.engine.test_take_box_mentions("thread"), 0, "used up");
+
+    // An empty conversation is the open chat's.
+    run(Cmd::People(PeopleCmd::MentionQuery("thread\t\tsa".into())));
+    assert_eq!(mention_names(&h.app), vec!["Sara Hassan"]);
+}
+
 #[test]
 fn picking_a_mention_inserts_the_name_and_one_backspace_removes_it() {
     let h = Harness::new();

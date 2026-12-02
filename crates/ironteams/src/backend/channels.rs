@@ -13,6 +13,7 @@
 //! in a window around the first post (docs/designs/conversation-navigation.md).
 
 use super::Engine;
+use super::mentions;
 use super::outbox::row_from_outbox;
 use super::page_fetch::{Fetched, JumpKind, JumpLog, Outcome, Walk, WalkEnd};
 use super::people::NavRetry;
@@ -91,6 +92,10 @@ impl ChannelCmd {
         })
     }
 }
+
+/// The mention box of the thread panel's composer (`PeopleStore` `mention-query` / `mention-pick`
+/// name it): what is picked there goes only into the thread's replies.
+pub(crate) const THREAD_BOX: &str = "thread";
 
 /// Engine state of the Posts tab.
 #[derive(Default)]
@@ -754,15 +759,18 @@ impl Engine {
         self.channels.lock().unwrap().history_start.contains(conv)
     }
 
-    /// The thread panel's composer: queue the text as a reply in the post's thread.
+    /// The thread panel's composer: queue the text as a reply in the post's thread, with the
+    /// mentions picked in that box ([`THREAD_BOX`]).
     async fn reply_in_thread(self: &Arc<Self>, root: &str, text: &str) -> anyhow::Result<()> {
         let text = text.trim();
         let conv = self.view.lock().unwrap().current.clone();
+        let picked = self.take_box_mentions(THREAD_BOX);
         let (Some(conv), false) = (conv, text.is_empty()) else {
             return Ok(());
         };
-        let html = render::text_to_teams_html(text);
-        let item = self.new_outbox_item(
+        let prepared = mentions::prepare(text, &picked);
+        let html = mentions::finish(&render::text_to_teams_html(&prepared.text), &prepared);
+        let mut item = self.new_outbox_item(
             format!("{conv};messageid={root}"),
             OutboxKind::Text,
             html,
@@ -770,6 +778,7 @@ impl Engine {
             None,
             None,
         );
+        item.mentions = mentions::property(&prepared);
         self.enqueue(item)?;
         self.flush_outbox(false).await;
         self.mark(|d| d.messages = true);
