@@ -254,7 +254,7 @@ your own ElevenLabs key. The designs are in
   transcript over the network, and it uses no CPU or battery until you click Transcribe under a
   voice message. The text appears under the message, labelled as automatic and possibly wrong, with
   a warning where Whisper was unsure.
-- **ElevenLabs: with your key, when you choose it (beta).** In Settings › Speech to text, save your
+- **ElevenLabs: with your key, when you choose it (0.2.0-beta.8, beta).** In Settings › Speech to text, save your
   ElevenLabs key (it is kept in the system keyring and checked without sending audio; the page names
   its region, for example "EU data residency") and choose ElevenLabs. Transcribe then sends the voice
   message's audio, other people's messages included, to ElevenLabs under your key, shows the upload
@@ -276,6 +276,9 @@ your own ElevenLabs key. The designs are in
   gets a dictation button and Ctrl+Shift+S: speak, press it again, and the text goes in at the
   cursor for you to read before you send it. Esc cancels. A panel shows the time, the microphone
   level and the text so far. Arabic, English and mixed speech; at most 5 minutes; no audio is saved.
+  With ElevenLabs chosen, dictation only records while you speak; at the stop the recording is sent
+  to ElevenLabs once (the panel shows the upload), and Whisper takes over with the reason shown if
+  ElevenLabs fails.
 - **Problem report.** The report has a `speech.txt` with the installed files, the speed test and
   counts, and no transcript text.
 
