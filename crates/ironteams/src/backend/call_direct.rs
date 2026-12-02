@@ -33,7 +33,7 @@ use super::call::{self, CallKind, CallManager, CurrentCall};
 use super::ringtone::RingtoneChoice;
 use crate::data::{Pixels, color_for, initials};
 use anyhow::Context;
-use calling::incoming::NoOffer;
+use calling::incoming::{AnswerAs, NoOffer};
 use calling::invitation::{CallEvent, NgcPush, classify};
 use calling::media::MediaSession;
 use calling::ngc_trouter::CallPush;
@@ -330,6 +330,32 @@ impl DialWith {
 }
 
 /// What a Video call that goes ahead with audio alone says.
+/// What the window says when a group call's ring was accepted with audio only: the service
+/// refused the participant acceptance, or this session already saw a call refuse video.
+pub const GROUP_CALL_AUDIO_ONLY: &str =
+    "You joined the group call with audio only: video and shared screens won't show here.";
+
+/// How a ring is answered: a multi-party call as a meeting participant unless this session saw
+/// the media servers refuse our video lines; a 1:1 call as a 1:1 call.
+pub fn answer_as(multi_party: bool, video_allowed: bool) -> AnswerAs {
+    if multi_party && video_allowed {
+        AnswerAs::Participant
+    } else {
+        AnswerAs::Direct
+    }
+}
+
+/// A group call window's title: the group chat's name, else "Group call with" who called.
+pub fn group_call_title(chat_name: Option<String>, caller: &str) -> String {
+    chat_name.unwrap_or_else(|| {
+        if caller.trim().is_empty() {
+            "Group call".to_owned()
+        } else {
+            format!("Group call with {caller}")
+        }
+    })
+}
+
 pub const AUDIO_ONLY: &str = "Video isn't available: the call is audio only.";
 
 /// Our first offer of an outgoing call and its `callModalities`. `camera_line`: the media has a
@@ -907,7 +933,11 @@ impl Engine {
         Ok(())
     }
 
-    /// Answers `inv` with audio and hands the call to the manager. UNVERIFIED live.
+    /// Answers `inv` and hands the call to the manager: a 1:1 call with audio, a multi-party call
+    /// (a group chat's call: [`calling::invitation::is_multi_party`]) as a meeting participant
+    /// with the meeting's video lines, run as a meeting is (live 2026-12-02: a group chat's call
+    /// answered as a 1:1 call was audio only, its gallery and shared screen never came, and only
+    /// the people who changed something later were shown). UNVERIFIED live.
     async fn accept_live(
         self: &Arc<Self>,
         id: u64,
@@ -935,36 +965,75 @@ impl Engine {
                     vec![]
                 }
             };
-        let (media, media_events) =
-            MediaSession::with_options(ice, call::share::media_options()).await?;
+        let multi_party = calling::invitation::is_multi_party(inv);
+        let how = answer_as(multi_party, m.video_allowed());
+        tracing::info!(multi_party, answer_as = ?how, "answering a ring");
+        let options = match how {
+            AnswerAs::Participant => call::live::participant_media_options(),
+            AnswerAs::Direct => call::share::media_options(),
+        };
+        let (media, media_events) = MediaSession::with_options(ice, options).await?;
         let observe = |name: &str, text: &str| call::live::dump_answer(name, text);
-        let links = match calling::incoming::answer_invitation(
+        let answered = match calling::incoming::answer_invitation_as(
             &ngc,
             &mut s,
             inv,
             &media,
             &mut events,
             no_offer_mode(),
+            how,
             &observe,
         )
         .await
         {
-            Ok(l) => l,
+            Ok(a) => a,
             Err(e) => {
                 let _ = media.close().await;
                 return Err(e.into());
             }
         };
-        // Callbacks that came while the acceptance was on its way: the answer did not need them
+        let links = answered.links.clone();
+        // Callbacks that came while the acceptance was on its way: the roster updates go to the
+        // adopted call (the first ones say who is already in it); the rest the answer did not need,
         // and the adopted call never sees them (it only gets what comes after `adopt`).
+        let mut early = Vec::new();
         while let Ok(ev) = events.try_recv() {
-            tracing::info!(event = %ev.summary(), "callback during the answer, not passed on to the call");
+            match ev {
+                CallEvent::RosterUpdate(delta) => early.push(delta),
+                ev => {
+                    tracing::info!(event = %ev.summary(), "callback during the answer, not passed on to the call")
+                }
+            }
         }
         // The caller may have given up while we answered.
         if self.incoming_event(id, IncomingEvent::Connected) != Some(IncomingState::Connected) {
             let _ = ngc.hang_up(&s, &links).await;
             let _ = media.close().await;
             return Ok(());
+        }
+        if multi_party {
+            let thread = calling::invitation::group_thread(inv).map(str::to_owned);
+            let title = self.group_call_title(thread.as_deref(), &name);
+            let group = call::live::Participating {
+                thread,
+                // Declared only when the participant acceptance went through; empty after the
+                // audio acceptance that follows a refusal.
+                declared: answered.declared,
+                offer: answered.offer,
+            };
+            if group.declared.is_empty() {
+                self.ui.banner(GROUP_CALL_AUDIO_ONLY.into());
+            }
+            return m.adopt(
+                s,
+                links,
+                media,
+                media_events,
+                CallKind::Meeting { title },
+                current,
+                Some(group),
+                early,
+            );
         }
         // The ring names the 1:1 chat; else it follows from both of us.
         let chat_id = inv.raw["groupChat"]["threadId"]
@@ -982,7 +1051,24 @@ impl Engine {
                 chat_id,
             },
             current,
+            None,
+            early,
         )
+    }
+
+    /// The call window's title for a group chat's call: the chat's name, else who called.
+    fn group_call_title(&self, thread: Option<&str>, caller: &str) -> String {
+        let named = thread.and_then(|t| {
+            self.store
+                .lock()
+                .unwrap()
+                .conversation(t)
+                .ok()
+                .flatten()
+                .map(|c| c.title)
+                .filter(|t| !t.trim().is_empty())
+        });
+        group_call_title(named, caller)
     }
 
     fn decline_incoming(self: &Arc<Self>) -> anyhow::Result<()> {
@@ -1400,7 +1486,7 @@ impl Engine {
                             } else {
                                 name
                             };
-                            let adopted = m.adopt(s, links, media, media_events, CallKind::Direct { peer_name, chat_id }, None);
+                            let adopted = m.adopt(s, links, media, media_events, CallKind::Direct { peer_name, chat_id }, None, None, Vec::new());
                             if video && adopted.is_err() {
                                 call::camera::take_accept_with_video();
                             }
@@ -1747,6 +1833,36 @@ mod tests {
     use super::*;
     use calling::invitation::EndReason;
     use serde_json::json;
+
+    /// A group chat's call is answered as a meeting participant (live 2026-12-02: answered as a
+    /// 1:1 call it was audio only), unless this session already saw the media servers refuse our
+    /// video lines; a 1:1 call stays a 1:1 call.
+    #[test]
+    fn a_group_call_is_answered_as_a_participant_unless_video_was_refused() {
+        assert_eq!(answer_as(true, true), AnswerAs::Participant);
+        assert_eq!(answer_as(true, false), AnswerAs::Direct);
+        assert_eq!(answer_as(false, true), AnswerAs::Direct);
+        assert_eq!(answer_as(false, false), AnswerAs::Direct);
+    }
+
+    #[test]
+    fn a_group_call_window_is_titled_by_its_chat_else_by_who_called() {
+        assert_eq!(
+            group_call_title(Some("Design review".into()), "Ada"),
+            "Design review"
+        );
+        assert_eq!(group_call_title(None, "Ada"), "Group call with Ada");
+        assert_eq!(group_call_title(None, " "), "Group call");
+    }
+
+    /// The stage no longer waits for a shared screen that cannot arrive: the call says why and
+    /// where to see it.
+    #[test]
+    fn a_share_that_cannot_arrive_is_explained() {
+        let text = call::live::share_unavailable_text("Ada");
+        assert!(text.starts_with("Ada is presenting"), "{text}");
+        assert!(text.contains("Teams on the web"), "{text}");
+    }
 
     #[test]
     fn a_late_answer_reads_as_the_call_having_ended_even_under_context() {

@@ -302,6 +302,15 @@ impl Call {
                             roster_changed = self.roster.apply(&delta);
                             if roster_changed {
                                 talk::log_hold(&before, &self.roster, &delta);
+                                // Who the window can show: a group call that shows fewer people
+                                // than are in it is told apart in the log (counts only).
+                                if before.participants().len() != self.roster.participants().len() {
+                                    tracing::info!(
+                                        listed = delta["participants"].as_object().map_or(0, |m| m.len()),
+                                        people = self.roster.participants().len(),
+                                        "roster size changed"
+                                    );
+                                }
                             }
                             self.bots.roster(&delta);
                             self.step_bots(&sink).await;
@@ -427,6 +436,11 @@ impl Call {
                     );
                 }
                 if let Some(name) = self.video.presenter_changed(&self.roster, &me) {
+                    // Nothing can arrive: say so, instead of a stage that waits for good.
+                    if !name.is_empty() && !self.video.can_show_share() {
+                        tracing::warn!("someone presents, but no sharing line is open to show it");
+                        sink.send(Event::Notice(share_unavailable_text(&name)));
+                    }
                     sink.send(Event::Presenter(name));
                 }
                 sink.send(Event::Roster(people(

@@ -466,3 +466,75 @@ fn an_update_names_every_live_line_and_only_live_ones() {
     );
     assert!(meeting_descriptions(&[], &[("11".into(), VideoRole::ApplicationSharing)]).is_empty());
 }
+
+/// A group chat's call rings like a 1:1 call, and the attach answer carries the media server's
+/// offer, every line `sendrecv` (live 2026-12-02). Answered as a 1:1 call (`Audio`, no
+/// descriptions) the server's re-offer closed every video and sharing line, as it did for the
+/// meeting join without descriptions (2026-11-20). Answered as a meeting participant, the
+/// answer comes from a session built as a meeting join's (gallery, camera and sharing lines in
+/// place, the sharing line on the sharing line) and the acceptance declares the lines that can
+/// send, the camera's and the sharing line, never the receive-only gallery.
+#[tokio::test]
+async fn a_group_call_ring_is_accepted_declaring_its_camera_and_sharing_lines() {
+    use calling::media::sdp::send_capable_video_mids;
+    use calling::signaling::bodies::participant_acceptance_body;
+    let ring_offer = FULL_REOFFER.replace("a=sendonly", "a=sendrecv");
+    let (session, _events) =
+        MediaSession::with_options(vec![], join_options(VideoLayout::WebClient))
+            .await
+            .unwrap();
+    let answer = session.accept_offer(&ring_offer).await.unwrap();
+    assert_eq!(
+        session
+            .video_mid(VideoRole::ApplicationSharing)
+            .await
+            .as_deref(),
+        Some("3")
+    );
+    let camera = session
+        .video_mid(VideoRole::MainVideo)
+        .await
+        .expect("the camera line is placed");
+    let mut declared = send_capable_video_mids(&answer);
+    declared.sort();
+    let mut expected = vec![camera, "3".to_owned()];
+    expected.sort();
+    assert_eq!(declared, expected);
+
+    let b = participant_acceptance_body(
+        &session_ids(),
+        &[Modality::Audio, Modality::ScreenViewer],
+        &SdpBlob::ngc(answer.as_str()),
+        &declared,
+    );
+    let acc = &b["callAcceptance"];
+    assert_eq!(
+        acc["acceptedCallModalities"],
+        json!(["Audio", "ScreenViewer"])
+    );
+    let wire: Vec<_> = declared
+        .iter()
+        .map(|mid| json!({"mid": mid, "direction": "recvonly"}))
+        .collect();
+    assert_eq!(
+        acc["mediaContent"]["mediaDescriptions"],
+        json!({"descriptions": wire, "requestId": JOIN_REQUEST_ID})
+    );
+    assert_eq!(
+        acc["mediaContent"]["applyChannelParameters"]["multiChannelParameter"]["mids"],
+        json!(["*"])
+    );
+    // Nothing declared (the audio acceptance after a refusal): a plain acceptance.
+    let plain = participant_acceptance_body(
+        &session_ids(),
+        &[Modality::Audio],
+        &SdpBlob::ngc(answer.as_str()),
+        &[],
+    );
+    assert!(
+        plain["callAcceptance"]["mediaContent"]
+            .get("mediaDescriptions")
+            .is_none()
+    );
+    session.close().await.unwrap();
+}

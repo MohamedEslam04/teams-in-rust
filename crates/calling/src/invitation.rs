@@ -164,6 +164,29 @@ pub fn conversation_controller(inv: &CallInvitation) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
+/// The group chat thread a ring names (`groupChat.threadId`, else `groupContext.threadId`), when it
+/// is not a 1:1 chat's (`19:<a>_<b>@unq.gbl.spaces`, which a 1:1 ring names too).
+pub fn group_thread(inv: &CallInvitation) -> Option<&str> {
+    ["/groupChat/threadId", "/groupContext/threadId"]
+        .iter()
+        .find_map(|p| inv.raw.pointer(p).and_then(Value::as_str))
+        .filter(|t| t.starts_with("19:") && !t.ends_with("@unq.gbl.spaces"))
+}
+
+/// The ring is for a call of more than two people: a group chat's call or a meeting
+/// (`conversationInvitation.isMultiParty`, or a group chat thread). Such a call's media is a
+/// media server's, which keeps video and sharing only for a participant that joins as a meeting
+/// participant does (live 2026-12-02: a group chat's call answered as a 1:1 call had every video
+/// and sharing line closed by the media server's re-offer, audio only).
+pub fn is_multi_party(inv: &CallInvitation) -> bool {
+    let flag = inv.raw.pointer("/conversationInvitation/isMultiParty");
+    let flagged = flag.and_then(Value::as_bool) == Some(true)
+        || flag
+            .and_then(Value::as_str)
+            .is_some_and(|s| s.eq_ignore_ascii_case("true"));
+    flagged || group_thread(inv).is_some()
+}
+
 /// The participant id the service gave us in the invitation (`callNotification.to`).
 pub fn own_participant_id(inv: &CallInvitation) -> Option<&str> {
     inv.raw
@@ -350,7 +373,8 @@ impl CallEvent {
 
 /// An incoming ring in one line for the log: the caller's kind of MRI, whether caller and callee
 /// are in the same tenant (`?` when the ring does not say), the offer's content type (`none`
-/// without one), the modalities and the link names. No ids, URLs or SDP.
+/// without one), the modalities, the link names, whether it is a multi-party call and names a
+/// group chat, and the ring's top-level keys. No ids, URLs or SDP.
 pub fn ring_summary(inv: &CallInvitation) -> String {
     let tenant = |side: &str| text(&inv.raw, &format!("/callNotification/{side}/tenantId"));
     let tenants = match (tenant("from"), tenant("to")) {
@@ -359,13 +383,20 @@ pub fn ring_summary(inv: &CallInvitation) -> String {
         _ => "?",
     };
     format!(
-        "from={} tenants={tenants} offer={} modalities={:?} links=[{}]",
+        "from={} tenants={tenants} offer={} modalities={:?} links=[{}] multiParty={} groupChat={} keys=[{}]",
         mri_kind(&inv.from.mri),
         inv.offer
             .as_ref()
             .map_or("none", |o| o.content_type.as_str()),
         inv.modalities,
-        link_names(&inv.links)
+        link_names(&inv.links),
+        is_multi_party(inv),
+        if group_thread(inv).is_some() {
+            "yes"
+        } else {
+            "no"
+        },
+        body_keys(&inv.raw)
     )
 }
 

@@ -71,6 +71,12 @@ impl Hub {
         self.ngc.lock().unwrap().clone()
     }
 
+    /// No media server refused our declared video lines in this session ([`fallback::Memory`]):
+    /// a meeting join, or a group call's ring, may declare them.
+    pub fn video_allowed(&self) -> bool {
+        self.video.video_allowed()
+    }
+
     pub async fn ngc_client(&self) -> anyhow::Result<NgcClient> {
         if let Some(n) = self.ngc() {
             return Ok(n);
