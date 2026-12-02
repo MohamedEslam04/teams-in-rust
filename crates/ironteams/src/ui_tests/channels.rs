@@ -664,20 +664,38 @@ fn a_mention_typed_in_the_thread_composer_is_picked_and_sent_into_the_thread() {
     use teams_proto::mentions::parse_mentions;
     let h = channel_harness(0);
     let log = wire(&h);
+    let people = Log::default();
     {
         let run = h.runner();
+        let l = people.clone();
         h.app.global::<PeopleStore>().on_command(move |name, arg| {
+            l.borrow_mut()
+                .push(format!("{name} {}", arg.replace('\t', " | ")));
             if let Some(c) = PeopleCmd::parse(&name, &arg) {
                 run(Cmd::People(c));
             }
         });
     }
-    h.engine.test_set_members(TECH, &[demo::ME, SARA]);
     click(&reply_fields(&h.app)[0]);
     settle();
     let input = thread_input(&h.app).expect("the panel's composer");
     click(&input);
     type_text(&h.app, "@sa");
+    // The box asks in its own mention box, for the channel's people.
+    assert_eq!(
+        people.borrow().last().unwrap(),
+        &format!("mention-query thread | {TECH} | sa")
+    );
+    // A channel's people come from the directory search, which needs the network: Sara is
+    // offered as its answer would offer her.
+    h.engine.test_offer_mention(SARA, "Sara Hassan");
+    h.app
+        .global::<PeopleStore>()
+        .set_mention_items(ModelRc::new(VecModel::from(vec![crate::PersonItem {
+            id: SARA.into(),
+            name: "Sara Hassan".into(),
+            ..Default::default()
+        }])));
     let names: Vec<String> = h
         .app
         .global::<PeopleStore>()
