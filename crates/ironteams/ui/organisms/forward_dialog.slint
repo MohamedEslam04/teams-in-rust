@@ -132,14 +132,15 @@ export component ForwardDialog inherits Rectangle {
             background: Theme.panel;
             border-width: 1px;
             border-color: note.has-focus ? Theme.accent : Theme.border;
-            // @mentions: the people of the first chosen recipient (the open chat while none is
-            // chosen). Several recipients get the same note, so only people mentions go to them.
+            // @mentions: the people of the chosen recipients (the open chat while none is chosen).
+            // "forward:" tells the engine to read the recipients from the dialog's own state;
+            // each recipient gets the mentions that are valid in it (backend/actions.rs).
             note := MentionInput {
                 x: 10px;
                 width: parent.width - 20px;
                 height: parent.height;
                 mention-box: "forward";
-                mention-conv: root.picked.length > 0 ? root.picked[0].id : "";
+                mention-conv: root.picked.length > 0 ? "forward:" : "";
                 label: "Add a message (optional)";
             }
             if note.text == "": Text {

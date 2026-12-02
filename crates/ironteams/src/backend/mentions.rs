@@ -23,6 +23,9 @@ pub(super) const NEW_CHAT_BOX: &str = "newchat";
 /// The conversation New chat's box asks about: the chat does not exist yet, so the suggestions are
 /// the people picked in its To: field.
 pub(super) const NEW_CHAT_CONV: &str = "newchat:";
+/// The conversation Forward's box asks about once a recipient is chosen: the suggestions come from
+/// the recipients chosen in the dialog (`ForwardState::picked`), however many.
+pub(super) const FORWARD_CONV: &str = "forward:";
 
 /// Private-use markers around a placeholder, so the text can go through the normal text to HTML
 /// conversion (which escapes it) and the placeholders are swapped for real spans afterwards.
