@@ -240,6 +240,10 @@ def main():
         print(f"\n== {os.path.basename(path)}: {len(samples) / S0.RATE:.1f} s")
         w_text, w_err, w_s = whisper(args, samples)
         e_text, e_err, e_s, e_lang = elevenlabs(args, path, key)
+        if e_err and any(k in e_err for k in ("missing_permissions", "invalid_api_key", "insufficient_credits")):
+            # The key itself is refused: every other clip would upload for nothing.
+            sys.exit(f"ElevenLabs refused the key: {e_err}\n"
+                     "Give the key the Speech to Text permission (ElevenLabs > Developers > API Keys).")
         row = {"clip": path, "reference": ref, "whisper": w_text, "elevenlabs": e_text,
                "whisper_error": w_err, "elevenlabs_error": e_err, "whisper_s": w_s,
                "elevenlabs_s": e_s, "elevenlabs_language": e_lang}
