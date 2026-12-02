@@ -51,6 +51,7 @@ pub(crate) mod expiry;
 pub(crate) mod ffmpeg_tool;
 mod find;
 mod gifs;
+mod group_avatar;
 mod in_order;
 pub(crate) mod inflight;
 mod lists;

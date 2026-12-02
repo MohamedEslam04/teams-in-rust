@@ -5,7 +5,7 @@
 //! "split-send"). One chat at a time; opening another replaces it.
 
 use super::popout::patch_rows;
-use super::{UiHandle, img, model, model_sync, rgb};
+use super::{UiHandle, img, model, model_sync, rgb, tiles};
 use crate::data::{HeaderData, MsgData};
 use crate::{Msg, SplitStore};
 use slint::{ComponentHandle, Model};
@@ -53,6 +53,7 @@ impl UiHandle {
             }
             s.set_avatar(avatar);
             s.set_has_avatar(has);
+            s.set_tiles(tiles(&h.tiles));
             s.set_initials(h.initials.into());
             s.set_color(rgb(h.color));
             s.set_kind(h.kind.into());
@@ -98,6 +99,7 @@ fn forget_chat(s: &SplitStore<'_>) {
     s.set_urgent(false);
     s.set_avatar(Default::default());
     s.set_has_avatar(false);
+    s.set_tiles(Default::default());
     s.set_initials("".into());
     s.set_kind("".into());
     s.set_person("".into());

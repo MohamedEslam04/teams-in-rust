@@ -10,7 +10,7 @@
 
 use crate::data::{
     ChatData, FileData, ImgData, LinkData, LoopData, MeetingCardData, MsgData, Pixels, ReactData,
-    SegmentData, VideoClipData, VoiceData,
+    SegmentData, TileData, VideoClipData, VoiceData,
 };
 use crate::lists_data::{CardCellData, CardRowData, PostData, ReplierData};
 use std::hash::{Hash, Hasher};
@@ -246,6 +246,7 @@ pub(crate) fn of_chat(c: &ChatData) -> u64 {
         private,
         kind,
         notify,
+        tiles,
     } = c;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (
@@ -277,7 +278,30 @@ pub(crate) fn of_chat(c: &ChatData) -> u64 {
     )
         .hash(&mut h);
     pixels(&mut h, avatar);
+    tiles.len().hash(&mut h);
+    for t in tiles {
+        tile(&mut h, t);
+    }
     h.finish()
+}
+
+/// A group avatar's tile: its photo (see `pixels`), initials, colour and place.
+fn tile(h: &mut impl Hasher, t: &TileData) {
+    let TileData {
+        photo,
+        initials,
+        color,
+        x,
+        y,
+        w,
+        h: height,
+    } = t;
+    initials.hash(h);
+    color.hash(h);
+    for f in [x, y, w, height] {
+        float(h, *f);
+    }
+    pixels(h, photo);
 }
 
 /// The fingerprint of a channel's post card: the post, its day divider and its replies summary.

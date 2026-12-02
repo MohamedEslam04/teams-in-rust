@@ -2,7 +2,7 @@
 // (src/ui/split.rs) through the pop-out window's path; the pane's message box is the main
 // composer, which sends `MediaStore` "split-send", and its X sends "split-close". Nothing of it is
 // kept across restarts.
-import { Msg } from "../tokens/types.slint";
+import { AvatarTile, Msg } from "../tokens/types.slint";
 
 export global SplitStore {
     in-out property <bool> open;
@@ -13,6 +13,8 @@ export global SplitStore {
     // `person` and their `presence` (the dot).
     in-out property <image> avatar;
     in-out property <bool> has-avatar;
+    // A group chat's members' tiles (see `ChatColumn.tiles`).
+    in-out property <[AvatarTile]> tiles;
     in-out property <string> initials;
     in-out property <color> color;
     in-out property <string> kind;

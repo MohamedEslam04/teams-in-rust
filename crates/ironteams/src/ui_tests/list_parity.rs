@@ -502,3 +502,87 @@ fn quick_views_and_the_storyline_tab_fit_narrow_windows() {
         assert_fits(&h.app, width, "Storyline");
     }
 }
+
+/// The demo's people by number (`demo::seed`): 2 Ahmed Ali, 3 Sara Hassan, 4 Omar Khaled, 5 Mona
+/// Adel.
+fn demo_person(n: u8) -> String {
+    format!("8:orgid:00000000-0000-0000-0000-0000000000{n:02}")
+}
+
+fn group_avatars(app: &AppWindow) -> usize {
+    ElementHandle::find_by_element_type_name(app, "GroupAvatar").count()
+}
+
+/// A group chat without a picture shows its members' photos in one round avatar, as in Teams:
+/// the others by name (Ahmed, Mona, Omar of the four), photo or initials, in the chat list and the
+/// open chat's header. The people glyph stays while the members are not known, and a meeting chat
+/// keeps its calendar.
+#[test]
+fn a_group_chat_row_shows_its_members_photos_instead_of_the_glyph() {
+    let h = Harness::new();
+    let meeting = "19:meeting_x@thread.v2";
+    h.engine.test_store(|st| {
+        st.upsert_conversation(&ConversationRow {
+            kind: ConvKind::Meeting,
+            title: "Sprint review".into(),
+            team_id: None,
+            team_name: None,
+            last_preview: "Mona: notes are up".into(),
+            ..channel(meeting, "", 10 * 60_000)
+        })
+        .unwrap()
+    });
+    h.runner()(Cmd::SetFilter("all".into()));
+    let backend = |h: &Harness| {
+        h.chats()
+            .into_iter()
+            .find(|c| c.id == BACKEND)
+            .expect("Backend Team row")
+    };
+    assert_eq!(backend(&h).tiles.row_count(), 0, "members not known yet");
+    assert_eq!(group_avatars(&h.app), 0, "the glyph shows meanwhile");
+
+    let others = [2, 3, 4, 5].map(demo_person);
+    let mut members: Vec<&str> = vec![demo::ME];
+    members.extend(others.iter().map(String::as_str));
+    h.engine.test_set_members(BACKEND, &members);
+    h.engine.test_set_members(meeting, &members);
+    h.engine
+        .test_set_avatar(&demo_person(2), crate::data::Pixels::new(4, 4));
+    h.runner()(Cmd::SetFilter("all".into()));
+
+    let tiles: Vec<crate::AvatarTile> = backend(&h).tiles.iter().collect();
+    assert_eq!(tiles.len(), 3, "the first three others");
+    assert!(tiles[0].has_img, "Ahmed's photo");
+    let letters: Vec<String> = tiles[1..].iter().map(|t| t.initials.to_string()).collect();
+    assert_eq!(
+        letters,
+        ["M", "O"],
+        "Mona and Omar have no photo: their initials"
+    );
+    let places: Vec<(f32, f32, f32, f32)> = tiles.iter().map(|t| (t.x, t.y, t.w, t.h)).collect();
+    assert_eq!(
+        places,
+        [
+            (0.0, 0.0, 0.5, 1.0),
+            (0.5, 0.0, 0.5, 0.5),
+            (0.5, 0.5, 0.5, 0.5)
+        ]
+    );
+    assert_eq!(group_avatars(&h.app), 1, "drawn in place of the glyph");
+    let meeting_row = h
+        .chats()
+        .into_iter()
+        .find(|c| c.id == meeting)
+        .expect("meeting row");
+    assert_eq!(
+        meeting_row.tiles.row_count(),
+        0,
+        "a meeting chat keeps its calendar"
+    );
+
+    // The open chat's header draws the same avatar.
+    h.select(BACKEND);
+    assert_eq!(h.app.get_current_tiles().row_count(), 3);
+    assert_eq!(group_avatars(&h.app), 2, "the row and the header");
+}

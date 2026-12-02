@@ -586,6 +586,27 @@ fn users_missing_profile() {
 }
 
 #[test]
+fn display_names_skips_unknown_and_blank_names_in_input_order() {
+    let s = Store::open_in_memory().unwrap();
+    s.upsert_user(&user("8:b", "Bo", Some(b"photo".to_vec())))
+        .unwrap();
+    s.upsert_user(&user("8:a", "Ann", None)).unwrap();
+    s.upsert_user(&user("8:blank", "  ", None)).unwrap();
+    let q: Vec<String> = ["8:b", "8:x", "8:blank", "8:a", "8:b"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    assert_eq!(
+        s.display_names(&q).unwrap(),
+        [
+            ("8:b".to_string(), "Bo".to_string()),
+            ("8:a".to_string(), "Ann".to_string())
+        ]
+    );
+    assert!(s.display_names(&[]).unwrap().is_empty());
+}
+
+#[test]
 fn a_message_names_its_sender_until_a_profile_does() {
     // A guest from another tenant: no profile comes back, only the messages name them.
     let mut s = Store::open_in_memory().unwrap();

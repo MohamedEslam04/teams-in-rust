@@ -3,7 +3,7 @@ import { Theme } from "../tokens/theme.slint";
 import { ChatRow, TeamRow } from "../tokens/types.slint";
 import { Icon, IconButton, SectionHeader } from "../atoms/widgets.slint";
 import { Pill } from "../atoms/chip.slint";
-import { Avatar, GlyphAvatar } from "../atoms/avatar.slint";
+import { Avatar, GlyphAvatar, GroupAvatar } from "../atoms/avatar.slint";
 import { ChannelMenu, ItemMenu, ListStore, OptionRow, SectionHead, SortHeader } from "lists.slint";
 import { CommunitiesSection } from "communities_section.slint";
 import { TeamMenuItems } from "team_menu.slint";
@@ -87,8 +87,9 @@ component ChatItem inherits Rectangle {
             spacing: 10px;
             alignment: stretch;
             // Each kind of row has its own avatar, as in Teams: a person's photo (or initials) with
-            // presence, a people glyph for a group chat, a calendar for a meeting chat and the team's
-            // square picture with a "#" badge for a channel.
+            // presence, its members' photos for a group chat (a people glyph while they are not
+            // known), a calendar for a meeting chat and the team's square picture with a "#" badge
+            // for a channel.
             if !root.data.channel && root.data.kind != "meeting" && !(root.data.group && !root.data.has-avatar): Avatar {
                 c: root.c;
                 initials: root.data.initials;
@@ -99,7 +100,13 @@ component ChatItem inherits Rectangle {
                 size: 32px;
                 y: (parent.height - 32px) / 2;
             }
-            if root.data.group && !root.data.has-avatar: GlyphAvatar {
+            if root.data.group && !root.data.has-avatar && root.data.tiles.length > 0: GroupAvatar {
+                y: (parent.height - 32px) / 2;
+                size: 32px;
+                tiles: root.data.tiles;
+                accessible-label: @tr("Group chat");
+            }
+            if root.data.group && !root.data.has-avatar && root.data.tiles.length == 0: GlyphAvatar {
                 c: root.c;
                 y: (parent.height - 32px) / 2;
                 icon: @image-url("../icons/people.svg");

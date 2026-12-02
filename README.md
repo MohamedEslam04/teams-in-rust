@@ -39,6 +39,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   on a given account or organization (see [Command line](#command-line)).
 - **Chat:**
   - 1:1, group, meeting and self-notes chats, with custom sections (each sortable by recent activity, A to Z or unread first), filters and list options
+  - a group chat's avatar shows its members' photos as Teams does: the other members by name, A to Z, one, two halves or a half and two quarters, initials for a member without a photo (chat list, header, split pane and pop-out)
   - rich text both ways: a formatting toolbar (bold to tables, colors and code blocks) and Teams' shortcuts
   - @mentions, reply quotes, forward, pin, save, mark unread, mark as important, drafts and an offline outbox;
     editing a message changes only your own text and keeps its forwarded or quoted part

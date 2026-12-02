@@ -126,14 +126,17 @@ Properties: `label`, `placeholder`, `text` (in-out; a binding is the starting te
 - `SwitchTrack`: the track and knob of a settings switch alone (no label, no click target, hidden
   from screen readers); `SettingsSwitchRow` is the switch it belongs to.
 
-### `atoms/avatar.slint`: `Avatar`, `PresenceDot`, `GlyphAvatar`
+### `atoms/avatar.slint`: `Avatar`, `PresenceDot`, `GroupAvatar`, `GlyphAvatar`
 
 `Avatar`: a photo or initials on `tone`, with an optional `presence` dot. `corner` squares it
 (team pictures), `text-size`/`text-weight` size the initials, `tone-under-img` keeps the tone
 behind the photo, `photo-label` names the photo. It replaced the hand-drawn circles of the
 Seen-by list, the readers under a message (`ReaderAvatar` keeps its slide-in animation around
 it), the chat list's channel and team pictures and the Teams page's team tiles.
-`PresenceDot` is the availability dot.
+`PresenceDot` is the availability dot. `GroupAvatar` draws a group chat's members (`[AvatarTile]`,
+picked and placed by Rust: photo or initials on `tone`, at `x`/`y`/`w`/`h` fractions of `size`)
+in one circle, `gap` apart, as Teams does; the chat list, the open chat's header and `ChatColumn`
+(split pane, pop-out) use it while the tiles are known, else `GlyphAvatar`.
 
 ### `atoms/chip.slint`: `Pill`, `Badge`
 

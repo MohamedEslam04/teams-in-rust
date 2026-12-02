@@ -6,7 +6,7 @@
 //! at a time; popping out another replaces it. The split view (`split.rs`) shows a second chat the
 //! same way, in a pane of the main window.
 
-use super::{UiHandle, img, model, model_sync, msg, rgb, row_fingerprint, settings};
+use super::{UiHandle, img, model, model_sync, msg, rgb, row_fingerprint, settings, tiles};
 use crate::backend::Cmd;
 use crate::backend::settings::Look;
 use crate::data::{HeaderData, MsgData};
@@ -510,6 +510,7 @@ impl UiHandle {
                     cw.set_urgent(false);
                     cw.set_avatar(Default::default());
                     cw.set_has_avatar(false);
+                    cw.set_tiles(Default::default());
                     cw.set_initials("".into());
                     cw.set_kind("".into());
                     cw.set_person("".into());
@@ -543,6 +544,7 @@ impl UiHandle {
                 }
                 cw.set_avatar(avatar);
                 cw.set_has_avatar(has);
+                cw.set_tiles(tiles(&h.tiles));
                 cw.set_initials(h.initials.as_str().into());
                 cw.set_avatar_color(rgb(h.color));
                 cw.set_kind(h.kind.as_str().into());

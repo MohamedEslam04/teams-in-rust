@@ -10,15 +10,15 @@ pub use voice::wire as install_voice;
 
 use crate::data::{
     AttachmentData, ChatData, HeaderData, ImgData, InlineImageData, MeetingCardData, MsgData,
-    Pixels, RecipientData, Scroll, SegmentData, TeamData,
+    Pixels, RecipientData, Scroll, SegmentData, TeamData, TileData,
 };
 use crate::markdown::{PostKind, Segment, TableSeg};
 use crate::reactions;
 use crate::support::inline_images;
 use crate::ui_api::UiHandle;
 use crate::{
-    AppWindow, BodyPart, ChannelRow, ChatRow, ComposerEmoji, EmojiItem, FileItem, ImageItem,
-    InlineImage, InlineImageStore, LinkCard, LoopCard, MeetingCard, MeetingPerson, Msg,
+    AppWindow, AvatarTile, BodyPart, ChannelRow, ChatRow, ComposerEmoji, EmojiItem, FileItem,
+    ImageItem, InlineImage, InlineImageStore, LinkCard, LoopCard, MeetingCard, MeetingPerson, Msg,
     PendingAttachment, PostBlock, QuoteItem, ReactionItem, Reactor, ReaderItem, Recipient,
     SplitStore, TableCellItem, TableRowItem, TeamRow, VideoClipItem, VoiceItem,
 };
@@ -105,6 +105,7 @@ pub(crate) fn show_opening(
     w.set_current_color(rgb(color));
     w.set_current_avatar(Image::default());
     w.set_current_has_avatar(false);
+    w.set_current_tiles(ModelRc::default());
     w.set_current_is_channel(false);
     w.set_current_kind(kind.into());
     w.set_current_muted(false);
@@ -129,6 +130,30 @@ fn img(p: &Option<Pixels>) -> (Image, bool) {
         Some(px) => (Image::from_rgba8(px.clone()), true),
         None => (Image::default(), false),
     }
+}
+
+/// A group chat's avatar tiles (see `TileData`) as the UI draws them (`GroupAvatar`).
+fn tiles(t: &[TileData]) -> ModelRc<AvatarTile> {
+    if t.is_empty() {
+        return ModelRc::default();
+    }
+    model(
+        t.iter()
+            .map(|t| {
+                let (photo, has_photo) = img(&t.photo);
+                AvatarTile {
+                    img: photo,
+                    has_img: has_photo,
+                    initials: t.initials.as_str().into(),
+                    tone: rgb(t.color),
+                    x: t.x,
+                    y: t.y,
+                    w: t.w,
+                    h: t.h,
+                }
+            })
+            .collect(),
+    )
 }
 
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
@@ -190,6 +215,7 @@ fn chat_row(c: ChatData) -> ChatRow {
         private: c.private,
         kind: c.kind.into(),
         notify: c.notify.into(),
+        tiles: tiles(&c.tiles),
     }
 }
 
@@ -1098,6 +1124,7 @@ impl UiHandle {
             w.set_current_color(rgb(h.color));
             w.set_current_avatar(avatar);
             w.set_current_has_avatar(has);
+            w.set_current_tiles(tiles(&h.tiles));
             w.set_current_is_channel(h.is_channel);
             w.set_current_kind(h.kind.into());
             w.set_current_muted(h.muted);

@@ -5,7 +5,20 @@ use slint::{Rgba8Pixel, SharedPixelBuffer};
 /// Decoded RGBA pixels (shared, cheap to clone).
 pub type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
-#[derive(Clone)]
+/// One tile of a group chat's avatar: a member's photo, or their initials on `color`, placed at
+/// `x`, `y` and `w` x `h`, fractions of the avatar's size (`backend::group_avatar`).
+#[derive(Clone, Default)]
+pub struct TileData {
+    pub photo: Option<Pixels>,
+    pub initials: String,
+    pub color: u32,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+#[derive(Clone, Default)]
 pub struct ChatData {
     pub id: String,
     pub title: String,
@@ -43,6 +56,9 @@ pub struct ChatData {
     /// "Notify when available" in the item menu of a 1:1 chat with another person: `""` (not
     /// offered), `off` (offered) or `on` (the menu offers to turn it off).
     pub notify: &'static str,
+    /// A group chat without a picture of its own: its members' tiles, drawn as one round avatar
+    /// in place of the glyph (empty while its members are not known).
+    pub tiles: Vec<TileData>,
 }
 
 /// A chip above the composer.
@@ -481,6 +497,8 @@ pub struct HeaderData {
     pub person: String,
     /// Their availability for the dot on the photo (`""` draws none).
     pub presence: String,
+    /// A group chat's members' tiles (see `ChatData::tiles`).
+    pub tiles: Vec<TileData>,
 }
 
 /// One row of the Activity list.

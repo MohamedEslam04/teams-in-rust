@@ -2,7 +2,7 @@
 // The pieces live in sibling modules; this file keeps the AppWindow state, callbacks and wiring.
 import { ListView } from "std-widgets.slint";
 import { Theme } from "tokens/theme.slint";
-import { ActivityRow, ChatRow, ComposerEmoji, EmojiItem, Msg, PendingAttachment, Recipient, TeamRow } from "tokens/types.slint";
+import { ActivityRow, AvatarTile, ChatRow, ComposerEmoji, EmojiItem, Msg, PendingAttachment, Recipient, TeamRow } from "tokens/types.slint";
 import { Icon, IconButton } from "atoms/widgets.slint";
 import { Pill } from "atoms/chip.slint";
 import { Avatar, GlyphAvatar } from "atoms/avatar.slint";
@@ -225,11 +225,14 @@ export component AppWindow inherits Window {
     in property <color> current-color: Theme.accent-strong;
     in property <image> current-avatar;
     in property <bool> current-has-avatar;
+    // A group chat's members' tiles, its avatar when it has no picture (empty: not known yet).
+    in property <[AvatarTile]> current-tiles;
     // The kind of the open chat ("group", "meeting", "chat", "notes" or "channel").
     in property <string> current-kind;
-    // The header draws a glyph instead of initials, as the chat list does: a calendar for a
-    // meeting chat, the people for a group chat without a picture.
-    property <string> header-glyph: root.current-kind == "meeting" ? "meeting" : (root.current-kind == "group" && !root.current-has-avatar ? "group" : "");
+    // The header draws what the chat list does instead of initials: a calendar for a meeting
+    // chat, and for a group chat without a picture its members' tiles ("tiles"), or the people
+    // glyph while they are not known.
+    property <string> header-glyph: root.current-kind == "meeting" ? "meeting" : (root.current-kind == "group" && !root.current-has-avatar ? (root.current-tiles.length > 0 ? "tiles" : "group") : "");
     // The other person of an open 1:1 chat ("" otherwise) and their availability.
     in property <string> current-person;
     in property <string> current-presence;
@@ -840,6 +843,7 @@ export component AppWindow inherits Window {
                                     current-avatar: root.current-avatar;
                                     current-color: root.current-color;
                                     current-has-avatar: root.current-has-avatar;
+                                    current-tiles: root.current-tiles;
                                     current-id: root.current-id;
                                     current-initials: root.current-initials;
                                     current-is-channel: root.current-is-channel;
@@ -1072,6 +1076,7 @@ export component AppWindow inherits Window {
                             chat-title: SplitStore.title;
                             avatar: SplitStore.avatar;
                             has-avatar: SplitStore.has-avatar;
+                            tiles: SplitStore.tiles;
                             initials: SplitStore.initials;
                             tone: SplitStore.color;
                             kind: SplitStore.kind;

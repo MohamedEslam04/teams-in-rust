@@ -897,6 +897,27 @@ impl Store {
             .optional()?)
     }
 
+    /// The display names of `mris` that have one stored, as (MRI, name), in input order and
+    /// without repeats. Reads no avatar: a chat list row asks for its members' names on every
+    /// render.
+    pub fn display_names(&self, mris: &[String]) -> Result<Vec<(String, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT display_name FROM users WHERE mri = ?1")?;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for mri in mris {
+            if !seen.insert(mri.as_str()) {
+                continue;
+            }
+            let name: Option<String> = stmt.query_row([mri], |r| r.get(0)).optional()?;
+            if let Some(name) = name.filter(|n| !n.trim().is_empty()) {
+                out.push((mri.clone(), name));
+            }
+        }
+        Ok(out)
+    }
+
     /// The subset of `mris` with no cached profile (no row, an empty display name, or only the
     /// name a message gave, `updated_ms` 0), deduplicated, in input order.
     pub fn users_missing_profile(&self, mris: &[String]) -> Result<Vec<String>> {

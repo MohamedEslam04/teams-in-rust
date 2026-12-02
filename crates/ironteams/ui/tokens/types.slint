@@ -1,3 +1,16 @@
+// One tile of a group chat's avatar (`GroupAvatar`): a member's photo, or their initials on
+// `tone`. `x`, `y`, `w` and `h` place it, as fractions of the avatar's size (Rust places them).
+export struct AvatarTile {
+    img: image,
+    has-img: bool,
+    initials: string,
+    tone: color,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+}
+
 export struct ChatRow {
     id: string,
     title: string,
@@ -23,6 +36,7 @@ export struct ChatRow {
     private: bool,    // a private channel (a lock follows the name)
     kind: string,     // "chat" (1:1) | "notes" | "group" | "meeting" | "channel": picks the avatar
     notify: string,   // "Notify when available" in the item menu: "" (not offered) | "off" | "on"
+    tiles: [AvatarTile], // a group chat without a picture: its members' tiles (empty: the glyph)
 }
 
 // Adaptive Card rows (plan 8.8). `kind`: text | fact | columns | image | actions | banner.

@@ -9,7 +9,7 @@ use super::unread::{divider_index, open_at_divider, unread_after};
 use super::util::*;
 use crate::data::{
     ChatData, FileData, HeaderData, MsgData, Pixels, QuoteData, ReactData, Scroll, TeamChannel,
-    TeamData, color_for, initials,
+    TeamData, TileData, color_for, initials,
 };
 use crate::markdown::reaction_emoji;
 use serde_json::Value;
@@ -613,6 +613,25 @@ impl Engine {
             .collect()
     }
 
+    /// The avatar of group chat `conv_id`, which has no picture of its own: its members' photos
+    /// (or initials) as Teams picks and places them (`group_avatar`). Empty, so the glyph shows,
+    /// while its members or their names are not known (a cache-first start before the first
+    /// refresh). The photos come from the avatar cache at the list size, looked up as a 1:1 row's
+    /// are: one that is not there yet is loaded once, and its arrival draws the views again.
+    fn group_tiles(self: &Arc<Self>, conv_id: &str) -> Vec<TileData> {
+        let Some(members) = self.members_known(conv_id) else {
+            return Vec::new();
+        };
+        let named = self
+            .store
+            .lock()
+            .unwrap()
+            .display_names(&members)
+            .unwrap_or_default();
+        let picked = super::group_avatar::pick(&named, &self.me);
+        super::group_avatar::tiles(&picked, |m| self.avatar_deferred(m))
+    }
+
     /// Whether a person of a chat is outside our organization, as far as their MRI, stored
     /// sign-in name and the profile lookup (`resolve_standing`) say. Our own tenant id is not
     /// known here: an organization user of another tenant shows no label.
@@ -845,6 +864,10 @@ impl Engine {
                     ConvKind::Meeting => "meeting",
                     ConvKind::Channel => "channel",
                 },
+                tiles: match r.kind {
+                    ConvKind::Group => self.group_tiles(&r.id),
+                    _ => Vec::new(),
+                },
                 id: r.id,
                 title,
             };
@@ -1023,6 +1046,11 @@ impl Engine {
             .into(),
             thread_root: String::new(),
             muted: self.is_muted(id),
+            // A group chat's members, as its row in the chat list shows them.
+            tiles: match (&row, kind) {
+                (Some(_), ConvKind::Group) => self.group_tiles(id),
+                _ => Vec::new(),
+            },
             id: id.to_owned(),
             title,
         }
