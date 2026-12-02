@@ -332,10 +332,13 @@ export component MessageRow inherits TouchArea {
     // Everyone on the left: a channel card, or a flat line.
     property <bool> left-side: root.card-style || root.flat;
     property <length> photo: root.tight ? 24px : 32px;
-    // A post's pictures keep the grid's size, which does not change when their pixels are
-    // dropped off screen and is what they are decoded for (larger would blur), and shrink to
-    // fit a card narrower than the grid. A chat bubble keeps the grid's own size.
-    property <float> grid-scale: root.post-style && root.m.grid-w > root.max-bubble ? root.max-bubble / root.m.grid-w : 1.0;
+    // The room inside the bubble: `max-bubble` less the bubble's own padding (none for a post).
+    property <length> inner-room: root.max-bubble - (root.post-style ? 0px : (root.flat ? 12px : 28px));
+    // Pictures keep the grid's size, which does not change when their pixels are dropped off
+    // screen and is what they are decoded for (larger would blur), and shrink to fit a bubble or
+    // card narrower than the grid (a post's card, a channel thread's narrow panel): at its own
+    // size a wide grid made the bubble wider than `max-bubble`, past the list's edge.
+    property <float> grid-scale: root.m.grid-w > root.inner-room ? root.inner-room / root.m.grid-w : 1.0;
     // A post with headings or lists draws its body block by block.
     property <bool> by-blocks: root.post-style && root.m.blocks.length > 0;
     // A message that just arrived fades in (150 ms); the rest are placed at once.
@@ -628,7 +631,7 @@ export component MessageRow inherits TouchArea {
                                 grid-w: p.grid-w;
                                 grid-h: p.grid-h;
                                 // As `grid-scale`, for this grid.
-                                grid-scale: root.post-style && p.grid-w > root.max-bubble ? root.max-bubble / p.grid-w : 1.0;
+                                grid-scale: p.grid-w > root.inner-room ? root.inner-room / p.grid-w : 1.0;
                             }
                         }
                     }
@@ -725,7 +728,8 @@ export component MessageRow inherits TouchArea {
 
                     for f in root.m.files: FileCard {
                         f: f;
-                        min-width: 280px;
+                        // Its name elides: a narrow bubble (a thread panel's) is not pushed wider.
+                        min-width: min(280px, root.inner-room);
                         open => { root.open-url("kelma-file:" + f.ext + ":" + f.url); }
                         action(a) => { MediaStore.command("file", a + "\u{1f}" + f.url); }
                     }

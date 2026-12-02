@@ -280,6 +280,17 @@ chips and the images in the text; the engine writes the composer paths to its ch
 recorder's bar covers the box under the reply it will be sent as (`ReplyBar`, also the one over
 the text).
 
+The channel thread panel's reply box (`ThreadPanel` in `organisms/channel_posts.slint`) is the
+same `Composer` with `thread-box: true`: never the box in use, its own draft
+(`ChannelStore.thread-text`), its own @mention box (`mention-box: "thread"`, `mention-conv`: the
+channel) whose picker it draws itself, above the box inside the panel, and `send` goes to
+`ChannelStore.command("reply", …)`. A thread reply carries text only, so its toolbar is Format,
+Emoji and a plain Send (no attachments, GIF, Loop, apps, voice message, dictation, importance or
+send options) and Esc calls `cancel-reply` (closes the thread). The panel is a column of its own:
+the posts list takes the width it leaves (`ChannelPosts.posts-w`; below 760 px the panel takes
+the whole tab), and its replies' view is never wider than the panel (`viewport-width`), while
+`MessageRow` shrinks pictures and file cards to `max-bubble`.
+
 Dictation (`organisms/dictation.slint`, src/ui/dictation.rs, backend/dictation.rs):
 `DictationStore` (state `idle` | `starting` | `listening` | `finishing`, elapsed-ms, level,
 preview, uncertain, left; `toggle`, `cancel`) and `DictationPanel`, drawn above the text of the

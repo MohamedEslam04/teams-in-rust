@@ -21,6 +21,8 @@ export component MessagePane inherits Rectangle {
     callback at-bottom-changed(bool);
     in property <bool> current-is-channel;
     in property <string> current-title;
+    // The open conversation's id (a channel's in the Posts tab: its thread panel's @mentions).
+    in property <string> current-id;
     callback discard-send(string);
     in property <int> divider-index;
     in property <int> divider-tick;
@@ -396,6 +398,7 @@ export component MessagePane inherits Rectangle {
         loading-older: root.loading-older;
         window-anchored: root.window-anchored;
         channel: root.current-title;
+        channel-id: root.current-id;
         load-older => { root.load-older(); }
         load-newer => { root.load-newer(); }
         rows-shown(top, bottom) => { root.rows-shown(top, bottom); }

@@ -10,6 +10,8 @@ import { Msg } from "../tokens/types.slint";
 import { AddReactionChip, IconButton, ReactionChip } from "../atoms/widgets.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { MessageRow } from "message_row.slint";
+import { Composer } from "composer.slint";
+import { EditStore } from "../stores/edit_store.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { Motion, Spinner, WheelGlide } from "../tokens/motion.slint";
 import { Fixed } from "../tokens/fixed.slint";
@@ -319,6 +321,8 @@ component PostCard inherits TouchArea {
 // The thread panel: the post, its replies as chat rows and a composer that replies in the thread.
 component ThreadPanel inherits Rectangle {
     in property <string> channel;
+    // The channel's conversation id: the composer's @mention suggestions are its people.
+    in property <string> channel-id;
     callback react(string, string);
     callback edit(string);
     callback more-reactions(string, length, length);
@@ -336,16 +340,25 @@ component ThreadPanel inherits Rectangle {
     drop-shadow-blur: 18px;
     drop-shadow-color: Fixed.black-59;
 
-    function send() {
-        if ChannelStore.thread-text != "" {
-            ChannelStore.command("reply", ChannelStore.thread-id + "\u{9}" + ChannelStore.thread-text);
-            ChannelStore.thread-text = "";
-            root.follow-down = true;
-        }
+    // The composer's text goes into the open thread (`ChannelCmd::Reply`), never to the chat.
+    function send(text: string) {
+        ChannelStore.command("reply", ChannelStore.thread-id + "\u{9}" + text);
+        root.follow-down = true;
     }
 
     // Clicks inside the panel stay in it.
     TouchArea { }
+
+    // Opened with the cursor in the composer ("Reply" under a post): the composer is built with
+    // the panel, after the open bumped `thread-focus-tick`, so it is asked again once it exists.
+    Timer {
+        interval: 1ms;
+        running: ChannelStore.thread-focus;
+        triggered => {
+            self.running = false;
+            ChannelStore.thread-focus-tick += 1;
+        }
+    }
 
     VerticalLayout {
         Rectangle {
@@ -371,6 +384,10 @@ component ThreadPanel inherits Rectangle {
         Rectangle { height: 1px; background: Theme.border; }
         thread-scroll := ScrollView {
             vertical-stretch: 1;
+            // As wide as the panel, never wider: left to itself the view takes its widest row's
+            // minimum width, and one wide reply (a file card, a picture) made every row wider than
+            // the panel, cut off at its right edge. The rows fit their content to `max-bubble`.
+            viewport-width: self.width;
             changed content-height => {
                 if root.follow-down {
                     self.content-y = min(0px, self.visible-height - self.content-height);
@@ -424,64 +441,26 @@ component ThreadPanel inherits Rectangle {
                 }
             }
         }
-        // The composer: Enter sends the reply into the thread, Shift+Enter starts a new line.
-        VerticalLayout {
-            padding: 12px;
-            Rectangle {
-                height: max(40px, thread-input.preferred-height + 18px);
-                border-radius: 4px;
-                background: Theme.panel;
-                border-width: 1px;
-                border-color: thread-input.has-focus ? Theme.accent : Theme.border;
-                FocusScope {
-                    capture-key-pressed(event) => {
-                        if event.text == Key.Escape {
-                            ChannelStore.close-thread();
-                            return accept;
-                        }
-                        if event.text == Key.Return && !event.modifiers.shift {
-                            root.send();
-                            return accept;
-                        }
-                        reject
-                    }
-                    thread-input := TextInput {
-                        x: 10px;
-                        y: 9px;
-                        width: parent.width - 54px;
-                        height: parent.height - 18px;
-                        text <=> ChannelStore.thread-text;
-                        color: Theme.fg;
-                        font-size: 14px * Theme.font-scale;
-                        wrap: word-wrap;
-                        accessible-role: text-input;
-                        accessible-label: @tr("Reply in thread");
-                        property <int> tick: ChannelStore.thread-focus-tick;
-                        changed tick => { self.focus(); }
-                        init => {
-                            if ChannelStore.thread-focus {
-                                self.focus();
-                            }
-                        }
-                    }
-                }
-                if ChannelStore.thread-text == "": Text {
-                    x: 10px;
-                    text: @tr("Reply");
-                    color: Theme.fg-subtle;
-                    font-size: 14px * Theme.font-scale;
-                    vertical-alignment: center;
-                    accessible-role: none;
-                }
-                IconButton {
-                    x: parent.width - 38px;
-                    y: (parent.height - 32px) / 2;
-                    icon: @image-url("../icons/send.svg");
-                    tooltip: @tr("Send reply");
-                    tint: ChannelStore.thread-text != "" ? Theme.accent : Theme.fg-subtle;
-                    clicked => { root.send(); }
-                }
-            }
+        // The chat's composer in its `thread-box` mode: Enter sends the reply into the thread,
+        // Shift+Enter starts a new line, @ suggests the channel's people (the picker opens above
+        // the box, inside the panel), and Esc closes the thread. Its draft is the thread's own.
+        thread-composer := Composer {
+            vertical-stretch: 0;
+            thread-box: true;
+            in-use: false;
+            mention-box: "thread";
+            mention-conv: root.channel-id;
+            window-width: root.width;
+            draft <=> ChannelStore.thread-text;
+            focus-tick <=> ChannelStore.thread-focus-tick;
+            // The composer settings and recent emoji, as the editor of a sent message has them.
+            enter-sends <=> EditStore.enter-sends;
+            skin-tone <=> EditStore.skin-tone;
+            recent-emoji: EditStore.recent-emoji;
+            emoji-used(e) => { EditStore.emoji-used(e); }
+            skin-tone-changed(t) => { EditStore.skin-tone-changed(t); }
+            send(text) => { root.send(text); }
+            cancel-reply => { ChannelStore.close-thread(); }
         }
     }
     // The left edge, over the shadow.
@@ -513,16 +492,24 @@ export component ChannelPosts inherits Rectangle {
     // The list holds a window around an older post (a jump's target), not the newest posts: it is
     // never pinned to the newest post and asks for newer posts near its newer end.
     in property <bool> window-anchored;
-    // The channel's name, under the thread panel's title.
+    // The channel's name, under the thread panel's title, and its conversation id.
     in property <string> channel;
+    in property <string> channel-id;
     // The list is at its newest post (the end the user starts from, which follows "See new
     // posts at top"): the pane's "Jump to newest" button shows when it is not.
     out property <bool> at-newest: posts-list.pinned;
-    // The thread panel: beside the posts on a wide window, over them on a narrow one.
+    // The thread panel: its own column beside the posts (400 to 480 px, 40% of the tab) as in
+    // Teams; below 760 px the posts would be too narrow to read, so it takes the whole tab.
     property <length> panel-w: root.width < 760px ? root.width : max(400px, min(480px, root.width * 0.4));
+    // The posts take what the open panel leaves, so nothing of them is under it: the cards
+    // re-flow to the narrower column (their `max-bubble` follows their own width). Closing the
+    // panel gives the width back.
+    property <length> posts-w: ChannelStore.thread-id != "" && root.panel-w < root.width ? root.width - root.panel-w : root.width;
     background: Theme.main;
 
     VerticalLayout {
+        x: 0px;
+        width: root.posts-w;
         Rectangle {
             height: 44px;
             HorizontalLayout {
@@ -843,15 +830,6 @@ export component ChannelPosts inherits Rectangle {
         }
     }
 
-    // A click on the posts beside the open thread panel closes it (the wheel still scrolls them).
-    if ChannelStore.thread-id != "" && root.width > root.panel-w: TouchArea {
-        z: 9;
-        y: 45px;
-        width: root.width - root.panel-w;
-        height: root.height - 45px;
-        clicked => { ChannelStore.close-thread(); }
-    }
-
     if ChannelStore.thread-id != "": panel := ThreadPanel {
         // Starts off the right edge and slides in (at once with reduced motion).
         property <bool> shown: false;
@@ -861,6 +839,7 @@ export component ChannelPosts inherits Rectangle {
         x: self.shown ? root.width - root.panel-w : root.width;
         animate x { duration: Theme.reduced-motion ? 0ms : 180ms; easing: ease-out; }
         channel: root.channel;
+        channel-id: root.channel-id;
         react(id, k) => { root.react(id, k); }
         edit(id) => { root.edit(id); }
         more-reactions(id, x, y) => { root.more-reactions(id, x, y); }
@@ -877,7 +856,8 @@ export component ChannelPosts inherits Rectangle {
     }
 
     order-menu := PopupWindow {
-        x: root.width - 264px;
+        // Under the "…" of the posts column, which ends at the thread panel when it is open.
+        x: root.posts-w - 264px;
         y: 44px;
         width: 248px;
         height: 44px;
