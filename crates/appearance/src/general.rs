@@ -1083,6 +1083,9 @@ mod tests {
             quick_reactions: vec!["fire".into(), "like".into()],
             start_page: StartPage::Last,
             browser_path: Some("/opt/google/chrome/chrome".into()),
+            stt_engine: SttEngine::ElevenLabs,
+            elevenlabs_host: Some("api.eu.residency.elevenlabs.io".into()),
+            elevenlabs_notice: 1,
         };
         p.save_to(&path).unwrap();
         assert_eq!(GeneralPrefs::load_from(&path), p);
