@@ -773,7 +773,12 @@ fn an_elevenlabs_job_shows_the_upload_then_transcribing_with_cancel() {
     );
     click(&in_player(&h, "Cancel")[0]);
     assert_eq!(*log.borrow(), ["cancel 0-voice-u"]);
+}
 
+// One harness per test: the message rows' model is a thread-local bound to the first window a
+// thread opens (`ui::MESSAGES`), so a second harness in the same test draws no rows of its own.
+#[test]
+fn an_elevenlabs_job_says_transcribing_once_the_upload_is_done() {
     let h = open_after(
         voice_row("7304", "0-voice-v", false),
         "0-voice-v",
@@ -841,7 +846,7 @@ fn transcribe_again_asks_before_the_text_is_replaced() {
 }
 
 #[test]
-fn transcribe_again_offers_only_an_engine_that_can_run() {
+fn transcribe_again_offers_nothing_when_the_other_engine_cannot_run() {
     // A Whisper text, ElevenLabs not chosen: nothing to offer.
     let h = open_after(
         voice_row("7307", "0-voice-y", false),
@@ -852,17 +857,32 @@ fn transcribe_again_offers_only_an_engine_that_can_run() {
             e.test_speech_stored("0-voice-y", 0.9, &[(0, "Whisper heard that.", false)]);
         },
     );
+    assert_eq!(
+        find_label(&h.app, WHISPER_LABEL).len(),
+        1,
+        "the row is drawn"
+    );
     assert!(player_buttons(&h, AGAIN_ELEVENLABS).is_empty());
     assert!(player_buttons(&h, AGAIN_WHISPER).is_empty());
+}
 
-    // An ElevenLabs text: Whisper once it is installed.
+#[test]
+fn transcribe_again_with_whisper_shows_once_whisper_is_installed() {
     let h = open_after(
         voice_row("7308", "0-voice-z", false),
         "0-voice-z",
         &[],
         |e| e.test_speech_stored_elevenlabs("0-voice-z", &[(0, "ElevenLabs heard that.")]),
     );
-    assert!(player_buttons(&h, AGAIN_WHISPER).is_empty());
+    assert_eq!(
+        find_label(&h.app, ELEVENLABS_LABEL).len(),
+        1,
+        "the row is drawn"
+    );
+    assert!(
+        player_buttons(&h, AGAIN_WHISPER).is_empty(),
+        "Whisper is not installed"
+    );
     h.engine.test_speech_installed(true);
     settle();
     assert_eq!(player_buttons(&h, AGAIN_WHISPER).len(), 1);
