@@ -56,6 +56,12 @@ pub struct RecorderView {
 pub struct DictationView {
     /// "idle" | "starting" | "listening" | "finishing"
     pub state: &'static str,
+    /// What the stop is waiting for: "listening", then with ElevenLabs "uploading" (`progress`)
+    /// and "transcribing", or "whisper" (the fallback on this computer); empty before the stop
+    /// with Whisper (`left` parts).
+    pub phase: &'static str,
+    /// The upload's percent while `phase` is "uploading".
+    pub progress: i32,
     pub elapsed_ms: i32,
     /// The microphone's level, 0.0 to 1.0.
     pub level: f32,
@@ -71,6 +77,8 @@ impl Default for DictationView {
     fn default() -> DictationView {
         DictationView {
             state: "idle",
+            phase: "",
+            progress: 0,
             elapsed_ms: 0,
             level: 0.0,
             preview: String::new(),

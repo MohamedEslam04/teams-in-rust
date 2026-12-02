@@ -283,6 +283,9 @@ pub(super) struct State {
     dictating: bool,
     /// The ElevenLabs key and the engine choice (`speech_key.rs`).
     pub(super) keys: super::speech_key::Keys,
+    // shared with the Transcribe wiring (feat/elevenlabs-wire): the one ElevenLabs client of the
+    // engine, built on first use (`Engine::cloud`). Dictation (backend/dictation/cloud.rs) uses it.
+    cloud: std::sync::OnceLock<Arc<super::cloud_stt::Cloud>>,
 }
 
 impl State {
@@ -993,6 +996,16 @@ impl Engine {
     /// A transcript job's helper still runs (a stopped one until it has ended).
     pub(super) fn speech_job_running(&self) -> bool {
         self.speech.lock().unwrap().queue.running.is_some()
+    }
+
+    // shared with the Transcribe wiring (feat/elevenlabs-wire): the engine's ElevenLabs client.
+    pub(super) fn cloud(&self) -> Arc<super::cloud_stt::Cloud> {
+        self.speech
+            .lock()
+            .unwrap()
+            .cloud
+            .get_or_init(|| Arc::new(super::cloud_stt::Cloud::new()))
+            .clone()
     }
 
     /// Every file of speech to text is in place.

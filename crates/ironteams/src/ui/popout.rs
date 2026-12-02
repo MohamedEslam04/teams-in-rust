@@ -361,6 +361,8 @@ fn mirror_into(app: &AppWindow, cw: &ChatWindow) {
     cw.set_recent_emoji(app.get_recent_emoji());
     let (a, b) = (app.global::<VoiceRecStore>(), cw.global::<VoiceRecStore>());
     b.set_state(a.get_state());
+    b.set_phase(a.get_phase());
+    b.set_progress(a.get_progress());
     b.set_elapsed_ms(a.get_elapsed_ms());
     b.set_levels(a.get_levels());
     b.set_preview_playing(a.get_preview_playing());

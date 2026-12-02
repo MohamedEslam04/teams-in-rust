@@ -122,7 +122,7 @@ pub(super) fn fill(v: &mut SpeechView, k: &KeyView) {
 }
 
 impl Engine {
-    fn stt_prefs_path(&self) -> Option<PathBuf> {
+    pub(super) fn stt_prefs_path(&self) -> Option<PathBuf> {
         Some(
             self.cache_paths()?
                 .config_dir
@@ -155,6 +155,13 @@ impl Engine {
                 .prefs
                 .get_or_insert((p.stt_engine, p.elevenlabs_notice));
         }
+    }
+
+    /// The engine in use if the key and the preferences were read already; `None` before that
+    /// (dictation starts at once when it can, else after `stt_load`).
+    pub(super) fn stt_engine_now(&self) -> Option<SttEngine> {
+        let st = self.speech.lock().unwrap();
+        (st.keys.key.is_some() && st.keys.prefs.is_some()).then(|| st.keys.engine())
     }
 
     /// The saved ElevenLabs key, read from the keyring once per run.

@@ -287,8 +287,10 @@ box in use while a dictation runs: the status in words ("Dictation status"), the
 microphone level while listening, the text understood so far ("Dictated text", read only), a
 warning when some of it may be wrong, Stop and Cancel. The toolbar's dictation button (its own
 icon, `icons/dictate.svg`) and Ctrl+Shift+S in the composer exist only while
-`SettingsStore.dictation` is on; before speech to text is set up (`VoiceStore.stt-installed`)
-they open Settings > Speech to text. The text goes into the box from Rust once, when the
+`SettingsStore.dictation` is on; they always send `DictationStore.toggle`, and the engine opens
+Settings > Speech to text when neither Whisper nor ElevenLabs is set up. The panel's status line
+follows `DictationStore.phase` after the stop (uploading with `progress`, transcribing, or
+Whisper's fallback). The text goes into the box from Rust once, when the
 dictation ends. The pop-out window's composer has its own, unwired copies of these stores, so it
 shows no dictation yet.
 

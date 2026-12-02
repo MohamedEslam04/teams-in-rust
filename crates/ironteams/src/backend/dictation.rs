@@ -22,10 +22,17 @@
 //! - Privacy: the audio stays in memory (the recorder, the parts, the helpers' pipes) and is never
 //!   written; the text is only in the panel, then in the draft. The log has timings and counts.
 //! - At most [`LIMIT`]; then it stops by itself and says so.
+//! - ElevenLabs (docs/designs/elevenlabs-stt.md, "5. Dictation"): with it chosen and a key saved,
+//!   dictation does not need Whisper installed. Listening only records (the audio stays in
+//!   memory); the stop sends the whole recording in one upload and the text comes back. If that
+//!   fails and Whisper is installed, the kept audio goes through the session above instead. The
+//!   cloud path is in `cloud.rs`.
 
 use super::Engine;
+use super::cloud_stt::Failure;
 use super::speech_install::{self, Layout};
 use crate::ui_api::DictationView;
+use appearance::general::SttEngine;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -33,6 +40,8 @@ use stt::dictation::{Cutter, Session, Spare, Stats};
 use stt::pins::Build;
 use stt::runner::{self, JobSpec};
 use stt::speed;
+
+mod cloud;
 
 /// Commands of the composer's dictation button and keys (`DictationStore`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +74,8 @@ const SETUP_BUSY: &str = "Wait for the speech download or the speed test to fini
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Facts {
     pub installed: bool,
+    /// ElevenLabs is the engine (a key is saved) and not cooling off after a failure.
+    pub cloud_ready: bool,
     pub in_call: bool,
     pub recording_voice: bool,
     pub clip_open: bool,
@@ -74,7 +85,7 @@ pub(super) struct Facts {
 
 /// Why a dictation cannot start, as the notice says it; `None` when it can.
 pub(super) fn refuse(f: Facts) -> Option<&'static str> {
-    if !f.installed {
+    if !(f.installed || f.cloud_ready) {
         Some(NOT_SET_UP)
     } else if f.in_call {
         Some(IN_CALL)
@@ -155,6 +166,15 @@ pub(super) struct Outcome {
     pub stats: Stats,
     /// How long the microphone listened.
     pub heard_ms: u64,
+    /// ElevenLabs was the engine of this dictation.
+    pub elevenlabs: bool,
+    /// Why ElevenLabs gave no text (`Cancelled` is `cancelled`, not this).
+    pub cloud: Option<Failure>,
+    /// After that failure the kept audio went through Whisper.
+    pub whisper_tried: bool,
+    /// From the stop to the end of the upload, then to the text.
+    pub upload_ms: Option<u64>,
+    pub text_ms: Option<u64>,
 }
 
 /// What the user is told when a session ends: why it stopped early, what went wrong or was left
@@ -169,18 +189,29 @@ pub(super) fn notice(o: &Outcome) -> Option<String> {
         Some(Stop::Call) => lines.push("Dictation stopped: a call started.".into()),
         _ => {}
     }
-    if let Some(why) = &o.failed {
-        lines.push(format!("Dictation failed: {why}."));
-    } else if o.text.is_empty() {
-        lines.push("No speech was heard.".into());
-    } else {
-        match o.skipped {
-            0 => {}
-            1 => lines.push("1 part was skipped: no clear speech.".into()),
-            n => lines.push(format!("{n} parts were skipped: no clear speech.")),
-        }
-        if o.uncertain {
-            lines.push("Check the dictated text: some of it may be wrong.".into());
+    if let Some(f) = o.cloud {
+        lines.push(match (o.whisper_tried, &o.failed) {
+            (false, _) => f.text().to_owned(),
+            (true, None) => format!("{} Used Whisper on this computer instead.", f.text()),
+            (true, Some(why)) => format!("{} Whisper failed too: {why}.", f.text()),
+        });
+    }
+    // With a reason for ElevenLabs' failure and no Whisper text, the reason is all there is to say.
+    let reason_only = o.cloud.is_some() && (!o.whisper_tried || o.failed.is_some());
+    if !reason_only {
+        if let Some(why) = &o.failed {
+            lines.push(format!("Dictation failed: {why}."));
+        } else if o.text.is_empty() {
+            lines.push("No speech was heard.".into());
+        } else {
+            match o.skipped {
+                0 => {}
+                1 => lines.push("1 part was skipped: no clear speech.".into()),
+                n => lines.push(format!("{n} parts were skipped: no clear speech.")),
+            }
+            if o.uncertain {
+                lines.push("Check the dictated text: some of it may be wrong.".into());
+            }
         }
     }
     (!lines.is_empty()).then(|| lines.join(" "))
@@ -243,8 +274,27 @@ impl Engine {
             live.stop.store(true, Ordering::SeqCst);
             return;
         }
+        // Which engine dictates is known once the key and the preferences were read (the first
+        // use of the run reads them off the async threads).
+        match self.stt_engine_now() {
+            Some(engine) => self.dictation_start(engine),
+            None => {
+                let e = self.clone();
+                tokio::spawn(async move {
+                    e.stt_load().await;
+                    if let Some(engine) = e.stt_engine_now() {
+                        e.dictation_start(engine);
+                    }
+                });
+            }
+        }
+    }
+
+    fn dictation_start(self: &Arc<Self>, engine: SttEngine) {
+        let cloud_ready = engine == SttEngine::ElevenLabs && self.cloud().cooling().is_none();
         let facts = Facts {
             installed: self.speech_installed(),
+            cloud_ready,
             in_call: in_call(self),
             recording_voice: self.voice_recording(),
             clip_open: self.clip_busy(),
@@ -252,11 +302,20 @@ impl Engine {
         };
         if let Some(why) = refuse(facts) {
             self.ui.info(why.into());
+            if why == NOT_SET_UP {
+                // The button and the key lead to where it is set up.
+                self.ui.show_settings("speech");
+            }
             return;
         }
-        let (Some(bound), Some(layout)) = (self.dictation_bound(), self.speech_layout()) else {
+        let Some(bound) = self.dictation_bound() else {
             return;
         };
+        // Whisper's files: needed for a Whisper dictation and for the fallback.
+        let layout = self.speech_layout().filter(|_| facts.installed);
+        if !cloud_ready && layout.is_none() {
+            return;
+        }
         let live = Live::default();
         {
             let mut st = self.dictation.lock().unwrap();
@@ -265,15 +324,26 @@ impl Engine {
             }
             st.live = Some(live.clone());
         }
-        self.speech_hold_for_dictation();
+        if !cloud_ready {
+            self.speech_hold_for_dictation();
+        }
         self.ui.dictation(DictationView {
             state: "starting",
             ..DictationView::default()
         });
-        tracing::info!(second_box = bound.to.is_some(), "dictation: starting");
+        tracing::info!(
+            second_box = bound.to.is_some(),
+            elevenlabs = cloud_ready,
+            "dictation: starting"
+        );
         let e = self.clone();
+        let runtime = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || {
-            let outcome = e.dictation_session(&layout, &bound, &live);
+            let outcome = match (cloud_ready, layout) {
+                (true, layout) => e.dictation_cloud_session(&runtime, layout, &bound, &live),
+                (false, Some(layout)) => e.dictation_session(&layout, &bound, &live),
+                (false, None) => Outcome::default(),
+            };
             e.dictation_end(&bound, outcome);
         });
     }
@@ -316,12 +386,8 @@ impl Engine {
         }
     }
 
-    /// One session, from the model load to the last part's text (blocking).
-    fn dictation_session(self: &Arc<Self>, layout: &Layout, bound: &Bound, live: &Live) -> Outcome {
-        let failed = |why: String| Outcome {
-            failed: Some(why),
-            ..Outcome::default()
-        };
+    /// The helper's specs (the pick, then the CPU) and its speed, for a session on `layout`.
+    fn dictation_specs(layout: &Layout) -> Result<(Vec<JobSpec>, f32), String> {
         let builds: Vec<Build> = [Build::Cpu, Build::Vulkan, Build::Metal]
             .into_iter()
             .filter(|b| layout.helper(*b).is_file())
@@ -329,7 +395,7 @@ impl Engine {
         let choice = speed::load_choice(&layout.models());
         // A session loads the model once for minutes of speech: the pick for long audio.
         let Some(plan) = super::speech::plan(choice.as_ref(), u64::MAX, &builds) else {
-            return failed("no helper program is installed".into());
+            return Err("no helper program is installed".into());
         };
         let logical = std::thread::available_parallelism().map_or(1, |n| n.get());
         // Never during a call, so the threads of a job outside one.
@@ -337,11 +403,16 @@ impl Engine {
         let speed = choice
             .as_ref()
             .map_or(UNMEASURED_SPEED, |c| c.secs_per_30s / 30.0);
-        let specs: Vec<JobSpec> = std::iter::once(plan.first)
+        tracing::info!(threads, pick = ?plan.first, "dictation: the helper starts");
+        let specs = std::iter::once(plan.first)
             .chain(plan.retry)
             .map(|p| super::speech::spec(layout, p, threads))
             .collect();
-        // A transcript job told to stop ends before a second model loads.
+        Ok((specs, speed))
+    }
+
+    /// A transcript job told to stop ends before a second model loads.
+    fn dictation_handover(&self, live: &Live) {
         let handover = Instant::now() + HANDOVER;
         while self.speech_job_running()
             && Instant::now() < handover
@@ -349,7 +420,19 @@ impl Engine {
         {
             std::thread::sleep(Duration::from_millis(50));
         }
-        tracing::info!(threads, pick = ?plan.first, "dictation: the helper starts");
+    }
+
+    /// One session, from the model load to the last part's text (blocking).
+    fn dictation_session(self: &Arc<Self>, layout: &Layout, bound: &Bound, live: &Live) -> Outcome {
+        let failed = |why: String| Outcome {
+            failed: Some(why),
+            ..Outcome::default()
+        };
+        let (specs, speed) = match Self::dictation_specs(layout) {
+            Ok(x) => x,
+            Err(why) => return failed(why),
+        };
+        self.dictation_handover(live);
         let mut session = Session::new(specs, speed, Box::new(Spare::start));
         // The model loads while the microphone opens.
         session.tick(Duration::ZERO);
@@ -452,6 +535,11 @@ impl Engine {
     fn dictation_end(self: &Arc<Self>, bound: &Bound, o: Outcome) {
         let st = &o.stats;
         tracing::info!(
+            engine = if o.elevenlabs { "elevenlabs" } else { "whisper" },
+            cloud_failure = ?o.cloud,
+            whisper_fallback = o.whisper_tried,
+            upload_ms = ?o.upload_ms,
+            stop_to_text_ms = ?o.text_ms,
             cancelled = o.cancelled,
             stop = ?o.stop,
             heard_ms = o.heard_ms,
