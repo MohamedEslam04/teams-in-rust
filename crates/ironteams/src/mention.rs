@@ -88,7 +88,11 @@ fn backspace(text: &str, cursor: i32, names: &str) -> Edited {
 
 /// Attaches the mention functions to a window.
 pub fn wire(window: &AppWindow) {
-    let api = window.global::<MentionApi>();
+    attach(window.global::<MentionApi>());
+}
+
+/// Attaches the mention functions to a window's `MentionApi` (the card host's window has its own).
+pub fn attach(api: MentionApi<'_>) {
     api.on_active(|text: SharedString, cursor| active(&text, cursor).is_some());
     api.on_query(|text: SharedString, cursor| {
         active(&text, cursor).map_or(SharedString::new(), |(_, q)| q.into())

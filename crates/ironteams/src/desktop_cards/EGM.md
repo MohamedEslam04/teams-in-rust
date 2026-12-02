@@ -20,9 +20,13 @@ Files:
 - `[client.rs:Handler]` pub type Box<dyn Fn(Action) + Send + Sync>: per-card action callback, called on the host reader thread
 - `[protocol.rs:Card]` pub struct (serde default): id u32, kind, title, sender, text, initials, color u32 (0xRRGGBB), avatar Option<String>, meeting, can_reply, can_mute, can_join
 - `[client.rs:START_TIMEOUT]` pub const Duration = 5s: how long the first card waits for the host
-- `[protocol.rs:ToHost]` pub enum (snake_case): Show(Card) | Dismiss{id:u32} | Quit; app -> host stdin
+- `[protocol.rs:ToHost]` pub enum (snake_case): Show(Card) | Dismiss{id:u32} | MentionItems{id,items:Vec<MentionItem>} | Quit; app -> host stdin
 - `[client.rs:MAX_STARTS]` pub const u32 = 3: host starts per app run
-- `[protocol.rs:Action]` pub enum (tag="type", snake_case): Reply{text}, React{key}, Open, Join, Snooze{minutes}, Dismiss, Accept, Decline, Settings, Mute, Closed
+- `[protocol.rs:Action]` pub enum (tag="type", snake_case): Reply{text}, React{key}, Open, Join, Snooze{minutes}, Dismiss, Accept, Decline, Settings, Mute, MentionQuery{query}, MentionPick{mri}, MentionDrop, Closed
+- `[protocol.rs:MentionItem]` pub struct (serde default): id (MRI), name, subtitle, initials, color u32, kind (person/team/channel/tag/everyone); one suggestion of a card reply box, no photo
+- `[protocol.rs:mention_box/card_of_box]` pub fn(u32) -> String "card:<id>" and its inverse: the name a card reply box keeps its picked mentions under in the app (the Slint card builds the same name when `MessageToastStore.per-card-boxes` is set)
+- `[client.rs:mention_items]` pub fn(id, Vec<MentionItem>): writes ToHost::MentionItems when the host is Ready and knows the card; tests record instead (`test_sent_items`)
+- `[host.rs:mention_action]` pub fn(name, arg) -> Option<(u32, Action)>: a reply box PeopleStore.command (mention-query/pick/drop on box `card:<id>`) as the card id and action; anything else None
 - `[client.rs:next_id]` pub fn() -> u32: new card number (global AtomicU32 starting at 1)
 - `[protocol.rs:Backend]` pub enum (kebab-case, Copy): LayerShell | X11 | Native
 - `[client.rs:show]` pub fn(card: Card, on_action: Handler) -> bool: shows/replaces a card, starts host on first use and may block up to START_TIMEOUT (call via spawn_blocking); returns true without drawing when the id was withdrawn by `dismiss` while the host was still starting; false means use system notification; always false under cfg!(test)
@@ -67,7 +71,7 @@ Files:
 - `[protocol.rs:Card]` #[serde(default)]: only id/title required in practice; missing fields default
 - `[client.rs:show]` waits on the Condvar only while phase==Starting up to START_TIMEOUT, then kills the child and sets Failed; under cfg!(test) returns false without spawning
 - `[client.rs:show]` after the start wait and before the `Phase::Ready` check, an id found in `withdrawn` is removed from it and `show` returns true with no handler registered and nothing written
-- `[protocol.rs]` wire format: one JSON object per line, no ids of chat/event/call cross the pipe; host knows cards only by the number
+- `[protocol.rs]` wire format: one JSON object per line, no ids of chat/event/call cross the pipe (only the MRIs of the people suggested in a reply box, MentionItem::id); host knows cards only by the number
 - `[client.rs:read]` when host stdout ends, handlers cleared, stdin dropped, child reaped, phase -> Stopped unless Failed
 - `[protocol.rs:ToHost::Quit]` serializes as the bare string "quit"; Backend serializes kebab-case ("layer-shell")
 - `[geometry.rs:MAX_CARDS]` stack holds at most 3 cards; geometry is in physical pixels, MARGIN in logical px, work_area uses saturating_sub so no underflow
@@ -82,6 +86,8 @@ Files:
 - `[select.rs:choose]` Windows/macOS always Native (force other than Off is ignored); Os::Other always None
 - `[host.rs:run]` WAYLAND_DISPLAY/WAYLAND_SOCKET removed (unsafe) for the X11 backend only while the host has a single thread; Slint/Core/WINDOW state is UI-thread-only (thread_local WINDOW, Rc); stdin thread posts via invoke_from_event_loop
 - `[select.rs:detect]` layer_shell is false unless wayland is true (probe not called otherwise); empty env vars count as unset
+- `[host.rs:wire]` @mentions in a card reply box: the host has no people, so `PeopleStore.command` of the box (named `card:<id>`) becomes `Action::MentionQuery/MentionPick/MentionDrop` for that card, the app answers `ToHost::MentionItems`, and `Core.items` is `PeopleStore.mention-items`. Items are shown only for the card that asked last and only while it is on the stack (`Core::offer`); they are cleared when that card goes. `MentionApi` (the text helpers of the box) is attached with `mention::attach`. A reply carries the card id (the `FromHost::Action` id), so the app takes that card's picks (`backend/cards.rs:message_handler`); the app drops them on `MentionDrop` and `Closed`
+- `[message_toast.slint:CardHost]` the picker opens above the reply box, where the small card window has no room: while it is open the card reports `MessageToastStore.picker-card/picker-room` (how far the list reaches above the stack's top), `CardHost.wanted-height` grows by `picker-room` and the stack moves down by it, so the window (bottom-right anchored) grows upwards; `picker-changed` makes the window backend place it again, `host::wanted_size` resets the room when its card is gone
 - `[layer.rs:State::relayout]` surface is recreated when the last card goes and made on next; after set_size, configured=false so no drawing until the compositor configures (bottom-right anchor growth); checked every loop turn
 - `[layer.rs:draw]` pixels converted to wl_shm ARGB8888 premultiplied little-endian as [B,G,R,A]; input region excludes shadow pad; layer margin = MARGIN - pad; keyboard interactivity OnDemand, layer Overlay, namespace "ironteams-notifications"
 

@@ -46,7 +46,7 @@ Files:
 - `[members.rs:Engine::add_query/add_pick/group_from_direct/leave/profile/card_photo]` pub(super) add-people, leave and card flows
 - `[mention_flow.rs:Engine::prune_mentions]` pub(in backend) fn(&self,text); drops picked entries when none remain in text
 - `[mention_flow.rs:Engine::restore_edit_mentions]` pub(in backend) fn(&self,&MessageRow,String)->String; restores entries and adds @ signs for an edit
-- `[mention_flow.rs:Engine::mention_query/set_candidates/team_tags/tag_subtitle/mention_pick]` pub(super) mention picker flow
+- `[mention_flow.rs:Engine::mention_query/mention_query_for_card/set_candidates_for/team_tags/tag_subtitle/mention_pick]` mention picker flow; `mention_query_for_card(card, conv, query)` and `set_candidates_for(list, Some(card))` send the suggestions to that desktop card via `desktop_cards::client::mention_items` instead of the window picker
 - `[new_chat.rs:Engine::open_with]` pub(in backend) async fn(&Arc<Self>,&[String],group_name:&str,create:bool)->Result<String>; open or create chat via plan()
 - `[new_chat.rs:Engine::create_call_group]` pub(in backend) async fn(&Arc<Self>, members: Vec<String>) -> Result<(id, title)>; a new group chat (no topic, title = first four names) listed but not opened; bails when the engine is offline (tests, demo)
 - `[new_chat.rs:Engine::push_new_chat/groups/new_chat_query/new_chat_add/new_chat_send/quick_message/rename/push_members/ensure_direct_row]` pub(super) New chat and group management

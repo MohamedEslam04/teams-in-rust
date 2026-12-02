@@ -7,11 +7,11 @@
 //! X11 (XWayland), Windows and macOS, `layer.rs` for the Wayland layer shell.
 
 use super::geometry::{self, MAX_CARDS};
-use super::protocol::{self, Action, Backend, Card, FromHost, Kind, ToHost};
+use super::protocol::{self, Action, Backend, Card, FromHost, Kind, MentionItem, ToHost};
 use super::select;
-use crate::{CardHost, MessageToastStore, ToastCard};
+use crate::{CardHost, MentionApi, MessageToastStore, PeopleStore, PersonItem, ToastCard};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::{BufRead, Write};
 use std::rc::Rc;
 
@@ -30,6 +30,11 @@ pub struct Core {
     /// The stack changed: the backend resizes (or hides) the window. Called on the UI thread,
     /// possibly from inside a card's callback, so a backend only marks or schedules the work.
     pub relayout: Rc<dyn Fn()>,
+    /// The suggestions of the @mention list in the card reply box that asked last
+    /// (`PeopleStore.mention-items`).
+    pub items: Rc<VecModel<PersonItem>>,
+    /// The card whose reply box asked for suggestions last: the list is its.
+    asked: Cell<Option<u32>>,
 }
 
 impl Core {
@@ -38,6 +43,8 @@ impl Core {
             model: Rc::new(VecModel::default()),
             out: Rc::new(out),
             relayout: Rc::new(relayout),
+            items: Rc::new(VecModel::default()),
+            asked: Cell::new(None),
         }
     }
 
@@ -51,9 +58,33 @@ impl Core {
             return false;
         };
         self.model.remove(i);
+        self.forget_list(id);
         self.act(id, Action::Closed);
         (self.relayout)();
         true
+    }
+
+    /// A card is gone: the list of its reply box goes with it.
+    fn forget_list(&self, id: u32) {
+        if self.asked.get() == Some(id) {
+            self.asked.set(None);
+            self.items.set_vec(Vec::new());
+        }
+    }
+
+    /// The reply box of card `id` asked for suggestions.
+    fn asked_by(&self, id: u32) {
+        if self.asked.replace(Some(id)) != Some(id) {
+            self.items.set_vec(Vec::new());
+        }
+    }
+
+    /// The app's suggestions for the card that asked last; any other card's are late.
+    fn offer(&self, id: u32, items: &[MentionItem]) {
+        let shown = self.model.iter().any(|c| c.id as u32 == id);
+        if shown && self.asked.get() == Some(id) {
+            self.items.set_vec(items.iter().map(to_person).collect());
+        }
     }
 }
 
@@ -119,6 +150,47 @@ pub fn parse_act(s: &str) -> Option<Action> {
     })
 }
 
+/// A suggestion as the picker draws it (no photo, see [`MentionItem::color`]).
+fn to_person(i: &MentionItem) -> PersonItem {
+    PersonItem {
+        id: i.id.as_str().into(),
+        name: i.name.as_str().into(),
+        subtitle: i.subtitle.as_str().into(),
+        initials: i.initials.as_str().into(),
+        color: slint::Color::from_rgb_u8(
+            (i.color >> 16) as u8,
+            (i.color >> 8) as u8,
+            i.color as u8,
+        ),
+        kind: i.kind.as_str().into(),
+        ..PersonItem::default()
+    }
+}
+
+/// What a reply box's `PeopleStore.command` means for the app: the card it belongs to (the box
+/// is named `card:<id>`, [`protocol::mention_box`]) and the action. `None` for any other command
+/// or a box that is not a card's.
+pub fn mention_action(name: &str, arg: &str) -> Option<(u32, Action)> {
+    match name {
+        // `box TAB conversation TAB query`; the conversation is the card's number again.
+        "mention-query" => {
+            let mut parts = arg.splitn(3, '\t');
+            let id = protocol::card_of_box(parts.next()?)?;
+            parts.next()?;
+            let query = parts.next()?.to_owned();
+            Some((id, Action::MentionQuery { query }))
+        }
+        // `box TAB id`
+        "mention-pick" => {
+            let (mbox, mri) = arg.split_once('\t')?;
+            let mri = mri.to_owned();
+            Some((protocol::card_of_box(mbox)?, Action::MentionPick { mri }))
+        }
+        "mention-drop" => Some((protocol::card_of_box(arg)?, Action::MentionDrop)),
+        _ => None,
+    }
+}
+
 fn rtl(s: &str) -> bool {
     render::base_direction(s) == render::Dir::Rtl
 }
@@ -173,6 +245,7 @@ pub fn apply(core: &Core, msg: ToHost) -> bool {
                         let id = core.model.row_data(i).map(|c| c.id as u32);
                         core.model.remove(i);
                         if let Some(id) = id {
+                            core.forget_list(id);
                             core.act(id, Action::Closed);
                         }
                     }
@@ -184,6 +257,10 @@ pub fn apply(core: &Core, msg: ToHost) -> bool {
         }
         ToHost::Dismiss { id } => {
             core.remove(id);
+            false
+        }
+        ToHost::MentionItems { id, items } => {
+            core.offer(id, &items);
             false
         }
         ToHost::Quit => true,
@@ -199,6 +276,13 @@ pub fn apply(core: &Core, msg: ToHost) -> bool {
 pub fn wanted_size(host: &CardHost) -> (f32, f32) {
     slint::private_unstable_api::re_exports::WindowInner::from_pub(host.window())
         .ensure_tree_instantiated();
+    // The card whose list asked for room is gone (closed with its list open): no room for it.
+    let s = host.global::<MessageToastStore>();
+    let open = s.get_picker_card();
+    if open >= 0 && !s.get_toasts().iter().any(|c| c.id == open) {
+        s.set_picker_card(-1);
+        s.set_picker_room(0.0);
+    }
     (host.get_wanted_width(), host.get_wanted_height())
 }
 
@@ -210,6 +294,25 @@ fn id_of(s: &str) -> Option<u32> {
 pub fn wire(host: &CardHost, core: &Rc<Core>) {
     let s = host.global::<MessageToastStore>();
     s.set_toasts(ModelRc::from(core.model.clone()));
+    s.set_per_card_boxes(true);
+    // The window grows while a card's @mention list is open.
+    let c = core.clone();
+    s.on_picker_changed(move || (c.relayout)());
+    // The reply boxes' @mention list: the app knows the people; the host keeps the list
+    // (`PeopleStore.mention-items`) and the box's text editing helpers are pure.
+    let p = host.global::<PeopleStore>();
+    p.set_mention_items(ModelRc::from(core.items.clone()));
+    let c = core.clone();
+    p.on_command(move |name, arg| {
+        let Some((id, action)) = mention_action(&name, &arg) else {
+            return;
+        };
+        if matches!(action, Action::MentionQuery { .. }) {
+            c.asked_by(id);
+        }
+        c.act(id, action);
+    });
+    crate::mention::attach(host.global::<MentionApi>());
     let c = core.clone();
     s.on_dismiss(move |id| {
         c.remove(id as u32);

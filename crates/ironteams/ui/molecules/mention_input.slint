@@ -31,6 +31,9 @@ export component MentionInput inherits Rectangle {
     out property <bool> has-focus: input.has-focus;
     // The list of suggestions is showing (the box's owner leaves Escape to it).
     out property <bool> picker-open: root.mention-open;
+    // How high the open list is (0 when closed), for a box in a window with no room above it
+    // (the card host grows its window by it). `MentionPicker`'s own height.
+    out property <length> picker-height: root.mention-open ? min(PeopleStore.mention-items.length, 8) * 40px + 8px : 0px;
     // Enter: the owner sends.
     callback accepted();
     // The user changed the text.
