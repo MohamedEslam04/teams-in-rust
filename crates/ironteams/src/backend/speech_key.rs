@@ -305,7 +305,7 @@ impl Engine {
 
     /// Tests: what the page shows of the key and the engine.
     #[cfg(test)]
-    pub(crate) fn test_key_view(&self) -> KeyView {
+    pub(super) fn test_key_view(&self) -> KeyView {
         self.speech.lock().unwrap().keys.view()
     }
 }
