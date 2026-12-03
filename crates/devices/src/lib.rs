@@ -33,6 +33,8 @@ pub use audio::{
 };
 #[cfg(all(feature = "cameras", target_os = "linux"))]
 pub use cameras::cameras;
+#[cfg(all(feature = "audio", target_os = "linux"))]
+pub use pulse::{MonitorCapture, monitor_capture};
 
 /// Capture-capable cameras. Only Linux (V4L2) lists them; on Windows and macOS calls use the
 /// system's default camera, so the list is empty there.

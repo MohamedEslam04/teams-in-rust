@@ -22,6 +22,8 @@
 #[cfg(feature = "aec")]
 mod aec;
 mod codec;
+#[cfg(all(feature = "devices", feature = "aec"))]
+mod computer_sound;
 #[cfg(feature = "devices")]
 mod device;
 mod g711;
@@ -38,6 +40,10 @@ pub use aec::{
     AudioProcessor, EchoCancelled, EchoReference, NoiseLevel, ProcessingOptions, echo_cancelled,
 };
 pub use codec::{MAX_CONCEALED_SAMPLES, OPUS_SILENCE, OpusDecoder, OpusEncoder};
+#[cfg(all(feature = "devices", feature = "aec"))]
+pub use computer_sound::{
+    COMPUTER_SOUND_SUPPORTED, WithComputerSound, computer_sound, set_computer_sound,
+};
 #[cfg(feature = "devices")]
 pub use device::{Capture, DeviceInfo, Playback, list_input_devices, list_output_devices};
 pub use g711::{alaw_decode, alaw_encode, ulaw_decode, ulaw_encode};

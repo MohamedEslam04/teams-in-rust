@@ -402,6 +402,14 @@ fn the_audio_devices_open_again_only_in_a_call() {
         Some(CallCmd::VideoPreview(false))
     );
     assert_eq!(CallCmd::parse("video-apply", ""), Some(CallCmd::VideoApply));
+    assert_eq!(
+        CallCmd::parse("computer-sound", "on"),
+        Some(CallCmd::ComputerSound(true))
+    );
+    assert_eq!(
+        CallCmd::parse("computer-sound", "off"),
+        Some(CallCmd::ComputerSound(false))
+    );
 }
 
 #[test]

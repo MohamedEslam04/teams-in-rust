@@ -102,6 +102,9 @@ export global CallStore {
     // The call negotiated a screen-sharing line (Share works), and we are sharing.
     in property <bool> can-share;
     in property <bool> sharing;
+    // "Include computer sound" is on (sent while sharing); it can be captured here (Linux).
+    in property <bool> computer-sound;
+    in property <bool> computer-sound-supported: true;
     // Camera video is on (the default; IRONTEAMS_CAMERA=0 switches it off); the call negotiated a main-video line
     // (Camera works); the camera is on.
     in property <bool> camera-available;

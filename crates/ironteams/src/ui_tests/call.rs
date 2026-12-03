@@ -408,6 +408,32 @@ fn share_asks_the_engine_and_follows_what_it_reports() {
     );
 }
 
+/// "Include computer sound" sits in the sharing options while we share; the model keeps it and
+/// the window shows it checked. Turned off again at the end: the switch it drives is
+/// process-wide.
+#[test]
+fn include_computer_sound_is_a_switch_of_the_sharing_options() {
+    let c = CallHarness::new();
+    c.connected();
+    c.fake.emit(Event::Share {
+        available: true,
+        sharing: true,
+    });
+    click(&c.button("Sharing options"));
+    let item = || c.button("Include computer sound");
+    assert_eq!(item().accessible_checked(), Some(false));
+    click(&item());
+    assert!(
+        c.sent().iter().any(|s| s == "computer-sound on"),
+        "{:?}",
+        c.sent()
+    );
+    assert_eq!(item().accessible_checked(), Some(true));
+    assert!(cs(&c.h.app).get_computer_sound());
+    click(&item());
+    assert_eq!(item().accessible_checked(), Some(false));
+}
+
 #[test]
 fn camera_asks_the_engine_and_follows_what_it_reports() {
     let c = CallHarness::new();

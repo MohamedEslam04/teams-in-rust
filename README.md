@@ -207,7 +207,16 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     placed (the first offer opens the sharing line receive-only) and when a
     share starts again on a new line, and stopping your own share no longer leaves the peer's
     share waiting. A meeting's 40 and 60 ms Opus packets decode whole (each was dropped and
-    concealed, and meeting audio broke up). Audio packets carry their audio level
+    concealed, and meeting audio broke up). Incoming audio is put back in sequence order (a packet
+    up to two places or 30 ms late takes its place) and a gap of up to three packets is concealed
+    (Opus packet-loss concealment, the last packet rebuilt from the next one's in-band FEC); the
+    speaker fades out over 2.5 ms when its buffer runs dry and back in when it resumes, so a late
+    packet no longer clicks (not yet confirmed live). While sharing, Sharing options › Include
+    computer sound mixes what the computer plays into what you send (Linux: the default speaker's
+    monitor through `parec`; the call's own audio is taken out with an echo canceller of its own,
+    so the others do not hear themselves; with loudspeakers instead of a headset the microphone
+    may pick the sound up a second time; not yet confirmed live; Windows and macOS show it
+    disabled). Audio packets carry their audio level
     (`ssrc-audio-level`, from what is actually sent) only when the other side took it: a
     meeting's media server does not, and in 0.2.0-beta.3 and beta.4 every packet was then
     dropped, so nobody heard you and the call ended after about three minutes. Only a talkspurt's first packet is
@@ -427,6 +436,7 @@ has been tried on real Windows or macOS hardware yet.
 | Voice messages: encode | ffmpeg (a one-click download when it is missing) | Media Foundation (tested in CI), else ffmpeg | AudioToolbox (tested in CI) |
 | Voice messages: transcripts | on a click, Whisper on the CPU or a Vulkan GPU, or ElevenLabs with your key (beta) | on a click, Whisper on the CPU or a Vulkan GPU, or ElevenLabs with your key (beta) | on a click, Whisper on the CPU or Metal, or ElevenLabs with your key (beta) |
 | Call audio | works | compile-only | compile-only |
+| Include computer sound (sharing) | sound server monitor through `parec` | not yet (shown disabled) | not yet (shown disabled) |
 | Camera | Camera portal / V4L2 through GStreamer | compile-only: GStreamer `mfvideosrc`, needs the GStreamer runtime | compile-only: GStreamer `avfvideosrc`, needs the GStreamer runtime |
 | Screen sharing | ScreenCast portal through GStreamer | compile-only: main screen via `d3d11screencapturesrc`, no picker, needs GStreamer | compile-only: main screen via `avfvideosrc`, no picker, needs GStreamer |
 | Remote control of a share | RemoteDesktop portal | not yet (the call window says so) | not yet (the call window says so) |

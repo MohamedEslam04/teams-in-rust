@@ -107,7 +107,31 @@ impl AudioProcessor {
     }
 
     pub fn with_options(options: ProcessingOptions) -> Self {
-        let config = options.config();
+        Self::build(
+            options.config(),
+            options.rnnoise().then(|| {
+                let mut st = DenoiseState::new();
+                // The first output frame carries a fade-in; spend it on silence.
+                st.process_frame(&mut [0.0; CHUNK], &[0.0; CHUNK]);
+                st
+            }),
+        )
+    }
+
+    /// Echo cancellation alone: no filter, suppressor or gain control, for audio that is not a
+    /// microphone. The computer sound (the speaker's monitor) goes through it so the call's own
+    /// playback, which the monitor carries too, is taken out of what we send.
+    pub fn echo_only() -> Self {
+        Self::build(
+            Config {
+                echo_canceller: Some(EchoCanceller::default()),
+                ..Default::default()
+            },
+            None,
+        )
+    }
+
+    fn build(config: Config, transients: Option<Box<DenoiseState<'static>>>) -> Self {
         let stream = StreamConfig::new(SAMPLE_RATE, 1);
         let mut processor = Self {
             apm: AudioProcessing::builder()
@@ -116,12 +140,7 @@ impl AudioProcessor {
                 .render_config(stream)
                 .build(),
             stream_delay_ms: 0,
-            transients: options.rnnoise().then(|| {
-                let mut st = DenoiseState::new();
-                // The first output frame carries a fade-in; spend it on silence.
-                st.process_frame(&mut [0.0; CHUNK], &[0.0; CHUNK]);
-                st
-            }),
+            transients,
         };
         processor.set_stream_delay_ms(DEFAULT_STREAM_DELAY_MS);
         processor

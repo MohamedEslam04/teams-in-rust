@@ -231,12 +231,12 @@ export component TopBar inherits Rectangle {
                     : CallStore.kind == "meeting" ? "Sharing isn't available in meetings yet" : "Screen sharing isn't available in this call";
                 clicked => { CallStore.command("share", ""); }
             }
-            // Give control (remote control of our share).
-            if CallStore.remote-control && CallStore.sharing: Button { c: root.c; variant: ButtonVariant.call;
+            // Sharing options: include computer sound, give control (remote control of our share).
+            if CallStore.sharing: Button { c: root.c; variant: ButtonVariant.call;
                 width: 22px;
                 icon: @image-url("../icons/chevron-down.svg");
                 label: "";
-                tip: "Give control";
+                tip: "Sharing options";
                 active: CallStore.menu == "share";
                 accessible-label: "Sharing options";
                 clicked => { CallStore.menu = CallStore.menu == "share" ? "" : "share"; }
@@ -330,10 +330,18 @@ export component ShareMenu inherits Rectangle {
     drop-shadow-blur: 12px;
     drop-shadow-color: Fixed.black-80;
     accessible-role: list;
-    accessible-label: "Give control";
+    accessible-label: "Sharing options";
     card := VerticalLayout {
         padding: 6px;
         spacing: 2px;
+        // Checked and greyed as the parity rows are; the note says why it is off.
+        MenuItem { c: root.c; variant: MenuItemVariant.parity;
+            label: "Include computer sound";
+            checked: CallStore.computer-sound;
+            enabled: CallStore.computer-sound-supported;
+            note: CallStore.computer-sound-supported ? "" : "Not available on this system yet (Linux only)";
+            clicked => { CallStore.command("computer-sound", CallStore.computer-sound ? "off" : "on"); }
+        }
         if CallStore.control-mode == "controlled": MenuItem { c: root.c; variant: MenuItemVariant.share;
             label: "Take back control";
             clicked => {
@@ -341,7 +349,7 @@ export component ShareMenu inherits Rectangle {
                 CallStore.menu = "";
             }
         }
-        Text {
+        if CallStore.remote-control: Text {
             text: "Give control";
             color: root.c.fg-subtle;
             font-size: 12px * Theme.font-scale;
@@ -349,7 +357,7 @@ export component ShareMenu inherits Rectangle {
             vertical-alignment: center;
         }
         for p in CallStore.people: MenuItem { c: root.c; variant: MenuItemVariant.share;
-            visible: !p.me && !p.lobby && p.id != "";
+            visible: CallStore.remote-control && !p.me && !p.lobby && p.id != "";
             height: self.visible ? 32px : 0px;
             label: p.name;
             clicked => {

@@ -451,6 +451,11 @@ impl CallManager {
                 }
                 CallCmd::VideoApply => m.apply_video(),
                 CallCmd::AudioRefresh => m.refresh_audio(),
+                // Applied by the push below, while we share.
+                CallCmd::ComputerSound(on) => {
+                    m.computer_sound = on;
+                    None
+                }
                 // Nothing the window shows changes: no push.
                 CallCmd::VideoView(view) => {
                     let active = m.phase.active();

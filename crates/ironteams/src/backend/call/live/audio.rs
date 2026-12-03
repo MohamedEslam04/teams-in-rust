@@ -51,7 +51,8 @@ pub(super) fn aec_wanted_by(no_aec: Option<&std::ffi::OsStr>) -> bool {
 /// The microphone path of every call (meetings and adopted 1:1 calls), as `ironteams-cli call join
 /// --mic --speaker` runs it: the capture through AEC3, noise suppression and AGC2, then Opus.
 /// With either switch on, the speaker must report each played frame to the returned reference
-/// (its delay to the microphone is estimated inside from the devices' measured latency).
+/// (its delay to the microphone is estimated inside from the devices' measured latency). The
+/// computer sound joins after the processing, while we share with it on (`WithComputerSound`).
 pub(super) fn mic_chain<S: calling::audio::FrameSource + 'static>(
     capture: S,
     options: ProcessingOptions,
@@ -59,11 +60,15 @@ pub(super) fn mic_chain<S: calling::audio::FrameSource + 'static>(
     mpsc::Receiver<OpusPacket>,
     Option<calling::audio::EchoReference>,
 ) {
+    use calling::audio::WithComputerSound;
     if options.echo_cancellation || options.noise_suppression {
         let (mic, reference) = echo_cancelled(capture, AudioProcessor::with_options(options));
-        (spawn_capture_encoder(mic), Some(reference))
+        (
+            spawn_capture_encoder(WithComputerSound::new(mic)),
+            Some(reference),
+        )
     } else {
-        (spawn_capture_encoder(capture), None)
+        (spawn_capture_encoder(WithComputerSound::new(capture)), None)
     }
 }
 
