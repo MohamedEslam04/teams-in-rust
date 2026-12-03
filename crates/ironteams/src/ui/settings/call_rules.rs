@@ -5,7 +5,9 @@
 //! run, shown like the others but logged by name only (it can hold a phone number).
 
 use super::*;
-use crate::backend::settings::{CallRules, call_change, greeting_languages, permission_label};
+use crate::backend::settings::{
+    CallRules, call_change, delegate_permission_label, greeting_languages,
+};
 use teams_proto::call_settings::{self as cs, Incoming, Permission, Target};
 
 /// One `call-rule` command: `[slot, value, text…]`.
@@ -149,7 +151,7 @@ pub(super) fn push_call_rules(g: &SettingsStore<'_>, d: Option<&ServerData>) {
                         .into_iter()
                         .map(|p| SToggle {
                             key: s(p.wire()),
-                            label: s(permission_label(p)),
+                            label: s(delegate_permission_label(p)),
                             hint: s(""),
                             on: d.allows(p),
                             enabled: true,

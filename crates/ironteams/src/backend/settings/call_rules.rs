@@ -81,7 +81,7 @@ pub fn call_change(parts: &[&str]) -> Option<Change> {
 }
 
 /// What the page calls each thing a delegate may do.
-pub fn permission_label(p: Permission) -> &'static str {
+pub fn delegate_permission_label(p: Permission) -> &'static str {
     match p {
         Permission::MakeCalls => "Make calls for me",
         Permission::ReceiveCalls => "Take my calls",
