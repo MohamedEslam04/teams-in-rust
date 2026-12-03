@@ -61,33 +61,23 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/ci/platforms-') }}
       # The crates around the GUI crate first, on macOS: their results arrive in minutes, and
       # they stay visible when the GUI crate's build below runs past its limit.
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest
       - name: Tests, all but the GUI crate (macOS)
         if: runner.os == 'macOS'
         timeout-minutes: 60
-        run: |
-          cargo test --workspace --exclude ironteams --locked --no-run
-          cargo nextest run --workspace --exclude ironteams --locked --profile ci
-      # nextest runs each test in its own process and kills one that runs past the limit in
-      # .config/nextest.toml (profile ci), naming it in the log: a hang costs 3 minutes, not the
-      # step's whole limit. The build has its own step so the log says which one stalled. A memory
-      # log every 5 minutes shows whether the GUI crate's rustc is swapping.
+        run: cargo test --workspace --exclude ironteams --locked --no-fail-fast
+      # The build has its own step so the log says which one stalled. A memory log every 5
+      # minutes shows whether the GUI crate's rustc is swapping.
       - name: Build the tests
         timeout-minutes: 180
         run: |
           (while true; do date -u; ps -axo rss,etime,comm | sort -rn | head -4; sleep 300; done) &
-          trap 'kill $!' EXIT
+          mon=$!
+          trap 'kill $mon 2>/dev/null || true' EXIT
           cargo test --workspace --locked --no-run
       - name: Run the tests
         timeout-minutes: 30
-        run: cargo nextest run --workspace --locked --profile ci
-      # nextest does not run doctests.
-      - name: Doctests
-        timeout-minutes: 15
-        run: cargo test --workspace --locked --doc --no-fail-fast
+        run: cargo test --workspace --locked --no-fail-fast
       # The MCP server's tests: the `server` feature is off in the workspace run above.
       - name: MCP tests
         timeout-minutes: 30
-        run: cargo nextest run -p mcp --features server --locked --profile ci
+        run: cargo test -p mcp --features server --locked --no-fail-fast
