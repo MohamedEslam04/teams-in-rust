@@ -170,7 +170,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     as Teams does: a meeting's chat, a group call's group chat or a 1:1 call's 1:1 chat, with
     its messages and the same message box as the chat view. While the panel is closed the
     button counts the messages others sent and the newest shows for a few seconds as a toast
-    (click it to open the chat). Not yet confirmed live.
+    (click it to open the chat). The panel's box brings back the chat's stored draft, takes an
+    inline picture and dictated words at its cursor, and a drag across its messages selects them
+    for Ctrl+C. Not yet confirmed live.
   - Live captions: More › Language and speech › Spoken language sets the meeting's spoken
     language (one for everyone; while the meeting is transcribed only the organizer or whoever
     started the transcription may change it, as in Teams) and Translate captions to asks for

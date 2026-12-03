@@ -1651,6 +1651,7 @@ export component AppWindow inherits Window {
         messages: CallChatStore.messages;
         scroll-tick: CallChatStore.scroll-tick;
         closable: true;
+        sel-list: "call";
         close-tip: @tr("Hide chat");
         react(id, k) => { root.react(id, k); }
         open-url(u) => { root.open-url(u); }

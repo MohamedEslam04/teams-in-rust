@@ -42,6 +42,9 @@ export component ChatColumn inherits Rectangle {
     in property <bool> ai-available: false;
     in property <string> ai-level: "blocked";
     in property <string> ai-paused-text;
+    // The list name of this column's rows in `MsgSelect`: "column" (the split pane and a pop-out),
+    // "call" (the call window's chat panel), each copied from its own messages (`msg_select.rs`).
+    in property <string> sel-list: "column";
     out property <bool> at-newest: pop-list.content-y <= pop-list.visible-height - pop-list.content-height + 4px;
     callback react(string, string);
     callback open-url(string);
@@ -54,16 +57,17 @@ export component ChatColumn inherits Rectangle {
     background: Theme.main;
 
     // Selecting across messages (`MsgSelect`), as in the main list (`MessagePane`): this list is
-    // "column" (the split pane in the main window, the one list of a pop-out). Another chat here
+    // `sel-list` ("column": the split pane in the main window, the one list of a pop-out; "call":
+    // the call window's chat panel). Another chat here
     // moves every row's place, so the selection goes; a drag near or past the list's top or
     // bottom edge scrolls it.
     property <string> sel-first: root.messages.length > 0 ? root.messages[0].id : "";
     changed sel-first => {
-        if MsgSelect.list == "column" { MsgSelect.clear(); }
+        if MsgSelect.list == root.sel-list { MsgSelect.clear(); }
     }
     property <length> sel-top: pop-list.absolute-position.y + 24px;
     property <length> sel-bottom: pop-list.absolute-position.y + pop-list.height - 24px;
-    property <length> sel-push: !MsgSelect.dragging || MsgSelect.list != "column" ? 0px
+    property <length> sel-push: !MsgSelect.dragging || MsgSelect.list != root.sel-list ? 0px
         : (MsgSelect.py < root.sel-top ? root.sel-top - MsgSelect.py
         : (MsgSelect.py > root.sel-bottom ? root.sel-bottom - MsgSelect.py : 0px));
     Timer {
@@ -191,7 +195,7 @@ export component ChatColumn inherits Rectangle {
                 pane-top: pop-list.absolute-position.y;
                 pane-bottom: pop-list.absolute-position.y + pop-list.height;
                 pane-scroll: pop-list.content-y;
-                sel-list: "column";
+                sel-list: root.sel-list;
                 sel-index: i;
                 react(k) => { root.react(m.id, k); }
                 open-url(u) => { root.open-url(u); }

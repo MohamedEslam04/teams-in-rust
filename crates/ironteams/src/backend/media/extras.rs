@@ -142,6 +142,11 @@ impl Engine {
         self.media.lock().unwrap().popout.clone()
     }
 
+    /// The chat the call window's chat panel shows.
+    pub(in crate::backend) fn call_chat_conv(&self) -> Option<String> {
+        self.media.lock().unwrap().call_chat.clone()
+    }
+
     /// A chat is popped out into its own window.
     pub(in crate::backend) fn popout_is_open(&self) -> bool {
         self.media.lock().unwrap().popout.is_some()

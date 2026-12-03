@@ -931,8 +931,8 @@ impl UiHandle {
         });
     }
 
-    /// Puts `text` in the message box of the second chat `conv`: the split pane's or the pop-out
-    /// window's, whichever shows it (a restored draft, or a send that could not go out), or the
+    /// Puts `text` in the message box of the second chat `conv`: the split pane's, the call window's
+    /// chat panel's or the pop-out window's, whichever shows it (a restored draft, or a send that could not go out), or the
     /// channel thread panel's box when `conv` is the thread it shows.
     pub fn second_draft(&self, conv: String, text: String) {
         self.run(move |w| {
@@ -945,6 +945,11 @@ impl UiHandle {
             if split.get_open() && split.get_conv_id().as_str() == conv {
                 split.set_draft(text.as_str().into());
                 split.set_cursor_tick(split.get_cursor_tick() + 1);
+            }
+            let call = w.global::<crate::CallChatStore>();
+            if call.get_open() && call.get_conv_id().as_str() == conv {
+                call.set_draft(text.as_str().into());
+                call.set_cursor_tick(call.get_cursor_tick() + 1);
             }
             popout::set_draft(&conv, &text);
         });
@@ -1345,8 +1350,52 @@ impl UiHandle {
     }
 }
 
-/// Replaces the text of a message box (the open chat's, or with `to` the split pane's box of that
-/// chat; nothing when the pane shows another chat) by what `edit` makes of it and of the box's
+/// The message box an edit goes to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BoxAt {
+    Main,
+    Split,
+    Call,
+}
+
+impl BoxAt {
+    fn draft(self, w: &AppWindow) -> SharedString {
+        match self {
+            BoxAt::Main => w.get_draft(),
+            BoxAt::Split => w.global::<SplitStore>().get_draft(),
+            BoxAt::Call => w.global::<crate::CallChatStore>().get_draft(),
+        }
+    }
+
+    fn set_draft(self, w: &AppWindow, text: SharedString) {
+        match self {
+            BoxAt::Main => w.set_draft(text),
+            BoxAt::Split => w.global::<SplitStore>().set_draft(text),
+            BoxAt::Call => w.global::<crate::CallChatStore>().set_draft(text),
+        }
+    }
+}
+
+/// The box of the second chat `conv` in this window: the call window's chat panel or the split
+/// pane, whichever shows it (the panel first while it is the box in use, or when the pane shows
+/// another chat). `None` when neither does.
+fn second_box(w: &AppWindow, conv: &str) -> Option<BoxAt> {
+    let call = w.global::<crate::CallChatStore>();
+    let split = w.global::<SplitStore>();
+    let call_shows = call.get_open() && call.get_conv_id().as_str() == conv;
+    let split_shows = split.get_conv_id().as_str() == conv;
+    let call_in_use = w.global::<crate::ComposeStore>().get_in_use() == "call";
+    match (call_shows, split_shows) {
+        (true, true) if !call_in_use => Some(BoxAt::Split),
+        (true, _) => Some(BoxAt::Call),
+        (false, true) => Some(BoxAt::Split),
+        (false, false) => None,
+    }
+}
+
+/// Replaces the text of a message box (the open chat's, or with `to` the box of that second chat
+/// in the call window's chat panel or the split pane; nothing when neither shows it) by what
+/// `edit` makes of it and of the box's
 /// cursor (`InlineImageStore.caret`, the box in use's), and puts the cursor where `edit` says. The
 /// engine hears of the new text as of any edit, once this update is done (it may be running
 /// inside the engine's own command).
@@ -1361,27 +1410,19 @@ fn edit_at_caret(
         edit_thread_box(w, edit);
         return;
     }
-    let split = w.global::<SplitStore>();
-    if let Some(conv) = to
-        && split.get_conv_id().as_str() != conv
-    {
-        return;
-    }
-    let second = to.is_some();
-    let draft = if second {
-        split.get_draft()
-    } else {
-        w.get_draft()
+    let target = match to {
+        None => BoxAt::Main,
+        Some(conv) => match second_box(w, conv) {
+            Some(t) => t,
+            None => return,
+        },
     };
+    let draft = target.draft(w);
     let store = w.global::<InlineImageStore>();
     let caret = usize::try_from(store.get_caret()).unwrap_or(0);
     let (text, caret) = edit(&draft, caret);
     let caret = i32::try_from(caret).unwrap_or(i32::MAX);
-    if second {
-        split.set_draft(text.into());
-    } else {
-        w.set_draft(text.into());
-    }
+    target.set_draft(w, text.into());
     // Read by the next insert at once, before the composer reports its cursor.
     store.set_caret(caret);
     store.set_place(caret);
@@ -1389,12 +1430,7 @@ fn edit_at_caret(
     let weak = w.as_weak();
     slint::Timer::single_shot(std::time::Duration::ZERO, move || {
         if let Some(w) = weak.upgrade() {
-            let text = if second {
-                w.global::<SplitStore>().get_draft()
-            } else {
-                w.get_draft()
-            };
-            w.invoke_draft_edited(text);
+            w.invoke_draft_edited(target.draft(&w));
         }
     });
 }
