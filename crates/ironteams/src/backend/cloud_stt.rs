@@ -516,7 +516,10 @@ impl Cloud {
             }
             .header("xi-api-key", key.clone())
             .header(reqwest::header::ACCEPT, "application/json");
-            match self.exchange(request, call, &sent, &mut shown).await {
+            match self
+                .exchange(request, &url, attempt, call, &sent, &mut shown)
+                .await
+            {
                 Ok(answer) => return (Ok(answer), attempt),
                 Err(Step::Connect) => {}
                 Err(Step::Done(failure)) => return (Err(failure), attempt),
@@ -551,6 +554,8 @@ impl Cloud {
     async fn exchange(
         &self,
         request: reqwest::RequestBuilder,
+        url: &str,
+        attempt: u32,
         call: &Call<'_>,
         sent: &AtomicU64,
         shown: &mut Option<u8>,
@@ -565,14 +570,21 @@ impl Cloud {
                 (call.progress)(pct as u8);
             }
         };
-        let mut send = std::pin::pin!(request.send());
-        let response = loop {
-            tokio::select! {
-                response = &mut send => break response,
-                () = tokio::time::sleep(TICK) => {}
+        let method = match call.payload {
+            Payload::Get => reqwest::Method::GET,
+            Payload::Post { .. } => reqwest::Method::POST,
+        };
+        let mut rq = teams_proto::reqlog::Req::begin_str(&method, url, attempt);
+        let response = {
+            let mut send = std::pin::pin!(rq.send(request));
+            loop {
+                tokio::select! {
+                    response = &mut send => break response,
+                    () = tokio::time::sleep(TICK) => {}
+                }
+                report(&mut *shown);
+                stopped(call).map_err(Step::Done)?;
             }
-            report(&mut *shown);
-            stopped(call).map_err(Step::Done)?;
         };
         let mut response = match response {
             Ok(response) => response,
@@ -613,6 +625,7 @@ impl Cloud {
                 Err(_) => return Err(Step::Done(Failure::Offline)),
             }
         }
+        rq.done(Some(body.len()));
         Ok((status, body))
     }
 }

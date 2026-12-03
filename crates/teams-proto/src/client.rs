@@ -9,6 +9,8 @@ use crate::client_info::{
 };
 use crate::error::{Error, Result};
 use crate::http::{Tokens, headers_for};
+use crate::logsafe;
+use crate::reqlog::Req;
 use reqwest::Method;
 use serde_json::Value;
 use std::sync::Arc;
@@ -208,13 +210,15 @@ async fn mint_with_claims(
     if let Some(c) = claims {
         form.push(("claims", c));
     }
-    let resp = http
-        .post(format!("{AUTHORITY}/{tenant}/oauth2/v2.0/token"))
-        .header("User-Agent", USER_AGENT)
-        .form(&form)
-        .send()
-        .await?;
-    match auth::parse_token_response(&resp.text().await?)? {
+    let url = format!("{AUTHORITY}/{tenant}/oauth2/v2.0/token");
+    let req = http.post(&url).header("User-Agent", USER_AGENT).form(&form);
+    let mut rq = Req::begin_str(&Method::POST, &url, 1);
+    let resp = rq.send(req).await?;
+    let body = rq.text(resp).await?;
+    let outcome = auth::parse_token_response(&body).inspect_err(|e| {
+        tracing::warn!(resource = %logsafe::text(resource), reason = %logsafe::text(&e.to_string()), "app token rejected");
+    })?;
+    match outcome {
         auth::PollOutcome::Done(t) => Ok(t),
         _ => Err(Error::Auth(
             "unexpected pending response to a refresh".into(),
@@ -374,7 +378,10 @@ impl Client {
         // Boxed: four requests in flight at once make a large future, and this one is awaited
         // from nearly every request the app sends (`ensure_fresh`); inline it would grow every
         // caller's stack frame (the engine's test threads overflowed their stacks).
-        .await?;
+        .await
+        .inspect_err(|e| {
+            tracing::warn!(reason = %logsafe::text(&e.to_string()), "token refresh failed");
+        })?;
         // The newest refresh token: CSA's, else the one Spaces returned (else the stored one).
         let rt = csa.refresh_token.clone().unwrap_or(rt);
         let min_s = [
@@ -565,9 +572,11 @@ impl Client {
                 }
                 RawBody::None => req,
             };
-            let resp = req.send().await?;
+            let mut rq = Req::begin(&method, &parsed, attempt + 1);
+            let resp = rq.send(req).await?;
             let status = resp.status().as_u16();
             if status == 401 && attempt == 0 {
+                rq.done(None);
                 tracing::warn!(audience = %aud.resource(), "401, minting a new token");
                 self.state.lock().await.cache.invalidate(aud);
                 continue;
@@ -576,7 +585,7 @@ impl Client {
             return Ok(RawResponse {
                 status,
                 headers,
-                body: resp.bytes().await?.to_vec(),
+                body: rq.bytes(resp).await?,
             });
         }
         unreachable!("loop returns on second attempt")
@@ -711,7 +720,9 @@ impl Client {
         self.ensure_fresh().await?;
         let mut refreshed = false;
         let mut resent = false;
+        let mut attempt = 0;
         loop {
+            attempt += 1;
             let tokens = self.tokens().await;
             let mut req = self.http.request(method.clone(), parsed.clone());
             for (k, v) in headers_for(&parsed, &tokens, &self.epid) {
@@ -727,13 +738,14 @@ impl Client {
                 }
                 None => req,
             };
-            let resp = match req.send().await {
+            let mut rq = Req::begin(&method, &parsed, attempt);
+            let resp = match rq.send(req).await {
                 Ok(resp) => resp,
                 // A pooled connection the server or a suspend dropped fails at once with "error
                 // sending request". A read is safe to send again on a fresh connection; a write
                 // is not (it may have arrived), so it reports the error.
                 Err(e) if !resent && resend_safe(&method, &e) => {
-                    tracing::warn!(%url, err = %e, "request failed, sending it once more");
+                    tracing::warn!(req = %rq.label(), "request failed, sending it once more");
                     resent = true;
                     tokio::time::sleep(RESEND_DELAY).await;
                     continue;
@@ -742,7 +754,8 @@ impl Client {
             };
             let status = resp.status().as_u16();
             if status == 401 && !refreshed {
-                tracing::warn!(%url, "401, refreshing tokens");
+                rq.done(None);
+                tracing::warn!(req = %rq.label(), "401, refreshing tokens");
                 refreshed = true;
                 self.refresh_all().await?;
                 continue;
@@ -753,7 +766,7 @@ impl Client {
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned);
             let retry_after = retry_after_header(resp.headers());
-            let text = resp.text().await?;
+            let text = rq.text(resp).await?;
             return Ok(Answer {
                 status,
                 text,
@@ -822,7 +835,8 @@ impl Client {
         for (k, v) in extra {
             req = req.header(*k, v);
         }
-        let resp = req.send().await?;
+        let mut rq = Req::begin(&Method::GET, &parsed, 1);
+        let resp = rq.send(req).await?;
         if !ends_at(resp.url().as_str()) {
             return Err(Error::Protocol(
                 "a download was redirected off its allowed hosts".into(),
@@ -836,11 +850,11 @@ impl Client {
         if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
             return Err(too_large());
         }
-        let data = resp.bytes().await?;
+        let data = rq.bytes(resp).await?;
         if data.len() > max_bytes {
             return Err(too_large());
         }
-        Ok(data.to_vec())
+        Ok(data)
     }
 }
 
