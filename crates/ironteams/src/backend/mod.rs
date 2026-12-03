@@ -35,8 +35,6 @@ pub(crate) mod call_feedback;
 pub(crate) mod call_presence;
 #[cfg(feature = "calls")]
 pub(crate) mod calls_page;
-#[cfg(feature = "calls")]
-pub(crate) mod test_call;
 mod cards;
 mod channel_tabs;
 mod channels;
@@ -97,6 +95,8 @@ mod stickers;
 pub(crate) mod storyline;
 mod sync;
 mod team_photo;
+#[cfg(feature = "calls")]
+pub(crate) mod test_call;
 mod trail;
 pub(crate) mod typing;
 mod unread;
