@@ -15,7 +15,7 @@ All items below are re-exported from `[src/lib.rs]` unless noted.
 - Proposals (`[src/proposals.rs]`): `event_proposals`, `proposal_messages`, `accept_proposal_request`, `Proposal`, `parse_event_proposals`, `parse_proposal_messages`, `event_proposals_path`, `proposal_messages_path`.
 - Automatic replies (`[src/auto_replies.rs]`): `AutoReplies` {status Disabled|AlwaysEnabled|Scheduled, external_audience None|Contacts|All, internal/external message as plain text, start_ms/end_ms}, `automatic_replies` (GET `/me/mailboxSettings/automaticRepliesSetting`), `set_automatic_replies` (PATCH `/me/mailboxSettings`; a refused write is the ordinary status error, `MailboxSettings.ReadWrite` is unconfirmed), pure `parse_auto_replies`, `auto_replies_body`, `AutoReplies::problem/active_at`, `html_to_text`/`text_to_html` (the messages are HTML on the wire)
 - Settings (`[src/settings.rs]`): `mailbox_settings`, `categories`, `supported_time_zones`, `work_location`, `set_work_location`, `WorkingHours`, `MailboxSettings`, `Category`, `TimeZoneInfo`, `WorkLocation`, `work_intervals`, `work_slots`, `parse_*`, `work_location_body`, `MAILBOX_SETTINGS_URL`, `GRAPH_MAILBOX_SETTINGS_PATH`.
-- Teams meetings (`[src/teams_meet.rs]`): `meet_now`, `MeetNow`, `meeting_chat_thread_id`, `meeting_options_url`, `join_by_id_url`, `EventType`, `meet_now_body`, `parse_meet_now`.
+- Teams meetings (`[src/teams_meet.rs]`): `meet_now`, `MeetNow`, `meeting_chat_thread_id`, `meeting_ref` (the `teams_proto::meeting_options::MeetingRef` of a join URL: tenant, organizer, thread), `meeting_options_url`, `join_by_id_url`, `EventType`, `meet_now_body`, `parse_meet_now`.
 - Time zones (`[src/tz.rs]`): `iana_name`, `windows_name`, `utc_offset_min`, `local_to_utc_ms`, `date_time_zone_ms`, `parse_custom_zone`, `CustomZone`, `Transition`. The `Zone` enum is `pub(crate)` and not re-exported.
 - View helpers: `EventFilter`, `EventKind`, `RecurrenceFilter`, `kind_of` (`[src/filter.rs]`); `to_ics` (`[src/ics.rs]`); `layout_columns` (`[src/layout.rs]`); `Date`, `View`, `Weekday`, `format_iso_ms`, `week_range` (`[src/range.rs]`).
 
@@ -37,7 +37,7 @@ All items below are re-exported from `[src/lib.rs]` unless noted.
 - `[src/ics.rs:to_ics]` skips cancelled events, takes `now_ms` as an argument, folds lines at 75 octets and ends every line with CRLF.
 - `[src/layout.rs:layout_columns]` events that only touch do not overlap; each cluster shares one `column_count`.
 - `[src/permissions.rs:PermissionRole::from_graph]` unknown role strings map to `Custom`.
-- `[src/teams_meet.rs:meeting_options_url]` returns `None` unless the thread id and `context` `Tid`/`Oid` values validate.
+- `[src/teams_meet.rs:meeting_ref]` returns `None` unless the thread id and `context` `Tid`/`Oid` values validate; `meeting_options_url` is its `MeetingRef::web_url`.
 
 ## Side Effects
 - Reads (Graph v1.0 unless noted): `/me/calendarView`, `/me/calendarView/delta`, `/me/events/{id}` (with attachments expand), `/instances`, attachments, `/me/calendars`, `/me/calendarGroups`, `/users/{upn}/calendarView`, `/places/...`, `/me/outlook/supportedTimeZones`, `/me/mailboxSettings`, Outlook REST `MailboxSettings` and `MasterCategories` (`Audience::Outlook`), `/me/messages` (proposal messages), `/me/calendars/{id}/calendarPermissions`, beta `findRoomLists` / `findRooms`.

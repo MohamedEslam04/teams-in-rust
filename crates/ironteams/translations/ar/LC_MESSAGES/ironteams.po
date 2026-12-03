@@ -3199,3 +3199,56 @@ msgstr "حفظ الغياب عن المكتب"
 
 msgid "Automatic replies with a start, an end and a message are an Outlook mailbox setting. The editor opens in your profile menu."
 msgstr "الردود التلقائية بتاريخ بداية ونهاية ورسالة هي إعداد في صندوق بريد Outlook. يفتح المحرر في قائمة ملفك الشخصي."
+
+# The Meeting options dialog (the calendar's event peek).
+
+msgid "Meeting options"
+msgstr "خيارات الاجتماع"
+
+msgid "Loading the meeting options..."
+msgstr "جارٍ تحميل خيارات الاجتماع..."
+
+msgid "Error: {}"
+msgstr "خطأ: {}"
+
+msgid "Only the organizer can change these options."
+msgstr "المنظّم فقط يمكنه تغيير هذه الخيارات."
+
+msgid "Who can bypass the lobby"
+msgstr "من يمكنه تجاوز بهو الانتظار"
+
+msgid "People in my org and trusted orgs"
+msgstr "الأشخاص في مؤسستي والمؤسسات الموثوقة"
+
+msgid "People in my org"
+msgstr "الأشخاص في مؤسستي"
+
+msgid "People in my org, no guests"
+msgstr "الأشخاص في مؤسستي، بدون ضيوف"
+
+msgid "People I invite"
+msgstr "الأشخاص الذين أدعوهم"
+
+msgid "Only me"
+msgstr "أنا فقط"
+
+msgid "Who can present"
+msgstr "من يمكنه التقديم"
+
+msgid "In-meeting only"
+msgstr "أثناء الاجتماع فقط"
+
+msgid "Allow mic for attendees"
+msgstr "السماح بالميكروفون للحاضرين"
+
+msgid "Allow camera for attendees"
+msgstr "السماح بالكاميرا للحاضرين"
+
+msgid "Allow reactions"
+msgstr "السماح بردود الفعل"
+
+msgid "Record automatically"
+msgstr "التسجيل تلقائيًا"
+
+msgid "Saving..."
+msgstr "جارٍ الحفظ..."

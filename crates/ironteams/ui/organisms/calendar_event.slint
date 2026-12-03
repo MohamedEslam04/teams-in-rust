@@ -87,7 +87,7 @@ component EventActions inherits VerticalLayout {
             MenuItem { variant: MenuItemVariant.calendar; label: "Export as .ics"; clicked => { CalStore.peek-menu = ""; CalStore.command("export-event", ""); } }
             if CalStore.peek.notes-url != "": MenuItem { variant: MenuItemVariant.calendar; label: "Meeting notes"; hint: "↗"; clicked => { CalStore.peek-menu = ""; CalStore.command("meeting-link", "notes"); } }
             if CalStore.peek.recap-url != "": MenuItem { variant: MenuItemVariant.calendar; label: "Recap"; hint: "↗"; clicked => { CalStore.peek-menu = ""; CalStore.command("meeting-link", "recap"); } }
-            if CalStore.peek.options-url != "": MenuItem { variant: MenuItemVariant.calendar; label: "Meeting options"; hint: "↗"; clicked => { CalStore.peek-menu = ""; CalStore.command("meeting-link", "options"); } }
+            if CalStore.peek.options-url != "": MenuItem { variant: MenuItemVariant.calendar; label: "Meeting options"; clicked => { CalStore.peek-menu = ""; CalStore.command("meeting-link", "options"); } }
             if CalStore.peek.can-cancel: MenuItem { variant: MenuItemVariant.calendar; label: "Cancel meeting"; tone: Theme.danger-text; clicked => { CalStore.ask("cancel", "Cancel meeting", "Everyone invited gets a cancellation.", "Message to attendees (optional)", "", CalStore.peek.recurring ? "Cancel the whole series" : "", "Cancel meeting"); } }
             if CalStore.peek.can-delete: MenuItem { variant: MenuItemVariant.calendar; label: "Delete"; tone: Theme.danger-text; clicked => { CalStore.ask("delete", "Delete event", "Delete \"" + CalStore.peek.title + "\"? This can't be undone.", "", "", "", "Delete"); } }
         }

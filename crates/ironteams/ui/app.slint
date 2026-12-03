@@ -50,6 +50,7 @@ import { DriveStore } from "stores/drive_store.slint";
 import { DriveFilePicker } from "organisms/drive_file_picker.slint";
 import { ListStore, SectionDialog, LeaveChannelDialog } from "organisms/lists.slint";
 import { RemindStore, RemindPanel } from "organisms/remind.slint";
+import { MeetingOptionsStore } from "stores/meeting_options_store.slint";
 import { ChannelPosts, ChannelStore, AnnouncementBar } from "organisms/channel_posts.slint";
 import { AddTabDialog, ChannelTabButton, ChannelTabOverlays } from "organisms/channel_tabs.slint";
 import { FindStore } from "stores/find_store.slint";
@@ -106,6 +107,7 @@ export { PeopleStore } from "molecules/people.slint";
 export { ListStore, SectionRow, SectionChoice } from "organisms/lists.slint";
 export { RemindStore, ReminderRow, SnoozedRow, LaterRow } from "organisms/remind.slint";
 export { ChatNoteStore } from "organisms/chat_note.slint";
+export { MeetingOptionsStore } from "stores/meeting_options_store.slint";
 export { AiAccessRow, AiAccessStore } from "organisms/ai_access.slint";
 export { ChannelStore, PostAuthor, PostItem, Replier } from "organisms/channel_posts.slint";
 export { FindStore, HitRow, PickRow, SharedRow } from "stores/find_store.slint";
@@ -135,7 +137,7 @@ import { MessagePane } from "organisms/message_pane.slint";
 import { ProfileCardLayer, ParticipantsLayer, ForwardLayer, ReactionPickerLayer, SeenByLayer, MessageMenuLayer } from "organisms/chat_overlays.slint";
 import { AppKeys } from "organisms/app_keys.slint";
 import { NoticeBanner } from "organisms/notice_banner.slint";
-import { DrivePickerLayer, SectionDialogLayer, RemindLayer, LeaveChannelLayer, AddTabLayer, RemoveHistoryLayer, LeaveChatLayer, AiOverviewLayer, AiExplainerLayer, AiConnectLayer, AiBulkLayer } from "organisms/app_dialogs.slint";
+import { DrivePickerLayer, SectionDialogLayer, RemindLayer, MeetingOptionsLayer, LeaveChannelLayer, AddTabLayer, RemoveHistoryLayer, LeaveChatLayer, AiOverviewLayer, AiExplainerLayer, AiConnectLayer, AiBulkLayer } from "organisms/app_dialogs.slint";
 import { AiAccessStore } from "organisms/ai_access.slint";
 export { WebParityStore } from "organisms/web_parity.slint";
 export { AppsStore, TasksStore, FlowsStore, NotesStore, ListsStore, RecapsStore, AppCard, AppNav, RailApp, RailFixed, PermRow, AppRow, BoardColumn, TableRow } from "stores/apps_store.slint";
@@ -1476,6 +1478,13 @@ export component AppWindow inherits Window {
     }
 
     if root.login-state == "ready" && RemindStore.open: RemindLayer {
+        width: root.width;
+        height: root.height;
+    }
+
+    // Over the calendar (z 40) and the call window (z 45), which can both open it.
+    if root.login-state == "ready" && MeetingOptionsStore.open: MeetingOptionsLayer {
+        z: 90;
         width: root.width;
         height: root.height;
     }

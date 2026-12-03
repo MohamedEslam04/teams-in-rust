@@ -62,6 +62,7 @@ mod manage;
 mod mcp_access;
 mod media;
 pub(crate) mod meeting_cards;
+mod meeting_options;
 mod mentions;
 mod msg_memo;
 mod my_presence;
@@ -141,6 +142,7 @@ pub(crate) use mcp_access::{purge_ai_access, set_migrated};
 pub use media::MediaCmd;
 #[cfg(test)]
 pub(crate) use media::decode_for_test;
+pub use meeting_options::{MeetingOptionsCmd, MeetingOptionsView};
 pub use people::PeopleCmd;
 pub use quit::{QUIT_WITHIN, QuitDone};
 pub use remind::{LaterData, RemindCmd, ReminderData, SnoozedData};
@@ -254,6 +256,9 @@ pub enum Cmd {
     SendLoop(String),
     /// The call window (pre-join, meeting controls, call ended).
     Call(call::CallCmd),
+    /// The Meeting options dialog: opened from the calendar peek now, from the call window's
+    /// More menu later (`meeting_options`).
+    MeetingOptions(MeetingOptionsCmd),
     /// The composer's "+" apps picker (plan S3.6).
     ComposerApps(ComposerAppsCmd),
     SetEnterSends(bool),
@@ -507,6 +512,8 @@ pub struct Engine {
     lists: Mutex<lists::State>,
     remind: Mutex<remind::State>,
     chat_note: Mutex<chat_note::State>,
+    /// The Meeting options dialog's meeting and draft (`meeting_options`).
+    meeting_options: Mutex<meeting_options::State>,
     /// The AI access settings' files and pending change (`mcp_access`).
     mcp_access: Mutex<mcp_access::State>,
     voice: Mutex<voice_messages::State>,
@@ -665,6 +672,7 @@ impl Engine {
             lists: Mutex::new(lists::State::default()),
             remind: Mutex::new(remind::State::default()),
             chat_note: Mutex::default(),
+            meeting_options: Mutex::default(),
             mcp_access: Mutex::default(),
             voice: Mutex::default(),
             speech: Mutex::default(),
@@ -1234,6 +1242,7 @@ impl Engine {
             Cmd::Clip(c) => Box::pin(self.clip_cmd(c)).await?,
             Cmd::SendLoop(html) => self.send_loop(html).await?,
             Cmd::Call(c) => in_order::finish(self.call_cmd(c)?).await?,
+            Cmd::MeetingOptions(c) => self.meeting_options_cmd(c).await,
             #[cfg(feature = "calls")]
             Cmd::DirectCall(c) => self.direct_call_cmd(c)?,
             #[cfg(feature = "calls")]

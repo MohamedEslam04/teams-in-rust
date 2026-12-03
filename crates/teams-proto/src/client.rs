@@ -167,6 +167,19 @@ fn audience_owns(aud: &Audience, url: &Url) -> bool {
             )
             && url.path().starts_with("/api/mcps/");
     }
+    // The meeting options service is on the Teams web hosts too (`/api/mt/<region>/` plus
+    // `/beta/meetings/v1/options/`), and takes the Spaces token (`meeting_options`).
+    if *aud == Audience::Spaces
+        && url.scheme() == "https"
+        && matches!(
+            url.host_str().map(str::to_ascii_lowercase).as_deref(),
+            Some("teams.microsoft.com" | "teams.cloud.microsoft")
+        )
+        && url.path().starts_with("/api/mt/")
+        && url.path().contains("/beta/meetings/v1/options/")
+    {
+        return true;
+    }
     // Teams web sends the presence token to the regional unified presence service
     // (`regionGtms.presenceUPS`, under `/ups/` on the Teams web host), not to the resource host.
     if *aud == Audience::Presence
@@ -948,6 +961,32 @@ mod tests {
         assert!(!resend_safe(&Method::POST, &err));
         assert!(!resend_safe(&Method::PUT, &err));
         assert!(!resend_safe(&Method::DELETE, &err));
+    }
+
+    #[test]
+    fn the_spaces_token_goes_to_the_meeting_options_service_only() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        for host in ["teams.microsoft.com", "teams.cloud.microsoft"] {
+            assert!(audience_owns(
+                &Audience::Spaces,
+                &u(&format!(
+                    "https://{host}/api/mt/emea//beta/meetings/v1/options/t/o/th/0?monarch=true"
+                ))
+            ));
+        }
+        // Other Teams web paths are not Spaces' (they use the skypetoken or another audience).
+        assert!(!audience_owns(
+            &Audience::Spaces,
+            &u("https://teams.microsoft.com/api/mt/emea/beta/users/fetchShortProfile")
+        ));
+        assert!(!audience_owns(
+            &Audience::Spaces,
+            &u("https://teams.microsoft.com.evil.com/api/mt/emea/beta/meetings/v1/options/t")
+        ));
+        assert!(!audience_owns(
+            &Audience::Spaces,
+            &u("http://teams.microsoft.com/api/mt/emea/beta/meetings/v1/options/t")
+        ));
     }
 
     #[test]

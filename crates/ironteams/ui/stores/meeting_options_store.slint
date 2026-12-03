@@ -1,0 +1,32 @@
+// The Meeting options dialog's state. Rust fills it (backend/meeting_options.rs); the dialog
+// (organisms/meeting_options.slint) shows it over the whole window and sends `command(name, arg)`.
+// It is a global of its own, not a part of the calendar or the call window, so any screen can
+// open it (the calendar's event peek now, the call window's More menu later).
+export global MeetingOptionsStore {
+    in property <bool> open;
+    // The options are being read.
+    in property <bool> loading;
+    // The options were read: the choices below are Teams' (or the user's edits of them).
+    in property <bool> loaded;
+    // The changes are being sent.
+    in property <bool> saving;
+    // The user organizes the meeting and may change the options; else they are read-only.
+    in property <bool> editable;
+    in property <bool> can-save;
+    // Why a read or a write failed; empty when it did not.
+    in property <string> error;
+    // The wire value of each choice: Everyone, EveryoneInSameAndFederatedCompany,
+    // EveryoneInCompany, EveryoneInCompanyExcludingGuests, InvitedUsers, OrganizerOnly.
+    in property <string> bypass;
+    // Everyone, EveryoneInCompany, OrganizerOnly.
+    in property <string> presenters;
+    // Enabled, InMeeting, Disabled.
+    in property <string> chat;
+    in property <bool> attendee-mic;
+    in property <bool> attendee-camera;
+    in property <bool> reactions;
+    in property <bool> record;
+    // Names: set (`field<TAB>value`, field is bypass, presenters, chat, mic, camera, reactions or
+    // record), save, close, browser (the same options on the organizer's page).
+    callback command(string, string);
+}

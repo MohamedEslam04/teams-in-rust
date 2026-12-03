@@ -35,7 +35,8 @@ Files:
 - `[rooms_and_sharing.rs:Engine::cal_print]` pub(super) async fn(&Arc<Self>, ics:bool); exports visible range as .ics or PDF agenda via save_file
 - `[dispatch.rs:Engine::cal_refresh_peek]` pub(super) fn(&self); sends peek to UI if an event is open
 - `[rooms_and_sharing.rs:Engine::cal_work_location]` pub(super) async fn(&Arc<Self>, day:&str, loc:&str); sets local pin (office/remote/unset) and posts presence work location
-- `[dispatch.rs:Engine::cal_meeting_link]` pub(super) fn(&self, kind: &str); opens notes/recap/options URL from the open event, https only
+- `[dispatch.rs:Engine::cal_meeting_link]` pub(super) fn(&self, kind: &str); opens the notes or recap URL from the open event, https only
+- `[dispatch.rs:Engine::cal_meeting_options]` pub(super) fn(self: &Arc<Self>); `CalCmd::MeetingLink("options")`: opens the native Meeting options dialog (`backend/meeting_options.rs`) for the open event's `calendar::meeting_ref(join_url)`, only when the peek offers options (organizer); else a calendar note
 - `[rooms_and_sharing.rs:Engine::cal_from_chat]` pub(super) async fn(&Arc<Self>, chat_id:&str, title:&str); opens New meeting form prefilled with chat members
 - `[dispatch.rs:Engine::is_offline]` pub(super) fn(&self) -> bool
 - `[rooms_and_sharing.rs:Engine::sync_soon]` pub(super) fn(self:&Arc<Self>); spawns a delta calendar sync
