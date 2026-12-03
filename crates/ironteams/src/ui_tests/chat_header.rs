@@ -241,6 +241,7 @@ fn the_participants_button_is_for_chats_with_members_only() {
 #[test]
 fn hiding_a_chat_offers_undo_and_undo_brings_it_back() {
     let h = Harness::new();
+    h.engine.render_dirty();
     assert!(listed(&h, BACKEND));
     h.runner()(Cmd::Lists(ListsCmd::Hide(BACKEND.into())));
     assert!(h.engine.test_is_hidden(BACKEND));
