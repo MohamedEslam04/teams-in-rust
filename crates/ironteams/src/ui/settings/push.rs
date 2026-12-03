@@ -161,6 +161,7 @@ pub(super) fn look_changed(w: &AppWindow, c: &mut Ctl) {
     }
     apply_look(&w.global::<Theme>(), &lk);
     crate::ui::popout::popout_apply_look(&lk);
+    crate::ui::share_window::apply_look(&lk);
     let before = c.last_look.as_ref().map(|l| l.content.mention);
     if before != Some(lk.content.mention) {
         // Rows drawn from now on show mentions in this colour (`markdown::spans_md`).

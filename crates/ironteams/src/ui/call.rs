@@ -45,7 +45,7 @@ fn follow_share(s: &CallStore, was: bool) {
 }
 
 /// Someone else's share is up: never our own (see `CallStore.content-shared`).
-fn shared(s: &CallStore) -> bool {
+pub(super) fn shared(s: &CallStore) -> bool {
     !s.get_sharing() && (!s.get_presenter().is_empty() || s.get_has_content())
 }
 
@@ -111,6 +111,7 @@ fn set(w: &AppWindow, d: CallData, photos: HashMap<String, Pixels>) {
     }
     s.set_presenter(d.presenter.into());
     follow_share(&s, was_shared);
+    super::share_window::update(&s);
     s.set_remote_control(d.remote_control);
     s.set_control_mode(d.control_mode.into());
     s.set_control_name(d.control_name.into());
@@ -511,6 +512,13 @@ pub fn wire(window: &AppWindow) {
             pin(&w.global::<CallStore>(), &mri);
         }
     });
+    super::share_view::wire(window);
+    let weak = window.as_weak();
+    s.on_pop_out_content(move || {
+        if let Some(w) = weak.upgrade() {
+            super::share_window::open(&w);
+        }
+    });
     #[cfg(feature = "calls")]
     s.set_camera_available(crate::backend::call::camera::wanted());
     #[cfg(feature = "calls")]
@@ -729,6 +737,7 @@ impl UiHandle {
                     s.set_content_video(image);
                     s.set_has_content(shown);
                     follow_share(&s, was);
+                    super::share_window::update(&s);
                 }
                 VideoSlot::Gallery(i) => GALLERY.with(|g| {
                     use slint::Model;

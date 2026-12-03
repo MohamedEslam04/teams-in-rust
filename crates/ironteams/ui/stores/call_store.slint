@@ -102,6 +102,9 @@ export global CallStore {
     // The call negotiated a screen-sharing line (Share works), and we are sharing.
     in property <bool> can-share;
     in property <bool> sharing;
+    // The Share picker's "Optimize for motion and video": kept for the window's life, and used by
+    // the Share button, the picker's rows and the Ctrl+Shift+E chord.
+    in-out property <bool> share-motion;
     // Camera video is on (the default; IRONTEAMS_CAMERA=0 switches it off); the call negotiated a main-video line
     // (Camera works); the camera is on.
     in property <bool> camera-available;
@@ -223,6 +226,8 @@ export global CallStore {
     // Pin a person for ourselves ("" unpins): `ui/call.rs` sets `pinned` and reorders
     // `speaker-people`.
     callback pin(string);
+    // "Pop out" on a shared screen: the content opens in a window of its own (src/ui/share_window.rs).
+    callback pop-out-content();
     // A 1:1 call we put on hold.
     in property <bool> held;
     // The people search's results for the invite box or the transfer dialog.
@@ -244,7 +249,7 @@ export global CallStore {
     // (name, argument): feedback (good | issues, then one `category=issue` line per box ticked),
     // join-chat, join-now, join-device (pre-join "Add this device"), sound (on/off toggle), cancel,
     // prejoin-mic, mic, speaker, mute, hand, react (like | heart | laugh | surprised | applause),
-    // hold, transfer-open, find (query), invite (MRI), transfer (MRI), share, camera,
+    // hold, transfer-open, find (query), invite (MRI), transfer (MRI), share (screen|window|any, then motion), camera,
     // prejoin-camera, leave, close, rejoin, dismiss-error, captions (on|off), recording
     // (start|stop), transcription (start|stop), dismiss-notice, resume, end-held,
     // control-request, control-release, control-give (MRI), control-allow, control-deny,
@@ -261,6 +266,11 @@ export global CallStore {
 
     // Someone else shares a screen: the roster says so, or its picture came. Never while we
     // share ourselves: that is "You're sharing your screen", not a stage waiting for a picture.
+    // The `share` command's argument for a start with no source chosen (the chord, the full screen
+    // button): the desktop's dialog offers screens and windows, the picker's motion switch applies.
+    public pure function share-arg() -> string {
+        return share-motion ? "any motion" : "any";
+    }
     public pure function content-shared() -> bool {
         return !sharing && (presenter != "" || has-content);
     }

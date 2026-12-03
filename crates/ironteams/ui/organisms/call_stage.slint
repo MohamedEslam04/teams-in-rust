@@ -7,6 +7,7 @@ import { CallStore, CallPerson } from "../stores/call_store.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Tokens } from "../tokens/types.slint";
+import { ShareView, ShareViewApi } from "../stores/share_view_store.slint";
 import { Fixed } from "../tokens/fixed.slint";
 
 // A video (or photo) drawn to fit its box: `contain` by default (letterboxed, never cropped),
@@ -373,6 +374,171 @@ component TileMenu inherits Rectangle {
     }
 }
 
+// The small arrows of the gallery pager.
+component PagerArrow inherits Rectangle {
+    in property <Tokens> c: Theme.call;
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 28px;
+    height: 28px;
+    border-radius: 4px;
+    background: touch.has-hover && root.enabled ? root.c.surface-hover : transparent;
+    opacity: root.enabled ? 1 : 0.35;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+    Icon {
+        c: root.c;
+        source: root.icon;
+        tint: root.c.fg;
+        width: 16px;
+        height: 16px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A shared screen you can zoom and pan: Ctrl+wheel or the buttons zoom (up to 4x), a drag or the
+// wheel pans while zoomed, and the percentage button fits it to the window again. The view is the
+// component's own, so the call stage and the pop-out window each keep theirs; Rust works out the
+// next view (`ShareViewApi`). While `zoomable` is off (we control the screen: our pointer and wheel
+// go to the presenter) the picture is shown fitted and the tools are hidden.
+export component ZoomImage inherits Rectangle {
+    in property <Tokens> c: Theme.call;
+    in property <image> source;
+    in property <string> label;
+    in property <bool> zoomable: true;
+    // The "Pop out" tool is offered (not in the pop-out window itself).
+    in property <bool> can-pop-out: false;
+    callback pop-out();
+    in-out property <ShareView> view: { zoom: 1, x: 0px, y: 0px };
+    clip: true;
+    property <bool> zoomed: root.view.zoom > 1.001;
+    // Where the picture is drawn: the view kept over the stage, which may have shrunk.
+    property <length> ox: max(root.width * (1 - root.view.zoom), min(0px, root.view.x));
+    property <length> oy: max(root.height * (1 - root.view.zoom), min(0px, root.view.y));
+    changed zoomable => {
+        if !root.zoomable {
+            root.view = { zoom: 1, x: 0px, y: 0px };
+        }
+    }
+    FitImage {
+        source: root.source;
+        label: root.label;
+        x: root.ox;
+        y: root.oy;
+        width: root.width * root.view.zoom;
+        height: root.height * root.view.zoom;
+    }
+    touch := TouchArea {
+        enabled: root.zoomable;
+        mouse-cursor: root.zoomed ? (self.pressed ? MouseCursor.grabbing : MouseCursor.grab) : MouseCursor.default;
+        property <length> last-x;
+        property <length> last-y;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                self.last-x = self.mouse-x;
+                self.last-y = self.mouse-y;
+            }
+        }
+        moved => {
+            if self.pressed && root.zoomed {
+                root.view = ShareViewApi.pan(root.view, self.mouse-x - self.last-x, self.mouse-y - self.last-y, root.width, root.height);
+                self.last-x = self.mouse-x;
+                self.last-y = self.mouse-y;
+            }
+        }
+        scroll-event(e) => {
+            if e.modifiers.control {
+                root.view = ShareViewApi.wheel(root.view, e.delta-y / 1px, self.mouse-x, self.mouse-y, root.width, root.height);
+                return accept;
+            }
+            if root.zoomed {
+                root.view = ShareViewApi.pan(root.view, e.delta-x, e.delta-y, root.width, root.height);
+                return accept;
+            }
+            reject
+        }
+    }
+    if root.zoomable: Rectangle {
+        x: root.width - self.width - 8px;
+        y: 8px;
+        width: tools.preferred-width + 8px;
+        height: 36px;
+        border-radius: 6px;
+        background: root.c.surface;
+        border-width: 1px;
+        border-color: root.c.border;
+        accessible-role: list;
+        accessible-label: "Zoom";
+        tools := HorizontalLayout {
+            padding: 4px;
+            spacing: 2px;
+            PagerArrow {
+                c: root.c;
+                icon: @image-url("../icons/minus.svg");
+                label: "Zoom out";
+                enabled: root.zoomed;
+                clicked => { root.view = ShareViewApi.step(root.view, -1, root.width, root.height); }
+            }
+            // The zoom, and the way back to the fit.
+            Rectangle {
+                width: 52px;
+                height: 28px;
+                border-radius: 4px;
+                background: fit-touch.has-hover && root.zoomed ? root.c.surface-hover : transparent;
+                opacity: root.zoomed ? 1 : 0.6;
+                accessible-role: button;
+                accessible-label: "Fit to window";
+                accessible-description: "" + Math.round(root.view.zoom * 100) + "%";
+                accessible-enabled: root.zoomed;
+                accessible-action-default => {
+                    if root.zoomed {
+                        root.view = { zoom: 1, x: 0px, y: 0px };
+                    }
+                }
+                Text {
+                    text: "" + Math.round(root.view.zoom * 100) + "%";
+                    color: root.c.fg;
+                    font-size: 12px * Theme.font-scale;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    accessible-role: none;
+                }
+                fit-touch := TouchArea {
+                    enabled: root.zoomed;
+                    mouse-cursor: pointer;
+                    clicked => { root.view = { zoom: 1, x: 0px, y: 0px }; }
+                }
+            }
+            PagerArrow {
+                c: root.c;
+                icon: @image-url("../icons/plus.svg");
+                label: "Zoom in";
+                clicked => { root.view = ShareViewApi.step(root.view, 1, root.width, root.height); }
+            }
+            if root.can-pop-out: PagerArrow {
+                c: root.c;
+                icon: @image-url("../icons/open.svg");
+                label: "Pop out";
+                clicked => { root.pop-out(); }
+            }
+        }
+    }
+}
+
 // A shared screen on the whole stage, and who presents it. While we control it, our pointer,
 // wheel and keys over the picture go to the presenter as points of the picture (0..1).
 component ContentStage inherits Rectangle {
@@ -393,12 +559,25 @@ component ContentStage inherits Rectangle {
             // The shared screen, letterboxed. `fit` exposes where it is actually drawn (draw-x/y/
             // w/h), so the remote-control pointer mapping below stays correct when this region
             // shrinks to make room for the filmstrip.
+            // Zoom, pan and pop out while we only watch; while we control it the picture stays
+            // fitted (the pointer mapping needs its exact place) and the tools are hidden.
+            ZoomImage {
+                c: root.c;
+                source: CallStore.content-video;
+                label: @tr("{}'s shared screen", root.who);
+                width: parent.width;
+                height: parent.height;
+                visible: CallStore.has-content && !root.controlling;
+                zoomable: !root.controlling;
+                can-pop-out: true;
+                pop-out => { CallStore.pop-out-content(); }
+            }
             fit := FitImage {
                 source: CallStore.content-video;
                 label: @tr("{}'s shared screen", root.who);
                 width: parent.width;
                 height: parent.height;
-                visible: CallStore.has-content;
+                visible: CallStore.has-content && root.controlling;
             }
             if !CallStore.has-content: Text {
                 text: "Waiting for the shared screen…";
@@ -421,7 +600,7 @@ component ContentStage inherits Rectangle {
                         if (e.text == "O" || e.text == "o") { if CallStore.can-camera || CallStore.camera { CallStore.command("camera", ""); } return accept; }
                         if e.text == "K" || e.text == "k" { CallStore.command("hand", ""); return accept; }
                         if e.text == "H" || e.text == "h" || e.text == "B" || e.text == "b" { CallStore.command("leave", ""); return accept; }
-                        if (e.text == "E" || e.text == "e") { if CallStore.can-share || CallStore.sharing { CallStore.command("share", ""); } return accept; }
+                        if (e.text == "E" || e.text == "e") { if CallStore.can-share || CallStore.sharing { CallStore.command("share", CallStore.share-arg()); } return accept; }
                     }
                     CallStore.command("control-input", "key-down " + e.text);
                     accept
@@ -495,13 +674,14 @@ component SharingBanner inherits Rectangle {
     in property <Tokens> c: Theme.call;
     height: 44px;
     border-radius: Theme.radius;
-    border-width: 1px;
-    border-color: root.c.border;
+    border-width: 2px;
+    // Red, as Teams marks what is being presented.
+    border-color: root.c.danger;
     background: root.c.surface;
     Icon {
         c: root.c;
         source: @image-url("../icons/screen-share.svg");
-        tint: root.c.accent;
+        tint: root.c.danger;
         x: 14px;
         y: (root.height - self.height) / 2;
         width: 16px;
@@ -525,42 +705,6 @@ component SharingBanner inherits Rectangle {
         y: (root.height - self.height) / 2;
         label: @tr("Stop presenting");
         clicked => { CallStore.command("share", ""); }
-    }
-}
-
-// The small arrows of the gallery pager.
-component PagerArrow inherits Rectangle {
-    in property <Tokens> c: Theme.call;
-    in property <image> icon;
-    in property <string> label;
-    in property <bool> enabled: true;
-    callback clicked();
-    width: 28px;
-    height: 28px;
-    border-radius: 4px;
-    background: touch.has-hover && root.enabled ? root.c.surface-hover : transparent;
-    opacity: root.enabled ? 1 : 0.35;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-enabled: root.enabled;
-    accessible-action-default => {
-        if root.enabled {
-            root.clicked();
-        }
-    }
-    Icon {
-        c: root.c;
-        source: root.icon;
-        tint: root.c.fg;
-        width: 16px;
-        height: 16px;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-    }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
     }
 }
 

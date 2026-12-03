@@ -59,6 +59,8 @@ pub(crate) mod popout;
 mod remind;
 pub(crate) mod row_fingerprint;
 pub(crate) mod settings;
+mod share_view;
+pub(crate) mod share_window;
 mod split;
 mod teams;
 pub(crate) mod topbar;

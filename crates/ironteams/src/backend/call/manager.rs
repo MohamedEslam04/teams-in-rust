@@ -354,7 +354,7 @@ impl CallManager {
                 CallCmd::PersonCard(_) => None,
                 CallCmd::Invite(mri) => m.invite(&mri, now),
                 CallCmd::Transfer(mri) => m.transfer(&mri),
-                CallCmd::ToggleShare => m.toggle_share(),
+                CallCmd::ToggleShare(options) => m.toggle_share(options),
                 CallCmd::ToggleCamera => m.toggle_camera(),
                 CallCmd::PrejoinCamera(on) => {
                     m.prejoin_camera = on;

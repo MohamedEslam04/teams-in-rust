@@ -23,8 +23,8 @@ use super::remote_video::{self, RemoteVideo};
 use super::share::{self, Sending, SessionNews, Share, ShareMsg};
 use super::{
     CallDriver, CallHandle, Caption, Control, ControlAction, Device, Devices, Event, EventSink,
-    JoinOptions, JoinTarget, Link, Moderate, Person, Phase, REMOVE_FAILED, live_phase,
-    reaction_named, recording_state,
+    JoinOptions, JoinTarget, Link, Moderate, Person, Phase, REMOVE_FAILED, ShareOptions,
+    live_phase, reaction_named, recording_state,
 };
 use crate::backend::outsider::{Standing, classify as classify_outsider};
 use anyhow::Context;

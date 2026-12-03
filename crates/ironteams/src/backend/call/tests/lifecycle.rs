@@ -98,9 +98,10 @@ fn a_second_join_is_refused_while_a_call_runs() {
 #[test]
 fn share_is_asked_only_in_a_call_that_can_share_and_follows_the_driver() {
     let mut m = ready();
-    assert_eq!(m.toggle_share(), None, "not on the pre-join screen");
+    let sharp = ShareOptions::default();
+    assert_eq!(m.toggle_share(sharp), None, "not on the pre-join screen");
     m.joining();
-    assert_eq!(m.toggle_share(), None, "no sharing line negotiated");
+    assert_eq!(m.toggle_share(sharp), None, "no sharing line negotiated");
     let now = Instant::now();
     assert!(m.apply(
         Event::Share {
@@ -109,7 +110,13 @@ fn share_is_asked_only_in_a_call_that_can_share_and_follows_the_driver() {
         },
         now
     ));
-    assert_eq!(m.toggle_share(), Some(Control::Share(true)));
+    assert_eq!(m.toggle_share(sharp), Some(Control::Share(Some(sharp))));
+    // What the picker chose goes to the driver.
+    let chosen = ShareOptions {
+        source: ShareSource::Window,
+        motion: true,
+    };
+    assert_eq!(m.toggle_share(chosen), Some(Control::Share(Some(chosen))));
     assert!(!m.sharing, "the picker may still be cancelled");
     m.apply(
         Event::Share {
@@ -118,11 +125,15 @@ fn share_is_asked_only_in_a_call_that_can_share_and_follows_the_driver() {
         },
         now,
     );
-    assert_eq!(m.toggle_share(), Some(Control::Share(false)));
+    assert_eq!(
+        m.toggle_share(chosen),
+        Some(Control::Share(None)),
+        "stopping needs no options"
+    );
     assert!(m.data(now).sharing && m.data(now).can_share);
     m.leave(now);
     assert!(!m.sharing && !m.can_share);
-    assert_eq!(m.toggle_share(), None);
+    assert_eq!(m.toggle_share(sharp), None);
 }
 
 #[test]

@@ -358,9 +358,9 @@ impl CallModel {
 
     /// The Share toggle: what to ask the driver while a call that can share runs. The state
     /// itself follows the driver's [`Event::Share`] (the picker can be cancelled).
-    pub fn toggle_share(&self) -> Option<Control> {
+    pub fn toggle_share(&self, options: ShareOptions) -> Option<Control> {
         (self.phase.active() && (self.can_share || self.sharing))
-            .then_some(Control::Share(!self.sharing))
+            .then_some(Control::Share((!self.sharing).then_some(options)))
     }
 
     /// A pending "Share screen" (chat header): starts sharing once the call can, then is used up.
@@ -369,7 +369,7 @@ impl CallModel {
             return None;
         }
         self.share_when_ready = false;
-        Some(Control::Share(true))
+        Some(Control::Share(Some(ShareOptions::default())))
     }
 
     /// The Camera toggle: on the pre-join screen it flips the choice; in a call that can send

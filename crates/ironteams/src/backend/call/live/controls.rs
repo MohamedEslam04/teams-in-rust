@@ -5,11 +5,11 @@ impl Call {
     /// [`ShareMsg`]); stopping tells the service at once.
     pub(super) async fn share_control(
         &mut self,
-        on: bool,
+        options: Option<ShareOptions>,
         tx: &mpsc::UnboundedSender<ShareMsg>,
         sink: &EventSink,
     ) {
-        if on {
+        if let Some(options) = options {
             if self.meeting
                 && share::meeting_mid(&self.media, &self.declared, share::ROLE)
                     .await
@@ -19,7 +19,7 @@ impl Call {
                 sink.send(Event::Error(text.into()));
                 return;
             }
-            self.share.pick(tx);
+            self.share.pick(options, tx);
         } else if self.share.stop().await {
             self.tell_share(false, sink).await;
         }

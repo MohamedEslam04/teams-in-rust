@@ -229,7 +229,14 @@ export component TopBar inherits Rectangle {
                 enabled: CallStore.can-share || CallStore.sharing;
                 tip: CallStore.can-share || CallStore.sharing ? ""
                     : CallStore.kind == "meeting" ? "Sharing isn't available in meetings yet" : "Screen sharing isn't available in this call";
-                clicked => { CallStore.command("share", ""); }
+                clicked => {
+                    // Not sharing: the picker opens (Screen, Window, how to send); sharing: stop.
+                    if CallStore.sharing {
+                        CallStore.command("share", "");
+                    } else {
+                        CallStore.menu = CallStore.menu == "share-picker" ? "" : "share-picker";
+                    }
+                }
             }
             // Give control (remote control of our share).
             if CallStore.remote-control && CallStore.sharing: Button { c: root.c; variant: ButtonVariant.call;
@@ -313,6 +320,58 @@ export component LeaveMenu inherits Rectangle {
         if root.confirm: MenuItem { c: root.c; variant: MenuItemVariant.share;
             label: "Cancel";
             clicked => { CallStore.menu = ""; }
+        }
+    }
+}
+
+// The Share button's picker while we are not sharing: a screen or a window (the desktop's own
+// dialog then lists them), and how the picture is sent. A start sends `share` with the choice
+// (`ShareOptions::parse`).
+export component SharePicker inherits Rectangle {
+    in property <Tokens> c: Theme.call;
+    width: 280px;
+    height: card.preferred-height;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: root.c.border;
+    background: root.c.surface;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: Fixed.black-80;
+    accessible-role: list;
+    accessible-label: "Share";
+    pure function arg(source: string) -> string {
+        return CallStore.share-motion ? source + " motion" : source;
+    }
+    card := VerticalLayout {
+        padding: 6px;
+        spacing: 2px;
+        Text {
+            text: "Share";
+            color: root.c.fg-subtle;
+            font-size: 12px * Theme.font-scale;
+            height: 24px;
+            vertical-alignment: center;
+        }
+        MenuItem { c: root.c; variant: MenuItemVariant.share;
+            label: "Screen";
+            clicked => {
+                CallStore.command("share", root.arg("screen"));
+                CallStore.menu = "";
+            }
+        }
+        MenuItem { c: root.c; variant: MenuItemVariant.share;
+            label: "Window";
+            clicked => {
+                CallStore.command("share", root.arg("window"));
+                CallStore.menu = "";
+            }
+        }
+        // The options below are kept for the next start. The "Include computer sound" row
+        // (feat/w1-audio) goes here, as a `MenuItemVariant.list` row like the one under it.
+        MenuItem { c: root.c; variant: MenuItemVariant.list;
+            label: "Optimize for motion and video";
+            checked: CallStore.share-motion;
+            clicked => { CallStore.share-motion = !CallStore.share-motion; }
         }
     }
 }

@@ -39,7 +39,8 @@ pub enum CallCmd {
     /// A click on a person's tile or a People panel row: their profile card opens over the call
     /// (an MRI).
     PersonCard(String),
-    ToggleShare,
+    /// Share / Stop sharing; the options are what the Share picker chose (used when it starts).
+    ToggleShare(ShareOptions),
     ToggleCamera,
     /// The pre-join camera switch.
     PrejoinCamera(bool),
@@ -123,7 +124,7 @@ impl CallCmd {
             "invite" if !arg.is_empty() => CallCmd::Invite(arg.into()),
             "transfer" if !arg.is_empty() => CallCmd::Transfer(arg.into()),
             "person-card" if !arg.is_empty() => CallCmd::PersonCard(arg.into()),
-            "share" => CallCmd::ToggleShare,
+            "share" => CallCmd::ToggleShare(ShareOptions::parse(arg)?),
             "camera" => CallCmd::ToggleCamera,
             "prejoin-camera" => CallCmd::PrejoinCamera(arg == "on"),
             "camera-device" => CallCmd::CameraDevice(arg.parse().ok()?),
