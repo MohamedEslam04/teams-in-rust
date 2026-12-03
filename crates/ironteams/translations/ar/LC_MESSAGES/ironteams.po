@@ -3500,3 +3500,1270 @@ msgstr "إخفاء التفاصيل"
 msgid "Copy details"
 msgstr "نسخ التفاصيل"
 
+# Main shell, chat, composer, Calls page, participants and dialogs of area B (ui audit 2026-12-03).
+
+msgid "Store"
+msgstr "المتجر"
+
+msgid "More"
+msgstr "المزيد"
+
+msgid "More apps"
+msgstr "المزيد من التطبيقات"
+
+msgid "Pick a channel"
+msgstr "اختر قناة"
+
+msgid "Video calls aren't available in IronTeams yet."
+msgstr "مكالمات الفيديو غير متوفرة في IronTeams بعد."
+
+msgid "Hide chat"
+msgstr "إخفاء الدردشة"
+
+msgid "Loop paragraph"
+msgstr "فقرة Loop"
+
+msgid "Delete Loop paragraph"
+msgstr "حذف فقرة Loop"
+
+msgid "Add a title"
+msgstr "إضافة عنوان"
+
+msgid "Add some text"
+msgstr "إضافة بعض النص"
+
+msgid "Column {}"
+msgstr "العمود {}"
+
+msgid "List item"
+msgstr "عنصر قائمة"
+
+msgid "Checklist item"
+msgstr "عنصر قائمة اختيار"
+
+msgid "Task"
+msgstr "مهمة"
+
+msgid "Assigned to"
+msgstr "تم التعيين إلى"
+
+msgid "Due date"
+msgstr "تاريخ الاستحقاق"
+
+msgid "Option"
+msgstr "خيار"
+
+msgid "Vote for option {}"
+msgstr "التصويت للخيار {}"
+
+msgid "Add row"
+msgstr "إضافة صف"
+
+msgid "+ Add row"
+msgstr "+ إضافة صف"
+
+msgid "Bulleted list"
+msgstr "قائمة نقطية"
+
+msgid "Checklist"
+msgstr "قائمة اختيار"
+
+msgid "Task list"
+msgstr "قائمة مهام"
+
+msgid "Voting table"
+msgstr "جدول تصويت"
+
+msgid "Sent as a formatted message: live Loop components need Microsoft Loop."
+msgstr "سيتم الإرسال كرسالة منسّقة: مكونات Loop المباشرة تحتاج إلى Microsoft Loop."
+
+msgid "Copy image"
+msgstr "نسخ الصورة"
+
+msgid "Image {}"
+msgstr "الصورة {}"
+
+msgid "Open in Browser"
+msgstr "فتح في المستعرض"
+
+msgid "Open file"
+msgstr "فتح الملف"
+
+msgid "Download file"
+msgstr "تنزيل الملف"
+
+msgid "Copy file link"
+msgstr "نسخ ارتباط الملف"
+
+msgid "Share file"
+msgstr "مشاركة الملف"
+
+msgid "Translation settings"
+msgstr "إعدادات الترجمة"
+
+msgid "Create a task"
+msgstr "إنشاء مهمة"
+
+msgid "Sending to ElevenLabs… {}%"
+msgstr "جارٍ الإرسال إلى ElevenLabs… {}%"
+
+msgid "Transcribing…"
+msgstr "جارٍ النسخ…"
+
+msgid "Show ElevenLabs' transcript"
+msgstr "إظهار نص ElevenLabs"
+
+msgid "Show Whisper's transcript"
+msgstr "إظهار نص Whisper"
+
+msgid "Show Teams' transcript"
+msgstr "إظهار نص Teams"
+
+msgid "Teams' transcript. It may miss words, English words inside Arabic in particular."
+msgstr "نص Teams. قد تفوته بعض الكلمات، خاصةً الكلمات الإنجليزية داخل النص العربي."
+
+msgid "Transcribing, {}%"
+msgstr "جارٍ النسخ، {}%"
+
+msgid "ElevenLabs transcript. May contain errors."
+msgstr "نص ElevenLabs. قد يحتوي على أخطاء."
+
+msgid "Automatic transcript, made on this device, may contain errors"
+msgstr "نص تلقائي أُنشئ على هذا الجهاز، وقد يحتوي على أخطاء"
+
+msgid "Whisper was unsure about this message. Check it against the audio."
+msgstr "لم يكن Whisper متأكدًا من هذه الرسالة. قارنها بالتسجيل الصوتي."
+
+msgid "No speech found"
+msgstr "لم يتم العثور على كلام"
+
+msgid "Waiting…"
+msgstr "في الانتظار…"
+
+msgid "Transcribe"
+msgstr "نسخ إلى نص"
+
+msgid "Set up transcription"
+msgstr "إعداد النسخ إلى نص"
+
+msgid "Transcribe again with Whisper"
+msgstr "النسخ مرة أخرى باستخدام Whisper"
+
+msgid "Transcribe again with ElevenLabs"
+msgstr "النسخ مرة أخرى باستخدام ElevenLabs"
+
+msgid "Whisper's text will replace the current text."
+msgstr "سيحل نص Whisper محل النص الحالي."
+
+msgid "ElevenLabs' text will replace the current text."
+msgstr "سيحل نص ElevenLabs محل النص الحالي."
+
+msgid "Replace"
+msgstr "استبدال"
+
+msgid "{} unread in other accounts"
+msgstr "{} غير مقروءة في حسابات أخرى"
+
+msgid "All posts"
+msgstr "كل المنشورات"
+
+msgid "My posts"
+msgstr "منشوراتي"
+
+msgid "Posts by {}"
+msgstr "منشورات {}"
+
+msgid "No posts by you yet"
+msgstr "لا توجد منشورات منك بعد"
+
+msgid "No posts by {} yet"
+msgstr "لا توجد منشورات من {} بعد"
+
+msgid "1 reply from {}"
+msgstr "رد واحد من {}"
+
+msgid "{} replies from {}"
+msgstr "{} من الردود من {}"
+
+msgid "{} replies from {} and {}"
+msgstr "{} من الردود من {} و{}"
+
+msgid "{} replies from {}, {} and others"
+msgstr "{} من الردود من {} و{} وآخرين"
+
+msgid "Close thread"
+msgstr "إغلاق السلسلة"
+
+msgid "No replies yet"
+msgstr "لا توجد ردود بعد"
+
+msgid "Filter posts"
+msgstr "تصفية المنشورات"
+
+msgid "Show all posts"
+msgstr "إظهار كل المنشورات"
+
+msgid "Load older posts"
+msgstr "تحميل المنشورات الأقدم"
+
+msgid "Everyone in the chat sees the tab. Adding tabs to chats is not tried yet in IronTeams, so Teams may refuse it."
+msgstr "يرى الجميع في الدردشة علامة التبويب. لم تتم تجربة إضافة علامات التبويب إلى الدردشات في IronTeams بعد، لذا قد يرفضها Teams."
+
+msgid "More channel options"
+msgstr "المزيد من خيارات القناة"
+
+msgid "Create and share content"
+msgstr "إنشاء المحتوى ومشاركته"
+
+msgid "Discover"
+msgstr "اكتشاف"
+
+msgid "Discover: popular posts from your teams"
+msgstr "اكتشاف: المنشورات الشائعة من فرقك"
+
+msgid "Private"
+msgstr "خاصة"
+
+msgid "Back to the chat list"
+msgstr "العودة إلى قائمة الدردشات"
+
+msgid "Storyline"
+msgstr "Storyline"
+
+msgid "Record video clip"
+msgstr "تسجيل مقطع فيديو"
+
+msgid "Earlier day"
+msgstr "يوم سابق"
+
+msgid "Choose a date"
+msgstr "اختر تاريخًا"
+
+msgid "Later day"
+msgstr "يوم لاحق"
+
+msgid "Time"
+msgstr "الوقت"
+
+msgid "hour"
+msgstr "ساعة"
+
+msgid "minute"
+msgstr "دقيقة"
+
+msgid "Not a time. Try 8:35 PM or 20:35."
+msgstr "هذا ليس وقتًا صحيحًا. جرّب 8:35 م أو 20:35."
+
+msgid "Sends {}"
+msgstr "يُرسل {}"
+
+msgid "Previous month"
+msgstr "الشهر السابق"
+
+msgid "Next month"
+msgstr "الشهر التالي"
+
+msgid "Up to 60 days ahead."
+msgstr "حتى 60 يومًا مقدمًا."
+
+msgid "Dictate: speak to type (Ctrl+Shift+S)"
+msgstr "الإملاء: تحدّث لتكتب (Ctrl+Shift+S)"
+
+msgid "Nothing is pinned. To pin a message, open its … menu and choose Pin for everyone."
+msgstr "لا يوجد شيء مثبّت. لتثبيت رسالة، افتح القائمة … الخاصة بها واختر «تثبيت للجميع»."
+
+msgid "Starting dictation…"
+msgstr "جارٍ بدء الإملاء…"
+
+msgid "ElevenLabs failed: using Whisper on this computer…"
+msgstr "فشل ElevenLabs: جارٍ استخدام Whisper على هذا الكمبيوتر…"
+
+msgid "Finishing: 1 part left"
+msgstr "جارٍ الإنهاء: بقي جزء واحد"
+
+msgid "Finishing: {} parts left"
+msgstr "جارٍ الإنهاء: بقي {} من الأجزاء"
+
+msgid "Listening"
+msgstr "جارٍ الاستماع"
+
+msgid "Dictation"
+msgstr "الإملاء"
+
+msgid "Dictation status"
+msgstr "حالة الإملاء"
+
+msgid "Speak, then press Ctrl+Shift+S: the text goes into the box. Esc cancels."
+msgstr "تحدّث، ثم اضغط Ctrl+Shift+S: سيظهر النص في المربع. يؤدي Esc إلى الإلغاء."
+
+msgid "Dictated text"
+msgstr "النص المُملى"
+
+msgid "Some of this may be wrong: check it before you send."
+msgstr "قد يكون بعض هذا النص خاطئًا: تحقق منه قبل الإرسال."
+
+msgid "Cancel dictation (Esc)"
+msgstr "إلغاء الإملاء (Esc)"
+
+msgid "Turn off notifications"
+msgstr "إيقاف تشغيل الإعلامات"
+
+msgid "Notify when available"
+msgstr "إعلامي عند التوفر"
+
+msgid "Manage apps"
+msgstr "إدارة التطبيقات"
+
+msgid "Set workflows"
+msgstr "إعداد مهام سير العمل"
+
+msgid "AI access…"
+msgstr "وصول الذكاء الاصطناعي…"
+
+msgid "‹ AI access"
+msgstr "‹ وصول الذكاء الاصطناعي"
+
+msgid "Play {}"
+msgstr "تشغيل {}"
+
+msgid "View recap"
+msgstr "عرض الملخص"
+
+msgid "↑ Jump to first"
+msgstr "↑ الانتقال إلى الأول"
+
+msgid "Loading new posts…"
+msgstr "جارٍ تحميل المنشورات الجديدة…"
+
+msgid "Loading new messages…"
+msgstr "جارٍ تحميل الرسائل الجديدة…"
+
+msgid "Call in progress, {}"
+msgstr "مكالمة جارية، {}"
+
+msgid "Call in progress"
+msgstr "مكالمة جارية"
+
+msgid "Who is in the call"
+msgstr "من في المكالمة"
+
+msgid "In this call"
+msgstr "في هذه المكالمة"
+
+msgid "and {} more"
+msgstr "و{} آخرين"
+
+msgid "Folder"
+msgstr "مجلد"
+
+msgid "Private channel"
+msgstr "قناة خاصة"
+
+msgid "Team picture"
+msgstr "صورة الفريق"
+
+msgid "Chat list options"
+msgstr "خيارات قائمة الدردشات"
+
+msgid "Fewer filters"
+msgstr "عوامل تصفية أقل"
+
+msgid "More filters"
+msgstr "المزيد من عوامل التصفية"
+
+msgid "You are not in any community."
+msgstr "لست عضوًا في أي مجتمع."
+
+msgid "Customize view"
+msgstr "تخصيص العرض"
+
+msgid "Your communities"
+msgstr "مجتمعاتك"
+
+msgid "Clear search"
+msgstr "مسح البحث"
+
+msgid "Feedback"
+msgstr "الملاحظات"
+
+msgid "Get the mobile app"
+msgstr "الحصول على تطبيق الهاتف المحمول"
+
+msgid "Starting microphone…"
+msgstr "جارٍ تشغيل الميكروفون…"
+
+msgid "Notice"
+msgstr "تنبيه"
+
+msgid "New chat options"
+msgstr "خيارات الدردشة الجديدة"
+
+msgid "Meet now"
+msgstr "الاجتماع الآن"
+
+msgid "See new posts at the top"
+msgstr "عرض المنشورات الجديدة في الأعلى"
+
+msgid "Edit channel"
+msgstr "تحرير القناة"
+
+msgid "Get email address"
+msgstr "الحصول على عنوان البريد الإلكتروني"
+
+msgid "Workflows"
+msgstr "مهام سير العمل"
+
+msgid "Delete channel"
+msgstr "حذف القناة"
+
+msgid "Delete {}? You can restore it for 21 days."
+msgstr "هل تريد حذف {}؟ يمكنك استعادتها خلال 21 يومًا."
+
+msgid "Call"
+msgstr "اتصال"
+
+msgid "Type a name above, then star the person."
+msgstr "اكتب اسمًا في الأعلى، ثم ضع نجمة على الشخص."
+
+msgid "View contacts"
+msgstr "عرض جهات الاتصال"
+
+msgid "Unknown: IronTeams can't read it yet"
+msgstr "غير معروف: لا يستطيع IronTeams قراءته بعد"
+
+msgid "{} is coming soon for Teams (free)"
+msgstr "{} قريبًا في Teams (المجاني)"
+
+msgid "Teams free has it, but IronTeams does not do it for a personal account yet. Chats work now."
+msgstr "يتوفر هذا في Teams المجاني، لكن IronTeams لا يدعمه للحساب الشخصي بعد. الدردشات تعمل الآن."
+
+msgid "AI access: resume"
+msgstr "وصول الذكاء الاصطناعي: استئناف"
+
+msgid "AI access: pause"
+msgstr "وصول الذكاء الاصطناعي: إيقاف مؤقت"
+
+msgid "AI access: review"
+msgstr "وصول الذكاء الاصطناعي: مراجعة"
+
+msgid "AI access: connect an AI app"
+msgstr "وصول الذكاء الاصطناعي: توصيل تطبيق ذكاء اصطناعي"
+
+msgid "Posting to Storyline isn't available yet"
+msgstr "النشر في Storyline غير متوفر بعد"
+
+msgid "Followers"
+msgstr "المتابِعون"
+
+msgid "Following"
+msgstr "المتابَعون"
+
+msgid "Share thoughts…"
+msgstr "شارك أفكارك…"
+
+msgid "Discussion"
+msgstr "مناقشة"
+
+msgid "Question"
+msgstr "سؤال"
+
+msgid "Praise"
+msgstr "إشادة"
+
+msgid "Poll"
+msgstr "استطلاع"
+
+msgid "Loading posts…"
+msgstr "جارٍ تحميل المنشورات…"
+
+msgid "Recent Viva Engage posts by {}"
+msgstr "أحدث منشورات Viva Engage من {}"
+
+msgid "No posts yet."
+msgstr "لا توجد منشورات بعد."
+
+msgid "Call settings"
+msgstr "إعدادات المكالمات"
+
+msgid "Add a subject (optional)"
+msgstr "إضافة موضوع (اختياري)"
+
+msgid "Subject"
+msgstr "الموضوع"
+
+msgid "Website address"
+msgstr "عنوان موقع الويب"
+
+msgid "Use a secure address that starts with https://"
+msgstr "استخدم عنوانًا آمنًا يبدأ بـ https://"
+
+msgid "A name can't use these characters: {}"
+msgstr "لا يمكن أن يحتوي الاسم على هذه الأحرف: {}"
+
+msgid "Add people"
+msgstr "إضافة أشخاص"
+
+msgid "People ({})"
+msgstr "الأشخاص ({})"
+
+msgid "Search people"
+msgstr "البحث عن أشخاص"
+
+msgid "Don't include chat history"
+msgstr "عدم تضمين محفوظات الدردشة"
+
+msgid "Include history from the past days"
+msgstr "تضمين المحفوظات من الأيام الماضية"
+
+msgid "1 day"
+msgstr "يوم واحد"
+
+msgid "7 days"
+msgstr "7 أيام"
+
+msgid "30 days"
+msgstr "30 يومًا"
+
+msgid "90 days"
+msgstr "90 يومًا"
+
+msgid "Include all chat history"
+msgstr "تضمين كل محفوظات الدردشة"
+
+msgid "Add {}"
+msgstr "إضافة {}"
+
+msgid "Change group photo"
+msgstr "تغيير صورة المجموعة"
+
+msgid "Remove group photo"
+msgstr "إزالة صورة المجموعة"
+
+msgid "Leave this chat?"
+msgstr "هل تريد مغادرة هذه الدردشة؟"
+
+msgid "You will no longer get its messages or see its history."
+msgstr "لن تصلك رسائلها بعد الآن ولن ترى محفوظاتها."
+
+msgid "Leave chat"
+msgstr "مغادرة الدردشة"
+
+msgid "For example 2026-03-12"
+msgstr "مثال: 2026-03-12"
+
+msgid "Type the date as year-month-day, for example 2026-03-12."
+msgstr "اكتب التاريخ بالشكل سنة-شهر-يوم، مثل 2026-03-12."
+
+msgid "Installed"
+msgstr "مثبّت"
+
+# OneDrive, Store, Calendar view, Activity and Teams page (ui audit 2026-12-03).
+
+msgid "New link"
+msgstr "رابط جديد"
+
+msgid "Home"
+msgstr "الصفحة الرئيسية"
+
+msgid "My files"
+msgstr "ملفاتي"
+
+msgid "Shared by you"
+msgstr "تمت مشاركتها بواسطتك"
+
+msgid "Libraries"
+msgstr "المكتبات"
+
+msgid "Recycle bin"
+msgstr "سلة المحذوفات"
+
+msgid "Browse files by"
+msgstr "استعراض الملفات حسب"
+
+msgid "People"
+msgstr "الأشخاص"
+
+msgid "Media"
+msgstr "الوسائط"
+
+msgid "Quick access"
+msgstr "الوصول السريع"
+
+msgid "Sync"
+msgstr "مزامنة"
+
+msgid "List view"
+msgstr "عرض القائمة"
+
+msgid "Grid view"
+msgstr "عرض الشبكة"
+
+msgid "Search OneDrive and SharePoint"
+msgstr "البحث في OneDrive وSharePoint"
+
+msgid "Search files"
+msgstr "البحث في الملفات"
+
+msgid "New"
+msgstr "جديد"
+
+msgid "Upload"
+msgstr "تحميل"
+
+msgid "Move to"
+msgstr "نقل إلى"
+
+msgid "Copy to"
+msgstr "نسخ إلى"
+
+msgid "Restore"
+msgstr "استعادة"
+
+msgid "Delete forever"
+msgstr "حذف نهائي"
+
+msgid "{} selected"
+msgstr "تم تحديد {}"
+
+msgid "Clear selection"
+msgstr "مسح التحديد"
+
+msgid "Sort"
+msgstr "فرز"
+
+msgid "Group by"
+msgstr "تجميع حسب"
+
+msgid "Filter by name or person"
+msgstr "التصفية حسب الاسم أو الشخص"
+
+msgid "For you"
+msgstr "لك"
+
+msgid "Sort by Name"
+msgstr "الفرز حسب الاسم"
+
+msgid "Sort by Modified"
+msgstr "الفرز حسب تاريخ التعديل"
+
+msgid "Deleted"
+msgstr "تاريخ الحذف"
+
+msgid "Modified"
+msgstr "تاريخ التعديل"
+
+msgid "Sort by Modified by"
+msgstr "الفرز حسب المُعدِّل"
+
+msgid "Deleted by"
+msgstr "تم الحذف بواسطة"
+
+msgid "Modified by"
+msgstr "تم التعديل بواسطة"
+
+msgid "Sort by Size"
+msgstr "الفرز حسب الحجم"
+
+msgid "Size"
+msgstr "الحجم"
+
+msgid "Location"
+msgstr "الموقع"
+
+msgid "Loading..."
+msgstr "جارٍ التحميل..."
+
+msgid "No files match the filter"
+msgstr "لا توجد ملفات تطابق عامل التصفية"
+
+msgid "The recycle bin is empty"
+msgstr "سلة المحذوفات فارغة"
+
+msgid "Nothing here yet"
+msgstr "لا يوجد شيء هنا بعد"
+
+msgid "1 item"
+msgstr "عنصر واحد"
+
+msgid "{} items"
+msgstr "{} عنصر"
+
+msgid "Status {}"
+msgstr "الحالة: {}"
+
+msgid "Load more"
+msgstr "تحميل المزيد"
+
+msgid "Untitled folder"
+msgstr "مجلد بلا عنوان"
+
+msgid "Visio drawing"
+msgstr "رسم Visio"
+
+msgid "OneNote notebook"
+msgstr "دفتر ملاحظات OneNote"
+
+msgid "New OneNote notebook"
+msgstr "دفتر ملاحظات OneNote جديد"
+
+msgid "Untitled notebook"
+msgstr "دفتر ملاحظات بلا عنوان"
+
+msgid "Forms survey"
+msgstr "استبيان Forms"
+
+msgid "Link"
+msgstr "ارتباط"
+
+msgid "Markdown document"
+msgstr "مستند Markdown"
+
+msgid "Text document"
+msgstr "مستند نصي"
+
+msgid "Files upload"
+msgstr "تحميل ملفات"
+
+msgid "Folder upload"
+msgstr "تحميل مجلد"
+
+msgid "Open in IronTeams"
+msgstr "فتح في IronTeams"
+
+msgid "Open in desktop app"
+msgstr "فتح في تطبيق سطح المكتب"
+
+msgid "Open location"
+msgstr "فتح الموقع"
+
+msgid "Add shortcut"
+msgstr "إضافة اختصار"
+
+msgid "Version history"
+msgstr "محفوظات الإصدارات"
+
+msgid "Details"
+msgstr "التفاصيل"
+
+msgid "Sort by {} (ascending)"
+msgstr "الفرز حسب {} (تصاعدي)"
+
+msgid "Sort by {} (descending)"
+msgstr "الفرز حسب {} (تنازلي)"
+
+msgid "Sort by {}"
+msgstr "الفرز حسب {}"
+
+msgid "None"
+msgstr "بلا"
+
+msgid "Group by {}"
+msgstr "التجميع حسب {}"
+
+msgid "Web address"
+msgstr "عنوان الويب"
+
+msgid "OK"
+msgstr "موافق"
+
+msgid "Delete forever?"
+msgstr "هل تريد الحذف نهائيًا؟"
+
+msgid "This removes 1 item for good. You cannot get them back."
+msgstr "سيؤدي هذا إلى إزالة عنصر واحد نهائيًا. لا يمكنك استرجاعه."
+
+msgid "This removes {} items for good. You cannot get them back."
+msgstr "سيؤدي هذا إلى إزالة {} عنصر نهائيًا. لا يمكنك استرجاعها."
+
+msgid "Yes, delete forever"
+msgstr "نعم، احذف نهائيًا"
+
+msgid "Choose this folder"
+msgstr "اختيار هذا المجلد"
+
+msgid "Select"
+msgstr "تحديد"
+
+msgid "Version history: {}"
+msgstr "محفوظات الإصدارات: {}"
+
+msgid "Version {}"
+msgstr "الإصدار {}"
+
+msgid "{} (current)"
+msgstr "{} (الحالي)"
+
+msgid "Restore {}"
+msgstr "استعادة {}"
+
+msgid "No earlier versions."
+msgstr "لا توجد إصدارات أقدم."
+
+msgid "File content"
+msgstr "محتوى الملف"
+
+msgid "Page {} of {}"
+msgstr "الصفحة {} من {}"
+
+msgid "Previous page"
+msgstr "الصفحة السابقة"
+
+msgid "Next page"
+msgstr "الصفحة التالية"
+
+msgid "{} · version {}"
+msgstr "{} · الإصدار {}"
+
+msgid "Add to another place"
+msgstr "إضافة إلى مكان آخر"
+
+msgid "Update"
+msgstr "تحديث"
+
+msgid "Pin to app bar"
+msgstr "تثبيت في شريط التطبيقات"
+
+msgid "Unpin from app bar"
+msgstr "إلغاء التثبيت من شريط التطبيقات"
+
+msgid "Previous screenshot"
+msgstr "لقطة الشاشة السابقة"
+
+msgid "Screenshot {} of {}"
+msgstr "لقطة الشاشة {} من {}"
+
+msgid "Next screenshot"
+msgstr "لقطة الشاشة التالية"
+
+msgid "Works in"
+msgstr "يعمل في"
+
+msgid "Not stated"
+msgstr "غير محدد"
+
+msgid "Categories"
+msgstr "الفئات"
+
+msgid "Installs"
+msgstr "عمليات التثبيت"
+
+msgid "Teams does not show install counts to this client."
+msgstr "لا يعرض Teams أعداد عمليات التثبيت لهذا العميل."
+
+msgid "Device access"
+msgstr "الوصول إلى الجهاز"
+
+msgid "Asks for: {}. Change this in Store settings."
+msgstr "يطلب: {}. يمكنك تغيير ذلك من إعدادات المتجر."
+
+msgid "Permissions"
+msgstr "الأذونات"
+
+msgid "Resource-specific consent: {}"
+msgstr "موافقة خاصة بالمورد: {}"
+
+msgid "Privacy policy"
+msgstr "سياسة الخصوصية"
+
+msgid "Terms of use"
+msgstr "شروط الاستخدام"
+
+msgid "Manage your apps"
+msgstr "إدارة تطبيقاتك"
+
+msgid "You have no apps installed."
+msgstr "لا توجد تطبيقات مثبتة لديك."
+
+msgid "Update available"
+msgstr "تحديث متاح"
+
+msgid "Up to date"
+msgstr "محدّث"
+
+msgid "Store settings"
+msgstr "إعدادات المتجر"
+
+msgid "App permissions. An app that is not allowed here cannot use the camera, location, notifications or external links. They are kept on this computer."
+msgstr "أذونات التطبيقات. لا يمكن لتطبيق غير مسموح له هنا استخدام الكاميرا أو الموقع أو الإشعارات أو الارتباطات الخارجية. يتم حفظها على هذا الكمبيوتر."
+
+msgid "None of your apps asks for device access."
+msgstr "لا يطلب أي من تطبيقاتك الوصول إلى الجهاز."
+
+msgid "Allowed"
+msgstr "مسموح"
+
+msgid "Blocked"
+msgstr "محظور"
+
+msgid "Search for agents and apps"
+msgstr "البحث عن الوكلاء والتطبيقات"
+
+msgid "Search the Store"
+msgstr "البحث في المتجر"
+
+msgid "Featured"
+msgstr "المميزة"
+
+msgid "Personal"
+msgstr "شخصي"
+
+msgid "Team"
+msgstr "الفريق"
+
+msgid "Meeting"
+msgstr "الاجتماع"
+
+msgid "Type"
+msgstr "النوع"
+
+msgid "Apps and agents"
+msgstr "التطبيقات والوكلاء"
+
+msgid "Apps"
+msgstr "التطبيقات"
+
+msgid "Agents"
+msgstr "الوكلاء"
+
+msgid "Popular on Teams"
+msgstr "الأكثر شيوعًا في Teams"
+
+msgid "See all"
+msgstr "عرض الكل"
+
+msgid "Loading the Store…"
+msgstr "جارٍ تحميل المتجر…"
+
+msgid "Built for your org"
+msgstr "مصممة لمؤسستك"
+
+msgid "Office"
+msgstr "المكتب"
+
+msgid "Work location for {}"
+msgstr "موقع العمل ليوم {}"
+
+msgid "New event on {}"
+msgstr "حدث جديد في {}"
+
+msgid "Declined."
+msgstr "تم الرفض."
+
+msgid "Move to {}"
+msgstr "النقل إلى {}"
+
+msgid "+{} more"
+msgstr "+{} أخرى"
+
+msgid "Calendars"
+msgstr "التقاويم"
+
+msgid "Show all"
+msgstr "إظهار الكل"
+
+msgid "Calendar {}"
+msgstr "التقويم {}"
+
+msgid "Add calendar ▾"
+msgstr "إضافة تقويم ▾"
+
+msgid "Day"
+msgstr "يوم"
+
+msgid "Work week"
+msgstr "أسبوع العمل"
+
+msgid "Week"
+msgstr "أسبوع"
+
+msgid "Month"
+msgstr "شهر"
+
+msgid "Split view"
+msgstr "عرض مقسّم"
+
+msgid "New event ▾"
+msgstr "حدث جديد ▾"
+
+msgid "Starts a Teams meeting right away and gives you the link."
+msgstr "يبدأ اجتماع Teams فورًا ويمنحك الرابط."
+
+msgid "Meeting title (optional)"
+msgstr "عنوان الاجتماع (اختياري)"
+
+msgid "Start meeting"
+msgstr "بدء الاجتماع"
+
+msgid "Join with an ID"
+msgstr "الانضمام باستخدام معرّف"
+
+msgid "Join with a meeting ID"
+msgstr "الانضمام باستخدام معرّف الاجتماع"
+
+msgid "Type the meeting ID and the passcode from the invitation, or paste a meeting link."
+msgstr "اكتب معرّف الاجتماع ورمز المرور من الدعوة، أو الصق ارتباط الاجتماع."
+
+msgid "Meeting ID or link"
+msgstr "معرّف الاجتماع أو الارتباط"
+
+msgid "Passcode"
+msgstr "رمز المرور"
+
+msgid "Time scale"
+msgstr "المقياس الزمني"
+
+msgid "{} min"
+msgstr "{} د"
+
+msgid "Days"
+msgstr "الأيام"
+
+msgid "Show the calendar pane"
+msgstr "إظهار جزء التقويم"
+
+msgid "Hide the calendar pane"
+msgstr "إخفاء جزء التقويم"
+
+msgid "New ▾"
+msgstr "جديد ▾"
+
+msgid "New event"
+msgstr "حدث جديد"
+
+msgid "Previous"
+msgstr "السابق"
+
+msgid "Next"
+msgstr "التالي"
+
+msgid "Pick dates"
+msgstr "اختيار التواريخ"
+
+msgid "Filter ●"
+msgstr "تصفية ●"
+
+msgid "Filter"
+msgstr "تصفية"
+
+msgid "Views ▾"
+msgstr "طرق العرض ▾"
+
+msgid "View: {}"
+msgstr "العرض: {}"
+
+msgid "Meet now ▾"
+msgstr "اجتماع الآن ▾"
+
+msgid "Meet now menu"
+msgstr "قائمة اجتماع الآن"
+
+msgid "Saved views…"
+msgstr "طرق العرض المحفوظة…"
+
+msgid "{}, unread"
+msgstr "{}، غير مقروء"
+
+msgid "Search activity"
+msgstr "البحث في النشاط"
+
+msgid "@Mentions"
+msgstr "@الإشارات"
+
+msgid "Tag mentions"
+msgstr "إشارات العلامات"
+
+msgid "Loading activity"
+msgstr "جارٍ تحميل النشاط"
+
+msgid "No activity yet"
+msgstr "لا يوجد نشاط بعد"
+
+msgid "Nothing matches"
+msgstr "لا شيء يطابق"
+
+msgid "Select an item to preview it"
+msgstr "حدد عنصرًا لمعاينته"
+
+msgid "Go to channel"
+msgstr "الانتقال إلى القناة"
+
+msgid "Go to chat"
+msgstr "الانتقال إلى الدردشة"
+
+msgid "Reply in thread"
+msgstr "الرد في سلسلة الرسائل"
+
+msgid "Hidden"
+msgstr "مخفي"
+
+msgid "Pinned"
+msgstr "مثبّت"
+
+msgid "Archived"
+msgstr "مؤرشف"
+
+msgid "{} people"
+msgstr "{} شخص"
+
+msgid "{} channels"
+msgstr "{} قناة"
+
+msgid "1 person"
+msgstr "شخص واحد"
+
+msgid "1 channel"
+msgstr "قناة واحدة"
+
+msgid "Search public teams"
+msgstr "البحث في الفرق العامة"
+
+msgid "Join with a code"
+msgstr "الانضمام باستخدام رمز"
+
+msgid "No teams to show. Search for a public team by name."
+msgstr "لا توجد فرق لعرضها. ابحث عن فريق عام بالاسم."
+
+msgid "Join team"
+msgstr "الانضمام إلى الفريق"
+
+msgid "Request to join"
+msgstr "طلب الانضمام"
+
+msgid "Cancel request"
+msgstr "إلغاء الطلب"
+
+msgid "You have no pending join requests."
+msgstr "ليس لديك طلبات انضمام معلقة."
+
+msgid "{} wants to join {}"
+msgstr "يريد {} الانضمام إلى {}"
+
+msgid "wants to join {}"
+msgstr "يريد الانضمام إلى {}"
+
+msgid "Waiting for the owners"
+msgstr "بانتظار المالكين"
+
+msgid "{} members"
+msgstr "{} عضو"
+
+msgid "company-wide"
+msgstr "على مستوى الشركة"
+
+msgid "Back to communities"
+msgstr "العودة إلى المجتمعات"
+
+msgid "Read only here. Reply in the browser."
+msgstr "للقراءة فقط هنا. ردّ من المتصفح."
+
+msgid "{} replied"
+msgstr "ردّ {}"
+
+msgid "Show older posts"
+msgstr "إظهار المنشورات الأقدم"
+
+msgid "Create team  ▾"
+msgstr "إنشاء فريق  ▾"
+
+msgid "Pending invites"
+msgstr "الدعوات المعلقة"
+
+msgid "Analytics"
+msgstr "التحليلات"
+
+msgid "Teams you own"
+msgstr "الفرق التي تملكها"
+
+msgid "Member of"
+msgstr "عضو في"
+
+msgid "Guest in"
+msgstr "ضيف في"
+
+msgid "Search teams"
+msgstr "البحث في الفرق"
+
+msgid "Z to A"
+msgstr "من ي إلى أ"
+
+msgid "Most people"
+msgstr "الأكثر أعضاءً"
+
+msgid "Most channels"
+msgstr "الأكثر قنوات"
+
+msgid "Sort: {}"
+msgstr "الفرز: {}"
+
+msgid "Loading your teams"
+msgstr "جارٍ تحميل فرقك"
+
+msgid "No teams match."
+msgstr "لا توجد فرق مطابقة."
+
+msgid "New team"
+msgstr "فريق جديد"
+
+msgid "Join a team with a code"
+msgstr "الانضمام إلى فريق باستخدام رمز"
+
+msgid "Discover public teams"
+msgstr "استكشاف الفرق العامة"
+
+msgid "Join communities"
+msgstr "الانضمام إلى مجتمعات"
+
+msgid "Add members"
+msgstr "إضافة أعضاء"
+
+msgid "Manage channel"
+msgstr "إدارة القناة"
+
+msgid "Manage channel tags"
+msgstr "إدارة علامات القناة"
+
+msgid "Show for everyone automatically"
+msgstr "إظهار للجميع تلقائيًا"
+
+msgid "Stop showing for everyone"
+msgstr "إيقاف الإظهار للجميع"
+
+msgid "Leave {}?"
+msgstr "هل تريد مغادرة {}؟"
+
+msgid "Restore from the archive"
+msgstr "استعادة من الأرشيف"
+
+msgid "Archive channel"
+msgstr "أرشفة القناة"
+
+msgid "Restore {}?"
+msgstr "هل تريد استعادة {}؟"
+
+msgid "Archive {}?"
+msgstr "هل تريد أرشفة {}؟"
+
+msgid "Group {}"
+msgstr "المجموعة {}"
+
+msgid "Select {}"
+msgstr "تحديد {}"
+
+msgid "Remove from favorites {}"
+msgstr "إزالة {} من المفضلة"
+
+msgid "Add to favorites {}"
+msgstr "إضافة {} إلى المفضلة"
+
+msgid "For you {}"
+msgstr "لك: {}"
+
+msgid "Current section"
+msgstr "القسم الحالي"
+
+msgid "Breadcrumb {}"
+msgstr "مسار التنقل {}"
+
+msgid "Current folder"
+msgstr "المجلد الحالي"
+
