@@ -41,8 +41,12 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # A cold build of the workspace takes over an hour on a macOS runner.
-    timeout-minutes: 120
+    # The GUI crate (192k lines of Rust, 44k of Slint) alone took over 95 minutes to build its tests
+    # on macos-latest (3 cores, 7 GB) and over 100 on a cold cache; Windows needs about 55.
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
     steps:
       # Fixtures and include_str! files must keep LF line endings on Windows.
       - run: git config --global core.autocrlf false
@@ -55,15 +59,27 @@ jobs:
           # `ci/platforms-*` branch saves too, so a rerun after a fix skips the hour-long macOS build.
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/ci/platforms-') }}
-      # nextest runs each test in its own process and kills one that runs past the limit in
-      # .config/nextest.toml (profile ci), naming it in the log: a hang costs 3 minutes, not the
-      # step's whole limit. A cold macOS build alone takes over an hour, so it has its own step.
+      # The crates around the GUI crate first, on macOS: their results arrive in minutes, and
+      # they stay visible when the GUI crate's build below runs past its limit.
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
+      - name: Tests, all but the GUI crate (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 60
+        run: |
+          cargo test --workspace --exclude ironteams --locked --no-run
+          cargo nextest run --workspace --exclude ironteams --locked --profile ci
+      # nextest runs each test in its own process and kills one that runs past the limit in
+      # .config/nextest.toml (profile ci), naming it in the log: a hang costs 3 minutes, not the
+      # step's whole limit. The build has its own step so the log says which one stalled. A memory
+      # log every 5 minutes shows whether the GUI crate's rustc is swapping.
       - name: Build the tests
-        timeout-minutes: 100
-        run: cargo test --workspace --locked --no-run
+        timeout-minutes: 180
+        run: |
+          (while true; do date -u; ps -axo rss,etime,comm | sort -rn | head -4; sleep 300; done) &
+          trap 'kill $!' EXIT
+          cargo test --workspace --locked --no-run
       - name: Run the tests
         timeout-minutes: 30
         run: cargo nextest run --workspace --locked --profile ci
