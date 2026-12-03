@@ -42,7 +42,7 @@ Source root of the `calling` crate: native Teams calling for IronTeams. The top-
 - `diag`'s counters only grow (one call at a time); readers take differences [diag.rs].
 
 ## Side Effects
-- `ngc_trouter.rs`: POST `go.trouter.teams.microsoft.com/v4/a`, POST `teams.microsoft.com/registrar/prod/V2/registrations`, socket.io handshake and websocket with a ping every 30 s; spawns one task and aborts it on drop. Push URLs in warn logs go through `teams_proto::logsafe::url`.
+- `ngc_trouter.rs`: POST `go.trouter.teams.microsoft.com/v4/a`, POST `teams.microsoft.com/registrar/prod/V2/registrations`, socket.io handshake and websocket with a ping every 30 s; spawns one task and aborts it on drop. Push URLs in warn logs go through `teams_proto::logsafe::url`. Its connects, drops (close code and reason), retries and a 10-minute summary are logged through `teams_proto::linklog::Link` (name `calling trouter`).
 - `history.rs`: GET on the `48:calllogs` thread of the chat service, following backward links.
 - `voicemail.rs`: Graph GET, PATCH (`isRead`) and DELETE on `/me/messages`.
 - `incoming.rs`: drives `NgcClient` and `MediaSession` (attach, ringing, accept, offers); mutates the session's media leg id.

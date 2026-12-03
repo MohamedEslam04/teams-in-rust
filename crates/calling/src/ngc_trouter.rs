@@ -18,6 +18,7 @@ use std::io::Read;
 use std::time::Duration;
 use teams_proto::Client;
 use teams_proto::client_info::{CLIENT_VERSION, TROUTER_TCCV, USER_AGENT};
+use teams_proto::linklog::{Link, close_note};
 use teams_proto::trouter::{
     CONNECT_TIMEOUT, Frame, PING_EVERY, activity_event, heartbeat_reply, is_silent, parse_frame,
     registration_body, retry_after,
@@ -261,9 +262,11 @@ pub async fn run(
     tx: mpsc::UnboundedSender<NgcEvent>,
 ) {
     let mut backoff = 1u64;
+    let mut link = Link::new("calling trouter");
     loop {
         let started = tokio::time::Instant::now();
-        let reason = match connect_once(&client, &epid, &surl, &tx).await {
+        link.attempt();
+        let reason = match connect_once(&client, &epid, &surl, &tx, &mut link).await {
             Ok(()) => "closed".to_owned(),
             Err(e) => e.to_string(),
         };
@@ -271,10 +274,11 @@ pub async fn run(
         if tx.send(NgcEvent::Disconnected(reason.clone())).is_err() {
             return;
         }
-        tracing::warn!(%reason, "calling trouter disconnected");
+        link.down(&reason);
         if started.elapsed() > Duration::from_secs(120) {
             backoff = 1;
         }
+        link.retry(Duration::from_secs(backoff));
         tokio::time::sleep(Duration::from_secs(backoff)).await;
         backoff = (backoff * 2).min(60);
     }
@@ -370,9 +374,11 @@ async fn connect_once(
     epid: &str,
     surl_tx: &watch::Sender<Option<String>>,
     tx: &mpsc::UnboundedSender<NgcEvent>,
+    link: &mut Link,
 ) -> teams_proto::Result<()> {
     client.ensure_fresh().await?;
     let alloc = allocate(client, epid).await?;
+    link.step("allocate");
     let query = connect_query(&alloc, epid);
     let base = if alloc.socketio.ends_with('/') {
         alloc.socketio.clone()
@@ -387,6 +393,7 @@ async fn connect_once(
             &[],
         )
         .await?;
+    link.step("handshake");
     if status != 200 {
         return Err(teams_proto::Error::status(
             "ngc_trouter_handshake",
@@ -418,6 +425,7 @@ async fn connect_once(
             teams_proto::Error::Protocol("calling trouter websocket did not open in time".into())
         })?
         .map_err(ws_err)?;
+    link.step("websocket");
     let (mut sink, mut stream) = ws.split();
     let registration_id = uuid::Uuid::new_v4().to_string();
     let mut seq: u64 = 0;
@@ -440,12 +448,18 @@ async fn connect_once(
     loop {
         tokio::select! {
             msg = stream.next() => {
-                let Some(msg) = msg else { return Ok(()) };
+                let Some(msg) = msg else {
+                    link.closed_by(close_note(None));
+                    return Ok(());
+                };
                 let msg = msg.map_err(ws_err)?;
                 heard = tokio::time::Instant::now();
                 let text = match msg {
                     WsMessage::Text(t) => t.to_string(),
-                    WsMessage::Close(_) => return Ok(()),
+                    WsMessage::Close(frame) => {
+                        link.closed_by(close_note(frame.as_ref().map(|f| (u16::from(f.code), &*f.reason))));
+                        return Ok(());
+                    }
                     _ => continue,
                 };
                 let frame = parse_frame(&text);
@@ -464,12 +478,16 @@ async fn connect_once(
                         let now = *active.borrow_and_update();
                         sink.send(WsMessage::text(next(activity_event(now)))).await.map_err(ws_err)?;
                         ready = true;
+                        link.step("socketio");
+                        link.up();
                         let wait = register_or_retry(client, &alloc.surl, &registration_id).await.unwrap_or(renew);
+                        link.step("register");
                         reregister.as_mut().reset(tokio::time::Instant::now() + wait);
                         surl_tx.send_replace(Some(alloc.surl.clone()));
                         if tx.send(NgcEvent::Connected { surl: alloc.surl.clone() }).is_err() { return Ok(()); }
                     }
                     Some(Frame::Message(data)) => {
+                        link.message();
                         if let Some(push) = decode_call_push(&data) {
                             sink.send(WsMessage::text(reply_frame(&push, &alloc.surl))).await.map_err(ws_err)?;
                             if tx.send(NgcEvent::Push(push)).is_err() { return Ok(()); }
@@ -488,11 +506,15 @@ async fn connect_once(
                             reregister.as_mut().reset(tokio::time::Instant::now() + wait);
                         }
                     }
-                    Some(Frame::Disconnect) => return Ok(()),
+                    Some(Frame::Disconnect) => {
+                        link.closed_by("socket.io disconnect frame");
+                        return Ok(());
+                    }
                     _ => {}
                 }
             }
             _ = ping.tick() => {
+                link.tick();
                 if is_silent(heard.elapsed()) {
                     return Err(teams_proto::Error::Protocol(format!("calling trouter silent for {} s", heard.elapsed().as_secs())));
                 }
