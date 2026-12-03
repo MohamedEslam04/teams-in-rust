@@ -17,6 +17,7 @@ mod desktop_entry;
 mod external;
 mod file_hover;
 mod find_data;
+mod fresh_sign_in;
 mod instance;
 mod key_layout;
 mod language;
@@ -131,7 +132,7 @@ async fn app_main(
             &mut cmds,
             true,
             || engine.refresh_session(),
-            |cfg| async move { device_code(ui_ref, &cfg).await },
+            |cfg| async move { fresh_sign_in::run(ui_ref, &cfg).await },
         )
         .await;
         if !refreshed {
@@ -192,14 +193,22 @@ enum SignedIn {
     Cached(Arc<Engine>),
 }
 
-/// Waits for the sign-in screen's Retry, dropping other commands. False when the app quits.
+/// Waits for the sign-in screen's "Try again" or "Sign in with the browser" (which the next
+/// fresh sign-in takes, `fresh_sign_in::run`), dropping other commands. False when the app quits.
 async fn wait_for_retry(cmds: &mut tokio::sync::mpsc::UnboundedReceiver<Cmd>) -> bool {
-    while let Some(c) = cmds.recv().await {
-        if matches!(c, Cmd::RetryLogin) {
-            return true;
+    fresh_sign_in::forget_pick();
+    let picked = fresh_sign_in::browser_picked();
+    tokio::pin!(picked);
+    loop {
+        tokio::select! {
+            c = cmds.recv() => match c {
+                Some(Cmd::RetryLogin) => return true,
+                Some(_) => {}
+                None => return false,
+            },
+            () = &mut picked => return true,
         }
     }
-    false
 }
 
 /// Cache-first start: runs the commands of the saved-chats view while the session is refreshed
@@ -210,7 +219,8 @@ async fn wait_for_retry(cmds: &mut tokio::sync::mpsc::UnboundedReceiver<Cmd>) ->
 /// quits.
 ///
 /// `refresh_session` refreshes the stored session; `sign_in_again` signs in from scratch with the
-/// config (the device-code flow). They are parameters so a test can answer for the network.
+/// config (`fresh_sign_in::run`: the device code, or the browser when the user picks it). They
+/// are parameters so a test can answer for the network.
 async fn reconnect<R, RF, S, SF>(
     ui: &UiHandle,
     engine: &Arc<Engine>,
@@ -301,7 +311,13 @@ where
 async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
     let paths = session::Paths::new()?;
     let mut cfg = paths.load_config()?;
-    let client = match session::stored_session(&cfg)? {
+    // "Sign in with the browser" on the error screen asks for a new sign-in, not the stored one.
+    let stored = if fresh_sign_in::is_picked() {
+        None
+    } else {
+        session::stored_session(&cfg)?
+    };
+    let client = match stored {
         Some(sess) => {
             let client = Client::restore(sess)?;
             // Cache-first: an account that ran here before shows its saved chats at once; the
@@ -330,13 +346,13 @@ async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
                         | offline_start::OnRefreshError::Fail => return Err(e.into()),
                         offline_start::OnRefreshError::SignIn => {
                             tracing::warn!(err = %e, "stored session rejected, signing in again");
-                            device_code(ui, &cfg).await?
+                            fresh_sign_in::run(ui, &cfg).await?
                         }
                     }
                 }
             }
         }
-        None => device_code(ui, &cfg).await?,
+        None => fresh_sign_in::run(ui, &cfg).await?,
     };
     session::persist(&cfg, &client).await?;
     let me = match cfg.self_mri.clone() {
@@ -386,21 +402,12 @@ fn saved_engine(
     Ok(Engine::new(client, store, cfg, ui.clone(), me, my_name))
 }
 
-/// Puts a failed sign-in on the error screen: a policy block with its copyable report, anything
-/// else as the generic "Sign-in failed".
+/// Puts a failed sign-in on the error screen: a policy block with its copyable report (and, for
+/// a refused device code, "Sign in with the browser" as the main button), anything else as the
+/// generic "Sign-in failed".
 fn show_sign_in_failure(ui: &UiHandle, err: &anyhow::Error) {
     let shown = sign_in_failure::describe(err);
-    ui.login_error(shown.message, shown.report);
-}
-
-async fn device_code(ui: &UiHandle, cfg: &session::Config) -> anyhow::Result<Client> {
-    let ui2 = ui.clone();
-    let client = Client::sign_in_device_code(&cfg.tenant, &cfg.epid, move |dc| {
-        ui2.login_code(dc.user_code.clone(), dc.verification_url.clone());
-    })
-    .await?;
-    ui.login_checking();
-    Ok(client)
+    ui.login_error(shown.message, shown.report, shown.browser_first);
 }
 
 /// IronTeams's desktop-file id (the Flatpak's app id), which is also its Wayland app id and X11 window
@@ -753,6 +760,8 @@ fn main() -> anyhow::Result<()> {
         }};
     }
     cmd!(on_retry_login, || Cmd::RetryLogin);
+    // Not a command: the sign-in that waits for it does not read the command queue.
+    window.on_sign_in_browser(fresh_sign_in::pick_browser);
     cmd!(on_select_chat, |id| Cmd::SelectChat(id.into()));
     cmd!(on_select_channel, |id, title| Cmd::SelectChannel(
         id.into(),

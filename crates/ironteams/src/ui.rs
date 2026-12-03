@@ -707,12 +707,19 @@ impl UiHandle {
         });
     }
 
+    /// The browser sign-in is waiting for the user to finish in the window it opened.
+    pub fn login_browser(&self) {
+        self.run(|w| w.set_login_state("browser".into()));
+    }
+
     /// The sign-in error screen. `report` is what its "Copy error details" button copies; empty
-    /// hides the button.
-    pub fn login_error(&self, err: String, report: String) {
+    /// hides the button. `browser_first` makes "Sign in with the browser" the main button (the
+    /// organization refused the device code).
+    pub fn login_error(&self, err: String, report: String, browser_first: bool) {
         self.run(move |w| {
             w.set_login_error(err.into());
             w.set_login_report(report.into());
+            w.set_login_browser_first(browser_first);
             w.set_login_state("error".into());
         });
     }

@@ -284,6 +284,31 @@ impl Client {
         .await
     }
 
+    /// Finishes a browser sign-in: takes the code from the address the sign-in page redirected
+    /// to and redeems it. The session is the same as a device-code sign-in's (tenant, refresh
+    /// token, epid), so storing and resuming it does not change.
+    pub async fn sign_in_browser(
+        sign_in: &auth::BrowserSignIn,
+        epid: &str,
+        redirected: &str,
+    ) -> Result<Client> {
+        let code = sign_in.code_from_redirect(redirected)?;
+        let http = build_http()?;
+        let tok = auth::exchange_code(&http, sign_in, &code).await?;
+        let refresh_token = tok
+            .refresh_token
+            .ok_or_else(|| Error::Auth("sign-in returned no refresh token".into()))?;
+        Self::connect(
+            http,
+            Session {
+                tenant: sign_in.tenant().into(),
+                refresh_token,
+                epid: epid.into(),
+            },
+        )
+        .await
+    }
+
     /// Resumes a session from a stored refresh token.
     pub async fn resume(session: Session) -> Result<Client> {
         Self::connect(build_http()?, session).await

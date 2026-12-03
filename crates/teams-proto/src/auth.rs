@@ -1,12 +1,14 @@
-//! Sign-in: OAuth device code, refresh tokens and the skypetoken exchange.
+//! Sign-in: OAuth device code, the browser sign-in (authorization code with PKCE), refresh
+//! tokens and the skypetoken exchange.
 
 use crate::client_info::{
     AUTHORITY, CLIENT_ID, FALLBACK_CHAT_SERVICE, FALLBACK_MIDDLE_TIER, FALLBACK_PRESENCE,
-    RESOURCE_SPACES, USER_AGENT, scope_for,
+    NATIVE_CLIENT_REDIRECT, RESOURCE_SPACES, USER_AGENT, scope_for,
 };
 use crate::error::{Error, Result};
 use crate::logsafe;
 use crate::reqlog::Req;
+use base64::Engine;
 use reqwest::Method;
 use serde_json::Value;
 use std::time::Duration;
@@ -251,6 +253,142 @@ pub fn parse_token_response(body: &str) -> Result<PollOutcome> {
     }))
 }
 
+/// A browser sign-in in progress: the authorization-code flow with PKCE for the Teams client,
+/// for an organization whose policy refuses the device code. The browser opens
+/// [`BrowserSignIn::authorize_url`] and ends on [`NATIVE_CLIENT_REDIRECT`] with a code, which
+/// [`exchange_code`] redeems for the same kind of refresh token the device code gives.
+///
+/// The verifier and the state never leave this value except in the token request; its debug
+/// print shows neither.
+pub struct BrowserSignIn {
+    tenant: String,
+    state: String,
+    verifier: String,
+}
+
+impl std::fmt::Debug for BrowserSignIn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BrowserSignIn")
+            .field("tenant", &self.tenant)
+            .finish_non_exhaustive()
+    }
+}
+
+/// `bytes` random bytes from the system, in URL-safe base64 without padding.
+fn random_urlsafe(bytes: usize) -> Result<String> {
+    use ring::rand::SecureRandom;
+    let mut buf = vec![0u8; bytes];
+    ring::rand::SystemRandom::new()
+        .fill(&mut buf)
+        .map_err(|_| Error::Auth("the system gave no random numbers for the sign-in".into()))?;
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf))
+}
+
+/// The PKCE `S256` challenge of `verifier` (RFC 7636): its SHA-256 in URL-safe base64 without
+/// padding.
+pub fn pkce_challenge(verifier: &str) -> String {
+    let hash = ring::digest::digest(&ring::digest::SHA256, verifier.as_bytes());
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(hash.as_ref())
+}
+
+impl BrowserSignIn {
+    /// A new sign-in for `tenant` (`organizations` or a tenant id), with a fresh verifier and
+    /// state.
+    pub fn new(tenant: &str) -> Result<BrowserSignIn> {
+        Ok(BrowserSignIn::with(
+            tenant,
+            &random_urlsafe(24)?,
+            &random_urlsafe(32)?,
+        ))
+    }
+
+    fn with(tenant: &str, state: &str, verifier: &str) -> BrowserSignIn {
+        BrowserSignIn {
+            tenant: tenant.into(),
+            state: state.into(),
+            verifier: verifier.into(),
+        }
+    }
+
+    /// The tenant segment the sign-in runs in.
+    pub fn tenant(&self) -> &str {
+        &self.tenant
+    }
+
+    /// Where the browser starts: the Microsoft sign-in page, asking for a code for the Teams
+    /// client and the `api.spaces.skype.com` scope. `select_account` lets the user pick the
+    /// account (the browser profile is new, so nothing is picked for them).
+    pub fn authorize_url(&self) -> String {
+        let base = format!("{AUTHORITY}/{}/oauth2/v2.0/authorize", self.tenant);
+        let scope = scope_for(RESOURCE_SPACES);
+        let challenge = pkce_challenge(&self.verifier);
+        let params = [
+            ("client_id", CLIENT_ID),
+            ("response_type", "code"),
+            ("redirect_uri", NATIVE_CLIENT_REDIRECT),
+            ("response_mode", "query"),
+            ("scope", scope.as_str()),
+            ("state", self.state.as_str()),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+            ("prompt", "select_account"),
+        ];
+        match url::Url::parse_with_params(&base, params) {
+            Ok(u) => u.into(),
+            // The tenant comes from the config; one that breaks the address fails at the page.
+            Err(_) => base,
+        }
+    }
+
+    /// The code in the address the sign-in page redirected to. An `error` in it becomes the
+    /// same error the device code gives (a policy block keeps its AADSTS code); an answer whose
+    /// `state` is not this sign-in's is refused. No error text carries the code.
+    pub fn code_from_redirect(&self, redirected: &str) -> Result<String> {
+        let url = url::Url::parse(redirected).map_err(|_| {
+            Error::Auth("the sign-in page answered with an address that cannot be read".into())
+        })?;
+        let fragment = url.fragment().unwrap_or_default().to_string();
+        let pairs = url
+            .query_pairs()
+            .into_owned()
+            .chain(url::form_urlencoded::parse(fragment.as_bytes()).into_owned());
+        let (mut code, mut state, mut error, mut description) = (None, None, None, None);
+        for (k, v) in pairs {
+            match k.as_str() {
+                "code" => code = Some(v),
+                "state" => state = Some(v),
+                "error" => error = Some(v),
+                "error_description" => description = Some(v),
+                _ => {}
+            }
+        }
+        if let Some(err) = error {
+            let v = serde_json::json!({ "error_description": description.unwrap_or_default() });
+            return Err(auth_failure(&err, &v));
+        }
+        if state.as_deref() != Some(self.state.as_str()) {
+            tracing::warn!("browser sign-in: the answer is not for this sign-in (state), ignored");
+            return Err(Error::Auth(
+                "the sign-in answer does not belong to this sign-in (state mismatch)".into(),
+            ));
+        }
+        code.filter(|c| !c.is_empty())
+            .ok_or_else(|| Error::Auth("the sign-in page answered with no code".into()))
+    }
+
+    /// The token request that redeems `code`: the same redirect and the verifier.
+    fn exchange_form(&self, code: &str) -> Vec<(&'static str, String)> {
+        vec![
+            ("client_id", CLIENT_ID.into()),
+            ("grant_type", "authorization_code".into()),
+            ("code", code.into()),
+            ("redirect_uri", NATIVE_CLIENT_REDIRECT.into()),
+            ("code_verifier", self.verifier.clone()),
+            ("scope", scope_for(RESOURCE_SPACES)),
+        ]
+    }
+}
+
 /// Parses the `authsvc/v1.0/authz` response.
 pub fn parse_authz(body: &str) -> Result<SkypeToken> {
     let v: Value = serde_json::from_str(body)?;
@@ -370,6 +508,31 @@ pub async fn poll_device_code(
             PollOutcome::SlowDown => interval += 5,
             PollOutcome::Done(t) => return Ok(t),
         }
+    }
+}
+
+/// Redeems the code of a browser sign-in for tokens (v2 endpoint, no `Origin` header: with one
+/// the answer would be a single-page-app refresh token that lasts 24 hours).
+pub async fn exchange_code(
+    http: &reqwest::Client,
+    sign_in: &BrowserSignIn,
+    code: &str,
+) -> Result<TokenResponse> {
+    let url = token_url(&sign_in.tenant, true);
+    let req = http
+        .post(&url)
+        .header("User-Agent", USER_AGENT)
+        .form(&sign_in.exchange_form(code));
+    let mut rq = Req::begin_str(&Method::POST, &url, 1);
+    let resp = rq.send(req).await?;
+    let body = rq.text(resp).await?;
+    match parse_token_response(&body)
+        .inspect_err(|e| warn_sign_in("browser sign-in code exchange failed", e))?
+    {
+        PollOutcome::Done(t) => Ok(t),
+        _ => Err(Error::Auth(
+            "unexpected pending response to a code exchange".into(),
+        )),
     }
 }
 
@@ -546,6 +709,151 @@ mod tests {
         for c in [50199, 53004, 70016, 70018, 50076, 700082] {
             assert!(policy_block_name(c).is_none(), "{c}");
         }
+    }
+
+    // ---- the browser sign-in (authorization code with PKCE) ----
+
+    fn browser_sign_in() -> BrowserSignIn {
+        BrowserSignIn::with("organizations", "STATE-1", "VERIFIER-abc_123")
+    }
+
+    /// The example of RFC 7636, appendix B.
+    #[test]
+    fn the_pkce_challenge_is_the_rfc_7636_example() {
+        assert_eq!(
+            pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+    }
+
+    #[test]
+    fn a_new_browser_sign_in_has_a_fresh_verifier_and_state() {
+        let a = BrowserSignIn::new("organizations").unwrap();
+        let b = BrowserSignIn::new("organizations").unwrap();
+        // 32 random bytes in URL-safe base64 without padding: 43 characters (RFC 7636 asks for
+        // 43 to 128 of [A-Za-z0-9-._~]).
+        assert_eq!(a.verifier.len(), 43);
+        let unreserved = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+        assert!(a.verifier.chars().all(unreserved), "{}", a.verifier.len());
+        assert!(a.state.len() >= 22 && a.state.chars().all(unreserved));
+        assert_ne!(a.verifier, b.verifier);
+        assert_ne!(a.state, b.state);
+        assert_eq!(a.tenant(), "organizations");
+        // Neither secret shows in a debug print.
+        let dbg = format!("{a:?}");
+        assert!(
+            !dbg.contains(&a.verifier) && !dbg.contains(&a.state),
+            "{dbg}"
+        );
+    }
+
+    #[test]
+    fn the_authorize_address_asks_the_teams_client_for_a_code_with_pkce() {
+        let b = browser_sign_in();
+        let url = url::Url::parse(&b.authorize_url()).unwrap();
+        assert_eq!(
+            url.as_str().split('?').next().unwrap(),
+            "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize"
+        );
+        let q: std::collections::HashMap<String, String> = url.query_pairs().into_owned().collect();
+        let want = [
+            ("client_id", CLIENT_ID.to_string()),
+            ("response_type", "code".into()),
+            ("redirect_uri", NATIVE_CLIENT_REDIRECT.into()),
+            ("response_mode", "query".into()),
+            ("scope", scope_for(RESOURCE_SPACES)),
+            ("state", "STATE-1".into()),
+            ("code_challenge", pkce_challenge("VERIFIER-abc_123")),
+            ("code_challenge_method", "S256".into()),
+            ("prompt", "select_account".into()),
+        ];
+        for (k, v) in &want {
+            assert_eq!(q.get(*k), Some(v), "{k}");
+        }
+        assert_eq!(q.len(), want.len(), "{q:?}");
+        // The verifier stays here: only its hash goes to the browser.
+        assert!(!b.authorize_url().contains("VERIFIER"));
+    }
+
+    #[test]
+    fn the_code_comes_from_the_redirect_when_the_state_matches() {
+        let b = browser_sign_in();
+        let at = |q: &str| format!("{NATIVE_CLIENT_REDIRECT}{q}");
+        assert_eq!(
+            b.code_from_redirect(&at("?code=0.AXo-code%2Bpart&state=STATE-1&session_state=x"))
+                .unwrap(),
+            "0.AXo-code+part"
+        );
+        // A fragment answer reads the same.
+        assert_eq!(
+            b.code_from_redirect(&at("#code=C2&state=STATE-1")).unwrap(),
+            "C2"
+        );
+        // Another sign-in's answer (or a forged one) is refused.
+        let e = b
+            .code_from_redirect(&at("?code=C&state=OTHER"))
+            .unwrap_err();
+        assert!(matches!(e, Error::Auth(m) if m.contains("state")));
+        let e = b.code_from_redirect(&at("?code=C")).unwrap_err();
+        assert!(matches!(e, Error::Auth(_)));
+        // No code at all.
+        let e = b.code_from_redirect(&at("?state=STATE-1")).unwrap_err();
+        assert!(matches!(e, Error::Auth(m) if m.contains("no code")));
+        assert!(b.code_from_redirect("not an address").is_err());
+        // The error text never carries the code.
+        let e = b
+            .code_from_redirect(&at("?code=SECRETCODE&state=OTHER"))
+            .unwrap_err();
+        assert!(!e.to_string().contains("SECRETCODE"));
+    }
+
+    #[test]
+    fn a_refusal_in_the_redirect_is_classified_like_the_device_code() {
+        let b = browser_sign_in();
+        let blocked = format!(
+            "{NATIVE_CLIENT_REDIRECT}?error=access_denied&error_description=AADSTS53003%3a+Access+has+been+blocked+by+Conditional+Access+policies.%0d%0aTrace+ID%3a+x&state=STATE-1"
+        );
+        let e = b.code_from_redirect(&blocked).unwrap_err();
+        assert_eq!(e.policy_block().map(|(c, _)| c), Some(53003));
+        // The user cancelling is not a block.
+        let cancelled = format!(
+            "{NATIVE_CLIENT_REDIRECT}?error=access_denied&error_description=AADSTS65004%3a+User+declined+to+consent&state=STATE-1"
+        );
+        let e = b.code_from_redirect(&cancelled).unwrap_err();
+        assert!(e.policy_block().is_none());
+        assert!(
+            matches!(e, Error::Auth(m) if m == "access_denied: AADSTS65004: User declined to consent")
+        );
+    }
+
+    #[test]
+    fn the_code_exchange_sends_the_verifier_and_the_same_redirect() {
+        let b = browser_sign_in();
+        let form: std::collections::HashMap<&str, String> =
+            b.exchange_form("THE-CODE").into_iter().collect();
+        assert_eq!(form["client_id"], CLIENT_ID);
+        assert_eq!(form["grant_type"], "authorization_code");
+        assert_eq!(form["code"], "THE-CODE");
+        assert_eq!(form["redirect_uri"], NATIVE_CLIENT_REDIRECT);
+        assert_eq!(form["code_verifier"], "VERIFIER-abc_123");
+        assert_eq!(form["scope"], scope_for(RESOURCE_SPACES));
+        assert_eq!(form.len(), 6);
+    }
+
+    /// The answer of the spike (2026-11-24, shape only): a native-client refresh token with no
+    /// `refresh_token_expires_in`. A policy refusal at the exchange is a block as well.
+    #[test]
+    fn the_code_exchange_answer_is_a_token_response() {
+        let ok = r#"{"token_type":"Bearer","scope":"https://api.spaces.skype.com/user_impersonation https://api.spaces.skype.com/.default","expires_in":8010,"ext_expires_in":8010,"access_token":"AT","refresh_token":"RT","foci":"1"}"#;
+        match parse_token_response(ok).unwrap() {
+            PollOutcome::Done(t) => {
+                assert_eq!(t.refresh_token.as_deref(), Some("RT"));
+                assert_eq!(t.expires_in_s, 8010);
+            }
+            other => panic!("{other:?}"),
+        }
+        let e = parse_token_response(START_BLOCKED_BY_CA).unwrap_err();
+        assert_eq!(e.policy_block().map(|(c, _)| c), Some(53003));
     }
 
     #[test]

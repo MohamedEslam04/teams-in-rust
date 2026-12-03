@@ -6,6 +6,11 @@
 pub const CLIENT_ID: &str = "1fec8e78-bce4-4aaf-ab1b-5451cc387264";
 /// Login authority.
 pub const AUTHORITY: &str = "https://login.microsoftonline.com";
+/// Where the browser sign-in ends: the native-client page the Teams client is registered for
+/// (`localhost` is refused with AADSTS50011). IronTeams takes the code from the request to it and
+/// never loads the page.
+pub const NATIVE_CLIENT_REDIRECT: &str =
+    "https://login.microsoftonline.com/common/oauth2/nativeclient";
 /// Default tenant segment for work and school accounts.
 pub const DEFAULT_TENANT: &str = "organizations";
 
