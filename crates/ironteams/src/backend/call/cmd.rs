@@ -19,6 +19,8 @@ pub enum CallCmd {
     Mic(usize),
     Speaker(usize),
     ToggleMute,
+    /// Push to talk: Ctrl+Space pressed (`true`) or released, while the setting is on.
+    PushToTalk(bool),
     /// The call window's "Turn on sound" / "Turn off sound".
     ToggleSound,
     ToggleHand,
@@ -37,7 +39,8 @@ pub enum CallCmd {
     /// A click on a person's tile or a People panel row: their profile card opens over the call
     /// (an MRI).
     PersonCard(String),
-    ToggleShare,
+    /// Share / Stop sharing; the options are what the Share picker chose (used when it starts).
+    ToggleShare(ShareOptions),
     ToggleCamera,
     /// The pre-join camera switch.
     PrejoinCamera(bool),
@@ -87,6 +90,8 @@ pub enum CallCmd {
     VideoApply,
     /// The audio devices open again (a change of noise suppression applies).
     AudioRefresh,
+    /// "Include computer sound" on or off.
+    ComputerSound(bool),
     /// Who the window shows now, and how large (see [`view_plan::visible_roles`]): a meeting's
     /// camera subscriptions follow it. Sent by `ui/call.rs`, not by a click.
     VideoView(Vec<(String, view_plan::TileRole)>),
@@ -112,6 +117,7 @@ impl CallCmd {
             "mic" => CallCmd::Mic(arg.parse().ok()?),
             "speaker" => CallCmd::Speaker(arg.parse().ok()?),
             "mute" => CallCmd::ToggleMute,
+            "ptt" if arg == "down" || arg == "up" => CallCmd::PushToTalk(arg == "down"),
             "hand" => CallCmd::ToggleHand,
             "react" => CallCmd::React(reaction_named(arg)?),
             "hold" => CallCmd::ToggleHold,
@@ -120,13 +126,14 @@ impl CallCmd {
             "invite" if !arg.is_empty() => CallCmd::Invite(arg.into()),
             "transfer" if !arg.is_empty() => CallCmd::Transfer(arg.into()),
             "person-card" if !arg.is_empty() => CallCmd::PersonCard(arg.into()),
-            "share" => CallCmd::ToggleShare,
+            "share" => CallCmd::ToggleShare(ShareOptions::parse(arg)?),
             "camera" => CallCmd::ToggleCamera,
             "prejoin-camera" => CallCmd::PrejoinCamera(arg == "on"),
             "camera-device" => CallCmd::CameraDevice(arg.parse().ok()?),
             "video-preview" => CallCmd::VideoPreview(arg == "on"),
             "video-apply" => CallCmd::VideoApply,
             "audio-refresh" => CallCmd::AudioRefresh,
+            "computer-sound" => CallCmd::ComputerSound(arg == "on"),
             "video-view" => CallCmd::VideoView(view_plan::decode(arg)?),
             "leave" => CallCmd::Leave,
             "close" => CallCmd::Close,

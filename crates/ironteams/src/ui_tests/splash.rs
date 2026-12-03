@@ -52,3 +52,46 @@ fn a_policy_block_offers_the_copy_button_and_other_errors_do_not() {
     app.invoke_copy_login_report();
     assert_eq!(copied.get(), 1);
 }
+
+/// "Sign in with the browser" is on the code screen (a link) and on the error screen (a button,
+/// the main one when the organization refused the device code); the browser step keeps the
+/// splash up while the user signs in in the other window.
+#[test]
+fn the_browser_sign_in_is_offered_on_the_code_and_error_screens() {
+    let app = new_window();
+    app.window().set_size(LogicalSize::new(1200., 800.));
+    app.show().unwrap();
+    let picked = std::rc::Rc::new(std::cell::Cell::new(0));
+    let p = picked.clone();
+    app.on_sign_in_browser(move || p.set(p.get() + 1));
+
+    app.set_user_code("ABCD1234".into());
+    app.set_login_state("code".into());
+    frames(600);
+    let link: Vec<_> = ElementHandle::find_by_element_id(&app, "LoginView::bt").collect();
+    assert_eq!(link.len(), 1, "the code screen offers the browser");
+    link[0].mock_single_click(PointerEventButton::Left);
+    frames(100);
+    assert_eq!(picked.get(), 1);
+
+    app.set_login_state("browser".into());
+    frames(600);
+    assert!(
+        app.get_splash_shown(),
+        "shown while the browser window is open"
+    );
+    assert_eq!(
+        ElementHandle::find_by_element_id(&app, "LoginView::bt").count(),
+        0
+    );
+
+    app.set_login_error("Your organization blocks signing in with a device code.".into());
+    app.set_login_browser_first(true);
+    app.set_login_state("error".into());
+    frames(600);
+    let button: Vec<_> = ElementHandle::find_by_element_id(&app, "LoginView::bb").collect();
+    assert_eq!(button.len(), 1, "the error screen offers the browser");
+    button[0].mock_single_click(PointerEventButton::Left);
+    frames(100);
+    assert_eq!(picked.get(), 2);
+}

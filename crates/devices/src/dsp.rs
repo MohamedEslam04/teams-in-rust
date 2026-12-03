@@ -40,6 +40,27 @@ pub fn sine_tone(
     out
 }
 
+/// The notes of the settings page's test sound, (Hz, ms): a rising C major arpeggio, long enough
+/// for its level meter to show.
+const TEST_MELODY: [(f32, u32); 3] = [(523.25, 300), (659.25, 300), (783.99, 500)];
+
+/// How long [`test_melody`] plays, in ms.
+pub const TEST_MELODY_MS: u32 = 1100;
+
+/// The settings page's test sound: [`TEST_MELODY`]'s notes one after the other, each a
+/// [`sine_tone`] faded in and out, interleaved over `channels`.
+pub fn test_melody(amplitude: f32, sample_rate: u32, channels: u16) -> Vec<f32> {
+    TEST_MELODY
+        .iter()
+        .flat_map(|&(hz, ms)| sine_tone(hz, amplitude, ms, sample_rate, channels))
+        .collect()
+}
+
+/// The loudest sample of `samples`, 0.0..=1.0: what a level meter of played audio shows.
+pub fn peak(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0f32, |m, s| m.max(s.abs())).min(1.0)
+}
+
 /// Turns a stream of interleaved samples into one [`MicLevel`] per window of audio.
 pub struct LevelMeter {
     channels: usize,
@@ -130,6 +151,29 @@ impl Remix {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_test_melody_rises_through_its_notes_without_clicks() {
+        let m = test_melody(0.25, 48_000, 2);
+        assert_eq!(m.len(), 48 * TEST_MELODY_MS as usize * 2);
+        assert_eq!(
+            TEST_MELODY.iter().map(|&(_, ms)| ms).sum::<u32>(),
+            TEST_MELODY_MS
+        );
+        let p = peak(&m);
+        assert!(p > 0.2 && p <= 0.25, "peak {p}");
+        // Faded at both ends and between notes.
+        assert!(m[0].abs() < 0.01 && m[m.len() - 1].abs() < 0.01);
+        let first_note_end = 48 * 300 * 2;
+        assert!(m[first_note_end - 2].abs() < 0.01 && m[first_note_end].abs() < 0.01);
+    }
+
+    #[test]
+    fn peak_is_the_loudest_sample_capped_at_full_scale() {
+        assert_eq!(peak(&[]), 0.0);
+        assert_eq!(peak(&[0.1, -0.6, 0.3]), 0.6);
+        assert_eq!(peak(&[1.5]), 1.0);
+    }
 
     #[test]
     fn tone_has_the_requested_length_and_channels() {

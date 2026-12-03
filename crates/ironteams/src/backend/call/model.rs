@@ -17,10 +17,14 @@ pub struct CallModel {
     /// too, so two speakers in one room would echo). "Turn on sound" brings it back.
     pub sound_off: bool,
     pub muted: bool,
+    /// Push to talk holds the mic open right now ([`CallModel::push_to_talk`]).
+    pub push_to_talk: bool,
     pub hand: bool,
     /// The driver can share a screen in this call (it negotiated a sharing line).
     pub can_share: bool,
     pub sharing: bool,
+    /// "Include computer sound": mixed into what we send while we share (Linux).
+    pub computer_sound: bool,
     /// The chat header's "Share screen": share (the picker opens) as soon as the call can.
     pub share_when_ready: bool,
     /// The driver can send our camera in this call (it negotiated a main-video line).

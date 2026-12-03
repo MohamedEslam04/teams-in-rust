@@ -13,7 +13,7 @@ export struct SNotify { key: string, label: string, group: string, value: string
 export struct SPerson { mri: string, name: string }
 // `unread`: the unread total the account had when it last ran (0 when unknown).
 export struct SAccount { label: string, name: string, upn: string, active: bool, unread: int, initials: string, theme: string }
-export struct SOrg { tenant: string, name: string, home: bool, active: bool }
+export struct SOrg { tenant: string, name: string, home: bool, active: bool, unread: int }
 export struct SDevice { id: string, name: string }
 export struct SAppPerm { app: string, name: string, perms: [SToggle] }
 // A "Find in Settings" hit: the setting's label and the page that holds it.
@@ -231,6 +231,14 @@ export global SettingsStore {
     in-out property <[SPerson]> blocked;
     in-out property <[SPerson]> priority;
     in-out property <string> privacy-status;
+    // Translation (the account's languageAccountSettings): `translate-ready` once Teams answered;
+    // the language messages are translated into (a name, "" for the Teams language); ask | auto |
+    // never; the translator's languages by name; the languages never translated (mri = code).
+    in-out property <bool> translate-ready: false;
+    in-out property <string> translate-target;
+    in-out property <string> translate-mode: "ask";
+    in-out property <[string]> translate-languages;
+    in-out property <[SPerson]> translate-never;
 
     // --- Devices (X1.4) ---
     in-out property <[SDevice]> mics;
@@ -241,15 +249,22 @@ export global SettingsStore {
     in-out property <string> camera: "";
     in-out property <bool> all-devices: false;
     in-out property <bool> noise-suppression: true;
+    // Teams' noise suppression levels: auto | high | low | off (off is noise-suppression false).
+    in-out property <string> noise-level: "auto";
     in-out property <bool> echo-cancellation: true;
     // The call speaker's volume, 0 to 100 (the call window's speaker slider).
     in-out property <float> speaker-volume: 100;
     in-out property <float> mic-level;
     in-out property <bool> mic-testing: false;
+    // The test sound is playing, and the loudest of what it hands the speaker (0 to 1).
+    in-out property <bool> speaker-testing: false;
+    in-out property <float> speaker-level;
     in-out property <string> devices-status;
 
     // --- Calls ---
     in-out property <string> call-feedback: "sometimes"; // always | sometimes | never
+    // "Keyboard shortcut to unmute": the call window sends `ptt down|up` on Ctrl+Space.
+    in-out property <bool> push-to-talk: false;
     in-out property <string> ringtone: "default"; // default | a Teams ringtone | ironteams | chime | soft | pulse | custom
     // Teams' own sounds, from the table in `teams_assets` (the default first).
     in-out property <[SOption]> ringtone-originals;
@@ -260,6 +275,40 @@ export global SettingsStore {
     in-out property <string> urgent-sound: "default"; // default (Teams' Prioritize) | escalate | alarm
     in-out property <string> message-sound-file;
     in-out property <bool> download-teams-sounds: true;
+
+    // --- Calls in Teams: answering rules, call group, delegates, voicemail (`call-rule`) ---
+    // reading | ready | unavailable
+    in-out property <string> cs-state: "reading";
+    // Why they can't be read, or a word about the license ("" for none).
+    in-out property <string> cs-note;
+    in-out property <string> cs-mode: "ring"; // ring | forward
+    in-out property <string> cs-forward: "voicemail"; // voicemail | person | delegates | group
+    in-out property <string> cs-forward-who; // the person's name or the number
+    in-out property <string> cs-also: "none"; // none | person | delegates | group
+    in-out property <string> cs-also-who;
+    in-out property <string> cs-also-delay: "0"; // seconds
+    in-out property <string> cs-unanswered: "voicemail"; // voicemail | person | delegates | group | none
+    in-out property <string> cs-unanswered-who;
+    in-out property <string> cs-ring-for: "20"; // seconds
+    // False while calls are forwarded at once: nothing rings here, so none goes unanswered.
+    in-out property <bool> cs-unanswered-applies: true;
+    // `mri` is the MRI or the phone number.
+    in-out property <[SPerson]> cs-group;
+    in-out property <string> cs-group-order: "simultaneous"; // simultaneous | inOrder
+    // One per delegate: `app` is the MRI, `perms` what they may do (makeCalls, receiveCalls,
+    // manageSettings).
+    in-out property <[SAppPerm]> cs-delegates;
+    // "You are a delegate for …" ("" for nobody).
+    in-out property <string> cs-delegators;
+    // The voicemail settings were read.
+    in-out property <bool> cs-vm: false;
+    in-out property <string> cs-vm-rule; // RegularVoicemail | VoicemailWithTransferOption | PromptOnly | PromptOnlyWithTransfer | DeclineCall
+    in-out property <string> cs-vm-lang; // en-US
+    in-out property <[SOption]> cs-vm-langs;
+    in-out property <string> cs-vm-greeting; // the text-to-speech greeting, "" for the default
+    in-out property <string> cs-vm-oof-greeting;
+    in-out property <bool> cs-vm-oof-always;
+    in-out property <bool> cs-vm-oof-replies;
 
     // --- Files and links (X1.6) ---
     in-out property <string> open-files: "browser"; // ironteams | browser | desktop
@@ -314,6 +363,9 @@ export global SettingsStore {
     in-out property <[SAccount]> accounts;
     in-out property <[SOrg]> orgs;
     in-out property <string> accounts-status;
+    // Unread chats in the other accounts and organizations, all together (live counts only,
+    // backend/other_accounts.rs): a dot on my photo in the top bar while above 0.
+    in-out property <int> others-unread: 0;
     in-out property <bool> restart-needed: false;
     // The account switch (ui/settings/switch.rs): the confirmation listing what it would cut
     // short, and "Switching…" while it is decided or IronTeams is restarting.

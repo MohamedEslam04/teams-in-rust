@@ -217,10 +217,25 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ("devices", "Play test sound", "audio"),
     (
         "devices",
+        "Noise suppression",
+        "background noise auto high low off denoise rnnoise",
+    ),
+    (
+        "devices",
         "Ask about call quality after calls",
         "calls survey feedback rating",
     ),
+    (
+        "devices",
+        "Make a test call",
+        "echo test call microphone speaker check audio",
+    ),
     ("calls", "Ringtone", "incoming call sound ring custom file"),
+    (
+        "calls",
+        "Keyboard shortcut to unmute",
+        "push to talk hold ctrl space unmute mute",
+    ),
     (
         "notifications",
         "Message sound",
@@ -228,10 +243,46 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "calls",
-        "Call forwarding",
-        "forward calls unanswered redirect voicemail ring time",
+        "When I get a call",
+        "call forwarding forward calls redirect voicemail delegates call group",
     ),
-    ("calls", "Voicemail greeting", "voicemail record greeting"),
+    (
+        "calls",
+        "Also ring",
+        "simultaneous ring also ring person number delegates call group",
+    ),
+    (
+        "calls",
+        "If unanswered",
+        "unanswered calls redirect voicemail ring for ring time seconds",
+    ),
+    (
+        "calls",
+        "Add to the call group",
+        "call group members ring order everyone at once in order",
+    ),
+    (
+        "calls",
+        "Add a delegate",
+        "delegates delegation make calls take calls assistant",
+    ),
+    (
+        "calls",
+        "When a call goes to voicemail",
+        "voicemail answer rule transfer decline greeting",
+    ),
+    ("calls", "Greeting language", "voicemail greeting language"),
+    (
+        "calls",
+        "Greeting",
+        "voicemail greeting text to speech default custom",
+    ),
+    (
+        "calls",
+        "Out-of-office greeting",
+        "voicemail out of office away automatic replies greeting",
+    ),
+    ("calls", "Record a greeting", "voicemail record greeting"),
     (
         "files",
         "Open Word, Excel and PowerPoint files in",

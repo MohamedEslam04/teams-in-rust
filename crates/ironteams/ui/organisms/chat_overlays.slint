@@ -99,13 +99,17 @@ export component ParticipantsLayer inherits Rectangle {
         can-leave: PeopleStore.header-group;
         members: PeopleStore.members;
         add-results: PeopleStore.add-results;
+        has-photo: PeopleStore.group-photo;
         open-profile(id) => {
             PeopleStore.participants-open = false;
             PeopleStore.command("profile", id);
         }
         add-query(q) => { PeopleStore.command("add-query", q); }
         add-pick(id) => { PeopleStore.command("add-pick", id); }
-        history-changed(on) => { PeopleStore.command("add-history", on ? "on" : "off"); }
+        history-changed(choice) => { PeopleStore.command("add-history", choice); }
+        remove(id) => { PeopleStore.command("remove", id); }
+        change-photo => { PeopleStore.command("group-photo", ""); }
+        remove-photo => { PeopleStore.command("group-photo-remove", ""); }
         leave => {
             PeopleStore.participants-open = false;
             PeopleStore.leave-confirm = root.current-id;

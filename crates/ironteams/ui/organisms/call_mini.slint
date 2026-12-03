@@ -170,7 +170,7 @@ export component CallMini inherits Rectangle {
                 label: CallStore.sharing ? "Stop sharing" : "Share";
                 active: CallStore.sharing;
                 enabled: CallStore.can-share || CallStore.sharing;
-                clicked => { CallStore.command("share", ""); }
+                clicked => { CallStore.command("share", CallStore.share-arg()); }
             }
             if CallStore.phase != "ended": MiniButton {
                 c: root.c;

@@ -122,14 +122,18 @@ fn the_plus_button_opens_the_picker_with_the_apps_of_the_chat() {
     assert_eq!(p.log.borrow().first().map(String::as_str), Some("list"));
     // GIF Search and Contoso Tickets add compose commands. The app with only a message command,
     // the bot-only app and the app that is merely featured do not.
-    assert_eq!(p.headers(), ["GIF Search", "Contoso Tickets"]);
+    assert_eq!(
+        p.headers(),
+        ["GIF Search", "Contoso Tickets", "Contoso Polls"]
+    );
     assert_eq!(
         p.commands(),
         [
             "Search GIFs",
             "Find a ticket",
             "Create a ticket",
-            "Report a problem"
+            "Report a problem",
+            "Create a poll"
         ],
         "the ticket command of messages is not for the composer"
     );
@@ -167,7 +171,8 @@ fn the_commands_listed_depend_on_the_kind_of_chat() {
             "Search GIFs",
             "Find a ticket",
             "Create a ticket",
-            "Report a problem"
+            "Report a problem",
+            "Create a poll"
         ]
     );
 }
@@ -432,4 +437,164 @@ fn a_card_alone_can_be_sent_and_another_chat_keeps_its_own_cards() {
     assert_eq!(queued.len(), 2);
     assert_eq!(queued[1].kind, store::OutboxKind::Text);
     assert_eq!(queued[1].cards, None);
+}
+
+fn card_cmd(p: &Picker, c: ComposerAppsCmd) {
+    p.h.runner()(Cmd::ComposerApps(c));
+}
+
+fn type_in_form(p: &Picker, id: &str, value: &str) {
+    card_cmd(
+        p,
+        ComposerAppsCmd::CardTyped {
+            key: "task".into(),
+            id: id.into(),
+            value: value.into(),
+        },
+    );
+}
+
+/// Opens the demo app's poll form: an adaptive card task module drawn in the picker.
+fn open_poll_form(p: &Picker) {
+    p.plus();
+    p.click("Create a poll");
+    assert_eq!(p.store().get_form_title(), "Create a poll");
+    assert_eq!(p.store().get_note(), "Opened Create a poll.");
+}
+
+#[test]
+fn a_card_task_module_is_a_form_in_the_picker_and_the_submit_waits_for_the_required_inputs() {
+    let p = Picker::open(BACKEND);
+    open_poll_form(&p);
+    assert!(
+        p.h.engine.apps_opened().is_empty(),
+        "a card form has no page for the web host"
+    );
+    let kinds: Vec<String> = p
+        .store()
+        .get_form_rows()
+        .iter()
+        .map(|r| r.kind.to_string())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "text-input",
+            "text-input",
+            "text-input",
+            "text-input",
+            "toggle",
+            "toggle",
+            "actions"
+        ]
+    );
+    let question = p.store().get_form_rows().row_data(0).unwrap();
+    assert_eq!(
+        (question.input_id.as_str(), question.label.as_str()),
+        ("question", "Question")
+    );
+
+    // Nothing is submitted while the question is empty.
+    card_cmd(
+        &p,
+        ComposerAppsCmd::CardAct {
+            key: "task".into(),
+            row: 6,
+            button: 0,
+        },
+    );
+    assert_eq!(p.store().get_note(), "Question is required.");
+    assert_eq!(
+        p.store().get_form_title(),
+        "Create a poll",
+        "the form stays"
+    );
+    assert_eq!(p.store().get_preview_title(), "");
+}
+
+#[test]
+fn submitting_the_poll_form_previews_the_poll_and_send_goes_through_the_app() {
+    let p = Picker::open(BACKEND);
+    open_poll_form(&p);
+    type_in_form(&p, "question", "Lunch?");
+    type_in_form(&p, "option1", "Pizza");
+    type_in_form(&p, "option2", "Falafel");
+    // The "Multiple answers" switch.
+    card_cmd(
+        &p,
+        ComposerAppsCmd::CardPick {
+            key: "task".into(),
+            id: "multi".into(),
+            index: 0,
+        },
+    );
+    let multi = p.store().get_form_rows().row_data(4).unwrap();
+    assert!(multi.choices.row_data(0).unwrap().on);
+    // What was typed is still there after the form is drawn again.
+    assert_eq!(
+        p.store().get_form_rows().row_data(0).unwrap().value,
+        "Lunch?"
+    );
+
+    card_cmd(
+        &p,
+        ComposerAppsCmd::CardAct {
+            key: "task".into(),
+            row: 6,
+            button: 0,
+        },
+    );
+    assert_eq!(p.store().get_form_title(), "", "the form closes");
+    assert_eq!(p.store().get_preview_title(), "Lunch?");
+    assert_eq!(p.store().get_note(), "Review the preview, then send it.");
+    assert!(
+        p.h.engine.composer_cards(BACKEND).is_empty(),
+        "a preview is sent by the app, not added to the draft"
+    );
+
+    p.click("Send preview");
+    assert_eq!(p.store().get_preview_title(), "");
+    assert_eq!(
+        p.store().get_note(),
+        "Sent through Contoso Polls. It appears in the chat."
+    );
+    assert!(p.h.engine.composer_cards(BACKEND).is_empty());
+}
+
+#[test]
+fn editing_a_preview_opens_the_form_again_and_discarding_drops_it() {
+    let p = Picker::open(BACKEND);
+    open_poll_form(&p);
+    for (id, v) in [("question", "Lunch?"), ("option1", "A"), ("option2", "B")] {
+        type_in_form(&p, id, v);
+    }
+    card_cmd(
+        &p,
+        ComposerAppsCmd::CardAct {
+            key: "task".into(),
+            row: 6,
+            button: 0,
+        },
+    );
+    assert_eq!(p.store().get_preview_title(), "Lunch?");
+
+    p.click("Edit preview");
+    assert_eq!(p.store().get_preview_title(), "");
+    assert_eq!(p.store().get_form_title(), "Create a poll");
+
+    for (id, v) in [("question", "Dinner?"), ("option1", "A"), ("option2", "B")] {
+        type_in_form(&p, id, v);
+    }
+    card_cmd(
+        &p,
+        ComposerAppsCmd::CardAct {
+            key: "task".into(),
+            row: 6,
+            button: 0,
+        },
+    );
+    assert_eq!(p.store().get_preview_title(), "Dinner?");
+    p.click("Discard preview");
+    assert_eq!(p.store().get_preview_title(), "");
+    assert_eq!(p.store().get_form_title(), "");
 }

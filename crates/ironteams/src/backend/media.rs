@@ -802,6 +802,17 @@ impl Engine {
         settings.unwrap_or_default()
     }
 
+    /// The settings just read from Teams (the Settings page reads them too): messages are offered
+    /// for translation by them from now on.
+    pub(super) fn set_translate_settings(&self, settings: Settings) {
+        {
+            let mut m = self.media.lock().unwrap();
+            m.settings_requested = true;
+            m.settings = Some(settings);
+        }
+        self.mark(|d| d.messages = true);
+    }
+
     /// The translated body of a message while its translation is shown.
     pub(super) fn translated_html(&self, id: &str) -> Option<String> {
         match self.media.lock().unwrap().translations.get(id) {

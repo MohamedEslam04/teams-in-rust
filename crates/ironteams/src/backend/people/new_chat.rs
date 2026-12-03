@@ -1,3 +1,4 @@
+use super::group_edit::short_id;
 use super::*;
 
 impl Engine {
@@ -310,19 +311,39 @@ impl Engine {
         if name.is_empty() || self.conv_kind(&conv) != Some(ConvKind::Group) {
             return Ok(());
         }
-        self.client.rename_thread(&conv, &name).await?;
+        let before = self.store.lock().unwrap().conversation(&conv)?;
+        let Some(before) = before else {
+            return Ok(());
+        };
+        // Shown at once; put back below when Teams refuses.
+        self.set_title(&conv, &name);
+        match self.client.rename_thread(&conv, &name).await {
+            Ok(()) => {
+                tracing::info!(op = "rename chat", chat = %short_id(&conv), "ok");
+                self.read_back_topic(&conv, &name).await;
+            }
+            Err(e) => {
+                tracing::warn!(op = "rename chat", chat = %short_id(&conv), %e, "refused");
+                self.set_title(&conv, &before.title);
+                self.ui.banner(format!("Couldn't rename the chat: {e}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Stores a chat's name and draws the list and the header again.
+    fn set_title(&self, conv: &str, title: &str) {
         {
             let st = self.store.lock().unwrap();
-            if let Some(mut row) = st.conversation(&conv)? {
-                row.title = name;
-                st.upsert_conversation(&row)?;
+            if let Ok(Some(mut row)) = st.conversation(conv) {
+                row.title = title.to_string();
+                let _ = st.upsert_conversation(&row);
             }
         }
         self.mark(|d| {
             d.chats = true;
             d.header = true;
         });
-        Ok(())
     }
 
     /// Fills the participants popover with the open chat's members.
@@ -336,6 +357,7 @@ impl Engine {
         self.people.lock().unwrap().add_results.clear();
         let data = members.iter().map(|m| self.member_data(m)).collect();
         self.ui.members(data, vec![]);
+        self.ui.group_photo(self.group_photo_px(&conv).is_some());
         Ok(())
     }
 }

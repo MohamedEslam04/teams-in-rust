@@ -62,6 +62,7 @@ use webrtc::rtp_transceiver::{RtpSender, RtpTransceiver};
 use self::codec::{
     AudioCodec, AudioFormat, FromG711, LevelMeter, RtpClock, ToG711, incoming_codec,
 };
+use crate::audio::{MAX_CONCEALED_PACKETS, Released, Reorder};
 use crate::video::receive::{KeyframeRequest, VideoPacket};
 use crate::video::{VideoRole, h264};
 use crate::{Error, IceServer, OpusPacket, Result};
@@ -648,10 +649,24 @@ impl MediaSession {
             offer, &roles, true, self.data,
         )?)
         .map_err(media_err("parse offer"))?;
-        self.pc
-            .set_remote_description(desc)
-            .await
-            .map_err(media_err("set offer"))?;
+        // webrtc-rs gives an offered line to a receive-only line of ours first: the gallery slots
+        // would take the first `main-video` lines and the camera the last. The web client and
+        // rusty-teams (libwebrtc) send the camera on the first, so while the offer places the
+        // lines the camera (made before the slots) reads as receive-only, and sends again before
+        // the answer.
+        let camera = self.unplaced_camera(offer).await;
+        if let Some(t) = &camera {
+            t.set_direction(RTCRtpTransceiverDirection::Recvonly)
+                .await
+                .map_err(media_err("camera first"))?;
+        }
+        let placed = self.pc.set_remote_description(desc).await;
+        if let Some(t) = &camera {
+            t.set_direction(RTCRtpTransceiverDirection::Sendrecv)
+                .await
+                .map_err(media_err("camera sends"))?;
+        }
+        placed.map_err(media_err("set offer"))?;
         let answer = self
             .pc
             .create_answer(None)
@@ -664,6 +679,26 @@ impl MediaSession {
         // As webrtc-rs answered: a 1:1 call's lines are rewritten after (`sdp::direct_answer`).
         self.log_negotiation("we answered their offer", offer, &answer);
         Ok(answer)
+    }
+
+    /// The camera's line while no negotiation has placed it, in a session with gallery slots,
+    /// when `offer`'s first `main-video` line is one it could take receive-only (not `recvonly`:
+    /// such a line only a sending line of ours can take).
+    async fn unplaced_camera(&self, offer: &str) -> Option<Arc<dyn RtpTransceiver>> {
+        if self.slots.is_empty()
+            || sdp::live_role_direction(offer, VideoRole::MainVideo).is_none_or(|d| d == "recvonly")
+        {
+            return None;
+        }
+        for t in self.pc.get_transceivers().await {
+            let Ok(Some(sender)) = t.sender().await else {
+                continue;
+            };
+            if sender.track().stream_id().await == VideoRole::MainVideo.label() {
+                return matches!(t.mid().await, Ok(None)).then_some(t);
+            }
+        }
+        None
     }
 
     /// A handle for sending on the data channel, when the session has one.
@@ -1211,9 +1246,30 @@ impl PeerConnectionEventHandler for Handler {
             let mut from_g711: Option<FromG711> = None;
             let mut foreign = 0u64;
             let mut arrivals = Arrivals::default();
-            while let Some(event) = track.poll().await {
+            // Puts packets back in sequence order and says which never came, for the decoder
+            // to conceal: (payload type, payload).
+            let mut reorder: Reorder<(u8, Bytes)> = Reorder::default();
+            loop {
+                // While a packet waits for a missing one, wait for the next packet only until
+                // it has waited long enough (polling is cancel-safe: a channel receive).
+                let event = match reorder.deadline() {
+                    Some(at) => match tokio::time::timeout_at(at.into(), track.poll()).await {
+                        Ok(event) => event,
+                        Err(_) => {
+                            let late = reorder.expire(Instant::now());
+                            if !play_audio(late, &mut from_g711, &formats, &audio) {
+                                break;
+                            }
+                            continue;
+                        }
+                    },
+                    None => track.poll().await,
+                };
+                let Some(event) = event else { break };
                 match event {
-                    TrackRemoteEvent::OnRtpPacket(packet) if !packet.payload.is_empty() => {
+                    // Padding-only packets (no payload) go through the reordering too: they take a
+                    // sequence number, and missing it would look like a lost packet.
+                    TrackRemoteEvent::OnRtpPacket(packet) => {
                         let payload_type = packet.header.payload_type;
                         // Video that webrtc-rs delivered to the audio track (live 2026-12-03:
                         // a share's H.264): not decoded, and not taken for a speaker.
@@ -1230,32 +1286,27 @@ impl PeerConnectionEventHandler for Handler {
                             continue;
                         }
                         arrivals.see(packet.header.ssrc, packet.header.sequence_number);
-                        let heard = heard_sources(&packet.header.csrc, packet.header.ssrc);
-                        speakers.send_if_modified(|now| {
-                            let changed = *now != heard;
-                            if changed {
-                                *now = heard;
-                            }
-                            changed
-                        });
-                        let codec = incoming_codec(&lock(&formats), payload_type);
-                        let packets = match codec {
-                            Some(AudioCodec::Opus) => vec![packet.payload.to_vec()],
-                            Some(law) => match to_opus(&mut from_g711, law, &packet.payload) {
-                                Ok(packets) => packets,
-                                Err(e) => {
-                                    tracing::debug!(%e, "G.711 packet dropped");
-                                    continue;
+                        if !packet.payload.is_empty() {
+                            let heard = heard_sources(&packet.header.csrc, packet.header.ssrc);
+                            speakers.send_if_modified(|now| {
+                                let changed = *now != heard;
+                                if changed {
+                                    *now = heard;
                                 }
-                            },
-                            // telephone-event, comfort noise: nothing to play.
-                            None => continue,
-                        };
-                        // A full queue drops the packet: late audio is worth nothing.
-                        let closed = packets.into_iter().any(|p| {
-                            matches!(audio.try_send(p), Err(mpsc::error::TrySendError::Closed(_)))
-                        });
-                        if closed {
+                                changed
+                            });
+                        }
+                        let late_before = reorder.late();
+                        let ready = reorder.push(
+                            packet.header.ssrc,
+                            packet.header.sequence_number,
+                            (payload_type, packet.payload),
+                            Instant::now(),
+                        );
+                        if reorder.late() > late_before {
+                            crate::diag::late_dropped();
+                        }
+                        if !play_audio(ready, &mut from_g711, &formats, &audio) {
                             break;
                         }
                     }
@@ -1265,6 +1316,46 @@ impl PeerConnectionEventHandler for Handler {
             }
         });
     }
+}
+
+/// Hands the packets the reordering let out to the decoder: Opus as it is, G.711 through the
+/// track's transcoder, and an empty packet for each lost one of a gap short enough to conceal.
+/// A full queue drops the packet (late audio is worth nothing). `false` once nobody plays.
+fn play_audio(
+    released: Vec<Released<(u8, Bytes)>>,
+    from_g711: &mut Option<FromG711>,
+    formats: &Mutex<Vec<AudioFormat>>,
+    audio: &mpsc::Sender<OpusPacket>,
+) -> bool {
+    for r in released {
+        let packets = match r {
+            Released::Lost(n) if n <= MAX_CONCEALED_PACKETS => vec![Vec::new(); usize::from(n)],
+            Released::Lost(_) => continue,
+            // Padding: nothing to play.
+            Released::Packet((_, payload)) if payload.is_empty() => continue,
+            Released::Packet((payload_type, payload)) => {
+                match incoming_codec(&lock(formats), payload_type) {
+                    Some(AudioCodec::Opus) => vec![payload.to_vec()],
+                    Some(law) => match to_opus(from_g711, law, &payload) {
+                        Ok(packets) => packets,
+                        Err(e) => {
+                            tracing::debug!(%e, "G.711 packet dropped");
+                            continue;
+                        }
+                    },
+                    // telephone-event, comfort noise: nothing to play.
+                    None => continue,
+                }
+            }
+        };
+        let closed = packets
+            .into_iter()
+            .any(|p| matches!(audio.try_send(p), Err(mpsc::error::TrySendError::Closed(_))));
+        if closed {
+            return false;
+        }
+    }
+    true
 }
 
 /// How an incoming RTP packet's sequence number follows the one before it of the same source.
@@ -1292,10 +1383,10 @@ fn seq_step(last: u16, seq: u16) -> SeqStep {
     }
 }
 
-/// Watches the sequence numbers of an audio track's packets, which are decoded in the order they
-/// arrive with nothing concealed: logs packets lost and late (each a click in the playout) at
-/// 1, 2, 4, 8..., and a switch to another source (two interleaved on one decoder would garble
-/// it).
+/// Watches the sequence numbers of an audio track's packets as they arrive (before
+/// [`Reorder`] puts them in order and has the lost ones concealed): logs packets lost and late
+/// at 1, 2, 4, 8..., and a switch to another source (two interleaved on one decoder would
+/// garble it).
 #[derive(Debug, Default)]
 struct Arrivals {
     /// The source and newest sequence number seen.

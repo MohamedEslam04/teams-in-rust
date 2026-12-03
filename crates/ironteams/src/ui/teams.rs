@@ -2,12 +2,12 @@
 
 use super::{UiHandle, model, rgb};
 use crate::backend::{
-    CommunityData, DeletedData, DialogData, DiscoverData, PostData, SettingData, TagData,
-    TeamRowData, TeamsData, TeamsPersonData as PersonData,
+    CommunityData, DeletedData, DialogData, DiscoverData, PostData, RequestData, SettingData,
+    TagData, TeamRowData, TeamsData, TeamsPersonData as PersonData,
 };
 use crate::{
-    AppWindow, TChannel, TCommunity, TDeleted, TDiscover, TPerson, TPost, TSetting, TStat, TTag,
-    TTeam, TeamsStore,
+    AppWindow, TChannel, TCommunity, TDeleted, TDiscover, TPerson, TPost, TRequest, TSetting,
+    TStat, TTag, TTeam, TeamsStore,
 };
 use slint::{ComponentHandle, ModelRc};
 
@@ -155,6 +155,17 @@ fn set(w: &AppWindow, d: TeamsData) {
     s.set_notice(d.notice.into());
     s.set_discover(model(d.discover.into_iter().map(discover).collect()));
     s.set_requests(model(d.requests.into_iter().map(discover).collect()));
+    s.set_owner_requests(model(
+        d.owner_requests
+            .into_iter()
+            .map(|r: RequestData| TRequest {
+                group: r.group.into(),
+                team: r.team_name.into(),
+                mri: r.mri.into(),
+                name: r.name.into(),
+            })
+            .collect(),
+    ));
     s.set_join_info(d.join_info.into());
     s.set_communities(model(
         d.communities

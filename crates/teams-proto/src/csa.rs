@@ -156,6 +156,38 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn shared_channels_and_a_host_team_from_another_organization_are_listed() {
+        let snap = parse_snapshot(&json!({"teams": [
+            {"id": "19:own@thread.tacv2", "displayName": "Design", "channels": [
+                {"id": "19:own@thread.tacv2", "displayName": "General", "isGeneral": true},
+                {"id": "19:sh@thread.tacv2", "displayName": "Partners", "isShared": true,
+                 "channelType": 2}
+            ]},
+            {"id": "19:host@thread.tacv2", "displayName": "Fabrikam", "channels": [
+                {"id": "19:in@thread.tacv2", "displayName": "Joint work", "isShared": true,
+                 "isMember": true}
+            ]}
+        ]}));
+        let names: Vec<(&str, Vec<&str>)> = snap
+            .teams
+            .iter()
+            .map(|t| {
+                (
+                    t.name.as_str(),
+                    t.channels.iter().map(|c| c.name.as_str()).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Design", vec!["General", "Partners"]),
+                ("Fabrikam", vec!["Joint work"])
+            ]
+        );
+    }
+
+    #[test]
     fn parses_teams_and_chats() {
         let snap = parse_snapshot(&json!({
             "teams": [

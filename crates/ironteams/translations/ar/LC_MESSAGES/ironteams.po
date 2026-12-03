@@ -1427,8 +1427,38 @@ msgstr "اسم IANA مثل Africa/Cairo. اتركه فارغًا لاتباع ا
 msgid "Translation"
 msgstr "الترجمة"
 
-msgid "Translation preferences are a Teams account setting. IronTeams cannot change them yet."
-msgstr "تفضيلات الترجمة هي إعداد في حساب Teams. لا يستطيع IronTeams تغييرها بعد."
+msgid "These are your Teams account's translation settings, so a change here also applies in Teams. Translate a message from its … menu."
+msgstr "هذه إعدادات الترجمة في حساب Teams الخاص بك، لذلك يسري أي تغيير هنا في Teams أيضًا. ترجم الرسالة من قائمة … الخاصة بها."
+
+msgid "Your Teams translation settings were not read, so nothing can be changed."
+msgstr "لم تتم قراءة إعدادات الترجمة في Teams، لذلك لا يمكن تغيير أي شيء."
+
+msgid "Translate messages into"
+msgstr "ترجمة الرسائل إلى"
+
+msgid "The Teams language"
+msgstr "لغة Teams"
+
+msgid "When a message is in another language"
+msgstr "عندما تكون الرسالة بلغة أخرى"
+
+msgid "Ask me before translating"
+msgstr "اسألني قبل الترجمة"
+
+msgid "Translate it for me"
+msgstr "ترجمها لي"
+
+msgid "Never offer translation"
+msgstr "لا تعرض الترجمة أبدًا"
+
+msgid "Never translate messages in these languages"
+msgstr "عدم ترجمة الرسائل بهذه اللغات أبدًا"
+
+msgid "Messages in the languages you add here are not offered for translation."
+msgstr "الرسائل باللغات التي تضيفها هنا لا تُعرض عليك للترجمة."
+
+msgid "Add a language…"
+msgstr "إضافة لغة…"
 
 msgid "System"
 msgstr "النظام"
@@ -1693,6 +1723,15 @@ msgstr "افتراضي النظام"
 
 msgid "Play test sound"
 msgstr "تشغيل صوت تجريبي"
+
+msgid "Test call"
+msgstr "مكالمة تجريبية"
+
+msgid "Make a test call"
+msgstr "إجراء مكالمة تجريبية"
+
+msgid "Calls Teams' echo service: it plays a message, records you and plays it back, so you can check your microphone and speaker."
+msgstr "يتصل بخدمة الصدى في Teams: تشغّل رسالة ثم تسجّل صوتك وتعيد تشغيله، لتتحقق من الميكروفون ومكبر الصوت."
 
 msgid "Microphone"
 msgstr "الميكروفون"
@@ -3252,3 +3291,25 @@ msgstr "التسجيل تلقائيًا"
 
 msgid "Saving..."
 msgstr "جارٍ الحفظ..."
+
+# The notices with an Undo button (backend/undo.rs, ui/organisms/notice_banner.slint).
+
+msgid "Message deleted"
+msgstr "تم حذف الرسالة"
+
+msgid "Chat hidden"
+msgstr "تم إخفاء الدردشة"
+
+# The strip above the message box of a 1:1 chat (ui/molecules/oof_notice.slint).
+
+msgid "{} is out of office"
+msgstr "{} خارج المكتب"
+
+msgid "Keyboard shortcut to unmute"
+msgstr "اختصار لوحة المفاتيح لإلغاء كتم الصوت"
+
+msgid "Hold Ctrl+Space to talk"
+msgstr "اضغط مع الاستمرار على Ctrl+Space للتحدث"
+
+msgid "While you're muted in a call, hold Ctrl+Space to unmute; let go to mute again."
+msgstr "أثناء كتم صوتك في مكالمة، اضغط مع الاستمرار على Ctrl+Space لإلغاء الكتم، واتركه ليُكتم الصوت مجددًا."

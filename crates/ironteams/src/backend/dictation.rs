@@ -103,8 +103,9 @@ pub(super) fn refuse(f: Facts) -> Option<&'static str> {
 /// The message box a dictation started in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Bound {
-    /// `None`: the open chat's box; `Some(chat)`: the split pane's box of that chat, or the
-    /// channel thread panel's box of that thread (`View.compose_to`).
+    /// `None`: the open chat's box; `Some(chat)`: the box of that chat in the split pane, the
+    /// pop-out window or the call window's chat panel, or the channel thread panel's box of that
+    /// thread (`View.compose_to`).
     pub to: Option<String>,
     /// Where that box sent then (`box_target_locked`): the chat, or the open thread.
     pub target: String,
@@ -123,17 +124,18 @@ pub(super) enum Route {
 
 /// The cursor is used only in the box the dictation started in, while it is the box in use
 /// (`in_use`, as `View.compose_to`) and sends where it did (`target_now`). A second chat's box
-/// takes it at its cursor only in the split pane (`split`): the pop-out has no dictation yet.
+/// takes it at its cursor only in the main window's split pane or the call window's chat panel
+/// (`with_caret`, the chat that box shows): the pop-out has no dictation yet.
 pub(super) fn route(
     bound: &Bound,
     in_use: Option<&str>,
     target_now: Option<&str>,
-    split: Option<&str>,
+    with_caret: Option<&str>,
 ) -> Route {
     let same_box = bound.to.as_deref() == in_use && target_now == Some(bound.target.as_str());
     let caret_here = match &bound.to {
         None => true,
-        Some(c) => split == Some(c.as_str()),
+        Some(c) => with_caret == Some(c.as_str()),
     };
     if same_box && caret_here {
         Route::Caret
@@ -366,6 +368,7 @@ impl Engine {
             Some(c) => {
                 self.split_conv().as_deref() == Some(c.as_str())
                     || self.popout_conv().as_deref() == Some(c.as_str())
+                    || self.call_chat_conv().as_deref() == Some(c.as_str())
                     || self.thread_box_open().as_deref() == Some(c.as_str())
             }
         }
@@ -580,7 +583,12 @@ impl Engine {
             }
             return;
         }
-        let split = self.split_conv();
+        // The second boxes that take the words at their cursor: the split pane's and the call
+        // window's chat panel's.
+        let with_caret = [self.split_conv(), self.call_chat_conv()]
+            .into_iter()
+            .flatten()
+            .find(|c| bound.to.as_deref() == Some(c.as_str()));
         let r = {
             let v = self.view.lock().unwrap();
             let target_now = self.box_target_locked(&v, bound.to.as_deref());
@@ -588,7 +596,7 @@ impl Engine {
                 bound,
                 v.compose_to.as_deref(),
                 target_now.as_deref(),
-                split.as_deref(),
+                with_caret.as_deref(),
             )
         };
         match r {
@@ -629,7 +637,9 @@ impl Engine {
         if main {
             self.ui.set_draft(new.clone());
         }
-        if self.split_conv().as_deref() == Some(conv) || self.popout_conv().as_deref() == Some(conv)
+        if self.split_conv().as_deref() == Some(conv)
+            || self.popout_conv().as_deref() == Some(conv)
+            || self.call_chat_conv().as_deref() == Some(conv)
         {
             self.ui.second_draft(conv.to_owned(), new);
         }

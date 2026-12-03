@@ -14,15 +14,16 @@
 //! font-step, font-scale, skin-tone,
 //! language, date-format, time-format, time-zone, startup, renderer, high-contrast, reduced-motion,
 //! larger-text, a11y, rail-move, rail-show, rail-auto, notify, pause, test-notification, privacy, unblock, priority-remove,
-//! speaker, mic, camera, noise-suppression, echo-cancellation, all-devices, test-sound, mic-test,
-//! call-feedback, ringtone, ringtone-preview, ringtone-file, message-sound, message-sound-preview,
+//! speaker, mic, camera, noise-level (auto/high/low/off), noise-suppression, echo-cancellation, all-devices, test-sound, mic-test,
+//! call-feedback, push-to-talk, ringtone, ringtone-preview, ringtone-file, message-sound, message-sound-preview,
 //! message-sound-file, urgent-sound, urgent-sound-preview, teams-sounds, open-files, perm, switch-account, switch-org, switch-confirm, switch-cancel, add-account, remove-account,
 //! refresh-license, restart, sign-out, view-account, report-problem, check-now,
 //! release-notes, status, work-location, status-note, notification-style, banner-photo, banner-actions, notify-sound,
 //! meeting-chat, check-spelling, dictation, quiet-on, quiet-day, quiet-start, quiet-end, focus,
 //! focus-duration, keyword-add, keyword-remove, open-chat-at, link-previews, photo-change,
 //! photo-remove, check-updates-menu, beta-updates, restart-update,
-//! media-cache-limit, clear-media-cache, clear-all-cache, delete-update-backups.
+//! media-cache-limit, clear-media-cache, clear-all-cache, delete-update-backups, call-rule
+//! (`call_rules.rs`).
 
 use super::{UiHandle, emoji_model, model, rgba};
 use crate::backend::Cmd;
@@ -69,6 +70,8 @@ mod updates;
 pub use updates::*;
 mod command;
 use command::*;
+mod call_rules;
+use call_rules::*;
 mod fonts;
 mod switch;
 mod themes;
@@ -123,6 +126,9 @@ struct Ctl {
     status_before: Option<(String, String, String)>,
     /// The account switch being decided (`switch`).
     switching: Option<switch::Pending>,
+    /// The live unread counts of the other accounts and organizations
+    /// (`backend::other_accounts`), shown over the counts saved in the config.
+    others: Vec<crate::backend::other_accounts::Badge>,
     /// The last look applied to the windows (`look_changed`), `None` before the first.
     last_look: Option<Look>,
     /// The active account's label (`session::Config.account`): its own theme wins over the app
@@ -144,6 +150,11 @@ enum BannerAction {
     GoBack(String),
     /// Download ffmpeg (Linux, `backend::ffmpeg_tool`).
     DownloadFfmpeg,
+    /// Undo the delete or hide that the notice with this number offers (`backend::undo`).
+    Undo(u64),
+    /// A call link's chat offers the call (`backend::deep_link`): the button places it.
+    #[cfg(feature = "calls")]
+    Dial(crate::backend::DirectCallCmd),
 }
 
 type Shared = Rc<RefCell<Ctl>>;

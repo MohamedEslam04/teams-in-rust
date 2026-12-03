@@ -59,7 +59,12 @@ impl ChannelKind {
     }
 
     fn from_value(ch: &Value) -> Self {
-        if flag(ch, "isShared") {
+        if flag(ch, "isShared")
+            || ch
+                .get("membershipType")
+                .and_then(Value::as_str)
+                .is_some_and(|m| m.eq_ignore_ascii_case("shared"))
+        {
             return ChannelKind::Shared;
         }
         match ch.get("channelType") {
@@ -473,6 +478,24 @@ pub fn leave_body(group_id: &str, mri: &str) -> Value {
     json!({"groupId": group_id, "userMri": mri, "updateType": "Left"})
 }
 
+/// Body of `POST beta/teams/findJoinRequests`, the owner's list of people waiting to join: the web
+/// client's `FindJoinRequestsInput`, a `GroupIdList` of group ids. The earlier tries used a
+/// lower-case `groupList`, which is the server's name in the error but not the JSON property.
+/// UNVERIFIED live (read from the web client's own schema).
+pub fn find_join_requests_body(group_ids: &[String]) -> Value {
+    json!({"GroupIdList": group_ids})
+}
+
+/// Body of `POST beta/teams/joinRequestAdminAction`, an owner's answer to one join request
+/// (`HandleJoinRequestInput`). UNVERIFIED live.
+pub fn join_request_action_body(group_id: &str, user_mri: &str, accept: bool) -> Value {
+    json!({
+        "GroupId": group_id,
+        "UserMri": user_mri,
+        "ActionType": if accept { "Accept" } else { "Reject" },
+    })
+}
+
 /// `OID:<oid>@<tenant>`: how the provisioning service names people and private channels.
 pub fn oid_ref(oid: &str, tenant_id: &str) -> String {
     format!("OID:{oid}@{tenant_id}")
@@ -592,6 +615,45 @@ pub fn parse_created_private(v: &Value) -> Option<String> {
     let g = v.get("groupId")?.as_str()?;
     let g = g.strip_prefix("OID:").unwrap_or(g);
     Some(g.split('@').next()?.to_string())
+}
+
+/// A person waiting to join a team.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinRequest {
+    /// The key the service listed the request under (the team's group id or thread id).
+    pub team_id: String,
+    pub user_mri: String,
+    pub user_id: String,
+}
+
+/// Parses the answer of `POST beta/teams/findJoinRequests`: `joinRequestsPerTeam` is an object
+/// keyed by team, each value a list of `{userId, userMri, sponsorMris}` (the web client flattens
+/// it by adding `teamId`; an already flat list is read too).
+pub fn parse_join_requests(v: &Value) -> Vec<JoinRequest> {
+    let one = |team: &str, r: &Value| {
+        Some(JoinRequest {
+            team_id: team.to_string(),
+            user_mri: r.get("userMri").and_then(Value::as_str)?.to_string(),
+            user_id: text(r, "userId"),
+        })
+    };
+    match v.get("joinRequestsPerTeam") {
+        Some(Value::Object(per_team)) => per_team
+            .iter()
+            .flat_map(|(team, list)| {
+                list.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|r| one(team, r))
+                    .collect::<Vec<_>>()
+            })
+            .collect(),
+        Some(Value::Array(list)) => list
+            .iter()
+            .filter_map(|r| one(&text(r, "teamId"), r))
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// A deleted channel that can still be restored.
@@ -1009,6 +1071,38 @@ impl Client {
         .map(|_| ())
     }
 
+    /// The people waiting to join the teams with these group ids (an owner's view).
+    /// UNVERIFIED live: the body is read from the web client's schema.
+    pub async fn find_join_requests(&self, group_ids: &[String]) -> Result<Vec<JoinRequest>> {
+        let v = self
+            .mt_json(
+                "find join requests",
+                Method::POST,
+                "teams/findJoinRequests",
+                Some(&find_join_requests_body(group_ids)),
+            )
+            .await?;
+        Ok(parse_join_requests(&v))
+    }
+
+    /// An owner accepts or rejects one join request. The person is told (`silentAction=false`).
+    /// UNVERIFIED live.
+    pub async fn answer_join_request(
+        &self,
+        group_id: &str,
+        user_mri: &str,
+        accept: bool,
+    ) -> Result<()> {
+        self.mt_json(
+            "answer join request",
+            Method::POST,
+            "teams/joinRequestAdminAction?silentAction=false",
+            Some(&join_request_action_body(group_id, user_mri, accept)),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// Joins by team code. The body is the code as a JSON string. `public_only` makes the
     /// service refuse non-public teams.
     pub async fn join_team_with_code(
@@ -1247,29 +1341,42 @@ impl Client {
             .ok_or_else(|| Error::Protocol("team has no spaceAdminSettings".into()))
     }
 
-    /// Archives a team. The middle tier answered 500 `ArchiveUnarchiveEnqueuePsOperationFailed`
-    /// in the test tenant; see [`Client::set_archival`] for the chat-level flag.
-    pub async fn archive_team(&self, team_thread_id: &str) -> Result<()> {
-        self.mt_json(
-            "archive team",
-            Method::POST,
-            &format!("teams/{}/archive", enc(team_thread_id)),
-            None,
-        )
-        .await
-        .map(|_| ())
+    /// Archives a team. The web client does it on the provisioning service
+    /// (`POST groups/<group id>/archive`, which starts a workflow); the middle-tier route
+    /// answered 500 `ArchiveUnarchiveEnqueuePsOperationFailed` in the test tenant and stays the
+    /// fallback. UNVERIFIED live on the provisioning route. See [`Client::set_archival`] for the
+    /// chat-level flag.
+    pub async fn archive_team(&self, team: &TeamRef) -> Result<()> {
+        self.team_archival("archive team", team, "archive").await
     }
 
-    /// Unarchives a team.
-    pub async fn unarchive_team(&self, team_thread_id: &str) -> Result<()> {
-        self.mt_json(
-            "unarchive team",
-            Method::POST,
-            &format!("teams/{}/unarchive", enc(team_thread_id)),
-            None,
-        )
-        .await
-        .map(|_| ())
+    /// Unarchives a team (see [`Client::archive_team`]).
+    pub async fn unarchive_team(&self, team: &TeamRef) -> Result<()> {
+        self.team_archival("unarchive team", team, "unarchive")
+            .await
+    }
+
+    async fn team_archival(&self, context: &'static str, team: &TeamRef, verb: &str) -> Result<()> {
+        let path = format!("groups/{}/{verb}", enc(&team.group_id));
+        match self.provisioning(context, Method::POST, &path, None).await {
+            Ok(_) => Ok(()),
+            // A refusal is the answer; any other failure tries the older route.
+            Err(
+                e @ Error::Status {
+                    status: 401 | 403, ..
+                },
+            ) => Err(e),
+            Err(first) => self
+                .mt_json(
+                    context,
+                    Method::POST,
+                    &format!("teams/{}/{verb}", enc(&team.thread_id)),
+                    None,
+                )
+                .await
+                .map(|_| ())
+                .map_err(|_| first),
+        }
     }
 
     /// Deletes a team (the group goes to the Microsoft 365 recycle bin for 30 days).
@@ -1938,6 +2045,73 @@ mod tests {
         });
         assert!(off.contains("\"includeReplies\":false"));
         assert_eq!(parse_notify(&json!({"properties": {}})), None);
+    }
+
+    #[test]
+    fn join_request_bodies_use_the_web_clients_property_names() {
+        assert_eq!(
+            find_join_requests_body(&["g-1".into(), "g-2".into()]),
+            json!({"GroupIdList": ["g-1", "g-2"]})
+        );
+        assert_eq!(
+            join_request_action_body("g-1", "8:orgid:u1", true),
+            json!({"GroupId": "g-1", "UserMri": "8:orgid:u1", "ActionType": "Accept"})
+        );
+        assert_eq!(
+            join_request_action_body("g-1", "8:orgid:u1", false)["ActionType"],
+            "Reject"
+        );
+    }
+
+    #[test]
+    fn join_requests_are_read_keyed_by_team_or_flat() {
+        let keyed = json!({"joinRequestsPerTeam": {
+            "g-1": [{"userId": "u1", "userMri": "8:orgid:u1", "sponsorMris": []},
+                    {"userId": "u2"}],
+            "g-2": [{"userId": "u3", "userMri": "8:orgid:u3"}],
+            "g-3": null
+        }});
+        let mut got = parse_join_requests(&keyed);
+        got.sort_by(|a, b| a.user_mri.cmp(&b.user_mri));
+        assert_eq!(
+            got,
+            [
+                JoinRequest {
+                    team_id: "g-1".into(),
+                    user_mri: "8:orgid:u1".into(),
+                    user_id: "u1".into()
+                },
+                JoinRequest {
+                    team_id: "g-2".into(),
+                    user_mri: "8:orgid:u3".into(),
+                    user_id: "u3".into()
+                },
+            ]
+        );
+        let flat = json!({"joinRequestsPerTeam": [
+            {"teamId": "g-1", "userId": "u1", "userMri": "8:orgid:u1"}]});
+        assert_eq!(parse_join_requests(&flat)[0].team_id, "g-1");
+        assert!(parse_join_requests(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_shared_channel_is_read_by_flag_name_or_number() {
+        let teams = parse_teams(&json!({"teams": [{
+            "id": "19:host@thread.tacv2", "displayName": "Host", "memberRoleString": "User",
+            "channels": [
+                {"id": "19:s1@thread.tacv2", "displayName": "Shared one", "isShared": true,
+                 "isMember": true, "channelType": 0},
+                {"id": "19:s2@thread.tacv2", "displayName": "Shared two", "channelType": "shared"},
+                {"id": "19:s3@thread.tacv2", "displayName": "Shared three", "channelType": 2},
+                {"id": "19:s4@thread.tacv2", "displayName": "Shared four",
+                 "membershipType": "shared"}
+            ]
+        }]}));
+        let kinds: Vec<_> = teams[0].channels.iter().map(|c| c.kind).collect();
+        assert_eq!(kinds, [ChannelKind::Shared; 4]);
+        // A host team from another organisation has no group of ours: the id stays empty and the
+        // calls that need it say so instead of sending an empty id.
+        assert_eq!(teams[0].group_id, "");
     }
 
     #[test]

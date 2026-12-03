@@ -161,6 +161,7 @@ pub(super) fn look_changed(w: &AppWindow, c: &mut Ctl) {
     }
     apply_look(&w.global::<Theme>(), &lk);
     crate::ui::popout::popout_apply_look(&lk);
+    crate::ui::share_window::apply_look(&lk);
     let before = c.last_look.as_ref().map(|l| l.content.mention);
     if before != Some(lk.content.mention) {
         // Rows drawn from now on show mentions in this colour (`markdown::spans_md`).
@@ -425,10 +426,16 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     g.set_speaker(s(l.devices.speaker.clone().unwrap_or_default()));
     g.set_camera(s(l.devices.camera.clone().unwrap_or_default()));
     g.set_noise_suppression(l.devices.noise_suppression);
+    g.set_noise_level(s(if l.devices.noise_suppression {
+        l.devices.noise_level.slug()
+    } else {
+        "off"
+    }));
     g.set_echo_cancellation(l.devices.echo_cancellation);
     g.set_speaker_volume(f32::from(l.devices.speaker_volume));
     g.set_open_files(s(l.files.open_office_in.slug()));
     g.set_call_feedback(s(l.calls.ask_feedback.slug()));
+    g.set_push_to_talk(l.calls.push_to_talk);
     g.set_ringtone(s(l.calls.ringtone.slug()));
     g.set_ringtone_file(s(file_label(l.calls.ringtone_file.as_deref())));
     g.set_message_sound(s(l.sounds.message.slug()));
@@ -577,6 +584,23 @@ pub(super) fn push_server(w: &AppWindow, c: &Ctl) {
     };
     g.set_blocked(people(d.map(|d| d.blocked.as_slice()).unwrap_or(&[])));
     g.set_priority(people(d.map(|d| d.priority.as_slice()).unwrap_or(&[])));
+    let tr = d
+        .and_then(|d| d.translation.as_ref())
+        .map(st::translation_rows);
+    g.set_translate_ready(tr.is_some());
+    let tr = tr.unwrap_or_default();
+    g.set_translate_target(s(tr.target));
+    g.set_translate_mode(s(if tr.mode.is_empty() { "ask" } else { tr.mode }));
+    g.set_translate_languages(model(tr.languages.into_iter().map(s).collect()));
+    g.set_translate_never(model(
+        tr.never
+            .into_iter()
+            .map(|(code, name)| SPerson {
+                mri: code.into(),
+                name: name.into(),
+            })
+            .collect(),
+    ));
     g.set_privacy_status(s(
         if p.is_none() || d.is_some_and(|d| !d.errors.is_empty()) {
             status
@@ -585,6 +609,7 @@ pub(super) fn push_server(w: &AppWindow, c: &Ctl) {
         },
     ));
     g.set_dry_runs(model(c.dry_runs.iter().map(s).collect()));
+    push_call_rules(&g, d);
     push_profile(w, c);
     push_perms(w, c);
 }
@@ -698,17 +723,21 @@ pub(super) fn push_accounts(w: &AppWindow, c: &Ctl) {
         g.set_accounts_status(s("Could not read the accounts."));
         return;
     };
+    // A listener's live count wins over the one an account saved when it last quit.
+    use crate::backend::other_accounts as others;
+    g.set_others_unread(i32::try_from(others::total(&c.others)).unwrap_or(i32::MAX));
     g.set_accounts(model(
         st::account_rows(&cfg, &c.local.themes)
             .into_iter()
             .map(|a| SAccount {
+                unread: i32::try_from(others::account_unread(&c.others, &a.label, a.unread))
+                    .unwrap_or(i32::MAX),
                 initials: crate::data::initials(if a.name.is_empty() { &a.label } else { &a.name })
                     .into(),
                 label: a.label.into(),
                 name: a.name.into(),
                 upn: a.upn.into(),
                 active: a.active,
-                unread: i32::try_from(a.unread).unwrap_or(i32::MAX),
                 theme: a.theme.into(),
             })
             .collect(),
@@ -718,6 +747,7 @@ pub(super) fn push_accounts(w: &AppWindow, c: &Ctl) {
         st::org_rows(&cfg, live)
             .into_iter()
             .map(|o| SOrg {
+                unread: i32::try_from(others::org_unread(&c.others, &o.tenant)).unwrap_or(i32::MAX),
                 tenant: o.tenant.into(),
                 name: o.name.into(),
                 home: o.home,
@@ -728,6 +758,17 @@ pub(super) fn push_accounts(w: &AppWindow, c: &Ctl) {
 }
 
 impl UiHandle {
+    /// The live unread counts of the other accounts and organizations
+    /// (`backend::other_accounts`): the account menu's badges and the dot on my photo.
+    pub fn other_unread(&self, badges: Vec<crate::backend::other_accounts::Badge>) {
+        self.run(move |w| {
+            let Some(shared) = ctl() else { return };
+            let mut c = shared.borrow_mut();
+            c.others = badges;
+            push_accounts(&w, &c);
+        });
+    }
+
     /// A message from the engine for the Settings window and the profile menu.
     pub fn settings_notice(&self, text: String) {
         self.run(move |w| notice(&w, text));

@@ -18,6 +18,7 @@ import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Field, FieldVariant } from "../atoms/field.slint";
 import { Fixed } from "../tokens/fixed.slint";
 import { IconButton } from "../atoms/widgets.slint";
+import { DirectCallStore } from "../organisms/call_incoming.slint";
 
 // The Teams changes that were only planned, so the user sees exactly what was not sent.
 component DryRuns inherits SettingsSection {
@@ -143,24 +144,35 @@ export component GeneralPage inherits SettingsSections {
     // What IronTeams cannot do yet is greyed out, below the settings that work.
     SettingsSection {
         title: @tr("Translation");
-        description: @tr("Translation preferences are a Teams account setting. IronTeams cannot change them yet, so these show Teams' choices greyed out. Translate in a message's … menu.");
-        SettingsChoiceRow {
+        description: @tr("These are your Teams account's translation settings, so a change here also applies in Teams. Translate a message from its … menu.");
+        if !SettingsStore.translate-ready: SettingsBlock {
+            SettingsNote { text: @tr("Your Teams translation settings were not read, so nothing can be changed."); }
+        }
+        if SettingsStore.translate-ready: FontChoiceRow {
             label: @tr("Translate messages into");
-            options: [{v: "app", l: @tr("The app language")}];
-            value: "app";
-            enabled: false;
-            picked(v) => { }
+            none-label: @tr("The Teams language");
+            families: SettingsStore.translate-languages;
+            value: SettingsStore.translate-target;
+            picked(v) => { SettingsStore.translate-target = v; SettingsStore.command("translate-target", v); }
         }
-        SettingsSwitchRow {
-            label: @tr("Ask me before translating");
-            enabled: false;
-            checked: true;
+        if SettingsStore.translate-ready: SettingsChoiceRow {
+            label: @tr("When a message is in another language");
+            options: [{v: "ask", l: @tr("Ask me before translating")}, {v: "auto", l: @tr("Translate it for me")}, {v: "never", l: @tr("Never offer translation")}];
+            value: SettingsStore.translate-mode;
+            picked(v) => { SettingsStore.translate-mode = v; SettingsStore.command("translate-mode", v); }
         }
-        SettingsSwitchRow {
+        if SettingsStore.translate-ready: FontChoiceRow {
             label: @tr("Never translate messages in these languages");
-            description: @tr("Adding languages needs the same Teams setting.");
-            enabled: false;
-            checked: false;
+            description: @tr("Messages in the languages you add here are not offered for translation.");
+            none-label: @tr("Add a language…");
+            families: SettingsStore.translate-languages;
+            value: "";
+            picked(v) => { if (v != "") { SettingsStore.command("translate-never-add", v); } }
+        }
+        for p in SettingsStore.translate-never: SPersonRow {
+            name: p.name;
+            action: @tr("Remove");
+            act => { SettingsStore.command("translate-never-remove", p.mri); }
         }
     }
     SettingsSection {
@@ -256,6 +268,12 @@ export component ChatsPage inherits SettingsSections {
             description: @tr("Group chats in a section of your own in the chat list.");
             button-label: @tr("New section");
             clicked => { ListStore.open-new-section(); }
+        }
+        if ListStore.local-sections > 0: SettingsButtonRow {
+            label: @tr("Sections only on this computer");
+            description: @tr("Sections made here before IronTeams could write them to Teams. Send them to Teams so Teams shows them too.");
+            button-label: @tr("Send to Teams");
+            clicked => { ListStore.command("push-local-sections", ""); }
         }
     }
     SettingsSection {
@@ -1062,8 +1080,30 @@ export component DevicesPage inherits SettingsSections {
             SRadio { group: @tr("Speaker"); label: @tr("System default"); checked: SettingsStore.speaker == ""; picked => { SettingsStore.command("speaker", ""); } }
             for d in SettingsStore.speakers: SRadio { group: @tr("Speaker"); label: d.name; checked: SettingsStore.speaker == d.id; picked => { SettingsStore.command("speaker", d.id); } }
             HorizontalLayout {
+                spacing: Space.m;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
-                Button { variant: ButtonVariant.settings; label: @tr("Play test sound"); clicked => { SettingsStore.command("test-sound", ""); } }
+                Button {
+                    variant: ButtonVariant.settings;
+                    label: SettingsStore.speaker-testing ? @tr("Playing test sound…") : @tr("Play test sound");
+                    clicked => { SettingsStore.command("test-sound", ""); }
+                }
+                if SettingsStore.speaker-testing: Rectangle {
+                    width: 200px;
+                    height: 8px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: Theme.surface;
+                    accessible-role: progress-indicator;
+                    accessible-label: @tr("Speaker level");
+                    accessible-value: Math.round(SettingsStore.speaker-level * 100) + "%";
+                    Rectangle {
+                        x: 0;
+                        // The test sound peaks at a quarter of full scale: show that as most of the bar.
+                        width: parent.width * clamp(SettingsStore.speaker-level * 3.5, 0, 1);
+                        border-radius: 4px;
+                        background: Theme.accent;
+                    }
+                }
             }
         }
     }
@@ -1107,11 +1147,15 @@ export component DevicesPage inherits SettingsSections {
     }
     SettingsSection {
         title: @tr("Call audio");
-        SettingsSwitchRow {
+        SettingsChoiceRow {
             label: @tr("Noise suppression");
-            description: @tr("Removes background noise, like typing or a fan, from your microphone in calls.");
-            checked: SettingsStore.noise-suppression;
-            toggled(on) => { SettingsStore.command("noise-suppression", on ? "1" : "0"); }
+            description: SettingsStore.noise-level == "high" ? @tr("High: removes every background sound that is not speech.")
+                : SettingsStore.noise-level == "low" ? @tr("Low: removes steady noise, like a fan. Use it for music.")
+                : SettingsStore.noise-level == "off" ? @tr("Off: others hear everything your microphone picks up.")
+                : @tr("Auto: removes background noise, like typing or a fan, from your microphone in calls.");
+            options: [{v: "auto", l: @tr("Auto")}, {v: "high", l: @tr("High")}, {v: "low", l: @tr("Low")}, {v: "off", l: @tr("Off")}];
+            value: SettingsStore.noise-level;
+            picked(v) => { SettingsStore.noise-level = v; SettingsStore.command("noise-level", v); }
         }
         SettingsSwitchRow {
             label: @tr("Echo cancellation");
@@ -1136,11 +1180,67 @@ export component DevicesPage inherits SettingsSections {
             value: SettingsStore.call-feedback;
             picked(v) => { SettingsStore.call-feedback = v; SettingsStore.command("call-feedback", v); }
         }
+        // Teams' "Make a test call": the echo bot (only where calls are built in).
+        if DirectCallStore.available: SettingsButtonRow {
+            label: @tr("Test call");
+            description: @tr("Calls Teams' echo service: it plays a message, records you and plays it back, so you can check your microphone and speaker.");
+            button-label: @tr("Make a test call");
+            clicked => { DirectCallStore.command("test-call", ""); }
+        }
     }
     if SettingsStore.devices-status != "": PageNote { text: SettingsStore.devices-status; }
 }
 
+// A person (a name or an email) or a phone number for a call rule, or a text such as a greeting:
+// a box and a button on the row. Enter or the button sets it. The box is read out as
+// "<label>: <hint>", the button as "<button> <label>".
+component CallTargetRow inherits SettingsRow {
+    in property <string> text;
+    in property <string> hint: @tr("name, email or phone number");
+    in property <string> button: @tr("Set");
+    // Empty the box once set (an Add row).
+    in property <bool> clear-after: false;
+    callback set(string);
+    stacked: true;
+    HorizontalLayout {
+        spacing: Space.s;
+        alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+        box := Field {
+            variant: FieldVariant.bare;
+            min-width: 120px;
+            preferred-width: 300px;
+            placeholder: root.label + ": " + root.hint;
+            text: root.text;
+            accepted(t) => {
+                if root.enabled {
+                    root.set(t);
+                    if root.clear-after { box.text = ""; }
+                }
+            }
+        }
+        Button {
+            variant: ButtonVariant.settings;
+            label: root.button;
+            enabled: root.enabled;
+            accessible-label: root.button + " " + root.label;
+            clicked => {
+                root.set(box.text);
+                if root.clear-after { box.text = ""; }
+            }
+        }
+    }
+}
+
 export component CallsSettingsPage inherits SettingsSections {
+    SettingsSection {
+        title: @tr("Keyboard shortcut to unmute");
+        SettingsSwitchRow {
+            label: @tr("Hold Ctrl+Space to talk");
+            description: @tr("While you're muted in a call, hold Ctrl+Space to unmute; let go to mute again.");
+            checked: SettingsStore.push-to-talk;
+            toggled(on) => { SettingsStore.push-to-talk = on; SettingsStore.command("push-to-talk", on ? "1" : "0"); }
+        }
+    }
     SettingsSection {
         title: @tr("Ringtone");
         description: @tr("The sound IronTeams plays for an incoming call. It is kept on this computer.");
@@ -1162,38 +1262,225 @@ export component CallsSettingsPage inherits SettingsSections {
         }
     }
     SettingsSection {
-        title: @tr("Call forwarding");
-        description: @tr("IronTeams can't read or change these yet: the Teams service that keeps them is not documented for it. Change them in Teams.");
+        title: @tr("Call answering rules");
+        description: SettingsStore.cs-note != "" ? SettingsStore.cs-note : @tr("These are Teams settings: they apply wherever you use Teams.");
         SettingsChoiceRow {
-            label: @tr("Forward my calls");
-            options: [{v: "none", l: @tr("Don't forward")}, {v: "voicemail", l: @tr("To voicemail")}];
-            value: "";
-            enabled: false;
-            picked(v) => { }
+            label: @tr("When I get a call");
+            options: [{v: "ring", l: @tr("Ring me")}, {v: "forward", l: @tr("Forward my calls")}];
+            value: SettingsStore.cs-mode;
+            enabled: SettingsStore.cs-state == "ready";
+            picked(v) => {
+                SettingsStore.cs-mode = v;
+                if (v == "forward") { SettingsStore.cs-forward = "voicemail"; }
+                if (v == "ring") { SettingsStore.cs-also = "none"; }
+                SettingsStore.command("call-rule", SettingsStore.j2("mode", v));
+            }
+        }
+        if SettingsStore.cs-mode == "forward": SettingsChoiceRow {
+            label: @tr("Forward to");
+            options: [{v: "voicemail", l: @tr("Voicemail")}, {v: "person", l: @tr("A person or number")}, {v: "delegates", l: @tr("My delegates")}, {v: "group", l: @tr("My call group")}];
+            value: SettingsStore.cs-forward;
+            enabled: SettingsStore.cs-state == "ready";
+            picked(v) => {
+                SettingsStore.cs-forward = v;
+                if (v != "person") { SettingsStore.command("call-rule", SettingsStore.j2("forward", v)); }
+            }
+        }
+        if SettingsStore.cs-mode == "forward" && SettingsStore.cs-forward == "person": CallTargetRow {
+            label: @tr("Forward calls to");
+            text: SettingsStore.cs-forward-who;
+            enabled: SettingsStore.cs-state == "ready";
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("forward", "person", t)); }
+        }
+        if SettingsStore.cs-mode == "ring": SettingsChoiceRow {
+            label: @tr("Also ring");
+            options: [{v: "none", l: @tr("No one else")}, {v: "person", l: @tr("A person or number")}, {v: "delegates", l: @tr("My delegates")}, {v: "group", l: @tr("My call group")}];
+            value: SettingsStore.cs-also;
+            enabled: SettingsStore.cs-state == "ready";
+            picked(v) => {
+                SettingsStore.cs-also = v;
+                if (v != "person") { SettingsStore.command("call-rule", SettingsStore.j2("also", v)); }
+            }
+        }
+        if SettingsStore.cs-mode == "ring" && SettingsStore.cs-also == "person": CallTargetRow {
+            label: @tr("Also ring this person or number");
+            text: SettingsStore.cs-also-who;
+            enabled: SettingsStore.cs-state == "ready";
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("also", "person", t)); }
+        }
+        if SettingsStore.cs-mode == "ring" && SettingsStore.cs-also != "none": SettingsChoiceRow {
+            label: @tr("Ring them after");
+            options: [{v: "0", l: @tr("No delay")}, {v: "5", l: @tr("5 seconds")}, {v: "10", l: @tr("10 seconds")}, {v: "15", l: @tr("15 seconds")}, {v: "20", l: @tr("20 seconds")}];
+            value: SettingsStore.cs-also-delay;
+            enabled: SettingsStore.cs-state == "ready";
+            picked(v) => {
+                SettingsStore.cs-also-delay = v;
+                SettingsStore.command("call-rule", SettingsStore.j2("also-delay", v));
+            }
         }
         SettingsChoiceRow {
             label: @tr("If unanswered");
-            options: [{v: "voicemail", l: @tr("Voicemail")}, {v: "person", l: @tr("A person")}, {v: "number", l: @tr("A number")}];
-            value: "";
-            enabled: false;
-            picked(v) => { }
+            description: SettingsStore.cs-unanswered-applies ? "" : @tr("Your calls are forwarded, so none go unanswered here.");
+            options: [{v: "voicemail", l: @tr("Voicemail")}, {v: "person", l: @tr("A person or number")}, {v: "delegates", l: @tr("My delegates")}, {v: "group", l: @tr("My call group")}, {v: "none", l: @tr("Do nothing")}];
+            value: SettingsStore.cs-unanswered;
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-unanswered-applies;
+            picked(v) => {
+                SettingsStore.cs-unanswered = v;
+                if (v != "person") { SettingsStore.command("call-rule", SettingsStore.j2("unanswered", v)); }
+            }
         }
-        SettingsChoiceRow {
+        if SettingsStore.cs-unanswered-applies && SettingsStore.cs-unanswered == "person": CallTargetRow {
+            label: @tr("Send unanswered calls to");
+            text: SettingsStore.cs-unanswered-who;
+            enabled: SettingsStore.cs-state == "ready";
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("unanswered", "person", t)); }
+        }
+        if SettingsStore.cs-unanswered-applies && SettingsStore.cs-unanswered != "none": SettingsChoiceRow {
             label: @tr("Ring for");
-            options: [{v: "10", l: @tr("10 seconds")}, {v: "20", l: @tr("20 seconds")}, {v: "30", l: @tr("30 seconds")}, {v: "45", l: @tr("45 seconds")}];
-            value: "";
-            enabled: false;
-            picked(v) => { }
+            options: [{v: "10", l: @tr("10 seconds")}, {v: "20", l: @tr("20 seconds")}, {v: "30", l: @tr("30 seconds")}, {v: "40", l: @tr("40 seconds")}, {v: "50", l: @tr("50 seconds")}, {v: "60", l: @tr("60 seconds")}];
+            value: SettingsStore.cs-ring-for;
+            enabled: SettingsStore.cs-state == "ready";
+            picked(v) => {
+                SettingsStore.cs-ring-for = v;
+                SettingsStore.command("call-rule", SettingsStore.j2("ring-for", v));
+            }
         }
     }
     SettingsSection {
-        title: @tr("Voicemail greeting");
+        title: @tr("Call group");
+        description: @tr("People who can take your calls. Pick “My call group” above to ring them.");
+        if SettingsStore.cs-group.length == 0: SettingsBlock {
+            SettingsNote { text: @tr("Your call group is empty."); }
+        }
+        for p in SettingsStore.cs-group: SPersonRow {
+            name: p.name;
+            action: @tr("Remove");
+            act => { SettingsStore.command("call-rule", SettingsStore.j2("group-remove", p.mri)); }
+        }
+        if SettingsStore.cs-group.length >= 2: SettingsChoiceRow {
+            label: @tr("Ring order");
+            options: [{v: "simultaneous", l: @tr("Everyone at once")}, {v: "inOrder", l: @tr("In the order above")}];
+            value: SettingsStore.cs-group-order;
+            enabled: SettingsStore.cs-state == "ready";
+            picked(v) => {
+                SettingsStore.cs-group-order = v;
+                SettingsStore.command("call-rule", SettingsStore.j2("group-order", v));
+            }
+        }
+        CallTargetRow {
+            label: @tr("Add to the call group");
+            button: @tr("Add");
+            clear-after: true;
+            enabled: SettingsStore.cs-state == "ready";
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("group-add", "", t)); }
+        }
+    }
+    SettingsSection {
+        title: @tr("Delegates");
+        description: @tr("People who can make and take calls for you.");
+        if SettingsStore.cs-delegates.length == 0: SettingsBlock {
+            SettingsNote { text: @tr("You have no delegates."); }
+        }
+        if SettingsStore.cs-delegators != "": SettingsBlock {
+            SettingsNote { text: SettingsStore.cs-delegators; }
+        }
+        CallTargetRow {
+            label: @tr("Add a delegate");
+            hint: @tr("name or email");
+            button: @tr("Add");
+            clear-after: true;
+            enabled: SettingsStore.cs-state == "ready";
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("delegate-add", "", t)); }
+        }
+    }
+    for d in SettingsStore.cs-delegates: SettingsSection {
+        title: d.name;
+        SPersonRow {
+            name: d.name;
+            action: @tr("Remove delegate");
+            act => { SettingsStore.command("call-rule", SettingsStore.j2("delegate-remove", d.app)); }
+        }
+        for p in d.perms: SettingsSwitchRow {
+            label: d.name + ": " + p.label;
+            checked: p.on;
+            enabled: SettingsStore.cs-state == "ready";
+            toggled(on) => { SettingsStore.command("call-rule", SettingsStore.j4("delegate-perm", d.app, p.key, on ? "1" : "0")); }
+        }
+    }
+    SettingsSection {
+        title: @tr("Voicemail");
+        description: SettingsStore.cs-vm ? @tr("Your messages are in Calls, under Voicemail.") : @tr("Teams did not send your voicemail settings.");
+        SettingsChoiceRow {
+            label: @tr("When a call goes to voicemail");
+            options: [{v: "RegularVoicemail", l: @tr("Play my greeting and take a message")}, {v: "VoicemailWithTransferOption", l: @tr("Take a message or let the caller transfer")}, {v: "PromptOnly", l: @tr("Only play my greeting")}, {v: "PromptOnlyWithTransfer", l: @tr("Play my greeting and let the caller transfer")}, {v: "DeclineCall", l: @tr("Decline the call")}];
+            value: SettingsStore.cs-vm-rule;
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm;
+            picked(v) => {
+                SettingsStore.cs-vm-rule = v;
+                SettingsStore.command("call-rule", SettingsStore.j2("vm-rule", v));
+            }
+        }
+        SettingsChoiceRow {
+            label: @tr("Greeting language");
+            options: SettingsStore.cs-vm-langs;
+            value: SettingsStore.cs-vm-lang;
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm;
+            picked(v) => {
+                SettingsStore.cs-vm-lang = v;
+                SettingsStore.command("call-rule", SettingsStore.j2("vm-lang", v));
+            }
+        }
+        CallTargetRow {
+            label: @tr("Greeting");
+            description: @tr("Teams reads this text to callers in the greeting language. Empty: the default greeting.");
+            hint: @tr("what callers hear");
+            text: SettingsStore.cs-vm-greeting;
+            button: @tr("Save");
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm;
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("vm-greeting", "", t)); }
+        }
         SettingsButtonRow {
-            description: @tr("Recording or choosing a greeting needs the same Teams service, so it stays in Teams for now.");
+            description: @tr("Callers hear Teams' default greeting instead of your text.");
+            button-label: @tr("Use the default greeting");
+            button-enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm && SettingsStore.cs-vm-greeting != "";
+            clicked => {
+                SettingsStore.cs-vm-greeting = "";
+                SettingsStore.command("call-rule", SettingsStore.j3("vm-greeting", "", ""));
+            }
+        }
+        SettingsSwitchRow {
+            label: @tr("Always play my out-of-office greeting");
+            checked: SettingsStore.cs-vm-oof-always;
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm;
+            toggled(on) => {
+                SettingsStore.cs-vm-oof-always = on;
+                SettingsStore.command("call-rule", SettingsStore.j2("vm-oof-always", on ? "1" : "0"));
+            }
+        }
+        SettingsSwitchRow {
+            label: @tr("Play it while my Outlook automatic replies are on");
+            checked: SettingsStore.cs-vm-oof-replies;
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm && !SettingsStore.cs-vm-oof-always;
+            toggled(on) => {
+                SettingsStore.cs-vm-oof-replies = on;
+                SettingsStore.command("call-rule", SettingsStore.j2("vm-oof-replies", on ? "1" : "0"));
+            }
+        }
+        CallTargetRow {
+            label: @tr("Out-of-office greeting");
+            hint: @tr("what callers hear while you are away");
+            text: SettingsStore.cs-vm-oof-greeting;
+            button: @tr("Save");
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm;
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("vm-oof-greeting", "", t)); }
+        }
+        SettingsButtonRow {
+            description: @tr("Teams records a greeting by calling your voicemail, a call IronTeams can't place yet. Type a greeting above, or record one in Teams.");
             button-label: @tr("Record a greeting");
             button-enabled: false;
         }
     }
+    if SettingsStore.dry-runs.length > 0: DryRuns { }
 }
 
 export component FilesPage inherits SettingsSections {

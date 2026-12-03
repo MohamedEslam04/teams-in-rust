@@ -594,20 +594,28 @@ fn to_teams_answer_stubs_every_non_audio_section_of_a_full_offer() {
 }
 
 /// The live log of a renegotiation names the audio transport: a restart shows as a new mid or
-/// ufrag, `setup` says who starts DTLS, and the candidates which paths ICE could try.
+/// ufrag hash, `setup` says who starts DTLS, and the candidates which paths ICE could try. The
+/// ufrag itself never reaches the log (it goes into problem reports): only a short stable hash.
 #[test]
 fn the_transport_summary_names_mid_ufrag_setup_and_candidate_kinds() {
     use calling::media::sdp::transport_summary;
     assert_eq!(
         transport_summary(FULL_REOFFER),
-        "mid 1 ufrag aUdI setup actpass candidates [relay udp, relay tcp-pass]"
+        "mid 1 ufrag #47f459 setup actpass candidates [relay udp, relay tcp-pass]"
     );
+    assert!(!transport_summary(FULL_REOFFER).contains("aUdI"));
     assert_eq!(transport_summary("v=0\r\ns=-\r\n"), "no audio");
+    // A new ufrag (an ICE restart) shows as another hash, a missing one as `-`.
+    assert!(
+        transport_summary(&FULL_REOFFER.replace("ice-ufrag:aUdI", "ice-ufrag:nEwU"))
+            .contains("ufrag #fb525d ")
+    );
+    assert!(transport_summary("v=0\r\nm=audio 9 RTP/AVP 111\r\na=mid:0\r\n").contains("ufrag - "));
     assert_eq!(
         transport_summary(
             "v=0\r\na=ice-lite\r\nm=audio 9 RTP/AVP 111\r\na=mid:0\r\na=ice-ufrag:u\r\n\
              a=setup:active\r\n"
         ),
-        "mid 0 ufrag u setup active candidates [] ice-lite"
+        "mid 0 ufrag #af63e8 setup active candidates [] ice-lite"
     );
 }

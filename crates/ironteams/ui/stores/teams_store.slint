@@ -36,6 +36,7 @@ export struct TTeam {
 }
 
 export struct TDiscover { group: string, name: string, desc: string, people: int, access: string, requested: bool }
+export struct TRequest { group: string, team: string, mri: string, name: string }
 export struct TPerson { mri: string, name: string, detail: string, role: string, me: bool, picked: bool }
 export struct TTag { id: string, name: string, desc: string, count: int, mine: bool, selected: bool }
 export struct TDeleted { id: string, name: string, when: string }
@@ -61,6 +62,8 @@ export global TeamsStore {
     // --- Discover, Join with a code, Pending invites ---
     in property <[TDiscover]> discover;
     in property <[TDiscover]> requests;
+    // People waiting to join the teams we own (answered with "request-answer").
+    in property <[TRequest]> owner-requests;
     in property <string> join-info;
     // --- Communities (read-only feed) ---
     in property <[TCommunity]> communities;

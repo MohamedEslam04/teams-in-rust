@@ -72,6 +72,24 @@ impl UiHandle {
         });
     }
 
+    /// Opens or closes one fixed section (`favorites`, `chats`, `meetings`, `muted`, `channels`)
+    /// as Teams has it.
+    pub fn fixed_section_open(&self, key: &'static str, open: bool) {
+        self.list_store(move |s| match key {
+            "favorites" => s.set_favorites_open(open),
+            "chats" => s.set_chats_open(open),
+            "meetings" => s.set_meetings_open(open),
+            "muted" => s.set_muted_open(open),
+            "channels" => s.set_channels_open(open),
+            _ => {}
+        });
+    }
+
+    /// How many sections made here, before sections were written to Teams, are still local.
+    pub fn local_sections(&self, n: i32) {
+        self.list_store(move |s| s.set_local_sections(n));
+    }
+
     /// Opens or closes the fixed sections (Favorites, Chats, Meetings, Teams and channels).
     pub fn fixed_sections_open(&self, open: bool) {
         self.list_store(move |s| {

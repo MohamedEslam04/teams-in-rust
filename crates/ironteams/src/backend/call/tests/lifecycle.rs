@@ -98,9 +98,10 @@ fn a_second_join_is_refused_while_a_call_runs() {
 #[test]
 fn share_is_asked_only_in_a_call_that_can_share_and_follows_the_driver() {
     let mut m = ready();
-    assert_eq!(m.toggle_share(), None, "not on the pre-join screen");
+    let sharp = ShareOptions::default();
+    assert_eq!(m.toggle_share(sharp), None, "not on the pre-join screen");
     m.joining();
-    assert_eq!(m.toggle_share(), None, "no sharing line negotiated");
+    assert_eq!(m.toggle_share(sharp), None, "no sharing line negotiated");
     let now = Instant::now();
     assert!(m.apply(
         Event::Share {
@@ -109,7 +110,13 @@ fn share_is_asked_only_in_a_call_that_can_share_and_follows_the_driver() {
         },
         now
     ));
-    assert_eq!(m.toggle_share(), Some(Control::Share(true)));
+    assert_eq!(m.toggle_share(sharp), Some(Control::Share(Some(sharp))));
+    // What the picker chose goes to the driver.
+    let chosen = ShareOptions {
+        source: ShareSource::Window,
+        motion: true,
+    };
+    assert_eq!(m.toggle_share(chosen), Some(Control::Share(Some(chosen))));
     assert!(!m.sharing, "the picker may still be cancelled");
     m.apply(
         Event::Share {
@@ -118,11 +125,15 @@ fn share_is_asked_only_in_a_call_that_can_share_and_follows_the_driver() {
         },
         now,
     );
-    assert_eq!(m.toggle_share(), Some(Control::Share(false)));
+    assert_eq!(
+        m.toggle_share(chosen),
+        Some(Control::Share(None)),
+        "stopping needs no options"
+    );
     assert!(m.data(now).sharing && m.data(now).can_share);
     m.leave(now);
     assert!(!m.sharing && !m.can_share);
-    assert_eq!(m.toggle_share(), None);
+    assert_eq!(m.toggle_share(sharp), None);
 }
 
 #[test]
@@ -306,6 +317,41 @@ fn camera_commands_parse() {
     );
 }
 
+/// Push to talk (Teams' "Keyboard shortcut to unmute", hold Ctrl+Space): pressed while muted it
+/// unmutes, released it mutes again, as a normal toggle would signal; key repeat sends one unmute.
+#[test]
+fn push_to_talk_unmutes_while_held() {
+    let mut m = ready();
+    assert_eq!(m.push_to_talk(true), None, "not in a call");
+    m.joining();
+    m.muted = true;
+    assert_eq!(m.push_to_talk(true), Some(false));
+    assert!(!m.muted);
+    assert_eq!(m.push_to_talk(true), None, "key repeat");
+    assert_eq!(m.push_to_talk(false), Some(true));
+    assert!(m.muted);
+    assert_eq!(m.push_to_talk(false), None, "released already");
+    // Not muted: the key does nothing, and its release leaves the mic open.
+    m.muted = false;
+    assert_eq!(m.push_to_talk(true), None);
+    assert_eq!(m.push_to_talk(false), None);
+    assert!(!m.muted);
+    // The mute button while held: the click wins, the release changes nothing.
+    m.muted = true;
+    assert_eq!(m.push_to_talk(true), Some(false));
+    assert_eq!(m.toggle_mute(), Some(true));
+    assert_eq!(m.push_to_talk(false), None);
+    assert!(m.muted);
+    assert_eq!(
+        CallCmd::parse("ptt", "down"),
+        Some(CallCmd::PushToTalk(true))
+    );
+    assert_eq!(
+        CallCmd::parse("ptt", "up"),
+        Some(CallCmd::PushToTalk(false))
+    );
+}
+
 #[test]
 fn controls_toggle_only_in_a_call() {
     let mut m = ready();
@@ -402,6 +448,14 @@ fn the_audio_devices_open_again_only_in_a_call() {
         Some(CallCmd::VideoPreview(false))
     );
     assert_eq!(CallCmd::parse("video-apply", ""), Some(CallCmd::VideoApply));
+    assert_eq!(
+        CallCmd::parse("computer-sound", "on"),
+        Some(CallCmd::ComputerSound(true))
+    );
+    assert_eq!(
+        CallCmd::parse("computer-sound", "off"),
+        Some(CallCmd::ComputerSound(false))
+    );
 }
 
 #[test]

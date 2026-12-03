@@ -1,0 +1,40 @@
+// "Pop out" of a received screen share: the shared screen in a window of its own, with the zoom
+// tools of the call stage (`ZoomImage`). The window has stores of its own, so Rust
+// (src/ui/share_window.rs) hands it the picture and the presenter's name and closes it when the
+// share ends.
+import { Theme } from "../tokens/theme.slint";
+import { Fixed } from "../tokens/fixed.slint";
+import { Tokens } from "../tokens/types.slint";
+import { ZoomImage } from "call_stage.slint";
+
+export component ShareWindow inherits Window {
+    in property <Tokens> c: Theme.call;
+    in property <image> video;
+    in property <bool> has-video;
+    in property <string> who;
+    title: root.who == "" ? @tr("Shared screen") : @tr("{}'s shared screen", root.who);
+    preferred-width: 960px;
+    preferred-height: 540px;
+    min-width: 320px;
+    min-height: 200px;
+    background: Fixed.black;
+    ZoomImage {
+        c: root.c;
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        source: root.video;
+        label: root.title;
+        visible: root.has-video;
+    }
+    if !root.has-video: Text {
+        text: @tr("Waiting for the shared screen…");
+        color: root.c.fg-muted;
+        font-size: 14px * Theme.font-scale;
+        width: root.width;
+        height: root.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}

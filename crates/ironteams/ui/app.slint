@@ -24,6 +24,7 @@ import { ActivityView } from "pages/activity.slint";
 import { PeopleStore, PersonHover } from "molecules/people.slint";
 import { NewChatPane } from "organisms/new_chat.slint";
 import { ParticipantsPanel, LeaveConfirm } from "organisms/participants.slint";
+import { OofNotice } from "molecules/oof_notice.slint";
 import { PinnedBanner } from "molecules/pinned_banner.slint";
 import { ImmersiveReader } from "organisms/reader.slint";
 import { ProfileCard } from "organisms/profile_card.slint";
@@ -35,6 +36,8 @@ import { TeamsPage } from "pages/teams_page.slint";
 import { LaterPage } from "pages/later.slint";
 import { TeamsDialogs } from "organisms/teams_dialogs.slint";
 export { ChatWindow } from "organisms/chat_window.slint";
+export { ShareWindow } from "organisms/share_window.slint";
+export { ShareView, ShareViewApi } from "stores/share_view_store.slint";
 import { ChatColumn } from "organisms/chat_column.slint";
 import { SplitStore } from "stores/split_store.slint";
 export { SplitStore } from "stores/split_store.slint";
@@ -119,10 +122,11 @@ export { DirectCallStore } from "organisms/call_incoming.slint";
 export { CallsPageStore, CallHistoryItem, CallPersonItem, VoicemailItem } from "pages/calls_page.slint";
 export { VideoFxStore, FxChoice } from "stores/video_fx_store.slint";
 export { CallHealthStore, CallHealthRow } from "stores/call_health_store.slint";
-export { TeamsStore, TeamsActions, TChannel, TTeam, TDiscover, TPerson, TTag, TDeleted, TSetting, TStat, TCommunity, TPost } from "stores/teams_store.slint";
+export { TeamsStore, TeamsActions, TChannel, TTeam, TDiscover, TPerson, TRequest, TTag, TDeleted, TSetting, TStat, TCommunity, TPost } from "stores/teams_store.slint";
 export { CalStore, CalForm, CalDay, CalBlock, CalAllDay, CalMonthItem, CalMonthCell, CalMiniCell, CalFilterOpt, CalCalendarRow, CalSavedView, CalSettingsData, CalPerm, CalPeek, CalAttendeeRow, CalAttachmentRow, CalProposalRow, CalZone, CalDetail, CalSchedRow, CalSuggest, CalRoomList, CalRoom } from "pages/calendar.slint";
 export { DriveStore, DriveRow, DriveCard, DriveNav, SharePerson, SharePerm, DriveVersion } from "stores/drive_store.slint";
 export { ComposerApps, CaCommand, CaResult, CaCard } from "organisms/composer_apps.slint";
+export { CardStore } from "molecules/card_view.slint";
 export { SendStore, ScheduledItem, QuickChoice, PickCell } from "organisms/composer_send.slint";
 export { ChatHeaderStore } from "organisms/chat_header.slint";
 export { QuickViewsStore, ChatTipStore } from "organisms/chat_list_extras.slint";
@@ -161,12 +165,14 @@ export component AppWindow inherits Window {
     changed width => { AppsStore.window-width = root.width; }
 
     // --- state set from Rust ---
-    in property <string> login-state: "checking"; // checking | code | error | ready
+    in property <string> login-state: "checking"; // checking | code | browser | error | ready
     in property <string> user-code;
     in property <string> verify-url;
     in property <string> login-error;
     // The copyable details of a sign-in blocked by policy; empty for other failures.
     in property <string> login-report;
+    // The organization refused the device code: "Sign in with the browser" is the main button.
+    in property <bool> login-browser-first;
     // The sign-in splash is still on screen (it fades out over the main UI).
     out property <bool> splash-shown: splash.shown;
     in property <string> me-initials;
@@ -243,6 +249,9 @@ export component AppWindow inherits Window {
     // The other person of an open 1:1 chat ("" otherwise) and their availability.
     in property <string> current-person;
     in property <string> current-presence;
+    // The other person of a 1:1 chat is out of office, and the message they left.
+    in property <bool> current-oof: false;
+    in property <string> current-oof-note;
     in property <bool> current-is-channel;
     // The last channel that was open (Rust sets it; it is remembered across starts): the Teams
     // page opens it again instead of showing the chat that is open.
@@ -414,6 +423,8 @@ export component AppWindow inherits Window {
     callback retry-login();
     callback copy-code();
     callback copy-login-report();
+    // "Sign in with the browser" on the code or the error screen.
+    callback sign-in-browser();
     callback select-chat(string);
     callback select-channel(string, string);
     callback toggle-team(int);
@@ -468,6 +479,8 @@ export component AppWindow inherits Window {
     callback discard-send(string);
     // The chat header's "Schedule a meeting": opens the calendar's new-event form with the chat's members.
     callback schedule-meeting(string);
+    // A channel header's "Meet now": starts a meeting and posts its link in the channel (the channel id).
+    callback channel-meet-now(string);
     // Meet now from anywhere: the calendar's prompt, with an optional meeting title.
     function meet-now(title: string) {
         root.view = "calendar";
@@ -658,10 +671,12 @@ export component AppWindow inherits Window {
         verify-url: root.verify-url;
         error: root.login-error;
         report: root.login-report;
+        browser-first: root.login-browser-first;
         copy-code => { root.copy-code(); }
         copy-report => { root.copy-login-report(); }
         open-url(u) => { root.open-url(u); }
         retry => { root.retry-login(); }
+        sign-in-browser => { root.sign-in-browser(); }
     }
 
     if root.login-state == "ready": win-keys := AppKeys {
@@ -862,6 +877,7 @@ export component AppWindow inherits Window {
                                     header-glyph: root.header-glyph;
                                     mark-chat-unread(a0) => { root.mark-chat-unread(a0); }
                                     meet-now(a0) => { root.meet-now(a0); }
+                                    channel-meet-now(a0) => { root.channel-meet-now(a0); }
                                     pane-list <=> root.pane-list;
                                     rename-text <=> root.rename-text;
                                     renaming <=> root.renaming;
@@ -973,6 +989,12 @@ export component AppWindow inherits Window {
                                 }
 
                                 if root.posts-mode && ChannelStore.compose-open: AnnouncementBar { }
+
+                                if root.current-oof && root.current-kind == "chat" && !root.posts-mode && !root.unavailable && !root.opening: OofNotice {
+                                    vertical-stretch: 0;
+                                    who: root.current-title;
+                                    note: root.current-oof-note;
+                                }
 
                                 // Composer
                                 if (!root.posts-mode || ChannelStore.compose-open) && !root.unavailable && !root.opening: Composer {
@@ -1641,6 +1663,7 @@ export component AppWindow inherits Window {
         messages: CallChatStore.messages;
         scroll-tick: CallChatStore.scroll-tick;
         closable: true;
+        sel-list: "call";
         close-tip: @tr("Hide chat");
         react(id, k) => { root.react(id, k); }
         open-url(u) => { root.open-url(u); }

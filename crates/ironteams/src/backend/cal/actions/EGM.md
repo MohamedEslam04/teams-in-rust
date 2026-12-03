@@ -37,7 +37,7 @@ Files:
 - `[rooms_and_sharing.rs:Engine::cal_work_location]` pub(super) async fn(&Arc<Self>, day:&str, loc:&str); sets local pin (office/remote/unset) and posts presence work location
 - `[dispatch.rs:Engine::cal_meeting_link]` pub(super) fn(&self, kind: &str); opens the notes or recap URL from the open event, https only
 - `[dispatch.rs:Engine::cal_meeting_options]` pub(super) fn(self: &Arc<Self>); `CalCmd::MeetingLink("options")`: opens the native Meeting options dialog (`backend/meeting_options.rs`) for the open event's `calendar::meeting_ref(join_url)`, only when the peek offers options (organizer); else a calendar note
-- `[rooms_and_sharing.rs:Engine::cal_from_chat]` pub(super) async fn(&Arc<Self>, chat_id:&str, title:&str); opens New meeting form prefilled with chat members
+- `[rooms_and_sharing.rs:Engine::cal_from_chat]` pub(super) async fn(&Arc<Self>, chat_id:&str, title:&str); opens New meeting form prefilled with chat members; for a channel id (`Engine::channel_label`) it opens the channel meeting form for that channel instead
 - `[dispatch.rs:Engine::is_offline]` pub(super) fn(&self) -> bool
 - `[rooms_and_sharing.rs:Engine::sync_soon]` pub(super) fn(self:&Arc<Self>); spawns a delta calendar sync
 - `[event_ops.rs:Engine::refresh_extras]` pub(in super::super) async fn(self: &Arc<Self>); fetches ticked person/other calendars for the wanted range into s.extras
@@ -47,7 +47,9 @@ Files:
 - `[event_ops.rs:Engine::cal_rsvp]` pub(super) async fn(&Arc<Self>, Rsvp, send: bool, comment: &str, proposed: Option<(i64,i64)>)
 - `[event_ops.rs:Engine::cal_patch]` pub(super) async fn(&Arc<Self>, body: Value, local: impl FnOnce(&mut Event)); Graph PATCH on the open event then cached change
 - `[event_ops.rs:Engine::cal_edit]` pub(super) async fn(&Arc<Self>, series: bool, duplicate: bool); opens the event form
-- `[moves_and_forms.rs:Engine::cal_open_blank]` pub(super) fn(&self, date: Date, start_min: u32, channel_mode: bool, channels: Vec<String>)
+- `[moves_and_forms.rs:Engine::cal_open_blank]` pub(super) fn(&self, date: Date, start_min: u32, channel_mode: bool, channels: Vec<String>, channel: &str); `channel` preselects the `Team › Channel` choice in channel mode
+- `[moves_and_forms.rs:meeting_channels]` private fn(&[TeamEntry]) -> Vec<(label, team, channel)>: standard channels of live teams that have a group id (the choices of a channel meeting); `Engine::resolve_channel` turns the chosen label into a `calendar::ChannelMeeting` (channel id, group id, `Client::group_mail`) when a new channel meeting is saved, and the form says why when it cannot
+- `[rooms_and_sharing.rs:Engine::cal_meet_now_in_channel]` pub(super) async fn(&Arc<Self>, channel_id:&str); `CalCmd::MeetNowInChannel`: `meet_now` (subject `Meeting in <channel>`), posts a bold title and the join link in the channel (`Client::send_message`, `channel_meeting_post`), opens the pre-join screen (browser when native calls are off); a failed post is a banner, the meeting still opens; offline: a banner
 - `[moves_and_forms.rs:Engine::cal_new]` pub(super) async fn(&Arc<Self>, kind: &str); opens a web page for webinar/townhall/appointment/live types, else a blank form (channel list for "channel")
 - `[moves_and_forms.rs:Engine::cal_submit]` pub(super) async fn(&Arc<Self>, FormFields); create/update event, or synth event offline
 - `[moves_and_forms.rs:Engine::cal_move_to]` pub(super) async fn(&Arc<Self>, e: Event, extra: bool, start: i64, end: i64)

@@ -15,7 +15,7 @@ export global MsgSelect {
     in-out property <length> px;
     in-out property <length> py;
     // The list the press was in (a row's `sel-list`: "main" for the chat or thread, "column" for
-    // the split pane or the pop-out), "" when the press was on no message.
+    // the split pane or the pop-out, "call" for the call window's chat panel), "" when the press was on no message.
     in-out property <string> list;
     // The row (model index) the press was on, and the row under the pointer now; -1 for none.
     in-out property <int> anchor: -1;

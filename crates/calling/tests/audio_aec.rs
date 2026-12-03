@@ -130,6 +130,7 @@ fn options_switch_echo_cancellation_and_noise_suppression() {
     let none = ProcessingOptions {
         echo_cancellation: false,
         noise_suppression: false,
+        ..ProcessingOptions::default()
     }
     .config();
     assert!(none.echo_canceller.is_none() && none.noise_suppression.is_none());
@@ -138,7 +139,7 @@ fn options_switch_echo_cancellation_and_noise_suppression() {
     // A processor with parts off still takes frames.
     let mut p = AudioProcessor::with_options(ProcessingOptions {
         echo_cancellation: false,
-        noise_suppression: true,
+        ..ProcessingOptions::default()
     });
     p.process_render(&vec![0; FRAME_SAMPLES]).unwrap();
     assert_eq!(

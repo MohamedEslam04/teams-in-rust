@@ -40,7 +40,7 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 pub use shim::{AppEvent, HostContext, ShimConfig, TokenRequest};
 pub use window::{
-    BoxFuture, BridgeCall, BridgeHandler, TokenCallback, WebOptions, WebWindow,
+    BoxFuture, BridgeCall, BridgeHandler, CAPTURED_PAGE, TokenCallback, WebOptions, WebWindow,
     default_profile_dir, open,
 };
 

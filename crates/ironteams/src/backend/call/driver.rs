@@ -108,6 +108,8 @@ pub struct CallData {
     pub hand: bool,
     pub can_share: bool,
     pub sharing: bool,
+    /// "Include computer sound" is on (it is sent while `sharing`).
+    pub computer_sound: bool,
     pub can_camera: bool,
     pub camera: bool,
     /// Who else shares a screen (their name), or empty.
@@ -158,6 +160,8 @@ pub struct CallData {
     pub can_moderate: bool,
     /// A meeting's organizer: also lock it, change roles and end it for everyone.
     pub can_organize: bool,
+    /// Someone else in the call has a hand up: the People panel shows Lower all hands.
+    pub hands_up: bool,
     /// The meeting is locked.
     pub locked: bool,
     pub mics: Vec<String>,

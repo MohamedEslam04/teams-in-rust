@@ -17,7 +17,7 @@ use teams_proto::mentions::{Mention, MentionKind, parse_mentions};
 use teams_proto::people::{Person, oid_of_mri};
 use teams_proto::receipts::{Horizon, seen_by};
 use teams_proto::tags::Tag;
-use teams_proto::threads::one_on_one_id;
+use teams_proto::threads::{HistoryShare, one_on_one_id};
 use teams_proto::time::now_ms;
 
 mod model;
@@ -25,6 +25,7 @@ pub use model::*;
 mod pure;
 pub(super) use pure::*;
 mod commands;
+mod group_edit;
 mod members;
 mod mention_flow;
 mod new_chat;

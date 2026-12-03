@@ -55,11 +55,18 @@ impl Engine {
                     .await?;
             }
             // A call to people opens their chat, where Call is one press away: a link must not
-            // ring someone by itself.
+            // ring someone by itself. With one person, the chat's banner offers the call.
             TeamsLink::Call { users, video } => {
                 tracing::info!(video, "link: a call link opens the chat, not the call");
                 self.ui.show_view("chat");
-                self.open_link_people(&users, "").await?;
+                let people = self.open_link_people(&users, "").await?;
+                #[cfg(feature = "calls")]
+                if let Some((cmd, text, button)) = call_offer(&self.me, &people, video) {
+                    tracing::info!(video, "link: the chat's banner offers the call");
+                    self.ui.call_link_prompt(text, button, cmd);
+                }
+                #[cfg(not(feature = "calls"))]
+                let _ = people;
             }
             TeamsLink::Browser { url, what } => self.link_in_browser(&url, &what),
         }
@@ -73,17 +80,18 @@ impl Engine {
         }
     }
 
-    /// The chat with the people a link names, or a notice when none of them can be found.
+    /// The chat with the people a link names, or a notice when none of them can be found. Returns
+    /// the people found.
     async fn open_link_people(
         self: &Arc<Self>,
         users: &[String],
         topic: &str,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Vec<Person>> {
         let people = self.link_people(users).await;
         if people.is_empty() {
             self.ui
                 .banner("IronTeams could not find the people in that link.".into());
-            return Ok(());
+            return Ok(people);
         }
         if people.len() < users.len() {
             tracing::info!(
@@ -92,7 +100,8 @@ impl Engine {
                 "link: some people were not found"
             );
         }
-        self.open_chat_with_people(people, topic).await
+        self.open_chat_with_people(people.clone(), topic).await?;
+        Ok(people)
     }
 
     /// The people a link names: an `8:orgid:` MRI or an object id as it is (with the name the
@@ -145,6 +154,37 @@ impl Engine {
             }
         }
     }
+}
+
+/// What a call link's chat banner offers (the command its button sends, the banner's text, the
+/// button's label): Call (or Video call) when the link named one person other than us, whose 1:1
+/// chat is known. A group link only opens the chat (calls from a group chat are not placed here).
+#[cfg(feature = "calls")]
+fn call_offer(
+    me: &str,
+    people: &[Person],
+    video: bool,
+) -> Option<(super::DirectCallCmd, String, &'static str)> {
+    let [p] = people else {
+        return None;
+    };
+    if p.mri == me {
+        return None;
+    }
+    let chat = super::util::one_on_one_chat_id(me, &p.mri)?;
+    Some(if video {
+        (
+            super::DirectCallCmd::DialVideo(chat),
+            format!("Video call {}?", p.display_name),
+            "Video call",
+        )
+    } else {
+        (
+            super::DirectCallCmd::DialChat(chat),
+            format!("Call {}?", p.display_name),
+            "Call",
+        )
+    })
 }
 
 #[cfg(test)]
@@ -205,6 +245,13 @@ mod tests {
             });
         }
 
+        /// A link clicked in a message.
+        fn click(&self, url: &str) {
+            self.rt.block_on(async {
+                self.e.clone().handle(Cmd::OpenUrl(url.into())).await;
+            });
+        }
+
         fn current(&self) -> Option<String> {
             self.e.view.lock().unwrap().current.clone()
         }
@@ -216,6 +263,67 @@ mod tests {
         assert_eq!(h.current(), None);
         h.link("msteams:/l/channel/19%3Aalerts%40thread.tacv2/Alerts?groupId=g&tenantId=t");
         assert_eq!(h.current().as_deref(), Some(CHANNEL));
+    }
+
+    /// Whether the desktop was asked to open something that contains `part` (the record is
+    /// shared with the other tests, so each asks about its own text).
+    fn opened_anything_with(part: &str) -> bool {
+        crate::external::suppressed_targets()
+            .iter()
+            .any(|t| t.contains(part))
+    }
+
+    #[test]
+    fn a_teams_link_clicked_in_a_message_opens_in_the_app_not_the_browser() {
+        let h = Harness::new();
+        h.click(
+            "https://teams.microsoft.com/l/channel/19%3Aalerts%40thread.tacv2/Alerts?groupId=dl2-g",
+        );
+        assert_eq!(h.current().as_deref(), Some(CHANNEL));
+        assert!(!opened_anything_with("groupId=dl2-g"), "not in the browser");
+    }
+
+    #[test]
+    fn another_link_clicked_in_a_message_still_opens_the_browser() {
+        let h = Harness::new();
+        h.click("https://example.invalid/dl-2-docs");
+        h.click("https://example.invalid/l/chat/19%3Aalerts%40thread.tacv2/0");
+        assert!(opened_anything_with("https://example.invalid/dl-2-docs"));
+        assert!(opened_anything_with(
+            "https://example.invalid/l/chat/19%3Aalerts%40thread.tacv2/0"
+        ));
+        assert_eq!(h.current(), None, "not a Teams host: no chat opened");
+    }
+
+    #[test]
+    fn a_mail_link_goes_to_the_mail_client() {
+        let h = Harness::new();
+        h.click("mailto:ann@example.invalid?subject=dl-3");
+        assert!(opened_anything_with(
+            "mailto:ann@example.invalid?subject=dl-3"
+        ));
+    }
+
+    #[test]
+    fn a_phone_link_cannot_call_so_it_says_so_and_opens_nothing() {
+        let h = Harness::new();
+        h.click("tel:+20-100-123-4567");
+        assert_eq!(
+            h._app.get_banner(),
+            "IronTeams can't call phone numbers yet. Copied +201001234567."
+        );
+        assert!(!opened_anything_with("201001234567"));
+        assert_eq!(h.current(), None);
+    }
+
+    #[test]
+    fn a_link_that_is_not_a_number_or_an_address_does_nothing() {
+        let h = Harness::new();
+        h.click("tel:nope-dl3");
+        h.click("sip:nobody-dl3");
+        h.click("javascript:alert(1)//dl3");
+        assert_eq!(h._app.get_banner(), "");
+        assert!(!opened_anything_with("dl3"));
     }
 
     #[test]
@@ -288,5 +396,46 @@ mod tests {
             people[0].mri,
             "8:orgid:0a1b2c3d-0000-4000-8000-123456789abc"
         );
+    }
+
+    #[cfg(feature = "calls")]
+    #[test]
+    fn a_call_link_to_one_person_offers_the_call_and_never_dials() {
+        use crate::backend::DirectCallCmd;
+        const ME: &str = "8:orgid:00000000-0000-4000-8000-000000000001";
+        const ADA: &str = "8:orgid:00000000-0000-4000-8000-0000000000a1";
+        let ada = Person {
+            mri: ADA.into(),
+            display_name: "Ada".into(),
+            email: None,
+            job_title: None,
+            department: None,
+        };
+        let chat = "19:00000000-0000-4000-8000-000000000001_00000000-0000-4000-8000-0000000000a1@unq.gbl.spaces";
+        assert_eq!(
+            call_offer(ME, std::slice::from_ref(&ada), false),
+            Some((
+                DirectCallCmd::DialChat(chat.into()),
+                "Call Ada?".into(),
+                "Call"
+            ))
+        );
+        assert_eq!(
+            call_offer(ME, std::slice::from_ref(&ada), true),
+            Some((
+                DirectCallCmd::DialVideo(chat.into()),
+                "Video call Ada?".into(),
+                "Video call"
+            ))
+        );
+        let mut bob = ada.clone();
+        bob.mri = "8:orgid:00000000-0000-4000-8000-0000000000b2".into();
+        assert_eq!(call_offer(ME, &[ada.clone(), bob], false), None, "a group");
+        assert_eq!(call_offer(ME, &[], false), None);
+        let me = Person {
+            mri: ME.into(),
+            ..ada
+        };
+        assert_eq!(call_offer(ME, &[me], false), None, "not ourselves");
     }
 }

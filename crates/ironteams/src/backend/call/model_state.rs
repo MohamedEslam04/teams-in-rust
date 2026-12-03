@@ -322,6 +322,8 @@ impl CallModel {
                 None
             }
             p if p.active() => {
+                // A click while push to talk holds the mic open: the click wins.
+                self.push_to_talk = false;
                 self.muted = !self.muted;
                 Some(self.muted)
             }
@@ -329,11 +331,36 @@ impl CallModel {
         }
     }
 
+    /// Push to talk (Teams' "Keyboard shortcut to unmute": hold Ctrl+Space while muted). Pressed
+    /// (`down`) while muted in a running call it unmutes, once per hold; released it mutes again.
+    /// Returns the new mute state to signal, as the toggle does.
+    pub fn push_to_talk(&mut self, down: bool) -> Option<bool> {
+        if !self.phase.active() {
+            self.push_to_talk = false;
+            return None;
+        }
+        if down {
+            if self.push_to_talk || !self.muted {
+                return None;
+            }
+            self.push_to_talk = true;
+            self.muted = false;
+            tracing::info!("push to talk: unmuted while held");
+        } else {
+            if !std::mem::take(&mut self.push_to_talk) || self.muted {
+                return None;
+            }
+            self.muted = true;
+            tracing::info!("push to talk: muted again");
+        }
+        Some(self.muted)
+    }
+
     /// The Share toggle: what to ask the driver while a call that can share runs. The state
     /// itself follows the driver's [`Event::Share`] (the picker can be cancelled).
-    pub fn toggle_share(&self) -> Option<Control> {
+    pub fn toggle_share(&self, options: ShareOptions) -> Option<Control> {
         (self.phase.active() && (self.can_share || self.sharing))
-            .then_some(Control::Share(!self.sharing))
+            .then_some(Control::Share((!self.sharing).then_some(options)))
     }
 
     /// A pending "Share screen" (chat header): starts sharing once the call can, then is used up.
@@ -342,7 +369,7 @@ impl CallModel {
             return None;
         }
         self.share_when_ready = false;
-        Some(Control::Share(true))
+        Some(Control::Share(Some(ShareOptions::default())))
     }
 
     /// The Camera toggle: on the pre-join screen it flips the choice; in a call that can send
@@ -580,7 +607,7 @@ impl CallModel {
             Moderate::LowerHand(mri) => in_call().any(|p| p.mri == *mri && p.hand),
             Moderate::MuteAll => in_call().next().is_some(),
             Moderate::LowerAllHands => in_call().any(|p| p.hand),
-            Moderate::Lock(_) | Moderate::EndForAll => true,
+            Moderate::Lock(_) | Moderate::EndForAll | Moderate::NoUnmute => true,
         };
         fits.then_some(Control::Moderate(a))
     }
@@ -661,6 +688,8 @@ impl CallModel {
         let role = self.meeting_role();
         let can_moderate = Moderate::MuteAll.allowed(role);
         let can_organize = Moderate::EndForAll.allowed(role);
+        // As `moderate` lets Lower all hands go: someone else in the call has a hand up.
+        let hands_up = people.iter().any(|p| !p.me && !p.lobby && p.hand);
         let other_device = self.phase.active() && people.iter().any(|p| p.me && p.elsewhere);
         let (invited, chat_people) = self.absent_people(&people);
         CallData {
@@ -673,6 +702,7 @@ impl CallModel {
             hand: self.hand,
             can_share: self.can_share && self.phase.active(),
             sharing: self.sharing,
+            computer_sound: self.computer_sound,
             can_camera: self.can_camera && self.phase.active(),
             camera: self.camera,
             // While we present, nobody else does (a meeting has one presenter).
@@ -716,6 +746,7 @@ impl CallModel {
             can_admit,
             can_moderate,
             can_organize,
+            hands_up,
             locked: self.locked,
             people,
             mics: self.devices.mics.iter().map(|d| d.name.clone()).collect(),

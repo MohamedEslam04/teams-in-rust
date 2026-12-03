@@ -2,6 +2,9 @@
 //! problem report, so a URL is logged without its query string (pre-signed links carry their
 //! secret there) and a server's answer is logged short, with token-like runs masked.
 
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
 /// The longest server text that is logged, in characters.
 const MAX_TEXT: usize = 200;
 
@@ -12,7 +15,8 @@ pub fn url(url: &str) -> String {
 }
 
 /// The path of a request for the log: words of the API (`conversations`, `messages`, `v1`,
-/// `beta`) stay, every other segment (an id, a conversation id, a file name, a user) becomes
+/// `beta`: a fixed list, see [`API_WORDS`]) stay, every other segment (an id, a conversation id,
+/// a file or folder name, a site, a user, even one of letters only) becomes
 /// `..` and the last few characters of it, the way the call log writes `who=..15b1d8`. The query
 /// string is dropped. Cut at 160 characters.
 pub fn path(path: &str) -> String {
@@ -50,9 +54,12 @@ pub fn host(host: &str) -> String {
 /// the few others the app talks to. Any other host is a link from a message or a web page, and
 /// its path is not logged.
 pub fn is_service_host(host: &str) -> bool {
-    const KNOWN: [&str; 12] = [
+    const KNOWN: [&str; 15] = [
         "microsoft.com",
         "microsoftonline.com",
+        "cloud.microsoft",
+        "yammer.com",
+        "onenote.com",
         "office.com",
         "office365.com",
         "office.net",
@@ -84,8 +91,9 @@ fn segment(seg: &str) -> String {
     tail(seg)
 }
 
-/// An API word: letters (a hyphen or underscore inside, one digit at the end), `$value`, a
-/// version such as `v1.0`. A name with a dot, a space or several digits is not one.
+/// An API word: one of [`API_WORDS`] (in any case, with or without the `$` of `$value`) or a
+/// version such as `v1.0`. Any other name, letters only or not (a folder, a site, a user), is
+/// not one: it is private.
 fn is_word(seg: &str) -> bool {
     let word = seg.strip_prefix('$').unwrap_or(seg);
     if word.is_empty() {
@@ -95,15 +103,51 @@ fn is_word(seg: &str) -> bool {
         v.split('.')
             .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
     });
-    let letters = word.len() <= 40
-        && word.as_bytes()[0].is_ascii_alphabetic()
-        && word
-            .trim_end_matches(|c: char| c.is_ascii_digit())
-            .bytes()
-            .all(|b| b.is_ascii_alphabetic() || b == b'-' || b == b'_')
-        && word.bytes().rev().take_while(u8::is_ascii_digit).count() <= 1;
-    version || letters
+    version || API_WORDS.contains(word.to_ascii_lowercase().as_str())
 }
+
+/// The words of the APIs the app calls (Teams chat and channel services, Graph, SharePoint and
+/// OneDrive, the sign-in and calling services), lower case. They are the fixed parts of a path;
+/// a word that is not here is shortened, so a folder called `Budget` is not logged. A word that
+/// is missing only costs a less readable line: add it.
+static API_WORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+    "
+    api me users user drive drives items item root children content thumbnails thumbnail versions
+    special approot recent shares sharedwithme createlink createuploadsession copy move follow
+    unfollow preview search delta permissions invite activities workbook worksheets insights used
+    shared trending lastactivity sharepointids siteinfo sites site personal documents lists
+    list columns contenttypes fields listitem driveitem
+    events event calendar calendars calendarview calendargroups calendarpermissions instances
+    accept decline tentativelyaccept cancel forward reply replyall snoozereminder dismissreminder
+    findmeetingtimes findrooms findroomlists getschedule mailboxsettings automaticrepliessetting
+    mastercategories outlook messages message attachments onlinemeetings meetings meeting
+    meetinginfo meetingoptions meetingdata
+    joinedteams teams team channels channel tabs tab members member installedapps apps app
+    appcatalogs teamsapps teamsapp presence photo photos value batch count metadata
+    beta planner plans plan tasks task buckets onenote notebooks sections section sectiongroups
+    pages page todo people person contacts contact manager directreports memberof groups group
+    organization chats chat pinnedmessages mail
+    v1 v2 v3 v4 csa chatsvc mt mtp ng msg emea amer apac noam eu us in world conversations
+    conversation properties threads thread consumptionhorizons consumptionhorizon
+    consumptionhorizonbookmark endpoints endpoint objects object views imgo imgt1 video audio
+    original status part fetchshortprofile fetchshortprofiles suggestions authz tenants tenant
+    registrar registrations registration prod trap tokens call calls outbox notify leave
+    addparticipant addparticipantandmodality mediacontent mediaanswer mediaanswers
+    mediarenegotiation callnotification callprogress calllog call-log signaling controls
+    acceptance ack
+    oauth2 authorize token devicecode devicelogin common consumers organizations
+    graphql searchservice substrate emailaddress profile profilepicturev2 sendmessage
+    deletetime blocklist unreads unread roster posts mentions mention tags settings
+    usersettings notificationsettings channelsettings teamsettings sendat scheduled
+    translate translation transcripts transcript recordings recording recap recaps
+    receipts engage workflows flows environments providers agents entity entities
+    userlanguageaccountsettings supportedtimezones languages
+    releases latest download assets repos
+    meetup-join meet
+    "
+    .split_whitespace()
+    .collect()
+});
 
 /// `..` and the last characters of an id: its letters and digits only, a conversation id
 /// without its `@thread.v2` ending, half of them at most 6 (a short id is not given away).
@@ -315,18 +359,53 @@ mod tests {
         assert!(!out.contains("jane") && !out.contains("Annual"), "{out}");
         assert!(path("/users/jane@contoso.com/photo").starts_with("/users/.."));
         assert!(!path("/users/jane@contoso.com/photo").contains("contoso"));
-        assert_eq!(path("/x/items('01ABCDEFGHIJ')/c"), "/x/items(..EFGHIJ)/c");
+        assert_eq!(
+            path("/api/items('01ABCDEFGHIJ')/content"),
+            "/api/items(..EFGHIJ)/content"
+        );
+    }
+
+    // A folder or a site named with letters only ("Budget", "Salaries") is as private as a file
+    // name: only the words of the APIs are kept, the rest is shortened like any id.
+    #[test]
+    fn a_letters_only_name_is_shortened_unless_it_is_an_api_word() {
+        let out = path("/sites/Finance/Shared/Budget/Salaries/content");
+        assert!(
+            !out.contains("Budget") && !out.contains("Salaries"),
+            "{out}"
+        );
+        assert!(!out.contains("Finance"), "{out}");
+        assert_eq!(path("/api/Budget/me"), "/api/..get/me");
+        assert_eq!(path("/api/items('Budget')/me"), "/api/items(..get)/me");
+        assert_eq!(path("/api/Budget('abc')/me"), "/api/..tabc/me");
+        // The words of the APIs stay, in any case, with or without the `$`.
+        for p in [
+            "/v1.0/me/drive/root/children",
+            "/v1.0/users/ME/drive/items/createLink",
+            "/api/csa/emea/api/v1/teams/users/me",
+            "/v1/objects/views/imgo",
+            "/me/calendarView/delta",
+            "/me/drive/special/approot/$value",
+            "/v1.0/$batch",
+            "/oauth2/v2.0/devicecode",
+        ] {
+            assert_eq!(path(p), p, "{p}");
+        }
+        assert_eq!(
+            path("/ME/Conversations/MESSAGES"),
+            "/ME/Conversations/MESSAGES"
+        );
     }
 
     #[test]
     fn a_short_id_is_not_given_away() {
-        assert_eq!(path("/a/1234"), "/a/..34");
-        assert_eq!(path("/a/7"), "/a/..");
+        assert_eq!(path("/api/1234"), "/api/..34");
+        assert_eq!(path("/api/7"), "/api/..");
     }
 
     #[test]
     fn a_long_path_is_cut() {
-        let long = format!("/{}", "word/".repeat(100));
+        let long = format!("/{}", "api/".repeat(100));
         assert_eq!(path(&long).chars().count(), 163);
     }
 
@@ -348,6 +427,7 @@ mod tests {
         assert!(is_service_host("graph.microsoft.com"));
         assert!(is_service_host("eu-api.asm.skype.com"));
         assert!(is_service_host("teams.microsoft.com"));
+        assert!(is_service_host("gateway-eu.az.relay.teams.cloud.microsoft"));
         assert!(!is_service_host("evilmicrosoft.com"));
         assert!(!is_service_host("example.org"));
     }

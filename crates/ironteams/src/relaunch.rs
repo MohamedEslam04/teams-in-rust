@@ -9,7 +9,9 @@
 //! and 4).
 //!
 //! The account to open travels as `--account <label>[@<tenant>]`. It is also written to
-//! `config.json` before the loop quits, so a start without the argument agrees with it.
+//! `config.json` before the loop quits, so a start without the argument agrees with it. A Teams
+//! link to open there (a click on a notification of another account) goes last, as a link given
+//! on the command line: the new process opens it once it is up.
 
 use std::ffi::OsString;
 use std::io;
@@ -34,6 +36,8 @@ pub struct Relaunch {
     /// The account to open: `label`, or `label@tenant` for an organization. `None` keeps the
     /// account the config names.
     pub account: Option<String>,
+    /// A Teams link (`msteams:/l/...`) the new process opens once it is up, `None` for none.
+    pub open: Option<String>,
 }
 
 static RELAUNCH: Mutex<Option<Relaunch>> = Mutex::new(None);
@@ -43,6 +47,7 @@ pub fn request(r: Relaunch) {
     tracing::info!(
         ms = crate::start_timing::ms(),
         account = r.account.as_deref().unwrap_or("(unchanged)"),
+        opens_link = r.open.is_some(),
         "switch: requested"
     );
     *RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
@@ -76,7 +81,8 @@ pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
 ///   mount), else `exe`.
 /// - Inside an `.app` bundle on macOS (`bundle`), `open -n <bundle> --args …` keeps the bundle
 ///   identity.
-/// - `--hidden` is added when `hidden`; `--account <account>` when the request names one.
+/// - `--hidden` is added when `hidden`; `--account <account>` when the request names one; the
+///   link to open last.
 /// - The environment is inherited, without the variables that open a chat.
 pub fn command(
     appimage: Option<OsString>,
@@ -91,6 +97,9 @@ pub fn command(
     if let Some(account) = &request.account {
         flags.push(ACCOUNT_FLAG.into());
         flags.push(account.into());
+    }
+    if let Some(link) = &request.open {
+        flags.push(link.into());
     }
     let mut cmd = match bundle {
         Some(bundle) => {
@@ -281,7 +290,34 @@ mod tests {
         Relaunch {
             hidden,
             account: account.map(str::to_owned),
+            open: None,
         }
+    }
+
+    #[test]
+    fn the_link_to_open_goes_last_and_the_new_process_reads_it_as_a_link() {
+        let link = "msteams:/l/message/19:a@thread.v2/123";
+        let r = Relaunch {
+            open: Some(link.into()),
+            ..req(false, Some("work@t1"))
+        };
+        let c = command(None, "/usr/bin/ironteams".into(), &r, None);
+        assert_eq!(args_of(&c), ["--account", "work@t1", link]);
+        // What `main` looks for among the arguments.
+        assert!(crate::teams_link::is_link_arg(link));
+        let mac = PathBuf::from("/Applications/IronTeams.app");
+        let c = command(None, mac.join("Contents/MacOS/ironteams"), &r, Some(mac));
+        assert_eq!(
+            args_of(&c),
+            [
+                "-n",
+                "/Applications/IronTeams.app",
+                "--args",
+                "--account",
+                "work@t1",
+                link
+            ]
+        );
     }
 
     #[test]

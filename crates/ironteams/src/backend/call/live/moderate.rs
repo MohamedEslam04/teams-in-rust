@@ -7,11 +7,16 @@ use super::*;
 use crate::backend::call::{BOT_PREFIX, Moderate, YOU_ENDED_MEETING, short_id};
 use calling::signaling::organizer::{Moderation, moderation_request};
 use calling::signaling::roster::MeetingRole;
+use teams_proto::meeting_options::MeetingRef;
 
 impl Call {
     /// Carries out `m`. Returns true when the meeting was ended for everyone: the call is over
     /// (the ended screen already says so).
     pub(super) async fn moderate(&mut self, m: Moderate, sink: &EventSink) -> bool {
+        if m == Moderate::NoUnmute {
+            self.no_unmute(sink);
+            return false;
+        }
         let who = m.target().map(short_id).unwrap_or_default();
         let name = m
             .target()
@@ -63,6 +68,49 @@ impl Call {
     }
 }
 
+impl Call {
+    /// Mute all's "Don't allow attendees to unmute": the meeting option `AttendeeRestrictions`
+    /// with the mic off and the camera as it was (read first, then the one change written), as
+    /// rusty-teams writes it (live there). In the background: the options service is not the
+    /// call's.
+    fn no_unmute(&self, sink: &EventSink) {
+        let Some(meeting) = self.meeting_ref.clone() else {
+            tracing::info!(
+                action = "no_unmute",
+                "organizer action: no meeting options here"
+            );
+            sink.send(Event::Error(Moderate::NoUnmute.failed("")));
+            return;
+        };
+        let (client, sink) = (self.hub.client.clone(), sink.clone());
+        tokio::spawn(async move {
+            match attendees_muted(&client, &meeting).await {
+                Ok(()) => tracing::info!(action = "no_unmute", "organizer action"),
+                Err(e) => {
+                    // The status only: a refusal's body may name the meeting.
+                    let status = match &e {
+                        teams_proto::Error::Status { status, .. } => *status,
+                        _ => 0,
+                    };
+                    tracing::info!(action = "no_unmute", status, "organizer action refused");
+                    sink.send(Event::Error(Moderate::NoUnmute.failed("")));
+                }
+            }
+        });
+    }
+}
+
+/// Writes `meeting`'s attendee mic off, keeping the other options as they are.
+async fn attendees_muted(client: &Client, meeting: &MeetingRef) -> teams_proto::Result<()> {
+    let now = client.meeting_options(meeting).await?;
+    let mut edited = now.clone();
+    edited.attendee_mic = false;
+    for change in now.changes(&edited) {
+        client.set_meeting_option(meeting, &change).await?;
+    }
+    Ok(())
+}
+
 /// The request `m` needs, from what the roster shows: everyone else in the call for Mute all
 /// (not the lobby, not a bot), the person's name for Remove and Deny, the `stateId` of the
 /// spotlight or hand to withdraw. `None` when there is nothing to do (the hand is already down).
@@ -97,6 +145,8 @@ fn moderation(m: &Moderate, roster: &Roster, me: &str) -> Option<Moderation> {
             Moderation::RemoveStates(vec![person(mri)?.hand.as_ref()?.state_id.clone()])
         }
         Moderate::LowerAllHands => Moderation::LowerAllHands,
+        // The meeting options service, not the conversation (`Call::no_unmute`).
+        Moderate::NoUnmute => return None,
         Moderate::Lock(on) => Moderation::Lock(*on),
         Moderate::EndForAll => Moderation::EndForAll,
         Moderate::Role { mri, presenter } => Moderation::Role {

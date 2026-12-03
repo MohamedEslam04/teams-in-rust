@@ -95,3 +95,44 @@ fn ui_api_and_support_depend_on_nothing_above_them() {
         found.join("\n")
     );
 }
+
+/// Every HTTP request the app sends is logged through `teams_proto::reqlog::Req` (one line per
+/// request, a summary per host): a bare `.send()` on a request builder writes nothing. Only
+/// `reqlog` itself, the `ironteams-cli` spike tool and test code may call it.
+#[test]
+fn every_http_request_goes_through_reqlog() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut found = Vec::new();
+    let mut scanned = 0;
+    for entry in fs::read_dir(&crates).expect("read crates/") {
+        let dir = entry.expect("directory entry").path();
+        if dir.file_name().is_some_and(|n| n == "ironteams-cli") {
+            continue;
+        }
+        for f in rust_files(&dir.join("src")) {
+            let name = f.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            if name == "reqlog.rs" || name == "tests.rs" || name.ends_with("_tests.rs") {
+                continue;
+            }
+            let text = fs::read_to_string(&f).unwrap();
+            // Test modules sit at the end of a file.
+            let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+            scanned += 1;
+            for n in lines_with(code, ".send()", |_| true) {
+                found.push(format!(
+                    "{}:{n}",
+                    f.strip_prefix(&crates).unwrap_or(&f).display()
+                ));
+            }
+        }
+    }
+    assert!(
+        scanned > 100,
+        "only {scanned} files found under crates/*/src"
+    );
+    assert!(
+        found.is_empty(),
+        "send requests with teams_proto::reqlog::Req (`rq.send(builder)`), not `.send()`:\n{}",
+        found.join("\n")
+    );
+}

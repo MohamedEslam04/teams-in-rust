@@ -394,8 +394,13 @@ fn share_asks_the_engine_and_follows_what_it_reports() {
         sharing: false,
     });
     click(&c.button("Share"));
-    // The picker is the desktop's; the button turns only when the engine says it shares.
-    assert!(c.shows("Share"));
+    // The Share picker opens first (Screen or Window); the desktop's own dialog comes after.
+    assert_eq!(cs(&c.h.app).get_menu(), "share-picker");
+    assert!(c.shows("Optimize for motion and video"));
+    assert!(c.shows("Include computer sound"));
+    click(&c.button("Screen"));
+    assert_eq!(cs(&c.h.app).get_menu(), "", "choosing closes the picker");
+    // The button turns only when the engine says it shares.
     c.fake.emit(Event::Share {
         available: true,
         sharing: true,
@@ -404,8 +409,58 @@ fn share_asks_the_engine_and_follows_what_it_reports() {
     click(&c.button("Stop sharing"));
     assert_eq!(
         c.fake.calls()[1..],
-        ["share on", "share off"].map(String::from)
+        ["share on screen", "share off"].map(String::from)
     );
+}
+
+/// "Include computer sound" sits in the sharing options while we share; the model keeps it and
+/// the window shows it checked. Turned off again at the end: the switch it drives is
+/// process-wide.
+#[test]
+fn include_computer_sound_is_a_switch_of_the_sharing_options() {
+    let c = CallHarness::new();
+    c.connected();
+    c.fake.emit(Event::Share {
+        available: true,
+        sharing: true,
+    });
+    click(&c.button("Sharing options"));
+    let item = || c.button("Include computer sound");
+    assert_eq!(item().accessible_checked(), Some(false));
+    click(&item());
+    assert!(
+        c.sent().iter().any(|s| s == "computer-sound on"),
+        "{:?}",
+        c.sent()
+    );
+    assert_eq!(item().accessible_checked(), Some(true));
+    assert!(cs(&c.h.app).get_computer_sound());
+    click(&item());
+    assert_eq!(item().accessible_checked(), Some(false));
+}
+
+#[test]
+fn the_share_picker_sends_the_window_and_the_motion_choice_and_remembers_it() {
+    let c = CallHarness::new();
+    c.connected();
+    c.fake.emit(Event::Share {
+        available: true,
+        sharing: false,
+    });
+    click(&c.button("Share"));
+    assert!(!cs(&c.h.app).get_share_motion());
+    click(&c.button("Optimize for motion and video"));
+    assert!(cs(&c.h.app).get_share_motion());
+    assert_eq!(
+        cs(&c.h.app).get_menu(),
+        "share-picker",
+        "a switch keeps it open"
+    );
+    click(&c.button("Window"));
+    assert_eq!(c.fake.calls().last().unwrap(), "share on window motion");
+    // The chord starts with the remembered motion choice and no source chosen.
+    call_chord(&c, &[Key::Control, Key::Shift], "e");
+    assert_eq!(c.fake.calls().last().unwrap(), "share on any motion");
 }
 
 #[test]
@@ -615,6 +670,109 @@ fn our_own_reaction_echoed_back_floats_once() {
     });
     assert_eq!(c.all("You reacted Surprised").len(), 1);
     assert!(c.shows("Me's reaction: Surprised"), "on our tile");
+}
+
+/// Someone presents and their picture arrives: the call is on the content stage.
+fn someone_presents(c: &CallHarness) {
+    c.connected();
+    c.fake.emit(Event::Roster(vec![
+        Person {
+            name: "Ada Lovelace".into(),
+            ..Default::default()
+        },
+        Person {
+            name: "Me".into(),
+            me: true,
+            ..Default::default()
+        },
+    ]));
+    c.fake.emit(Event::Presenter("Ada Lovelace".into()));
+    cs(&c.h.app).set_has_content(true);
+}
+
+#[test]
+fn a_received_share_zooms_with_the_buttons_and_fits_again() {
+    let c = CallHarness::new();
+    someone_presents(&c);
+    let percent = || c.button("Fit to window").accessible_description();
+    assert_eq!(percent().as_deref(), Some("100%"));
+    assert_eq!(c.button("Zoom out").accessible_enabled(), Some(false));
+    assert_eq!(c.button("Fit to window").accessible_enabled(), Some(false));
+    click(&c.button("Zoom in"));
+    assert_eq!(percent().as_deref(), Some("125%"));
+    click(&c.button("Zoom in"));
+    assert_eq!(percent().as_deref(), Some("156%"));
+    assert_eq!(c.button("Zoom out").accessible_enabled(), Some(true));
+    click(&c.button("Zoom out"));
+    assert_eq!(percent().as_deref(), Some("125%"));
+    click(&c.button("Fit to window"));
+    assert_eq!(percent().as_deref(), Some("100%"));
+    assert_eq!(c.button("Fit to window").accessible_enabled(), Some(false));
+}
+
+#[test]
+fn ctrl_wheel_zooms_a_received_share_and_the_plain_wheel_does_not() {
+    let c = CallHarness::new();
+    someone_presents(&c);
+    let tools = rect(&c.button("Zoom in"));
+    // Over the picture, a good way under the tools.
+    let at = LogicalPosition::new(tools.0 - 200., tools.1 + 150.);
+    let wheel = |dy: f32| {
+        c.h.app
+            .window()
+            .dispatch_event(WindowEvent::PointerMoved { position: at });
+        c.h.app
+            .window()
+            .dispatch_event(WindowEvent::PointerScrolled {
+                position: at,
+                delta_x: 0.,
+                delta_y: dy,
+            });
+    };
+    let percent = || c.button("Fit to window").accessible_description();
+    wheel(120.);
+    assert_eq!(
+        percent().as_deref(),
+        Some("100%"),
+        "a plain wheel is not a zoom"
+    );
+    key(&c.h.app, Key::Control, true);
+    wheel(120.);
+    key(&c.h.app, Key::Control, false);
+    assert_ne!(percent().as_deref(), Some("100%"), "Ctrl+wheel zooms in");
+}
+
+#[test]
+fn a_received_share_pops_out_into_its_own_window_and_closes_with_the_share() {
+    let c = CallHarness::new();
+    someone_presents(&c);
+    assert!(!crate::ui::share_window::is_open());
+    click(&c.button("Pop out"));
+    assert!(crate::ui::share_window::is_open());
+    cs(&c.h.app).set_has_content(false);
+    c.fake.emit(Event::Presenter(String::new()));
+    assert!(!crate::ui::share_window::is_open(), "the share ended");
+}
+
+#[test]
+fn while_we_control_a_received_share_it_stays_fitted_with_no_zoom_tools() {
+    let c = CallHarness::new();
+    someone_presents(&c);
+    click(&c.button("Zoom in"));
+    assert_eq!(
+        c.button("Fit to window")
+            .accessible_description()
+            .as_deref(),
+        Some("125%")
+    );
+    c.fake.emit(Event::Control {
+        mode: "controlling",
+        name: "Ada Lovelace".into(),
+    });
+    assert!(
+        !c.shows("Zoom in"),
+        "the pointer and wheel go to the presenter"
+    );
 }
 
 #[test]
@@ -2507,6 +2665,27 @@ fn a_presenter_denies_from_the_lobby_and_mutes_everyone_but_does_not_lock() {
         c.all("Leave options").is_empty(),
         "only an organizer ends it"
     );
+}
+
+/// An organizer's Mute all asks first, as Teams does, and can keep attendees from unmuting.
+/// Lower all hands shows only while a hand is up.
+#[test]
+fn an_organizer_mutes_everyone_and_may_keep_attendees_from_unmuting() {
+    let c = CallHarness::new();
+    c.connected();
+    lobby_roster(&c, "organizer");
+    click(&c.button("People"));
+    assert!(c.all("Lower all hands").is_empty(), "no hand is up");
+    click(&c.button("Mute all"));
+    assert!(c.shows("Mute everyone else in the meeting?"));
+    click(&c.button("Cancel"));
+    assert!(!c.shows("Mute everyone else in the meeting?"));
+    assert!(!c.sent().iter().any(|s| s.starts_with("mod-mute-all")));
+    click(&c.button("Mute all"));
+    click(&c.with_role("Don't allow attendees to unmute", AccessibleRole::Switch));
+    click(&c.button("Mute everyone"));
+    let sent = c.sent();
+    assert_eq!(&sent[sent.len() - 2..], ["mod-mute-all", "mod-no-unmute"]);
 }
 
 #[test]

@@ -399,6 +399,8 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             (shared.borrow().env.hooks.test_notification)();
             notice(w, "Sent a test notification to your desktop.");
         }
+        // --- Calls (Teams: answering rules, call group, delegates, voicemail) ---
+        "call-rule" => call_rule(shared, w, &parts),
         // --- Privacy (Teams; a dry run without an engine) ---
         "privacy" | "unblock" | "priority-remove" => {
             let mut c = shared.borrow_mut();
@@ -423,6 +425,25 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             };
             write_or_plan(w, &mut c, req);
         }
+        // --- Translation (Teams: the account's language settings) ---
+        "translate-target"
+        | "translate-mode"
+        | "translate-never-add"
+        | "translate-never-remove" => {
+            let mut c = shared.borrow_mut();
+            let Some(req) = c.server.as_ref().and_then(|d| {
+                let t = d.translation.as_ref()?;
+                st::translation_write(&d.middle_tier, t, name, arg)
+            }) else {
+                notice(
+                    w,
+                    "Your Teams translation settings were not read, so nothing can be changed.",
+                );
+                push_server(w, &c);
+                return;
+            };
+            write_or_plan(w, &mut c, req);
+        }
         // --- Devices (local) ---
         "speaker" | "mic" | "camera" => {
             let mut c = shared.borrow_mut();
@@ -436,6 +457,18 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             if name == "mic" && c.mic.is_some() {
                 stop_mic(w, &mut c);
             }
+            push_local(w, &c);
+            saved(w, r);
+        }
+        // Teams' levels: `off` is the switch off, the others turn it on at that level.
+        "noise-level" => {
+            let mut c = shared.borrow_mut();
+            let d = &mut c.local.devices;
+            d.noise_suppression = arg != "off";
+            if let Some(level) = devices::NoiseLevel::from_slug(arg) {
+                d.noise_level = level;
+            }
+            let r = c.local.save_devices();
             push_local(w, &c);
             saved(w, r);
         }
@@ -468,23 +501,42 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             g.set_all_devices(bit(arg));
             push_devices(w, &shared.borrow());
         }
+        // The speaker's level bar shows while it plays; a second press waits for the first.
+        "test-sound" if g.get_speaker_testing() => {}
         "test-sound" => {
             let c = shared.borrow();
             let out = c.local.devices.speaker.clone();
             let play = c.env.hooks.test_sound.clone();
+            g.set_speaker_testing(true);
             if c.env.background {
                 notice(w, "Playing a test sound…");
                 let weak = w.as_weak();
+                let meter = speaker_meter(weak.clone());
                 std::thread::spawn(move || {
-                    let r = play(out);
+                    let r = play(out, meter);
                     let _ = weak.upgrade_in_event_loop(move |w| {
+                        let g = w.global::<SettingsStore>();
+                        g.set_speaker_testing(false);
+                        g.set_speaker_level(0.0);
                         if let Err(e) = r {
                             notice(&w, format!("Could not play the test sound: {e}"));
                         }
                     });
                 });
             } else {
-                match play(out) {
+                let level = Arc::new(std::sync::Mutex::new(0.0f32));
+                let heard = Arc::clone(&level);
+                let r = play(
+                    out,
+                    Box::new(move |peak| {
+                        let mut l = heard.lock().unwrap_or_else(|e| e.into_inner());
+                        *l = l.max(peak);
+                    }),
+                );
+                g.set_speaker_testing(false);
+                // Nothing is drawn while it plays here: the loudest it got stays on the bar.
+                g.set_speaker_level(*level.lock().unwrap_or_else(|e| e.into_inner()));
+                match r {
                     Ok(()) => notice(w, "Played a test sound."),
                     Err(e) => notice(w, format!("Could not play the test sound: {e}")),
                 }
@@ -497,6 +549,14 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             } else {
                 stop_mic(w, &mut c);
             }
+        }
+        "push-to-talk" => {
+            let mut c = shared.borrow_mut();
+            c.local.calls.push_to_talk = bit(arg);
+            tracing::info!(on = c.local.calls.push_to_talk, "push to talk setting");
+            let r = c.local.save_calls();
+            push_local(w, &c);
+            saved(w, r);
         }
         "call-feedback" => {
             let mut c = shared.borrow_mut();

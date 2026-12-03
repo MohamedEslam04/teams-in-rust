@@ -576,8 +576,18 @@ fn the_device_switches_shape_the_mic_processing() {
         processing_from(&off, None),
         ProcessingOptions {
             echo_cancellation: false,
-            noise_suppression: false
+            noise_suppression: false,
+            ..ProcessingOptions::default()
         }
+    );
+    // The level picked in Settings reaches the suppressor.
+    let high = devices::DevicePrefs {
+        noise_level: devices::NoiseLevel::High,
+        ..Default::default()
+    };
+    assert_eq!(
+        processing_from(&high, None).noise_level,
+        calling::audio::NoiseLevel::High
     );
 }
 
@@ -594,6 +604,7 @@ async fn the_mic_chain_runs_through_the_echo_canceller() {
     let off = ProcessingOptions {
         echo_cancellation: false,
         noise_suppression: false,
+        ..ProcessingOptions::default()
     };
     let (mut raw, none) = mic_chain(ToneSource::endless(440.0), off);
     assert!(none.is_none());
@@ -963,6 +974,24 @@ fn a_meeting_s_restarted_session_keeps_the_gallery_slots_the_offer_has_room_for(
     assert_eq!(
         restart_options(false, true, &admission),
         media_options(false, true)
+    );
+}
+
+/// A multi-party ring answered as a meeting participant gets no more gallery slots than its offer
+/// has `main-video` lines beyond the camera's, as a media restart: a spare slot would take the
+/// sharing line. A ring without an offer (it comes with the attach) keeps the join's.
+#[test]
+fn a_participant_answer_keeps_the_gallery_slots_the_ring_offer_has_room_for() {
+    let slots = remote_video::wanted_slots();
+    assert_eq!(participant_media_options(None), media_options(true, true));
+    let full = restart_offer(10);
+    assert_eq!(
+        participant_media_options(Some(&full)),
+        media_options(true, true)
+    );
+    assert_eq!(
+        participant_media_options(Some(&restart_offer(4))).receive_slots,
+        slots.min(3)
     );
 }
 

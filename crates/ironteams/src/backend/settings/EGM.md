@@ -4,13 +4,15 @@
 Settings data and Engine handling: preference structs with atomic JSON persistence, theme palettes, notification settings, account and org rows, settings page rows, and the "Find in Settings" index.
 
 Files:
+- `call_rules.rs`: Settings › Calls from Teams (`teams_proto::call_settings`): `CallRules` {Unread, Read(Box<CallRulesData{settings, me, names}>), Unavailable(why)} in `ServerData.calls` (read apart, a refusal is no page error), `call_change(parts)` (the page's `call-rule` command -> `Change`), `delegate_permission_label`, `greeting_languages`, `call_rules_error`; `Engine::read_call_rules` (names from the store, else `profiles`), `Engine::set_call_rule` (`SettingsCmd::CallRules`: settings_writes lock, people lookup, fresh read, `plan`, `send_planned`, INFO log of setting/value/outcome with people and numbers masked, notice, read-back).
 - `oof.rs`: My out of office (automatic replies, `calendar::auto_replies`): `Oof` {Unread, Read(AutoReplies), Unavailable(why)} in `ServerData.oof` (read apart from the other reads, a refusal is no page error), `oof_error_text` (401/403 -> "set them in Outlook or Teams"), `oof_line` ("Out of office until ..."), `OofForm::replies(zone)` (the editor's text -> `AutoReplies`, times read in the user's zone), `mode_of`/`audience_of`. `SettingsCmd::SetAutoReplies` writes it and answers `UiHandle::settings_oof_done`.
 - `accounts.rs`: Account/org row builders, ServerData (Teams-side settings snapshot), SettingsCmd enum, app-permission rows.
 - `engine.rs`: impl Engine: runs SettingsCmd, reloads/reads Teams settings, sets presence/work location, license refresh, 10-min notification-prefs poller.
 - `index.rs`: Settings page list, 'Find in Settings' keyword INDEX and find(), device list types and audio/camera row builders.
 - `look.rs`: Theme palettes (dark/light/high-contrast) holding the full token set, accent mixing, Look resolution (content, nav and call regions, h24) from local prefs + portal, font-scale stepping, slug converters.
 - `notifications.rs`: Global remembered notification settings/priority people, incoming message kind classification, banner decision (mute/pause/delivery/preview), work-location pin helpers.
-- `prefs.rs`: Files/Calls prefs, link-previews flag, atomic JSON read/write, Local struct loading and saving every local preference file.
+- `prefs.rs`: Files/Calls prefs (`CallsPrefs`: feedback question, ringtone, `push_to_talk` ("Keyboard shortcut to unmute", off by default)), link-previews flag, atomic JSON read/write, Local struct loading and saving every local preference file.
+- `translation.rs`: The Translation section of Settings: `Translation {settings, languages}` (read by `Engine::read_translation` into `ServerData.translation`; `settings_reload` also hands the settings to `set_translate_settings` so message rows follow), `translation_rows` (target by name, `ask`/`auto`/`never`, the translator's languages, the never-translate list as `(code, name)`) and `translation_write(middle_tier, t, command, arg)` for the page's commands `translate-target`, `translate-mode`, `translate-never-add`, `translate-never-remove`, each a PATCH of `languageAccountSettings` that the UI sends as `SettingsCmd::Apply`.
 - `rows.rs`: Pure builders of settings-page rows (toggles, notify, privacy, sound, meeting chat) from prefs/Teams settings, plus dry-run builders that clone settings, apply one change and return a PlannedRequest without sending.
 
 ## Interface
@@ -24,9 +26,9 @@ Files:
 - `[rows.rs:set_startup]` pub fn set_startup(&mut GeneralPrefs,key,on)->bool; false for unknown key
 - `[accounts.rs:AppAsk]` pub struct {id,name,requested: Vec<DevicePermission>}
 - `[rows.rs:a11y_rows]` pub fn a11y_rows(&AccessibilityPrefs)->Vec<ToggleRow> (7 toggles)
-- `[accounts.rs:ServerData]` pub struct (Default) of Teams-side settings: notifications, privacy, blocked, priority, tenants, me_* presence fields, apps, errors
+- `[accounts.rs:ServerData]` pub struct (Default) of Teams-side settings: notifications, privacy, blocked, priority, tenants, me_* presence fields, apps, oof, calls (CallRules), errors
 - `[rows.rs:set_a11y_flag]` pub fn set_a11y_flag(&mut AccessibilityPrefs,key,on)->bool; false for unknown key
-- `[accounts.rs:SettingsCmd]` pub enum: SetStatus, SetWorkLocation, SetStatusNote, ChangePhoto, RemovePhoto, SetOpenChatAt, Apply(PlannedRequest), Load, RefreshLicense, Redraw, LoadStorage, ApplyMediaLimit, DeleteUpdateBackups
+- `[accounts.rs:SettingsCmd]` pub enum: SetStatus, SetWorkLocation, SetStatusNote, CallRules(Change), ChangePhoto, RemovePhoto, SetOpenChatAt, Apply(PlannedRequest), Load, RefreshLicense, Redraw, LoadStorage, ApplyMediaLimit, DeleteUpdateBackups
 - `[rows.rs:NOTIFY]` pub(super) const [(Kind,group,label);19] notification types in Teams order
 - `[accounts.rs:permission_label]` pub fn(DevicePermission) -> &'static str
 - `[rows.rs:delivery_slug]` pub fn delivery_slug(Delivery)->&'static str (banner|feed|off)
@@ -97,6 +99,7 @@ Files:
 - `[prefs.rs:write_json/Local::save_*]` creates config dir and writes/renames JSON prefs files (devices, files, calls, sounds, permissions, appearance, general, a11y)
 - `[prefs.rs:read_json/files_prefs/calls_prefs/Local::load]` reads files.json/calls.json and other pref files from the config dir on each call
 - `[engine.rs:Engine::settings_cmd Apply]` sends planned Teams settings write via client.send_planned, then re-reads settings
+- `[call_rules.rs:Engine::set_call_rule]` people search for a typed name, a fresh call settings read, one middle-tier write (`callredirectionsettings`, `voicemailsettings` or `delegate`), then re-reads settings (UNVERIFIED live)
 - `[engine.rs:Engine::set_my_presence]` network calls to set/reset presence, status note, and calendar::set_work_location
 - `[engine.rs:Engine::settings_read]` parallel Teams network reads (properties, contacts, tenants, profiles, presence, installed apps)
 - `[engine.rs:Engine::refresh_license]` client.refresh_all and session::persist (rotated token saved to disk)

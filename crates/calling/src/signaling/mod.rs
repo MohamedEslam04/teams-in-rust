@@ -10,6 +10,7 @@ pub mod call_ops;
 pub mod callbacks;
 pub mod content_sharing;
 pub mod controls;
+pub mod echo;
 pub mod endpoints;
 pub mod lobby;
 pub mod meeting;
@@ -282,18 +283,17 @@ impl NgcClient {
     /// the client.
     pub async fn discover(client: Client) -> Result<Self> {
         let spaces = client.token_for(&Audience::Spaces).await?;
-        let resp = client
+        let req = client
             .http()
             .post(endpoints::AUTHZ_URL)
             .header("User-Agent", teams_proto::client_info::USER_AGENT)
             .header("Authorization", format!("Bearer {spaces}"))
             .header("Accept", "application/json; ver=1.0")
-            .header("Content-Length", "0")
-            .send()
-            .await
-            .map_err(teams_proto::Error::from)?;
+            .header("Content-Length", "0");
+        let mut rq = teams_proto::reqlog::Req::begin_str(&Method::POST, endpoints::AUTHZ_URL, 1);
+        let resp = rq.send(req).await.map_err(teams_proto::Error::from)?;
         let status = resp.status().as_u16();
-        let body = resp.text().await.map_err(teams_proto::Error::from)?;
+        let body = rq.text(resp).await.map_err(teams_proto::Error::from)?;
         if !(200..300).contains(&status) {
             return Err(status_error("authz", status, &body));
         }
@@ -335,7 +335,9 @@ impl NgcClient {
         let mut retried = false;
         let mut refreshed = false;
         let mut resent = false;
-        let resp = loop {
+        let mut attempt = 0;
+        let (resp, rq) = loop {
+            attempt += 1;
             let mut req = self.client.http().request(method.clone(), &target);
             for (k, v) in endpoints::call_headers(&self.endpoints, &s.chain_id, &message_id, &ic3) {
                 req = req.header(k, v);
@@ -347,7 +349,8 @@ impl NgcClient {
                 Some(b) => req.body(serde_json::to_vec(b)?),
                 None => req.header("Content-Length", "0"),
             };
-            let r = match req.send().await {
+            let mut rq = teams_proto::reqlog::Req::begin_str(&method, &target, attempt);
+            let r = match rq.send(req).await {
                 Ok(r) => r,
                 Err(e) => {
                     let why = error_chain(&e);
@@ -397,7 +400,7 @@ impl NgcClient {
                 tokio::time::sleep(wait).await;
                 continue;
             }
-            break r;
+            break (r, rq);
         };
         let status = resp.status().as_u16();
         let location = resp
@@ -405,7 +408,7 @@ impl NgcClient {
             .get(reqwest::header::LOCATION)
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
-        let text = resp.text().await.map_err(teams_proto::Error::from)?;
+        let text = rq.text(resp).await.map_err(teams_proto::Error::from)?;
         self.observe(op, &method, &target, body, status, &text);
         // Every request of a call, with its status and how long it took (retries included): a
         // call's few requests are what its log is read from. The call is its chain id, short.

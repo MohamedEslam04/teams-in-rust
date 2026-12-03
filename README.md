@@ -22,6 +22,15 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   never in a file. Several accounts and guest organizations. When a Conditional Access or
   security policy blocks the sign-in (non-compliant device, approved apps only, security
   defaults), the error says so by name instead of showing a bare code.
+- **Sign in with the browser:** for an organization that blocks the device code. When the device
+  code is refused by policy, the error screen offers "Sign in with the browser"; the code screen
+  offers it too ("Sign in with the browser instead"). IronTeams opens Microsoft's sign-in page in
+  a Chrome, Edge or other Chromium window with a fresh profile, reads the code the page sends back
+  (the page is never loaded), closes the window and deletes that profile. The refresh token goes to
+  the keyring as before, so restarts and account switches work the same. It is never chosen
+  silently; `IRONTEAMS_SIGN_IN=browser` makes it the first choice. It gets through only what Teams
+  in a browser gets through: a policy that requires a managed or compliant device still refuses
+  it.
 - **Accounts:** the profile menu lists your accounts (photo or initials, name, sign-in name and the
   unread count each one had when you last used it, a check on the active one); the active
   account's organizations sit under it, and Add account and Manage accounts open Settings ›
@@ -37,13 +46,26 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   the next start (people without a photo are not asked again). Starting IronTeams a second
   time raises the running window instead of opening another one. `--account label[@tenant]` starts
   on a given account or organization (see [Command line](#command-line)).
+- **Other accounts and organizations:** while you work in one, IronTeams keeps an eye on your other
+  signed-in accounts and on your account's other organizations (guest organizations, or your home
+  one while you work as a guest), up to four of them. The profile menu shows each one's unread chats
+  live, and a red dot on your photo says there is something there. A new message in one of their
+  chats, or a channel message that @mentions you, pops a desktop notification named after the
+  account or organization; clicking it switches there (with the usual question when a call or an
+  upload would be cut short) and opens the message. A muted chat, that account's own Do not disturb,
+  the tray's Mute, quiet hours and Focus mode keep it quiet. Each one is a light poll of its chat
+  list once a minute in the same IronTeams (no second window or session), so a notification can be
+  up to a minute late; an account that needs to sign in again is left alone until you switch to it.
 - **Chat:**
-  - 1:1, group, meeting and self-notes chats, with custom sections (each sortable by recent activity, A to Z or unread first), a Muted section and a Meeting chats section (switches in Settings › Chats, saved in your Teams account so Teams shows the same), filters and list options
+  - 1:1, group, meeting and self-notes chats, with custom sections (created, renamed, deleted, filled and opened or closed here, each saved in your Teams account so Teams shows the same; each sortable by recent activity, A to Z or unread first), a Muted section and a Meeting chats section (switches in Settings › Chats, saved in your Teams account so Teams shows the same), filters and list options
   - a group chat's avatar shows its members' photos as Teams does: the other members by name, A to Z, one, two halves or a half and two quarters, initials for a member without a photo (chat list, header, split pane and pop-out)
   - rich text both ways: a formatting toolbar (bold to tables, colors and code blocks) and Teams' shortcuts
   - @mentions, reply quotes, forward, pin, save, mark unread, mark as important, drafts and an offline outbox;
+    deleting a message or hiding a chat shows a notice with Undo for 5 seconds (a deleted message is
+    only soft-deleted, so Undo brings it back for everyone; showing a hidden chat again also clears
+    the history time that hiding wrote);
     editing a message changes only your own text and keeps its forwarded or quoted part
-  - new chats and group management, profile cards, read receipts (in a group, every older message
+  - new chats and group management (rename, add people with Teams' history choice - none, the past N days or all -, remove people, leave, a group photo; each change shows at once and goes back with a banner if Teams refuses; the participants list shows presence dots), profile cards, read receipts (the composer's switch also sets your account's setting; in a group, every older message
     of yours that someone read shows an eye mark with the reader count, and a click lists the
     readers), pinned-message banner, and Notify when available for the person of a 1:1 chat; apps
     and bots do not count in a chat's derived title or member count
@@ -51,7 +73,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     longer covers the newest message; the in-app message card shows the whole message (up to 4000
     characters) in a box you can scroll with the wheel, also on the desktop card on Wayland, and
     the wheel over a short card scrolls the list behind it
-  - image grid and viewer, link previews, translation, voice messages and videos; a forwarded
+  - image grid and viewer, link previews, translation (Settings › General › Translation changes the
+    account's translation settings, so Teams follows: the language messages are translated into,
+    ask / translate it for me / never offer, and the languages that are never translated), voice
+    messages and videos; a forwarded
     picture or GIF shows as a picture, and so does an image attached as a OneDrive or SharePoint
     file (png, jpg, gif, webp or bmp, up to 10 MB): the picture shows above its file card, and
     if it cannot be fetched the file card stays alone
@@ -113,8 +138,11 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     shortcut (`flex`, `(flex)`)
   - a message's right-click menu also has Copy image, Open in Browser, Download and Share for its
     pictures, and Open file, Download file, Copy file link and Share file for its files
-  - bot and workflow cards (Adaptive Cards), and the composer's apps: message extension search,
-    action commands (their page opens in the web host) and sending the resulting cards
+  - bot and workflow cards (Adaptive Cards) with their inputs (text, choice sets, switches) and
+    buttons that go back to the bot (a poll's Vote, an approval's Approve and Reject), and the
+    composer's apps: message extension search, action commands (their page, or their card form,
+    opens in the web host or in the picker; a previewed message is sent through its app) and
+    sending the resulting cards. Not tried against a live bot yet
   - Arabic, English and mixed-direction text, each line of a message in its own direction, kept in
     the sent message so Teams shows it the same way; in the composer, the arrow keys move visually
     in an Arabic line, Home and End go to the start and end of the line and Ctrl+Home and Ctrl+End
@@ -131,7 +159,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   10 s.
 - **Teams and channels:** posts as full-width cards (a title, headings, bullet and numbered lists,
   each line in its own direction) with replies, announcements, follow thread, channel files,
-  plus a management page: discover and join, channels, members, tags, email address, notifications.
+  plus a management page: discover and join, channels, members, tags, email address, notifications,
+  and for team owners the people waiting to join (accept or decline; not yet tried live). A channel's
+  Meet now starts a meeting and posts its link in the channel; Schedule a meeting there makes a channel
+  meeting that invites the team (both not yet tried live).
 - **Calendar:** day, week and month views, event peek and full view, the event form with
   recurrence, the scheduling assistant, rooms, proposals, filters, share and print. The peek's
   Meeting options (organizer) is a native dialog: who bypasses the lobby, who can present,
@@ -145,7 +176,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
 - **Calls and meetings:** a native call window with pre-join, meeting controls and the roster,
   1:1 incoming and outgoing call screens (`calls` feature, on by default; `crates/calling`).
   The microphone gets echo cancellation and noise suppression that also removes keyboard and
-  mouse clicks; the camera sends 720p and lowers its quality when the machine falls behind;
+  mouse clicks, at Teams' levels (Settings › Devices: Auto, High, Low or Off; Low leaves out
+  the click remover, High suppresses hardest); Settings › Devices also plays a test chime on the
+  chosen speaker with a level bar, and tests the microphone with its own; the camera sends 720p and lowers its quality when the machine falls behind;
   background blur and pictures in the Video effects panel. The People panel has a search box, a
   Share invite button (copies the join link), and sections for who is in the meeting, who was
   invited but has not joined (Declined or No response) and who is only in the meeting chat;
@@ -164,7 +197,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     as Teams does: a meeting's chat, a group call's group chat or a 1:1 call's 1:1 chat, with
     its messages and the same message box as the chat view. While the panel is closed the
     button counts the messages others sent and the newest shows for a few seconds as a toast
-    (click it to open the chat). Not yet confirmed live.
+    (click it to open the chat). The panel's box brings back the chat's stored draft, takes an
+    inline picture and dictated words at its cursor, and a drag across its messages selects them
+    for Ctrl+C. Not yet confirmed live.
   - Live captions: More › Language and speech › Spoken language sets the meeting's spoken
     language (one for everyone; while the meeting is transcribed only the organizer or whoever
     started the transcription may change it, as in Teams) and Translate captions to asks for
@@ -178,6 +213,17 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     while you control a shared screen. In a call, Ctrl+Shift+M mutes, Ctrl+Shift+O turns the
     camera on or off, Ctrl+Shift+K raises or lowers your hand, Ctrl+Shift+E starts or stops
     sharing and Ctrl+Shift+H or Ctrl+Shift+B leaves (listed under "During a call" in Shortcuts).
+  - The Share button opens a picker, as Teams' share tray does: Screen or Window (the desktop's own
+    dialog then lists them; a desktop that offers only one kind gets that one) and "Optimize for
+    motion and video", which sends 540p at 30 frames a second instead of the sharp 720p at 15 (the
+    choice is kept while the call window is open; the 30 frames are not yet confirmed against the
+    media server). While you present, the call window has a red frame and the "You're sharing your
+    screen" bar with Stop presenting; a frame around the desktop itself is not built.
+  - A shared screen can be zoomed and panned: Ctrl+wheel or the + and - buttons zoom (up to 4x
+    around the pointer or the middle), a drag or the wheel moves the picture while zoomed, and the
+    percentage button fits it to the window again. "Pop out" opens the shared screen in a window of
+    its own (with the same tools); it closes when the share ends. While you control the shared
+    screen it stays fitted and the tools are hidden, as your pointer and wheel go to the presenter.
   - Remote video is drawn sharper (area-averaged downscale, up to 1280 pixels wide) and asks for a
     new keyframe after packet loss. In a meeting, the video IronTeams asks for follows each tile's
     role: 720p for the stage, 360p for the gallery, 180p for the filmstrip, and nothing for
@@ -191,6 +237,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     opened again every 3 s), in-call requests are sent again after an expired token or a network
     blip, the keep-alive survives a failure, and a silent connection to the service is replaced
     after 100 s. The end screen's duration is your own time in the call. Not yet confirmed live.
+  - Keyboard shortcut to unmute (Settings > Calls, off by default): hold Ctrl+Space while muted
+    in the call window to talk; letting go mutes again. Others see a normal unmute and mute.
+  - Make a test call (Settings > Devices): calls Teams' echo bot, which plays a message, records
+    you and plays it back; the call ends when the bot hangs up. Not yet confirmed live.
   - Outgoing 1:1 calls: the ring carries the 1:1 chat, so the callee's devices ring again. A call
     forwarded to voicemail shows "Forwarded to voicemail", and when the voicemail picks up the
     window is titled "<name> (voicemail)" with a banner "<name> didn't answer: you're leaving a
@@ -205,7 +255,16 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     placed (the first offer opens the sharing line receive-only) and when a
     share starts again on a new line, and stopping your own share no longer leaves the peer's
     share waiting. A meeting's 40 and 60 ms Opus packets decode whole (each was dropped and
-    concealed, and meeting audio broke up). Audio packets carry their audio level
+    concealed, and meeting audio broke up). Incoming audio is put back in sequence order (a packet
+    up to two places or 30 ms late takes its place) and a gap of up to three packets is concealed
+    (Opus packet-loss concealment, the last packet rebuilt from the next one's in-band FEC); the
+    speaker fades out over 2.5 ms when its buffer runs dry and back in when it resumes, so a late
+    packet no longer clicks (not yet confirmed live). While sharing, Sharing options › Include
+    computer sound mixes what the computer plays into what you send (Linux: the default speaker's
+    monitor through `parec`; the call's own audio is taken out with an echo canceller of its own,
+    so the others do not hear themselves; with loudspeakers instead of a headset the microphone
+    may pick the sound up a second time; not yet confirmed live; Windows and macOS show it
+    disabled). Audio packets carry their audio level
     (`ssrc-audio-level`, from what is actually sent) only when the other side took it: a
     meeting's media server does not, and in 0.2.0-beta.3 and beta.4 every packet was then
     dropped, so nobody heard you and the call ended after about three minutes. Only a talkspurt's first packet is
@@ -247,7 +306,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
 - **Make it yours:**
   - Settings › Chats: a Chat list section with the list's view options (message previews, time
     stamps, chats and channels together, Show Muted section and Show Meeting chats section, which Teams
-    keeps in your account, New section; with previews off, rows are one line) and Quick
+    keeps in your account, New section, and Send to Teams for sections made on this computer before sections were saved to Teams; with previews off, rows are one line) and Quick
     reactions, six slots for the message hover bar that you can replace or add to (Reset to default
     brings back like, heart, laugh and surprised)
   - Settings › General › Start: open Activity, Chat (the default), Teams, Calendar or where you left off
@@ -275,13 +334,26 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   for people outside it, and who outside gets it (no one, your contacts, everyone). While replies run,
   the profile menu says "Out of office until ..." and shows the reply. It is the Outlook mailbox
   setting, so a sign-in without the mailbox settings permission is told to set it in Outlook or Teams
+  (someone else's out of office shows as a strip above the message box of your 1:1 chat with them,
+  "<Name> is out of office", with the message they left when the presence service sends it)
+- **Call settings (beta, not yet tried on a tenant):** Settings › Calls reads and changes your Teams
+  call answering rules: ring me or forward my calls (to voicemail, a person or number, your delegates
+  or your call group), also ring someone after a delay, where unanswered calls go and after how
+  long, your call group and its ring order, your delegates and what they may do, and voicemail (what
+  callers hear, the greeting language, a typed greeting or the default one, the out-of-office
+  greeting). Recording a greeting stays in Teams.
 - **Teams links:** IronTeams registers as the handler of `msteams:` links on Linux (the "Open in app"
   buttons of Teams web pages, Outlook, mail), and `ironteams <link>` takes any Teams link. A meeting
   link opens the pre-join screen, chat, channel, team and message links open that chat, channel or
   message (a `users=` chat link opens the chat with those people, or New chat when there is none), a
-  call link opens the chat with the person, and apps, tabs and files open in the browser. A running
+  call link opens the chat with the person and offers Call (or Video call) in the chat's banner, never ringing by itself, and apps, tabs and files open in the browser. A running
   IronTeams receives the link and raises its window. https Teams links in a browser still open in
   the browser: a desktop file cannot claim only some hosts
+  A Teams link clicked inside a message takes the same route (a chat, channel or message link
+  opens in IronTeams, a meeting link the pre-join screen, apps and files the browser). A `mailto:`
+  link opens the mail client, a `tel:` link says IronTeams cannot call phone numbers yet and copies
+  the number, and a `sip:` link opens the chat with that person (Call is one press away). Nothing is
+  registered with the system for `tel:`, `sip:` or `mailto:`
 - **Live:** real-time updates over Teams' push channel, automatic reconnect and catch-up.
 
 
@@ -425,6 +497,7 @@ has been tried on real Windows or macOS hardware yet.
 | Voice messages: encode | ffmpeg (a one-click download when it is missing) | Media Foundation (tested in CI), else ffmpeg | AudioToolbox (tested in CI) |
 | Voice messages: transcripts | on a click, Whisper on the CPU or a Vulkan GPU, or ElevenLabs with your key (beta) | on a click, Whisper on the CPU or a Vulkan GPU, or ElevenLabs with your key (beta) | on a click, Whisper on the CPU or Metal, or ElevenLabs with your key (beta) |
 | Call audio | works | compile-only | compile-only |
+| Include computer sound (sharing) | sound server monitor through `parec` | not yet (shown disabled) | not yet (shown disabled) |
 | Camera | Camera portal / V4L2 through GStreamer | compile-only: GStreamer `mfvideosrc`, needs the GStreamer runtime | compile-only: GStreamer `avfvideosrc`, needs the GStreamer runtime |
 | Screen sharing | ScreenCast portal through GStreamer | compile-only: main screen via `d3d11screencapturesrc`, no picker, needs GStreamer | compile-only: main screen via `avfvideosrc`, no picker, needs GStreamer |
 | Remote control of a share | RemoteDesktop portal | not yet (the call window says so) | not yet (the call window says so) |
@@ -456,6 +529,7 @@ sharing on Windows and macOS (`IRONTEAMS_GST_LAUNCH` points at another `gst-laun
 | `IRONTEAMS_LOG=ironteams=debug,teams_proto=info` | More detail in the log (`logs/` in the data folder; also printed to the terminal). The default is `ironteams=info,calling=info`, warnings from the rest, with WebRTC's duplicate-packet warnings left out. Tokens are never logged |
 | `IRONTEAMS_DEMO=1` | Offline demo with sample data: no account, no network |
 | `IRONTEAMS_HOME=<dir>` | Keep config, cache and data under `<dir>` |
+| `IRONTEAMS_SIGN_IN=browser` | Sign in with the browser instead of a device code whenever IronTeams has to sign in from scratch (first sign-in, a new account, a session your organization ended). Without it the device code comes first and the browser is offered on the code screen and when a policy refuses the code |
 | `IRONTEAMS_BROWSER=<path>` | An override only: the Chromium-family browser Teams apps open in. You never need it: IronTeams finds Chrome, Edge, Chromium, Brave or Vivaldi itself (also Flatpak, snap and `/opt` installs), and when none is found it asks you in the app to choose one (kept for next time) or get Chrome. Order: this variable, the browser you chose, then detection |
 | `IRONTEAMS_VIDEO_SUBSCRIBE=static` | In meetings, ask for video the older way (the latest speakers at one size) instead of by tile role |
 | `IRONTEAMS_FFMPEG=<path>` | Run this ffmpeg for voice messages and video clips instead of looking for one. Only an override: on Linux the app offers to download ffmpeg when none is found |
@@ -573,6 +647,12 @@ Microsoft can change them at any time, which would break IronTeams. Your organiz
 not allow third-party clients, so check with your IT team before you use IronTeams with a work account.
 Use it at your own risk.
 
+Organizations often block the device-code sign-in on purpose, because a device code can be phished.
+"Sign in with the browser" signs in the way Teams in a browser does: on Microsoft's own sign-in page,
+with the Teams web client's identity, in a real Chromium browser. It does not get around a policy that
+also refuses Teams in a browser, but your administrator may still see it as going around their choice,
+and it may go against Microsoft's terms. Ask your IT team before you use it.
+
 On first run IronTeams downloads Microsoft Teams' notification and ringtone sounds from Microsoft's CDN
 (the files Teams web plays). They are not part of IronTeams and not shipped with it; turn this off in
 Settings › Notifications › "Download Teams' original sounds", and IronTeams plays its own sounds instead.
@@ -585,7 +665,7 @@ panel's other backgrounds are drawn by IronTeams itself.
 ## Credits
 
 - Protocol knowledge from [purple-teams](https://github.com/EionRobb/purple-teams) by Eion Robb (GPL-3.0).
-- Protocol knowledge, and some adapted code, from [rusty-teams](https://github.com/danieldaeschle/rusty-teams) by Daniel Däschle (MIT). The MIT notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Protocol knowledge, and some adapted code, from [rusty-teams](https://github.com/danieldaeschle/rusty-teams) by Daniel Däschle (MIT). The MIT notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Notifications from organizations that are not open follow its ADR 0017 (guest orgs, switch by restart).
 - Color emoji: [Twemoji](https://github.com/mozilla/twemoji-colr) (CC-BY 4.0). See `crates/ironteams/ui/fonts/README.md`.
 
 ## License

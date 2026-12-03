@@ -116,6 +116,9 @@ impl Shared {
         #[cfg(feature = "calls")]
         self.sync_preview();
         let mut d = self.model.lock().unwrap().data(Instant::now());
+        // Our share carries the computer sound while its switch is on.
+        #[cfg(feature = "calls")]
+        calling::audio::set_computer_sound(d.computer_sound && d.sharing);
         if let Some(h) = self.held.lock().unwrap().as_ref() {
             d.held_name = h.model.held_title();
         }

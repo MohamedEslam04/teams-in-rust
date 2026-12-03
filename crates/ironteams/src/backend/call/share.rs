@@ -27,6 +27,8 @@ use calling::video::{VideoRole, pump};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use super::{ShareOptions, ShareSource};
+
 pub const ROLE: VideoRole = VideoRole::ApplicationSharing;
 
 /// Whether calls negotiate a sharing line: on unless `IRONTEAMS_SCREEN_SHARE=0`.
@@ -65,6 +67,33 @@ pub fn media_options() -> MediaOptions {
     MediaOptions {
         video,
         ..MediaOptions::default()
+    }
+}
+
+/// The desktop's picker kinds for the Share picker's choice.
+fn share_kind(source: ShareSource) -> ShareKind {
+    match source {
+        ShareSource::Any => ShareKind::Any,
+        ShareSource::Screen => ShareKind::Screen,
+        ShareSource::Window => ShareKind::Window,
+    }
+}
+
+/// The capture for the sharp (default) or the motion profile.
+fn capture_settings(motion: bool) -> CaptureSettings {
+    if motion {
+        CaptureSettings::motion()
+    } else {
+        CaptureSettings::default()
+    }
+}
+
+/// The encoder for the sharp (default) or the motion profile: its frame rate is the capture's.
+fn encoder_settings(motion: bool) -> EncoderSettings {
+    if motion {
+        EncoderSettings::screen_motion()
+    } else {
+        EncoderSettings::screen()
     }
 }
 
@@ -114,6 +143,8 @@ pub fn ask_input(area: ShareArea, tx: &mpsc::UnboundedSender<ShareMsg>) {
 #[derive(Default)]
 pub struct Share {
     picking: bool,
+    /// What the Share picker chose for the share being picked or running.
+    options: ShareOptions,
     capture: Option<ScreenCapture>,
     encoder: Option<JoinHandle<()>>,
     keyframes: Option<mpsc::UnboundedSender<()>>,
@@ -134,14 +165,20 @@ impl Share {
 
     /// Opens the desktop's picker without blocking the call; the result comes as
     /// [`ShareMsg::Picked`]. Always the plain ScreenCast picker (one screen or window): sharing
-    /// never asks for control, that is asked when it is granted ([`ask_input`]).
-    pub fn pick(&mut self, tx: &mpsc::UnboundedSender<ShareMsg>) {
-        self.pick_via(tx, pick);
+    /// never asks for control, that is asked when it is granted ([`ask_input`]). `options` is
+    /// what the Share picker chose: the kinds of source the desktop's dialog offers, and the
+    /// motion or sharp profile ([`capture_settings`], [`encoder_settings`]).
+    pub fn pick(&mut self, options: ShareOptions, tx: &mpsc::UnboundedSender<ShareMsg>) {
+        self.pick_via(options, tx, pick);
     }
 
     /// [`Share::pick`] with the picker given, so a test can stand in for the desktop.
-    fn pick_via<F, Fut>(&mut self, tx: &mpsc::UnboundedSender<ShareMsg>, picker: F)
-    where
+    fn pick_via<F, Fut>(
+        &mut self,
+        options: ShareOptions,
+        tx: &mpsc::UnboundedSender<ShareMsg>,
+        picker: F,
+    ) where
         F: FnOnce(ShareKind, CaptureSettings) -> Fut + Send + 'static,
         Fut: Future<Output = calling::Result<Option<ScreenCapture>>> + Send,
     {
@@ -149,9 +186,11 @@ impl Share {
             return;
         }
         self.picking = true;
+        self.options = options;
+        tracing::info!(options = %options.words(), "share picker opened");
         let tx = tx.clone();
         tokio::spawn(async move {
-            let r = picker(ShareKind::Any, CaptureSettings::default()).await;
+            let r = picker(share_kind(options.source), capture_settings(options.motion)).await;
             let r = r.map(|c| c.map(Box::new)).map_err(|e| e.to_string());
             let _ = tx.send(ShareMsg::Picked(r));
         });
@@ -168,7 +207,9 @@ impl Share {
         let sender = media
             .video_sender(ROLE)
             .ok_or("this call has no screen-sharing line")?;
-        let encoder = H264Encoder::new(EncoderSettings::screen()).map_err(|e| e.to_string())?;
+        let encoder =
+            H264Encoder::new(encoder_settings(self.options.motion)).map_err(|e| e.to_string())?;
+        tracing::info!(options = %self.options.words(), "screen share started");
         let (keys_tx, keys_rx) = mpsc::unbounded_channel();
         let task = pump(capture.take_frames(), encoder, sender, keys_rx);
         let tx = tx.clone();
@@ -482,12 +523,47 @@ mod tests {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let (asked_tx, asked_rx) = std::sync::mpsc::channel();
         let mut share = Share::default();
-        share.pick_via(&tx, move |kind, _| async move {
+        share.pick_via(ShareOptions::default(), &tx, move |kind, _| async move {
             asked_tx.send(kind).unwrap();
             Ok(None)
         });
         assert!(matches!(rx.recv().await, Some(ShareMsg::Picked(Ok(None)))));
         assert_eq!(asked_rx.recv().unwrap(), ShareKind::Any);
+    }
+
+    /// The Share picker's choice reaches the desktop's picker: Screen or Window narrows what it
+    /// lists, and motion gives the capture the motion profile.
+    #[tokio::test]
+    async fn the_share_picker_s_choice_reaches_the_desktop_picker() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (asked_tx, asked_rx) = std::sync::mpsc::channel();
+        let mut share = Share::default();
+        let options = ShareOptions {
+            source: ShareSource::Window,
+            motion: true,
+        };
+        share.pick_via(options, &tx, move |kind, settings| async move {
+            asked_tx.send((kind, settings)).unwrap();
+            Ok(None)
+        });
+        assert!(matches!(rx.recv().await, Some(ShareMsg::Picked(Ok(None)))));
+        assert_eq!(
+            asked_rx.recv().unwrap(),
+            (ShareKind::Window, CaptureSettings::motion())
+        );
+        assert_eq!(share.options, options, "the encoder follows it at start");
+    }
+
+    #[test]
+    fn the_encoder_runs_at_the_rate_the_capture_delivers() {
+        for motion in [false, true] {
+            assert_eq!(
+                encoder_settings(motion).fps,
+                capture_settings(motion).fps as f32
+            );
+        }
+        assert!(encoder_settings(true).fps > encoder_settings(false).fps);
+        assert_eq!(share_kind(ShareSource::Screen), ShareKind::Screen);
     }
 
     #[test]

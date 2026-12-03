@@ -348,11 +348,13 @@ export component ThemeChoiceRow inherits SettingsRow {
 export component FontChoiceRow inherits SettingsRow {
     in property <[string]> families;
     in property <string> value;
+    in property <string> none-label: @tr("Default");
     callback picked(string);
     stacked: true;
     FontSelect {
         c: root.c;
         group: root.label;
+        none-label: root.none-label;
         families: root.families;
         value: root.value;
         picked(v) => { root.picked(v); }

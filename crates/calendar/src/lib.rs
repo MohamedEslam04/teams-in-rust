@@ -44,7 +44,8 @@ pub use graph::GraphRequest;
 pub use ics::to_ics;
 pub use layout::layout_columns;
 pub use new_event::{
-    NewEvent, Pattern, Person, Recurrence, RecurrenceEnd, Reminder, Sensitivity, WeekIndex,
+    ChannelMeeting, NewEvent, Pattern, Person, Recurrence, RecurrenceEnd, Reminder, Sensitivity,
+    WeekIndex,
 };
 pub use permissions::{
     Permission, PermissionRole, add_permission, add_permission_body, add_permission_request,

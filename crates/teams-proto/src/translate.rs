@@ -9,8 +9,9 @@
 
 use crate::client::Client;
 use crate::error::{Error, Result};
+use crate::user_settings::PlannedRequest;
 use reqwest::Method;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// Most message ids the service takes in one call.
 pub const MAX_BATCH: usize = 30;
@@ -102,6 +103,11 @@ pub struct Settings {
     pub mode: Option<Mode>,
     /// Languages the user reads: messages in them are not offered for translation.
     pub known_languages: Vec<String>,
+    /// `authoringLanguages` as the service has them (full locales such as `en-US`), which a
+    /// change to the list is written back from.
+    pub authoring_locales: Vec<String>,
+    /// `translationPreferences` as the service has it; a write of the behavior keeps the rest.
+    pub preferences: Map<String, Value>,
 }
 
 /// `languageStamp` of a message: the language Teams detected in it.
@@ -268,6 +274,55 @@ pub fn parse_settings(v: &Value) -> Settings {
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(locale).collect())
             .unwrap_or_default(),
+        authoring_locales: v
+            .get("authoringLanguages")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| text(x, "locale"))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default(),
+        preferences: v
+            .get("translationPreferences")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default(),
+    }
+}
+
+/// The `languageAccountSettings` write that sets what the service does with a message in another
+/// language (`translationBehavior`: `Ask`, `Yes`, `No`). The other preferences are sent back as
+/// they were, as the service replaces the object. Shape from rusty-teams
+/// (`chatsvc/language_settings.rs`).
+pub fn behavior_patch(preferences: &Map<String, Value>, mode: Mode) -> Value {
+    let mut preferences = preferences.clone();
+    let code = match mode {
+        Mode::Suggest => "Ask",
+        Mode::Always => "Yes",
+        Mode::Never => "No",
+    };
+    preferences.insert("translationBehavior".into(), json!(code));
+    json!({"translationPreferences": preferences})
+}
+
+/// The write that sets the language messages are translated into.
+pub fn target_patch(locale: &str) -> Value {
+    json!({"defaultTranslationLanguage": {"locale": locale}})
+}
+
+/// The write that sets the languages that are never translated (`authoringLanguages`).
+pub fn authoring_patch(locales: &[String]) -> Value {
+    json!({"authoringLanguages": locales.iter().map(|l| json!({"locale": l})).collect::<Vec<_>>()})
+}
+
+/// A `languageAccountSettings` write: `PATCH {middle tier}/beta/users/languageAccountSettings`,
+/// the call that goes with the `useraggregatesettings` read of [`settings`].
+pub fn write_request(middle_tier: &str, patch: Value) -> PlannedRequest {
+    PlannedRequest {
+        method: Method::PATCH,
+        url: format!("{middle_tier}/beta/users/languageAccountSettings"),
+        body: Some(patch),
     }
 }
 
@@ -283,6 +338,29 @@ pub fn parse_language_stamp(stamp: &str) -> Option<LanguageStamp> {
 }
 
 impl Settings {
+    /// The authoring locales with `code` added (nothing changes when its language is in already).
+    pub fn with_never_translate(&self, code: &str) -> Vec<String> {
+        let mut locales = self.authoring_locales.clone();
+        if !self
+            .known_languages
+            .iter()
+            .any(|k| k == &language_code(code))
+        {
+            locales.push(code.to_owned());
+        }
+        locales
+    }
+
+    /// The authoring locales without any of the language `code`.
+    pub fn without_never_translate(&self, code: &str) -> Vec<String> {
+        let code = language_code(code);
+        self.authoring_locales
+            .iter()
+            .filter(|l| language_code(l) != code)
+            .cloned()
+            .collect()
+    }
+
     /// The language to translate into: the chosen one, else the Teams UI language.
     pub fn target(&self) -> &str {
         self.target_language
@@ -543,6 +621,68 @@ mod tests {
     }
 
     #[test]
+    fn a_behavior_write_keeps_the_other_preferences() {
+        let s = parse_settings(&json!({
+            "translationPreferences": {"translationBehavior": "Ask", "other": 1},
+        }));
+        assert_eq!(
+            behavior_patch(&s.preferences, Mode::Always),
+            json!({"translationPreferences": {"translationBehavior": "Yes", "other": 1}})
+        );
+        assert_eq!(
+            behavior_patch(&Map::new(), Mode::Never),
+            json!({"translationPreferences": {"translationBehavior": "No"}})
+        );
+        assert_eq!(
+            behavior_patch(&Map::new(), Mode::Suggest)["translationPreferences"]["translationBehavior"],
+            "Ask"
+        );
+    }
+
+    #[test]
+    fn the_target_and_the_never_list_are_written_as_locales() {
+        assert_eq!(
+            target_patch("fr"),
+            json!({"defaultTranslationLanguage": {"locale": "fr"}})
+        );
+        assert_eq!(
+            authoring_patch(&["en-US".to_owned(), "ar".to_owned()]),
+            json!({"authoringLanguages": [{"locale": "en-US"}, {"locale": "ar"}]})
+        );
+        assert_eq!(
+            authoring_patch(&[]),
+            json!({"authoringLanguages": []}),
+            "an empty list clears it"
+        );
+    }
+
+    #[test]
+    fn the_account_settings_write_is_a_patch_under_the_middle_tier() {
+        let r = write_request("https://mt.example/api/mt/emea", target_patch("de"));
+        assert_eq!(r.method, Method::PATCH);
+        assert_eq!(
+            r.url,
+            "https://mt.example/api/mt/emea/beta/users/languageAccountSettings"
+        );
+        assert_eq!(r.body, Some(target_patch("de")));
+    }
+
+    #[test]
+    fn a_never_translated_language_is_added_once_and_removed_by_its_language() {
+        let s = parse_settings(&json!({
+            "authoringLanguages": [{"locale": "en-US"}, {"locale": "ar-EG"}],
+        }));
+        assert_eq!(s.with_never_translate("fr"), ["en-US", "ar-EG", "fr"]);
+        assert_eq!(
+            s.with_never_translate("ar"),
+            ["en-US", "ar-EG"],
+            "Arabic is in already"
+        );
+        assert_eq!(s.without_never_translate("ar"), ["en-US"]);
+        assert_eq!(s.without_never_translate("fr"), ["en-US", "ar-EG"]);
+    }
+
+    #[test]
     fn language_stamps_name_the_first_language() {
         let s = parse_language_stamp("languages=ar:98;en:2;length:82;&detector=Bling").unwrap();
         assert_eq!((s.code.as_str(), s.score), ("ar", 98));
@@ -558,6 +698,7 @@ mod tests {
             target_language: Some("en".into()),
             mode: Some(Mode::Suggest),
             known_languages: vec!["en".into(), "ar".into()],
+            ..Default::default()
         };
         assert!(s.should_translate("de"));
         assert!(!s.should_translate("ar"));

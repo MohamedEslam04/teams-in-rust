@@ -231,6 +231,50 @@ impl Recurrence {
     }
 }
 
+/// The channel a channel meeting is held in. The Teams web client creates a channel meeting as
+/// an ordinary event that invites the team's mailbox and carries the channel in named extended
+/// properties (`SkypeTeamsProperties` with the channel id, `TeamsChannelGroupId`,
+/// `TeamsChannelMailBoxId`, `TeamsChannelName`, `TeamsChannelTeamName`); the service then posts
+/// the meeting in the channel. UNVERIFIED live: the same properties are sent through Graph's
+/// `singleValueExtendedProperties`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelMeeting {
+    /// The channel thread id (`19:…@thread.tacv2`).
+    pub channel_id: String,
+    /// The team's Microsoft 365 group id.
+    pub group_id: String,
+    /// The team's mailbox address, invited as a required attendee.
+    pub mailbox: String,
+    pub channel_name: String,
+    pub team_name: String,
+}
+
+/// The MAPI property set the Teams properties of an event live in.
+const TEAMS_PROPERTY_SET: &str = "00020329-0000-0000-C000-000000000046";
+
+impl ChannelMeeting {
+    /// The `singleValueExtendedProperties` of an event held in this channel.
+    pub fn extended_properties(&self) -> Vec<Value> {
+        let skype = json!({"cid": self.channel_id}).to_string();
+        [
+            ("SkypeTeamsProperties", skype.as_str()),
+            ("TeamsChannelGroupId", self.group_id.as_str()),
+            ("TeamsChannelMailBoxId", self.mailbox.as_str()),
+            ("TeamsChannelName", self.channel_name.as_str()),
+            ("TeamsChannelTeamName", self.team_name.as_str()),
+        ]
+        .into_iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(name, value)| {
+            json!({
+                "id": format!("String {{{TEAMS_PROPERTY_SET}}} Name {name}"),
+                "value": value,
+            })
+        })
+        .collect()
+    }
+}
+
 /// Everything the new-event form collects. Times are wall-clock strings
 /// (`2026-12-18T10:00:00`) in `tz`, the way the form shows them; all-day events use midnight
 /// and an end on the next midnight.
@@ -257,6 +301,9 @@ pub struct NewEvent {
     pub response_requested: bool,
     pub allow_new_time_proposals: bool,
     pub hide_attendees: bool,
+    /// Set for a channel meeting: the team's mailbox is invited and the channel is recorded on
+    /// the event.
+    pub channel: Option<ChannelMeeting>,
     /// Makes a retried create return the first event instead of a duplicate. Filled in by
     /// [`crate::create_event`] when `None`.
     pub transaction_id: Option<String>,
@@ -284,6 +331,7 @@ impl Default for NewEvent {
             response_requested: true,
             allow_new_time_proposals: true,
             hide_attendees: false,
+            channel: None,
             transaction_id: None,
         }
     }
@@ -338,6 +386,16 @@ impl NewEvent {
         if let Some(r) = &self.room {
             attendees.push(attendee(r, "resource"));
         }
+        if let Some(c) = &self.channel
+            && !c.mailbox.is_empty()
+            && !self
+                .required
+                .iter()
+                .chain(&self.optional)
+                .any(|p| p.email.eq_ignore_ascii_case(&c.mailbox))
+        {
+            attendees.push(attendee(&Person::new("", &c.mailbox), "required"));
+        }
         // Exchange refuses a series in an IANA zone (`TimeZoneDefinitionStart`), so a series
         // goes out in the matching Windows zone.
         let tz = match &self.recurrence {
@@ -375,6 +433,9 @@ impl NewEvent {
         }
         if let Some(r) = &self.recurrence {
             b["recurrence"] = r.to_json(&self.start[..10], tz);
+        }
+        if let Some(c) = &self.channel {
+            b["singleValueExtendedProperties"] = c.extended_properties().into();
         }
         if with_transaction && let Some(t) = &self.transaction_id {
             b["transactionId"] = t.as_str().into();
@@ -533,6 +594,61 @@ mod tests {
         assert!(e.update_body().get("transactionId").is_none());
         e.reminder = Reminder::Off;
         assert_eq!(e.create_body()["isReminderOn"], false);
+    }
+
+    #[test]
+    fn a_channel_meeting_invites_the_team_mailbox_and_records_the_channel() {
+        let mut e = base();
+        e.is_teams_meeting = true;
+        e.channel = Some(ChannelMeeting {
+            channel_id: "19:c@thread.tacv2".into(),
+            group_id: "g-1".into(),
+            mailbox: "Design@contoso.example".into(),
+            channel_name: "Roadmap".into(),
+            team_name: "Design".into(),
+        });
+        let b = e.create_body();
+        assert_eq!(
+            b["attendees"][2],
+            json!({"emailAddress": {"address": "Design@contoso.example"}, "type": "required"})
+        );
+        let props = b["singleValueExtendedProperties"].as_array().unwrap();
+        let id =
+            |name: &str| format!("String {{00020329-0000-0000-C000-000000000046}} Name {name}");
+        let value = |name: &str| {
+            props
+                .iter()
+                .find(|p| p["id"] == id(name).as_str())
+                .map(|p| p["value"].as_str().unwrap().to_owned())
+        };
+        assert_eq!(
+            value("SkypeTeamsProperties").as_deref(),
+            Some(r#"{"cid":"19:c@thread.tacv2"}"#)
+        );
+        assert_eq!(value("TeamsChannelGroupId").as_deref(), Some("g-1"));
+        assert_eq!(
+            value("TeamsChannelMailBoxId").as_deref(),
+            Some("Design@contoso.example")
+        );
+        assert_eq!(value("TeamsChannelName").as_deref(), Some("Roadmap"));
+        assert_eq!(value("TeamsChannelTeamName").as_deref(), Some("Design"));
+        // An update carries the channel too, so it stays a channel meeting.
+        assert!(
+            e.update_body()
+                .get("singleValueExtendedProperties")
+                .is_some()
+        );
+
+        // The mailbox is not invited twice, and an ordinary event has no extended properties.
+        e.required
+            .push(Person::new("Team", "design@contoso.example"));
+        assert_eq!(e.create_body()["attendees"].as_array().unwrap().len(), 3);
+        e.channel = None;
+        assert!(
+            e.create_body()
+                .get("singleValueExtendedProperties")
+                .is_none()
+        );
     }
 
     #[test]

@@ -11,7 +11,8 @@
 
 use crate::client::Client;
 use crate::error::{Error, Result};
-use crate::user_settings::{PlannedRequest, properties, property_request};
+use crate::property_write;
+use crate::user_settings::{PlannedRequest, properties};
 use serde_json::{Map, Value};
 
 const KEY: &str = "simpleCollabUserSettings";
@@ -126,7 +127,7 @@ pub fn merge_chat_section(props: &Value, section: ChatSection, enabled: bool) ->
 
 /// The write of the merged object. Not sent by this function.
 pub fn chat_section_request(chat_service: &str, merged: String) -> PlannedRequest {
-    property_request(chat_service, KEY, Value::String(merged))
+    property_write::request(chat_service, KEY, merged)
 }
 
 /// Reads the switches from the account.
@@ -134,43 +135,24 @@ pub async fn read(client: &Client) -> Result<ChatSectionSettings> {
     Ok(parse_chat_sections(&properties(client).await?))
 }
 
-/// What the answer to the write was, for the log: the HTTP status, or why there was none.
-fn outcome<T>(r: &Result<T>) -> String {
-    match r {
-        Ok(_) => "ok (2xx)".to_owned(),
-        Err(Error::Status { status, .. }) => format!("http {status}"),
-        Err(e) => format!("failed: {e}"),
-    }
-}
-
-/// Turns one switch on or off in the account: reads the bag fresh, merges, writes, reads it back.
-/// Returns the switches as the account has them afterwards.
+/// Turns one switch on or off in the account through the shared property write
+/// ([`property_write::merge_write`]: read fresh, merge, write, read back, log). Returns the
+/// switches as the account has them afterwards.
 pub async fn write(
     client: &Client,
     section: ChatSection,
     enabled: bool,
 ) -> Result<ChatSectionSettings> {
-    let merged = merge_chat_section(&properties(client).await?, section, enabled)?;
-    let request = chat_section_request(&client.chat_service().await, merged);
-    let sent = client.send_planned(&request).await;
-    tracing::info!(
-        setting = KEY,
-        field = section.field(),
-        value = enabled,
-        outcome = %outcome(&sent),
-        "chat section setting written"
-    );
-    sent?;
-    let after = read(client).await?;
-    if after.get(section) != Some(enabled) {
-        tracing::warn!(
-            field = section.field(),
-            wrote = enabled,
-            read_back = ?after.get(section),
-            "chat section setting did not read back as written"
-        );
-    }
-    Ok(after)
+    let operation = format!("{}={enabled}", section.field());
+    let after = property_write::merge_write(
+        client,
+        KEY,
+        &operation,
+        |props| merge_chat_section(props, section, enabled),
+        |props| parse_chat_sections(props).get(section) == Some(enabled),
+    )
+    .await?;
+    Ok(parse_chat_sections(&after))
 }
 
 #[cfg(test)]

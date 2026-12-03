@@ -94,7 +94,7 @@ component SplashLogo inherits Rectangle {
 }
 
 export component LoginView inherits Rectangle {
-    in property <string> state; // checking | code | error
+    in property <string> state; // checking | code | browser | error
     // Sign-in is done: the splash fades out (and leaves the tree's hit testing) over the main UI.
     in property <bool> done;
     out property <bool> shown: root.visible;
@@ -103,10 +103,13 @@ export component LoginView inherits Rectangle {
     in property <string> error;
     // Details of a sign-in blocked by policy, copied by its button; empty hides the button.
     in property <string> report;
+    // The organization refused the device code: "Sign in with the browser" is the main button.
+    in property <bool> browser-first;
     callback copy-code();
     callback copy-report();
     callback open-url(string);
     callback retry();
+    callback sign-in-browser();
     background: Theme.main;
     opacity: root.done ? 0 : 1;
     visible: self.opacity > 0;
@@ -116,7 +119,7 @@ export component LoginView inherits Rectangle {
         spacing: 18px;
         HorizontalLayout {
             alignment: center;
-            SplashLogo { pulsing: root.state == "checking"; leaving: root.done; }
+            SplashLogo { pulsing: root.state == "checking" || root.state == "browser"; leaving: root.done; }
         }
         Text { text: "IronTeams"; color: Theme.fg; font-size: 28px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; }
         if root.state == "checking": Text { text: "Signing in…"; color: Theme.fg-muted; horizontal-alignment: center; }
@@ -149,19 +152,41 @@ export component LoginView inherits Rectangle {
                 }
             }
             Text { text: "Waiting for you to finish signing in…"; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; }
+            // For an organization that refuses the device code.
+            Text {
+                text: "Sign in with the browser instead";
+                color: bt.has-hover ? Theme.accent-strong : Theme.accent;
+                font-size: 12px * Theme.font-scale;
+                horizontal-alignment: center;
+                bt := TouchArea { mouse-cursor: pointer; clicked => { root.sign-in-browser(); } }
+            }
+        }
+        if root.state == "browser": VerticalLayout {
+            spacing: 8px;
+            Text { text: "Finish signing in in the browser window that opened."; color: Theme.fg-muted; horizontal-alignment: center; }
+            Text { text: "IronTeams goes on by itself. Closing that window cancels the sign-in."; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; }
         }
         if root.state == "error": VerticalLayout {
             spacing: 12px;
             Text { text: root.error; color: Theme.danger; wrap: word-wrap; horizontal-alignment: center; }
             HorizontalLayout {
                 alignment: center;
+                spacing: 8px;
                 Rectangle {
                     width: 120px;
                     height: 36px;
                     border-radius: 6px;
-                    background: Theme.accent-strong;
-                    Text { text: "Try again"; color: Theme.on-accent; }
+                    background: root.browser-first ? Theme.surface : Theme.accent-strong;
+                    Text { text: "Try again"; color: root.browser-first ? Theme.fg : Theme.on-accent; }
                     TouchArea { mouse-cursor: pointer; clicked => { root.retry(); } }
+                }
+                Rectangle {
+                    width: 200px;
+                    height: 36px;
+                    border-radius: 6px;
+                    background: root.browser-first ? Theme.accent-strong : (bb.has-hover ? Theme.accent : Theme.surface);
+                    Text { text: "Sign in with the browser"; color: root.browser-first ? Theme.on-accent : Theme.fg; }
+                    bb := TouchArea { mouse-cursor: pointer; clicked => { root.sign-in-browser(); } }
                 }
                 if root.report != "": Rectangle {
                     width: 160px;

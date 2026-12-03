@@ -29,7 +29,8 @@
 //! - each section states `a=label` and its SSRC as `a=x-ssrc-range:N-N` (Teams drops RTP from
 //!   SSRCs outside the advertised range, mautrix-teams `pkg/teamsmedia/sdp.go`);
 //! - every video line of an offer also states `a=x-signaling-fb:* x-message app send:src
-//!   recv:src,vc` (the web client's meeting join and mautrix-teams `writeVideoLine`), and a
+//!   recv:src,vc` (the web client's meeting join and mautrix-teams `writeVideoLine`), and so does
+//!   every live video line of an answer to a media server (rusty-teams), not to a browser; and a
 //!   receive-only one, offered or answered, the range `1-1` (an answer without it:
 //!   `SdpParsingFailure`, live 2026-12-03).
 //!
@@ -892,10 +893,11 @@ pub fn directions(sdp: &str) -> String {
 }
 
 /// The transport of an SDP's audio section, for the live log of a renegotiation:
-/// `mid <mid> ufrag <ufrag> setup <role> candidates [<type> <transport>, ...]` (`-` when missing),
-/// then ` ice-lite` when the SDP says so.
-/// Enough to tell a restart (new mid or ufrag), who is the DTLS client (`setup`), and which
-/// paths ICE had to try; no password, no address.
+/// `mid <mid> ufrag #<hash> setup <role> candidates [<type> <transport>, ...]` (`-` when
+/// missing), then ` ice-lite` when the SDP says so.
+/// Enough to tell a restart (new mid or ufrag hash), who is the DTLS client (`setup`), and which
+/// paths ICE had to try; no password, no address, and not the ufrag itself (the log goes into
+/// problem reports): [`short_hash`] of it, the same for the same ufrag.
 pub fn transport_summary(sdp: &str) -> String {
     let parsed = Parsed::new(sdp);
     let Some(audio) = parsed
@@ -912,6 +914,10 @@ pub fn transport_summary(sdp: &str) -> String {
             .find_map(|l| attr(l, name))
             .unwrap_or("-")
             .to_owned()
+    };
+    let ufrag = match value("ice-ufrag").as_str() {
+        "-" => "-".to_owned(),
+        u => format!("#{}", short_hash(u)),
     };
     let candidates: Vec<String> = audio
         .iter()
@@ -930,12 +936,20 @@ pub fn transport_summary(sdp: &str) -> String {
         ""
     };
     format!(
-        "mid {} ufrag {} setup {} candidates [{}]{lite}",
+        "mid {} ufrag {ufrag} setup {} candidates [{}]{lite}",
         value("mid"),
-        value("ice-ufrag"),
         value("setup"),
         candidates.join(", ")
     )
+}
+
+/// The first 6 hex digits of the FNV-1a hash of `text`: stable across runs and versions (unlike
+/// `DefaultHasher`), so the same ufrag is the same in every line and an ICE restart still shows.
+fn short_hash(text: &str) -> String {
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")[..6].to_owned()
 }
 
 /// `sdp` for the log file, which goes into problem reports: its secrets and addresses replaced.
@@ -1294,6 +1308,10 @@ fn to_teams(
     // webrtc-rs answers `active` whatever the offer says. To an offer with no `a=setup` (the
     // offerer is `active`, and `from_teams` made webrtc-rs the DTLS server) we are `passive`.
     let passive = remote_offer.is_some_and(|o| !has_setup(&Parsed::new(o)));
+    // A media server's offer states signalling feedback on its video lines, a browser's none:
+    // our answer to a media server states it on each live video line, as rusty-teams answers
+    // (live there); a browser's 1:1 answer is left as it was.
+    let feedback = offer || remote_offer.is_some_and(|o| video_signaling_fb(&Parsed::new(o)));
     let mut parsed = Parsed::new(sdp);
     for section in &mut parsed.sections {
         sctp_to_teams(section);
@@ -1423,7 +1441,7 @@ fn to_teams(
         if m.kind == "video" && !has_range && ssrc.is_none() {
             out.push(format!("a=x-ssrc-range:{NO_SSRC_RANGE}"));
         }
-        if offer && m.kind == "video" {
+        if feedback && m.kind == "video" {
             // Each declares the signalling feedback the media controller drives video with
             // (source requests, `vc`).
             if !section.iter().any(|l| attr(l, "x-signaling-fb").is_some()) {
@@ -1432,6 +1450,14 @@ fn to_teams(
         }
     }
     join(out)
+}
+
+/// Whether a video section of `parsed` states `a=x-signaling-fb` (a media server's SDP does).
+fn video_signaling_fb(parsed: &Parsed) -> bool {
+    parsed.sections.iter().any(|s| {
+        s.first().is_some_and(|m| m.starts_with("m=video "))
+            && s.iter().any(|l| attr(l, "x-signaling-fb").is_some())
+    })
 }
 
 /// Our WebRTC SCTP section (`m=application`) rewritten in place as Teams' `x-data` line; the

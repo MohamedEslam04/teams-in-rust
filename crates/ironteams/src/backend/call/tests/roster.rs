@@ -242,7 +242,10 @@ fn share_screen_from_the_header_shares_once_the_call_can() {
         },
         t0,
     );
-    assert_eq!(m.take_share_when_ready(), Some(Control::Share(true)));
+    assert_eq!(
+        m.take_share_when_ready(),
+        Some(Control::Share(Some(ShareOptions::default())))
+    );
     assert_eq!(m.take_share_when_ready(), None, "used up");
     m.share_when_ready = true;
     m.leave(t0);

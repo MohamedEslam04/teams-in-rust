@@ -19,14 +19,18 @@ use super::people::NavRetry;
 use super::render::MsgMarks;
 use super::util::{day_label, post_time, same_day};
 use crate::data::{MsgData, Pixels, color_for, initials};
-use crate::lists_data::{CardCellData, CardRowData, PostData, PostThreadData, ReplierData};
+use crate::lists_data::{
+    CardCellData, CardChoiceData, CardInputData, CardRowData, PostData, PostThreadData, ReplierData,
+};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 use store::{MessageRow, OutboxState};
 use teams_proto::cards::bold_each_line;
-use teams_proto::chat_card::{BANNER_THEMES, Band, Kind, Row, Tone, rows_for_attachments};
+use teams_proto::chat_card::{
+    BANNER_THEMES, Band, InputKind, Kind, Row, Tone, rows_for_attachments,
+};
 use teams_proto::delivery::{Announcement as Banner, Delivery, Importance};
 
 /// People whose photos the replies summary shows.
@@ -176,6 +180,7 @@ fn kind(k: Kind) -> &'static str {
         Kind::Image => "image",
         Kind::Actions => "actions",
         Kind::Banner => "banner",
+        Kind::Input => "input",
     }
 }
 
@@ -253,10 +258,13 @@ fn older_page(page: &[(&str, bool, i64)], known: &HashSet<String>, more: bool) -
 }
 
 impl Engine {
-    /// The drawn rows of a message's card (`props` is the stored message extras), or none.
-    /// Pictures are decoded only for a row near the screen (`near`).
+    /// The drawn rows of the card of message `id` (`props` is the stored message extras), or
+    /// none. What the user did to the card shows: the card a bot answered a button with, and
+    /// the values of its inputs (`card_changes`). Pictures are decoded only for a row near the
+    /// screen (`near`).
     pub(super) fn card_rows(
         self: &Arc<Self>,
+        id: &str,
         props: &Value,
         headline: &str,
         near: bool,
@@ -264,16 +272,24 @@ impl Engine {
         let Some(raw) = props.get("c").and_then(Value::as_str) else {
             return Vec::new();
         };
-        let Ok(attachments) = serde_json::from_str::<Value>(raw) else {
+        let Ok(stored) = serde_json::from_str::<Value>(raw) else {
             return Vec::new();
         };
+        let changes = self.card_changes(id, raw);
+        let attachments = changes.attachments.unwrap_or(stored);
         rows_for_attachments(&attachments, headline)
             .into_iter()
-            .map(|r| self.card_row(r, near))
+            .map(|r| self.card_row(r, near, &changes.values))
             .collect()
     }
 
-    fn card_row(self: &Arc<Self>, r: Row, near: bool) -> CardRowData {
+    /// One row of a drawn card; `values` are the values the user gave the card's inputs.
+    pub(super) fn card_row(
+        self: &Arc<Self>,
+        r: Row,
+        near: bool,
+        values: &HashMap<String, String>,
+    ) -> CardRowData {
         let pixels = (near && r.kind == Kind::Image && !r.image.is_empty())
             .then(|| self.inline_image(&r.image))
             .flatten();
@@ -282,8 +298,33 @@ impl Engine {
         } else {
             (0.0, 0.0)
         };
+        let input = r.input.as_ref().map(|i| {
+            let value = values.get(&i.id).unwrap_or(&i.value);
+            let on = i.selected(value);
+            CardInputData {
+                id: i.id.clone(),
+                placeholder: i.placeholder.clone(),
+                value: value.clone(),
+                multi: i.multi,
+                multiline: i.multiline,
+                choices: i
+                    .choices
+                    .iter()
+                    .zip(on.into_iter().chain(std::iter::repeat(false)))
+                    .map(|(c, on)| CardChoiceData {
+                        title: c.title.clone(),
+                        on,
+                    })
+                    .collect(),
+            }
+        });
         CardRowData {
-            kind: kind(r.kind),
+            kind: match r.input.as_ref().map(|i| i.kind) {
+                Some(InputKind::Text) => "text-input",
+                Some(InputKind::Choice) => "choice",
+                Some(InputKind::Toggle) => "toggle",
+                None => kind(r.kind),
+            },
             // Markdown has no font weight, so bold text is marked up.
             // A bold span over several lines is closed on each line (`bold_each_line`).
             text: bold_each_line(
@@ -322,8 +363,9 @@ impl Engine {
             buttons: r
                 .buttons
                 .into_iter()
-                .map(|b| (b.title, b.url.unwrap_or_default()))
+                .map(|b| (b.title, b.url.unwrap_or_default(), b.action.is_some()))
                 .collect(),
+            input,
             pixels,
             image_w,
             image_h,

@@ -230,6 +230,8 @@ impl FormFields {
             response_requested: self.response_requested,
             allow_new_time_proposals: self.allow_proposals,
             hide_attendees: self.hide_attendees,
+            // A channel meeting's ids are looked up when it is saved (`resolve_channel`).
+            channel: None,
             transaction_id: None,
         };
         ev.validate().map_err(|e| {

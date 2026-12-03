@@ -2,6 +2,7 @@
 //!
 //! Endpoints are in `docs/research/open-source.md` §3.3 (better-teams, purple-teams, Jezza).
 //! None of these have been run live against a shared chat: they are visible to other people.
+//! Adding people, removing them and the group photo follow the Teams web client's own requests.
 
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
@@ -43,10 +44,69 @@ pub fn rename_body(topic: &str) -> Value {
     json!({ "topic": topic })
 }
 
-/// Body for adding a member. `share_history_ms` is the `shareHistoryTime`: 0 shares the whole
-/// history, the current time shares none, and now minus N days shares the last N days.
-pub fn add_member_body(share_history_ms: i64) -> Value {
-    json!({"role": "Admin", "shareHistoryTime": share_history_ms})
+const DAY_MS: i64 = 86_400_000;
+
+/// The most days of history Teams' "Include history from the past N days" takes.
+pub const MAX_HISTORY_DAYS: u32 = 999;
+
+/// How much of a chat's history a person added to it can read: the three choices of Teams' Add
+/// people dialog ("Don't include history", "Include history from the past N days", "Include all
+/// chat history").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HistoryShare {
+    #[default]
+    None,
+    Days(u32),
+    All,
+}
+
+impl HistoryShare {
+    /// The `shareHistoryTime` of the roster change: -1 shares none, 0 shares all, and the start
+    /// of the last N days (epoch ms) shares those days. The web client keeps -1/0/N days in its
+    /// dialog and turns N into `now - N * 86400000` before the REST call (facts from its code).
+    pub fn share_history_time(self, now_ms: i64) -> i64 {
+        match self {
+            HistoryShare::None => -1,
+            HistoryShare::All => 0,
+            HistoryShare::Days(d) => now_ms - i64::from(d.clamp(1, MAX_HISTORY_DAYS)) * DAY_MS,
+        }
+    }
+
+    /// The choice from the UI's word: `none`, `all` or `days:N` (N from 1 to 999; anything else
+    /// is no history, the safe choice).
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "all" => HistoryShare::All,
+            _ => match s
+                .strip_prefix("days:")
+                .and_then(|n| n.trim().parse::<u32>().ok())
+            {
+                Some(n) if n >= 1 => HistoryShare::Days(n.min(MAX_HISTORY_DAYS)),
+                _ => HistoryShare::None,
+            },
+        }
+    }
+}
+
+/// Body for `PUT /v1/threads/{id}/members`, adding `members` with one history choice. Everyone
+/// is an admin, which is how Teams lets any member manage a group chat.
+pub fn add_members_body(members: &[String], share: HistoryShare, now_ms: i64) -> Value {
+    let when = share.share_history_time(now_ms);
+    let roster: Vec<Value> = members
+        .iter()
+        .map(|m| json!({"id": m, "role": "Admin", "shareHistoryTime": when}))
+        .collect();
+    json!({ "members": roster })
+}
+
+/// `PUT` the group photo (the picture itself as the body) here, on the service the sign-in
+/// answer names as `groupsServiceV2`; `DELETE` removes it. From the web client's code.
+pub fn profilepicture_url(groups_service: &str, thread_id: &str) -> String {
+    format!(
+        "{}/v1/threads/{}/profilepicture",
+        groups_service.trim_end_matches('/'),
+        encode_conversation(thread_id)
+    )
 }
 
 /// The thread id at the end of a `Location` header such as `https://…/v1/threads/19%3Aabc%40thread.v2`.
@@ -115,34 +175,85 @@ impl Client {
             .map(|_| ())
     }
 
-    /// Adds a person to a group chat. See [`add_member_body`] for `share_history_ms`.
-    pub async fn add_member(
+    /// Adds people to a group chat, with the history choice of [`HistoryShare`]. UNVERIFIED
+    /// against a shared chat: the body and path are the web client's.
+    pub async fn add_members(
         &self,
         thread_id: &str,
-        mri: &str,
-        share_history_ms: i64,
+        mris: &[String],
+        share: HistoryShare,
     ) -> Result<()> {
+        let url = format!("{}/members", self.thread_url(thread_id).await);
+        let body = add_members_body(mris, share, crate::time::now_ms());
+        self.json("add members", Method::PUT, &url, Some(&body))
+            .await
+            .map(|_| ())
+    }
+
+    /// Removes a membership (somebody else's, or our own: leaving) from a group chat.
+    pub async fn remove_member(&self, thread_id: &str, mri: &str) -> Result<()> {
         let url = format!("{}/members/{}", self.thread_url(thread_id).await, enc(mri));
-        self.json(
-            "add member",
-            Method::PUT,
-            &url,
-            Some(&add_member_body(share_history_ms)),
-        )
-        .await
-        .map(|_| ())
+        self.json("remove member", Method::DELETE, &url, None)
+            .await
+            .map(|_| ())
     }
 
     /// Removes our own membership from a group chat.
     pub async fn leave_thread(&self, thread_id: &str, self_mri: &str) -> Result<()> {
-        let url = format!(
-            "{}/members/{}",
-            self.thread_url(thread_id).await,
-            enc(self_mri)
-        );
-        self.json("leave", Method::DELETE, &url, None)
+        self.remove_member(thread_id, self_mri).await
+    }
+
+    /// Sets the group chat's own picture (JPEG or PNG, checked with
+    /// [`crate::photo::check_photo`] by the caller). UNVERIFIED: the request is the web client's
+    /// (`PUT v1/threads/{id}/profilepicture` on `groupsServiceV2`, the picture as the body); no
+    /// account has been tried, and the sign-in answer may not name that service.
+    pub async fn set_group_photo(
+        &self,
+        thread_id: &str,
+        content_type: &'static str,
+        bytes: Vec<u8>,
+    ) -> Result<()> {
+        self.group_photo_call(thread_id, Method::PUT, Some((content_type, bytes)))
             .await
-            .map(|_| ())
+    }
+
+    /// Removes the group chat's own picture (the members' photos show again).
+    pub async fn remove_group_photo(&self, thread_id: &str) -> Result<()> {
+        self.group_photo_call(thread_id, Method::DELETE, None).await
+    }
+
+    async fn group_photo_call(
+        &self,
+        thread_id: &str,
+        method: Method,
+        body: Option<(&'static str, Vec<u8>)>,
+    ) -> Result<()> {
+        let Some(base) = self.groups_service().await else {
+            return Err(Error::Protocol(
+                "this account's sign-in answer names no group photo service".into(),
+            ));
+        };
+        let url = profilepicture_url(&base, thread_id);
+        let parsed = url::Url::parse(&url).map_err(|e| Error::Protocol(format!("bad url: {e}")))?;
+        self.ensure_fresh().await?;
+        let tokens = self.tokens().await;
+        let mut req = self.http().request(method.clone(), parsed.clone());
+        for (k, v) in crate::http::headers_for(&parsed, &tokens, self.epid()) {
+            req = req.header(k, v);
+        }
+        req = match body {
+            Some((kind, bytes)) => req.header("Content-Type", kind).body(bytes),
+            None => req,
+        };
+        let mut rq = crate::reqlog::Req::begin(&method, &parsed, 1);
+        let resp = rq.send(req).await?;
+        let status = resp.status().as_u16();
+        let text = rq.text(resp).await.unwrap_or_default();
+        if (200..300).contains(&status) {
+            Ok(())
+        } else {
+            Err(Error::status("group photo", status, &text))
+        }
     }
 }
 
@@ -180,12 +291,69 @@ mod tests {
     }
 
     #[test]
-    fn member_and_rename_bodies() {
+    fn rename_body_holds_the_topic() {
         assert_eq!(rename_body("New"), json!({"topic": "New"}));
-        let b = add_member_body(0);
-        assert_eq!(b["role"], "Admin");
-        assert_eq!(b["shareHistoryTime"], 0);
-        assert_eq!(add_member_body(123)["shareHistoryTime"], 123);
+    }
+
+    #[test]
+    fn the_history_choice_becomes_a_share_history_time() {
+        let now = 1_700_000_000_000;
+        assert_eq!(HistoryShare::None.share_history_time(now), -1);
+        assert_eq!(HistoryShare::All.share_history_time(now), 0);
+        assert_eq!(
+            HistoryShare::Days(7).share_history_time(now),
+            now - 7 * 86_400_000
+        );
+        // Out of range days are brought into Teams' 1 to 999.
+        assert_eq!(
+            HistoryShare::Days(0).share_history_time(now),
+            now - 86_400_000
+        );
+        assert_eq!(
+            HistoryShare::Days(5000).share_history_time(now),
+            now - 999 * 86_400_000
+        );
+        assert_eq!(HistoryShare::default(), HistoryShare::None);
+    }
+
+    #[test]
+    fn the_history_choice_is_read_from_the_ui_word() {
+        assert_eq!(HistoryShare::parse("none"), HistoryShare::None);
+        assert_eq!(HistoryShare::parse("all"), HistoryShare::All);
+        assert_eq!(HistoryShare::parse("days:30"), HistoryShare::Days(30));
+        assert_eq!(HistoryShare::parse("days:5000"), HistoryShare::Days(999));
+        // What cannot be read shares nothing.
+        assert_eq!(HistoryShare::parse("days:0"), HistoryShare::None);
+        assert_eq!(HistoryShare::parse("days:x"), HistoryShare::None);
+        assert_eq!(HistoryShare::parse(""), HistoryShare::None);
+    }
+
+    #[test]
+    fn add_members_body_lists_every_person_with_the_same_history_choice() {
+        let now = 1_700_000_000_000;
+        let who = vec!["8:orgid:a".to_string(), "8:orgid:b".to_string()];
+        let b = add_members_body(&who, HistoryShare::Days(3), now);
+        let r = b["members"].as_array().unwrap();
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0]["id"], "8:orgid:a");
+        assert_eq!(r[1]["id"], "8:orgid:b");
+        assert!(r.iter().all(|m| m["role"] == "Admin"));
+        assert!(
+            r.iter()
+                .all(|m| m["shareHistoryTime"] == now - 3 * 86_400_000)
+        );
+        let none = add_members_body(&who, HistoryShare::None, now);
+        assert_eq!(none["members"][0]["shareHistoryTime"], -1);
+        let all = add_members_body(&who, HistoryShare::All, now);
+        assert_eq!(all["members"][1]["shareHistoryTime"], 0);
+    }
+
+    #[test]
+    fn the_group_photo_url_names_the_thread_and_trims_the_host() {
+        assert_eq!(
+            profilepicture_url("https://groups.example/", "19:abc@thread.v2"),
+            "https://groups.example/v1/threads/19%3Aabc%40thread.v2/profilepicture"
+        );
     }
 
     #[test]

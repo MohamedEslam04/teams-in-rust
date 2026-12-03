@@ -8,14 +8,15 @@ Files:
 - `hooks.rs`: Injectable side-effect seams: Autostart (desktop entry), Hooks (notification, open_url, restart, relaunch, sign-out, report, device enumeration, sounds, mic, update check, quit), SettingsEnv with real `system()` wiring.
 - `install.rs`: Wires Settings into the AppWindow: loads Local prefs, builds the shared Ctl, registers SettingsStore.on_command, banner/activity callbacks, update checks and portal watcher; also show_focus, focus_slug, bit helpers.
 - `misc.rs`: Helpers for command handlers: notice/saved, Teams write (write_or_plan/dry_run), request_load throttle, background device listing, mic test timer, sound file picker, account cache removal, license/report/sign-out completions.
+- `call_rules.rs`: Settings › Calls, the Teams half: `call_rule(shared, w, parts)` (the `call-rule` command: refused at once when `call_settings::plan` refuses it, else `SettingsCmd::CallRules` to the engine, or a dry run without one, logged by setting name only) and `push_call_rules(g, Option<&ServerData>)` (the `cs-*` SettingsStore properties; delegates reuse `SAppPerm`, the call group `SPerson`), called from `push_server`.
 - `push.rs`: Pushes local prefs, portal theme, server (Teams) data, profile, accounts and devices into the Slint Theme/SettingsStore globals; portal read/watch; UiHandle settings_* notices.
-- `switch.rs`: The account/organisation switch: loss check through the engine (`Cmd::InFlight`), the confirmation, the config write and the relaunch hook.
+- `switch.rs`: The account/organisation switch: loss check through the engine (`Cmd::InFlight`), the confirmation, the config write and the relaunch hook. A click on a notification of another account or organization (`backend::other_accounts`) runs the same switch with the message's Teams link (`UiHandle::switch_and_open`).
 - `updates.rs`: Update-check (About page notice) and self-update flow: check, download thread, the top bar update chip (download percent, "Update failed"), banners, restart-to-update, apply on quit.
 
 ## Interface
 - `[command.rs:command]` pub(super) fn command(&Shared, &AppWindow, name:&str, arg:&str); the SettingsStore command dispatcher, UI thread only
 - `[push.rs:read_portal]` pub(super) fn() -> Option<PortalSettings>; blocking read of xdg portal with 400ms timeout on a temp current-thread runtime
-- `[hooks.rs:PlaySound]` pub type Arc<dyn Fn(Option<String>)->Result<(),String>+Send+Sync>
+- `[hooks.rs:PlaySound]` pub type Arc<dyn Fn(Option<String>, SpeakerMeter)->Result<(),String>+Send+Sync>; `SpeakerMeter` = Box<dyn FnMut(f32)+Send>, told the peak of each buffer on the audio thread
 - `[push.rs:watch_portal]` pub(super) fn(Weak<AppWindow>); spawns thread 'ironteams-portal' streaming portal changes to portal_changed
 - `[hooks.rs:Autostart]` pub struct { set: Box<dyn Fn(bool)->Result<(),String>>, get: Box<dyn Fn()->bool> }
 - `[push.rs:portal_changed]` pub(crate) fn(&AppWindow, PortalChange); applies change to ctl().portal then look_changed (re-exported under cfg(test) for the UI tests)
@@ -38,6 +39,7 @@ Files:
 - `[push.rs:push_local]` pub(super) fn(&AppWindow, &Ctl); pushes every local preference into SettingsStore, then push_devices/push_perms
 - `[install.rs:install_system]` pub fn(&AppWindow, UnboundedSender<Cmd>); called from main, warns and leaves Settings empty if no env
 - `[push.rs:push_devices]` pub(super) fn(&AppWindow, &Ctl); mics/speakers/cameras/status from c.lists
+- `[command.rs:"noise-level"]` auto | high | low | off: off sets `devices.noise_suppression` false and keeps the level; the others set it true and `devices.noise_level`; saves, then push_local, which sets SettingsStore noise-level ("off" while noise_suppression is false, else the level's slug). The call menu's noise switch (`noise-suppression`) turns it on again at the saved level
 - `[install.rs:install]` pub fn(&AppWindow, Option<UnboundedSender<Cmd>>, SettingsEnv); loads prefs, builds Ctl, registers callbacks (tests use custom env)
 - `[push.rs:push_perms]` pub(super) fn(&AppWindow, &Ctl); app permission rows from server asks + local grants
 - `[install.rs:show_focus]` pub fn(&AppWindow, until_ms: Option<i64>); sets focus_on/focus_end_kind/focus_end_time on SettingsStore
@@ -51,8 +53,10 @@ Files:
 - `[misc.rs:SoundFor]` pub(super) enum { Message, Ringtone }
 - `[push.rs:push_profile]` pub(super) fn(&AppWindow, &Ctl); name/email/status/presence/work location/initials
 - `[misc.rs:choose_sound_file]` pub(super) fn(&Shared,&AppWindow,SoundFor); picker, validates with sounds::check_file, saves Custom choice
-- `[push.rs:push_accounts]` pub(super) fn(&AppWindow, &Ctl); accounts (SAccount with `unread` from `Account.last_unread` and `initials`; Unknown-kind accounts left out by `account_rows`) and orgs lists, or error status if config unreadable; also run by the "profile" command so the menu's Accounts section is fresh
+- `[push.rs:push_accounts]` pub(super) fn(&AppWindow, &Ctl); accounts (SAccount with `unread`: a listener's live count from `Ctl.others` (`other_accounts::account_unread`), else `Account.last_unread`; and `initials`; Unknown-kind accounts left out by `account_rows`), orgs (SOrg `unread` from `other_accounts::org_unread`, 0 without a listener) and `others-unread` (`other_accounts::total`, the dot on my photo in the top bar), or error status if config unreadable; also run by the "profile" command so the menu's Accounts section is fresh
 - `[switch.rs:start]` pub(super) fn(&Shared, &AppWindow, label: Option<&str>, tenant: Option<&str>); "switch-account" (label) and "switch-org" (tenant in the active account). Ignored while a switch is pending or when the choice is already active; an unlisted/Unknown-kind label sets accounts_status. Sets switch_busy, then sends `Cmd::InFlight` (no tx: goes on at once) and starts a 2 s single-shot timer (`ANSWER_WITHIN`) after which nothing counts as in flight
+- `[push.rs:UiHandle::other_unread]` pub fn(&self, Vec<other_accounts::Badge>); stores the live counts in `Ctl.others` and runs push_accounts
+- `[switch.rs:UiHandle::switch_and_open]` pub fn(&self, label: Option<String>, tenant: Option<String>, link: String); raises the window (not in tests), then `start_open` with the link: everything `start` does, and `go` hands the link to `hooks.relaunch(account, Some(link))`
 - `[switch.rs:UiHandle::switch_in_flight]` pub fn(&self, InFlight); the engine's answer. First answer only: empty goes on, otherwise switch_confirm_lines (`InFlight::lines`) + switch_confirm_open and the profile menu closes
 - `[switch.rs:confirm|cancel]` "switch-confirm" goes on only while the confirmation is up; "switch-cancel" drops the pending switch and clears busy, the dialog and its lines (config untouched)
 - `[misc.rs:notice]` pub(super) fn(&AppWindow, impl Into<SharedString>); sets SettingsStore.notice
@@ -80,6 +84,7 @@ Files:
 - `[updates.rs:update_checked]` pub(super) fn(&AppWindow, &mut Ctl, Result<Release,String>); shows status and info banner if newer
 - `[misc.rs:stop_mic]` pub(super) fn(&AppWindow,&mut Ctl); drops timer, resets mic_testing/mic_level
 - `[updates.rs:banner]` pub(super) fn(&AppWindow, &mut Ctl, String, &str, BannerAction); sets info banner and banner_action
+- `[updates.rs:undo_banner]` pub fn(&AppWindow, String, token: u64); info banner with an "Undo" button (BannerAction::Undo(token)); `install.rs` sends `Cmd::Undo(token)` on its click and closes the banner
 - `[updates.rs:ffmpeg_banner]` pub fn(&AppWindow, String, button: &str); info banner with BannerAction::DownloadFfmpeg (no button when Settings is not installed); `install.rs` sends `Cmd::Voice(VoiceCmd::DownloadFfmpeg)` on its click and hides the button
 - `[misc.rs:with_server_note]` pub(super) fn(&Ctl)->Option<(String,NotificationSettings)>; chat_service + notification settings if read
 - `[updates.rs:update_line]` pub fn(&Phase) -> String; fixed status sentences per updater phase
@@ -132,7 +137,7 @@ Files:
 - `[push.rs:read_portal]` Builds a tokio current-thread runtime and does an xdg desktop portal (D-Bus) read
 - `[hooks.rs:SettingsEnv::system test_notification]` Spawns a thread showing a desktop card (desktop_cards client) or notify_rust notification
 - `[push.rs:watch_portal]` Spawns thread 'ironteams-portal' with its own runtime subscribing to portal D-Bus change stream
-- `[hooks.rs:SettingsEnv::system restart|relaunch]` restart calls `relaunch::request(Relaunch::default())`, relaunch calls `relaunch::request(Relaunch { hidden: false, account: Some(label[@tenant]) })`; both quit the Slint event loop and spawn nothing themselves: `main` starts the new process after the full shutdown (`relaunch::run_if_requested`). signed_out and quit only quit the event loop
+- `[hooks.rs:SettingsEnv::system restart|relaunch]` restart calls `relaunch::request(Relaunch::default())`, relaunch (`Fn(account, open)`) calls `relaunch::request(Relaunch { hidden: false, account: Some(label[@tenant]), open })`; both quit the Slint event loop and spawn nothing themselves: `main` starts the new process after the full shutdown (`relaunch::run_if_requested`). signed_out and quit only quit the event loop
 - `[push.rs:look_changed]` Writes Theme and SettingsStore Slint globals (UI state) of the main window and the popout and sets the process-global mention colour with crate::markdown::set_mention_color; a changed mention colour sends SettingsCmd::Redraw so the engine draws the loaded rows again (its message memo version includes the mention colour)
 - `[hooks.rs:SettingsEnv::system open_url]` Opens URLs via crate::external::open; [command.rs:"view-account"] opens myaccount.microsoft.com
 - `[push.rs:apply_general]` Sets global state: appearance::formats, language, tray keep_running, link previews
@@ -149,6 +154,7 @@ Files:
 - `[command.rs:"focus"]` Sets process-global focus state (support::quiet::set_focus) and updates tray via tray_wiring::apply_focus
 - `[updates.rs:start_update]` Spawns std::thread running updater::run_cycle/run_rollback (network download)
 - `[command.rs:"test-sound"|"sign-out"|"report-problem"]` Spawn std threads when env.background, reply via weak.upgrade_in_event_loop; sign-out deletes stored tokens from the keyring
+- `[command.rs:"test-sound"]` ignored while SettingsStore speaker-testing is set; sets it, plays with `misc::speaker_meter` (posts the loudest peak to speaker-level at most every 50 ms while speaker-testing) and clears both when the sound ends. Without env.background it plays inline and leaves the loudest peak on speaker-level
 - `[updates.rs:install_self_update]` Starts repeating 30s slint::Timer; reads pending update from disk via src.pending()
 - `[misc.rs:remove_account_cache]` Deletes the account's media cache folders, transcripts files and SQLite db files; [write_or_plan/request_load] send Cmd::Settings to the engine channel (network writes to Teams); [install.rs:install] apply_general sets process-wide date/time format settings
 - `[updates.rs:restart_to_update]` apply_on_exit(true) schedules installer/relaunch, then invokes hooks.quit to quit the process; apply_update_on_quit does likewise on exit

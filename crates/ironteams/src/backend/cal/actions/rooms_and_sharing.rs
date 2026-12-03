@@ -133,6 +133,50 @@ impl Engine {
         }
     }
 
+    /// A channel's "Meet now": a Teams meeting is created, its join link is posted in the channel
+    /// for the others and the pre-join screen opens for us. Teams itself starts a call on the
+    /// channel thread and posts the meeting card; that route is not reproduced, so the post is
+    /// a link (UNVERIFIED how the service shows it).
+    pub(super) async fn cal_meet_now_in_channel(self: &Arc<Self>, channel_id: &str) {
+        if self.is_offline() {
+            self.ui.banner("Demo mode: no meeting is created.".into());
+            return;
+        }
+        let Some(label) = self.channel_label(channel_id) else {
+            self.ui.banner("That channel is not in your teams.".into());
+            return;
+        };
+        let name = label.rsplit_once(" › ").map_or(label.as_str(), |(_, n)| n);
+        let subject = format!("Meeting in {name}");
+        let meeting = match meet_now(&self.client, &subject).await {
+            Ok(m) => m,
+            Err(err) => {
+                tracing::warn!(%err, "channel meet now failed");
+                self.ui
+                    .banner(format!("Couldn't start the meeting: {}", friendly(&err)));
+                return;
+            }
+        };
+        let html = channel_meeting_post(&subject, &meeting.join_url);
+        match self
+            .client
+            .send_message(channel_id, &html, self.my_name(), Some(&subject))
+            .await
+        {
+            Ok(_) => tracing::info!("channel meet now: meeting created and posted"),
+            Err(err) => {
+                tracing::warn!(%err, "channel meet now: posting the link failed");
+                self.ui.banner(format!(
+                    "The meeting started, but its link could not be posted in the channel: {}",
+                    friendly(&err)
+                ));
+            }
+        }
+        if !self.call_prejoin_link(&subject, &meeting.join_url) {
+            let _ = crate::external::open(&meeting.join_url);
+        }
+    }
+
     /// The id of my default calendar, for sharing.
     pub(super) fn default_calendar_id(&self) -> Option<String> {
         self.cal
@@ -309,6 +353,14 @@ impl Engine {
 
     /// "Schedule a meeting" in a chat header: the form opens with the chat's other members.
     pub(super) async fn cal_from_chat(self: &Arc<Self>, chat_id: &str, title: &str) {
+        // A channel's "Schedule a meeting" is a channel meeting: its team is invited, not the
+        // members of a chat.
+        if let Some(label) = self.channel_label(chat_id) {
+            let (date, min) = default_slot(&self.cal.lock());
+            self.ui.cal_show_calendar();
+            self.cal_open_blank(date, min, true, vec![label.clone()], &label);
+            return;
+        }
         let ticket = self.cal_form_ticket();
         let fallback = || super::super::super::util::one_on_one_members(chat_id);
         let members: Vec<String> = if self.is_offline() {
@@ -382,5 +434,37 @@ impl Engine {
                 tracing::warn!(%err, "calendar sync failed");
             }
         });
+    }
+}
+
+/// The channel post a "Meet now" leaves: a bold title and the join link.
+fn channel_meeting_post(subject: &str, join_url: &str) -> String {
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    format!(
+        "<p><b>{}</b></p><p><a href=\"{}\">Join the meeting</a></p>",
+        esc(subject),
+        esc(join_url)
+    )
+}
+
+#[cfg(test)]
+mod channel_post_tests {
+    use super::*;
+
+    #[test]
+    fn the_channel_post_links_the_meeting_and_escapes_what_the_service_sent() {
+        assert_eq!(
+            channel_meeting_post(
+                "Meeting in Roadmap",
+                "https://teams.microsoft.com/l/meetup-join/x?a=1&b=2"
+            ),
+            "<p><b>Meeting in Roadmap</b></p><p><a href=\"https://teams.microsoft.com/l/meetup-join/x?a=1&amp;b=2\">Join the meeting</a></p>"
+        );
+        assert!(channel_meeting_post("<b>", "\"x").contains("&lt;b&gt;"));
     }
 }

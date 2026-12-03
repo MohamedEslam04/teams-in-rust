@@ -68,6 +68,8 @@ mod msg_memo;
 mod my_presence;
 mod notify_available;
 mod ongoing_call;
+mod open_url;
+pub(crate) mod other_accounts;
 mod outbox;
 pub(crate) mod outsider;
 mod page_fetch;
@@ -95,8 +97,11 @@ mod stickers;
 pub(crate) mod storyline;
 mod sync;
 mod team_photo;
+#[cfg(feature = "calls")]
+pub(crate) mod test_call;
 mod trail;
 pub(crate) mod typing;
+mod undo;
 mod unread;
 pub(crate) mod util;
 mod video_clips;
@@ -135,7 +140,7 @@ pub use lists::ListsCmd;
 pub use lists::MANAGE_APPS_NOTE;
 pub use manage::{
     CommunityData, DeletedData, DialogData, DiscoverData, PersonData as TeamsPersonData, PostData,
-    SettingData, TagData, TeamRowData, TeamsCmd, TeamsData,
+    RequestData, SettingData, TagData, TeamRowData, TeamsCmd, TeamsData,
 };
 pub use mcp_access::McpAccessCmd;
 pub(crate) use mcp_access::{purge_ai_access, set_migrated};
@@ -188,6 +193,8 @@ pub enum Cmd {
     /// when the edit was dropped meanwhile (Esc, another chat), so it never sends a new message.
     SaveEdit(String),
     Delete(String),
+    /// "Undo" on the notice after a delete or a hide: the number the notice carries (`undo`).
+    Undo(u64),
     OpenUrl(String),
     /// A Teams link (`msteams:` or an https Teams URL) from a launch or a second launch
     /// (`deep_link`).
@@ -512,6 +519,8 @@ pub struct Engine {
     lists: Mutex<lists::State>,
     remind: Mutex<remind::State>,
     chat_note: Mutex<chat_note::State>,
+    /// The Undo offered after deleting a message or hiding a chat (`undo`).
+    undo: Mutex<undo::State>,
     /// The Meeting options dialog's meeting and draft (`meeting_options`).
     meeting_options: Mutex<meeting_options::State>,
     /// The AI access settings' files and pending change (`mcp_access`).
@@ -672,6 +681,7 @@ impl Engine {
             lists: Mutex::new(lists::State::default()),
             remind: Mutex::new(remind::State::default()),
             chat_note: Mutex::default(),
+            undo: Mutex::default(),
             meeting_options: Mutex::default(),
             mcp_access: Mutex::default(),
             voice: Mutex::default(),
@@ -869,6 +879,9 @@ impl Engine {
         self.start_reminders();
         self.start_mute_expiry();
         self.start_ongoing_calls();
+        // The accounts and organizations that are not open: their unread counts and
+        // notifications.
+        self.start_other_accounts();
         let e = self.clone();
         tokio::spawn(async move { e.live_loop().await });
         self.start_calendar();
@@ -985,14 +998,7 @@ impl Engine {
                 drop(v);
                 self.mark(|d| d.teams = true);
             }
-            Cmd::ToggleFavorite(id) => {
-                let st = self.store.lock().unwrap();
-                let fav = st.conversation(&id)?.map(|c| c.favorite).unwrap_or(false);
-                st.set_favorite(&id, !fav)?;
-                drop(st);
-                self.lists_clear_assign(&id);
-                self.mark(|d| d.chats = true);
-            }
+            Cmd::ToggleFavorite(id) => self.toggle_favorite(&id).await?,
             Cmd::SetFilter(f) => {
                 self.view.lock().unwrap().filter = f;
                 self.mark(|d| d.chats = true);
@@ -1102,23 +1108,24 @@ impl Engine {
             Cmd::Delete(id) => {
                 let conv = self.current_target();
                 if let Some(conv) = conv {
+                    // Kept for "Undo": the local row loses its content.
+                    let row = self.store.lock().unwrap().message(&id)?;
                     self.client.delete_message(&conv, &id).await?;
                     self.store.lock().unwrap().delete_message_local(&id)?;
                     self.mark(|d| d.messages = true);
+                    if let Some(row) = row {
+                        self.offer_undo(
+                            undo::Undo::Delete {
+                                conv,
+                                row: Box::new(row),
+                            },
+                            "Message deleted",
+                        );
+                    }
                 }
             }
-            Cmd::OpenUrl(url) => {
-                if let Some(media) = url.strip_prefix("kelma-media:") {
-                    self.play_media(media).await?;
-                } else if let Some(chip) = url.strip_prefix("kelma-file:") {
-                    self.open_file_chip(chip).await;
-                } else if url.starts_with("https://")
-                    || url.starts_with("http://")
-                    || url.starts_with("mailto:")
-                {
-                    let _ = crate::external::open(&url);
-                }
-            }
+            Cmd::Undo(token) => self.undo_cmd(token).await?,
+            Cmd::OpenUrl(url) => self.open_url(&url).await?,
             // Boxed: a link to a message reaches `handle` again through the thread it opens.
             Cmd::OpenLink(raw) => Box::pin(self.open_link(&raw)).await?,
             Cmd::OpenThread(root) => {

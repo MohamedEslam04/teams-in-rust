@@ -6,6 +6,7 @@
 use crate::client::Client;
 use crate::client_info::{CLIENT_VERSION, TROUTER_TCCV, USER_AGENT};
 use crate::error::{Error, Result};
+use crate::linklog::{Link, close_note};
 use crate::model::{Event, events_from_payload, presence_events};
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
@@ -330,27 +331,35 @@ pub fn activity_event(active: bool) -> Value {
 /// ends when the receiver is dropped.
 pub async fn run(client: Client, tx: mpsc::UnboundedSender<TrouterEvent>) {
     let mut backoff = 1u64;
+    let mut link = Link::new("trouter");
     loop {
         let started = tokio::time::Instant::now();
-        let reason = match connect_once(&client, &tx).await {
+        link.attempt();
+        let reason = match connect_once(&client, &tx, &mut link).await {
             Ok(()) => "closed".to_string(),
             Err(e) => e.to_string(),
         };
         if tx.send(TrouterEvent::Disconnected(reason.clone())).is_err() {
             return;
         }
-        tracing::warn!(%reason, "trouter disconnected");
+        link.down(&reason);
         if started.elapsed() > Duration::from_secs(120) {
             backoff = 1;
         }
+        link.retry(Duration::from_secs(backoff));
         tokio::time::sleep(Duration::from_secs(backoff)).await;
         backoff = (backoff * 2).min(60);
     }
 }
 
-async fn connect_once(client: &Client, tx: &mpsc::UnboundedSender<TrouterEvent>) -> Result<()> {
+async fn connect_once(
+    client: &Client,
+    tx: &mpsc::UnboundedSender<TrouterEvent>,
+    link: &mut Link,
+) -> Result<()> {
     client.ensure_fresh().await?;
     let alloc = allocate(client).await?;
+    link.step("allocate");
     let query = connect_query(&alloc, client.epid());
     let base = if alloc.socketio.ends_with('/') {
         alloc.socketio.clone()
@@ -365,6 +374,7 @@ async fn connect_once(client: &Client, tx: &mpsc::UnboundedSender<TrouterEvent>)
             &[],
         )
         .await?;
+    link.step("handshake");
     if status != 200 {
         return Err(Error::status("trouter_handshake", status, &hs));
     }
@@ -391,6 +401,7 @@ async fn connect_once(client: &Client, tx: &mpsc::UnboundedSender<TrouterEvent>)
         .await
         .map_err(|_| Error::Protocol("trouter websocket did not open in time".into()))?
         .map_err(|e| Error::Ws(Box::new(e)))?;
+    link.step("websocket");
     let (mut sink, mut stream) = ws.split();
     let mut seq: u64 = 0;
     let mut next = |payload: Value| {
@@ -410,12 +421,18 @@ async fn connect_once(client: &Client, tx: &mpsc::UnboundedSender<TrouterEvent>)
     loop {
         tokio::select! {
             msg = stream.next() => {
-                let Some(msg) = msg else { return Ok(()) };
+                let Some(msg) = msg else {
+                    link.closed_by(close_note(None));
+                    return Ok(());
+                };
                 let msg = msg.map_err(|e| Error::Ws(Box::new(e)))?;
                 heard = tokio::time::Instant::now();
                 let text = match msg {
                     WsMessage::Text(t) => t.to_string(),
-                    WsMessage::Close(_) => return Ok(()),
+                    WsMessage::Close(frame) => {
+                        link.closed_by(close_note(frame.as_ref().map(|f| (u16::from(f.code), &*f.reason))));
+                        return Ok(());
+                    }
                     _ => continue,
                 };
                 let frame = parse_frame(&text);
@@ -432,12 +449,16 @@ async fn connect_once(client: &Client, tx: &mpsc::UnboundedSender<TrouterEvent>)
                         let now = *active.borrow_and_update();
                         sink.send(WsMessage::text(next(activity_event(now)))).await.map_err(|e| Error::Ws(Box::new(e)))?;
                         ready = true;
+                        link.step("socketio");
+                        link.up();
                         tracing::info!(active = now, "trouter: connected, user activity sent");
                         let wait = register_or_retry(client, &alloc.surl).await.unwrap_or(Duration::from_secs(86400 - 600));
+                        link.step("register");
                         reregister.as_mut().reset(tokio::time::Instant::now() + wait);
                         if tx.send(TrouterEvent::Connected).is_err() { return Ok(()); }
                     }
                     Some(Frame::Message(data)) => {
+                        link.message();
                         if let Some(push) = decode_push(&data) {
                             sink.send(WsMessage::text(ack_frame(push.id))).await.map_err(|e| Error::Ws(Box::new(e)))?;
                             for ev in events_from_push(&push) {
@@ -455,11 +476,15 @@ async fn connect_once(client: &Client, tx: &mpsc::UnboundedSender<TrouterEvent>)
                             if tx.send(TrouterEvent::Resync).is_err() { return Ok(()); }
                         }
                     }
-                    Some(Frame::Disconnect) => return Ok(()),
+                    Some(Frame::Disconnect) => {
+                        link.closed_by("socket.io disconnect frame");
+                        return Ok(());
+                    }
                     _ => {}
                 }
             }
             _ = ping.tick() => {
+                link.tick();
                 if is_silent(heard.elapsed()) {
                     return Err(Error::Protocol(format!("trouter silent for {} s", heard.elapsed().as_secs())));
                 }

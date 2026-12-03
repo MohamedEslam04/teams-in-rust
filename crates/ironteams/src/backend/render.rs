@@ -620,6 +620,10 @@ impl Engine {
     /// refresh). The photos come from the avatar cache at the list size, looked up as a 1:1 row's
     /// are: one that is not there yet is loaded once, and its arrival draws the views again.
     fn group_tiles(self: &Arc<Self>, conv_id: &str) -> Vec<TileData> {
+        // A picture of its own fills the circle (`people::group_edit`).
+        if let Some(tiles) = self.group_photo_tiles(conv_id) {
+            return tiles;
+        }
         let Some(members) = self.members_known(conv_id) else {
             return Vec::new();
         };
@@ -1031,12 +1035,19 @@ impl Engine {
                 _ => title,
             },
         );
+        let oof = if person.is_empty() {
+            None
+        } else {
+            super::people_presence::oof_of(&person)
+        };
         HeaderData {
             presence: if person.is_empty() {
                 String::new()
             } else {
                 super::people_presence::want(&person)
             },
+            oof: oof.is_some(),
+            oof_note: oof.unwrap_or_default(),
             person,
             initials: ini,
             color: color_for(id),
@@ -1349,7 +1360,7 @@ impl Engine {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string();
-            let card = self.card_rows(props, &headline, close);
+            let card = self.card_rows(&r.id, props, &headline, close);
             let new_day = prev.is_none_or(|p| !same_day(p.compose_ms, r.compose_ms));
             let show_header = new_day
                 || divider == Some(i)

@@ -80,6 +80,16 @@ impl EncoderSettings {
         }
     }
 
+    /// A screen share "optimized for motion and video": 30 frames a second at the same 1.5
+    /// Mbit/s (it goes with [`super::screencast::CaptureSettings::motion`]), a keyframe every 2 s.
+    pub fn screen_motion() -> Self {
+        EncoderSettings {
+            fps: 30.0,
+            keyframe_interval: 60,
+            ..EncoderSettings::screen()
+        }
+    }
+
     /// The camera at its best ([`CameraTier::Full`]): 720p at 30 frames a second, 2 Mbit/s (the
     /// media server's answer allows `max-fs=3600;max-mbps=108000;max-br=2000` = 2.4 Mbit/s, and
     /// the web client sends 720p30), a keyframe every 2 s.

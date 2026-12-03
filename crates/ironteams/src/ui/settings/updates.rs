@@ -63,6 +63,22 @@ pub(super) fn banner(w: &AppWindow, c: &mut Ctl, text: String, button: &str, act
     c.banner_action = action;
 }
 
+/// A call link's offer in the chat's banner: `button` places the call (`cmd`). It stays until
+/// pressed, closed or replaced.
+#[cfg(feature = "calls")]
+pub fn call_banner(w: &AppWindow, text: String, button: &str, cmd: crate::backend::DirectCallCmd) {
+    w.set_banner_browser_help(false);
+    if let Some(shared) = ctl() {
+        banner(
+            w,
+            &mut shared.borrow_mut(),
+            text,
+            button,
+            BannerAction::Dial(cmd),
+        );
+    }
+}
+
 /// The ffmpeg download offer and its progress: an info banner that stays; its button, unless
 /// `button` is empty, starts the download.
 pub fn ffmpeg_banner(w: &AppWindow, text: String, button: &str) {
@@ -73,6 +89,24 @@ pub fn ffmpeg_banner(w: &AppWindow, text: String, button: &str) {
             text,
             button,
             BannerAction::DownloadFfmpeg,
+        ),
+        None => {
+            w.set_banner(s(text));
+            w.set_banner_action(SharedString::new());
+            w.set_banner_info(true);
+        }
+    }
+}
+
+/// A notice with an "Undo" button for the undo numbered `token` (`backend::undo`).
+pub fn undo_banner(w: &AppWindow, text: String, token: u64) {
+    match ctl() {
+        Some(shared) => banner(
+            w,
+            &mut shared.borrow_mut(),
+            text,
+            "Undo",
+            BannerAction::Undo(token),
         ),
         None => {
             w.set_banner(s(text));

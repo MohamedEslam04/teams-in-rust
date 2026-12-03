@@ -337,6 +337,7 @@ impl CallManager {
                 CallCmd::Mic(i) => m.pick_device(true, i),
                 CallCmd::Speaker(i) => m.pick_device(false, i),
                 CallCmd::ToggleMute => m.toggle_mute().map(Control::Mute),
+                CallCmd::PushToTalk(down) => m.push_to_talk(down).map(Control::Mute),
                 CallCmd::ToggleSound => m.toggle_sound().map(Control::Sound),
                 CallCmd::ToggleHand => m.toggle_hand().map(|up| {
                     if up {
@@ -353,7 +354,7 @@ impl CallManager {
                 CallCmd::PersonCard(_) => None,
                 CallCmd::Invite(mri) => m.invite(&mri, now),
                 CallCmd::Transfer(mri) => m.transfer(&mri),
-                CallCmd::ToggleShare => m.toggle_share(),
+                CallCmd::ToggleShare(options) => m.toggle_share(options),
                 CallCmd::ToggleCamera => m.toggle_camera(),
                 CallCmd::PrejoinCamera(on) => {
                     m.prejoin_camera = on;
@@ -451,6 +452,11 @@ impl CallManager {
                 }
                 CallCmd::VideoApply => m.apply_video(),
                 CallCmd::AudioRefresh => m.refresh_audio(),
+                // Applied by the push below, while we share.
+                CallCmd::ComputerSound(on) => {
+                    m.computer_sound = on;
+                    None
+                }
                 // Nothing the window shows changes: no push.
                 CallCmd::VideoView(view) => {
                     let active = m.phase.active();

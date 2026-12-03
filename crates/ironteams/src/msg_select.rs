@@ -14,7 +14,7 @@ use std::cell::Cell;
 
 use slint::{ComponentHandle, LogicalPosition, Model, ModelRc};
 
-use crate::{AppWindow, ChatWindow, MediaStore, Msg, MsgSelect, SplitStore};
+use crate::{AppWindow, CallChatStore, ChatWindow, MediaStore, Msg, MsgSelect, SplitStore};
 
 /// How far (logical pixels) the pointer moves from the press before the press is a drag: a
 /// click with a shaky hand on the edge between two messages selects nothing.
@@ -184,7 +184,8 @@ pub(crate) fn selection_text(sel: &MsgSelect, rows: &ModelRc<Msg>) -> Option<Str
     (!text.is_empty()).then_some(text)
 }
 
-/// The main window's copy: the chat (or thread) list is "main", the split pane "column".
+/// The main window's copy: the chat (or thread) list is "main", the split pane "column", the call
+/// window's chat panel "call".
 pub(crate) fn wire(app: &AppWindow) {
     let weak = app.as_weak();
     app.global::<MsgSelect>().on_copy(move || {
@@ -195,6 +196,7 @@ pub(crate) fn wire(app: &AppWindow) {
         let rows = match sel.get_list().as_str() {
             "main" => app.get_messages(),
             "column" => app.global::<SplitStore>().get_messages(),
+            "call" => app.global::<CallChatStore>().get_messages(),
             _ => return,
         };
         if let Some(text) = selection_text(&sel, &rows) {

@@ -580,7 +580,8 @@ channel), `GID` = the AAD group id (`teamSiteInformation.groupId`).
 | Add or change role `PUT MT/beta/teams/<TID>/bulkUpdateRoledMembers?allowAsyncAddition=true` | `{users:[{mri, role: 0 member, 1 guest, 2 owner}], groupId:<GID>}` | ✅ add (member). Role to owner and back answered `200`; the roster did not show the owner within 4 s and the owner count was not re-read before reverting, so 2 = owner comes from the open-source clients |
 | Remove or leave `PUT MT/beta/teams/<TID>/members` | `{groupId, userMri, updateType:"Left"}` | 🧪 |
 | Private channel members `POST fabric …/channels/OID:<substrate>@<tenant>/users?forceSync=false` | `{users:[{id:"OID:<user oid>@<tenant>", role: 1 member, 2 owner}]}`; `DELETE …/users/OID:<oid>@<tenant>?forceSync=false` | 🧪 (would notify a colleague) |
-| Pending requests | `POST MT/beta/teams/findJoinRequests` (owner view of join requests). Nine read-only tries against the test team failed: the body must be a `FindJoinRequestsContext` object (a JSON array answers `400 Cannot deserialize … FindJoinRequestsContext`), and an object with `groupList` as ids, as `{groupId}` objects, with `skipToken`, or wrapped in `findJoinRequestsContext` all answer `500 groupList cannot be null`. The property that holds the groups is not named `groupList` at the top level; not found | ❌ body unknown |
+| Pending requests | `POST MT/beta/teams/findJoinRequests` (owner view of join requests). The body is `{"GroupIdList":["<GID>",…]}` (`FindJoinRequestsInput`, read from the web client's own GraphQL schema and its `findJoinRequests` worker, 2026-12-03). The nine earlier tries used a lower-case `groupList`, the name in the server's error, which is not the JSON property. The answer is `{joinRequestsPerTeam:{<team>:[{userId, userMri, sponsorMris}]}}` (the web client flattens it by adding `teamId`) | UNVERIFIED live (no second person to ask; an owner with a pending request is needed) |
+| Answer a request `POST MT/beta/teams/joinRequestAdminAction?silentAction=<bool>` | `{GroupId, UserMri, ActionType:"Accept"\|"Reject"}` (`HandleJoinRequestInput`, `JoinActionType`); the bulk twin is `bulkJoinRequestAdminAction` with `UserMris:[…]`. Errors the schema names: `MaximumTeamMembersLimitReached`, `IBPolicyViolation`, `UserAlreadyExists`, `RequireStatusFailed`. IronTeams sends `silentAction=false` | UNVERIFIED live |
 | Guests | `joinRequestAdminAction`, `…/inviteAndAddGuest` exist in the web client; not wired | not done |
 
 ### T2.4 Tags (CSA `teams/<TID>/tags`)
@@ -611,6 +612,7 @@ converting value`) and answers empty. `DELETE` removes it. ✅ all four.
 | Edit `PATCH MT/beta/teams/<TID>` | `{displayName?, description?, isDiscoverable?}` gives `true`. Needs the thread id (a group id answers `400 Invalid thread id`). An empty body answers `400 Request should have atleast one of the properties set` | ✅ |
 | Settings `PATCH MT/beta/teams/<TID>/teamSettings` | `{"spaceAdminSettings":"<JSON string>"}` where the string is a partial `{"userSettings":{…},"guestSettings":{…}}` merged into the stored settings. Keys are the stored ones: `createTopic`, `updateTopic`, `deleteTopic`, `editEnabled`, `deleteEnabled`, `giphyEnabled`, `giphyRating`, `teamMention`, `channelMention`, `installApp`, `uploadCustomApp`, `createPrivateSpace`, … (the GraphQL names such as `createAndUpdateChannel` answer `AdminSettingsParseFailed`). Read: `GET chat/v1/threads/<TID>` → `properties.spaceAdminSettings` (JSON string) | ✅ set and read back |
 | Archive `POST MT/beta/teams/<TID>/archive` (`/unarchive`) | ❌ `500 ArchiveUnarchiveEnqueuePsOperationFailed`, with and without `setSpoSiteReadOnlyForMembers`, on a team minutes old and again later. The thread property `archivalLevel` = `Space` flips CSA `isArchived` for the team (`None` back), but that is only the chat-level flag and does not archive the Microsoft 365 group | ❌ middle tier; property ✅ |
+| Archive on the provisioning service `POST …/fabric/<geo>/templates/api/groups/<GID>/archive[?setSpoSiteReadOnlyForMembers=true]` (`/unarchive`) | The web client's own route (`teamsAndChannelsProvisioningService.archiveTeam(groupId, setSpoSiteReadOnlyForMembers)`, GraphQL `archiveTeam`/`unArchiveTeam`), on the same service and token audience as private channels. The answer carries `workflowId` (a durable workflow; `checkWorkFlowStatus(groupId)` reads it). IronTeams tries it first and falls back to the middle-tier route on any failure but 401/403 | UNVERIFIED live |
 | Delete `DELETE MT/beta/teams/<TID>/delete` | | 🧪 (the test team stays) |
 | Discoverable, picture, retention labels, renew | `PUT teams/<t>/discoverable`, `POST teams/<t>/profilepicture?threadId=`, `GET teams/<t>/retentionlabels`, `POST teams/<t>/renew` exist in the web client; not wired (`isDiscoverable` also goes through the team `PATCH`) | not done |
 
@@ -641,6 +643,27 @@ else created for the tests (channels, tags, addresses) was removed again except 
 channel named "tests". The CLI refuses to write anywhere else: every write targets the sandbox
 unless `--team <thread id> --group <group id>` is given, and a channel id must belong to that team.
 
+## Group chat people, photo and read receipts (plan 6.3, 6.7) 2026-12-03
+
+Code: `crates/teams-proto/src/threads.rs`, the engine side in `crates/ironteams/src/backend/people/`
+(`members.rs`, `group_edit.rs`, `new_chat.rs`, `pins_and_receipts.rs`). The facts come from the Teams web
+client's JavaScript (its Add people dialog, its chat service transport and its GraphQL schema) and
+from rusty-teams (`chatsvc/src/members.rs`, MIT). **No request below has been sent to a shared chat**:
+each is built and unit-tested, and each needs the live check in `plans/chat.md` 6.3.
+
+| Request | Body | Status |
+|---|---|---|
+| Add people `PUT <chatService>/v1/threads/<id>/members` | `{"members":[{"id":"<mri>","role":"Admin","shareHistoryTime":<n>}]}` | **UNVERIFIED** live. Replaces the single-person `PUT …/members/<mri>` the first version sent. The web client's request builds the same array |
+| `shareHistoryTime` | the dialog's three choices: "Don't include chat history" = `-1`, "Include all chat history" = `0`, "Include history from the past N days" = `now_ms - N * 86400000` (N from 1 to 999; the dialog keeps N and the client turns it into this before the call) | **UNVERIFIED** live; the web client's code and rusty-teams agree (`HistoryShare::share_history_time`). The earlier IronTeams "no history" sent `now_ms`, which is not what the dialog sends |
+| Remove a person `DELETE <chatService>/v1/threads/<id>/members/<mri>` | none | **UNVERIFIED** live for another person; the same request is Leave for ourselves, which worked in the sandbox group (2026-11-19) |
+| Rename `PUT …/threads/<id>/properties?name=topic` | `{"topic":"<name>"}` | ✅ in the sandbox group (2026-11-19) |
+| Read the roster and name back `GET …/threads/<id>?view=msnp24Equivalent` | `members[].id`, `properties.topic` | ✅ read; IronTeams reads it after an add or remove and after a rename (and logs whether it agrees) |
+| Group photo `PUT <regionGtms.groupsServiceV2>/v1/threads/<id>/profilepicture` | the picture's bytes, `Content-Type` of the picture (JPEG or PNG) | **UNVERIFIED**. From the web client's `updateGroupProfileAvatar` (`newImageDataUrl` becomes a blob of the data URL's type). The host is the sign-in answer's `regionGtms.groupsServiceV2` (`SkypeToken::groups_service`); when the answer has none the UI says so. Credentials are the usual `headers_for` ones for the host, so a host outside Teams' own gets none. The web client reads a group picture from the middle tier's image service (`mtImageService`); that read is not built, so Teams' own picture is not shown (IronTeams keeps the one it set, per computer) |
+| Remove the photo `DELETE <groupsServiceV2>/v1/threads/<id>/profilepicture` | none | **UNVERIFIED** |
+| Read receipts on/off `PUT <chatService>/v1/users/ME/properties?name=readReceiptsEnabled` | `{"readReceiptsEnabled":"true"\|"false"}` | The same request Settings > Privacy sends since 2026-11-19; the composer menu's switch now sends it too and reads `GET …/users/ME/properties` back |
+
+Add people in a 1:1 chat starts a group chat instead (New chat with both people); Teams does the same.
+
 ## Chat list, channel posts and cards (plan 8.1 to 8.8) 2026-11-19
 
 Code: `crates/teams-proto/src/{sections,channel_files,posts,chat_card}.rs`, the engine side in
@@ -651,12 +674,22 @@ team of "Test team" (channel `tests`), plus the notes chat.
 | Call | Notes | Live |
 |---|---|---|
 | `GET CSA/api/v1/teams/users/me/conversationFolders?supportsAdditionalSystemGeneratedFolders=true&supportsSliceItems=true` | `{conversationFolders[], conversationFolderOrder[], folderHierarchyVersion, migratedPinnedToFavorites, supportedSlicesMetadata}`. A folder is `{id (guid), name, folderType, sortType, isExpanded, isDeleted, version, createdTime, conversationFolderItems[]}`; an item is `{conversationId, threadType (chat, meeting, space, topic, streamofnotes), createdTime, lastUpdatedTime}`. `folderType` is `Favorites`, `UserCreated`, or a system folder (`RecentChats`, `TeamsAndChannels`, `MeetingChats`, `MutedChats`, `QuickViews`, `EngageCommunities`) which holds no items of its own. `conversationFolderOrder` lists every folder id in display order. `v2` answers the same under `conversationFolderResponse` | ✅ 5 own sections, Favorites with 9 items |
-| `POST` / `PUT /<id>` / `DELETE` / `DELETE /<id>` / `PATCH batchUpdateExpandedState` on the same URL | create, update (rename, items), delete items, delete a section, open or close sections. The web client's `services-chat` and its CSA transport define them, but the request bodies are built by its GraphQL layer (`createConversationFolder`, `moveItemToConversationFolder`, `reorderConversationFolders` mutations), which is not in the public chunks | not run: a probe would have changed the real account's sections |
 
-IronTeams reads the sections and keeps its own changes locally (sections it creates, moves, hidden chats,
-list options) in the store's key/value table under `lists`. A local move wins over what Teams has.
-Writing the sections back needs a capture of the web client's mutation requests (DevTools), see
-the plan item.
+Writes (`teams_proto::sections::FolderOp`, `Client::write_folders`). The wire format is ported from rusty-teams (MIT, `chatsvc/src/pins/folders.rs`, which sends them from its own app). IronTeams has **not seen any of them live**: every row below is UNVERIFIED until the live checklist in the plan has run. Every body is the lock `{folderHierarchyVersion, supportsAdditionalSystemGeneratedFolders: true, supportsSliceItems: true}` plus the fields shown; the URL is `.../conversationFolders[/<id>]?supportsAdditionalSystemGeneratedFolders=true&supportsSliceItems=true`.
+
+| Call | Fields | Live |
+|---|---|---|
+| `POST` (create) | `folderName`, `actions: [{action: "AddFolder"}]`; the new id is read from the read-back | UNVERIFIED (rusty-teams) |
+| `PUT /<id>` (rename) | `folderName` | UNVERIFIED (rusty-teams) |
+| `DELETE /<id>` | none | UNVERIFIED (rusty-teams) |
+| `POST` (put an item in a section or Favorites) | `actions: [{action: "AddItem", folderId, itemId}, {action: "RemoveItem", folderId: <where it was>, itemId}]`: an item is in Favorites or one user section, never both | UNVERIFIED (rusty-teams) |
+| `POST` (take an item out) | `actions: [{action: "RemoveItem", folderId, itemId}]` | UNVERIFIED (rusty-teams) |
+| `PUT /<id>` (open or close a section, user or system: Favorites, `RecentChats`, `MeetingChats`, `MutedChats`, `TeamsAndChannels`) | `isExpanded` | UNVERIFIED. Rusty-teams uses it and says its collapse state is "synced to Teams". The web client's `PATCH batchUpdateExpandedState` (named above) was never captured, so it is **not sent**; when the PUT is refused, the section stays as the user set it on this computer and the first refusal of a run is shown once |
+| `POST` `ReorderItems` / `ReorderFolders` (`newItemsOrder`, `newFoldersOrder`) | not sent: no drag and drop in IronTeams yet | not built |
+
+A `412` means the hierarchy version moved: the sections are read again and the write is planned again against them, once. A `400` whose `error.errorCode` (or `error.code`) is `ConversationAlreadyLinkedWithFolder` or `ItemNotFound` already holds what the write wanted and counts as done. After every write the sections are read back and shown (the readback replaces the optimistic list once no other write is waiting). Writes go one at a time, in the order made (`State::folder_turn`). Each write is logged at INFO with the operation, short ids and the HTTP status. A refused write puts the list back and shows `Teams did not take ...: HTTP <status>`.
+
+IronTeams reads the sections, shows a change at once and writes it to Teams (`backend/lists.rs`). Offline (the demo) the changes stay in the store's key/value table under `lists`. Sections made here before sections were written to Teams stay local; the settings' "Send to Teams" creates each in Teams with its chats (a section that Teams already has by that name takes the chats) and drops it here. Moves made here before the writes (`Local.assign`) and the user's own open or closed choice for a section stay until the user moves that chat or opens or closes that section again, then Teams' state is the one shown. Muted channels: Teams' Muted section holds chats only (a channel's notifications are its own setting, "Off" in the channel menu), so channels never enter IronTeams' Muted section.
 
 ### Chat list section switches ("Muted" and "Meeting chats")
 | Call | Notes | Live |
@@ -664,7 +697,9 @@ the plan item.
 | `GET chatsvc/<region>/v1/users/ME/properties` | `simpleCollabUserSettings` is a JSON **string**: `{"id":"simpleCollabUserSettingsId","hasUserEnabledMutedChatSection":bool,"hasUserEnabledMeetingChatSection":bool,...}`; both flags may be missing | read by rusty-teams live; IronTeams: UNVERIFIED |
 | `PUT chatsvc/<region>/v1/users/ME/properties?name=simpleCollabUserSettings` | body `{"simpleCollabUserSettings":"<the whole object as a string>"}`. Every write reads the bag fresh, sets one flag, keeps every other key (and refuses a value it cannot parse), then reads the bag back. Logged at INFO with the field, value and HTTP outcome | rusty-teams ran it live as a no-op round trip (same shape as Teams, 200, value unchanged); IronTeams: UNVERIFIED |
 
-Code: `crates/teams-proto/src/chat_sections.rs` (wire format adapted from rusty-teams, MIT,
+Code: `crates/teams-proto/src/chat_sections.rs` through the shared merge write
+`crates/teams-proto/src/property_write.rs` (read fresh, merge, write, read back, log; the one place a
+JSON-string property is written; wire format adapted from rusty-teams, MIT,
 `chatsvc/src/settings.rs`), the engine side in `crates/ironteams/src/backend/lists.rs`. The Muted
 section holds the muted chats that are in no other section, five rows then "See all"; a muted meeting
 chat goes to Muted while that section is on. A missing flag means Muted off and Meeting chats on here
@@ -737,7 +772,8 @@ Built from the calls and endpoints above. **UNVERIFIED** means no request was se
 | Attendance report | not built: Graph `OnlineMeetings` is refused for this client and no web address is documented | skipped |
 | Delete a voicemail | `DELETE graph/v1.0/me/messages/<id>` (the voicemail is a mail item); Mark as unread is the existing `PATCH {"isRead": false}` | **UNVERIFIED** (delete); read PATCH verified |
 | Call back a voicemail | the caller's mail address is looked up in the directory (`search_people`) and dialled as a 1:1 call | **UNVERIFIED** live |
-| Call forwarding, unanswered redirect, ring time, voicemail greeting | the endpoint is not documented in `docs/research/`, `plans/` or the reference clones (the fields would mirror `Get-CsUserCallingSettings`). Settings › Calls shows the controls disabled and says so | not built |
+| Call forwarding, also ring, unanswered redirect and ring time, call group, delegates, voicemail answer rule, greeting language, text-to-speech and out-of-office greetings (Settings › Calls) | middle tier, read `POST {mt}/beta/users/useraggregatesettings` `{"voiceAdminSettings": true}`; writes `POST {mt}/beta/usersettings/{my mri}/callredirectionsettings` (the whole `callRedirectionSettings`), `POST …/voicemailsettings` (the `vm*` fields), `POST …/delegate`, `PATCH`/`DELETE …/delegate/{mri}` (`teams_proto::call_settings`; details in `docs/protocol-calls.md` "Call settings"). Read from the Teams web client's code | **UNVERIFIED** (never sent; no Teams Phone license on the test account) |
+| Record a voicemail greeting | the web client places a call to the user's own id with `isVoicemail` (an IVR records it); not a settings write. Settings › Calls shows the button disabled with the reason | not built |
 | Dial a phone number | the calling crate cannot place PSTN calls. The Calls search box shows a disabled "Call <number>" row with the reason | not built |
 | Ringtone, hide a call, speed dial | local only: `calls.json` (`ringtone`) and `config.json` (`hidden_calls`) | n/a |
 
@@ -778,3 +814,9 @@ The native Meeting options dialog (calendar event peek, organizer only; the call
 - Options (name, type, values): `AutoAdmittedUsers` List (`Everyone`, `EveryoneInSameAndFederatedCompany`, `EveryoneInCompany`, `EveryoneInCompanyExcludingGuests`, `InvitedUsers`, `OrganizerOnly`); `PresenterOption` List (`Everyone`, `EveryoneInCompany`, `OrganizerOnly`); `AllowMeetingChat` List (`Enabled`, `InMeeting`, `Disabled`); `AllowTeamsMeetingReactions` Boolean; `AutoRecordAndTranscribeMode` List (`AutoRecordingAndTranscription` or `Off`; other modes, such as `AutoTranscriptionOnly`, read as off); `AttendeeRestrictions` BitMask string, `DisableAudio` and `DisableVideo` joined by a comma, or `UnRestricted`.
 - A write failed when the answer has `success: false` at the top or on one of its options. After the last write the options are read again and the dialog closes only if every change is there.
 - Credit: Rusty Teams is credited in the README.
+
+## Channel meetings (2026-12-03, read from the Teams web client's own JS; UNVERIFIED live)
+
+- **Schedule.** The web client creates a channel meeting as an ordinary Outlook event whose attendees include the team's mailbox, with named MAPI properties in the property set `00020329-0000-0000-C000-000000000046`: `SkypeTeamsProperties` (JSON, the channel id as `cid`), `TeamsChannelGroupId`, `TeamsChannelMailBoxId`, `TeamsChannelName`, `TeamsChannelTeamName`. The Teams link comes from the scheduling service (`/me/calendarEvents/privateMeeting/schedulingService/create`). IronTeams sends the same properties through Graph `POST /me/events` as `singleValueExtendedProperties` (`{"id":"String {00020329-0000-0000-C000-000000000046} Name TeamsChannelName","value":…}`) with `isOnlineMeeting: true`, and invites the team's mail address read with Graph `GET /groups/<GID>?$select=mail` (`Group.Read.All`, granted). Whether the service then posts the meeting in the channel is not seen yet.
+- **Mailbox of other channels.** For a private or shared channel the web client reads the mailbox from the Outlook Speedway service (`GET <outlook>/Speedway/v1.0/Groups('OID:<substrate group>@<tenant>')`, header `ScenarioName: TeamsForWorkChannelGroup`); IronTeams does not offer those channels yet.
+- **Meet now in a channel.** The web client fires a calling intent on the channel thread (`conversationId` = the channel, `isAdhoc: true`, optional `rootMessageId`), which the calling stack turns into a call in the channel. IronTeams does not start calls on a thread: it creates a `MeetNow` meeting (the verified scheduling-service call), posts a bold title and the join link as a channel post, and opens the pre-join screen. How Teams shows that post is not seen.

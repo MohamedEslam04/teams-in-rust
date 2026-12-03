@@ -552,6 +552,8 @@ export component FontSelect inherits VerticalLayout {
     in property <string> group;
     in property <[string]> families;
     in property <string> value;
+    // The entry for value "" (the font default; "Add a language…" for the translation picker).
+    in property <string> none-label: @tr("Default");
     callback picked(string);
     property <bool> open: false;
     property <length> item-height: 30px * max(1, Theme.font-scale);
@@ -568,14 +570,14 @@ export component FontSelect inherits VerticalLayout {
             background: head.has-hover ? root.c.surface-hover : root.c.surface;
             accessible-role: combobox;
             accessible-label: root.group;
-            accessible-value: root.value == "" ? @tr("Default") : root.value;
+            accessible-value: root.value == "" ? root.none-label : root.value;
             accessible-expandable: true;
             accessible-expanded: root.open;
             accessible-action-default => { root.open = !root.open; }
             Text {
                 x: Theme.rtl ? 30px : 10px;
                 width: parent.width - 40px;
-                text: root.value == "" ? @tr("Default") : root.value;
+                text: root.value == "" ? root.none-label : root.value;
                 color: root.c.fg;
                 font-size: Theme.font-body;
                 horizontal-alignment: Theme.start-align;
@@ -603,7 +605,7 @@ export component FontSelect inherits VerticalLayout {
             ThemeOption {
                 c: root.c;
                 group: root.group;
-                label: @tr("Default");
+                label: root.none-label;
                 on: root.value == "";
                 picked => { root.open = false; root.picked(""); }
             }

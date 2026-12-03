@@ -92,6 +92,7 @@ pub fn install(
         status_until: None,
         status_before: None,
         switching: None,
+        others: Vec::new(),
         last_look: None,
         account,
         logged_fallbacks: HashSet::new(),
@@ -135,6 +136,23 @@ pub fn install(
                 w.set_banner_action(SharedString::new());
                 if let Some(tx) = &banner_shared.borrow().tx {
                     let _ = tx.send(Cmd::Voice(crate::backend::VoiceCmd::DownloadFfmpeg));
+                }
+            }
+            BannerAction::Undo(token) => {
+                w.set_banner(SharedString::new());
+                w.set_banner_action(SharedString::new());
+                if let Some(tx) = &banner_shared.borrow().tx {
+                    let _ = tx.send(Cmd::Undo(token));
+                }
+            }
+            // The call a link offered, placed only now that it was asked for.
+            #[cfg(feature = "calls")]
+            BannerAction::Dial(cmd) => {
+                w.set_banner(SharedString::new());
+                w.set_banner_action(SharedString::new());
+                banner_shared.borrow_mut().banner_action = BannerAction::None;
+                if let Some(tx) = &banner_shared.borrow().tx {
+                    let _ = tx.send(Cmd::DirectCall(cmd));
                 }
             }
         }

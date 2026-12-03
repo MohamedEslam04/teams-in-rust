@@ -58,6 +58,9 @@ pub struct CallsPrefs {
     pub ringtone: super::super::ringtone::RingtoneChoice,
     /// The sound file of the "Custom" ringtone.
     pub ringtone_file: Option<String>,
+    /// "Keyboard shortcut to unmute": hold Ctrl+Space to talk while muted in a call. Off until
+    /// switched on.
+    pub push_to_talk: bool,
 }
 
 /// The saved calls preferences, read from `calls.json` (the ringing path reads it each time, so

@@ -54,13 +54,20 @@ impl Engine {
             }
             PeopleCmd::NewChatSend(text) => self.new_chat_send(text).await,
             PeopleCmd::Rename(name) => self.rename(name).await,
-            PeopleCmd::ParticipantsOpen => self.push_members().await,
+            PeopleCmd::ParticipantsOpen => {
+                // The panel starts on "Don't include chat history" each time it opens.
+                self.people.lock().unwrap().add_history = HistoryShare::None;
+                self.push_members().await
+            }
             PeopleCmd::AddQuery(q) => self.add_query(q).await,
             PeopleCmd::AddPick(mri) => self.add_pick(mri).await,
-            PeopleCmd::AddHistory(on) => {
-                self.people.lock().unwrap().add_history = on;
+            PeopleCmd::AddHistory(share) => {
+                self.people.lock().unwrap().add_history = share;
                 Ok(())
             }
+            PeopleCmd::Remove(mri) => self.remove_person(mri).await,
+            PeopleCmd::GroupPhoto => self.group_photo().await,
+            PeopleCmd::GroupPhotoRemove => self.remove_group_photo().await,
             PeopleCmd::Leave(id) => self.leave(&id).await,
             PeopleCmd::Profile(mri) => self.profile(mri).await,
             PeopleCmd::ProfileCopyEmail => {
@@ -87,7 +94,7 @@ impl Engine {
             PeopleCmd::PinJump(id) => self.jump_to(&id).await,
             PeopleCmd::PinUnpin(id) => self.unpin(&id).await,
             PeopleCmd::Receipts(on) => {
-                self.set_receipts(on);
+                self.set_receipts(on).await;
                 Ok(())
             }
             PeopleCmd::JumpFirst => self.jump_to_first().await,
@@ -283,7 +290,8 @@ impl Engine {
             },
             subtitle: user.and_then(|u| u.email).unwrap_or_default(),
             avatar: self.avatar(mri),
-            kind: "person",
+            // Our own row has no "Remove" (leaving is its own button).
+            kind: if mri == self.me { "self" } else { "person" },
             presence: super::super::people_presence::want(mri),
         }
     }

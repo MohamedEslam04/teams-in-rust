@@ -7898,6 +7898,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "reqwest",
+ "ring",
  "rustls",
  "serde",
  "serde_json",
@@ -9226,6 +9227,7 @@ dependencies = [
 name = "webhost"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "compat",
  "futures-util",
  "libc",

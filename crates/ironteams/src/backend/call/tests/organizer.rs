@@ -142,3 +142,23 @@ fn the_window_sends_them_as_mod_commands() {
     );
     assert_eq!(CallCmd::parse("mod-deny", ""), None);
 }
+
+/// Lower all hands shows only while someone else's hand is up, as Teams shows it.
+#[test]
+fn lower_all_hands_shows_only_while_a_hand_is_up() {
+    let t0 = Instant::now();
+    let mut m = lobby_meeting("organizer", t0);
+    assert!(!m.data(t0).hands_up);
+    m.hand = true;
+    assert!(!m.data(t0).hands_up, "our own hand is not lowered by it");
+    let mut people = m.roster.clone();
+    for p in people.iter_mut().filter(|p| p.mri == ADA) {
+        p.hand = true;
+    }
+    m.apply(Event::Roster(people), t0);
+    assert!(m.data(t0).hands_up);
+    assert_eq!(
+        moderate(&mut m, Moderate::NoUnmute),
+        Some(Control::Moderate(Moderate::NoUnmute))
+    );
+}

@@ -101,7 +101,10 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
                 Ok(())
             }),
             restart: Box::new(rec(log, "restart")),
-            relaunch: Box::new(move |a| l4.borrow_mut().push(format!("relaunch {a}"))),
+            relaunch: Box::new(move |a: String, open: Option<String>| {
+                let open = open.map(|l| format!(" open {l}")).unwrap_or_default();
+                l4.borrow_mut().push(format!("relaunch {a}{open}"))
+            }),
             signed_out: Box::new(rec(log, "signed-out")),
             report_problem: Arc::new(|| Ok("/tmp/report.tar.gz".into())),
             enumerate: Arc::new(|| DeviceLists {
@@ -122,7 +125,11 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
                 cameras: vec![],
                 error: None,
             }),
-            test_sound: Arc::new(|_| Ok(())),
+            // Never played: the meter hears one buffer at a fifth of full scale.
+            test_sound: Arc::new(|_, mut meter| {
+                meter(0.2);
+                Ok(())
+            }),
             // Recorded, never played; the picker answers `None` (cancelled) unless a test says.
             play_sound: Box::new(move |kind, choice, file| {
                 l3.borrow_mut().push(format!(
@@ -1430,7 +1437,7 @@ fn the_page_list_and_find_in_settings_switch_pages() {
 }
 
 #[test]
-fn the_calls_page_picks_a_ringtone_and_is_honest_about_forwarding() {
+fn the_calls_page_picks_a_ringtone_and_waits_for_teams_for_forwarding() {
     let home = Home::new("ringtone");
     let dir = home.paths().config_dir;
     let ui = window(home);
@@ -1486,9 +1493,10 @@ fn the_calls_page_picks_a_ringtone_and_is_honest_about_forwarding() {
     assert_eq!(ui.log.borrow().last().unwrap(), "play Ringtone soft ");
     assert_eq!(Local::load(&dir).calls.ringtone, RingtoneChoice::Soft);
 
-    // Forwarding and the voicemail greeting live in Teams: shown, not pretending to work.
+    // The answering rules live in Teams: until Teams answers, they show and can't change
+    // (`ui_tests/call_rules.rs` has them read).
     for label in [
-        "Forward my calls: Don't forward",
+        "When I get a call: Ring me",
         "If unanswered: Voicemail",
         "Ring for: 20 seconds",
     ] {
@@ -1496,7 +1504,6 @@ fn the_calls_page_picks_a_ringtone_and_is_honest_about_forwarding() {
             .next()
             .unwrap_or_else(|| panic!("no {label}"));
         assert_eq!(option.accessible_enabled(), Some(false), "{label}");
-        assert_eq!(option.accessible_checked(), Some(false), "{label}");
     }
     assert_eq!(
         control(app, "Record a greeting").accessible_enabled(),
@@ -2001,6 +2008,68 @@ fn the_profile_menu_lists_the_accounts_with_their_saved_unread_counts() {
 }
 
 #[test]
+fn live_counts_of_other_accounts_and_orgs_show_and_a_notification_click_switches() {
+    use crate::backend::other_accounts::Badge;
+    let home = Home::new("other-accounts").with_accounts();
+    let paths = home.paths();
+    paths
+        .update_config(|c| {
+            c.set_last_unread("second", 5)?;
+            c.set_orgs(vec![
+                session::OrgRef {
+                    tenant_id: "home-tenant".into(),
+                    name: "Example Org".into(),
+                    is_home: true,
+                },
+                session::OrgRef {
+                    tenant_id: "guest-tenant".into(),
+                    name: "Guest Org".into(),
+                    is_home: false,
+                },
+            ]);
+            Ok(())
+        })
+        .unwrap();
+    let ui = window(home);
+    let app = &ui.app;
+    let h = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(app));
+    h.other_unread(vec![
+        Badge {
+            label: "second".into(),
+            org: None,
+            unread: 2,
+        },
+        Badge {
+            label: "default".into(),
+            org: Some("guest-tenant".into()),
+            unread: 4,
+        },
+    ]);
+    assert_eq!(store(app).get_others_unread(), 6, "the dot on my photo");
+    press(app, "Profile menu");
+    assert_eq!(value_of(app, "Switch to second"), "2 unread", "live wins");
+    assert_eq!(
+        value_of(app, "Switch to organisation Guest Org"),
+        "4 unread"
+    );
+    assert_eq!(value_of(app, "Switch to organisation Example Org"), "");
+    // The listeners stopped: the count saved at the last quit again, no dot.
+    h.other_unread(vec![]);
+    assert_eq!(value_of(app, "Switch to second"), "5 unread");
+    assert_eq!(value_of(app, "Switch to organisation Guest Org"), "");
+    assert_eq!(store(app).get_others_unread(), 0);
+    // A click on a notification of the guest organization: the switch, and the new process gets
+    // the message's link.
+    let link = "msteams:/l/message/19:a@thread.v2/123";
+    h.switch_and_open(None, Some("guest-tenant".into()), link.into());
+    assert_eq!(paths.load_config().unwrap().tenant, "guest-tenant");
+    assert_eq!(
+        *ui.log.borrow(),
+        [format!("relaunch default@guest-tenant open {link}")]
+    );
+}
+
+#[test]
 fn a_call_in_progress_asks_first_and_cancel_keeps_everything() {
     use crate::backend::InFlight;
     use crate::backend::inflight::CallState;
@@ -2247,25 +2316,48 @@ fn quiet_hours_and_keyword_alerts_save_to_the_temp_home() {
 }
 
 #[test]
+fn the_test_sound_shows_what_the_speaker_played() {
+    let ui = window(Home::new("test-sound"));
+    let app = &ui.app;
+    open_page(app, "devices");
+    press(app, "Play test sound");
+    let g = store(app);
+    assert!(!g.get_speaker_testing(), "done playing");
+    assert!((g.get_speaker_level() - 0.2).abs() < 1e-6);
+    assert_eq!(g.get_notice(), "Played a test sound.");
+}
+
+#[test]
 fn call_audio_switches_start_on_and_save_with_the_device_prefs() {
     let home = Home::new("call-audio");
     let dir = home.paths().config_dir;
     let ui = window(home);
     let app = &ui.app;
     open_page(app, "devices");
-    assert!(checked(app, "Noise suppression"));
+    assert!(checked(app, "Noise suppression: Auto"));
     assert!(checked(app, "Echo cancellation"));
-    press(app, "Noise suppression");
-    assert!(!checked(app, "Noise suppression"));
+    // Teams' levels: High saves the level, Off turns suppression off and keeps the level.
+    press(app, "Noise suppression: High");
+    let saved = Local::load(&dir);
+    assert!(saved.devices.noise_suppression);
+    assert_eq!(saved.devices.noise_level, devices::NoiseLevel::High);
+    press(app, "Noise suppression: Off");
+    assert!(checked(app, "Noise suppression: Off"));
     let saved = Local::load(&dir);
     assert!(!saved.devices.noise_suppression);
+    assert_eq!(saved.devices.noise_level, devices::NoiseLevel::High);
     assert!(saved.devices.echo_cancellation);
     press(app, "Echo cancellation");
     assert!(!Local::load(&dir).devices.echo_cancellation);
+    // The call menu's switch turns it back on at the saved level.
+    store(app).invoke_command("noise-suppression".into(), "1".into());
+    assert_eq!(store(app).get_noise_level(), "high");
+    press(app, "Noise suppression: Off");
 
     // A new window over the same home shows the saved switches.
     let again = window(Home(ui.home.0.clone()));
     assert!(!store(&again.app).get_noise_suppression());
+    assert_eq!(store(&again.app).get_noise_level(), "off");
     assert!(!store(&again.app).get_echo_cancellation());
     std::mem::forget(again.home); // `ui.home` removes the directory
 }
@@ -3845,4 +3937,91 @@ fn a_sound_file_becomes_the_custom_ringtone() {
     let kept = Local::load(&dir).calls;
     assert_eq!(kept.ringtone, RingtoneChoice::Teams);
     assert!(kept.ringtone_file.is_some());
+}
+
+#[test]
+fn an_undo_notice_has_an_undo_button_that_sends_its_number_and_closes_the_notice() {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("undo-notice"), Some(tx), false);
+    let app = &ui.app;
+    while rx.try_recv().is_ok() {}
+    UiHandle::new(app.as_weak()).undo_toast("Message deleted".into(), 7);
+    assert_eq!(app.get_banner().as_str(), "Message deleted");
+    assert_eq!(app.get_banner_action().as_str(), "Undo");
+    assert!(app.get_banner_info());
+
+    app.invoke_banner_action_clicked();
+    assert!(matches!(rx.try_recv(), Ok(Cmd::Undo(7))));
+    assert_eq!(app.get_banner().as_str(), "", "the notice closes");
+    assert_eq!(app.get_banner_action().as_str(), "");
+}
+
+#[test]
+fn the_translation_settings_show_what_teams_has_and_a_change_goes_out_as_a_patch() {
+    use crate::backend::settings::{SettingsCmd, Translation};
+    use teams_proto::translate::{Language, parse_settings};
+    let lang = |code: &str, name: &str| Language {
+        code: code.into(),
+        name: name.into(),
+    };
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("translation"), Some(tx), false);
+    let app = &ui.app;
+    tall_window(app);
+    open_page(app, "general");
+    assert!(
+        !store(app).get_translate_ready(),
+        "nothing to change before Teams has answered"
+    );
+
+    UiHandle::new(app.as_weak()).settings_server(ServerData {
+        middle_tier: "https://mt.example".into(),
+        translation: Some(Translation {
+            settings: parse_settings(&serde_json::json!({
+                "defaultDisplayLanguage": {"locale": "en-US"},
+                "defaultTranslationLanguage": {"locale": "ar-EG"},
+                "translationPreferences": {"translationBehavior": "Yes"},
+                "authoringLanguages": [{"locale": "en-US"}, {"locale": "de-DE"}],
+            })),
+            languages: vec![
+                lang("ar", "Arabic"),
+                lang("en", "English"),
+                lang("de", "German"),
+            ],
+        }),
+        ..Default::default()
+    });
+    tall_window(app);
+    let g = store(app);
+    assert!(g.get_translate_ready());
+    assert_eq!(g.get_translate_target().as_str(), "Arabic");
+    assert_eq!(g.get_translate_mode().as_str(), "auto");
+    assert_eq!(g.get_translate_never().row_count(), 2);
+    while rx.try_recv().is_ok() {}
+
+    press(
+        app,
+        "When a message is in another language: Never offer translation",
+    );
+    let Ok(Cmd::Settings(SettingsCmd::Apply(req))) = rx.try_recv() else {
+        panic!("the choice was not sent to Teams");
+    };
+    assert_eq!(req.method, reqwest::Method::PATCH);
+    assert_eq!(
+        req.url,
+        "https://mt.example/beta/users/languageAccountSettings"
+    );
+    assert_eq!(
+        req.body.unwrap()["translationPreferences"]["translationBehavior"],
+        "No"
+    );
+
+    press(app, "Remove German");
+    let Ok(Cmd::Settings(SettingsCmd::Apply(req))) = rx.try_recv() else {
+        panic!("the removal was not sent to Teams");
+    };
+    assert_eq!(
+        req.body.unwrap(),
+        serde_json::json!({"authoringLanguages": [{"locale": "en-US"}]})
+    );
 }

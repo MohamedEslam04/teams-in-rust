@@ -249,6 +249,20 @@ impl Client {
             .map(|_| ())
     }
 
+    /// Brings back a message soft-deleted a moment ago ("Undo" on the delete): the message's
+    /// `deletetime` property is cleared. Shape from rusty-teams (`chatsvc/messages.rs`); UNVERIFIED
+    /// live on this account.
+    pub async fn undelete_message(&self, conversation_id: &str, message_id: &str) -> Result<()> {
+        let url = format!(
+            "{}/messages/{message_id}/properties?name=deletetime",
+            self.conv_url(conversation_id).await
+        );
+        let body = json!({"deletetime": null});
+        self.json("undelete", Method::DELETE, &url, Some(&body))
+            .await
+            .map(|_| ())
+    }
+
     /// Adds a reaction (`like`, `heart`, `laugh`, `surprised`, `sad`, `angry`, …).
     pub async fn add_reaction(
         &self,

@@ -6,7 +6,9 @@
 
 use super::*;
 use crate::backend::TeamsCmd;
-use crate::{AiAccessStore, TCommunity, TDeleted, TPerson, TPost, TSetting, TTag, TeamsStore};
+use crate::{
+    AiAccessStore, TCommunity, TDeleted, TPerson, TPost, TRequest, TSetting, TTag, TeamsStore,
+};
 use teams_proto::teams::{Access, ChannelEntry, ChannelKind, Role, TeamEntry};
 
 fn ts(app: &AppWindow) -> TeamsStore<'_> {
@@ -272,6 +274,34 @@ fn pending_invites_lists_requests_with_cancel() {
     )])));
     tap(&h.app, "Cancel request");
     assert_eq!(last(&log), "join-cancel g9");
+}
+
+#[test]
+fn pending_invites_asks_for_the_requests_to_our_teams_and_answers_them() {
+    let (h, log) = engine_page();
+    tap(&h.app, "Pending invites");
+    assert_eq!(last(&log), "requests ");
+    assert!(has(&h.app, "You have no pending join requests."));
+    let request = |mri: &str, name: &str| TRequest {
+        group: "g-t1".into(),
+        team: "Zebra".into(),
+        mri: mri.into(),
+        name: name.into(),
+    };
+    ts(&h.app).set_owner_requests(ModelRc::new(VecModel::from(vec![request(
+        "8:orgid:u1",
+        "Dana",
+    )])));
+    assert!(has(&h.app, "Dana wants to join Zebra"));
+    assert!(!has(&h.app, "You have no pending join requests."));
+    tap(&h.app, "Accept");
+    assert_eq!(last(&log), "request-answer g-t1|8:orgid:u1|accept");
+    ts(&h.app).set_owner_requests(ModelRc::new(VecModel::from(vec![request(
+        "8:orgid:u2",
+        "Omar",
+    )])));
+    tap(&h.app, "Decline");
+    assert_eq!(last(&log), "request-answer g-t1|8:orgid:u2|reject");
 }
 
 #[test]

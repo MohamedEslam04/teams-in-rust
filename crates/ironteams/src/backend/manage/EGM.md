@@ -40,13 +40,18 @@ Files:
 - `[data.rs:TeamsData]` pub struct (Clone, Debug, Default): teams, all_teams, stats, loading, error, notice, discover, requests, join_info, communities, community_name, posts, posts_more, dialog
 - `[data.rs:DialogData]` pub struct (Clone, Debug, Default, PartialEq): kind (empty = closed), busy, error, team/channel ids and names, channel_kind, name, description, access, owner, people, candidates, tags, tag_people, deleted, settings, email, email_senders, post/reply/pin_perm, allow_bots/connectors, notify_level/replies, team_code
 - `[data.rs:DiscoverData]` pub struct: group, name, description, people, access, requested
+- `[data.rs:RequestData]` pub struct: group, team_name, mri, name; one person waiting to join a team we own (`TeamsData.owner_requests`)
+- `[mod.rs:Engine::manage_requests]` async; "requests" command: `find_join_requests` for the groups of the teams we own, names resolved through `manage_names`, rows kept in `State.owner_requests`
+- `[mod.rs:explain]` private fn(&anyhow::Error, cmd) -> String; a 403 becomes a sentence about who may ("Only a team owner can do that.", organization policy for create and join); any other error keeps its text
+- `[mod.rs:State::team_ref]` private fn(&self, thread_id) -> Result<TeamRef>; refuses a team with no group id of ours (the host team of a shared channel from another organization) with "that team belongs to another organization; manage it from there"
+- `[mod.rs:WRITES]` private const list of the commands whose success is logged at INFO (`teams command done`, command name only)
 - `[data.rs:PersonData]` pub struct: mri, name, detail, role: &'static str, me, picked
 - `[data.rs:TagData]` pub struct: id, name, description, count, mine, selected
 - `[data.rs:DeletedData]` pub struct: id, name, when
 - `[data.rs:SettingData]` pub struct: key, group: &'static str, label: &'static str, on
 - `[data.rs:CommunityData]` pub struct: id, name, description, people, company
 - `[data.rs:PostData]` pub struct: id, sender, time, text, likes, reply, url
-- `[mod.rs:NAMES]` private const list of 53 accepted command names (open, refresh, filter, sort, query, expand, team-/chan-/channel-/member-/tag-/email- commands, discover, join*, communities, open-post, ...)
+- `[mod.rs:NAMES]` private const list of 55 accepted command names (adds requests, request-answer) (open, refresh, filter, sort, query, expand, team-/chan-/channel-/member-/tag-/email- commands, discover, join*, communities, open-post, ...)
 
 ## Invariants
 - `[mod.rs:TeamsCmd::parse]` only names listed in NAMES parse; unknown names yield None; multiple args are joined by SEP

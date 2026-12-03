@@ -3,7 +3,7 @@
 use super::{UiHandle, img, model};
 use crate::backend::composer_apps::PickerData;
 use crate::backend::{Cmd, ComposerAppsCmd};
-use crate::{AppWindow, CaCard, CaCommand, CaResult, ComposerApps};
+use crate::{AppWindow, CaCard, CaCommand, CaResult, CardStore, ComposerApps};
 use slint::ComponentHandle;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -56,6 +56,9 @@ fn set(w: &AppWindow, d: PickerData) {
             .collect(),
     ));
     s.set_note(d.note.into());
+    s.set_form_title(d.form_title.into());
+    s.set_form_rows(super::channels::card_rows(d.form_rows));
+    s.set_preview_title(d.preview_title.into());
 }
 
 impl UiHandle {
@@ -68,14 +71,40 @@ impl UiHandle {
     }
 }
 
-/// Connects the picker's `command` callback to the engine's command channel.
+/// Connects the picker's `command` callback, and the inputs and buttons of cards (`CardStore`),
+/// to the engine's command channel.
 pub fn wire(window: &AppWindow, tx: UnboundedSender<Cmd>) {
+    let sender = tx.clone();
     window
         .global::<ComposerApps>()
         .on_command(move |name, arg| match ComposerAppsCmd::parse(&name, &arg) {
             Some(c) => {
-                let _ = tx.send(Cmd::ComposerApps(c));
+                let _ = sender.send(Cmd::ComposerApps(c));
             }
             None => tracing::warn!(%name, "unknown composer apps command"),
         });
+    let cards = window.global::<CardStore>();
+    let sender = tx.clone();
+    cards.on_typed(move |key, id, value| {
+        let _ = sender.send(Cmd::ComposerApps(ComposerAppsCmd::CardTyped {
+            key: key.into(),
+            id: id.into(),
+            value: value.into(),
+        }));
+    });
+    let sender = tx.clone();
+    cards.on_pick(move |key, id, index| {
+        let _ = sender.send(Cmd::ComposerApps(ComposerAppsCmd::CardPick {
+            key: key.into(),
+            id: id.into(),
+            index: usize::try_from(index).unwrap_or_default(),
+        }));
+    });
+    cards.on_act(move |key, row, button| {
+        let _ = tx.send(Cmd::ComposerApps(ComposerAppsCmd::CardAct {
+            key: key.into(),
+            row: usize::try_from(row).unwrap_or_default(),
+            button: usize::try_from(button).unwrap_or_default(),
+        }));
+    });
 }

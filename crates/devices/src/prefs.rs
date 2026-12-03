@@ -13,6 +13,9 @@ pub struct DevicePrefs {
     pub camera: Option<String>,
     /// Removes background noise from the microphone in calls.
     pub noise_suppression: bool,
+    /// How hard noise suppression works when it is on (Teams' Auto, High, Low; its Off is
+    /// `noise_suppression` false).
+    pub noise_level: NoiseLevel,
     /// Removes the echo of what the speaker plays from the microphone in calls.
     pub echo_cancellation: bool,
     /// The volume of the call speaker, 0 to 100 (the call window's slider).
@@ -26,8 +29,41 @@ impl Default for DevicePrefs {
             speaker: None,
             camera: None,
             noise_suppression: true,
+            noise_level: NoiseLevel::Auto,
             echo_cancellation: true,
             speaker_volume: 100,
+        }
+    }
+}
+
+/// The noise suppression levels Teams offers besides Off.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NoiseLevel {
+    /// Steady noise only (a fan, an air conditioner).
+    Low,
+    /// Steady noise and sudden sounds (typing, clicks): the default.
+    #[default]
+    Auto,
+    /// Every background sound that is not speech, as hard as it goes.
+    High,
+}
+
+impl NoiseLevel {
+    pub fn slug(self) -> &'static str {
+        match self {
+            NoiseLevel::Low => "low",
+            NoiseLevel::Auto => "auto",
+            NoiseLevel::High => "high",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        match slug {
+            "low" => Some(NoiseLevel::Low),
+            "auto" => Some(NoiseLevel::Auto),
+            "high" => Some(NoiseLevel::High),
+            _ => None,
         }
     }
 }
@@ -117,12 +153,34 @@ mod tests {
     }
 
     #[test]
+    fn noise_level_defaults_to_auto_and_saves_by_its_slug() {
+        assert_eq!(DevicePrefs::default().noise_level, NoiseLevel::Auto);
+        let old: DevicePrefs = serde_json::from_str(r#"{"noise_suppression":true}"#).unwrap();
+        assert_eq!(
+            old.noise_level,
+            NoiseLevel::Auto,
+            "a file from before levels"
+        );
+        let high: DevicePrefs = serde_json::from_str(r#"{"noise_level":"high"}"#).unwrap();
+        assert_eq!(high.noise_level, NoiseLevel::High);
+        for l in [NoiseLevel::Low, NoiseLevel::Auto, NoiseLevel::High] {
+            assert_eq!(NoiseLevel::from_slug(l.slug()), Some(l));
+            assert_eq!(
+                serde_json::to_string(&l).unwrap(),
+                format!("\"{}\"", l.slug())
+            );
+        }
+        assert_eq!(NoiseLevel::from_slug("off"), None);
+    }
+
+    #[test]
     fn round_trips_through_json_and_tolerates_missing_fields() {
         let p = DevicePrefs {
             microphone: Some("alsa:mic".into()),
             speaker: None,
             camera: Some("usb-0000:00:14.0-4".into()),
             noise_suppression: false,
+            noise_level: NoiseLevel::High,
             echo_cancellation: true,
             speaker_volume: 40,
         };

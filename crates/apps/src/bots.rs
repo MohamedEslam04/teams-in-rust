@@ -500,8 +500,11 @@ pub enum TaskOutcome {
         title: String,
         url: String,
     },
-    /// An adaptive card form, which has no page to open.
-    Card,
+    /// An adaptive card form: `card` is the card itself (the attachment's `content`).
+    Card {
+        title: String,
+        card: Value,
+    },
     /// A plain message to show the user.
     Message(String),
     Empty,
@@ -510,6 +513,15 @@ pub enum TaskOutcome {
         message: String,
     },
     Other,
+}
+
+/// The adaptive card of a task module: the `content` of the attachment it answers with (an
+/// object, or a JSON string of one), or the answer itself when it is the card.
+fn task_card(attachment: &Value) -> Value {
+    match &attachment["content"] {
+        Value::Null => attachment.clone(),
+        content => card(content),
+    }
 }
 
 /// Parses the invoke answer of `composeExtension/fetchTask`.
@@ -537,7 +549,10 @@ pub fn parse_task_response(v: &Value) -> TaskOutcome {
                     title: text(value, "title"),
                     url: url.to_owned(),
                 },
-                None if value["card"].is_object() => TaskOutcome::Card,
+                None if value["card"].is_object() => TaskOutcome::Card {
+                    title: text(value, "title"),
+                    card: task_card(&value["card"]),
+                },
                 None => TaskOutcome::Other,
             }
         }
@@ -606,6 +621,95 @@ pub async fn submit_action(
     })
 }
 
+/// The `composeExtension/submitAction` bot invoke that sends (`"send"`) or edits (`"edit"`) the
+/// preview a `botMessagePreview` answer showed: the Bot Framework's `botMessagePreviewAction`
+/// with the previewed activity as `botActivityPreview`.
+pub fn preview_action_request(
+    chat_service: &str,
+    a: &ActionRequest<'_>,
+    action: &str,
+    activity: &Value,
+) -> Request {
+    let mut req = submit_action_request(chat_service, a);
+    if let Some(body) = req.body.as_mut() {
+        body["value"]["botMessagePreviewAction"] = json!(action);
+        body["value"]["botActivityPreview"] = json!([activity]);
+    }
+    req
+}
+
+/// Sends or edits a previewed message (`action` is `send` or `edit`); the bot's answer: after
+/// `send` it posts the message itself, after `edit` it gives the form back.
+#[allow(clippy::too_many_arguments)]
+pub async fn submit_preview_action(
+    client: &Client,
+    app: &PlaceApp,
+    extension: &Extension,
+    command: &ExtensionCommand,
+    context: CommandContext,
+    action: &str,
+    activity: &Value,
+    conversation_id: &str,
+    display_name: &str,
+) -> Result<Option<Value>> {
+    let req = preview_action_request(
+        &client.chat_service().await,
+        &ActionRequest {
+            app_id: &app.id,
+            bot_id: &extension.bot_id,
+            command_id: &command.id,
+            context,
+            conversation_id,
+            display_name,
+            data: None,
+        },
+        action,
+        activity,
+    );
+    invoke(client, req, "messaging extension preview").await
+}
+
+/// A button of a bot's card, posted to the bot: `name` and `value` come from
+/// `teams_proto::card_invoke::payload`. `server_message_id` is the message the card is in.
+pub struct CardInvoke<'a> {
+    pub app_id: &'a str,
+    /// The bot that sent the card (an MRI `28:<id>` or its id).
+    pub bot_id: &'a str,
+    pub name: &'a str,
+    pub value: &'a Value,
+    pub conversation_id: &'a str,
+    pub server_message_id: &'a str,
+    pub display_name: &'a str,
+}
+
+/// The invoke a card button sends: the web client's envelope for a card (`messageType`
+/// `RichText/Media_Card`, `serverMessageId`, the conversation).
+pub fn card_invoke_request(chat_service: &str, c: &CardInvoke<'_>) -> Request {
+    let mut req = invoke_request(
+        chat_service,
+        c.name,
+        Envelope {
+            app_id: c.app_id,
+            bot_id: c.bot_id,
+            conversation_id: c.conversation_id,
+            display_name: c.display_name,
+        },
+        c.value.clone(),
+    );
+    if let Some(body) = req.body.as_mut() {
+        body["messageType"] = json!("RichText/Media_Card");
+        body["serverMessageId"] = json!(c.server_message_id);
+    }
+    req
+}
+
+/// Posts a card button to its bot; the bot's parsed answer (`teams_proto::card_invoke::parse_answer`
+/// reads it), `None` when the answer is empty.
+pub async fn card_invoke(client: &Client, c: &CardInvoke<'_>) -> Result<Option<Value>> {
+    let req = card_invoke_request(&client.chat_service().await, c);
+    invoke(client, req, "card action").await
+}
+
 /// Sends an invoke; the parsed JSON body, or `None` when the answer is empty.
 async fn invoke(client: &Client, req: Request, what: &'static str) -> Result<Option<Value>> {
     let (status, body) = client
@@ -660,6 +764,9 @@ pub struct QueryResults {
     pub items: Vec<ResultItem>,
     /// `(title, value)` of the suggested actions (the sign-in or settings link).
     pub actions: Vec<(String, String)>,
+    /// The activity a `botMessagePreview` previews, as the bot sent it: it goes back to the bot
+    /// when the user sends or edits the preview.
+    pub activity_preview: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -749,6 +856,9 @@ pub fn parse_query_response(v: &Value) -> QueryOutcome {
         actions: items(&ext["suggestedActions"], "actions")
             .filter_map(|a| Some((text(a, "title"), str_of(a, "value")?)))
             .collect(),
+        activity_preview: ext["activityPreview"]
+            .is_object()
+            .then(|| ext["activityPreview"].clone()),
     })
 }
 

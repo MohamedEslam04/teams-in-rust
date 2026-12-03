@@ -29,10 +29,12 @@ mod pulse;
 #[cfg(feature = "audio")]
 pub use audio::{
     DeviceStream, MicLevelStream, audio_inputs, audio_outputs, loopback, mic_level,
-    open_input_stream, open_output_stream, pick_audio_device, test_sound,
+    open_input_stream, open_output_stream, pick_audio_device, test_sound, test_sound_metered,
 };
 #[cfg(all(feature = "cameras", target_os = "linux"))]
 pub use cameras::cameras;
+#[cfg(all(feature = "audio", target_os = "linux"))]
+pub use pulse::{MonitorCapture, monitor_capture};
 
 /// Capture-capable cameras. Only Linux (V4L2) lists them; on Windows and macOS calls use the
 /// system's default camera, so the list is empty there.
@@ -40,8 +42,8 @@ pub use cameras::cameras;
 pub fn cameras() -> Result<Vec<Camera>> {
     Ok(Vec::new())
 }
-pub use dsp::{LevelMeter, MicLevel, Remix, sine_tone};
-pub use prefs::DevicePrefs;
+pub use dsp::{LevelMeter, MicLevel, Remix, TEST_MELODY_MS, peak, sine_tone, test_melody};
+pub use prefs::{DevicePrefs, NoiseLevel};
 
 use serde::{Deserialize, Serialize};
 

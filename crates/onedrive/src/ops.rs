@@ -438,9 +438,9 @@ async fn copy_to_inner(
         .build()?;
     for _ in 0..COPY_POLL_MAX {
         // The monitor URL may carry a temporary token: keep it out of error text.
-        let resp = http
-            .get(&monitor)
-            .send()
+        let mut rq = teams_proto::reqlog::Req::begin_str(&Method::GET, &monitor, 1);
+        let resp = rq
+            .send(http.get(&monitor))
             .await
             .map_err(|e| Error::Http(e.without_url()))?;
         let status = resp.status().as_u16();
@@ -449,7 +449,7 @@ async fn copy_to_inner(
             .get("location")
             .and_then(|h| h.to_str().ok())
             .map(str::to_owned);
-        let text = match resp.text().await {
+        let text = match rq.text(resp).await {
             Ok(t) => t,
             Err(e) => {
                 tracing::warn!(err = %e.without_url(), "onedrive: copy monitor body unreadable");

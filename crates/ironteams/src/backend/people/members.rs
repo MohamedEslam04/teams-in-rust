@@ -1,3 +1,4 @@
+use super::group_edit::short_id;
 use super::*;
 
 impl Engine {
@@ -105,9 +106,10 @@ impl Engine {
         if self.conv_kind(&conv) == Some(ConvKind::OneOnOne) {
             return self.group_from_direct(&conv, person);
         }
-        // Whole history: 0. No history: from now on.
-        let from = if history { 0 } else { now_ms() };
-        self.client.add_member(&conv, &mri, from).await?;
+        let name = person
+            .as_ref()
+            .map_or_else(|| "a person".to_string(), |p| p.display_name.clone());
+        // Shown at once; taken back below when Teams refuses.
         if let Some(p) = &person {
             let st = self.store.lock().unwrap();
             if st.user(&p.mri).ok().flatten().is_none() {
@@ -120,20 +122,36 @@ impl Engine {
                 });
             }
         }
-        {
+        let added = {
             let mut p = self.people.lock().unwrap();
             let members = p.members.entry(conv.clone()).or_default();
-            if !members.contains(&mri) {
+            let added = !members.contains(&mri);
+            if added {
                 members.push(mri.clone());
             }
             p.add_results.clear();
+            added
+        };
+        self.members_ui(&conv);
+        let result = self
+            .client
+            .add_members(&conv, std::slice::from_ref(&mri), history)
+            .await;
+        match result {
+            Ok(()) => {
+                tracing::info!(op = "add member", chat = %short_id(&conv), history = ?history, "ok");
+                self.ui.banner(format!("Added {name}"));
+                self.read_back_roster(&conv, Some(&mri), None).await;
+            }
+            Err(e) => {
+                tracing::warn!(op = "add member", chat = %short_id(&conv), history = ?history, %e, "refused");
+                if added && let Some(members) = self.people.lock().unwrap().members.get_mut(&conv) {
+                    members.retain(|m| *m != mri);
+                }
+                self.members_ui(&conv);
+                self.ui.banner(format!("Couldn't add {name}: {e}"));
+            }
         }
-        self.push_group_header(&conv);
-        self.push_members().await?;
-        self.ui.banner(format!(
-            "Added {}",
-            person.map_or_else(|| "a person".into(), |p| p.display_name)
-        ));
         Ok(())
     }
 
@@ -354,6 +372,7 @@ impl Engine {
             Ok(found) => {
                 if let Some(p) = found.into_iter().next() {
                     self.apply_presence(&mri, &p.availability, &p.activity);
+                    self.apply_oof(&mri, p.ooo.then(|| p.ooo_note.clone().unwrap_or_default()));
                     card.presence_label =
                         super::super::people_presence::status_label(&p.availability, &p.activity)
                             .into();
