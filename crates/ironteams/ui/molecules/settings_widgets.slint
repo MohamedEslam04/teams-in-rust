@@ -219,7 +219,7 @@ export component SRadio inherits Rectangle {
         width: max(0px, root.width - root.label-x);
         alignment: center;
         Text { horizontal-alignment: Theme.start-align; text: root.label; color: root.c.fg; font-size: Theme.font-body; wrap: word-wrap; }
-        if root.detail != "": Text { horizontal-alignment: Theme.start-align; text: root.detail; color: root.c.fg-subtle; font-size: Theme.font-small; }
+        if root.detail != "": Text { horizontal-alignment: Theme.start-align; text: root.detail; color: root.c.fg-subtle; font-size: Theme.font-small; overflow: elide; }
     }
     keys := FocusScope {
         width: 0px;

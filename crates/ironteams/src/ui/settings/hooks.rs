@@ -46,6 +46,48 @@ impl Autostart {
     }
 }
 
+/// Which sign-in "Add account" runs (Settings > Accounts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddKind {
+    /// A work or school account, with the device code.
+    Work,
+    /// A work or school account, in the browser (for an organization that refuses the code).
+    WorkBrowser,
+    /// A personal Microsoft account (Teams free), in the browser.
+    Personal,
+}
+
+/// What a sign-in started by "Add account" reports, until it ends in `Added` or `Failed`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AddProgress {
+    /// The code to enter at the address (the device code).
+    Code {
+        user_code: String,
+        url: String,
+    },
+    /// The sign-in is in the browser; `url` opens the page again (empty: nothing to reopen).
+    Browser {
+        url: String,
+    },
+    /// Signed in: the account is being saved.
+    Saving,
+    /// The account is in the config with its token. `existed`: it was added before.
+    Added {
+        label: String,
+        name: String,
+        email: String,
+        existed: bool,
+    },
+    Failed(String),
+}
+
+/// A running "Add account" sign-in: what it reports (read on the UI thread's timer) and how to
+/// stop it.
+pub struct AddSession {
+    pub progress: std::sync::mpsc::Receiver<AddProgress>,
+    pub cancel: Box<dyn Fn()>,
+}
+
 /// What Settings does outside the window. `system()` has the real ones; tests record calls.
 pub struct Hooks {
     pub autostart: Autostart,
@@ -76,6 +118,8 @@ pub struct Hooks {
     pub check_update: Arc<dyn Fn() -> Result<Release, String> + Send + Sync>,
     /// Self-updates: `Some` only in a Velopack install (`updater::system`).
     pub updates: Option<Arc<dyn updater::Source>>,
+    /// Starts the real sign-in of "Add account" and returns what it reports (`crate::add_account`).
+    pub add_account: Box<dyn Fn(AddKind) -> AddSession>,
     /// Quits so the updater can install a downloaded update ("Restart to update").
     pub quit: Box<dyn Fn()>,
 }
@@ -230,6 +274,7 @@ impl SettingsEnv {
                 }),
                 check_update: Arc::new(update_check::fetch_latest),
                 updates: updater::system(),
+                add_account: Box::new(crate::add_account::start),
                 quit: Box::new(|| {
                     let _ = slint::quit_event_loop();
                 }),

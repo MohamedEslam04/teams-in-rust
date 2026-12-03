@@ -738,6 +738,7 @@ pub(super) fn push_accounts(w: &AppWindow, c: &Ctl) {
                 name: a.name.into(),
                 upn: a.upn.into(),
                 active: a.active,
+                personal: a.personal,
                 theme: a.theme.into(),
             })
             .collect(),

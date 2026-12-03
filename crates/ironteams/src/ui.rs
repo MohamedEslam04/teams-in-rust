@@ -756,14 +756,28 @@ impl UiHandle {
 
     /// The sign-in error screen. `report` is what its "Copy error details" button copies; empty
     /// hides the button. `browser_first` makes "Sign in with the browser" the main button (the
-    /// organization refused the device code).
-    pub fn login_error(&self, err: String, report: String, browser_first: bool) {
+    /// organization refused the device code); `personal_account` makes "Sign in with a Teams
+    /// (free) account" the main one (the work sign-in refused a personal Microsoft account).
+    pub fn login_error(
+        &self,
+        err: String,
+        report: String,
+        browser_first: bool,
+        personal_account: bool,
+    ) {
         self.run(move |w| {
+            w.set_login_personal_account(personal_account);
             w.set_login_error(err.into());
             w.set_login_report(report.into());
             w.set_login_browser_first(browser_first);
             w.set_login_state("error".into());
         });
+    }
+
+    /// Shows or hides the sign-in screen's "Use a personal account (Teams free)" link (hidden
+    /// while an account that already runs signs in again).
+    pub fn login_personal_link(&self, shown: bool) {
+        self.run(move |w| w.set_login_personal_link(shown));
     }
 
     pub fn ready(&self, my_initials: String) {

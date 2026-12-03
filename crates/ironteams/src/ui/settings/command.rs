@@ -878,33 +878,12 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                 (c.env.hooks.open_url)(url);
             }
         }
-        "add-account" | "add-personal-account" => {
-            let c = shared.borrow();
-            let label = arg.trim();
-            let personal = name == "add-personal-account";
-            // The new account becomes the active one; IronTeams has no tokens for it, so the next
-            // start signs in to it: the device code shown in the login screen for a work account,
-            // the browser for a personal (Teams free) one.
-            let r = c.env.paths.update_config(|cfg| {
-                if personal {
-                    cfg.add_personal_account(label)?;
-                } else {
-                    cfg.add_account(label)?;
-                }
-                cfg.switch_account(label)
-            });
-            match r {
-                Ok(()) => {
-                    session::allow_account_tokens(label);
-                    g.set_restart_needed(true);
-                    g.set_accounts_status(s(format!(
-                        "Added \"{label}\". Restart IronTeams to sign in to it."
-                    )));
-                }
-                Err(e) => g.set_accounts_status(s(format!("Could not add the account: {e}"))),
-            }
-            push_accounts(w, &c);
-        }
+        // "Add account": the chooser's pick runs a real sign-in (`add`).
+        "add-account-start" => add::start(shared, w, arg),
+        "add-account-cancel" => add::cancel(shared, w),
+        "add-account-open-url" => add::open_url(shared, w),
+        "add-account-copy-code" => add::copy_code(shared, w),
+        "add-account-switch" => add::switch_now(shared, w),
         "remove-account" => {
             let mut c = shared.borrow_mut();
             // An account of a kind this version does not know is not listed and never removed.

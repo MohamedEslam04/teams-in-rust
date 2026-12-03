@@ -857,7 +857,7 @@ export component ProfileMenu inherits Rectangle {
                         spacing: 0px;
                         AccountMenuRow {
                             name: a.name != "" ? a.name : a.label;
-                            detail: a.upn;
+                            detail: a.personal ? (a.upn != "" ? a.upn + " · " : "") + @tr("Teams free") : a.upn;
                             initials: a.initials;
                             img: SettingsStore.me-photo;
                             has-img: a.active && SettingsStore.me-has-photo;

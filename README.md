@@ -56,8 +56,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   the tray's Mute, quiet hours and Focus mode keep it quiet. Each one is a light poll of its chat
   list once a minute in the same IronTeams (no second window or session), so a notification can be
   up to a minute late; an account that needs to sign in again is left alone until you switch to it.
-- **Personal accounts (Teams free):** Settings › Accounts › Add a Teams (free) account adds a
-  personal Microsoft account. It signs in in the browser (the Microsoft page comes back to
+- **Personal accounts (Teams free):** Settings › Accounts › Personal account (Teams free) adds a
+  personal Microsoft account (or pick it on the login screen). It signs in in the browser (the Microsoft page comes back to
   IronTeams on a local address) and has its own keyring entry and chats. Its chat list, chats,
   sending and receiving (new messages are polled every 20 seconds) work; Activity, Calendar, Calls
   and OneDrive say "coming soon", and Teams (which Teams free does not have) is hidden. Not yet

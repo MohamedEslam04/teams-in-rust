@@ -105,11 +105,17 @@ export component LoginView inherits Rectangle {
     in property <string> report;
     // The organization refused the device code: "Sign in with the browser" is the main button.
     in property <bool> browser-first;
+    // The work sign-in refused a personal Microsoft account: the error screen says so and its
+    // main button signs in to Teams (free).
+    in property <bool> personal-account;
+    // The code screen's "Use a personal account (Teams free)" link.
+    in property <bool> personal-link: true;
     callback copy-code();
     callback copy-report();
     callback open-url(string);
     callback retry();
     callback sign-in-browser();
+    callback sign-in-personal();
     background: Theme.main;
     opacity: root.done ? 0 : 1;
     visible: self.opacity > 0;
@@ -160,6 +166,14 @@ export component LoginView inherits Rectangle {
                 horizontal-alignment: center;
                 bt := TouchArea { mouse-cursor: pointer; clicked => { root.sign-in-browser(); } }
             }
+            // Teams free has no device code: the personal account signs in in the browser.
+            if root.personal-link: Text {
+                text: @tr("Use a personal account (Teams free)");
+                color: pt.has-hover ? Theme.accent-strong : Theme.accent;
+                font-size: 12px * Theme.font-scale;
+                horizontal-alignment: center;
+                pt := TouchArea { mouse-cursor: pointer; clicked => { root.sign-in-personal(); } }
+            }
         }
         if root.state == "browser": VerticalLayout {
             spacing: 8px;
@@ -188,16 +202,29 @@ export component LoginView inherits Rectangle {
         }
         if root.state == "error": VerticalLayout {
             spacing: 12px;
-            Text { text: root.error; color: Theme.danger; wrap: word-wrap; horizontal-alignment: center; }
+            Text {
+                text: root.personal-account ? @tr("This is a personal Microsoft account. Sign in to Teams (free) instead.") : root.error;
+                color: Theme.danger;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
             HorizontalLayout {
                 alignment: center;
                 spacing: 8px;
+                if root.personal-account: Rectangle {
+                    width: 240px;
+                    height: 36px;
+                    border-radius: 6px;
+                    background: pb.has-hover ? Theme.accent : Theme.accent-strong;
+                    Text { text: @tr("Sign in with a Teams (free) account"); color: Theme.on-accent; }
+                    pb := TouchArea { mouse-cursor: pointer; clicked => { root.sign-in-personal(); } }
+                }
                 Rectangle {
                     width: 120px;
                     height: 36px;
                     border-radius: 6px;
-                    background: root.browser-first ? Theme.surface : Theme.accent-strong;
-                    Text { text: "Try again"; color: root.browser-first ? Theme.fg : Theme.on-accent; }
+                    background: root.browser-first || root.personal-account ? Theme.surface : Theme.accent-strong;
+                    Text { text: "Try again"; color: root.browser-first || root.personal-account ? Theme.fg : Theme.on-accent; }
                     TouchArea { mouse-cursor: pointer; clicked => { root.retry(); } }
                 }
                 Rectangle {
