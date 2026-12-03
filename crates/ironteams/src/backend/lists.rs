@@ -2341,18 +2341,19 @@ mod tests {
     }
 
     fn state_with(sections: &[(&str, &[&str])], favs: &[&str]) -> State {
-        let mut st = State::default();
-        st.server = sections
-            .iter()
-            .map(|(id, items)| ServerSection {
-                id: (*id).into(),
-                name: format!("name-{id}"),
-                expanded: true,
-                items: items.iter().map(|i| (*i).to_string()).collect(),
-            })
-            .collect();
-        st.server_favs = favs.iter().map(|f| (*f).to_string()).collect();
-        st
+        State {
+            server: sections
+                .iter()
+                .map(|(id, items)| ServerSection {
+                    id: (*id).into(),
+                    name: format!("name-{id}"),
+                    expanded: true,
+                    items: items.iter().map(|i| (*i).to_string()).collect(),
+                })
+                .collect(),
+            server_favs: favs.iter().map(|f| (*f).to_string()).collect(),
+            ..State::default()
+        }
     }
 
     #[test]
@@ -2436,7 +2437,7 @@ mod tests {
         assert_eq!(fixed.get("favorites"), Some(&("fav".to_string(), false)));
         assert_eq!(fixed.get("chats"), Some(&("rc".to_string(), true)));
         assert_eq!(fixed.get("muted"), Some(&("mu".to_string(), false)));
-        assert!(fixed.get("meetings").is_none() && fixed.get("channels").is_none());
+        assert!(!fixed.contains_key("meetings") && !fixed.contains_key("channels"));
     }
 
     #[test]
