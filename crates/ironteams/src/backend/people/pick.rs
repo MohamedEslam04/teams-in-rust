@@ -34,7 +34,7 @@ pub(super) fn pick_items(found: Vec<Person>) -> Vec<(Person, String)> {
 }
 
 impl Engine {
-    pub(super) async fn pick_query(self: &Arc<Self>, arg: &str) -> anyhow::Result<()> {
+    pub(super) async fn person_pick_query(self: &Arc<Self>, arg: &str) -> anyhow::Result<()> {
         let (pick_box, text) = split_pick_query(arg);
         let (pick_box, text) = (pick_box.to_owned(), text.to_owned());
         let seq = SEQ.fetch_add(1, Ordering::SeqCst) + 1;

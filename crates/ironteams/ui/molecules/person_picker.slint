@@ -272,7 +272,7 @@ export component PersonPicker inherits VerticalLayout {
         Flickable {
             y: 4px;
             height: parent.height - 8px;
-            viewport-height: PersonPickStore.results.length * 44px;
+            content-height: PersonPickStore.results.length * 44px;
             for p[i] in PersonPickStore.results: PersonSuggestion {
                 c: root.c;
                 x: 4px;

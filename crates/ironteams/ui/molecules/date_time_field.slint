@@ -369,8 +369,8 @@ export component DateTimeField inherits VerticalLayout {
             y: 4px;
             width: parent.width - 8px;
             height: parent.height - 8px;
-            viewport-height: Math.ceil(24 * 60 / root.step) * 30px;
-            viewport-y: root.minutes >= 0 ? -min(max(0px, (Math.floor(root.minutes / root.step) - 2) * 30px), self.viewport-height - self.height) : -min(16 * 60 / root.step * 30px, self.viewport-height - self.height);
+            content-height: Math.ceil(24 * 60 / root.step) * 30px;
+            content-y: root.minutes >= 0 ? -min(max(0px, (Math.floor(root.minutes / root.step) - 2) * 30px), self.content-height - self.height) : -min(16 * 60 / root.step * 30px, self.content-height - self.height);
             for k in Math.ceil(24 * 60 / root.step): TimeOption {
                 c: root.c;
                 y: k * 30px;
