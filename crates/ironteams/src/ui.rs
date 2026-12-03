@@ -29,6 +29,7 @@ use std::rc::Rc;
 pub(crate) mod activity;
 pub(crate) mod appstore;
 pub(crate) mod call;
+mod call_chat;
 #[cfg(feature = "calls")]
 pub(crate) mod call_direct;
 #[cfg(feature = "calls")]
@@ -56,7 +57,6 @@ mod remind;
 pub(crate) mod row_fingerprint;
 pub(crate) mod settings;
 mod split;
-mod call_chat;
 mod teams;
 pub(crate) mod topbar;
 mod voice;
