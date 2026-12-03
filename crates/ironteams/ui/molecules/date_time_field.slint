@@ -1,0 +1,391 @@
+// The one date and time field of the app: a day picked from a month calendar (or moved a day
+// with ‹ ›) and a time picked from a list of half hours or typed ("9:30", "21:30", "9:30 pm",
+// Arabic digits). Nothing is typed in a fixed format. A time that is not a time is refused right
+// under the field and the field keeps its last good value.
+//
+// `date` is `2026-12-18` and `time` the Settings clock ("9:30 AM" or "09:30"): the texts the
+// forms already read. Either part can be hidden (`show-date`, `show-time`). The calendar and the
+// list open under the field, so they push what follows down and never cover it.
+import { Tokens } from "../tokens/types.slint";
+import { Theme } from "../tokens/theme.slint";
+import { Icon, IconButton } from "../atoms/widgets.slint";
+import { DatePick, PickDay } from "../stores/pick_store.slint";
+
+// One day of the month calendar.
+component DayCell inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <PickDay> d;
+    in property <bool> chosen;
+    in property <bool> enabled: true;
+    callback pick();
+    border-radius: self.height / 2;
+    background: root.chosen ? root.c.accent-strong : (dt.has-hover && root.enabled ? root.c.surface-hover : transparent);
+    border-width: root.d.today && !root.chosen ? 1px : 0px;
+    border-color: root.c.accent;
+    accessible-role: button;
+    accessible-label: root.d.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.pick(); } }
+    Text {
+        text: root.d.number;
+        color: root.chosen ? root.c.on-accent : (!root.enabled ? root.c.fg-subtle : (root.d.in-month ? root.c.fg : root.c.fg-muted));
+        font-size: 12px * Theme.font-scale;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    dt := TouchArea { mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default; clicked => { if root.enabled { root.pick(); } } }
+}
+
+// One time of the list.
+component TimeOption inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <string> label;
+    in property <bool> chosen;
+    callback pick();
+    height: 30px;
+    border-radius: 4px;
+    background: root.chosen ? root.c.selected : (to.has-hover ? root.c.surface-hover : transparent);
+    accessible-role: list-item;
+    accessible-label: root.label;
+    accessible-action-default => { root.pick(); }
+    Text {
+        x: 10px;
+        width: parent.width - 20px;
+        text: root.label;
+        color: root.chosen ? root.c.accent : root.c.fg;
+        font-size: 13px * Theme.font-scale;
+        vertical-alignment: center;
+        horizontal-alignment: Theme.start-align;
+        accessible-role: none;
+    }
+    to := TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
+}
+
+export component DateTimeField inherits VerticalLayout {
+    in property <Tokens> c: Theme.content;
+    // The label over the field ("" draws none) and the name a screen reader gives its parts.
+    in property <string> label;
+    in property <string> a11y-label: root.label;
+    in-out property <string> date;
+    in-out property <string> time;
+    in property <bool> show-date: true;
+    in property <bool> show-time: true;
+    // ‹ › beside the day (a narrow place, such as a flyout, leaves them out).
+    in property <bool> steppers: true;
+    // The first day that can be picked (`2026-12-18`; "" any day).
+    in property <string> min-date;
+    // Minutes between the times of the list.
+    in property <int> step: 30;
+    in property <bool> enabled: true;
+    // An error the caller found ("The end is before the start"): shown under the field.
+    in property <string> error;
+    // After a pick: the new day and time.
+    callback changed(string, string);
+    property <bool> cal-open: false;
+    // A day cell of the calendar: smaller in a narrow place.
+    property <length> cell: max(26px, min(34px, (root.width - 16px) / 7));
+    property <bool> times-open: false;
+    property <int> cal-month: DatePick.month-of(root.date);
+    property <string> time-error;
+    property <int> minutes: DatePick.parse-time(root.time);
+    property <string> shown-error: root.time-error != "" ? root.time-error : root.error;
+    spacing: 4px;
+
+    function set-date(d: string) {
+        root.date = d;
+        root.cal-open = false;
+        root.changed(root.date, root.time);
+    }
+    function set-minutes(m: int) {
+        root.time = DatePick.time-label(m);
+        time-input.text = root.time;
+        root.time-error = "";
+        root.times-open = false;
+        root.changed(root.date, root.time);
+    }
+    // The typed time: kept when it reads as a time, else refused under the field.
+    function commit-time() {
+        if time-input.text == root.time {
+            return;
+        }
+        if time-input.text == "" {
+            time-input.text = root.time;
+            return;
+        }
+        if DatePick.parse-time(time-input.text) < 0 {
+            root.time-error = @tr("Not a time. Try 9:30 AM or 21:30.");
+            return;
+        }
+        root.set-minutes(DatePick.parse-time(time-input.text));
+    }
+    function toggle-calendar() {
+        if !root.enabled {
+            return;
+        }
+        root.cal-month = DatePick.month-of(root.date != "" ? root.date : DatePick.today());
+        root.cal-open = !root.cal-open;
+        root.times-open = false;
+    }
+    // Takes the typed time now (a button next to the field reads `time` right after).
+    public function commit() {
+        root.commit-time();
+    }
+    // Whether the field holds what it shows: a day (when shown) and a time (when shown) that
+    // read as such.
+    out property <bool> complete: (!root.show-date || DatePick.valid(root.date)) && (!root.show-time || (root.time != "" && root.time-error == ""));
+    function can-pick(d: string) -> bool {
+        return root.min-date == "" || DatePick.compare(d, root.min-date) >= 0;
+    }
+    changed time => {
+        if !time-input.has-focus { time-input.text = root.time; }
+    }
+
+    if root.label != "": Text {
+        text: root.label;
+        color: root.c.fg-muted;
+        font-size: 12px * Theme.font-scale;
+        horizontal-alignment: Theme.start-align;
+        overflow: elide;
+        accessible-role: none;
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        height: 32px;
+        alignment: start;
+        // The day: ‹ ›, and the day's name that opens the calendar.
+        if root.show-date && root.steppers && !Theme.rtl: IconButton {
+            c: root.c;
+            y: 2px;
+            size: 28px;
+            icon: @image-url("../icons/chevron-left.svg");
+            tooltip: @tr("Day before");
+            clicked => { if root.enabled && root.date != "" && root.can-pick(DatePick.add-days(root.date, -1)) { root.set-date(DatePick.add-days(root.date, -1)); } }
+        }
+        if root.show-date && root.steppers && Theme.rtl: IconButton {
+            c: root.c;
+            y: 2px;
+            size: 28px;
+            icon: @image-url("../icons/chevron-left.svg");
+            tooltip: @tr("Day after");
+            clicked => { if root.enabled { root.set-date(root.date != "" ? DatePick.add-days(root.date, 1) : DatePick.today()); } }
+        }
+        if root.show-date: Rectangle {
+            min-width: 150px;
+            preferred-width: 190px;
+            horizontal-stretch: 1;
+            border-radius: 4px;
+            background: dh.has-hover && root.enabled ? root.c.surface-hover : root.c.panel;
+            border-width: 1px;
+            border-color: root.cal-open ? root.c.accent : root.c.border;
+            accessible-role: combobox;
+            accessible-label: root.a11y-label != "" ? root.a11y-label + ": " + @tr("date") : @tr("Date");
+            accessible-value: DatePick.day-label(root.date);
+            accessible-expandable: true;
+            accessible-expanded: root.cal-open;
+            accessible-enabled: root.enabled;
+            accessible-action-default => { root.toggle-calendar(); }
+            Text {
+                x: Theme.rtl ? 28px : 10px;
+                width: parent.width - 38px;
+                height: parent.height;
+                text: root.date != "" ? DatePick.day-label(root.date) : @tr("Pick a day");
+                color: root.date != "" ? root.c.fg : root.c.fg-subtle;
+                font-size: 13px * Theme.font-scale;
+                vertical-alignment: center;
+                horizontal-alignment: Theme.start-align;
+                overflow: elide;
+                accessible-role: none;
+            }
+            Icon {
+                c: root.c;
+                x: Theme.rtl ? 8px : parent.width - 22px;
+                y: (parent.height - self.height) / 2;
+                width: 14px;
+                height: 14px;
+                source: @image-url("../icons/calendar.svg");
+            }
+            dh := TouchArea {
+                mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+                clicked => { root.toggle-calendar(); }
+            }
+        }
+        if root.show-date && root.steppers && !Theme.rtl: IconButton {
+            c: root.c;
+            y: 2px;
+            size: 28px;
+            icon: @image-url("../icons/chevron-right.svg");
+            tooltip: @tr("Day after");
+            clicked => { if root.enabled { root.set-date(root.date != "" ? DatePick.add-days(root.date, 1) : DatePick.today()); } }
+        }
+        if root.show-date && root.steppers && Theme.rtl: IconButton {
+            c: root.c;
+            y: 2px;
+            size: 28px;
+            icon: @image-url("../icons/chevron-right.svg");
+            tooltip: @tr("Day before");
+            clicked => { if root.enabled && root.date != "" && root.can-pick(DatePick.add-days(root.date, -1)) { root.set-date(DatePick.add-days(root.date, -1)); } }
+        }
+        // The time: typed, or picked from the list that opens under the field.
+        Rectangle {
+            visible: root.show-time;
+            width: root.show-time ? 120px : 0px;
+            border-radius: 4px;
+            background: root.c.panel;
+            border-width: 1px;
+            border-color: root.time-error != "" ? root.c.danger : (time-input.has-focus || root.times-open ? root.c.accent : root.c.border);
+            clip: true;
+            time-input := TextInput {
+                x: Theme.rtl ? 26px : 10px;
+                width: parent.width - 36px;
+                height: parent.height;
+                text: root.time;
+                enabled: root.enabled;
+                color: root.c.fg;
+                font-size: 13px * Theme.font-scale;
+                single-line: true;
+                vertical-alignment: center;
+                horizontal-alignment: Theme.start-align;
+                accessible-role: text-input;
+                accessible-label: root.a11y-label != "" ? root.a11y-label + ": " + @tr("time") : @tr("Time");
+                edited => { root.time-error = ""; }
+                accepted => { root.commit-time(); root.times-open = false; }
+                changed has-focus => {
+                    if self.has-focus {
+                        root.times-open = true;
+                        root.cal-open = false;
+                    } else {
+                        root.commit-time();
+                    }
+                }
+            }
+            if time-input.text == "": Text {
+                x: Theme.rtl ? 26px : 10px;
+                width: parent.width - 36px;
+                height: parent.height;
+                text: @tr("Time");
+                color: root.c.fg-subtle;
+                font-size: 13px * Theme.font-scale;
+                vertical-alignment: center;
+                horizontal-alignment: Theme.start-align;
+                accessible-role: none;
+            }
+            Rectangle {
+                x: Theme.rtl ? 0px : parent.width - 26px;
+                width: 26px;
+                accessible-role: button;
+                accessible-label: @tr("Show times");
+                accessible-action-default => { if root.enabled { root.times-open = !root.times-open; root.cal-open = false; } }
+                Icon {
+                    c: root.c;
+                    width: 12px;
+                    height: 12px;
+                    source: @image-url("../icons/chevron-down.svg");
+                }
+                TouchArea {
+                    mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+                    clicked => { if root.enabled { root.times-open = !root.times-open; root.cal-open = false; } }
+                }
+            }
+        }
+    }
+    // The month calendar.
+    if root.cal-open && root.show-date: Rectangle {
+        height: 60px + 6 * (root.cell + 2px) + 10px;
+        width: 7 * root.cell + 16px;
+        border-radius: 6px;
+        background: root.c.surface;
+        border-width: 1px;
+        border-color: root.c.border;
+        accessible-role: groupbox;
+        accessible-label: DatePick.month-title(root.cal-month);
+        IconButton {
+            c: root.c;
+            x: Theme.rtl ? parent.width - 36px : 8px;
+            y: 6px;
+            size: 28px;
+            icon: Theme.rtl ? @image-url("../icons/chevron-right.svg") : @image-url("../icons/chevron-left.svg");
+            tooltip: @tr("Previous month");
+            clicked => { root.cal-month -= 1; }
+        }
+        Text {
+            x: 40px;
+            y: 6px;
+            width: parent.width - 80px;
+            height: 28px;
+            text: DatePick.month-title(root.cal-month);
+            color: root.c.fg;
+            font-size: 13px * Theme.font-scale;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        IconButton {
+            c: root.c;
+            x: Theme.rtl ? 8px : parent.width - 36px;
+            y: 6px;
+            size: 28px;
+            icon: Theme.rtl ? @image-url("../icons/chevron-left.svg") : @image-url("../icons/chevron-right.svg");
+            tooltip: @tr("Next month");
+            clicked => { root.cal-month += 1; }
+        }
+        for w[i] in DatePick.weekdays(): Text {
+            x: 8px + (Theme.rtl ? 6 - i : i) * root.cell;
+            y: 38px;
+            width: root.cell;
+            height: 20px;
+            text: w;
+            color: root.c.fg-subtle;
+            font-size: 11px * Theme.font-scale;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        for d[i] in DatePick.month-days(root.cal-month): DayCell {
+            c: root.c;
+            x: 8px + (Theme.rtl ? 6 - Math.mod(i, 7) : Math.mod(i, 7)) * root.cell + 1px;
+            y: 60px + Math.floor(i / 7) * (root.cell + 2px) + 2px;
+            width: root.cell - 2px;
+            height: root.cell - 2px;
+            d: d;
+            chosen: d.iso == root.date;
+            enabled: root.can-pick(d.iso);
+            pick => { root.set-date(d.iso); }
+        }
+    }
+    // The times of the day, every `step` minutes, scrolled to the chosen one.
+    if root.times-open && root.show-time: Rectangle {
+        height: 6 * 30px + 8px;
+        width: 160px;
+        border-radius: 6px;
+        background: root.c.surface;
+        border-width: 1px;
+        border-color: root.c.border;
+        accessible-role: list;
+        accessible-label: @tr("Times");
+        Flickable {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 8px;
+            height: parent.height - 8px;
+            viewport-height: Math.ceil(24 * 60 / root.step) * 30px;
+            viewport-y: root.minutes >= 0 ? -min(max(0px, (Math.floor(root.minutes / root.step) - 2) * 30px), self.viewport-height - self.height) : -min(16 * 60 / root.step * 30px, self.viewport-height - self.height);
+            for k in Math.ceil(24 * 60 / root.step): TimeOption {
+                c: root.c;
+                y: k * 30px;
+                width: parent.width;
+                label: DatePick.time-label(k * root.step);
+                chosen: root.minutes == k * root.step;
+                pick => { root.set-minutes(k * root.step); }
+            }
+        }
+    }
+    if root.shown-error != "": Text {
+        text: root.shown-error;
+        color: root.c.danger-text;
+        font-size: 12px * Theme.font-scale;
+        wrap: word-wrap;
+        horizontal-alignment: Theme.start-align;
+        accessible-role: text;
+    }
+}

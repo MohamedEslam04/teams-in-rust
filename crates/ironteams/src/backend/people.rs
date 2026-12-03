@@ -29,6 +29,7 @@ mod group_edit;
 mod members;
 mod mention_flow;
 mod new_chat;
+mod pick;
 mod pins_and_receipts;
 mod test_hooks;
 
