@@ -119,6 +119,7 @@ Files:
 - `[run.rs:Call::run]` network: hub.client.tenant_id(), ngc.hang_up / ngc.leave_controller on exit, share::leave_session, media.close()
 - `[audio.rs:processing_wanted/driver.rs:list_devices]` reads settings Local config from disk and IRONTEAMS_NO_AEC env
 - `[lifecycle.rs:Call::control/run.rs:Call::run]` set the global speaker state (`calling::audio::set_output_off`) on Control::Sound and at start/teardown of a call
+- `[run.rs:Call::run]` logs at info every callback (`call callback`: `CallEvent::summary`, meeting, since_ms; meetings too), each roster change as one line (`roster: count= lobby= joined=[..] left=[..] changed=[..]`, `calling::diag::roster_delta`, short ids only), recording/transcription changes, someone else's share starting or stopping (`someone else's share`), each phase change (`call phase` from/to, link, in_lobby, since_ms) and `call over` (after_s, left_by_us, lost, video_refused) before teardown; `lifecycle.rs` logs `hold`, `controls.rs:tell_share` logs `own screen share`
 - `[run.rs:Call::run]` sends UI Events through EventSink (Roster, Caption, Reaction, Recording, Hand, Share, Camera, Presenter, Error, Lobby/Connected/Reconnecting/Connecting, Ended)
 - `[dump.rs:dump_dir]` reads IRONTEAMS_CALL_DUMP, creates the dir, OnceLock-cached; static AtomicU64 SEQ for file names
 - `[run.rs:Call::run]` start_keep_alive spawns keep-alive task (self.keep_alive), aborted on exit

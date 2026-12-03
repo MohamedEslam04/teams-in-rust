@@ -10,7 +10,8 @@ Source root of the `calling` crate: native Teams calling for IronTeams. The top-
   - [`./relay/EGM.md`](./relay/EGM.md) - TURN credentials and relay probing.
   - [`./signaling/EGM.md`](./signaling/EGM.md) - the NGC conversation-service client and its request builders.
   - [`./video/EGM.md`](./video/EGM.md) - screen share, camera, H.264, remote control and the control cursor overlay (child: [`./video/effects/EGM.md`](./video/effects/EGM.md)).
-- `lib.rs`: `pub mod` for audio, captions, emergency, error, history, incoming, invitation, media, ngc_trouter, relay, remote_control, signaling, types, video, voicemail; `pub use error::{Error, Result}; pub use types::*`.
+- `lib.rs`: `pub mod` for audio, captions, diag, emergency, error, history, incoming, invitation, media, ngc_trouter, relay, remote_control, signaling, types, video, voicemail; `pub use error::{Error, Result}; pub use types::*`.
+- `diag.rs`: `short(id)` (`..` and the last six characters, the log's only form of an id), `roster_delta(before, after) -> Option<String>` (`count= lobby= joined=[..id(role)] left=[..id] changed=[..id role a->b+muted+hand up...]`, never a name), and the process-wide pipeline counters the call's stats read: `playout`, `decode_error`, `packet_ms`, `audio() -> AudioCounts`; `video_sent`, `keyframe_asked`, `video_out(role) -> VideoOut`; `video_received(mid, &StatsSample, now)`, `video_in(now) -> Vec<VideoIn>` (lines silent for `VIDEO_IN_STALE`, 12 s, are dropped).
 - `error.rs`: `Error {Proto, Status{op, status, body}, Protocol(String), Media(String), Audio(String), Json}`, `Result<T>`.
 - `types.rs`: `Modality {Audio, Video, ScreenSharing, ScreenViewer}`, `Participant` (`endpoint_type` is a callback's `endpointType`, `voicemail` for the callee's voicemail), `SdpBlob {content_type, blob}`, `Links` (`get(name)`), `CallInvitation`, `IceServer`, `SAMPLE_RATE` (48000), `FRAME_SAMPLES` (960), `OpusPacket`.
 - `invitation.rs`: `parse_invitation`, `is_call_invitation`, `parse_modality`, `conversation_controller`, `own_participant_id`, `media_leg_id`, `nested_links` (every call leg's `links` object anywhere in a body, merged, inner wins; the leg names are the private `LEG_LINK_NAMES`), `CallbackPath` and `parse_callback_path`, `EndReason`, `CallEvent` and `parse_call_event`, `NgcPush {Invitation, Call, Other}` and `classify`; `CallEvent::summary`, `ring_summary` and `mri_kind` give log lines with kinds, codes and link names only (no URLs, ids or SDP).
@@ -37,6 +38,9 @@ Source root of the `calling` crate: native Teams calling for IronTeams. The top-
 - Captions keep at least one line and one line per utterance id; data-channel frames under 11 bytes or with a bad header length are dropped [captions.rs:Captions::new, Depacketizer::push].
 - The remote-control wire format is explicitly guessed and unverified; `Input` events travel only on the data channel [remote_control.rs:module doc, session_body].
 
+- Privacy of the log: ids go through `diag::short`; display names, addresses, message text and secrets are never logged; SDPs only through `media::sdp::redacted` [diag.rs, media/sdp.rs:redacted].
+- `diag`'s counters only grow (one call at a time); readers take differences [diag.rs].
+
 ## Side Effects
 - `ngc_trouter.rs`: POST `go.trouter.teams.microsoft.com/v4/a`, POST `teams.microsoft.com/registrar/prod/V2/registrations`, socket.io handshake and websocket with a ping every 30 s; spawns one task and aborts it on drop. Push URLs in warn logs go through `teams_proto::logsafe::url`.
 - `history.rs`: GET on the `48:calllogs` thread of the chat service, following backward links.
@@ -44,6 +48,7 @@ Source root of the `calling` crate: native Teams calling for IronTeams. The top-
 - `incoming.rs`: drives `NgcClient` and `MediaSession` (attach, ringing, accept, offers); mutates the session's media leg id.
 - `remote_control.rs`: POSTs through `NgcClient` (`contentSharingControl`, `contentSharingTakeControl`) or sends on the data channel.
 - Parsing modules (`types`, `error`, `invitation`, `emergency`, `captions`) do no I/O.
+- `diag.rs`: process-wide atomics and a mutex-guarded list of remote video lines, written from the playout callback's task, the decoder task and the video threads [diag.rs:AUDIO, VIDEO_OUT, VIDEO_IN].
 
 ## Verification
 - Run: `cargo test -p calling`

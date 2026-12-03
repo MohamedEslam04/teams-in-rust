@@ -37,6 +37,7 @@ Microphone and speaker I/O plus the Opus codec for calls. The contract is 48 kHz
 - Two more process-wide atomics hold the output volume (default 100) and the output-off flag; they are never reset by dropping a stream [volume.rs:OUTPUT_PERCENT, OUTPUT_OFF].
 - Reads and writes WAV files on disk [source.rs:WavSource::open, WavSink::create].
 - `tracing` logs: device name, rate and format at info, the AEC delay at info, warnings on stream errors and dropped frames. The speaker's playout warns as its underruns (`audio playout: ran dry`) and overflows (`audio playout: over its cap`) pass 1, 2, 4, 8..., sums up every 30 s at info (`audio playout: last 30s` with underruns, overflows, dropped_ms, queued_ms, lowest_ms, prefill_ms, callback_ms) and once more when closed; the decoder logs at info what a packet decodes to (`packet_ms`) when that changes, at 1, 2, 4... changes [device.rs:PlayoutReport, PLAYOUT_REPORT_EVERY; pipeline.rs:spawn_decoder_playback]. The AEC delay only tunes the canceller; nothing on the playback side reads it.
+- The playout's report adds its underruns, overflows and dropped ms to `crate::diag` (for the call's stats and the Call health panel); the decoder counts each packet it skips (`diag::decode_error`) and what packets decode to (`diag::packet_ms`) [device.rs:PlayoutReport::see; pipeline.rs:spawn_decoder_playback].
 - No environment variables are read.
 
 ## Verification

@@ -13,6 +13,7 @@ Files:
 - `fake.rs`: FakeDriver/FakeHandle: network-free CallDriver that logs controls and plays a scripted demo meeting; fake preview.
 - `ending.rs`: How a call we did not leave ended (`Ending::Over` or `Ending::Dropped`): the ended screen's text from the service's end code (`by_service`; 400 and up is a drop: "You were disconnected from the meeting: <why> (<code>/<subCode>)."; "You left …" only for `CallEndReasonLocalUserInitiated`) or a lost media connection (`connection_lost`), and whether a meeting rejoins on its own (408, 410 or 5xx and not a video-lines refusal; at most `REJOINS` = 2 per call, after `REJOIN_AFTER` = 2 s).
 - `fallback.rs`: Detects media-server refusal of declared video lines and remembers it per session so joins fall back to audio only.
+- `health.rs` (feature calls): the Call health panel's rows and the unstable-network banner from `calling::media::stats::latest()`: `HealthRow {label, value, heading, warn}`, `HealthView {unstable, rows}`, `view(Option<&Health>)` (sections Network, Audio, Video and screen sharing; `-` for what is not measured; `warn` past `UNSTABLE_LOSS_PCT` / `UNSTABLE_RTT_MS`, on underruns and on a remote line with loss), `bitrate`.
 - `global.rs`: CallManager call-waiting/adopt entry points, global MANAGER static, and Engine call_cmd/call_find/call_person_card/prejoin_link/prejoin_code glue; call_cmd handles `JoinOngoing`, `PersonCard`, `PeopleOpen` and `ShareInvite` itself.
 - `live.rs`: Root of the live (feature calls) driver: module wiring, docs, Reoffer enum (one change a re-offer carries), the generic media-restart helpers (`Refused<T>`, `supersede<T>`, `refused_reoffer<T>`), `answer_refused` (which call ends log the offer and our answer), `direct_reanswer`, `NextMedia`, `next_state`, and the per-call `Call` state struct (incl. `reoffers: Reoffers` and `next`).
 - `manager.rs`: CallManager (holds at most one active call, drives the call window): construction, command dispatch, join, feedback, demo, meeting start time (`set_meeting_start`), `roster_of`; plus Unavailable driver and NoHandle.
@@ -169,7 +170,7 @@ Files:
 - `[remote_video.rs:wanted_layout]` reads env IRONTEAMS_MEETING_VIDEO_LAYOUT via compat::var_os
 - `[camera.rs:capture_settings]` reads env IRONTEAMS_CAMERA_QUALITY via compat::var_os; `low` (case-insensitive) selects the old 640x360/15 fps capture and low encoder settings, anything else the 720p/30 fps default
 - `[teams_backgrounds.rs:start/request_full]` network GETs of background thumbnails and pictures; checked files are written through a temporary file and renamed under the data dir
-- `[sink.rs:Shared::tick]` spawns a 1s tokio loop pushing state while the call is active
+- `[sink.rs:Shared::tick]` spawns a 1s tokio loop pushing state while the call is active; with feature calls each tick also sends `health::view(calling::media::stats::latest())` to `UiHandle::call_health`
 
 ## Verification
 - Run: `cargo test -p ironteams`

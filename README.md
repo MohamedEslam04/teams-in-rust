@@ -199,6 +199,16 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     Hold, resume, camera and screen-share changes in a 1:1 call go out one at a time and their answers
     are matched to the right change (an answer could land on the wrong one and turn the camera off),
     a hold during a media restart waits instead of failing, and sending one no longer stalls the call.
+  - Call health (More > Call health, as in Teams): the call's sent and received bitrate, round
+    trip, packet loss both ways, jitter, whether the media goes through a relay or direct and over
+    UDP or TCP, the audio codec, packet length and playout underruns, and the size, frame rate and
+    bitrate of your camera, your screen and each incoming video, refreshed every 2 seconds. A
+    banner says when the network has been unstable (over 5% loss or a round trip over 500 ms) for
+    10 seconds. Every call's log says what happened without names, addresses or keys: each
+    request with its latency, each callback, roster change (short ids), phase and SDP negotiation
+    (a summary; the full SDP with addresses and keys hidden at debug level), the ICE route and
+    timings, media stats every 10 seconds and a summary with the call's worst moment at the end.
+    Not yet confirmed live.
 - **Settings:** theme: a gallery of twelve built-in themes (IronTeams Dark and Light, Dusk, Harbor,
   Moss, Sandstone, Ember, Glacier, Graphite, Orchard, Aubergine, Aubergine Night), shown as one theme, a light and a dark theme
   that follow the system, or a light and a dark theme on a schedule (switched within a minute of
