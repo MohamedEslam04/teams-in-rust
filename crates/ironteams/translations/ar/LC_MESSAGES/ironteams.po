@@ -3261,3 +3261,12 @@ msgstr "التسجيل تلقائيًا"
 
 msgid "Saving..."
 msgstr "جارٍ الحفظ..."
+
+msgid "Keyboard shortcut to unmute"
+msgstr "اختصار لوحة المفاتيح لإلغاء كتم الصوت"
+
+msgid "Hold Ctrl+Space to talk"
+msgstr "اضغط مع الاستمرار على Ctrl+Space للتحدث"
+
+msgid "While you're muted in a call, hold Ctrl+Space to unmute; let go to mute again."
+msgstr "أثناء كتم صوتك في مكالمة، اضغط مع الاستمرار على Ctrl+Space لإلغاء الكتم، واتركه ليُكتم الصوت مجددًا."

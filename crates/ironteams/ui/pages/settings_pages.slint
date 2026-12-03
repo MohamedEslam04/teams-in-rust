@@ -1150,6 +1150,15 @@ export component DevicesPage inherits SettingsSections {
 
 export component CallsSettingsPage inherits SettingsSections {
     SettingsSection {
+        title: @tr("Keyboard shortcut to unmute");
+        SettingsSwitchRow {
+            label: @tr("Hold Ctrl+Space to talk");
+            description: @tr("While you're muted in a call, hold Ctrl+Space to unmute; let go to mute again.");
+            checked: SettingsStore.push-to-talk;
+            toggled(on) => { SettingsStore.push-to-talk = on; SettingsStore.command("push-to-talk", on ? "1" : "0"); }
+        }
+    }
+    SettingsSection {
         title: @tr("Ringtone");
         description: @tr("The sound IronTeams plays for an incoming call. It is kept on this computer.");
         SettingsBlock {

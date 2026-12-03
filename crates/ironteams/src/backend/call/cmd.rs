@@ -19,6 +19,8 @@ pub enum CallCmd {
     Mic(usize),
     Speaker(usize),
     ToggleMute,
+    /// Push to talk: Ctrl+Space pressed (`true`) or released, while the setting is on.
+    PushToTalk(bool),
     /// The call window's "Turn on sound" / "Turn off sound".
     ToggleSound,
     ToggleHand,
@@ -112,6 +114,7 @@ impl CallCmd {
             "mic" => CallCmd::Mic(arg.parse().ok()?),
             "speaker" => CallCmd::Speaker(arg.parse().ok()?),
             "mute" => CallCmd::ToggleMute,
+            "ptt" if arg == "down" || arg == "up" => CallCmd::PushToTalk(arg == "down"),
             "hand" => CallCmd::ToggleHand,
             "react" => CallCmd::React(reaction_named(arg)?),
             "hold" => CallCmd::ToggleHold,

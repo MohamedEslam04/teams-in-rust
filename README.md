@@ -191,6 +191,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     opened again every 3 s), in-call requests are sent again after an expired token or a network
     blip, the keep-alive survives a failure, and a silent connection to the service is replaced
     after 100 s. The end screen's duration is your own time in the call. Not yet confirmed live.
+  - Keyboard shortcut to unmute (Settings > Calls, off by default): hold Ctrl+Space while muted
+    in the call window to talk; letting go mutes again. Others see a normal unmute and mute.
   - Make a test call (Settings > Devices): calls Teams' echo bot, which plays a message, records
     you and plays it back; the call ends when the bot hangs up. Not yet confirmed live.
   - Outgoing 1:1 calls: the ring carries the 1:1 chat, so the callee's devices ring again. A call

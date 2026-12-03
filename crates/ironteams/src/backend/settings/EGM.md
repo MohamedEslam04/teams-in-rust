@@ -10,7 +10,7 @@ Files:
 - `index.rs`: Settings page list, 'Find in Settings' keyword INDEX and find(), device list types and audio/camera row builders.
 - `look.rs`: Theme palettes (dark/light/high-contrast) holding the full token set, accent mixing, Look resolution (content, nav and call regions, h24) from local prefs + portal, font-scale stepping, slug converters.
 - `notifications.rs`: Global remembered notification settings/priority people, incoming message kind classification, banner decision (mute/pause/delivery/preview), work-location pin helpers.
-- `prefs.rs`: Files/Calls prefs, link-previews flag, atomic JSON read/write, Local struct loading and saving every local preference file.
+- `prefs.rs`: Files/Calls prefs (`CallsPrefs`: feedback question, ringtone, `push_to_talk` ("Keyboard shortcut to unmute", off by default)), link-previews flag, atomic JSON read/write, Local struct loading and saving every local preference file.
 - `rows.rs`: Pure builders of settings-page rows (toggles, notify, privacy, sound, meeting chat) from prefs/Teams settings, plus dry-run builders that clone settings, apply one change and return a PlannedRequest without sending.
 
 ## Interface

@@ -337,6 +337,7 @@ impl CallManager {
                 CallCmd::Mic(i) => m.pick_device(true, i),
                 CallCmd::Speaker(i) => m.pick_device(false, i),
                 CallCmd::ToggleMute => m.toggle_mute().map(Control::Mute),
+                CallCmd::PushToTalk(down) => m.push_to_talk(down).map(Control::Mute),
                 CallCmd::ToggleSound => m.toggle_sound().map(Control::Sound),
                 CallCmd::ToggleHand => m.toggle_hand().map(|up| {
                     if up {

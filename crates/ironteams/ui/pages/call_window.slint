@@ -9,6 +9,7 @@
 import { Theme } from "../tokens/theme.slint";
 import { CallStore, CallPerson, CallCaption, CallFound, CallVideo } from "../stores/call_store.slint";
 import { VideoFxStore } from "../stores/video_fx_store.slint";
+import { SettingsStore } from "../stores/settings_store.slint";
 import { PreJoin } from "../organisms/call_prejoin.slint";
 import { PeoplePanel, MorePanel } from "../organisms/call_people.slint";
 import { CaptionStrip } from "../molecules/call_captions.slint";
@@ -57,8 +58,30 @@ component InCall inherits Rectangle {
         // scope goes away with the focus, so take it back or the in-call shortcuts go dead.
         property <bool> controlling: CallStore.control-mode == "controlling" && CallStore.has-content;
         changed controlling => { if !self.controlling && self.live { self.focus(); } }
+        // Push to talk (Settings > Calls, Teams' "Keyboard shortcut to unmute"): Ctrl+Space held
+        // while muted talks. One `ptt down` per hold (key repeat sends nothing); letting go of
+        // either key, or the focus leaving, sends `ptt up` (the backend mutes only what it opened).
+        property <bool> ptt-held: false;
+        focus-lost(reason) => {
+            if self.ptt-held { self.ptt-held = false; CallStore.command("ptt", "up"); }
+        }
+        capture-key-released(event) => {
+            if self.ptt-held && (event.text == Key.Space || event.text == Key.Control) {
+                self.ptt-held = false;
+                CallStore.command("ptt", "up");
+                return accept;
+            }
+            reject
+        }
         capture-key-pressed(event) => {
             if CallStore.in-call-phase() {
+                if SettingsStore.push-to-talk && event.modifiers.control && !event.modifiers.shift && event.text == Key.Space {
+                    if !self.ptt-held {
+                        self.ptt-held = true;
+                        CallStore.command("ptt", "down");
+                    }
+                    return accept;
+                }
                 // Esc leaves immersive full screen before anything else can take it.
                 if event.text == Key.Escape && CallStore.fullscreen {
                     CallStore.fullscreen = false;

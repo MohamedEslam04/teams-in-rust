@@ -17,6 +17,8 @@ pub struct CallModel {
     /// too, so two speakers in one room would echo). "Turn on sound" brings it back.
     pub sound_off: bool,
     pub muted: bool,
+    /// Push to talk holds the mic open right now ([`CallModel::push_to_talk`]).
+    pub push_to_talk: bool,
     pub hand: bool,
     /// The driver can share a screen in this call (it negotiated a sharing line).
     pub can_share: bool,

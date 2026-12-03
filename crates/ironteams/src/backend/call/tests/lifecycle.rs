@@ -306,6 +306,41 @@ fn camera_commands_parse() {
     );
 }
 
+/// Push to talk (Teams' "Keyboard shortcut to unmute", hold Ctrl+Space): pressed while muted it
+/// unmutes, released it mutes again, as a normal toggle would signal; key repeat sends one unmute.
+#[test]
+fn push_to_talk_unmutes_while_held() {
+    let mut m = ready();
+    assert_eq!(m.push_to_talk(true), None, "not in a call");
+    m.joining();
+    m.muted = true;
+    assert_eq!(m.push_to_talk(true), Some(false));
+    assert!(!m.muted);
+    assert_eq!(m.push_to_talk(true), None, "key repeat");
+    assert_eq!(m.push_to_talk(false), Some(true));
+    assert!(m.muted);
+    assert_eq!(m.push_to_talk(false), None, "released already");
+    // Not muted: the key does nothing, and its release leaves the mic open.
+    m.muted = false;
+    assert_eq!(m.push_to_talk(true), None);
+    assert_eq!(m.push_to_talk(false), None);
+    assert!(!m.muted);
+    // The mute button while held: the click wins, the release changes nothing.
+    m.muted = true;
+    assert_eq!(m.push_to_talk(true), Some(false));
+    assert_eq!(m.toggle_mute(), Some(true));
+    assert_eq!(m.push_to_talk(false), None);
+    assert!(m.muted);
+    assert_eq!(
+        CallCmd::parse("ptt", "down"),
+        Some(CallCmd::PushToTalk(true))
+    );
+    assert_eq!(
+        CallCmd::parse("ptt", "up"),
+        Some(CallCmd::PushToTalk(false))
+    );
+}
+
 #[test]
 fn controls_toggle_only_in_a_call() {
     let mut m = ready();

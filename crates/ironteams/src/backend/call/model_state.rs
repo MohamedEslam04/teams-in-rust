@@ -322,11 +322,38 @@ impl CallModel {
                 None
             }
             p if p.active() => {
+                // A click while push to talk holds the mic open: the click wins.
+                self.push_to_talk = false;
                 self.muted = !self.muted;
                 Some(self.muted)
             }
             _ => None,
         }
+    }
+
+    /// Push to talk (Teams' "Keyboard shortcut to unmute": hold Ctrl+Space while muted). Pressed
+    /// (`down`) while muted in a running call it unmutes, once per hold; released it mutes again.
+    /// Returns the new mute state to signal, as the toggle does.
+    pub fn push_to_talk(&mut self, down: bool) -> Option<bool> {
+        if !self.phase.active() {
+            self.push_to_talk = false;
+            return None;
+        }
+        if down {
+            if self.push_to_talk || !self.muted {
+                return None;
+            }
+            self.push_to_talk = true;
+            self.muted = false;
+            tracing::info!("push to talk: unmuted while held");
+        } else {
+            if !std::mem::take(&mut self.push_to_talk) || self.muted {
+                return None;
+            }
+            self.muted = true;
+            tracing::info!("push to talk: muted again");
+        }
+        Some(self.muted)
     }
 
     /// The Share toggle: what to ask the driver while a call that can share runs. The state

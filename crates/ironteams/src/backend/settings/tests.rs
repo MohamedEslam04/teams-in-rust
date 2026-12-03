@@ -849,6 +849,15 @@ fn call_quality_questions_are_asked_sometimes_until_another_choice_is_saved() {
 }
 
 #[test]
+fn push_to_talk_is_off_until_switched_on() {
+    assert!(!CallsPrefs::default().push_to_talk);
+    let p: CallsPrefs = serde_json::from_str(r#"{"ask_feedback":"never"}"#).unwrap();
+    assert!(!p.push_to_talk, "an old file has none");
+    let p: CallsPrefs = serde_json::from_str(r#"{"push_to_talk":true}"#).unwrap();
+    assert!(p.push_to_talk);
+}
+
+#[test]
 fn the_ringtone_defaults_to_the_default_sound_and_survives_a_save() {
     use super::super::ringtone::RingtoneChoice;
     assert_eq!(CallsPrefs::default().ringtone, RingtoneChoice::Teams);
