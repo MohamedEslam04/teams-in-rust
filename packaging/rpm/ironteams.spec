@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.0
+Version:        0.2.1
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -121,6 +121,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Thu Dec 03 2026 IronTeams contributors - 0.2.1-1
+- 0.2.1: a meeting share shows on the stage, and starting one no longer cuts everyone's audio (each media line gets its own remote track; video packets are kept out of the audio decoder)
+
 * Wed Dec 02 2026 IronTeams contributors - 0.2.0-1
 - 0.2.0: the stable release of the 0.2.0 betas (same code as 0.2.0-beta.8), for Linux, Windows and macOS
 
