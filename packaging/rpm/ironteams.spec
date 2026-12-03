@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.2
+Version:        0.2.3
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -121,6 +121,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Thu Dec 03 2026 IronTeams contributors - 0.2.3-1
+- 0.2.3: echo test call, push-to-talk, smoother audio with noise-suppression levels and a speaker/mic test, computer sound in Linux screen share, a screen/window picker and zoom/pan/pop-out of a shared screen, undo delete and hide, chat sections synced with Teams, call forwarding and voicemail settings, polls/approvals/praise, team join requests and archive, channel meetings, notifications from your other accounts, browser sign-in fallback, more request logging
+
 * Thu Dec 03 2026 IronTeams contributors - 0.2.2-1
 - 0.2.2: answering a ring from a running meeting works, no more clicks in meeting audio, a full diagnostic log (every request, call, share and media stats) and a Call health panel, organizer controls, caption spoken language and translation, the meeting chat beside the call, Teams links open in IronTeams, your own Out of office, native Meeting options, a Muted chats section
 
