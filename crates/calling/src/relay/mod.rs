@@ -112,13 +112,17 @@ pub fn relay_headers(ic3_token: &str) -> Vec<(&'static str, String)> {
 pub async fn fetch_grant(client: &Client) -> Result<RelayGrant> {
     let mut resent = false;
     let mut refreshed = false;
-    let resp = loop {
+    let mut attempt = 0;
+    let (resp, rq) = loop {
+        attempt += 1;
         let ic3 = client.token_for(&Audience::Ic3).await?;
         let mut req = client.http().get(TOKENS_URL);
         for (k, v) in relay_headers(&ic3) {
             req = req.header(k, v);
         }
-        let resp = match req.send().await {
+        let mut rq =
+            teams_proto::reqlog::Req::begin_str(&reqwest::Method::GET, TOKENS_URL, attempt);
+        let resp = match rq.send(req).await {
             Ok(resp) => resp,
             Err(e) if !resent && (e.is_connect() || e.is_request()) && !e.is_timeout() => {
                 resent = true;
@@ -133,10 +137,10 @@ pub async fn fetch_grant(client: &Client) -> Result<RelayGrant> {
             client.refresh_all().await?;
             continue;
         }
-        break resp;
+        break (resp, rq);
     };
     let status = resp.status().as_u16();
-    let body = resp.text().await.map_err(teams_proto::Error::from)?;
+    let body = rq.text(resp).await.map_err(teams_proto::Error::from)?;
     if !(200..300).contains(&status) {
         return Err(Error::Status {
             op: "trap_tokens",

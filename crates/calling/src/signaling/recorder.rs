@@ -581,7 +581,7 @@ impl NgcClient {
             .skype
             .ok_or_else(|| Error::Protocol("no skypetoken for the recorder".into()))?;
         body["participantSkypeToken"] = json!(skype);
-        let resp = self
+        let req = self
             .client
             .http()
             .post(&target)
@@ -591,12 +591,11 @@ impl NgcClient {
             .header("User-Agent", teams_proto::client_info::USER_AGENT)
             .header("x-microsoft-skype-chain-id", &s.chain_id)
             .header("requestid", uuid::Uuid::new_v4().to_string())
-            .body(serde_json::to_vec(&body)?)
-            .send()
-            .await
-            .map_err(teams_proto::Error::from)?;
+            .body(serde_json::to_vec(&body)?);
+        let mut rq = teams_proto::reqlog::Req::begin_str(&Method::POST, &target, 1);
+        let resp = rq.send(req).await.map_err(teams_proto::Error::from)?;
         let status = resp.status().as_u16();
-        let text = resp.text().await.map_err(teams_proto::Error::from)?;
+        let text = rq.text(resp).await.map_err(teams_proto::Error::from)?;
         // The body holds our skypetoken: the observer sees no request body.
         self.observe(
             "recorder_command",

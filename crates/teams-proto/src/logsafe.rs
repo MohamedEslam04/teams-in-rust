@@ -54,9 +54,12 @@ pub fn host(host: &str) -> String {
 /// the few others the app talks to. Any other host is a link from a message or a web page, and
 /// its path is not logged.
 pub fn is_service_host(host: &str) -> bool {
-    const KNOWN: [&str; 12] = [
+    const KNOWN: [&str; 15] = [
         "microsoft.com",
         "microsoftonline.com",
+        "cloud.microsoft",
+        "yammer.com",
+        "onenote.com",
         "office.com",
         "office365.com",
         "office.net",
@@ -424,6 +427,7 @@ mod tests {
         assert!(is_service_host("graph.microsoft.com"));
         assert!(is_service_host("eu-api.asm.skype.com"));
         assert!(is_service_host("teams.microsoft.com"));
+        assert!(is_service_host("gateway-eu.az.relay.teams.cloud.microsoft"));
         assert!(!is_service_host("evilmicrosoft.com"));
         assert!(!is_service_host("example.org"));
     }

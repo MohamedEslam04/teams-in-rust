@@ -370,11 +370,9 @@ fn release(o: &'static Original, kind: Kind, ok: bool) {
 
 /// One GET of a file, checked on the way (the reply, then the size as it arrives).
 async fn fetch(client: &reqwest::Client, o: &Original, kind: Kind) -> Result<Vec<u8>, String> {
-    let mut reply = client
-        .get(o.url(kind))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    let url = o.url(kind);
+    let mut rq = teams_proto::reqlog::Req::begin_str(&reqwest::Method::GET, &url, 1);
+    let mut reply = rq.send(client.get(&url)).await.map_err(|e| e.to_string())?;
     let content_type = reply
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -394,6 +392,7 @@ async fn fetch(client: &reqwest::Client, o: &Original, kind: Kind) -> Result<Vec
         }
         body.extend_from_slice(&chunk);
     }
+    rq.done(Some(body.len()));
     Ok(body)
 }
 
