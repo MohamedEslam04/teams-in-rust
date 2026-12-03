@@ -79,14 +79,9 @@ struct Listener {
 /// While another process holds the lock and its socket does not answer (it may be starting, or
 /// shutting down for an account switch), this tries again for up to `wait`. The lock coming free
 /// makes this process the primary one. Running out of time is a `TimedOut` error: starting a
-/// second engine on the same data is worse than not starting.
-pub fn acquire(data_dir: &Path, wait: Duration) -> io::Result<Acquired> {
-    acquire_link(data_dir, wait, None)
-}
-
-/// [`acquire`] for a launch that was given a Teams link: a running owner is handed `link` (a URL)
-/// along with the request to raise its window.
-pub fn acquire_link(data_dir: &Path, wait: Duration, link: Option<&str>) -> io::Result<Acquired> {
+/// second engine on the same data is worse than not starting. `link` is a Teams link (a URL) the
+/// launch was given: a running owner is handed it along with the request to raise its window.
+pub fn acquire(data_dir: &Path, wait: Duration, link: Option<&str>) -> io::Result<Acquired> {
     acquire_with(data_dir, runtime_dir().as_deref(), wait, link)
 }
 

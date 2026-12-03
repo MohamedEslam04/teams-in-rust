@@ -1213,7 +1213,7 @@ fn single_instance(link: Option<&str>) -> std::io::Result<Option<instance::Acqui
         return Ok(None);
     }
     let paths = session::Paths::new().map_err(|e| std::io::Error::other(e.to_string()))?;
-    instance::acquire_link(&paths.data_dir, instance::WAIT, link).map(Some)
+    instance::acquire(&paths.data_dir, instance::WAIT, link).map(Some)
 }
 
 #[cfg(test)]
