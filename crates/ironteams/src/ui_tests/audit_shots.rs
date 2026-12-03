@@ -551,13 +551,17 @@ fn reset(app: &AppWindow) {
     s.set_view_mode("gallery".into());
     s.set_phase("".into());
     app.global::<VideoFxStore>().set_open(false);
-    app.global::<CallChatStore>().set_open(false);
+    let cc = app.global::<CallChatStore>();
+    cc.set_open(false);
+    cc.set_toast_name("".into());
+    cc.set_toast_text("".into());
     let hs = app.global::<CallHealthStore>();
     hs.set_unstable(false);
     let d = app.global::<DirectCallStore>();
     d.set_incoming_open(false);
     d.set_incoming_shown(true);
     d.set_incoming_waiting(false);
+    d.set_incoming_status("".into());
     d.set_outgoing_open(false);
     let p = app.global::<PeopleStore>();
     p.set_card_open(false);
