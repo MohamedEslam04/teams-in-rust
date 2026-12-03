@@ -2,9 +2,12 @@
 //! and turns card rows into Slint rows (plan 8.4, 8.8).
 
 use super::{UiHandle, img, model, model_sync, msg, post_blocks, rgb, row_fingerprint, styled};
-use crate::lists_data::{CardCellData, CardRowData, PostData, PostThreadData, ReplierData};
+use crate::lists_data::{
+    CardCellData, CardInputData, CardRowData, PostData, PostThreadData, ReplierData,
+};
 use crate::{
-    AppWindow, CardButton, CardCell, CardRow, ChannelStore, Msg, PostAuthor, PostItem, Replier,
+    AppWindow, CardButton, CardCell, CardChoice, CardRow, ChannelStore, Msg, PostAuthor, PostItem,
+    Replier,
 };
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
@@ -39,6 +42,14 @@ pub(super) fn card_rows(rows: Vec<CardRowData>) -> ModelRc<CardRow> {
         rows.into_iter()
             .map(|r| {
                 let (image, has_img) = img(&r.pixels);
+                let input = r.input.unwrap_or(CardInputData {
+                    id: String::new(),
+                    placeholder: String::new(),
+                    value: String::new(),
+                    multi: false,
+                    multiline: false,
+                    choices: Vec::new(),
+                });
                 CardRow {
                     kind: r.kind.into(),
                     plain: r.text.clone().into(),
@@ -53,9 +64,10 @@ pub(super) fn card_rows(rows: Vec<CardRowData>) -> ModelRc<CardRow> {
                     buttons: model(
                         r.buttons
                             .into_iter()
-                            .map(|(title, url)| CardButton {
+                            .map(|(title, url, act)| CardButton {
                                 title: title.into(),
                                 url: url.into(),
+                                act,
                             })
                             .collect(),
                     ),
@@ -63,6 +75,21 @@ pub(super) fn card_rows(rows: Vec<CardRowData>) -> ModelRc<CardRow> {
                     has_img,
                     img_w: r.image_w,
                     img_h: r.image_h,
+                    input_id: input.id.into(),
+                    placeholder: input.placeholder.into(),
+                    value: input.value.into(),
+                    multi: input.multi,
+                    multiline: input.multiline,
+                    choices: model(
+                        input
+                            .choices
+                            .into_iter()
+                            .map(|c| CardChoice {
+                                title: c.title.into(),
+                                on: c.on,
+                            })
+                            .collect(),
+                    ),
                 }
             })
             .collect(),

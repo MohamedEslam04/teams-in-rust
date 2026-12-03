@@ -2104,9 +2104,170 @@ fn card_buttons_open_urls_in_the_browser_and_unsupported_actions_stay_disabled()
             .map(|l| rect(&l))
     );
     click(&first(&h.app, "Approve"));
-    assert_eq!(opened.borrow().len(), 1, "Action.Submit does nothing here");
+    assert_eq!(
+        opened.borrow().len(),
+        1,
+        "Action.Submit goes to the bot, not to the browser"
+    );
     let approve = first(&h.app, "Approve");
-    assert_eq!(approve.accessible_enabled(), Some(false));
+    assert_eq!(
+        approve.accessible_enabled(),
+        Some(true),
+        "Action.Submit can run now"
+    );
+}
+
+const POLL_BOT: &str = "28:demo-poll-bot";
+
+/// A poll in the notes chat, as a bot of the demo polls app sent it.
+fn poll_harness() -> Harness {
+    let store = Store::open_in_memory().unwrap();
+    demo::seed(&store, teams_proto::time::now_ms()).unwrap();
+    let cards = json!([{
+        "appId": "demo-polls",
+        "contentType": "application/vnd.microsoft.card.adaptive",
+        "content": {
+            "type": "AdaptiveCard",
+            "body": [
+                {"type": "TextBlock", "text": "Lunch?"},
+                {"type": "Input.ChoiceSet", "id": "vote", "choices": [
+                    {"title": "Pizza", "value": "Pizza"},
+                    {"title": "Falafel", "value": "Falafel"},
+                    {"title": "Salad", "value": "Salad"}]},
+            ],
+            "actions": [{"type": "Action.Execute", "title": "Vote", "verb": "vote",
+                         "data": {"poll": "p1"}}],
+        },
+    }]);
+    let mut r = row(
+        "3100",
+        None,
+        POLL_BOT,
+        "Polls",
+        "Lunch?",
+        json!({"c": cards.to_string()}),
+    );
+    r.conversation_id = "48:notes".into();
+    store.upsert_message(&r).unwrap();
+    let h = Harness::with_store(store);
+    h.select(NOTES);
+    h
+}
+
+fn poll_message(h: &Harness) -> crate::Msg {
+    h.app
+        .get_messages()
+        .iter()
+        .find(|m| m.id == "3100")
+        .expect("the poll")
+}
+
+fn card_cmd(h: &Harness, c: crate::backend::ComposerAppsCmd) {
+    h.runner()(Cmd::ComposerApps(c));
+}
+
+#[test]
+fn a_poll_card_draws_its_choices_and_a_click_marks_one() {
+    let h = poll_harness();
+    let kinds: Vec<String> = poll_message(&h)
+        .card
+        .iter()
+        .map(|r| r.kind.to_string())
+        .collect();
+    assert_eq!(kinds, ["text", "choice", "actions"]);
+    let on = |h: &Harness| -> Vec<bool> {
+        poll_message(h)
+            .card
+            .row_data(1)
+            .unwrap()
+            .choices
+            .iter()
+            .map(|c| c.on)
+            .collect()
+    };
+    assert_eq!(on(&h), [false, false, false]);
+    let vote = poll_message(&h)
+        .card
+        .row_data(2)
+        .unwrap()
+        .buttons
+        .row_data(0)
+        .unwrap();
+    assert!(vote.act && vote.url.is_empty(), "a button for the bot");
+
+    card_cmd(
+        &h,
+        crate::backend::ComposerAppsCmd::CardPick {
+            key: "3100".into(),
+            id: "vote".into(),
+            index: 1,
+        },
+    );
+    assert_eq!(on(&h), [false, true, false], "a radio: one at a time");
+    card_cmd(
+        &h,
+        crate::backend::ComposerAppsCmd::CardPick {
+            key: "3100".into(),
+            id: "vote".into(),
+            index: 2,
+        },
+    );
+    assert_eq!(on(&h), [false, false, true]);
+}
+
+#[test]
+fn voting_goes_to_the_bot_and_its_answer_replaces_the_card() {
+    let h = poll_harness();
+    card_cmd(
+        &h,
+        crate::backend::ComposerAppsCmd::CardPick {
+            key: "3100".into(),
+            id: "vote".into(),
+            index: 0,
+        },
+    );
+    card_cmd(
+        &h,
+        crate::backend::ComposerAppsCmd::CardAct {
+            key: "3100".into(),
+            row: 2,
+            button: 0,
+        },
+    );
+    let card = poll_message(&h).card;
+    let texts: Vec<String> = card.iter().map(|r| r.plain.to_string()).collect();
+    assert_eq!(texts, ["Thanks for voting", "Your vote: Pizza"]);
+}
+
+#[test]
+fn an_empty_answer_leaves_the_card_as_it_is() {
+    let (h, _) = card_harness();
+    // The release card's sender is a bot, but nothing of the demo apps answers its button.
+    let before = h
+        .app
+        .get_messages()
+        .iter()
+        .find(|m| m.id == "3000")
+        .unwrap()
+        .card
+        .row_count();
+    card_cmd(
+        &h,
+        crate::backend::ComposerAppsCmd::CardAct {
+            key: "3000".into(),
+            row: 5,
+            button: 1,
+        },
+    );
+    let after = h
+        .app
+        .get_messages()
+        .iter()
+        .find(|m| m.id == "3000")
+        .unwrap()
+        .card
+        .row_count();
+    assert_eq!(before, after, "an empty answer leaves the card as it is");
 }
 
 #[test]

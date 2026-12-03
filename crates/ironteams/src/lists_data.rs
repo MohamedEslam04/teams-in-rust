@@ -14,10 +14,29 @@ pub struct CardCellData {
     pub pixels: Option<Pixels>,
 }
 
+/// One choice of a card's choice set or toggle, and whether it is chosen.
+#[derive(Clone, Hash)]
+pub struct CardChoiceData {
+    pub title: String,
+    pub on: bool,
+}
+
+/// The input an `input` row draws (see `teams_proto::chat_card::Input`), with the value it holds now.
+#[derive(Clone, Hash)]
+pub struct CardInputData {
+    pub id: String,
+    pub placeholder: String,
+    pub value: String,
+    pub multi: bool,
+    pub multiline: bool,
+    pub choices: Vec<CardChoiceData>,
+}
+
 /// One row of a drawn Adaptive Card (see `teams_proto::chat_card`).
 #[derive(Clone)]
 pub struct CardRowData {
-    /// `text`, `fact`, `columns`, `image`, `actions` or `banner`.
+    /// `text`, `fact`, `columns`, `image`, `actions`, `banner`, or `text-input`, `choice` or
+    /// `toggle` (an input: `label` over its `input`).
     pub kind: &'static str,
     /// Markdown.
     pub text: String,
@@ -28,8 +47,10 @@ pub struct CardRowData {
     pub tone: &'static str,
     pub band: &'static str,
     pub cells: Vec<CardCellData>,
-    /// `(title, url)`; an empty url is a button that cannot run.
-    pub buttons: Vec<(String, String)>,
+    /// `(title, url, invokes)`: a link, or a button that goes to the bot (`Action.Submit`,
+    /// `Action.Execute`); with neither it cannot run.
+    pub buttons: Vec<(String, String, bool)>,
+    pub input: Option<CardInputData>,
     pub pixels: Option<Pixels>,
     pub image_w: f32,
     pub image_h: f32,

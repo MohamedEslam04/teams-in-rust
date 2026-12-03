@@ -7,6 +7,8 @@ import { Icon, IconButton } from "../atoms/widgets.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { SearchBox } from "../atoms/search_box.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { CardRow } from "../tokens/types.slint";
+import { CardView } from "../molecules/card_view.slint";
 
 // One line of the command list: an app's name (header) or one of its commands.
 export struct CaCommand {
@@ -48,6 +50,11 @@ export global ComposerApps {
     in property <[CaResult]> results;
     in property <[CaCard]> cards;
     in property <string> note;
+    // The card form of an action command's task module (empty title: none) and its rows.
+    in property <string> form-title;
+    in property <[CardRow]> form-rows;
+    // The previewed message waiting for Send or Edit (empty: none).
+    in property <string> preview-title;
     in-out property <string> query;
     callback command(string, string);
 }
@@ -180,7 +187,7 @@ export component ComposerAppsOverlay inherits Rectangle {
                 }
 
                 // The command list.
-                if ComposerApps.command-key == "": VerticalLayout {
+                if ComposerApps.command-key == "" && ComposerApps.form-title == "" && ComposerApps.preview-title == "": VerticalLayout {
                     spacing: 4px;
                     vertical-stretch: 1;
                     if ComposerApps.loading: Text { text: "Looking for the apps in this chat…"; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
@@ -239,8 +246,52 @@ export component ComposerAppsOverlay inherits Rectangle {
                     }
                 }
 
+                // The card form of an action command: its inputs and submit button are the card's.
+                if ComposerApps.form-title != "": VerticalLayout {
+                    spacing: 8px;
+                    vertical-stretch: 1;
+                    Text { text: ComposerApps.form-title; color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 600; wrap: word-wrap; }
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-height: formcard.preferred-height;
+                        formcard := VerticalLayout {
+                            alignment: start;
+                            CardView { key: "task"; rows: ComposerApps.form-rows; }
+                        }
+                    }
+                    Button { variant: ButtonVariant.kit;
+                        label: "Cancel form";
+                        clicked => { ComposerApps.command("dismiss", ""); }
+                    }
+                }
+
+                // A message the app previewed: Send posts it through the app, Edit asks for the form again.
+                if ComposerApps.preview-title != "" && ComposerApps.form-title == "": VerticalLayout {
+                    spacing: 8px;
+                    vertical-stretch: 1;
+                    Text { text: "Preview of your message"; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; font-weight: 600; }
+                    Text { text: ComposerApps.preview-title; color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 600; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Button { variant: ButtonVariant.kit;
+                            label: "Send preview";
+                            clicked => { ComposerApps.command("preview-send", ""); }
+                        }
+                        Button { variant: ButtonVariant.kit;
+                            label: "Edit preview";
+                            clicked => { ComposerApps.command("preview-edit", ""); }
+                        }
+                        Button { variant: ButtonVariant.kit;
+                            label: "Discard preview";
+                            clicked => { ComposerApps.command("dismiss", ""); }
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+
                 // A search command: the query box and its results.
-                if ComposerApps.command-key != "": VerticalLayout {
+                if ComposerApps.command-key != "" && ComposerApps.form-title == "" && ComposerApps.preview-title == "": VerticalLayout {
                     spacing: 8px;
                     vertical-stretch: 1;
                     SearchBox {

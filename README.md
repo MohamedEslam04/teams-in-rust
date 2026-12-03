@@ -122,8 +122,11 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     shortcut (`flex`, `(flex)`)
   - a message's right-click menu also has Copy image, Open in Browser, Download and Share for its
     pictures, and Open file, Download file, Copy file link and Share file for its files
-  - bot and workflow cards (Adaptive Cards), and the composer's apps: message extension search,
-    action commands (their page opens in the web host) and sending the resulting cards
+  - bot and workflow cards (Adaptive Cards) with their inputs (text, choice sets, switches) and
+    buttons that go back to the bot (a poll's Vote, an approval's Approve and Reject), and the
+    composer's apps: message extension search, action commands (their page, or their card form,
+    opens in the web host or in the picker; a previewed message is sent through its app) and
+    sending the resulting cards. Not tried against a live bot yet
   - Arabic, English and mixed-direction text, each line of a message in its own direction, kept in
     the sent message so Teams shows it the same way; in the composer, the arrow keys move visually
     in an Arabic line, Home and End go to the start and end of the line and Ctrl+Home and Ctrl+End

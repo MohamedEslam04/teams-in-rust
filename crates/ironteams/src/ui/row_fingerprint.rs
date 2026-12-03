@@ -206,11 +206,12 @@ fn card_row(h: &mut impl Hasher, r: &CardRowData) {
         band,
         cells,
         buttons,
+        input,
         pixels: px,
         image_w,
         image_h,
     } = r;
-    (kind, text, label, bold, subtle, tone, band, buttons).hash(h);
+    (kind, text, label, bold, subtle, tone, band, buttons, input).hash(h);
     float(h, *size);
     float(h, *image_w);
     float(h, *image_h);
