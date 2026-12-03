@@ -10,7 +10,7 @@
 //! - `sip:` is a person's address: it is read as a call link to them, which opens their chat
 //!   (Call is one press away; a link never rings anyone by itself);
 //! - the app's own `kelma-media:` and `kelma-file:` links play a voice message or a video, and open
-//!   a file card.
+//!   a file card; `kelma-loop:` opens a Loop component in the Loop view.
 //!
 //! Nothing is registered with the operating system for `tel:`, `sip:` or `mailto:`: only a link
 //! inside a message is acted on. Logs carry the kind only, never the link, number or address.
@@ -26,6 +26,8 @@ pub(super) enum Kind<'a> {
     Media(&'a str),
     /// `kelma-file:<chip>`.
     File(&'a str),
+    /// `kelma-loop:<component>`.
+    Loop(&'a str),
     /// A Teams link the router reads.
     Teams,
     /// Any other web link.
@@ -46,6 +48,9 @@ pub(super) fn kind(url: &str) -> Kind<'_> {
     }
     if let Some(chip) = url.strip_prefix("kelma-file:") {
         return Kind::File(chip);
+    }
+    if let Some(component) = url.strip_prefix("kelma-loop:") {
+        return Kind::Loop(component);
     }
     let lower = url.trim_start().to_ascii_lowercase();
     if lower.starts_with("https://") || lower.starts_with("http://") {
@@ -82,6 +87,7 @@ impl Engine {
         match kind(url) {
             Kind::Media(media) => self.play_media(media).await?,
             Kind::File(chip) => self.open_file_chip(chip).await,
+            Kind::Loop(component) => self.open_loop(component),
             // Boxed: a link to a message reaches `handle` again through the thread it opens.
             Kind::Teams => Box::pin(self.open_link(url)).await?,
             Kind::Web | Kind::Mail => {
@@ -124,6 +130,14 @@ mod tests {
             Kind::Web
         );
         assert_eq!(kind("HTTPS://Example.com"), Kind::Web);
+    }
+
+    #[test]
+    fn a_loop_component_link_is_the_apps_own() {
+        assert_eq!(
+            kind("kelma-loop:https://contoso.sharepoint.com/:fl:/g/x"),
+            Kind::Loop("https://contoso.sharepoint.com/:fl:/g/x")
+        );
     }
 
     #[test]

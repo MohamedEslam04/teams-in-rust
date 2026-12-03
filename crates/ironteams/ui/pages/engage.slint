@@ -1,12 +1,15 @@
-// Viva Engage communities: the read-only feed of one community. Everything shown comes from the
-// `EngageStore` global, filled by `src/ui/engage.rs`. Posting, replying and liking are drawn but
-// disabled: the backend has no command that writes (plan S3.2, storyline posts are BLOCKED).
+// Viva Engage communities: the feed of one community, where the user posts, replies and likes.
+// Everything shown comes from the `EngageStore` global, filled by `src/ui/engage.rs`; the writes go
+// to `backend/engage.rs` as commands and show at once (a post as "Posting…"), taken back with a
+// notice when Engage refuses. The Storyline tab reuses `EngagePostCard` without `writable`, so its
+// Like and Reply stay disabled (storyline posts are BLOCKED, plan T2.9).
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
 import { IconButton } from "../atoms/widgets.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { SkeletonList, Spinner } from "../tokens/motion.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
+import { Field, FieldVariant } from "../atoms/field.slint";
 
 export struct EPost {
     id: string,
@@ -20,6 +23,10 @@ export struct EPost {
     url: string,
     // A reply whose original post is not in the loaded pages.
     reply: bool,
+    // I like it.
+    liked: bool,
+    // Mine, still being posted.
+    pending: bool,
 }
 
 // Text size multiplier. Until `Theme.font-scale` lands this is the one place to switch it on.
@@ -37,7 +44,15 @@ export global EngageStore {
     in property <bool> more;
     in property <bool> loading;
     in property <string> error;
-    // (name, argument): open, refresh, older, close, open-web. See `backend/engage.rs`.
+    // Why the last post, reply or like was taken back.
+    in property <string> notice;
+    // The "Start a post" box.
+    in-out property <string> draft;
+    // The post whose reply box is open ("" for none), and the reply being typed.
+    in-out property <string> reply-to;
+    in-out property <string> reply-text;
+    // (name, argument): open, refresh, older, close, open-web, post (text), reply (post id,
+    // U+001F, text), like (post id). See `backend/engage.rs`.
     callback command(string, string);
 }
 
@@ -65,6 +80,17 @@ component Disabled inherits Rectangle {
 
 export component EngagePostCard inherits Rectangle {
     in property <EPost> p;
+    // Like and Reply work (the community feed); otherwise they are drawn disabled (Storyline).
+    in property <bool> writable: false;
+    function send-reply() {
+        if EngageStore.reply-text != "" {
+            // Emptied before sending: a refusal puts the text back only into an empty box.
+            let text = EngageStore.reply-text;
+            EngageStore.reply-text = "";
+            EngageStore.reply-to = "";
+            EngageStore.command("reply", root.p.id + "\u{1f}" + text);
+        }
+    }
     height: lay.preferred-height;
     border-radius: Theme.radius;
     background: Theme.surface;
@@ -86,7 +112,7 @@ export component EngagePostCard inherits Rectangle {
                     font-weight: 600;
                     overflow: elide;
                 }
-                Text { text: root.p.reply ? "replied · " + root.p.time : root.p.time; color: Theme.fg-subtle; font-size: 11px * EngageType.scale; vertical-alignment: center; }
+                Text { text: root.p.pending ? "Posting…" : root.p.reply ? "replied · " + root.p.time : root.p.time; color: Theme.fg-subtle; font-size: 11px * EngageType.scale; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
             }
             if root.p.text != "": Text {
@@ -101,8 +127,21 @@ export component EngagePostCard inherits Rectangle {
                 Text { text: root.p.replies == 1 ? "1 reply" : root.p.replies + " replies"; color: Theme.fg-subtle; font-size: 11px * EngageType.scale; vertical-alignment: center; }
                 if root.p.attachments > 0: Text { text: root.p.attachments == 1 ? "1 attachment" : root.p.attachments + " attachments"; color: Theme.fg-subtle; font-size: 11px * EngageType.scale; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
-                Disabled { label: "Like"; }
-                Disabled { label: "Reply"; }
+                if !root.writable: Disabled { label: "Like"; }
+                if !root.writable: Disabled { label: "Reply"; }
+                if root.writable: Button {
+                    variant: ButtonVariant.toggle;
+                    label: "Like";
+                    active: root.p.liked;
+                    enabled: !root.p.pending;
+                    clicked => { EngageStore.command("like", root.p.id); }
+                }
+                if root.writable: Button {
+                    variant: ButtonVariant.subtle;
+                    label: "Reply";
+                    enabled: !root.p.pending;
+                    clicked => { EngageStore.reply-to = root.p.id; }
+                }
                 if root.p.url != "": Text {
                     text: "Open in browser";
                     color: Theme.accent;
@@ -114,6 +153,29 @@ export component EngagePostCard inherits Rectangle {
                     TouchArea { mouse-cursor: pointer; clicked => { EngageStore.command("open-web", root.p.url); } }
                 }
             }
+            if root.writable && EngageStore.reply-to == root.p.id: HorizontalLayout {
+                spacing: 8px;
+                Field {
+                    variant: FieldVariant.bare;
+                    placeholder: "Write a reply";
+                    text <=> EngageStore.reply-text;
+                    autofocus: true;
+                    horizontal-stretch: 1;
+                    accepted => { root.send-reply(); }
+                }
+                Button {
+                    variant: ButtonVariant.dialog;
+                    label: "Send reply";
+                    primary: true;
+                    enabled: EngageStore.reply-text != "";
+                    clicked => { root.send-reply(); }
+                }
+                Button {
+                    variant: ButtonVariant.subtle;
+                    label: "Cancel";
+                    clicked => { EngageStore.reply-to = ""; }
+                }
+            }
         }
     }
 }
@@ -121,6 +183,14 @@ export component EngagePostCard inherits Rectangle {
 // The feed, drawn over the area right of the rail.
 export component EngageView inherits Rectangle {
     background: Theme.main;
+    function post() {
+        if EngageStore.draft != "" && EngageStore.community != "" {
+            // Emptied before sending: a refusal puts the text back only into an empty box.
+            let text = EngageStore.draft;
+            EngageStore.draft = "";
+            EngageStore.command("post", text);
+        }
+    }
     TouchArea { }
     VerticalLayout {
         padding: 16px;
@@ -148,19 +218,44 @@ export component EngageView inherits Rectangle {
                 clicked => { EngageStore.open = false; EngageStore.command("close", ""); }
             }
         }
-        // The write controls, disabled.
+        // A new post: shown at once, sent to the open community.
         Rectangle {
-            height: 44px;
+            height: 48px;
             border-radius: Theme.radius;
             background: Theme.surface;
             HorizontalLayout {
-                padding-left: 14px;
+                padding-left: 10px;
                 padding-right: 10px;
-                spacing: 12px;
-                Text { text: "Start a post"; color: Theme.fg-subtle; font-size: 13px * EngageType.scale; vertical-alignment: center; horizontal-stretch: 1; }
-                Text { text: "Posting is not available yet"; color: Theme.fg-subtle; font-size: 12px * EngageType.scale; vertical-alignment: center; }
-                VerticalLayout { alignment: center; Button { variant: ButtonVariant.dialog; label: "Post"; enabled: false; } }
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Field {
+                        variant: FieldVariant.bare;
+                        placeholder: "Start a post";
+                        text <=> EngageStore.draft;
+                        accepted => { root.post(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        variant: ButtonVariant.dialog;
+                        label: "Post";
+                        primary: true;
+                        enabled: EngageStore.draft != "" && EngageStore.community != "";
+                        clicked => { root.post(); }
+                    }
+                }
             }
+        }
+        if EngageStore.notice != "": Text {
+            text: EngageStore.notice;
+            color: Theme.danger-text;
+            font-size: 12px * EngageType.scale;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-label: "Notice: " + EngageStore.notice;
         }
         ScrollView {
             vertical-stretch: 1;
@@ -195,7 +290,7 @@ export component EngageView inherits Rectangle {
                     accessible-role: text;
                     accessible-label: "No posts yet";
                 }
-                for p in EngageStore.posts: EngagePostCard { p: p; }
+                for p in EngageStore.posts: EngagePostCard { p: p; writable: true; }
                 if EngageStore.loading && EngageStore.posts.length > 0: HorizontalLayout {
                     spacing: 8px;
                     alignment: start;

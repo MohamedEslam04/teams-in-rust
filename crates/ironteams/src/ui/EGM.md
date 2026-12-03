@@ -101,6 +101,7 @@ Files:
 - `[call.rs:wire]` pub fn wire(&AppWindow) sets is_meeting_chat and pin callbacks, camera_available, slot_videos, reactions model, and starts the 150 ms menu watch timer
 - `[call_direct.rs:UiHandle::call_incoming_shown]` pub fn(&self, bool); sets DirectCallStore.incoming_shown (the engine hides the in-window incoming toast while the call rings on the desktop card); `call_incoming` with open == false resets it to true
 - `[engage.rs:UiHandle::engage_store]` pub fn(&self, d:EngageData) - replaces Engage feed
+- `[engage.rs:UiHandle::engage_restore]` pub fn(&self, undo:Undo) - puts a refused post's text back in `EngageStore.draft`, or a refused reply's in `reply-to`/`reply-text`, only when that box is empty
 - `[people.rs:UiHandle::pinned]` pub fn(&self,Vec<PinnedData>)
 - `[call.rs:UiHandle::call_state]` pub fn call_state(&self, CallData, HashMap<String, Pixels>) replaces everything the call window shows
 - `[engage.rs:UiHandle::storyline]` pub fn(&self, d:StorylineData) - fills StorylineStore, unknown counts = -1

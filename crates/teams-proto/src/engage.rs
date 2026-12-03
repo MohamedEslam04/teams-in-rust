@@ -1,5 +1,9 @@
 //! Viva Engage (Yammer): Communities and storyline posts, over `api.yammer.com` with the
-//! `Audience::Yammer` token. Communities are read-only here.
+//! `Audience::Yammer` token. Communities are read, and written (post, reply, like) through the
+//! Yammer REST API's own message calls: `POST messages.json` with `group_id` (a post) or
+//! `replied_to_id` (a reply), and `POST` / `DELETE messages/liked_by/current.json` (like,
+//! unlike). The writes are UNVERIFIED: built from the public Yammer REST reference and checked
+//! only against request-shape tests, never sent live (docs/protocol.md, Viva Engage).
 
 use crate::broker::Audience;
 use crate::client::Client;
@@ -45,6 +49,9 @@ pub struct EngagePost {
     /// 0 when the answer carries no thread statistics.
     pub thread_messages: u32,
     pub web_url: String,
+    /// I like it: the answer's `meta.current_user_id` is among `liked_by.names` (UNVERIFIED that
+    /// Engage always lists the viewer there).
+    pub liked_by_me: bool,
 }
 
 /// Yammer writes times as `2026/09/20 08:53:00 +0000`.
@@ -137,6 +144,16 @@ pub fn parse_feed(v: &Value) -> Vec<EngagePost> {
             .and_then(|r| r.pointer("/stats/updates").and_then(Value::as_u64))
             .unwrap_or(0) as u32
     };
+    let me = v.pointer("/meta/current_user_id").and_then(Value::as_u64);
+    let liked_by_me = |m: &Value| {
+        me.is_some_and(|me| {
+            m.pointer("/liked_by/names")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .any(|n| n.get("user_id").and_then(Value::as_u64) == Some(me))
+        })
+    };
     v.get("messages")
         .and_then(Value::as_array)
         .into_iter()
@@ -180,6 +197,7 @@ pub fn parse_feed(v: &Value) -> Vec<EngagePost> {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_string(),
+                liked_by_me: liked_by_me(m),
             })
         })
         .collect()
@@ -232,6 +250,51 @@ pub fn engage_user_posts_url(user_id: u64, limit: u32) -> String {
 /// Not verified live (a storyline post is public to the company).
 pub fn storyline_body(text: &str) -> Value {
     json!({"body": text, "is_storyline_post": true})
+}
+
+/// One write to Viva Engage: what is sent, built (and refused) before any request goes out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EngageWrite {
+    pub method: Method,
+    pub url: String,
+    pub body: Option<Value>,
+}
+
+fn message_write(text: &str, field: &str, id: u64) -> Result<EngageWrite> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(Error::Protocol("an Engage message needs text".into()));
+    }
+    if id == 0 {
+        return Err(Error::Protocol(format!(
+            "an Engage message needs a {field}"
+        )));
+    }
+    Ok(EngageWrite {
+        method: Method::POST,
+        url: format!("{YAMMER_V1}/messages.json"),
+        body: Some(json!({"body": text, field: id})),
+    })
+}
+
+/// A new post in community `community_id` (UNVERIFIED). A post always names its community:
+/// without `group_id` the REST API may put it in All Company.
+pub fn post_write(community_id: u64, text: &str) -> Result<EngageWrite> {
+    message_write(text, "group_id", community_id)
+}
+
+/// A reply to message `replied_to` (UNVERIFIED): it joins that message's thread and community.
+pub fn reply_write(replied_to: u64, text: &str) -> Result<EngageWrite> {
+    message_write(text, "replied_to_id", replied_to)
+}
+
+/// Like (`POST`) or unlike (`DELETE`) message `message_id` as the signed-in user (UNVERIFIED).
+pub fn like_write(message_id: u64, like: bool) -> EngageWrite {
+    EngageWrite {
+        method: if like { Method::POST } else { Method::DELETE },
+        url: format!("{YAMMER_V1}/messages/liked_by/current.json?message_id={message_id}"),
+        body: None,
+    }
 }
 
 /// The Viva Engage GraphQL endpoint (the web app's `hosts.graphql`).
@@ -352,6 +415,42 @@ impl Client {
             )
             .await?;
         Ok(parse_feed(&v))
+    }
+
+    async fn engage_write(&self, context: &'static str, w: EngageWrite) -> Result<Value> {
+        self.json_as(
+            context,
+            &Audience::Yammer,
+            w.method,
+            &w.url,
+            w.body.as_ref(),
+        )
+        .await
+    }
+
+    /// Posts `text` to a community (UNVERIFIED, see the module docs). Returns the new post as
+    /// the answer lists it.
+    pub async fn community_post(&self, community_id: u64, text: &str) -> Result<Vec<EngagePost>> {
+        let v = self
+            .engage_write("community post", post_write(community_id, text)?)
+            .await?;
+        Ok(parse_feed(&v))
+    }
+
+    /// Replies `text` to message `replied_to` (UNVERIFIED). Returns the reply as the answer lists
+    /// it.
+    pub async fn community_reply(&self, replied_to: u64, text: &str) -> Result<Vec<EngagePost>> {
+        let v = self
+            .engage_write("community reply", reply_write(replied_to, text)?)
+            .await?;
+        Ok(parse_feed(&v))
+    }
+
+    /// Likes or unlikes a message (UNVERIFIED).
+    pub async fn engage_like(&self, message_id: u64, like: bool) -> Result<()> {
+        self.engage_write("engage like", like_write(message_id, like))
+            .await
+            .map(drop)
     }
 
     /// What the viewer may do with their storyline. Read only: one GraphQL query.
@@ -527,6 +626,65 @@ mod tests {
                 .contains("PersistedQueryNotFound")
         );
         assert!(parse_storyline_settings(&json!({"data": {}})).is_err());
+    }
+
+    #[test]
+    fn a_feed_says_which_posts_i_liked() {
+        let posts = parse_feed(&json!({
+            "messages": [
+                {"id": 5, "liked_by": {"count": 2, "names": [{"user_id": 9}, {"user_id": 4}]}},
+                {"id": 6, "liked_by": {"count": 1, "names": [{"user_id": 9}]}},
+                {"id": 7}
+            ],
+            "meta": {"current_user_id": 4}
+        }));
+        assert_eq!(
+            posts.iter().map(|p| p.liked_by_me).collect::<Vec<_>>(),
+            [true, false, false]
+        );
+        // No current user in the answer: nothing is marked.
+        let posts = parse_feed(&json!({
+            "messages": [{"id": 5, "liked_by": {"count": 1, "names": [{"user_id": 4}]}}]
+        }));
+        assert!(!posts[0].liked_by_me);
+    }
+
+    #[test]
+    fn a_community_post_names_its_community() {
+        let w = post_write(42, "  Hello all  ").unwrap();
+        assert_eq!(w.method, Method::POST);
+        assert_eq!(w.url, "https://api.yammer.com/api/v1/messages.json");
+        assert_eq!(w.body, Some(json!({"body": "Hello all", "group_id": 42})));
+        // Never a post without a community: that could land in All Company.
+        assert!(post_write(0, "hi").is_err());
+        assert!(post_write(42, " \n ").is_err());
+    }
+
+    #[test]
+    fn a_reply_names_the_post_it_answers() {
+        let w = reply_write(77, "Thanks!").unwrap();
+        assert_eq!(w.method, Method::POST);
+        assert_eq!(w.url, "https://api.yammer.com/api/v1/messages.json");
+        assert_eq!(
+            w.body,
+            Some(json!({"body": "Thanks!", "replied_to_id": 77}))
+        );
+        assert!(reply_write(0, "hi").is_err());
+        assert!(reply_write(77, "").is_err());
+    }
+
+    #[test]
+    fn like_and_unlike_are_one_url_with_two_methods() {
+        let like = like_write(77, true);
+        assert_eq!(like.method, Method::POST);
+        assert_eq!(
+            like.url,
+            "https://api.yammer.com/api/v1/messages/liked_by/current.json?message_id=77"
+        );
+        assert_eq!(like.body, None);
+        let unlike = like_write(77, false);
+        assert_eq!(unlike.method, Method::DELETE);
+        assert_eq!(unlike.url, like.url);
     }
 
     #[test]

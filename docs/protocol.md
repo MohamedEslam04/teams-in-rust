@@ -213,7 +213,37 @@ Loop component. The paragraph is sent as an ordinary `RichText/Html` message thr
 - Voting table: a table `Option | Votes`.
 
 The editor says so ("Sent as a formatted message: live Loop components need Microsoft Loop"), and
-so does the notice after sending. Received Loop components keep their `LoopCard`.
+so does the notice after sending.
+
+### Loop components: how Teams creates them, and how IronTeams opens them (2026-12-03)
+
+Read from the Teams web client's cached bundles (`teams-modular-packages` under
+`teams.public.onecdn.static.microsoft`) and the Loop app's (`res.cdn.office.net/fluid/prod/loop-app`);
+facts only, nothing was sent.
+
+- **Creation is client-side Fluid.** The compose box runs the Fluid Framework in the page: the
+  component lives in a detached in-memory container, and on send the ODSP driver attaches it with
+  `createNewFluidFile`, which uploads the container's *summary* to
+  `<site>/_api/v2.1/drives/<drive>/items/<parent>:/<name>.loop:/opStream/snapshots`
+  (`isWithSummaryUpload`, optionally with a share link in the same request,
+  `enableSingleRequestForShareLinkWithCreate`). The summary is the Loop runtime's own tree of
+  distributed data structures (Scriptor's document model), versioned with the Loop packages. There
+  is no server-side "create a Loop component" call for chat: the only server-side creation in the
+  bundle is meeting notes (`useServerSideNotesCreation`, `getOrCreateMeetingNotesViaService`).
+  IronTeams cannot produce that summary without running Microsoft's Loop runtime, so the composer
+  keeps sending the formatted message above. **Not built.**
+- **What a sent component looks like.** The message HTML marks it with one of the itemtypes
+  `http://schema.skype.com/FluidEmbedCard`, `FluidEmbedLink`, `FluidLink`, `FluidAutoEmbedLink`
+  (meeting notes: `FluidRecapChiclet`), with the component URL in the anchor's `href` or a
+  `fluid-url` attribute; cards use `application/vnd.microsoft.card.fluid` or
+  `application/vnd.microsoft.card.fluidEmbedCard`; the chat list preview is "Sent a Loop".
+- **Opening one (built).** A `LoopCard` opens the component live and editable in the Loop window
+  (`backend/appstore/loop_view.rs`): the web host loads the component URL with the web host
+  profile's sign-in, where Microsoft's own Loop page edits it. Only `*.sharepoint.com`,
+  `loop.cloud.microsoft`, `*.loop.cloud.microsoft` and `loop.microsoft.com` open there; a `.loop` /
+  `.fluid` file link gets `web=1` so it opens in the Loop app instead of downloading. "Open in
+  browser" on the card is the fallback. **UNVERIFIED live**: no Loop component was opened from
+  IronTeams yet; the web host profile must be signed in once.
 
 ## Files ✅ 2026-11-18
 
@@ -634,7 +664,16 @@ audience and was not needed. Muting a channel uses the chat `alerts` property of
 | Storyline tab card `GET users/by_email.json?email=<email>` (`Client::engage_user`) | first user of the array: `{id, full_name, stats{followers, following, updates}}`; the counts of the 1:1 chat's Storyline tab. Read only. From the public Yammer REST API, not captured from the Teams or Engage client | **UNVERIFIED**: not sent to any account |
 | Storyline tab posts `GET messages/from_user/<user id>.json?limit=<n>` (`Client::engage_user_posts`) | same shape as `messages/in_group` (`parse_feed`). It lists the person's posts, which may include community posts and not only storyline ones; the tab says "Recent Viva Engage posts". Read only | **UNVERIFIED**: not sent to any account |
 
-Communities are read-only in IronTeams; replying or reacting is not wired.
+| Community post `POST messages.json {"body": "<text>", "group_id": <community id>}` (`Client::community_post`, `engage::post_write`) | the public Yammer REST call for a post in a group; the answer is a feed (`parse_feed`) holding the new message. A post never goes out without `group_id` (an empty or 0 community is refused before sending), so it cannot land in All Company | **UNVERIFIED**: not sent to any account |
+| Community reply `POST messages.json {"body": "<text>", "replied_to_id": <message id>}` (`Client::community_reply`, `engage::reply_write`) | joins the replied message's thread and community; answer as above | **UNVERIFIED**: not sent |
+| Like / unlike `POST` / `DELETE messages/liked_by/current.json?message_id=<id>` (`Client::engage_like`, `engage::like_write`) | as the signed-in user; no body | **UNVERIFIED**: not sent |
+| Did I like it | `meta.current_user_id` of a feed answer among `liked_by.names[].user_id` (`EngagePost::liked_by_me`) | **UNVERIFIED**: `names` may list only the first few likers |
+
+Communities can be posted to, replied to and liked (optimistic in the UI, taken back with a notice
+when Engage refuses); the calls come from the public Yammer REST reference, not from a capture of
+the Engage client, which posts through GraphQL (`createGroupMessage`, see
+`docs/research/storyline.md`). Reactions other than Like, attachments, mentions and Teams free
+(consumer) Communities are not wired.
 
 ### Test team
 The writes ran against one private team created by `ironteams-cli team sandbox create`; its ids live

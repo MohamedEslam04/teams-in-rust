@@ -276,6 +276,15 @@ msgstr "فتح الارتباط"
 msgid "Open {} in Loop"
 msgstr "فتح {} في Loop"
 
+msgid "Open {}"
+msgstr "فتح {}"
+
+msgid "Open and edit"
+msgstr "فتح وتحرير"
+
+msgid "Open {} in the browser"
+msgstr "فتح {} في المتصفح"
+
 msgid "Opening a chat"
 msgstr "فتح دردشة"
 

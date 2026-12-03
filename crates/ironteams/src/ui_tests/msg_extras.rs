@@ -327,7 +327,7 @@ fn a_file_elsewhere_has_no_open_in_entry() {
 }
 
 #[test]
-fn a_loop_link_is_drawn_as_a_card_that_opens_in_loop() {
+fn a_loop_card_opens_the_live_component_here_and_in_the_browser_on_request() {
     let mut m = msg("m1", "our plan", false);
     m.loops = ModelRc::new(VecModel::from(vec![LoopCard {
         url: "https://loop.cloud.microsoft/p/abc".into(),
@@ -337,9 +337,20 @@ fn a_loop_link_is_drawn_as_a_card_that_opens_in_loop() {
     let opened = Log::default();
     let o = opened.clone();
     app.on_open_url(move |u| o.borrow_mut().push(u.to_string()));
-    assert!(has_label(&app, "Open in Loop"));
-    tap(&app, "Open Sprint plan in Loop");
-    assert_eq!(*opened.borrow(), ["https://loop.cloud.microsoft/p/abc"]);
+    assert!(has_label(&app, "Open and edit"));
+    // The card opens the live, editable component in IronTeams's Loop window.
+    tap(&app, "Open Sprint plan");
+    assert_eq!(
+        *opened.borrow(),
+        ["kelma-loop:https://loop.cloud.microsoft/p/abc"]
+    );
+    // Its "Open in browser" keeps the browser as the fallback.
+    tap(&app, "Open Sprint plan in the browser");
+    assert_eq!(
+        opened.borrow()[1],
+        "https://loop.cloud.microsoft/p/abc",
+        "the plain link goes to the browser"
+    );
 }
 
 #[test]
