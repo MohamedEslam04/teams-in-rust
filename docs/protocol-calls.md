@@ -1298,3 +1298,84 @@ Not built: "Don't allow attendees to unmute" and the attendee mic/camera switche
 meeting options service, `meetings/v1/options`, or per-attendee `attendeeAudioRestricted` states);
 reading the lock from the join answer (only conversation updates and our own Lock are read); the
 `removeParticipantFailure` callback is not shown (a refused HTTP request is).
+
+## Call settings: forwarding, also ring, unanswered, call group, delegates, voicemail (2026-12-03, everything UNVERIFIED live)
+
+Source: the Teams web client's code in the web host's cache (facts only), plus rusty-teams (MIT,
+`chatsvc/src/sound_settings.rs`), which reads its ringtones from the same aggregate answer. No
+request below has been sent to a tenant: the test account has no Teams Phone license, and calls
+are not allowed on the work account. Code: `crates/teams-proto/src/call_settings.rs`.
+
+All go to the middle tier (`{mt}` = `https://teams.microsoft.com/api/mt/<region>`) with the
+Teams (`api.spaces.skype.com`) token and the skypetoken, the pair `http::headers_for` sends to
+`teams.microsoft.com` (the voicemail write is the one the web client marks as needing the
+skypetoken too). `{me}` is my MRI, unencoded, as the web client builds it.
+
+| What | Request | Body |
+|---|---|---|
+| Read everything | `POST {mt}/beta/users/useraggregatesettings` | `{"voiceAdminSettings": true}`; answer `voiceAdminSettings.value` = `{callRedirectionSettings, electedSettings, delegationSettings, callGroupMembershipSettings, isEvEnabled, …}` (also `GET {mt}/beta/usersettings/{me}/voicesettings`, same object) |
+| Forwarding, also ring, unanswered, call group | `POST {mt}/beta/usersettings/{me}/callredirectionsettings` | the whole `callRedirectionSettings` |
+| Voicemail | `POST {mt}/beta/usersettings/{me}/voicemailsettings` | the `vm*` fields of `electedSettings` |
+| Add a delegate | `POST {mt}/beta/usersettings/{me}/delegate` | `{userMri, isActive: true, allowedActions: {makeCalls: true, receiveCalls: true, manageSettings: false}}` (the web client's default) |
+| Change a delegate | `PATCH {mt}/beta/usersettings/{me}/delegate/{mri}` | `{isActive, allowedActions}` |
+| Remove a delegate | `DELETE {mt}/beta/usersettings/{me}/delegate/{mri}` | none |
+
+`callRedirectionSettings`:
+
+- `callForwardingSettings` `{isEnabled, forwardingType: Immediate | Simultaneous, targetType:
+  Voicemail | SingleTarget | MyDelegates | Group | DoNothing, target, delaySeconds}`. Immediate
+  = "Forward my calls"; Simultaneous with `isEnabled` = "Also ring" (`delaySeconds` = ring them
+  after 0, 5, 10, 15 or 20 s); disabled = calls ring me. No `forwardingType` and enabled reads as
+  Immediate.
+- `unansweredCallSettings` `{isEnabled, targetType, target, delaySeconds (default 20), safeForward}`.
+  An empty object is Teams' default: voicemail after 20 s.
+- `callGroupDetails` `{callOrder: simultaneous | inOrder, targets: [mri or number], delaySeconds}`,
+  at most 25 people, in order only for 2 to 5 (else the web client switches to simultaneous).
+- `favoriteTargets` `{targets}` (the quick menu's recent targets, at most 3): kept as read.
+- A person target is an MRI (`8:orgid:…`; the web client tells people from numbers by that prefix);
+  a number is sent as typed without separators (the `+` E.164 form is assumed, UNVERIFIED).
+- A `DoNothing` target type is left out of the body, as the web client does.
+
+What the web client refuses before sending (`call_settings::check`): immediate forwarding with a
+delay or with the unanswered rule on (unless to delegates); also ringing voicemail; a
+`SingleTarget` without a target; unanswered to voicemail after 0 s; forwarding to delegates unless
+the unanswered rule is fully on (`isEnabled` and `safeForward`, a target other than delegates) or
+fully off (no type).
+
+`electedSettings` (voicemail): `vmEnabled`, `vmCallAnswerRule` (`RegularVoicemail`,
+`VoicemailWithTransferOption`, `PromptOnly`, `PromptOnlyWithTransfer`, `DeclineCall`; the two
+transfer rules need `vmTransferTarget` `{tenantId, sipUri, telUri, objectId, type}`, which
+IronTeams does not edit), `vmAudioLang` (`ar-EG`, written `xx-YY`), `vmDefaultGreetingPromptOverwrite`
+(the text-to-speech greeting, empty for the default one), `vmDefaultOofGreetingPromptOverwrite`,
+`vmUseOof`, `vmUseAutoRepliesForOof`, `vmUseCalForOof`. The web client posts its `VoicemailSettings`
+type (only the `vm*` fields), whole, with the one change.
+
+Not settings writes: recording a greeting is a call to the user's own id with `isVoicemail` (an
+IVR records it), so Settings › Calls keeps "Record a greeting" disabled and says why; uploading a
+greeting file exists only for call queues and auto attendants (admin). Listing, playing and
+deleting voicemails is the Graph mail route above.
+
+In IronTeams: the settings are read with the other Teams settings (a refusal shows on the page and
+is no page error); every change goes to the engine (`SettingsCmd::CallRules`), which looks up a
+typed name (`search_people`), reads the settings fresh, makes the one change, sends it, logs
+`setting`, `value` (people as `..` and the last 6 characters of the MRI, numbers with all but the
+last two digits masked, greetings as their length) and `outcome` at INFO, then reads them back. The
+page shows a pick at once and the read-back puts back what Teams kept.
+
+Live test steps (a tenant user with Teams Phone, or at least Teams calling):
+
+1. Settings › Calls: the rules show what teams.microsoft.com › Settings › Calls shows (forwarding,
+   also ring, unanswered and its ring time, call group, delegates, voicemail rule, language,
+   greetings). Log: `call settings: read`.
+2. "When I get a call: Forward my calls" (voicemail). Teams web shows "Forward to voicemail"; a call
+   from the second account goes straight to voicemail. "Ring me" undoes it.
+3. "Also ring: A person or number", type a mobile number, Set. The mobile rings with the Teams
+   client; "Ring them after: 10 seconds" delays it.
+4. "If unanswered: A person or number" with a colleague's email; "Ring for: 10 seconds". An
+   unanswered call moves after 10 s.
+5. Call group: add two people, "Ring order: In the order above"; "Also ring: My call group".
+6. Delegates: add one, untick "Take my calls", remove them.
+7. Voicemail: "Greeting language: Arabic (Egypt)", a typed greeting, then "Use the default
+   greeting"; leave a voicemail from the second account and listen.
+8. A refused change (no license) shows "Teams did not take the change: …" and the page goes back.
+

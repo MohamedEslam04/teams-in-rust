@@ -1140,6 +1140,46 @@ export component DevicesPage inherits SettingsSections {
     if SettingsStore.devices-status != "": PageNote { text: SettingsStore.devices-status; }
 }
 
+// A person (a name or an email) or a phone number for a call rule, or a text such as a greeting:
+// a box and a button on the row. Enter or the button sets it. The box is read out as
+// "<label>: <hint>", the button as "<button> <label>".
+component CallTargetRow inherits SettingsRow {
+    in property <string> text;
+    in property <string> hint: @tr("name, email or phone number");
+    in property <string> button: @tr("Set");
+    // Empty the box once set (an Add row).
+    in property <bool> clear-after: false;
+    callback set(string);
+    stacked: true;
+    HorizontalLayout {
+        spacing: Space.s;
+        alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+        box := Field {
+            variant: FieldVariant.bare;
+            min-width: 120px;
+            preferred-width: 300px;
+            placeholder: root.label + ": " + root.hint;
+            text: root.text;
+            accepted(t) => {
+                if root.enabled {
+                    root.set(t);
+                    if root.clear-after { box.text = ""; }
+                }
+            }
+        }
+        Button {
+            variant: ButtonVariant.settings;
+            label: root.button;
+            enabled: root.enabled;
+            accessible-label: root.button + " " + root.label;
+            clicked => {
+                root.set(box.text);
+                if root.clear-after { box.text = ""; }
+            }
+        }
+    }
+}
+
 export component CallsSettingsPage inherits SettingsSections {
     SettingsSection {
         title: @tr("Ringtone");
@@ -1162,38 +1202,225 @@ export component CallsSettingsPage inherits SettingsSections {
         }
     }
     SettingsSection {
-        title: @tr("Call forwarding");
-        description: @tr("IronTeams can't read or change these yet: the Teams service that keeps them is not documented for it. Change them in Teams.");
+        title: @tr("Call answering rules");
+        description: SettingsStore.cs-note != "" ? SettingsStore.cs-note : @tr("These are Teams settings: they apply wherever you use Teams.");
         SettingsChoiceRow {
-            label: @tr("Forward my calls");
-            options: [{v: "none", l: @tr("Don't forward")}, {v: "voicemail", l: @tr("To voicemail")}];
-            value: "";
-            enabled: false;
-            picked(v) => { }
+            label: @tr("When I get a call");
+            options: [{v: "ring", l: @tr("Ring me")}, {v: "forward", l: @tr("Forward my calls")}];
+            value: SettingsStore.cs-mode;
+            enabled: SettingsStore.cs-state == "ready";
+            picked(v) => {
+                SettingsStore.cs-mode = v;
+                if (v == "forward") { SettingsStore.cs-forward = "voicemail"; }
+                if (v == "ring") { SettingsStore.cs-also = "none"; }
+                SettingsStore.command("call-rule", SettingsStore.j2("mode", v));
+            }
+        }
+        if SettingsStore.cs-mode == "forward": SettingsChoiceRow {
+            label: @tr("Forward to");
+            options: [{v: "voicemail", l: @tr("Voicemail")}, {v: "person", l: @tr("A person or number")}, {v: "delegates", l: @tr("My delegates")}, {v: "group", l: @tr("My call group")}];
+            value: SettingsStore.cs-forward;
+            enabled: SettingsStore.cs-state == "ready";
+            picked(v) => {
+                SettingsStore.cs-forward = v;
+                if (v != "person") { SettingsStore.command("call-rule", SettingsStore.j2("forward", v)); }
+            }
+        }
+        if SettingsStore.cs-mode == "forward" && SettingsStore.cs-forward == "person": CallTargetRow {
+            label: @tr("Forward calls to");
+            text: SettingsStore.cs-forward-who;
+            enabled: SettingsStore.cs-state == "ready";
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("forward", "person", t)); }
+        }
+        if SettingsStore.cs-mode == "ring": SettingsChoiceRow {
+            label: @tr("Also ring");
+            options: [{v: "none", l: @tr("No one else")}, {v: "person", l: @tr("A person or number")}, {v: "delegates", l: @tr("My delegates")}, {v: "group", l: @tr("My call group")}];
+            value: SettingsStore.cs-also;
+            enabled: SettingsStore.cs-state == "ready";
+            picked(v) => {
+                SettingsStore.cs-also = v;
+                if (v != "person") { SettingsStore.command("call-rule", SettingsStore.j2("also", v)); }
+            }
+        }
+        if SettingsStore.cs-mode == "ring" && SettingsStore.cs-also == "person": CallTargetRow {
+            label: @tr("Also ring this person or number");
+            text: SettingsStore.cs-also-who;
+            enabled: SettingsStore.cs-state == "ready";
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("also", "person", t)); }
+        }
+        if SettingsStore.cs-mode == "ring" && SettingsStore.cs-also != "none": SettingsChoiceRow {
+            label: @tr("Ring them after");
+            options: [{v: "0", l: @tr("No delay")}, {v: "5", l: @tr("5 seconds")}, {v: "10", l: @tr("10 seconds")}, {v: "15", l: @tr("15 seconds")}, {v: "20", l: @tr("20 seconds")}];
+            value: SettingsStore.cs-also-delay;
+            enabled: SettingsStore.cs-state == "ready";
+            picked(v) => {
+                SettingsStore.cs-also-delay = v;
+                SettingsStore.command("call-rule", SettingsStore.j2("also-delay", v));
+            }
         }
         SettingsChoiceRow {
             label: @tr("If unanswered");
-            options: [{v: "voicemail", l: @tr("Voicemail")}, {v: "person", l: @tr("A person")}, {v: "number", l: @tr("A number")}];
-            value: "";
-            enabled: false;
-            picked(v) => { }
+            description: SettingsStore.cs-unanswered-applies ? "" : @tr("Your calls are forwarded, so none go unanswered here.");
+            options: [{v: "voicemail", l: @tr("Voicemail")}, {v: "person", l: @tr("A person or number")}, {v: "delegates", l: @tr("My delegates")}, {v: "group", l: @tr("My call group")}, {v: "none", l: @tr("Do nothing")}];
+            value: SettingsStore.cs-unanswered;
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-unanswered-applies;
+            picked(v) => {
+                SettingsStore.cs-unanswered = v;
+                if (v != "person") { SettingsStore.command("call-rule", SettingsStore.j2("unanswered", v)); }
+            }
         }
-        SettingsChoiceRow {
+        if SettingsStore.cs-unanswered-applies && SettingsStore.cs-unanswered == "person": CallTargetRow {
+            label: @tr("Send unanswered calls to");
+            text: SettingsStore.cs-unanswered-who;
+            enabled: SettingsStore.cs-state == "ready";
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("unanswered", "person", t)); }
+        }
+        if SettingsStore.cs-unanswered-applies && SettingsStore.cs-unanswered != "none": SettingsChoiceRow {
             label: @tr("Ring for");
-            options: [{v: "10", l: @tr("10 seconds")}, {v: "20", l: @tr("20 seconds")}, {v: "30", l: @tr("30 seconds")}, {v: "45", l: @tr("45 seconds")}];
-            value: "";
-            enabled: false;
-            picked(v) => { }
+            options: [{v: "10", l: @tr("10 seconds")}, {v: "20", l: @tr("20 seconds")}, {v: "30", l: @tr("30 seconds")}, {v: "40", l: @tr("40 seconds")}, {v: "50", l: @tr("50 seconds")}, {v: "60", l: @tr("60 seconds")}];
+            value: SettingsStore.cs-ring-for;
+            enabled: SettingsStore.cs-state == "ready";
+            picked(v) => {
+                SettingsStore.cs-ring-for = v;
+                SettingsStore.command("call-rule", SettingsStore.j2("ring-for", v));
+            }
         }
     }
     SettingsSection {
-        title: @tr("Voicemail greeting");
+        title: @tr("Call group");
+        description: @tr("People who can take your calls. Pick “My call group” above to ring them.");
+        if SettingsStore.cs-group.length == 0: SettingsBlock {
+            SettingsNote { text: @tr("Your call group is empty."); }
+        }
+        for p in SettingsStore.cs-group: SPersonRow {
+            name: p.name;
+            action: @tr("Remove");
+            act => { SettingsStore.command("call-rule", SettingsStore.j2("group-remove", p.mri)); }
+        }
+        if SettingsStore.cs-group.length >= 2: SettingsChoiceRow {
+            label: @tr("Ring order");
+            options: [{v: "simultaneous", l: @tr("Everyone at once")}, {v: "inOrder", l: @tr("In the order above")}];
+            value: SettingsStore.cs-group-order;
+            enabled: SettingsStore.cs-state == "ready";
+            picked(v) => {
+                SettingsStore.cs-group-order = v;
+                SettingsStore.command("call-rule", SettingsStore.j2("group-order", v));
+            }
+        }
+        CallTargetRow {
+            label: @tr("Add to the call group");
+            button: @tr("Add");
+            clear-after: true;
+            enabled: SettingsStore.cs-state == "ready";
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("group-add", "", t)); }
+        }
+    }
+    SettingsSection {
+        title: @tr("Delegates");
+        description: @tr("People who can make and take calls for you.");
+        if SettingsStore.cs-delegates.length == 0: SettingsBlock {
+            SettingsNote { text: @tr("You have no delegates."); }
+        }
+        if SettingsStore.cs-delegators != "": SettingsBlock {
+            SettingsNote { text: SettingsStore.cs-delegators; }
+        }
+        CallTargetRow {
+            label: @tr("Add a delegate");
+            hint: @tr("name or email");
+            button: @tr("Add");
+            clear-after: true;
+            enabled: SettingsStore.cs-state == "ready";
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("delegate-add", "", t)); }
+        }
+    }
+    for d in SettingsStore.cs-delegates: SettingsSection {
+        title: d.name;
+        SPersonRow {
+            name: d.name;
+            action: @tr("Remove delegate");
+            act => { SettingsStore.command("call-rule", SettingsStore.j2("delegate-remove", d.app)); }
+        }
+        for p in d.perms: SettingsSwitchRow {
+            label: d.name + ": " + p.label;
+            checked: p.on;
+            enabled: SettingsStore.cs-state == "ready";
+            toggled(on) => { SettingsStore.command("call-rule", SettingsStore.j4("delegate-perm", d.app, p.key, on ? "1" : "0")); }
+        }
+    }
+    SettingsSection {
+        title: @tr("Voicemail");
+        description: SettingsStore.cs-vm ? @tr("Your messages are in Calls, under Voicemail.") : @tr("Teams did not send your voicemail settings.");
+        SettingsChoiceRow {
+            label: @tr("When a call goes to voicemail");
+            options: [{v: "RegularVoicemail", l: @tr("Play my greeting and take a message")}, {v: "VoicemailWithTransferOption", l: @tr("Take a message or let the caller transfer")}, {v: "PromptOnly", l: @tr("Only play my greeting")}, {v: "PromptOnlyWithTransfer", l: @tr("Play my greeting and let the caller transfer")}, {v: "DeclineCall", l: @tr("Decline the call")}];
+            value: SettingsStore.cs-vm-rule;
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm;
+            picked(v) => {
+                SettingsStore.cs-vm-rule = v;
+                SettingsStore.command("call-rule", SettingsStore.j2("vm-rule", v));
+            }
+        }
+        SettingsChoiceRow {
+            label: @tr("Greeting language");
+            options: SettingsStore.cs-vm-langs;
+            value: SettingsStore.cs-vm-lang;
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm;
+            picked(v) => {
+                SettingsStore.cs-vm-lang = v;
+                SettingsStore.command("call-rule", SettingsStore.j2("vm-lang", v));
+            }
+        }
+        CallTargetRow {
+            label: @tr("Greeting");
+            description: @tr("Teams reads this text to callers in the greeting language. Empty: the default greeting.");
+            hint: @tr("what callers hear");
+            text: SettingsStore.cs-vm-greeting;
+            button: @tr("Save");
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm;
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("vm-greeting", "", t)); }
+        }
         SettingsButtonRow {
-            description: @tr("Recording or choosing a greeting needs the same Teams service, so it stays in Teams for now.");
+            description: @tr("Callers hear Teams' default greeting instead of your text.");
+            button-label: @tr("Use the default greeting");
+            button-enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm && SettingsStore.cs-vm-greeting != "";
+            clicked => {
+                SettingsStore.cs-vm-greeting = "";
+                SettingsStore.command("call-rule", SettingsStore.j3("vm-greeting", "", ""));
+            }
+        }
+        SettingsSwitchRow {
+            label: @tr("Always play my out-of-office greeting");
+            checked: SettingsStore.cs-vm-oof-always;
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm;
+            toggled(on) => {
+                SettingsStore.cs-vm-oof-always = on;
+                SettingsStore.command("call-rule", SettingsStore.j2("vm-oof-always", on ? "1" : "0"));
+            }
+        }
+        SettingsSwitchRow {
+            label: @tr("Play it while my Outlook automatic replies are on");
+            checked: SettingsStore.cs-vm-oof-replies;
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm && !SettingsStore.cs-vm-oof-always;
+            toggled(on) => {
+                SettingsStore.cs-vm-oof-replies = on;
+                SettingsStore.command("call-rule", SettingsStore.j2("vm-oof-replies", on ? "1" : "0"));
+            }
+        }
+        CallTargetRow {
+            label: @tr("Out-of-office greeting");
+            hint: @tr("what callers hear while you are away");
+            text: SettingsStore.cs-vm-oof-greeting;
+            button: @tr("Save");
+            enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm;
+            set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("vm-oof-greeting", "", t)); }
+        }
+        SettingsButtonRow {
+            description: @tr("Teams records a greeting by calling your voicemail, a call IronTeams can't place yet. Type a greeting above, or record one in Teams.");
             button-label: @tr("Record a greeting");
             button-enabled: false;
         }
     }
+    if SettingsStore.dry-runs.length > 0: DryRuns { }
 }
 
 export component FilesPage inherits SettingsSections {

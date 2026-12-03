@@ -1430,7 +1430,7 @@ fn the_page_list_and_find_in_settings_switch_pages() {
 }
 
 #[test]
-fn the_calls_page_picks_a_ringtone_and_is_honest_about_forwarding() {
+fn the_calls_page_picks_a_ringtone_and_waits_for_teams_for_forwarding() {
     let home = Home::new("ringtone");
     let dir = home.paths().config_dir;
     let ui = window(home);
@@ -1486,9 +1486,10 @@ fn the_calls_page_picks_a_ringtone_and_is_honest_about_forwarding() {
     assert_eq!(ui.log.borrow().last().unwrap(), "play Ringtone soft ");
     assert_eq!(Local::load(&dir).calls.ringtone, RingtoneChoice::Soft);
 
-    // Forwarding and the voicemail greeting live in Teams: shown, not pretending to work.
+    // The answering rules live in Teams: until Teams answers, they show and can't change
+    // (`ui_tests/call_rules.rs` has them read).
     for label in [
-        "Forward my calls: Don't forward",
+        "When I get a call: Ring me",
         "If unanswered: Voicemail",
         "Ring for: 20 seconds",
     ] {
@@ -1496,7 +1497,6 @@ fn the_calls_page_picks_a_ringtone_and_is_honest_about_forwarding() {
             .next()
             .unwrap_or_else(|| panic!("no {label}"));
         assert_eq!(option.accessible_enabled(), Some(false), "{label}");
-        assert_eq!(option.accessible_checked(), Some(false), "{label}");
     }
     assert_eq!(
         control(app, "Record a greeting").accessible_enabled(),

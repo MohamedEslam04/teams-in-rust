@@ -399,6 +399,8 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             (shared.borrow().env.hooks.test_notification)();
             notice(w, "Sent a test notification to your desktop.");
         }
+        // --- Calls (Teams: answering rules, call group, delegates, voicemail) ---
+        "call-rule" => call_rule(shared, w, &parts),
         // --- Privacy (Teams; a dry run without an engine) ---
         "privacy" | "unblock" | "priority-remove" => {
             let mut c = shared.borrow_mut();

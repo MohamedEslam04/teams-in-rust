@@ -1,0 +1,63 @@
+{
+  "voiceAdminSettings": {
+    "value": {
+      "id": "voiceAdminSettings",
+      "accountType": "User",
+      "isEvEnabled": true,
+      "isTeamsPreferredClient": true,
+      "callRedirectionSettings": {
+        "__typename": "CallRedirectionSettings",
+        "callForwardingSettings": {
+          "__typename": "CallForwardingSettings",
+          "isEnabled": true,
+          "forwardingType": "Simultaneous",
+          "targetType": "SingleTarget",
+          "target": "8:orgid:11111111-2222-3333-4444-555555abcdef",
+          "delaySeconds": 5
+        },
+        "unansweredCallSettings": {
+          "__typename": "UnansweredCallSettings",
+          "isEnabled": true,
+          "targetType": "Voicemail",
+          "target": null,
+          "delaySeconds": 30,
+          "safeForward": false
+        },
+        "callGroupDetails": {
+          "__typename": "CallGroupDetails",
+          "callOrder": "inOrder",
+          "delaySeconds": 0,
+          "targets": ["8:orgid:aaaaaaaa-0000-0000-0000-000000000001", "+15551234567"]
+        },
+        "favoriteTargets": {"__typename": "CallRedirectionFavoriteTargets", "targets": ["+15551234567"]},
+        "futureField": {"kept": true}
+      },
+      "electedSettings": {
+        "blockOutgoingCallerId": false,
+        "isTeamsPreferredCallingClient": true,
+        "vmEnabled": true,
+        "vmUseOof": false,
+        "vmUseAutoRepliesForOof": true,
+        "vmUseCalForOof": false,
+        "vmCallAnswerRule": "RegularVoicemail",
+        "vmAudioLang": "en-US",
+        "vmTransferTarget": null,
+        "vmDefaultGreetingPromptOverwrite": "",
+        "vmDefaultOofGreetingPromptOverwrite": "I am away this week."
+      },
+      "delegationSettings": {
+        "userDelegates": {
+          "delegates": [
+            {
+              "userMri": "8:orgid:dddddddd-0000-0000-0000-00000000d001",
+              "isActive": true,
+              "createdDate": "2026-11-01T09:00:00Z",
+              "allowedActions": {"makeCalls": true, "receiveCalls": true, "manageSettings": false, "pickUpHeldCalls": true, "joinActiveCalls": false}
+            }
+          ]
+        },
+        "userDelegators": {"delegators": []}
+      }
+    }
+  }
+}

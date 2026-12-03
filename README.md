@@ -275,6 +275,12 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   for people outside it, and who outside gets it (no one, your contacts, everyone). While replies run,
   the profile menu says "Out of office until ..." and shows the reply. It is the Outlook mailbox
   setting, so a sign-in without the mailbox settings permission is told to set it in Outlook or Teams
+- **Call settings (beta, not yet tried on a tenant):** Settings › Calls reads and changes your Teams
+  call answering rules: ring me or forward my calls (to voicemail, a person or number, your delegates
+  or your call group), also ring someone after a delay, where unanswered calls go and after how
+  long, your call group and its ring order, your delegates and what they may do, and voicemail (what
+  callers hear, the greeting language, a typed greeting or the default one, the out-of-office
+  greeting). Recording a greeting stays in Teams.
 - **Teams links:** IronTeams registers as the handler of `msteams:` links on Linux (the "Open in app"
   buttons of Teams web pages, Outlook, mail), and `ironteams <link>` takes any Teams link. A meeting
   link opens the pre-join screen, chat, channel, team and message links open that chat, channel or

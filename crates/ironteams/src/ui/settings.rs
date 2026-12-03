@@ -22,7 +22,8 @@
 //! meeting-chat, check-spelling, dictation, quiet-on, quiet-day, quiet-start, quiet-end, focus,
 //! focus-duration, keyword-add, keyword-remove, open-chat-at, link-previews, photo-change,
 //! photo-remove, check-updates-menu, beta-updates, restart-update,
-//! media-cache-limit, clear-media-cache, clear-all-cache, delete-update-backups.
+//! media-cache-limit, clear-media-cache, clear-all-cache, delete-update-backups, call-rule
+//! (`call_rules.rs`).
 
 use super::{UiHandle, emoji_model, model, rgba};
 use crate::backend::Cmd;
@@ -69,6 +70,8 @@ mod updates;
 pub use updates::*;
 mod command;
 use command::*;
+mod call_rules;
+use call_rules::*;
 mod fonts;
 mod switch;
 mod themes;
