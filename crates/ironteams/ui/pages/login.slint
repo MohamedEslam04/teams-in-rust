@@ -156,7 +156,13 @@ export component LoginView inherits Rectangle {
     opacity: root.done ? 0 : 1;
     visible: self.opacity > 0;
     animate opacity { duration: Theme.reduced-motion ? 0ms : 200ms; easing: ease-out; }
+    // Placed explicitly: the splash takes the window's size, never its content's (`column-w`
+    // reads the splash's width, which would otherwise loop through this layout).
     VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
         alignment: center;
         spacing: 18px;
         padding-left: 24px;
