@@ -62,7 +62,7 @@ pub struct Flow {
 }
 
 impl Flow {
-    fn add(&mut self, other: &Flow) {
+    fn merge(&mut self, other: &Flow) {
         self.packets += other.packets;
         self.bytes += other.bytes;
         self.lost += other.lost;
@@ -114,7 +114,7 @@ impl Counters {
                     let Some(flow) = c.flow(stream.kind, true) else {
                         continue;
                     };
-                    flow.add(&Flow {
+                    flow.merge(&Flow {
                         packets: r.packets_received,
                         bytes: s.bytes_received,
                         lost: u64::try_from(r.packets_lost).unwrap_or(0),
@@ -128,7 +128,7 @@ impl Counters {
                     let Some(flow) = c.flow(sent.rtp_stream_stats.kind, false) else {
                         continue;
                     };
-                    flow.add(&Flow {
+                    flow.merge(&Flow {
                         packets: sent.packets_sent,
                         bytes: sent.bytes_sent,
                         nacks: u64::from(s.nack_count),
@@ -143,7 +143,7 @@ impl Counters {
                     let Some(flow) = c.flow(stream.kind, false) else {
                         continue;
                     };
-                    flow.add(&Flow {
+                    flow.merge(&Flow {
                         lost: u64::try_from(r.packets_lost).unwrap_or(0),
                         jitter_ms: jitter_ms(r.jitter, &stream.codec_id, stream.kind),
                         ..Flow::default()

@@ -30,9 +30,9 @@ pub(crate) mod activity;
 pub(crate) mod appstore;
 pub(crate) mod call;
 #[cfg(feature = "calls")]
-mod call_health;
-#[cfg(feature = "calls")]
 pub(crate) mod call_direct;
+#[cfg(feature = "calls")]
+mod call_health;
 #[cfg(feature = "calls")]
 pub(crate) mod calls_page;
 mod channels;
