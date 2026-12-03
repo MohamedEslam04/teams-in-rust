@@ -2,7 +2,7 @@ use crate::redact::redact;
 use flate2::{Compression, write::GzEncoder};
 use session::Paths;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 /// Logs larger than this are cut to their newest part.
@@ -132,13 +132,13 @@ pub fn write_bundle_with(
         log_files.extend(found);
     }
     for (i, path) in log_files.iter().enumerate() {
-        let bytes = fs::read(path)?;
+        let bytes = read_log(path)?;
         let text = tail_lossy(&bytes, MAX_LOG_BYTES);
         // Number the entries so two logs with the same file name cannot collide, and so the
         // original directory name (which may hold a user name) is not kept.
         let name = path
             .file_name()
-            .map(|n| redact(&n.to_string_lossy()))
+            .map(|n| redact(n.to_string_lossy().trim_end_matches(".gz")))
             .unwrap_or_default();
         files.push((format!("logs/{i}-{name}"), redact(&text).into_bytes()));
     }
@@ -188,9 +188,10 @@ Tokens, cookies, e-mail addresses, MRIs (8:orgid:...), conversation ids, GUIDs (
 ids), tenant domains and home-directory user names were replaced with placeholders such as\n\
 <email> and <guid>. Redaction is automatic and cannot catch everything, so skim the logs.\n\
 \n\
-IronTeams keeps its own log in the data folder (logs/ironteams.log, at most 5 files of 5 MB) and this\n\
-report collects it automatically. To get more detail in it, start ironteams with\n\
-IRONTEAMS_LOG=ironteams=debug,teams_proto=info set, reproduce the problem, then write the report.\n\
+IronTeams keeps its own log in the data folder (logs/ironteams.log, at most 10 files of 10 MB, the\n\
+older ones gzipped; the report holds the newest part of each) and this report collects it\n\
+automatically. To get more detail in it, start ironteams with\n\
+IRONTEAMS_LOG=ironteams=debug,teams_proto::http=debug set, reproduce the problem, then write the report.\n\
 Another log can be added with: ironteams-cli diag --log FILE\n";
 
 fn system_info(app_version: &str) -> String {
@@ -253,6 +254,18 @@ fn redact_config(raw: &str) -> Result<String, Error> {
     Ok(redact(&serde_json::to_string_pretty(&value)?))
 }
 
+/// The bytes of a log file; the rotated ones of the app are gzipped (`ironteams.log.1.gz`).
+fn read_log(path: &Path) -> Result<Vec<u8>, Error> {
+    let bytes = fs::read(path)?;
+    if path.extension().is_some_and(|e| e == "gz") {
+        let mut text = Vec::new();
+        // A file cut short by a crash gives what could be read.
+        let _ = flate2::read::GzDecoder::new(&bytes[..]).read_to_end(&mut text);
+        return Ok(text);
+    }
+    Ok(bytes)
+}
+
 /// The last `max` bytes of `bytes` as text, starting at a line boundary when it had to cut.
 fn tail_lossy(bytes: &[u8], max: usize) -> String {
     if bytes.len() <= max {
@@ -292,6 +305,35 @@ mod tests {
                 (name, body)
             })
             .collect()
+    }
+
+    #[test]
+    fn a_gzipped_rotated_log_is_read_and_redacted_like_a_plain_one() {
+        let dir = scratch("gz-log");
+        let paths = Paths {
+            config_dir: dir.join("config"),
+            data_dir: dir.join("data"),
+            cache_dir: dir.join("cache"),
+        };
+        fs::create_dir_all(paths.data_dir.join("logs")).unwrap();
+        let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
+        gz.write_all(b"INFO older run\nAuthorization: Bearer abc.def.ghi\n")
+            .unwrap();
+        fs::write(
+            paths.data_dir.join("logs/ironteams.log.1.gz"),
+            gz.finish().unwrap(),
+        )
+        .unwrap();
+        let out = dir.join("out.tar.gz");
+        write_bundle(&paths, "9.9.9", &[], &out).unwrap();
+        let entries = read_bundle(&out);
+        let (name, text) = entries
+            .iter()
+            .find(|(n, _)| n.contains("ironteams.log"))
+            .expect("the rotated log is in the report");
+        assert!(name.ends_with("0-ironteams.log.1"), "{name}");
+        assert!(text.contains("INFO older run"), "{text}");
+        assert!(!text.contains("abc.def.ghi"), "{text}");
     }
 
     #[test]

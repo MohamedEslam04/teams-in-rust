@@ -616,6 +616,7 @@ fn main() -> anyhow::Result<()> {
         .filter(|_| compat::var_os("IRONTEAMS_DEMO").is_none())
         .map(|paths| paths.data_dir.join("logs"));
     logging::init(logs_dir.as_deref());
+    logging::log_start(logs_dir.as_deref().and_then(std::path::Path::parent));
     match (&single, lock_error) {
         (Some(_), _) => tracing::info!("instance: this is the only IronTeams on this data folder"),
         // The data folder cannot be locked (a read-only folder, a file system without locks):
@@ -1187,6 +1188,7 @@ fn main() -> anyhow::Result<()> {
         tracing::info!(call_ended = false, "quitting");
     }
     rt.shutdown_timeout(std::time::Duration::from_millis(500));
+    logging::log_exit();
     // Last: the next process may take the data now. When Settings asked for a relaunch (an
     // account switch, a restart) this also starts it, with the guard marked healthy first.
     relaunch::run_if_requested(relaunch_dir.as_deref(), single);

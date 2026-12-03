@@ -3661,6 +3661,7 @@ dependencies = [
  "devices",
  "diag",
  "emoji",
+ "flate2",
  "futures-util",
  "http-body",
  "i-slint-backend-testing",
