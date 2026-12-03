@@ -219,8 +219,17 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/dev' }}
       # Build and run are separate steps with their own limits, so the log says which stalled.
       # Each step first moves its shell into the memory fence.
-      - name: Build the tests
-        timeout-minutes: 35
+      # One GUI rustc at a time, as in `clippy`: `--workspace` built the GUI crate's bin and its
+      # test target beside the other crates' tests and the kernel killed it (exit 137, twice on
+      # the 0.2.4 batch, runs 47151360931 and 47159490606). The other crates first, then the GUI
+      # crate's test target, which then starts only after its dependencies are done and runs alone.
+      - name: Build the tests, the other crates
+        timeout-minutes: 20
+        run: |
+          echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs >/dev/null
+          cargo test --workspace --exclude ironteams --no-run --timings
+      - name: Build the tests, the GUI crate
+        timeout-minutes: 25
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs >/dev/null
           cargo test --workspace --no-run --timings

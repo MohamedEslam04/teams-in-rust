@@ -45,6 +45,8 @@ pub struct CallModel {
     pub transcribing: bool,
     /// The meeting is locked: nobody new can join ([`Event::Locked`]).
     pub locked: bool,
+    /// Breakout rooms: the room we are in, a move under way ([`Event::Breakout`]).
+    pub breakout: breakout::Rooms,
     /// Live captions are on (asked for, and not refused).
     pub captions: bool,
     /// The latest captions, oldest first.

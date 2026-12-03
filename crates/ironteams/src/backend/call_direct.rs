@@ -285,6 +285,9 @@ pub enum CallCmd {
     DialPerson(String),
     /// Settings > Devices "Make a test call": call Teams' echo bot ([`super::test_call`]).
     TestCall,
+    /// Call this phone number (E.164, `calling::pstn::normalise`d): the Calls page's dial pad
+    /// and a `tel:` link (`super::dial`).
+    DialNumber(String),
     /// Cancel the outgoing call while it rings.
     Cancel,
     /// Close the screen of an outgoing call that is over.
@@ -304,6 +307,7 @@ impl CallCmd {
             "share-screen" if !arg.is_empty() => CallCmd::ShareScreen(arg.to_owned()),
             "dial-person" if !arg.is_empty() => CallCmd::DialPerson(arg.to_owned()),
             "test-call" => CallCmd::TestCall,
+            "dial-number" if arg.starts_with('+') => CallCmd::DialNumber(arg.to_owned()),
             "cancel" => CallCmd::Cancel,
             "close" => CallCmd::Close,
             _ => return None,
@@ -697,6 +701,10 @@ impl Engine {
                     TEST_CALL_NAME.to_owned(),
                     DialWith::Audio,
                 )
+            }
+            // The number is its own name: it has no profile.
+            CallCmd::DialNumber(number) => {
+                self.dial(calling::pstn::mri(&number), number, DialWith::Audio)
             }
             CallCmd::Cancel => {
                 self.cancel_outgoing();
@@ -1345,10 +1353,25 @@ impl Engine {
             return Ok(());
         }
         let e = self.clone();
+        let pstn = calling::pstn::is_pstn(&mri);
         self.flow(async move {
             if let Err(err) = e.dial_live(id, mri, name, with, cancel_rx, ev_rx).await {
-                tracing::warn!(%err, "placing a call failed");
-                e.outgoing_event(id, OutgoingEvent::Failed(err.to_string()));
+                // A number's call: the error may name it, and the tenant may refuse the call.
+                let (why, refused) = if pstn {
+                    let why = calling::pstn::scrub(&err.to_string());
+                    let refused = err
+                        .downcast_ref::<calling::Error>()
+                        .and_then(super::dial::refusal_of_error);
+                    (why, refused)
+                } else {
+                    (err.to_string(), None)
+                };
+                tracing::warn!(err = %why, ?refused, "placing a call failed");
+                let shown = match refused {
+                    Some(r) => e.pstn_refused(r).to_owned(),
+                    None => why,
+                };
+                e.outgoing_event(id, OutgoingEvent::Failed(shown));
             }
         });
         Ok(())
@@ -1429,6 +1452,7 @@ impl Engine {
             Some(t) => t.clone(),
             None => super::util::one_on_one_chat_id(&self.me, &mri).unwrap_or_default(),
         };
+        let callee_pstn = calling::pstn::is_pstn(&mri);
         let callee = Participant {
             mri,
             display_name: Some(name.clone()),
@@ -1508,7 +1532,13 @@ impl Engine {
                         }
                         _ => {}
                     }
-                    let Some(oe) = outgoing_event(&ev) else { continue };
+                    // A number's call the tenant refused says why (no Teams Phone licence).
+                    let refused = callee_pstn.then(|| super::dial::refusal_of_event(&ev)).flatten();
+                    let oe = match refused {
+                        Some(r) => Some(OutgoingEvent::Failed(self.pstn_refused(r).to_owned())),
+                        None => outgoing_event(&ev),
+                    };
+                    let Some(oe) = oe else { continue };
                     let before = self.direct().outgoing.as_ref().filter(|o| o.id == id).map_or(OutgoingState::Placing, |o| o.state.clone());
                     match self.outgoing_event(id, oe) {
                         Some(OutgoingState::Connected) => {

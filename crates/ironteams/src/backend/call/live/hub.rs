@@ -108,7 +108,18 @@ impl Hub {
     /// Sends one push where it belongs.
     pub fn route(&self, p: CallPush) {
         dump_push(&p);
-        match classify(&p.url, &p.body) {
+        let pushed = classify(&p.url, &p.body);
+        // A breakout room's move may come as a `replaces` call (UNVERIFIED which way it comes):
+        // the running meetings take it (`live/breakout.rs`); it never rings.
+        if !matches!(pushed, NgcPush::Call { .. })
+            && calling::signaling::breakout::invite(&p.body).is_some()
+        {
+            for tx in self.sessions.lock().unwrap().values() {
+                let _ = tx.send(p.clone());
+            }
+            return;
+        }
+        match pushed {
             NgcPush::Invitation(inv) => self
                 .invitations
                 .lock()

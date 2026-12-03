@@ -28,6 +28,8 @@ pub enum CallCmd {
     React(&'static str),
     /// Hold / Resume.
     ToggleHold,
+    /// The Keypad: keys pressed (see [`is_keypad`]), sent as keypad tones.
+    Dtmf(String),
     /// The Transfer dialog opened (it holds the call).
     TransferOpen,
     /// Search people for the invite box or the transfer dialog.
@@ -72,6 +74,10 @@ pub enum CallCmd {
     Admit(String),
     /// The People panel's "Admit all".
     AdmitAll,
+    /// "Join room": the open breakout room we are assigned to.
+    JoinRoom,
+    /// "Return to main meeting" from a breakout room.
+    ReturnToMain,
     /// An organizer or presenter control (`mod-*`: [`Moderate::parse`]).
     Moderate(Moderate),
     /// The People panel opened.
@@ -95,6 +101,14 @@ pub enum CallCmd {
     /// Who the window shows now, and how large (see [`view_plan::visible_roles`]): a meeting's
     /// camera subscriptions follow it. Sent by `ui/call.rs`, not by a click.
     VideoView(Vec<(String, view_plan::TileRole)>),
+}
+
+/// Whether `keys` are keypad keys only (`0`-`9`, `*`, `#`, `A`-`D`), and there is one.
+pub fn is_keypad(keys: &str) -> bool {
+    !keys.is_empty()
+        && keys
+            .chars()
+            .all(|k| k.is_ascii_digit() || matches!(k.to_ascii_uppercase(), '*' | '#' | 'A'..='D'))
 }
 
 impl CallCmd {
@@ -121,6 +135,7 @@ impl CallCmd {
             "hand" => CallCmd::ToggleHand,
             "react" => CallCmd::React(reaction_named(arg)?),
             "hold" => CallCmd::ToggleHold,
+            "dtmf" if is_keypad(arg) => CallCmd::Dtmf(arg.to_ascii_uppercase()),
             "transfer-open" => CallCmd::TransferOpen,
             "find" => CallCmd::Find(arg.into()),
             "invite" if !arg.is_empty() => CallCmd::Invite(arg.into()),
@@ -154,6 +169,8 @@ impl CallCmd {
             "end-held" => CallCmd::EndHeld,
             "admit" if !arg.is_empty() => CallCmd::Admit(arg.into()),
             "admit-all" => CallCmd::AdmitAll,
+            "breakout-join" => CallCmd::JoinRoom,
+            "breakout-return" => CallCmd::ReturnToMain,
             "people-open" => CallCmd::PeopleOpen,
             "people-filter" => CallCmd::PeopleFilter(arg.into()),
             "share-invite" => CallCmd::ShareInvite,

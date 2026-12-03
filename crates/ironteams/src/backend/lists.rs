@@ -105,6 +105,10 @@ pub enum ListsCmd {
     ChannelLink(String),
     ChannelTeam(String),
     ChannelLeave(String),
+    /// Opens or closes a team's "N hidden channels" row in the Teams view (the team's id).
+    ToggleHiddenChannels(String),
+    /// Opens or closes the "Hidden teams" group at the end of the Teams view.
+    ToggleHiddenTeams,
 }
 
 impl ListsCmd {
@@ -143,6 +147,8 @@ impl ListsCmd {
             "channel-link" => ListsCmd::ChannelLink(a),
             "channel-team" => ListsCmd::ChannelTeam(a),
             "channel-leave" => ListsCmd::ChannelLeave(a),
+            "hidden-channels-toggle" => ListsCmd::ToggleHiddenChannels(a),
+            "hidden-teams-toggle" => ListsCmd::ToggleHiddenTeams,
             _ => return None,
         })
     }
@@ -508,15 +514,17 @@ impl Overlay {
         self.local.mute_until.get(id).copied()
     }
 
-    /// A chat hidden by the user stays hidden until it gets a newer message; a hidden channel
-    /// stays out of the chat list (the Teams view shows it dimmed).
-    pub(super) fn is_hidden(&self, id: &str, last_activity_ms: i64) -> bool {
-        self.hidden_channels.contains(id)
-            || self
-                .local
-                .hidden
-                .get(id)
-                .is_some_and(|at| last_activity_ms <= *at)
+    /// Whether the chat list leaves the row out. A chat hidden by the user stays hidden until it
+    /// gets a newer message. A channel hidden in Teams' team list stays out of the plain Chats and
+    /// Channels sections, but a favorite or sectioned one is still drawn, as Teams does (the Teams
+    /// view lists it dimmed under "hidden channels").
+    pub(super) fn is_hidden(&self, id: &str, last_activity_ms: i64, starred: bool) -> bool {
+        self.local
+            .hidden
+            .get(id)
+            .is_some_and(|at| last_activity_ms <= *at)
+            || (self.hidden_channels.contains(id)
+                && self.placement(id, starred) == Placement::Default)
     }
 
     /// The person is on the "Notify when available" list.
@@ -1222,6 +1230,14 @@ impl Engine {
                 Ok(())
             }
             ListsCmd::ChannelLeave(id) => self.leave_channel(&id).await,
+            ListsCmd::ToggleHiddenChannels(team) => {
+                self.toggle_hidden_channels(&team);
+                Ok(())
+            }
+            ListsCmd::ToggleHiddenTeams => {
+                self.toggle_hidden_teams();
+                Ok(())
+            }
         }
     }
 
@@ -2113,14 +2129,21 @@ impl Engine {
         Ok(())
     }
 
+    /// Records that a channel is shown or hidden in the list state and on the management page,
+    /// which both feed the Teams view's hidden channels.
+    pub(super) fn note_channel_shown(&self, id: &str, shown: bool) {
+        if let Some(c) = self.lists.lock().unwrap().channels.get_mut(id) {
+            c.shown = shown;
+        }
+        self.manage_note_channel_shown(id, shown);
+    }
+
     async fn set_channel_shown(self: &Arc<Self>, id: &str, shown: bool) -> anyhow::Result<()> {
         let Some(info) = self.channel_info(id) else {
             self.banner("That channel is not in your team list");
             return Ok(());
         };
-        if let Some(c) = self.lists.lock().unwrap().channels.get_mut(id) {
-            c.shown = shown;
-        }
+        self.note_channel_shown(id, shown);
         self.dirty_lists();
         if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
             return Ok(());
@@ -2130,9 +2153,7 @@ impl Engine {
             kind: info.kind,
         };
         if let Err(err) = self.client.set_channel_shown(&r, info.general, shown).await {
-            if let Some(c) = self.lists.lock().unwrap().channels.get_mut(id) {
-                c.shown = !shown;
-            }
+            self.note_channel_shown(id, !shown);
             self.dirty_lists();
             return Err(err.into());
         }
@@ -2192,6 +2213,24 @@ impl Engine {
             &channel_link(id, &name, &group, &tenant),
             "Channel link copied",
         )
+    }
+
+    /// The Teams view's "N hidden channels" row of a team opens or closes.
+    pub(super) fn toggle_hidden_channels(&self, team: &str) {
+        let mut v = self.view.lock().unwrap();
+        if !v.hidden_channels_open.remove(team) {
+            v.hidden_channels_open.insert(team.to_string());
+        }
+        drop(v);
+        self.mark(|d| d.teams = true);
+    }
+
+    /// The Teams view's "Hidden teams" group opens or closes.
+    pub(super) fn toggle_hidden_teams(&self) {
+        let mut v = self.view.lock().unwrap();
+        v.hidden_teams_open = !v.hidden_teams_open;
+        drop(v);
+        self.mark(|d| d.teams = true);
     }
 
     /// "Go to team": the Teams view with the channel's team open.
@@ -2855,11 +2894,43 @@ mod tests {
     fn hidden_chats_return_with_newer_activity_and_hidden_channels_stay_out() {
         let mut o = overlay();
         o.local.hidden.insert("chat".into(), 1000);
-        assert!(o.is_hidden("chat", 1000));
-        assert!(o.is_hidden("chat", 500));
-        assert!(!o.is_hidden("chat", 1001), "a newer message brings it back");
-        assert!(o.is_hidden("chan-hidden", i64::MAX));
-        assert!(!o.is_hidden("other", 0));
+        assert!(o.is_hidden("chat", 1000, false));
+        assert!(o.is_hidden("chat", 500, false));
+        assert!(
+            !o.is_hidden("chat", 1001, false),
+            "a newer message brings it back"
+        );
+        assert!(o.is_hidden("chan-hidden", i64::MAX, false));
+        assert!(!o.is_hidden("other", 0, false));
+    }
+
+    #[test]
+    fn a_channel_hidden_in_teams_is_drawn_when_favorited_or_sectioned() {
+        let mut o = overlay();
+        assert!(o.is_hidden("chan-hidden", 1000, false), "plain: stays out");
+        // Starred in the conversation row, as the phone app does.
+        assert!(!o.is_hidden("chan-hidden", 1000, true));
+        // In Teams' Favorites folder.
+        o.server_favs.insert("chan-hidden".into());
+        assert!(!o.is_hidden("chan-hidden", 1000, false));
+        o.server_favs.clear();
+        // In a server section.
+        o.server_of.insert("chan-hidden".into(), "srv-1".into());
+        assert!(!o.is_hidden("chan-hidden", 1000, false));
+        o.server_of.clear();
+        // Moved to a user section or to Favorites here.
+        o.local
+            .assign
+            .insert("chan-hidden".into(), "local-1".into());
+        assert!(!o.is_hidden("chan-hidden", 1000, false));
+        o.local
+            .assign
+            .insert("chan-hidden".into(), FAVORITES.into());
+        assert!(!o.is_hidden("chan-hidden", 1000, false));
+        // The user's own "hide chat" still wins until a newer message.
+        o.local.hidden.insert("chan-hidden".into(), 1000);
+        assert!(o.is_hidden("chan-hidden", 1000, false));
+        assert!(!o.is_hidden("chan-hidden", 1001, false));
     }
 
     #[test]

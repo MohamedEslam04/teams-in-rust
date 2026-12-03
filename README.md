@@ -56,6 +56,12 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   the tray's Mute, quiet hours and Focus mode keep it quiet. Each one is a light poll of its chat
   list once a minute in the same IronTeams (no second window or session), so a notification can be
   up to a minute late; an account that needs to sign in again is left alone until you switch to it.
+- **Personal accounts (Teams free):** Settings › Accounts › Personal account (Teams free) adds a
+  personal Microsoft account (or pick it on the login screen). It signs in in the browser (the Microsoft page comes back to
+  IronTeams on a local address) and has its own keyring entry and chats. Its chat list, chats,
+  sending and receiving (new messages are polled every 20 seconds) work; Activity, Calendar, Calls
+  and OneDrive say "coming soon", and Teams (which Teams free does not have) is hidden. Not yet
+  tested live: see [docs/accounts/personal.md](docs/accounts/personal.md).
 - **Chat:**
   - 1:1, group, meeting and self-notes chats, with custom sections (created, renamed, deleted, filled and opened or closed here, each saved in your Teams account so Teams shows the same; each sortable by recent activity, A to Z or unread first), a Muted section and a Meeting chats section (switches in Settings › Chats, saved in your Teams account so Teams shows the same), filters and list options
   - a group chat's avatar shows its members' photos as Teams does: the other members by name, A to Z, one, two halves or a half and two quarters, initials for a member without a photo (chat list, header, split pane and pop-out)
@@ -80,6 +86,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     picture or GIF shows as a picture, and so does an image attached as a OneDrive or SharePoint
     file (png, jpg, gif, webp or bmp, up to 10 MB): the picture shows above its file card, and
     if it cannot be fetched the file card stays alone
+  - Loop components: a Loop card opens the live component in a small IronTeams window where it
+    can be edited (signed in through the web host profile; "Open in browser" stays on the card).
+    The composer's Loop paragraph (table, bulleted list, checklist, task list, voting table) is
+    still sent as a formatted message: creating a live component needs Microsoft's Loop runtime
   - the text and every attached image go out as one message: paste (Ctrl+V), drop or attach an image
     while you type and it appears in the text at the cursor, on a line of its own with an X
     (Backspace or Delete on it removes it), and the message is sent in that order. A picture
@@ -171,8 +181,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
 - **OneDrive:** browse, For you, Shared, People, Media and Meetings views, create and upload,
   share dialog, recycle bin and a native PDF and Office preview.
 - **Apps:** the app bar, the Store, Planner and To Do, Workflows, OneNote and Lists (read-only),
-  a Viva Engage community feed (read-only), and app tabs in a web host window that only gets
-  the camera, microphone, location, notifications and links you allowed the app.
+  a Viva Engage community feed (post, reply and like; the writes are unverified live), and app tabs in a web host window that only gets
+  the camera, microphone, location, notifications and links you allowed the app. Microsoft's
+  own apps (Whiteboard, Forms, Approvals, Loop) get the sign-in tokens Teams gives them, and an
+  app's own sign-in page opens in a window of its own (not yet tried live).
 - **Calls and meetings:** a native call window with pre-join, meeting controls and the roster,
   1:1 incoming and outgoing call screens (`calls` feature, on by default; `crates/calling`).
   The microphone gets echo cancellation and noise suppression that also removes keyboard and
@@ -200,6 +212,14 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     (click it to open the chat). The panel's box brings back the chat's stored draft, takes an
     inline picture and dictated words at its cursor, and a drag across its messages selects them
     for Ctrl+C. Not yet confirmed live.
+  - Meeting apps: More › Meeting apps lists the meeting's apps (its tabs: Whiteboard, Polls and
+    Forms, Q&A, Notes and Loop, other installed apps). Open shows one in a narrow web host window
+    beside the call, Stage in a large one; TeamsJS tells the app it runs in the meeting's side
+    panel or stage, with the meeting's id. Microsoft's own apps get their sign-in tokens
+    (Whiteboard's, Graph, SharePoint, never the Teams, Outlook or sign-in services' own), and
+    an app's sign-in page opens in a window of its own. An app that shares itself to the stage
+    opens on your stage window only: the meeting's stage is not shared yet. A tab without a page
+    opens in the browser. Not yet tried live.
   - Live captions: More › Language and speech › Spoken language sets the meeting's spoken
     language (one for everyone; while the meeting is transcribed only the organizer or whoever
     started the transcription may change it, as in Teams) and Translate captions to asks for
@@ -230,6 +250,13 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     people who are off screen. If the service refuses a size, or a resized picture stays empty,
     the call falls back to 360p for everyone for the rest of the call.
     `IRONTEAMS_VIDEO_SUBSCRIBE=static` keeps the older latest-speaker selection.
+  - Breakout rooms: when the organizer opens the rooms, IronTeams counts down five seconds ("Moving
+    you to Room 1 in 5 s…"), leaves the main meeting and joins your room with the same mic and
+    camera; a bar shows the room's name and time left and "Return to main meeting" when the
+    organizer allows it. When the room closes (or its timer runs out) you are back in the main
+    meeting by yourself; a room you left by choice, or one the organizer does not move you into,
+    shows "Join room". Creating and running rooms as an organizer is not in the app yet (the
+    service's requests are, in `teams_proto::breakout_rooms`). Not yet confirmed live.
   - When the service drops a call (a media, timeout or server failure), the end screen says you
     were disconnected and why instead of "You left"; a dropped meeting rejoins by itself, at most
     twice, showing "Reconnecting…" and keeping your mute, devices, camera and hold. The call keeps
@@ -277,6 +304,12 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     Hold, resume, camera and screen-share changes in a 1:1 call go out one at a time and their answers
     are matched to the right change (an answer could land on the wrong one and turn the camera off),
     a hold during a media restart waits instead of failing, and sending one no longer stalls the call.
+  - Phone numbers and keypad tones: a 1:1 call's Keypad sends each key as a keypad tone (RFC 4733,
+    for phone menus and voicemail). On a work account with a Teams Phone licence, the Calls page
+    calls a phone number typed in its search box or on its dial pad, in E.164 (a national number
+    takes the country of `IRONTEAMS_DIAL_COUNTRY` or the system locale); a `tel:` link opens it
+    there. Without the licence the call says "You need a Teams Phone licence", and a `tel:` link
+    copies the number. Emergency numbers are never dialled. Not yet confirmed live.
   - Call health (More > Call health, as in Teams): the call's sent and received bitrate, round
     trip, packet loss both ways, jitter, whether the media goes through a relay or direct and over
     UDP or TCP, the audio codec, packet length and playout underruns, and the size, frame rate and
@@ -423,7 +456,8 @@ release once per start, shows a banner when there is one, and never downloads an
 cannot be turned off.
 
 Start **IronTeams** from your launcher. On first start it shows a code: open the link, enter the code
-and sign in with your work account.
+and sign in with your work account. For a personal Microsoft account (Teams free), add it in
+Settings › Accounts and sign in in the browser instead.
 
 ### Windows, macOS and the AppImage
 
@@ -645,6 +679,9 @@ Translations: interface strings are wrapped in `@tr()` and compiled in from
 IronTeams talks to the same internal endpoints the Teams web client uses. They are undocumented and
 Microsoft can change them at any time, which would break IronTeams. Your organization's policies may
 not allow third-party clients, so check with your IT team before you use IronTeams with a work account.
+A personal account signs in with the client id of Microsoft's own Teams free web app, which is not a
+documented integration: Microsoft can block it, and a personal account it flags loses mail, OneDrive
+and Xbox too, so sign in once by hand and never script it.
 Use it at your own risk.
 
 Organizations often block the device-code sign-in on purpose, because a device code can be phished.

@@ -33,6 +33,7 @@ Files:
 - `share_window.rs`: The shared screen's "Pop out" window (`ShareWindow`, thread-local, one at a time): `open` (from `CallStore.pop-out-content`), `update` (called from `call.rs` on every content frame and call state change: copies the picture and presenter's name, hides the window when nobody presents), `apply_look` (called with `popout_apply_look`).
 - `split.rs`: Split view: a second chat in the main window's pane right of the open one (`SplitStore`); open, messages, header (photo or initials, kind, a group chat's member tiles, a 1:1 chat's person and presence), close. Its message box is the main `Composer` (in `app.slint`), which sends `MediaStore` "split-send" with `<conv>\u{1f}<high|urgent|>\u{1f}<text>` and reports focus and toolbar use as `ComposeStore.choose("split", conv)`.
 - `chat_note.rs`: UiHandle::set_chat_note fills ChatNoteStore.text (the open chat's private note).
+- `meeting_apps.rs`: UiHandle::meeting_apps fills `MeetingAppsStore` (rows `MeetingAppRow {id, name, app, hosted}`, `loading`, `note`; the call window's Apps panel, `organisms/call_meeting_apps.slint`, shown when `CallStore.panel == "apps"` and opened from More › Meeting apps) from a `MeetingAppsView`; the panel's rows send `AppsStore.command` (`meeting-apps`, `meeting-app-open`, `meeting-app-stage`), already wired to `Cmd::Apps`.
 - `meeting_options.rs`: UiHandle::meeting_options fills `MeetingOptionsStore` (the Meeting options dialog, `organisms/meeting_options.slint`, shown by `MeetingOptionsLayer` in `app.slint` at z 90) from a `MeetingOptionsView`; its `command` callback is wired in `main.rs` to `Cmd::MeetingOptions`.
 - `remind.rs`: UiHandle::reminders fills RemindStore reminders and snoozed chats models; UiHandle::later fills `RemindStore.later` (the Later page rows).
 - `row_fingerprint.rs`: `of`, `of_chat`, `of_post`: hash of every drawn field of a `MsgData`, `ChatData` or `PostData`, used as the row print for `model_sync`. `of_chat` covers a group chat's avatar tiles (each photo by its buffer, as `pixels` does).
@@ -101,6 +102,7 @@ Files:
 - `[call.rs:wire]` pub fn wire(&AppWindow) sets is_meeting_chat and pin callbacks, camera_available, slot_videos, reactions model, and starts the 150 ms menu watch timer
 - `[call_direct.rs:UiHandle::call_incoming_shown]` pub fn(&self, bool); sets DirectCallStore.incoming_shown (the engine hides the in-window incoming toast while the call rings on the desktop card); `call_incoming` with open == false resets it to true
 - `[engage.rs:UiHandle::engage_store]` pub fn(&self, d:EngageData) - replaces Engage feed
+- `[engage.rs:UiHandle::engage_restore]` pub fn(&self, undo:Undo) - puts a refused post's text back in `EngageStore.draft`, or a refused reply's in `reply-to`/`reply-text`, only when that box is empty
 - `[people.rs:UiHandle::pinned]` pub fn(&self,Vec<PinnedData>)
 - `[call.rs:UiHandle::call_state]` pub fn call_state(&self, CallData, HashMap<String, Pixels>) replaces everything the call window shows
 - `[engage.rs:UiHandle::storyline]` pub fn(&self, d:StorylineData) - fills StorylineStore, unknown counts = -1

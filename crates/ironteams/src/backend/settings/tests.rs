@@ -1017,6 +1017,21 @@ fn grants_from_the_first_settings_build_are_still_read_once() {
 }
 
 #[test]
+fn a_personal_account_row_is_marked_teams_free() {
+    let mut cfg = session::Config::default();
+    cfg.normalize();
+    cfg.add_personal_account("home").unwrap();
+    let rows = account_rows(&cfg, &appearance::ThemesFile::default());
+    let row = |label: &str| rows.iter().find(|r| r.label == label).unwrap().clone();
+    assert!(row("home").personal);
+    assert_eq!(row("home").upn, "", "no sign-in name yet");
+    assert!(
+        !row(&cfg.accounts[0].label).personal,
+        "a work account is not marked"
+    );
+}
+
+#[test]
 fn account_rows_carry_the_theme() {
     let mut cfg = session::Config::default();
     cfg.normalize();

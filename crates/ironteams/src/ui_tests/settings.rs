@@ -7,7 +7,9 @@
 use super::*;
 use crate::backend::ringtone::RingtoneChoice;
 use crate::backend::settings::{DeviceLists, Local, ServerData};
-use crate::ui::settings::{Autostart, Hooks, MicPoll, SettingsEnv, install};
+use crate::ui::settings::{
+    AddKind, AddProgress, AddSession, Autostart, Hooks, MicPoll, SettingsEnv, install,
+};
 use crate::{SettingsStore, Theme};
 use i_slint_backend_testing::AccessibleRole;
 use std::path::PathBuf;
@@ -70,6 +72,9 @@ impl Drop for Home {
 }
 
 thread_local! {
+    /// What the next "Add account" sign-in reports (a test sets it before the pick).
+    pub(super) static ADD_SCRIPT: std::cell::RefCell<Vec<AddProgress>> =
+        const { std::cell::RefCell::new(Vec::new()) };
     /// The local time Settings reads (`SettingsEnv::now_min`), in minutes after midnight.
     pub(super) static CLOCK: std::cell::Cell<u16> = const { std::cell::Cell::new(720) };
 }
@@ -83,6 +88,7 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
     let l3 = log.clone();
     let l4 = log.clone();
     let l5 = log.clone();
+    let l6 = log.clone();
     SettingsEnv {
         paths: home.paths(),
         tokens,
@@ -144,6 +150,22 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
             check_update: Arc::new(|| Err("no network in tests".into())),
             // Not a Velopack install unless a test gives it a fake source.
             updates: None,
+            // Never the network: the sign-in reports what the test scripted, and says so.
+            add_account: Box::new(move |kind: AddKind| {
+                l6.borrow_mut().push(format!("add {kind:?}"));
+                let (tx, rx) = std::sync::mpsc::channel();
+                for p in ADD_SCRIPT.with(|s| s.borrow_mut().drain(..).collect::<Vec<_>>()) {
+                    tx.send(p).unwrap();
+                }
+                let l = l6.clone();
+                AddSession {
+                    progress: rx,
+                    cancel: Box::new(move || {
+                        let _keep = &tx;
+                        l.borrow_mut().push("add-cancel".into())
+                    }),
+                }
+            }),
             quit: Box::new(rec(log, "quit")),
         },
     }
@@ -1964,7 +1986,7 @@ fn the_profile_menu_lists_the_accounts_with_their_saved_unread_counts() {
         serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     let mut other = raw["accounts"][1].clone();
     other["label"] = "home".into();
-    other["kind"] = "personal".into();
+    other["kind"] = "future".into();
     other["display_name"] = "Home Account".into();
     raw["accounts"].as_array_mut().unwrap().push(other);
     std::fs::write(&file, raw.to_string()).unwrap();
@@ -1994,6 +2016,8 @@ fn the_profile_menu_lists_the_accounts_with_their_saved_unread_counts() {
     assert!(!store(app).get_profile_open());
     assert!(store(app).get_open());
     assert_eq!(store(app).get_page(), "accounts");
+    // The chooser is what it opens on.
+    control(app, "Work or school account");
     store(app).invoke_close();
     press(app, "Profile menu");
     press(app, "Manage accounts");
@@ -2479,39 +2503,170 @@ fn a_failed_check_only_says_so_on_the_about_page() {
     assert!(!store(app).get_update_available());
 }
 
+/// The old "Add account" took a typed name and only saved an empty account that nothing signed in
+/// to (and its refusal of an empty name showed at the foot of the page, so the click seemed to do
+/// nothing). It is gone: the page offers the two kinds and a pick runs the sign-in.
 #[test]
-fn adding_an_account_makes_it_active_and_asks_for_a_restart_to_sign_in() {
-    let home = Home::new("add").with_accounts();
+fn the_accounts_page_offers_the_two_kinds_and_no_name_box() {
+    let ui = window(Home::new("add-kinds").with_accounts());
+    let app = &ui.app;
+    open_page(app, "accounts");
+    tall_window(app);
+    control(app, "Work or school account");
+    control(app, "Personal account (Teams free)");
+    for gone in [
+        "Name for the new account",
+        "Add account",
+        "Add a Teams (free) account",
+    ] {
+        assert!(
+            ElementHandle::find_by_accessible_label(app, gone)
+                .next()
+                .is_none(),
+            "{gone:?} is gone"
+        );
+    }
+    assert_eq!(store(app).get_add_state(), "");
+}
+
+#[test]
+fn a_pick_runs_the_sign_in_of_its_kind_with_progress_and_cancel() {
+    let ui = window(Home::new("add-run").with_accounts());
+    let app = &ui.app;
+    open_page(app, "accounts");
+    tall_window(app);
+
+    // A work account: the device code shows in the page.
+    ADD_SCRIPT.with(|s| {
+        s.borrow_mut().push(AddProgress::Code {
+            user_code: "ABCD1234".into(),
+            url: "https://example.invalid/devicelogin".into(),
+        })
+    });
+    press(app, "Work or school account");
+    assert_eq!(*ui.log.borrow(), ["add Work"]);
+    assert_eq!(store(app).get_add_state(), "code");
+    assert_eq!(store(app).get_add_code(), "ABCD1234");
+    press(app, "Copy the code");
+    store(app).invoke_command("add-account-open-url".into(), "".into());
+    assert_eq!(
+        ui.log.borrow()[1..],
+        ["copy ABCD1234", "open https://example.invalid/devicelogin"]
+    );
+
+    // An organization that refuses the code: the browser, started from the same step.
+    ADD_SCRIPT.with(|s| {
+        s.borrow_mut()
+            .push(AddProgress::Browser { url: String::new() })
+    });
+    press(app, "Use the browser instead");
+    assert_eq!(ui.log.borrow().last().unwrap(), "add WorkBrowser");
+    assert!(
+        ui.log.borrow().iter().any(|l| l == "add-cancel"),
+        "the code sign-in was stopped"
+    );
+    assert_eq!(store(app).get_add_state(), "browser");
+
+    // Cancel stops the sign-in and shows the chooser again.
+    press(app, "Cancel adding the account");
+    assert_eq!(ui.log.borrow().last().unwrap(), "add-cancel");
+    assert_eq!(store(app).get_add_state(), "");
+
+    // A personal account: the browser, whose page can be opened again.
+    ADD_SCRIPT.with(|s| {
+        s.borrow_mut().push(AddProgress::Browser {
+            url: "https://example.invalid/consumers".into(),
+        })
+    });
+    press(app, "Personal account (Teams free)");
+    assert_eq!(ui.log.borrow().last().unwrap(), "add Personal");
+    assert!(store(app).get_add_personal());
+    assert_eq!(store(app).get_add_state(), "browser");
+    press(app, "Open the sign-in page again");
+    assert_eq!(
+        ui.log.borrow().last().unwrap(),
+        "open https://example.invalid/consumers"
+    );
+}
+
+#[test]
+fn a_signed_in_account_is_listed_and_switch_now_relaunches_on_it() {
+    let home = Home::new("add-done").with_accounts();
     let paths = home.paths();
     let ui = window(home);
     let app = &ui.app;
     open_page(app, "accounts");
-    store(app).invoke_command("add-account".into(), "  work2 ".into());
-    let cfg = paths.load_config().unwrap();
+    tall_window(app);
+    // What the sign-in saves before it reports (`add_account::record`).
+    paths
+        .update_config(|c| c.add_account("sam-example.invalid").map(|_| ()))
+        .unwrap();
+    ADD_SCRIPT.with(|s| {
+        s.borrow_mut().extend([
+            AddProgress::Saving,
+            AddProgress::Added {
+                label: "sam-example.invalid".into(),
+                name: "Sam Example".into(),
+                email: "sam@example.invalid".into(),
+                existed: false,
+            },
+        ])
+    });
+    press(app, "Work or school account");
+    assert_eq!(store(app).get_add_state(), "done");
+    assert_eq!(store(app).get_add_name(), "Sam Example");
     assert_eq!(
-        cfg.account, "work2",
-        "the new account is the one IronTeams starts with"
+        paths.load_config().unwrap().account,
+        "default",
+        "adding does not switch"
     );
-    assert_eq!(cfg.accounts.len(), 3);
-    assert!(
-        session::stored_session_in(&*ui.tokens, &cfg)
-            .unwrap()
-            .is_none(),
-        "not signed in yet: the next start shows the sign-in code"
+    control(app, "Account: sam-example.invalid");
+    press(app, "Switch now");
+    assert_eq!(paths.load_config().unwrap().account, "sam-example.invalid");
+    assert_eq!(
+        ui.log.borrow().last().unwrap(),
+        "relaunch sam-example.invalid"
     );
-    assert!(store(app).get_restart_needed());
-    assert!(checked(app, "Account: work2"));
+}
 
-    // A name that exists, or that cannot be a keyring entry, is refused and changes nothing.
-    store(app).invoke_command("add-account".into(), "second".into());
-    assert!(store(app).get_accounts_status().contains("Could not add"));
-    store(app).invoke_command("add-account".into(), "a@b".into());
-    assert!(store(app).get_accounts_status().contains("Could not add"));
-    assert_eq!(paths.load_config().unwrap().accounts.len(), 3);
-    assert!(
-        ui.tokens.keys().is_empty(),
-        "nothing was signed in or stored"
-    );
+#[test]
+fn an_account_that_was_there_already_is_switched_to_not_added_twice() {
+    let home = Home::new("add-existing").with_accounts();
+    let paths = home.paths();
+    let ui = window(home);
+    let app = &ui.app;
+    open_page(app, "accounts");
+    tall_window(app);
+    ADD_SCRIPT.with(|s| {
+        s.borrow_mut().push(AddProgress::Added {
+            label: "second".into(),
+            name: "second".into(),
+            email: String::new(),
+            existed: true,
+        })
+    });
+    press(app, "Work or school account");
+    assert_eq!(paths.load_config().unwrap().accounts.len(), 2);
+    assert_eq!(paths.load_config().unwrap().account, "second");
+    assert_eq!(ui.log.borrow().last().unwrap(), "relaunch second");
+}
+
+#[test]
+fn a_refused_sign_in_shows_its_error_in_the_page_and_try_again_goes_back() {
+    let ui = window(Home::new("add-error").with_accounts());
+    let app = &ui.app;
+    open_page(app, "accounts");
+    tall_window(app);
+    ADD_SCRIPT.with(|s| {
+        s.borrow_mut()
+            .push(AddProgress::Failed("Sign-in failed: refused".into()))
+    });
+    press(app, "Personal account (Teams free)");
+    assert_eq!(store(app).get_add_state(), "error");
+    assert_eq!(store(app).get_add_message(), "Sign-in failed: refused");
+    press(app, "Try again");
+    assert_eq!(store(app).get_add_state(), "");
+    assert_eq!(store(app).get_accounts_status(), "", "nothing was added");
 }
 
 #[test]

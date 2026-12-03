@@ -82,20 +82,30 @@ export component FileCard inherits Rectangle {
     }
 }
 
-// A Loop component link, drawn as a card: the Loop mark, its title and "Open in Loop".
+// A Loop component link, drawn as a card: the Loop mark, its title and "Open and edit", which
+// opens the live component in IronTeams's Loop window (`backend/appstore/loop_view.rs`), and
+// "Open in browser" as the fallback.
 export component LoopCardView inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <string> title;
     in property <string> url;
+    // The live component, editable, in the Loop window.
     callback open(string);
+    callback open-browser(string);
     height: 56px;
     border-radius: 6px;
     border-width: 1px;
     border-color: root.c.border;
     background: loop-touch.has-hover ? root.c.surface-hover : root.c.panel;
     accessible-role: button;
-    accessible-label: @tr("Open {} in Loop", root.title);
+    accessible-label: @tr("Open {}", root.title);
+    accessible-description: @tr("Open and edit");
     accessible-action-default => { root.open(root.url); }
+    // Under the content, so "Open in browser" above it takes its own clicks.
+    loop-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(root.url); }
+    }
     HorizontalLayout {
         padding: 10px;
         spacing: 10px;
@@ -107,13 +117,40 @@ export component LoopCardView inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
+            horizontal-stretch: 1;
             Text { text: root.title; color: root.c.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; }
-            Text { text: @tr("Open in Loop"); color: root.c.accent; font-size: 11px * Theme.font-scale; overflow: elide; }
+            Text {
+                text: @tr("Open and edit");
+                color: root.c.accent;
+                font-size: 11px * Theme.font-scale;
+                overflow: elide;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
         }
-    }
-    loop-touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.open(root.url); }
+        VerticalLayout {
+            alignment: center;
+            browser := Rectangle {
+                width: browser-text.preferred-width + 12px;
+                height: 24px;
+                border-radius: 4px;
+                background: browser-touch.has-hover ? root.c.surface-hover : transparent;
+                accessible-role: button;
+                accessible-label: @tr("Open {} in the browser", root.title);
+                accessible-action-default => { root.open-browser(root.url); }
+                browser-text := Text {
+                    text: @tr("Open in browser");
+                    color: root.c.fg-muted;
+                    font-size: 11px * Theme.font-scale;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                browser-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.open-browser(root.url); }
+                }
+            }
+        }
     }
 }
 

@@ -12,7 +12,7 @@ export struct SToggle { key: string, label: string, hint: string, on: bool, enab
 export struct SNotify { key: string, label: string, group: string, value: string }
 export struct SPerson { mri: string, name: string }
 // `unread`: the unread total the account had when it last ran (0 when unknown).
-export struct SAccount { label: string, name: string, upn: string, active: bool, unread: int, initials: string, theme: string }
+export struct SAccount { label: string, name: string, upn: string, active: bool, personal: bool, unread: int, initials: string, theme: string }
 export struct SOrg { tenant: string, name: string, home: bool, active: bool, unread: int }
 export struct SDevice { id: string, name: string }
 export struct SAppPerm { app: string, name: string, perms: [SToggle] }
@@ -363,6 +363,19 @@ export global SettingsStore {
     in-out property <[SAccount]> accounts;
     in-out property <[SOrg]> orgs;
     in-out property <string> accounts-status;
+    // "Add account" (ui/settings/add.rs): "" the chooser | starting | code | browser | saving |
+    // done | error. The code and the page to enter it at (or the browser step's page), the
+    // refusal, and who was added.
+    in-out property <string> add-state;
+    in-out property <string> add-code;
+    in-out property <string> add-url;
+    in-out property <string> add-message;
+    in-out property <string> add-label;
+    in-out property <string> add-name;
+    in-out property <string> add-email;
+    in-out property <bool> add-existed;
+    // The sign-in is for a personal (Teams free) account.
+    in-out property <bool> add-personal;
     // Unread chats in the other accounts and organizations, all together (live counts only,
     // backend/other_accounts.rs): a dot on my photo in the top bar while above 0.
     in-out property <int> others-unread: 0;

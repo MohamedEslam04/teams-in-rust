@@ -52,6 +52,12 @@ pub enum Error {
     /// not as a failure to show.
     #[error("still signing in to Teams, try again in a moment")]
     NotReady,
+    /// A request a personal (Teams free) account cannot make: a work-only service, or one
+    /// IronTeams does not speak for Teams free yet. Nothing was sent (see
+    /// [`crate::personal`]), so no token goes to a host of the other account kind and no
+    /// refusal counts against the account.
+    #[error("not available for a Teams (free) account yet")]
+    NotForPersonal,
 }
 
 /// The error and the causes under it, as "error sending request: client error (Connect): tcp

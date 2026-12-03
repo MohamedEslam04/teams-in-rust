@@ -305,13 +305,10 @@ mod tests {
     }
 
     #[test]
-    fn a_phone_link_cannot_call_so_it_says_so_and_opens_nothing() {
+    fn a_phone_link_goes_to_the_dial_pad_and_opens_nothing() {
         let h = Harness::new();
         h.click("tel:+20-100-123-4567");
-        assert_eq!(
-            h._app.get_banner(),
-            "IronTeams can't call phone numbers yet. Copied +201001234567."
-        );
+        assert_eq!(h._app.get_banner(), "");
         assert!(!opened_anything_with("201001234567"));
         assert_eq!(h.current(), None);
     }

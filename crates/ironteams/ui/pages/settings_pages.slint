@@ -385,27 +385,135 @@ export component AccountsPage inherits SettingsSections {
             for a in SettingsStore.accounts: SRadio {
                 group: @tr("Account");
                 label: a.name != "" ? a.name : a.label;
-                detail: a.upn;
+                detail: a.personal ? (a.upn != "" ? a.upn + " · " : "") + @tr("Teams free") : a.upn;
                 checked: a.active;
                 picked => { SettingsStore.command("switch-account", a.label); }
             }
         }
     }
+    // Add an account: the chooser, then the real sign-in for the kind picked, with its progress,
+    // Cancel and any refusal shown here (ui/settings/add.rs).
     SettingsSection {
         title: @tr("Add an account");
-        description: @tr("Pick a short name (letters, digits, - _ .), then restart IronTeams: it shows a code to sign in with, on this computer, for the new account. The accounts stay separate.");
+        description: SettingsStore.add-state == "" ? @tr("Pick the kind of account to sign in to. The accounts stay separate; switch between them from your picture in the top bar.") : "";
         SettingsBlock {
-            new-account := Field {
-                variant: FieldVariant.settings;
-                label: @tr("Name for the new account");
-                placeholder: "work";
+            if SettingsStore.add-state == "": VerticalLayout {
+                spacing: Space.s;
+                alignment: start;
+                HorizontalLayout {
+                    alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                    Button {
+                        variant: ButtonVariant.settings;
+                        label: @tr("Work or school account");
+                        primary: true;
+                        clicked => { SettingsStore.command("add-account-start", "work"); }
+                    }
+                }
+                SettingsNote { text: @tr("The account of your organization. You sign in with a code, or in the browser."); }
+                HorizontalLayout {
+                    alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                    Button {
+                        variant: ButtonVariant.settings;
+                        label: @tr("Personal account (Teams free)");
+                        clicked => { SettingsStore.command("add-account-start", "personal"); }
+                    }
+                }
+                SettingsNote { text: @tr("A personal Microsoft account, such as Outlook or Hotmail. You sign in in the browser."); }
             }
-            HorizontalLayout {
+            if SettingsStore.add-state == "starting" || SettingsStore.add-state == "saving": SettingsNote {
+                text: SettingsStore.add-state == "saving" ? @tr("Signed in. Saving the account…") : @tr("Contacting Microsoft…");
+            }
+            if SettingsStore.add-state == "code": VerticalLayout {
+                spacing: Space.s;
+                alignment: start;
+                SettingsNote { text: @tr("Open this page and enter the code to sign in:"); }
+                Text {
+                    text: SettingsStore.add-url;
+                    color: Theme.accent;
+                    font-size: Theme.font-body;
+                    overflow: elide;
+                    horizontal-alignment: Theme.start-align;
+                    TouchArea { mouse-cursor: pointer; clicked => { SettingsStore.command("add-account-open-url", ""); } }
+                }
+                Text {
+                    text: SettingsStore.add-code;
+                    color: Theme.fg;
+                    font-size: 24px * Theme.font-scale;
+                    font-weight: 700;
+                    letter-spacing: 3px;
+                    overflow: elide;
+                    horizontal-alignment: Theme.start-align;
+                    accessible-role: text;
+                    accessible-label: @tr("Sign-in code");
+                    accessible-value: self.text;
+                }
+                SettingsNote { text: @tr("Waiting for you to finish signing in…"); }
+            }
+            if SettingsStore.add-state == "browser": VerticalLayout {
+                spacing: Space.s;
+                alignment: start;
+                SettingsNote { text: @tr("Finish signing in in the browser window. IronTeams goes on by itself."); }
+            }
+            if SettingsStore.add-state == "done": VerticalLayout {
+                spacing: Space.xxs;
+                alignment: start;
+                Text {
+                    text: SettingsStore.add-existed ? @tr("{} is already in IronTeams.", SettingsStore.add-name) : @tr("Added {}.", SettingsStore.add-name);
+                    color: Theme.fg;
+                    font-size: Theme.font-body;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    horizontal-alignment: Theme.start-align;
+                    accessible-role: text;
+                    accessible-value: self.text;
+                }
+                if SettingsStore.add-email != "": Text {
+                    text: SettingsStore.add-email;
+                    color: Theme.fg-muted;
+                    font-size: Theme.font-small;
+                    overflow: elide;
+                    horizontal-alignment: Theme.start-align;
+                }
+            }
+            if SettingsStore.add-state == "error": Text {
+                text: SettingsStore.add-message;
+                color: Theme.danger-text;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.start-align;
+                accessible-role: text;
+                accessible-label: @tr("Sign-in error");
+                accessible-value: self.text;
+            }
+            if SettingsStore.add-state != "": HorizontalLayout {
+                spacing: Space.s;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                if SettingsStore.add-state == "done" && !SettingsStore.add-existed: Button {
+                    variant: ButtonVariant.settings;
+                    label: @tr("Switch now");
+                    primary: true;
+                    clicked => { SettingsStore.command("add-account-switch", ""); }
+                }
+                if SettingsStore.add-state == "code": Button {
+                    variant: ButtonVariant.settings;
+                    label: @tr("Copy the code");
+                    primary: true;
+                    clicked => { SettingsStore.command("add-account-copy-code", ""); }
+                }
+                if SettingsStore.add-state == "code": Button {
+                    variant: ButtonVariant.settings;
+                    label: @tr("Use the browser instead");
+                    clicked => { SettingsStore.command("add-account-start", "work-browser"); }
+                }
+                if SettingsStore.add-state == "browser" && SettingsStore.add-url != "": Button {
+                    variant: ButtonVariant.settings;
+                    label: @tr("Open the sign-in page again");
+                    clicked => { SettingsStore.command("add-account-open-url", ""); }
+                }
                 Button {
                     variant: ButtonVariant.settings;
-                    label: @tr("Add account");
-                    clicked => { SettingsStore.command("add-account", new-account.text); }
+                    label: SettingsStore.add-state == "done" ? @tr("Close") : (SettingsStore.add-state == "error" ? @tr("Try again") : @tr("Cancel adding the account"));
+                    clicked => { SettingsStore.command("add-account-cancel", ""); }
                 }
             }
         }

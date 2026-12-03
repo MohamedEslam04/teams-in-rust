@@ -396,6 +396,63 @@ Where the links come from (live 1:1 dump, names only):
    - The GUI opens Transfer with the call on hold, as Teams on the web does. Consult first (a
      second call, then `replacementDetails` naming its leg) is not built.
 
+## Keypad tones, phone numbers, park and consult transfer (2026-12-03, UNVERIFIED live)
+
+Facts from the Teams web client's code (its service-worker cache of the calling stack, read for
+facts only) and RFC 4733. Nothing here was captured on the wire yet.
+
+### Keypad tones (DTMF)
+
+- The web client sends keys through the browser: `RTCRtpSender.dtmf.insertDTMF(keys,
+  toneDuration, toneGap)` with its config `dtmf: {toneDuration: 200, toneGap: 100}`. So a key is
+  RFC 4733 telephone-events on the audio line, never an NGC request and never audio.
+- IronTeams does the same in `calling::media::dtmf`: a key replaces 10 voice frames (200 ms) with
+  telephone-event packets on the audio SSRC and sequence (the first marked, each carrying the
+  event's start timestamp and the duration so far, the end packet three times), 100 ms of voice
+  between keys, at the negotiated telephone-event payload type (101/8000 from Teams' media
+  servers and native clients, 126/8000 from the web client). Verified in a loopback test
+  (`media_loopback.rs`), not against a Teams IVR.
+- webrtc-rs's sender drops every packet of a payload type its line did not negotiate, so
+  telephone-event is no longer hidden from it next to Opus (G.711 still is). Our answers to an
+  Opus offer now list the offer's telephone-event too, as a browser's do.
+- The call window's Keypad (1:1 calls) sends `dtmf <key>`; the keys are not logged.
+
+### Calling a phone number (PSTN)
+
+- A number is a participant whose MRI is `4:` + the number (`Pstn="4:"`, `PstnExtension=";ext="`
+  in the web client; a contact's phone becomes `4:` + the number without dashes or spaces). The
+  web client rings it like a person: the same conversation POST, the offer marked
+  `requiredFeatures` whenever the call is not a conference, `pstnContent` as for every call
+  (`emergencyCallCountry` from the tenant's emergency-calling policy). IronTeams sends E.164
+  (`4:+201001234567`) through `place_call`, with no `groupChat`.
+- The web client checks the user's policy before placing the call (`handlePstnNotAllowed`,
+  reason `PstnCallingNotAllowed`, and a "VoIP user PSTN call" dialog). The service-side refusal is
+  mapped by slimcore to `EnterprisePstnForbidden` / `PstnNumberForbidden` /
+  `EnterprisePstnInvalidNumber`; the HTTP codes behind those are not in the JS. IronTeams reads a
+  403 or a licence/forbidden phrase as "You need a Teams Phone licence", 404/484 or an
+  invalid-number phrase as a bad number, and logs the end's code, sub-code and phrase (numbers
+  masked) so a live refusal can pin them down.
+- Emergency numbers are refused before dialling (`calling::emergency`).
+
+### Call park and consult transfer (not built)
+
+- Park: `POST <call's park link>` with `{"hold": {"holdType": "callPark", "links":
+  {"holdCompletion": <callback .../call/holdCompletion/>}}}` (`holdType` is `musicOnHold` for
+  server hold, `sharedLineAppearance` for a shared line). The answer's
+  `holdResponse.links.resume` is the unpark link; the pickup code is expected on
+  `holdCompletion` (UNVERIFIED).
+- Retrieve a parked call by code: a new call to `4:*14` (call park; `4:*13` is server hold) whose
+  add-participant carries `replacementType: ReplaceCallWithPickupCode` and
+  `pickupCode: <number>`; a transfer to `4:*13` carries `unparkContent: {pickupCode}`.
+- Park by transfer: `POST <transfer link>` with `transferType` `TransferTypeTeamPark`,
+  `TransferTypeSharedLinePark` or `TransferTypeServerHold`.
+- Consult then transfer: `consultTransferCallAsync(targetCallId, targetMri, legId)` sends a
+  standard transfer (`TransferTypeStandard`) of the first call whose target is the consulted
+  call's other party, with that call's `replacementDetails` (and `isConsultative`), so the
+  consulted call is replaced rather than a new one rung.
+- All of these need a Teams Phone tenant with a call park policy to test; IronTeams has blind
+  transfer only.
+
 ## Live reactions (built 2026-11-21; receiving verified live, sending fixed per a Teams web capture)
 
 - **Not a published state.** Raise hand is `POST publishState` (`raiseHands`) with a `removeState`
@@ -1274,6 +1331,63 @@ Live checks still to do: that the media server sends receiver reports with an LS
 trip stays `-`), that the loss and jitter numbers match what Teams' own Call health shows in the
 same meeting, and that the banner appears on a throttled network (for example
 `tc qdisc add dev <if> root netem loss 8%`) and goes when the throttle is removed.
+
+## Breakout rooms (built 2026-12-03, everything UNVERIFIED live)
+
+Sources: rusty-teams `crates/calling/src/breakout.rs` (MIT; parsing unit tested there, never run
+live with an organizer) and the Teams web client's code (read for facts, not copied). No capture
+of a real move exists yet.
+
+A room is a meeting of its own (its own `19:meeting_...` thread and join link). A participant
+**leaves** the main meeting's call and **joins** the room's (Teams web: `leaveMainMeetingForParticipant`
+once the room call connects); coming back is the reverse. IronTeams leaves first, then joins.
+
+**Participant side** (`calling::signaling::breakout`, `backend/call/live/breakout.rs`):
+
+- *Assignment*: the main meeting's `conversation/localParticipantUpdate` carries
+  `breakoutDetails.mainMeetingProperties` with `breakoutRoomVersion`, `breakoutRoomManagers`,
+  `allBreakoutRooms` and `assignedBreakoutRooms[0]` (`name`, `isOpen`, `meetingJoinUrl`,
+  `invitees`, `eTag`, `moveJitter`). Teams web's move rule (between the last assignment and this
+  one): closed→open, none→open = into the room; open→closed, open→gone = back; open→open with
+  another link = across. An older `breakoutRoomVersion` is ignored.
+- *Invite*: a `replaces` call (`callNotification.callType: "replaces"`, maybe as
+  `call/replacement` on the call's own callbacks, maybe as a ring; both are taken, and the Hub never
+  rings it) with `invitationData.breakoutRoomData`: `isRoomInvite` + `meetingName`, or
+  `isMainMeetingInvite`; `relatedMeetingCoords` (`<tenantId>/<organizerId>/<thread, first : as _>/<messageId>`
+  per rusty-teams, or an object with the four fields as Teams web builds it); `shouldAutoAcceptInvite`
+  (`allowMoveParticipantsAutomatically`; false: the window offers "Join room").
+- *In the room*: its `conversationUpdate` has `meetingDetails.breakoutDetails.breakoutRoomProperties`
+  (`mainMeetingJoinUrl`, `remainingRoomDuration` as `[-]hh:mm:ss`, `remainingRoomDurationMs`,
+  `isRoomAutoJoinEnabled`, `allowUsersToSelectBreakoutRoom`) and `breakoutDetails.additionalData`, a
+  JSON string with `allowJoinBackToMainMeeting: "true"` ("Return to main meeting").
+- *Room closed*: the room call ends with `callControllerSubCode` **4097** (closed by the organizer,
+  Teams' "KickedFromBreakoutRoom") or **5030** (its timer ran out). IronTeams then joins the main
+  meeting again; Teams web does so after a jitter delay, on the timer only with auto-join.
+- IronTeams counts a move down for 5 s ("Moving you to Room 1 in 5 s…" in the notice bar), joins
+  with the same mic, devices and camera, then says "You've been moved to Room 1." The room's name
+  and time left show in a bar under the top bar. Moves log at info as `breakout: …` with six-character
+  thread ids.
+
+**Organizer side** (`teams_proto::breakout_rooms`, no UI yet): the middle tier's
+`beta/breakoutRoom` service, every path ending in the main meeting's
+`<tenantId>/<organizerId>/<thread with every : as _>/<messageId>`, changes with `?newVersion=<n>`:
+`GET bulk/` (list), `POST <coords>` (create: `breakoutRoomConfigurations.roomCount`,
+`preconfiguration`, `settings`), `PUT bulk/` (assign: rooms with `coordinates`, `roomName`,
+`participants`, `settings.restrictChatAccess`), `POST open/` and `POST close/` (`rooms[].coordinates`,
+`useNewTimerFlow`, `totalParticipantCount`), `GET|PUT settings/` (`roomDuration` `hh:mm:ss`,
+`allowUsersToSelectBreakoutRoom`, `managers`, `extensionData.allowJoinBackToMainMeeting` and
+`allowMoveParticipantsAutomatically` as `"true"`/`"false"`), `POST announce/` (`roomThreadIds`,
+`message`), `POST add/`, `GET details/`, `PUT|DELETE <room coords>`, `DELETE rooms/all/`,
+`GET assignees/`. Teams web sends them with auth source `CMDStable` and no skypetoken; IronTeams
+sends its Spaces token (a guess). Not built: taking control of the rooms
+(`takeControlToManageBreakoutRooms`, a `publishState` of type `ManageBreakoutRooms`), presenter
+assist, and the organizer joining a room.
+
+**Live test** (needs an organizer in Teams and the IronTeams user as a participant): the organizer
+creates 2 rooms, assigns the user, opens the rooms (auto-move on, "return to main" on, a 5-minute
+timer); IronTeams should count down, join the room, show its name and timer, and offer "Return to
+main meeting"; then try Return, the organizer's "Join room"-style reopen, and Close rooms (back to
+the main meeting by itself). Save the log (`breakout:` lines) and `IRONTEAMS_CALL_DUMP` pushes.
 
 ## Organizer and presenter controls (built 2026-12-03, UNVERIFIED live in IronTeams)
 

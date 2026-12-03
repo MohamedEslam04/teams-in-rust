@@ -10,6 +10,8 @@ use crate::backend::call::{Absent, CallCmd, Event, FakeDriver, JoinTarget, Meeti
 use i_slint_backend_testing::AccessibleRole;
 use store::UserRow;
 
+mod keypad;
+
 const THREAD: &str = "19:meeting_abc@thread.v2";
 
 fn cs(app: &AppWindow) -> CallStore<'_> {

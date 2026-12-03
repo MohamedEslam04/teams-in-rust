@@ -1,0 +1,20 @@
+// The meeting's apps in the call window's Apps panel (More > Meeting apps): the meeting chat's
+// tabs (Whiteboard, Polls/Forms, Q&A, Notes/Loop, other apps). Rust fills it
+// (backend/appstore/meeting_apps.rs); the rows send `AppsStore.command(...)`:
+// `meeting-apps <thread>` reads them, `meeting-app-open <tab id>` opens one beside the call
+// (TeamsJS frame `sidePanel`), `meeting-app-stage <tab id>` on a stage window (`meetingStage`).
+export struct MeetingAppRow {
+    id: string,
+    name: string,
+    // The app behind the tab, when it is not the tab's own name.
+    app: string,
+    // Opens in IronTeams's web host; otherwise the row opens the tab in the browser.
+    hosted: bool,
+}
+
+export global MeetingAppsStore {
+    in property <[MeetingAppRow]> apps;
+    in property <bool> loading;
+    // Why the list is empty or what just happened (a failure, a stage note); empty for none.
+    in property <string> note;
+}

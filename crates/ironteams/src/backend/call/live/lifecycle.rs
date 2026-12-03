@@ -92,8 +92,14 @@ impl Call {
                     sink.send(Event::Error(format!("Audio device: {e:#}")));
                 }
             }
-            // Share and Camera are handled by the run loop, which owns their channels.
-            Control::Share(_) | Control::Camera(_) | Control::Remote(_) | Control::Leave => {}
+            // Share and Camera are handled by the run loop, which owns their channels; so are the
+            // breakout moves.
+            Control::Share(_)
+            | Control::Camera(_)
+            | Control::Remote(_)
+            | Control::JoinRoom
+            | Control::ReturnToMain
+            | Control::Leave => {}
             // Before the call runs (an early control): kept for the first subscriptions.
             Control::VideoView(view) => {
                 self.video.set_view(view);
@@ -113,6 +119,15 @@ impl Call {
                 audio.held.store(on, Ordering::Relaxed);
             }
             Control::Sound(off) => calling::audio::set_output_off(off),
+            // The keys are not logged: they can be a PIN.
+            Control::Dtmf(keys) => {
+                if let Err(e) = self.media.send_dtmf(&keys) {
+                    tracing::warn!(%e, "keypad tones not sent");
+                    sink.send(Event::Error(
+                        "Couldn't send the keypad tones: this call doesn't take them.".into(),
+                    ));
+                }
+            }
             Control::AddPerson { mri, name, thread } => {
                 if let Err(e) = self
                     .ngc

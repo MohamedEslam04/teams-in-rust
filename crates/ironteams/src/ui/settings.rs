@@ -16,7 +16,7 @@
 //! larger-text, a11y, rail-move, rail-show, rail-auto, notify, pause, test-notification, privacy, unblock, priority-remove,
 //! speaker, mic, camera, noise-level (auto/high/low/off), noise-suppression, echo-cancellation, all-devices, test-sound, mic-test,
 //! call-feedback, push-to-talk, ringtone, ringtone-preview, ringtone-file, message-sound, message-sound-preview,
-//! message-sound-file, urgent-sound, urgent-sound-preview, teams-sounds, open-files, perm, switch-account, switch-org, switch-confirm, switch-cancel, add-account, remove-account,
+//! message-sound-file, urgent-sound, urgent-sound-preview, teams-sounds, open-files, perm, switch-account, switch-org, switch-confirm, switch-cancel, add-account-start, add-account-cancel, add-account-open-url, add-account-copy-code, add-account-switch, remove-account,
 //! refresh-license, restart, sign-out, view-account, report-problem, check-now,
 //! release-notes, status, work-location, status-note, notification-style, banner-photo, banner-actions, notify-sound,
 //! meeting-chat, check-spelling, dictation, quiet-on, quiet-day, quiet-start, quiet-end, focus,
@@ -72,6 +72,7 @@ mod command;
 use command::*;
 mod call_rules;
 use call_rules::*;
+mod add;
 mod fonts;
 mod switch;
 mod themes;
@@ -126,6 +127,8 @@ struct Ctl {
     status_before: Option<(String, String, String)>,
     /// The account switch being decided (`switch`).
     switching: Option<switch::Pending>,
+    /// The "Add account" sign-in being shown (`add`).
+    adding: Option<add::Adding>,
     /// The live unread counts of the other accounts and organizations
     /// (`backend::other_accounts`), shown over the counts saved in the config.
     others: Vec<crate::backend::other_accounts::Badge>,

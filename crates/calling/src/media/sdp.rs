@@ -108,9 +108,12 @@ const SCTP_FORMAT: &str = "webrtc-datachannel";
 const SCTP_PORT: &str = "5000";
 const SCTP_MAX_MESSAGE_SIZE: &str = "262144";
 const DATA_PAYLOADS: &str = "127 126";
-/// What webrtc-rs is not shown on an audio line that offers Opus: G.711 and DTMF were registered
-/// for the endpoints that take nothing else, and an Opus call answers and sends as before them.
-const SHADOWED_BY_OPUS: [&str; 3] = ["PCMU", "PCMA", "telephone-event"];
+/// What webrtc-rs is not shown on an audio line that offers Opus: G.711 was registered for the
+/// endpoints that take nothing else, and an Opus call answers and sends as before it.
+/// telephone-event stays visible: webrtc-rs's sender drops every packet of a payload type its
+/// line did not negotiate, so the keypad's tones ([`super::dtmf`]) need it negotiated next to
+/// Opus too, as a browser answers it.
+const SHADOWED_BY_OPUS: [&str; 2] = ["PCMU", "PCMA"];
 const DATA_LINES: [&str; 4] = [
     "a=x-data-protocol:sctp",
     "a=rtpmap:127 x-data/90000",
@@ -434,10 +437,30 @@ fn without_shadowed_codecs(section: &[String]) -> Vec<String> {
     {
         return section.to_vec();
     }
-    let shadowed = |pt: &str| match names.get(pt) {
-        Some(name) => SHADOWED_BY_OPUS
+    // A telephone-event at any rate but 8000 (a browser also offers it at 48000) is hidden: only
+    // the 8000 one is registered, and webrtc-rs would answer every offered rate with one payload
+    // type, listing it twice on the m-line.
+    let other_rate_event = |pt: &str| {
+        section
             .iter()
-            .any(|s| s.eq_ignore_ascii_case(name)),
+            .filter_map(|l| attr(l, "rtpmap"))
+            .filter_map(|v| v.split_once(' '))
+            .any(|(p, enc)| {
+                p == pt && {
+                    let mut it = enc.split('/');
+                    it.next()
+                        .is_some_and(|n| n.eq_ignore_ascii_case("telephone-event"))
+                        && it.next() != Some("8000")
+                }
+            })
+    };
+    let shadowed = |pt: &str| match names.get(pt) {
+        Some(name) => {
+            SHADOWED_BY_OPUS
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case(name))
+                || other_rate_event(pt)
+        }
         None => pt
             .parse()
             .ok()

@@ -1,6 +1,8 @@
 //! What the sign-in screen says when sign-in fails. A refusal by the organization's policy gets a
 //! plain message and a report the user can copy; a refused device code also makes "Sign in with
-//! the browser" the main button. Anything else keeps the generic text.
+//! the browser" the main button. A personal Microsoft account refused by the work sign-in gets a
+//! plain message and "Sign in with a Teams (free) account" as the main button. Anything else keeps
+//! the generic text.
 
 use crate::fresh_sign_in::{Failed, Method};
 use teams_proto::Error;
@@ -16,6 +18,19 @@ pub struct Shown {
     pub report: String,
     /// "Sign in with the browser" is the main button: a policy refused the device code.
     pub browser_first: bool,
+    /// The work sign-in refused a personal Microsoft account (AADSTS500200): "Sign in with a
+    /// Teams (free) account" is the main button.
+    pub personal_account: bool,
+}
+
+/// Microsoft's refusal of a personal account at the work (organizations) sign-in: AADSTS500200
+/// ("User account ... is a personal Microsoft account. Personal Microsoft accounts are not
+/// supported for this application unless explicitly invited to an organization"), or AADSTS50020
+/// for the identity provider live.com.
+fn is_personal_account_refusal(text: &str) -> bool {
+    text.contains("AADSTS500200")
+        || text.contains("is a personal Microsoft account")
+        || (text.contains("AADSTS50020") && text.contains("live.com"))
 }
 
 /// The message and report for a failed sign-in. The method comes from [`Failed`]; an error
@@ -25,6 +40,15 @@ pub fn describe(err: &anyhow::Error) -> Shown {
         Some(f) => (f.method, &f.err),
         None => (Method::DeviceCode, err),
     };
+    if is_personal_account_refusal(&cause.to_string()) {
+        return Shown {
+            message: "This is a personal Microsoft account. Sign in to Teams (free) instead."
+                .into(),
+            report: String::new(),
+            browser_first: false,
+            personal_account: true,
+        };
+    }
     if let Some(Error::PolicyBlocked {
         code,
         name,
@@ -41,6 +65,7 @@ pub fn describe(err: &anyhow::Error) -> Shown {
                     .into(),
                 report: format!("IronTeams sign-in blocked: AADSTS{code} ({name}). {summary}"),
                 browser_first: true,
+                personal_account: false,
             },
             Method::Browser => Shown {
                 message: "Your organization blocks this sign-in, in the browser too. A policy of \
@@ -51,6 +76,7 @@ pub fn describe(err: &anyhow::Error) -> Shown {
                     "IronTeams browser sign-in blocked: AADSTS{code} ({name}). {summary}"
                 ),
                 browser_first: false,
+                personal_account: false,
             },
         };
     }
@@ -58,6 +84,7 @@ pub fn describe(err: &anyhow::Error) -> Shown {
         message: message.into(),
         report: String::new(),
         browser_first: false,
+        personal_account: false,
     };
     match cause.downcast_ref::<webhost::Error>() {
         Some(webhost::Error::NoBrowser) => plain(
@@ -143,6 +170,33 @@ mod tests {
     }
 
     #[test]
+    fn a_personal_account_at_the_work_sign_in_offers_teams_free() {
+        // The text Microsoft returned for a personal account at the organizations authority.
+        let body = r#"{"error":"invalid_grant","error_description":"AADSTS500200: User account '{EUII Hidden}' is a personal Microsoft account. Personal Microsoft accounts are not supported for this application unless explicitly invited to an organization. Trace ID: 11111111-2222-3333-4444-555555555555"}"#;
+        let e: anyhow::Error = teams_proto::auth::parse_token_response(body)
+            .unwrap_err()
+            .into();
+        for e in [
+            by(Method::Browser, anyhow::anyhow!("{e}")),
+            by(Method::DeviceCode, anyhow::anyhow!("{e}")),
+            e,
+        ] {
+            let s = describe(&e);
+            assert!(s.personal_account);
+            assert_eq!(
+                s.message,
+                "This is a personal Microsoft account. Sign in to Teams (free) instead."
+            );
+            assert!(s.report.is_empty() && !s.browser_first);
+        }
+        // The guest wording of the same refusal.
+        let guest = anyhow::anyhow!(
+            "auth: invalid_grant: AADSTS50020: User account 'x' from identity provider 'live.com' does not exist in tenant"
+        );
+        assert!(describe(&guest).personal_account);
+    }
+
+    #[test]
     fn other_failures_keep_the_generic_message_and_have_no_report() {
         let e: anyhow::Error = teams_proto::auth::parse_token_response(
             r#"{"error":"invalid_grant","error_description":"AADSTS70018: wrong user code"}"#,
@@ -157,7 +211,11 @@ mod tests {
                 "Sign-in failed: auth: invalid_grant: AADSTS70018: wrong user code"
             );
             assert!(s.report.is_empty());
-            assert!(!s.browser_first);
+            assert!(!s.browser_first && !s.personal_account);
         }
+        assert!(!describe(&blocked()).personal_account);
+        // A work guest refused by another tenant is not a personal account.
+        let other = anyhow::anyhow!("auth: invalid_grant: AADSTS50020: user from tenant contoso");
+        assert!(!describe(&other).personal_account);
     }
 }

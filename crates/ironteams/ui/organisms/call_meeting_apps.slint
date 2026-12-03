@@ -1,0 +1,105 @@
+// The call window's Apps panel: the meeting's tabs (Whiteboard, Polls/Forms, Q&A, Notes/Loop,
+// installed meeting apps). "Open" shows an app beside the call, "Stage" on a larger stage
+// window; both are IronTeams web host windows (a Chromium window with the TeamsJS shim), not
+// part of this window. Tabs without a web page open in the browser.
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../tokens/theme.slint";
+import { Tokens } from "../tokens/types.slint";
+import { IconButton } from "../atoms/widgets.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+import { CallStore } from "../stores/call_store.slint";
+import { AppsStore } from "../stores/apps_store.slint";
+import { MeetingAppsStore, MeetingAppRow } from "../stores/meeting_apps_store.slint";
+
+component AppRow inherits HorizontalLayout {
+    in property <Tokens> c: Theme.call;
+    in property <MeetingAppRow> app;
+    spacing: 8px;
+    alignment: stretch;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        Text {
+            text: root.app.name;
+            color: root.c.fg;
+            font-size: 14px * Theme.font-scale;
+            overflow: elide;
+        }
+        if root.app.app != "": Text {
+            text: root.app.app;
+            color: root.c.fg-subtle;
+            font-size: 12px * Theme.font-scale;
+            overflow: elide;
+        }
+    }
+    Button {
+        c: root.c;
+        variant: ButtonVariant.action;
+        label: root.app.hosted ? "Open" : "Open in browser";
+        tip: root.app.hosted ? "Open " + root.app.name + " beside the call" : "This tab has no page IronTeams can host";
+        clicked => { AppsStore.command("meeting-app-open", root.app.id); }
+    }
+    if root.app.hosted: Button {
+        c: root.c;
+        variant: ButtonVariant.action;
+        label: "Stage";
+        tip: "Open " + root.app.name + " on a stage window";
+        clicked => { AppsStore.command("meeting-app-stage", root.app.id); }
+    }
+}
+
+export component MeetingAppsPanel inherits Rectangle {
+    in property <Tokens> c: Theme.call;
+    background: root.c.panel;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 12px;
+        HorizontalLayout {
+            height: 32px;
+            Text {
+                text: "Apps";
+                color: root.c.fg;
+                font-size: 15px * Theme.font-scale;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            IconButton {
+                c: root.c;
+                icon: @image-url("../icons/close.svg");
+                tooltip: "Close Apps";
+                size: 28px;
+                clicked => { CallStore.panel = ""; }
+            }
+        }
+        if MeetingAppsStore.loading: Text {
+            text: "Loading the meeting's apps…";
+            color: root.c.fg-subtle;
+            font-size: 12px * Theme.font-scale;
+        }
+        if MeetingAppsStore.note != "": Text {
+            text: MeetingAppsStore.note;
+            color: root.c.fg-subtle;
+            font-size: 12px * Theme.font-scale;
+            wrap: word-wrap;
+        }
+        ScrollView {
+            content-width: self.width;
+            VerticalLayout {
+                width: parent.width;
+                spacing: 10px;
+                alignment: start;
+                for row in MeetingAppsStore.apps: AppRow { c: root.c; app: row; }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                c: root.c;
+                variant: ButtonVariant.action;
+                label: "Refresh";
+                clicked => { AppsStore.command("meeting-apps", CallStore.chat-id); }
+            }
+        }
+    }
+}

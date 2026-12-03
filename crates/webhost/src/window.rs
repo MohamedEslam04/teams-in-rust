@@ -2,7 +2,10 @@
 //! session to its page.
 
 use crate::cdp::{Cdp, Event};
-use crate::shim::{self, AppEvent, ShimConfig, TokenRequest};
+use crate::shim::{
+    self, AppEvent, AuthRequest, FrameContext, HostRequest, ReplyTo, SdkError, ShimConfig,
+    TokenRequest,
+};
 use crate::{Error, Result, browser};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -21,6 +24,11 @@ pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 /// passed [`shim::check_token_request`], so `resources` holds exactly the one resource to mint.
 pub type TokenCallback =
     Arc<dyn Fn(TokenRequest) -> BoxFuture<std::result::Result<String, String>> + Send + Sync>;
+
+/// Answers the meeting calls the shim hands on ([`HostRequest`]: share to the stage, stop, the
+/// sharing state) with the teams-js result or an SDK error.
+pub type HostCallback =
+    Arc<dyn Fn(HostRequest) -> BoxFuture<std::result::Result<Value, SdkError>> + Send + Sync>;
 
 /// Answers `window.ironteams.invoke(payload)` calls from the page.
 pub type BridgeHandler =
@@ -54,6 +62,9 @@ pub struct WebOptions {
     pub shim: Option<ShimConfig>,
     /// Token callback for the shim. Without one, `getAuthToken` fails.
     pub token: Option<TokenCallback>,
+    /// Answers the meeting calls of a side panel or stage app; without one they get "not
+    /// supported".
+    pub host: Option<HostCallback>,
     /// How long to wait for the browser and its DevTools endpoint.
     pub startup_timeout: Duration,
     /// Captures the first request to this address (same scheme, host, port and path; any query
@@ -74,6 +85,7 @@ impl WebOptions {
             saved_browser: None,
             shim: None,
             token: None,
+            host: None,
             startup_timeout: Duration::from_secs(20),
             capture: None,
         }
@@ -105,11 +117,15 @@ struct Inner {
     pgid: u32,
     exited: AtomicBool,
     /// Execution context id -> security origin, from `Runtime.executionContextCreated`.
-    contexts: Mutex<HashMap<i64, String>>,
+    contexts: Mutex<HashMap<(String, i64), String>>,
     /// [`WebOptions::capture`].
     capture: Option<String>,
     /// The captured address, once it arrived.
     captured: watch::Sender<Option<String>>,
+    /// Answers meeting calls.
+    host: Option<HostCallback>,
+    /// Open sign-in windows (`authentication.authenticate`), by their CDP session.
+    popups: Mutex<HashMap<String, Popup>>,
 }
 
 /// An open host window. Dropping it closes the window and stops the browser.
@@ -213,6 +229,8 @@ pub async fn open(url: &str, opts: WebOptions) -> Result<WebWindow> {
         contexts: Mutex::new(HashMap::new()),
         capture: opts.capture.clone(),
         captured: watch::channel(None).0,
+        host: opts.host.clone(),
+        popups: Mutex::new(HashMap::new()),
     });
     tokio::spawn(watch_child(child, kill_rx, inner.clone()));
     tokio::spawn(run_events(inner.clone(), events));
@@ -531,40 +549,88 @@ async fn watch_child(
 
 async fn run_events(inner: Arc<Inner>, mut events: mpsc::UnboundedReceiver<Event>) {
     while let Some(ev) = events.recv().await {
-        let ours = ev.session_id.as_deref() == Some(inner.session.as_str());
+        let session = ev.session_id.clone().unwrap_or_default();
+        let ours = session == inner.session;
+        // A sign-in window's page: its messages only settle its `authenticate` call.
+        let popup = !ours && inner.popups.lock().unwrap().contains_key(&session);
         match ev.method.as_str() {
-            "Runtime.executionContextCreated" if ours => {
+            "Runtime.executionContextCreated" if ours || popup => {
                 let c = &ev.params["context"];
                 if let (Some(id), Some(origin)) = (c["id"].as_i64(), c["origin"].as_str()) {
                     inner
                         .contexts
                         .lock()
                         .unwrap()
-                        .insert(id, origin.to_string());
+                        .insert((session, id), origin.to_string());
                 }
             }
-            "Runtime.executionContextDestroyed" if ours => {
+            "Runtime.executionContextDestroyed" if ours || popup => {
                 if let Some(id) = ev.params["executionContextId"].as_i64() {
-                    inner.contexts.lock().unwrap().remove(&id);
+                    inner.contexts.lock().unwrap().remove(&(session, id));
                 }
             }
-            "Runtime.executionContextsCleared" if ours => inner.contexts.lock().unwrap().clear(),
+            "Runtime.executionContextsCleared" if ours || popup => {
+                inner
+                    .contexts
+                    .lock()
+                    .unwrap()
+                    .retain(|(s, _), _| *s != session);
+            }
             "Fetch.requestPaused" if ours => {
                 tokio::spawn(on_paused(inner.clone(), ev.params.clone()));
             }
-            "Runtime.bindingCalled" if ours => {
+            "Runtime.bindingCalled" if ours || popup => {
                 let origin = ev.params["executionContextId"]
                     .as_i64()
-                    .and_then(|id| inner.contexts.lock().unwrap().get(&id).cloned())
+                    .and_then(|id| {
+                        inner
+                            .contexts
+                            .lock()
+                            .unwrap()
+                            .get(&(session.clone(), id))
+                            .cloned()
+                    })
                     .unwrap_or_default();
                 let name = ev.params["name"].as_str().unwrap_or("").to_string();
                 let payload = ev.params["payload"].as_str().unwrap_or("").to_string();
-                tokio::spawn(on_binding(inner.clone(), name, payload, origin));
+                if ours {
+                    tokio::spawn(on_binding(inner.clone(), name, payload, origin));
+                } else {
+                    tokio::spawn(on_popup_binding(
+                        inner.clone(),
+                        session,
+                        name,
+                        payload,
+                        origin,
+                    ));
+                }
             }
             "Inspector.detached" if ours => break,
             "Target.targetDestroyed" if ev.params["targetId"] == inner.target.as_str() => break,
             "Target.detachedFromTarget" if ev.params["sessionId"] == inner.session.as_str() => {
                 break;
+            }
+            // A sign-in window closed before it reported: the app's call is cancelled.
+            "Target.targetDestroyed" | "Target.detachedFromTarget" => {
+                let target = ev.params["targetId"].as_str().unwrap_or_default();
+                let gone = ev.params["sessionId"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        inner
+                            .popups
+                            .lock()
+                            .unwrap()
+                            .iter()
+                            .find(|(_, p)| p.target == target)
+                            .map(|(s, _)| s.clone())
+                    });
+                if let Some(gone) = gone {
+                    let inner = inner.clone();
+                    tokio::spawn(async move {
+                        finish_popup(&inner, &gone, Err("CancelledByUser".into())).await;
+                    });
+                }
             }
             _ => {}
         }
@@ -587,41 +653,10 @@ fn stop(inner: &Inner) {
 
 async fn on_binding(inner: Arc<Inner>, name: String, payload: String, origin: String) {
     let js = if name == shim::TEAMS_BINDING {
-        let Some(cfg) = inner.shim.lock().unwrap().clone() else {
+        let Some(js) = on_teams_message(&inner, &payload, &origin).await else {
             return;
         };
-        let handled = shim::handle(&cfg, &payload, &origin);
-        if let Some(e) = handled.event {
-            let _ = inner.events.send(e);
-        }
-        if let Some(reply) = handled.reply {
-            let _ = evaluate(&inner, &shim::deliver_js(&reply)).await;
-        }
-        let Some((request, to)) = handled.token else {
-            return;
-        };
-        // The app's own resource on the app's own origin, or nothing is minted.
-        let result = match (&inner.token, shim::check_token_request(&cfg, request)) {
-            (_, Err(reason)) => {
-                tracing::info!(%origin, %reason, "app token request refused");
-                Err(reason)
-            }
-            (Some(cb), Ok(request)) => {
-                let asked = std::time::Instant::now();
-                let result = cb(request).await;
-                tracing::info!(
-                    outcome = if result.is_ok() { "ok" } else { "failed" },
-                    elapsed_ms = asked.elapsed().as_millis() as u64,
-                    "webhost: app token request answered"
-                );
-                result
-            }
-            (None, Ok(_)) => {
-                tracing::warn!("webhost: an app asked for a token but the window has no provider");
-                Err("IronTeams has no token provider for this window".into())
-            }
-        };
-        shim::deliver_js(&shim::token_response(&to, result))
+        js
     } else if name == shim::BRIDGE_BINDING {
         let Some((id, payload)) = shim::parse_bridge(&payload) else {
             tracing::debug!("webhost: a bridge message could not be parsed");
@@ -645,13 +680,234 @@ async fn on_binding(inner: Arc<Inner>, name: String, payload: String, origin: St
     }
 }
 
+/// One teams-js message of the app's page: delivers what the shim answers at once and returns
+/// the JavaScript of a later answer (a token, a meeting call), if any.
+async fn on_teams_message(inner: &Arc<Inner>, payload: &str, origin: &str) -> Option<String> {
+    let cfg = inner.shim.lock().unwrap().clone()?;
+    let handled = shim::handle(&cfg, payload, origin);
+    if let Some(e) = handled.event {
+        let _ = inner.events.send(e);
+    }
+    if let Some(reply) = handled.reply {
+        let _ = evaluate(inner, &shim::deliver_js(&reply)).await;
+    }
+    if let Some((request, to)) = handled.auth {
+        tokio::spawn(open_popup(inner.clone(), cfg, request, to));
+        return None;
+    }
+    if let Some((request, to)) = handled.host {
+        let result = match &inner.host {
+            Some(cb) => cb(request).await,
+            None => Err(SdkError {
+                code: shim::NOT_SUPPORTED,
+                message: "IronTeams does not answer meeting calls in this window".into(),
+            }),
+        };
+        tracing::info!(ok = result.is_ok(), "webhost: meeting call answered");
+        return Some(shim::deliver_js(&shim::host_response(&to, result)));
+    }
+    let (request, to) = handled.token?;
+    // The app's own resource on the app's own origin, or nothing is minted.
+    let result = match (&inner.token, shim::check_token_request(&cfg, request)) {
+        (_, Err(reason)) => {
+            tracing::info!(%origin, %reason, "app token request refused");
+            Err(reason)
+        }
+        (Some(cb), Ok(request)) => {
+            let asked = std::time::Instant::now();
+            let result = cb(request).await;
+            tracing::info!(
+                outcome = if result.is_ok() { "ok" } else { "failed" },
+                elapsed_ms = asked.elapsed().as_millis() as u64,
+                "webhost: app token request answered"
+            );
+            result
+        }
+        (None, Ok(_)) => {
+            tracing::warn!("webhost: an app asked for a token but the window has no provider");
+            Err("IronTeams has no token provider for this window".into())
+        }
+    };
+    Some(shim::deliver_js(&shim::token_response(&to, result)))
+}
+
+/// A sign-in window: its page, and the app call it answers.
+struct Popup {
+    target: String,
+    to: ReplyTo,
+    cfg: ShimConfig,
+}
+
+/// Opens the sign-in page of an `authentication.authenticate` call in a window of the same
+/// browser (so it shares the profile's sign-in cookies), with the shim in the `authentication`
+/// frame context. Its `notifySuccess` / `notifyFailure` answers the call ([`finish_popup`]);
+/// closing it first answers `CancelledByUser`.
+async fn open_popup(inner: Arc<Inner>, main: ShimConfig, request: AuthRequest, to: ReplyTo) {
+    let mut cfg = main;
+    cfg.frame_context = FrameContext::Authentication;
+    if let Some(o) = shim::origin_of(&request.url)
+        && !cfg.allowed_origins.contains(&o)
+    {
+        cfg.allowed_origins.push(o);
+    }
+    if let Err(err) = start_popup(&inner, &request, cfg, to.clone()).await {
+        tracing::warn!(%err, "webhost: the sign-in window did not open");
+        let reply = shim::token_response(
+            &to,
+            Err("IronTeams could not open the sign-in window".into()),
+        );
+        let _ = evaluate(&inner, &shim::deliver_js(&reply)).await;
+    }
+}
+
+async fn start_popup(
+    inner: &Arc<Inner>,
+    request: &AuthRequest,
+    cfg: ShimConfig,
+    to: ReplyTo,
+) -> Result<()> {
+    let mut params = json!({ "url": "about:blank", "newWindow": true });
+    if let (Some(w), Some(h)) = (request.width, request.height) {
+        params["width"] = json!(w);
+        params["height"] = json!(h);
+    }
+    let created = inner.cdp.call("Target.createTarget", params, None).await?;
+    let target = created["targetId"]
+        .as_str()
+        .ok_or_else(|| Error::Startup("createTarget returned no target".into()))?
+        .to_string();
+    let attached = inner
+        .cdp
+        .call(
+            "Target.attachToTarget",
+            json!({ "targetId": target, "flatten": true }),
+            None,
+        )
+        .await?;
+    let Some(session) = attached["sessionId"].as_str().map(str::to_owned) else {
+        let _ = inner
+            .cdp
+            .call("Target.closeTarget", json!({ "targetId": target }), None)
+            .await;
+        return Err(Error::Startup("attachToTarget returned no session".into()));
+    };
+    inner.popups.lock().unwrap().insert(
+        session.clone(),
+        Popup {
+            target: target.clone(),
+            to,
+            cfg,
+        },
+    );
+    let prepared = async {
+        let s = Some(session.as_str());
+        inner.cdp.call("Page.enable", json!({}), s).await?;
+        inner
+            .cdp
+            .call(
+                "Runtime.addBinding",
+                json!({ "name": shim::TEAMS_BINDING }),
+                s,
+            )
+            .await?;
+        inner
+            .cdp
+            .call(
+                "Page.addScriptToEvaluateOnNewDocument",
+                json!({ "source": shim::injected_script(true, None, None) }),
+                s,
+            )
+            .await?;
+        inner.cdp.call("Runtime.enable", json!({}), s).await?;
+        let nav = inner
+            .cdp
+            .call("Page.navigate", json!({ "url": request.url }), s)
+            .await?;
+        match nav["errorText"].as_str() {
+            Some(e) => Err(Error::Startup(format!(
+                "could not load the sign-in page: {e}"
+            ))),
+            None => Ok::<(), Error>(()),
+        }
+    }
+    .await;
+    if prepared.is_err() {
+        inner.popups.lock().unwrap().remove(&session);
+        let _ = inner
+            .cdp
+            .call("Target.closeTarget", json!({ "targetId": target }), None)
+            .await;
+    } else {
+        tracing::info!("webhost: sign-in window open");
+    }
+    prepared
+}
+
+/// A teams-js message of a sign-in window's page.
+async fn on_popup_binding(
+    inner: Arc<Inner>,
+    session: String,
+    name: String,
+    payload: String,
+    origin: String,
+) {
+    if name != shim::TEAMS_BINDING {
+        return;
+    }
+    let Some(cfg) = inner
+        .popups
+        .lock()
+        .unwrap()
+        .get(&session)
+        .map(|p| p.cfg.clone())
+    else {
+        return;
+    };
+    let handled = shim::handle(&cfg, &payload, &origin);
+    if let Some(reply) = handled.reply {
+        let _ = evaluate_in(&inner, &session, &shim::deliver_js(&reply)).await;
+    }
+    // Tokens and meeting calls belong to the app's own window, not its sign-in page.
+    if let Some((_, to)) = handled.token {
+        let reply = shim::token_response(&to, Err("not in the sign-in window".into()));
+        let _ = evaluate_in(&inner, &session, &shim::deliver_js(&reply)).await;
+    }
+    if let Some(result) = handled.auth_result {
+        finish_popup(&inner, &session, result).await;
+    }
+}
+
+/// Answers the app's `authenticate` call with a sign-in window's result and closes the window.
+/// Only the first answer counts.
+async fn finish_popup(inner: &Inner, session: &str, result: std::result::Result<String, String>) {
+    let Some(popup) = inner.popups.lock().unwrap().remove(session) else {
+        return;
+    };
+    tracing::info!(ok = result.is_ok(), "webhost: sign-in window answered");
+    let reply = shim::token_response(&popup.to, result);
+    let _ = evaluate(inner, &shim::deliver_js(&reply)).await;
+    let _ = inner
+        .cdp
+        .call(
+            "Target.closeTarget",
+            json!({ "targetId": popup.target }),
+            None,
+        )
+        .await;
+}
+
 async fn evaluate(inner: &Inner, js: &str) -> Result<Value> {
+    evaluate_in(inner, &inner.session, js).await
+}
+
+/// Runs `js` in the page of CDP `session` (the app's page or a sign-in window's).
+async fn evaluate_in(inner: &Inner, session: &str, js: &str) -> Result<Value> {
     let r = inner
         .cdp
         .call(
             "Runtime.evaluate",
             json!({ "expression": js, "returnByValue": true, "awaitPromise": true }),
-            Some(&inner.session),
+            Some(session),
         )
         .await?;
     if let Some(ex) = r.get("exceptionDetails") {

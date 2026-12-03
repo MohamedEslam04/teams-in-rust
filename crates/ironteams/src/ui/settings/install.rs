@@ -92,6 +92,7 @@ pub fn install(
         status_until: None,
         status_before: None,
         switching: None,
+        adding: None,
         others: Vec::new(),
         last_look: None,
         account,

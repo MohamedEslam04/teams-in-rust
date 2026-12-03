@@ -691,12 +691,14 @@ export component MessageRow inherits TouchArea {
                         open(u) => { root.open-url(u); }
                     }
 
-                    // Loop components are cards, not bare links.
+                    // Loop components are cards, not bare links: the card opens the live component
+                    // in IronTeams (`kelma-loop:`), its "Open in browser" the plain link.
                     for l in root.m.loops: LoopCardView {
                         title: l.title;
                         url: l.url;
-                        min-width: min(320px, root.max-bubble - 28px);
-                        open(u) => { root.open-url(u); }
+                        min-width: min(360px, root.max-bubble - 28px);
+                        open(u) => { root.open-url("kelma-loop:" + u); }
+                        open-browser(u) => { root.open-url(u); }
                     }
 
                     // A Teams meeting link: a card whose Join opens the pre-join screen, as the

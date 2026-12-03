@@ -30,6 +30,8 @@ pub struct ChannelTab {
     pub open_url: String,
     /// The page the tab shows inside Teams.
     pub content_url: String,
+    /// The tab's `configuration.entityId` (what TeamsJS reports as the context's `entityId`).
+    pub entity_id: String,
 }
 
 fn s(v: &Value, p: &str) -> String {
@@ -59,6 +61,7 @@ pub fn parse_tabs(v: &Value) -> Vec<ChannelTab> {
                             web
                         },
                         content_url: s(t, "/configuration/contentUrl"),
+                        entity_id: s(t, "/configuration/entityId"),
                     }
                 })
                 .filter(|t| {
@@ -229,7 +232,8 @@ mod tests {
              "configuration": {"contentUrl": "https://sp/x", "websiteUrl": null},
              "teamsApp": {"id": "com.microsoft.teamspace.tab.files.sharepoint", "displayName": "Files"}},
             {"id": "t2", "displayName": "Board", "webUrl": "https://teams.microsoft.com/l/entity/t2",
-             "configuration": {"contentUrl": "https://tasks.office.com/b", "websiteUrl": "https://tasks.office.com/b"},
+             "configuration": {"contentUrl": "https://tasks.office.com/b", "websiteUrl": "https://tasks.office.com/b",
+                "entityId": "plan-1"},
              "teamsApp": {"id": "com.microsoft.teamspace.tab.planner", "displayName": "Planner"}},
             {"id": "t3", "displayName": "Notes", "webUrl": "https://teams.microsoft.com/l/entity/t3",
              "configuration": {"contentUrl": "https://x/notes", "websiteUrl": ""},
@@ -240,6 +244,8 @@ mod tests {
         assert_eq!(tabs[0].name, "Board");
         assert_eq!(tabs[0].open_url, "https://tasks.office.com/b");
         assert_eq!(tabs[0].app_name, "Planner");
+        assert_eq!(tabs[0].entity_id, "plan-1");
+        assert_eq!(tabs[1].entity_id, "", "no entity id");
         // No website: the tab in Teams on the web.
         assert_eq!(tabs[1].open_url, "https://teams.microsoft.com/l/entity/t3");
     }

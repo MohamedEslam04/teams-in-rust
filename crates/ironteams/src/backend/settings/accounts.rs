@@ -9,6 +9,8 @@ pub struct AccountRow {
     pub name: String,
     pub upn: String,
     pub active: bool,
+    /// A personal (Teams free) account: the lists show a "Teams free" badge.
+    pub personal: bool,
     /// The unread total the account had when it last quit (`Account.last_unread`); 0 when
     /// unknown.
     pub unread: u32,
@@ -27,6 +29,7 @@ pub fn account_rows(cfg: &session::Config, themes: &appearance::ThemesFile) -> V
             name: a.display_name.clone().unwrap_or_default(),
             upn: a.upn.clone().unwrap_or_default(),
             active: a.label == cfg.account,
+            personal: a.is_personal(),
             unread: a.last_unread.unwrap_or(0),
             theme: themes.accounts.get(&a.label).cloned().unwrap_or_default(),
         })

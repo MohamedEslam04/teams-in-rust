@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
-import { ChatRow, TeamRow } from "../tokens/types.slint";
+import { ChannelRow, ChatRow, TeamRow } from "../tokens/types.slint";
 import { Icon, IconButton, SectionHeader } from "../atoms/widgets.slint";
 import { Pill } from "../atoms/chip.slint";
 import { Avatar, GlyphAvatar, GroupAvatar } from "../atoms/avatar.slint";
@@ -18,6 +18,102 @@ import { Motion, PopIn, Reveal, SkeletonList, TypingDots, TypingStore } from "..
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
 import { Tokens } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
+
+// A channel under a team in the Teams view; a hidden one is dimmed.
+component TeamChannelLine inherits Rectangle {
+    in property <Tokens> c: Theme.nav;
+    in property <ChannelRow> ch;
+    in property <string> team-name;
+    in property <string> current-id;
+    // The channel's id and its "Team › Channel" title.
+    callback select(string, string);
+    height: 34px;
+    border-radius: 4px;
+    background: root.ch.id == root.current-id ? root.c.selected : (ct.has-hover ? root.c.surface-hover : transparent);
+    HorizontalLayout {
+        padding-left: 50px;
+        padding-right: 32px;
+        spacing: 6px;
+        Text {
+            text: root.ch.hidden ? @tr("{} (hidden)", root.ch.name) : root.ch.name;
+            color: root.ch.hidden ? root.c.fg-subtle : root.c.fg;
+            font-size: 13px * Theme.font-scale;
+            font-weight: root.ch.unread ? 700 : 400;
+            font-italic: root.ch.hidden;
+            vertical-alignment: center;
+            overflow: elide;
+            // A private channel's lock follows the name.
+            horizontal-stretch: root.ch.private ? 0 : 1;
+        }
+        if root.ch.private: Icon {
+            c: root.c;
+            source: @image-url("../icons/lock.svg");
+            width: 12px;
+            height: 12px;
+            y: (parent.height - 12px) / 2;
+            tint: root.c.fg-subtle;
+            accessible-role: image;
+            accessible-label: @tr("Private channel");
+        }
+        if root.ch.private: Rectangle { horizontal-stretch: 1; }
+    }
+    ct := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.select(root.ch.id, root.team-name + " › " + root.ch.name); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                ListStore.command("channel-menu", root.ch.id);
+                ch-menu.show();
+            }
+        }
+        // The same menu as a right click.
+        if ct.has-hover: IconButton {
+            c: root.c;
+            x: parent.width - 28px;
+            y: 6px;
+            size: 22px;
+            icon: @image-url("../icons/more.svg");
+            tooltip: @tr("More options for {}", root.ch.name);
+            clicked => {
+                ListStore.command("channel-menu", root.ch.id);
+                ch-menu.show();
+            }
+        }
+    }
+    ch-menu := PopupWindow {
+        x: parent.width - 200px;
+        y: parent.height - 4px;
+        width: 190px;
+        height: cm.menu-height;
+        close-policy: close-on-click-outside;
+        cm := ChannelMenu { c: Theme.content; channel: root.ch.id; is-private: root.ch.private; done => { ch-menu.close(); } }
+    }
+}
+
+// An expander row in the Teams view: "3 hidden channels" under a team, "Hidden teams (2)" at the end.
+component HiddenRow inherits Rectangle {
+    in property <Tokens> c: Theme.nav;
+    in property <string> label;
+    in property <bool> open;
+    in property <length> indent: 8px;
+    callback clicked();
+    height: 30px;
+    border-radius: 4px;
+    background: touch.has-hover ? root.c.surface-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: root.indent;
+        padding-right: 8px;
+        spacing: 8px;
+        Icon { c: root.c; source: root.open ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg"); width: 14px; height: 14px; y: 8px; }
+        Text { text: root.label; color: root.c.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
 
 // "See all" / "Show less" under the Meetings section.
 component MoreRow inherits Rectangle {
@@ -655,137 +751,107 @@ export component Sidebar inherits Rectangle {
                         spacing: 2px;
                         alignment: start;
                         for t[ti] in root.teams: VerticalLayout {
-                            Rectangle {
-                                height: 44px;
-                                border-radius: 4px;
-                                background: tt.has-hover ? root.c.surface-hover : transparent;
-                                HorizontalLayout {
-                                    padding-left: 8px;
-                                    spacing: 10px;
-                                    Icon { c: root.c; source: t.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg"); width: 14px; height: 14px; y: 15px; }
-                                    // The team's picture when it is known, else its initials.
-                                    Avatar {
-                                        c: root.c;
-                                        size: 28px;
-                                        y: 8px;
-                                        corner: 4px;
-                                        tone: t.color;
-                                        tone-under-img: true;
-                                        initials: t.initials;
-                                        text-size: 12px * Theme.font-scale;
-                                        text-weight: 700;
-                                        img: t.avatar;
-                                        has-img: t.has-avatar;
-                                        photo-label: @tr("Team picture");
+                            // The group of hidden teams starts with a row that opens it.
+                            if t.hidden && (ti == 0 || !root.teams[ti - 1].hidden): HiddenRow {
+                                c: root.c;
+                                open: t.hidden-teams-open;
+                                label: @tr("Hidden teams ({})", t.hidden-teams);
+                                clicked => { ListStore.command("hidden-teams-toggle", ""); }
+                            }
+                            if !t.hidden || t.hidden-teams-open: VerticalLayout {
+                                Rectangle {
+                                    height: 44px;
+                                    border-radius: 4px;
+                                    background: tt.has-hover ? root.c.surface-hover : transparent;
+                                    HorizontalLayout {
+                                        padding-left: 8px;
+                                        spacing: 10px;
+                                        Icon { c: root.c; source: t.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg"); width: 14px; height: 14px; y: 15px; }
+                                        // The team's picture when it is known, else its initials.
+                                        Avatar {
+                                            c: root.c;
+                                            size: 28px;
+                                            y: 8px;
+                                            corner: 4px;
+                                            tone: t.color;
+                                            tone-under-img: true;
+                                            initials: t.initials;
+                                            text-size: 12px * Theme.font-scale;
+                                            text-weight: 700;
+                                            img: t.avatar;
+                                            has-img: t.has-avatar;
+                                            photo-label: @tr("Team picture");
+                                        }
+                                        Text { text: t.name; color: t.hidden ? root.c.fg-subtle : root.c.fg; font-size: 14px * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                                        Rectangle { width: 30px; }
                                     }
-                                    Text { text: t.name; color: root.c.fg; font-size: 14px * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
-                                    Rectangle { width: 30px; }
-                                }
-                                tt := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.toggle-team(ti); }
-                                    pointer-event(e) => {
-                                        if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                                            team-menu.show();
+                                    tt := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.toggle-team(ti); }
+                                        pointer-event(e) => {
+                                            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                                                team-menu.show();
+                                            }
+                                        }
+                                        if tt.has-hover: IconButton {
+                                            c: root.c;
+                                            x: parent.width - 30px;
+                                            y: 11px;
+                                            size: 22px;
+                                            icon: @image-url("../icons/more.svg");
+                                            tooltip: @tr("More options for {}", t.name);
+                                            clicked => { team-menu.show(); }
                                         }
                                     }
-                                    if tt.has-hover: IconButton {
-                                        c: root.c;
-                                        x: parent.width - 30px;
-                                        y: 11px;
-                                        size: 22px;
-                                        icon: @image-url("../icons/more.svg");
-                                        tooltip: @tr("More options for {}", t.name);
-                                        clicked => { team-menu.show(); }
-                                    }
-                                }
-                                // The team menu of "Your teams and channels".
-                                team-menu := PopupWindow {
-                                    x: parent.width - 250px;
-                                    y: parent.height - 4px;
-                                    width: 250px;
-                                    height: team-items.preferred-height + 10px;
-                                    close-policy: close-on-click-outside;
-                                    Rectangle {
-                                        background: Theme.content.surface;
-                                        border-radius: 6px;
-                                        border-width: 1px;
-                                        border-color: Theme.content.border;
-                                        team-items := VerticalLayout {
-                                            padding: 4px;
-                                            for full in TeamsStore.all-teams: VerticalLayout {
-                                                if full.id == t.id: TeamMenuItems {
-                                                    t: full;
-                                                    go(id, name) => { root.select-channel(id, name); }
-                                                    done => { team-menu.close(); }
+                                    // The team menu of "Your teams and channels".
+                                    team-menu := PopupWindow {
+                                        x: parent.width - 250px;
+                                        y: parent.height - 4px;
+                                        width: 250px;
+                                        height: team-items.preferred-height + 10px;
+                                        close-policy: close-on-click-outside;
+                                        Rectangle {
+                                            background: Theme.content.surface;
+                                            border-radius: 6px;
+                                            border-width: 1px;
+                                            border-color: Theme.content.border;
+                                            team-items := VerticalLayout {
+                                                padding: 4px;
+                                                for full in TeamsStore.all-teams: VerticalLayout {
+                                                    if full.id == t.id: TeamMenuItems {
+                                                        t: full;
+                                                        go(id, name) => { root.select-channel(id, name); }
+                                                        done => { team-menu.close(); }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
-                            if t.expanded: VerticalLayout {
-                                for ch in t.channels: Rectangle {
-                                    height: 34px;
-                                    border-radius: 4px;
-                                    background: ch.id == root.current-id ? root.c.selected : (ct.has-hover ? root.c.surface-hover : transparent);
-                                    HorizontalLayout {
-                                        padding-left: 50px;
-                                        padding-right: 32px;
-                                        spacing: 6px;
-                                        Text {
-                                            text: ch.hidden ? @tr("{} (hidden)", ch.name) : ch.name;
-                                            color: ch.hidden ? root.c.fg-subtle : root.c.fg;
-                                            font-size: 13px * Theme.font-scale;
-                                            font-weight: ch.unread ? 700 : 400;
-                                            font-italic: ch.hidden;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                            // A private channel's lock follows the name.
-                                            horizontal-stretch: ch.private ? 0 : 1;
-                                        }
-                                        if ch.private: Icon {
-                                            c: root.c;
-                                            source: @image-url("../icons/lock.svg");
-                                            width: 12px;
-                                            height: 12px;
-                                            y: (parent.height - 12px) / 2;
-                                            tint: root.c.fg-subtle;
-                                            accessible-role: image;
-                                            accessible-label: @tr("Private channel");
-                                        }
-                                        if ch.private: Rectangle { horizontal-stretch: 1; }
+                                if t.expanded: VerticalLayout {
+                                    for chan in t.channels: TeamChannelLine {
+                                        c: root.c;
+                                        ch: chan;
+                                        team-name: t.name;
+                                        current-id: root.current-id;
+                                        select(id, title) => { root.select-channel(id, title); }
                                     }
-                                    ct := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.select-channel(ch.id, t.name + " › " + ch.name); }
-                                        pointer-event(e) => {
-                                            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                                                ListStore.command("channel-menu", ch.id);
-                                                ch-menu.show();
-                                            }
-                                        }
-                                        // The same menu as a right click.
-                                        if ct.has-hover: IconButton {
-                                            c: root.c;
-                                            x: parent.width - 28px;
-                                            y: 6px;
-                                            size: 22px;
-                                            icon: @image-url("../icons/more.svg");
-                                            tooltip: @tr("More options for {}", ch.name);
-                                            clicked => {
-                                                ListStore.command("channel-menu", ch.id);
-                                                ch-menu.show();
-                                            }
-                                        }
+                                    // As in Teams: the hidden channels sit under a row that opens them.
+                                    if t.hidden-channels.length > 0: HiddenRow {
+                                        c: root.c;
+                                        indent: 40px;
+                                        open: t.hidden-channels-open;
+                                        label: t.hidden-channels.length == 1 ? @tr("1 hidden channel") : @tr("{} hidden channels", t.hidden-channels.length);
+                                        clicked => { ListStore.command("hidden-channels-toggle", t.id); }
                                     }
-                                    ch-menu := PopupWindow {
-                                        x: parent.width - 200px;
-                                        y: parent.height - 4px;
-                                        width: 190px;
-                                        height: cm.menu-height;
-                                        close-policy: close-on-click-outside;
-                                        cm := ChannelMenu { c: Theme.content; channel: ch.id; is-private: ch.private; done => { ch-menu.close(); } }
+                                    if t.hidden-channels-open: VerticalLayout {
+                                        for chan in t.hidden-channels: TeamChannelLine {
+                                            c: root.c;
+                                            ch: chan;
+                                            team-name: t.name;
+                                            current-id: root.current-id;
+                                            select(id, title) => { root.select-channel(id, title); }
+                                        }
                                     }
                                 }
                             }

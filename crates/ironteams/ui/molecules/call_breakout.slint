@@ -1,0 +1,66 @@
+// Breakout rooms, the participant's bar under the top bar, like Teams': in a room, "Breakout
+// room · <name>" with the room's time left and "Return to main meeting" when the organizer allows
+// it; in the main meeting, an open room we may join ourselves with "Join room". Shown while
+// `CallStore.breakout-room` or `CallStore.breakout-offer` is set (backend/call/breakout.rs).
+import { Tokens } from "../tokens/types.slint";
+import { Theme } from "../tokens/theme.slint";
+import { Icon } from "../atoms/widgets.slint";
+import { CallStore } from "../stores/call_store.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+
+export component BreakoutBar inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    property <bool> in-room: CallStore.breakout-room != "";
+    property <string> message: root.in-room
+        ? (CallStore.breakout-left != ""
+            ? @tr("Breakout room · {} · {} left", CallStore.breakout-room, CallStore.breakout-left)
+            : @tr("Breakout room · {}", CallStore.breakout-room))
+        : @tr("{} is open for you", CallStore.breakout-offer);
+    height: 40px;
+    background: root.c.accent-soft;
+    accessible-role: groupbox;
+    accessible-label: root.message;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 8px;
+        spacing: 6px;
+        alignment: stretch;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                c: root.c;
+                source: @image-url("../icons/people.svg");
+                tint: root.c.fg-muted;
+                width: 16px;
+                height: 16px;
+            }
+        }
+        Text {
+            text: root.message;
+            color: root.c.fg;
+            font-size: 13px * Theme.font-scale;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+        if root.in-room && CallStore.can-return: VerticalLayout {
+            alignment: center;
+            Button { c: root.c; variant: ButtonVariant.solid; base-width: 160px;
+                label: "Return to main meeting";
+                primary: true;
+                clicked => { CallStore.command("breakout-return", ""); }
+            }
+        }
+        if !root.in-room && CallStore.breakout-offer != "": VerticalLayout {
+            alignment: center;
+            Button { c: root.c; variant: ButtonVariant.solid; base-width: 88px;
+                label: "Join room";
+                accessible-label: @tr("Join {}", CallStore.breakout-offer);
+                primary: true;
+                clicked => { CallStore.command("breakout-join", ""); }
+            }
+        }
+    }
+}

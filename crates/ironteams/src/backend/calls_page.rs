@@ -4,6 +4,9 @@
 //! - History is `calling::history::call_history` (the `48:calllogs` thread), newest first.
 //! - Calling someone reuses the 1:1 call path of a chat header's Call button
 //!   (`call_direct::CallCmd::DialPerson`), so the ringing screen and the call window follow.
+//! - A phone number typed in the search box (or on the dial pad, or from a `tel:` link,
+//!   `super::dial`) is read as E.164 (`calling::pstn::normalise`) and called the same way
+//!   (`DialNumber`), where the account can call numbers.
 //! - The speed dial is kept in the config, per account (Teams keeps its own list in a place we
 //!   have not found yet; plans/calls.md K1.2).
 //! - Voicemail is Exchange mail read through Graph (`calling::voicemail`); Play downloads the
@@ -35,6 +38,8 @@ pub enum CallsCmd {
     Query(String),
     /// Place an audio call to this MRI.
     Call(String),
+    /// Call this phone number, as typed (it is read as E.164 first).
+    CallNumber(String),
     /// Open the 1:1 chat with this MRI.
     Chat(String),
     /// Add to the speed dial or take off it.
@@ -62,6 +67,7 @@ impl CallsCmd {
             "filter" if FILTERS.contains(&arg) => CallsCmd::Filter(a),
             "query" => CallsCmd::Query(a),
             "call" => CallsCmd::Call(need(arg)?),
+            "call-number" => CallsCmd::CallNumber(need(arg)?),
             "chat" => CallsCmd::Chat(need(arg)?),
             "speed-toggle" => CallsCmd::SpeedToggle(need(arg)?),
             "speed-up" => CallsCmd::SpeedMove(need(arg)?, -1),
@@ -138,8 +144,17 @@ pub struct CallsData {
     pub voicemails: Vec<VoicemailRow>,
     pub results: Vec<PersonRow>,
     pub speed: Vec<PersonRow>,
-    /// The search box holds a phone number: this is it, tidied. Calling it is not supported.
+    /// The search box holds a phone number: this is it, in E.164 when it reads as one (else as
+    /// typed, tidied).
     pub dial: String,
+    /// The account can call numbers (a work account whose tenant has not refused one).
+    pub pstn: bool,
+    /// Why the number in the box can't be called (it doesn't read as a number, an emergency
+    /// number, no licence), empty when it can.
+    pub dial_note: String,
+    /// A `tel:` link's number for the search box, and a count that moves with each link.
+    pub prefill: String,
+    pub prefill_seq: i32,
     pub loading: bool,
     /// Why the history could not be read (empty when it was).
     pub error: String,
@@ -155,6 +170,13 @@ pub struct State {
     results: Vec<teams_proto::people::Person>,
     /// The phone number the search box holds, if it holds one.
     dial: String,
+    /// Why that number can't be called as typed (`calling::pstn::DialError`), empty when it can.
+    dial_error: String,
+    /// The number of the last `tel:` link, until something is typed, and how many links came.
+    prefill: String,
+    prefill_seq: i32,
+    /// The tenant refused a call to a number for want of a licence, in this run.
+    pstn_refused: bool,
     /// Bumped per search, so a slow answer to an older query is dropped.
     seq: u64,
     loading: bool,
@@ -465,6 +487,15 @@ impl Engine {
                     .collect(),
                 speed: Vec::new(),
                 dial: s.dial.clone(),
+                pstn: super::dial::unavailable(&self.me, s.pstn_refused).is_none(),
+                dial_note: match super::dial::unavailable(&self.me, s.pstn_refused) {
+                    _ if s.dial.is_empty() => String::new(),
+                    _ if !s.dial_error.is_empty() => s.dial_error.clone(),
+                    Some(why) => why.to_owned(),
+                    None => String::new(),
+                },
+                prefill: s.prefill.clone(),
+                prefill_seq: s.prefill_seq,
                 loading: s.loading,
                 error: s.error.clone(),
                 voicemail_error: s.voicemail_error.clone(),
@@ -498,7 +529,11 @@ impl Engine {
                 self.calls_state().filter = f;
                 self.push_calls_page();
             }
-            CallsCmd::Query(q) => return Ok(self.calls_page_search(&q)),
+            CallsCmd::Query(q) => {
+                self.calls_state().prefill.clear();
+                return Ok(self.calls_page_search(&q));
+            }
+            CallsCmd::CallNumber(n) => self.call_number(&n)?,
             CallsCmd::Call(mri) => {
                 self.calls_state().results.clear();
                 self.push_calls_page();
@@ -653,9 +688,7 @@ impl Engine {
             .map(|v| v.caller_address.clone())
             .unwrap_or_default();
         match call_back_target(&address) {
-            CallBack::Number(_) => self.ui.banner(
-                "This voicemail came from a phone. IronTeams can't call phone numbers yet.".into(),
-            ),
+            CallBack::Number(n) => self.call_number(&n)?,
             CallBack::Unknown => self
                 .ui
                 .banner("This voicemail doesn't say who called.".into()),
@@ -677,14 +710,66 @@ impl Engine {
         Ok(())
     }
 
+    /// Why this account cannot call numbers now, if it cannot (see `super::dial::unavailable`).
+    pub(super) fn pstn_unavailable(&self) -> Option<&'static str> {
+        super::dial::unavailable(&self.me, self.calls_state().pstn_refused)
+    }
+
+    /// What the user is told of a refused call to a number; a licence refusal is kept for this
+    /// run, so the page and `tel:` links stop offering the call.
+    pub(super) fn pstn_refused(self: &Arc<Self>, r: calling::pstn::Refusal) -> &'static str {
+        if r == calling::pstn::Refusal::Licence {
+            self.calls_state().pstn_refused = true;
+            self.push_calls_page();
+        }
+        r.message()
+    }
+
+    /// A `tel:` link's number in the search box, read as typed there.
+    pub(super) fn prefill_dial(self: &Arc<Self>, number: &str) {
+        {
+            let mut s = self.calls_state();
+            s.prefill = number.to_owned();
+            s.prefill_seq = s.prefill_seq.wrapping_add(1);
+        }
+        let _ = self.calls_page_search(number);
+    }
+
+    /// Calls `dialled` (as typed) once it reads as a number this account may call; else the
+    /// banner says why.
+    fn call_number(self: &Arc<Self>, dialled: &str) -> anyhow::Result<()> {
+        let number = match calling::pstn::normalise(dialled, super::dial::country().as_deref()) {
+            Ok(n) => n,
+            Err(e) => {
+                self.ui.banner(e.message().into());
+                return Ok(());
+            }
+        };
+        if let Some(why) = self.pstn_unavailable() {
+            self.ui.banner(why.into());
+            return Ok(());
+        }
+        tracing::info!(number = %calling::pstn::mask(&number), "calling a number");
+        self.calls_state().results.clear();
+        self.push_calls_page();
+        self.direct_call_cmd(DirectCallCmd::DialNumber(number))
+    }
+
     /// A search starts here, in order with the commands around it; its answer is dropped when a
-    /// newer search started meanwhile.
+    /// newer search started meanwhile. A phone number is read as E.164 instead, for the Call row.
     fn calls_page_search(self: &Arc<Self>, q: &str) -> Option<Rest> {
         let dial = phone_number(q);
+        let read = dial
+            .as_ref()
+            .map(|_| calling::pstn::normalise(q, super::dial::country().as_deref()));
         let seq = {
             let mut s = self.calls_state();
             s.seq += 1;
-            s.dial = dial.clone().unwrap_or_default();
+            (s.dial, s.dial_error) = match read {
+                Some(Ok(e164)) => (e164, String::new()),
+                Some(Err(e)) => (dial.clone().unwrap_or_default(), e.message().to_owned()),
+                None => (String::new(), String::new()),
+            };
             if q.trim().is_empty() || dial.is_some() {
                 s.results.clear();
             }
@@ -878,6 +963,11 @@ mod tests {
             Some(CallsCmd::SpeedMove("8:x".into(), 1))
         );
         assert_eq!(CallsCmd::parse("dial", "8:x"), None);
+        assert_eq!(
+            CallsCmd::parse("call-number", "+15550100000"),
+            Some(CallsCmd::CallNumber("+15550100000".into()))
+        );
+        assert_eq!(CallsCmd::parse("call-number", ""), None);
     }
 
     #[test]

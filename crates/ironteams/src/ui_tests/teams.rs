@@ -416,7 +416,7 @@ fn team_menu_goes_to_the_team_hides_it_and_leaving_asks_first() {
 }
 
 #[test]
-fn hidden_channels_and_teams_leave_the_sidebar_and_pinned_come_first() {
+fn hidden_channels_and_teams_are_listed_apart_in_the_sidebar_and_pinned_come_first() {
     let h = Harness::new();
     let names = |h: &Harness| -> Vec<String> {
         let mut v = vec![];
@@ -451,13 +451,29 @@ fn hidden_channels_and_teams_leave_the_sidebar_and_pinned_come_first() {
     h.engine.manage_set_entries(vec![t.clone()]);
     render(&h);
     assert_eq!(names(&h), ["General"], "a hidden channel is not listed");
+    // It sits apart, under the team's "hidden channels" row.
+    let apart = |h: &Harness| -> Vec<String> {
+        let mut v = vec![];
+        for t in h.app.get_teams().iter() {
+            v.extend(t.hidden_channels.iter().map(|c| c.name.to_string()));
+        }
+        v
+    };
+    assert_eq!(apart(&h), ["tech only"], "a hidden channel is kept apart");
+    assert!(
+        h.app
+            .get_teams()
+            .iter()
+            .all(|t| !t.hidden_channels_open && !t.hidden),
+        "closed at first"
+    );
     t.is_shown = false;
     h.engine.manage_set_entries(vec![t]);
     render(&h);
-    assert!(
-        h.app.get_teams().iter().next().is_none(),
-        "a hidden team is not listed"
-    );
+    let teams: Vec<_> = h.app.get_teams().iter().collect();
+    assert_eq!(teams.len(), 1, "a hidden team is kept for its group");
+    assert!(teams[0].hidden && teams[0].hidden_teams == 1);
+    assert!(!teams[0].hidden_teams_open, "the group is closed at first");
 }
 
 // ---- T2.1 new channel -------------------------------------------------------------

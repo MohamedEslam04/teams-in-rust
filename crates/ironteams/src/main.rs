@@ -2,6 +2,7 @@
 // A release build on Windows is a GUI program: no console window next to it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod add_account;
 #[cfg(test)]
 mod architecture_tests;
 mod backend;
@@ -96,6 +97,8 @@ async fn app_main(
         match sign_in(&ui).await {
             Ok(SignedIn::Online(e)) => break (e, false),
             Ok(SignedIn::Cached(e)) => break (e, true),
+            // A personal account was picked while the work sign-in waited: start over with it.
+            Err(err) if err.is::<fresh_sign_in::PersonalPicked>() => ui.login_checking(),
             Err(err) => {
                 tracing::error!(%err, "sign-in failed");
                 show_sign_in_failure(&ui, &err);
@@ -132,7 +135,7 @@ async fn app_main(
             &mut cmds,
             true,
             || engine.refresh_session(),
-            |cfg| async move { fresh_sign_in::run(ui_ref, &cfg).await },
+            |cfg| async move { sign_in_fresh(ui_ref, &cfg).await },
         )
         .await;
         if !refreshed {
@@ -193,12 +196,16 @@ enum SignedIn {
     Cached(Arc<Engine>),
 }
 
-/// Waits for the sign-in screen's "Try again" or "Sign in with the browser" (which the next
-/// fresh sign-in takes, `fresh_sign_in::run`), dropping other commands. False when the app quits.
+/// Waits for the sign-in screen's "Try again", "Sign in with the browser" (which the next fresh
+/// sign-in takes, `fresh_sign_in::run`) or a personal account (which `sign_in` takes), dropping
+/// other commands. False when the app quits.
 async fn wait_for_retry(cmds: &mut tokio::sync::mpsc::UnboundedReceiver<Cmd>) -> bool {
     fresh_sign_in::forget_pick();
+    fresh_sign_in::forget_personal_pick();
     let picked = fresh_sign_in::browser_picked();
     tokio::pin!(picked);
+    let personal = fresh_sign_in::personal_picked();
+    tokio::pin!(personal);
     loop {
         tokio::select! {
             c = cmds.recv() => match c {
@@ -207,6 +214,7 @@ async fn wait_for_retry(cmds: &mut tokio::sync::mpsc::UnboundedReceiver<Cmd>) ->
                 None => return false,
             },
             () = &mut picked => return true,
+            () = &mut personal => return true,
         }
     }
 }
@@ -285,7 +293,9 @@ where
             offline_start::OnRefreshError::SignIn => {}
         }
         tracing::warn!(%err, "stored session rejected, signing in again");
-        // The saved chats give way to the sign-in screen at once, not when the code arrives.
+        // The saved chats give way to the sign-in screen at once, not when the code arrives. The
+        // account is the engine's: no switch to a personal one from here.
+        ui.login_personal_link(false);
         ui.login_checking();
         loop {
             let cfg = engine.config();
@@ -310,7 +320,14 @@ where
 
 async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
     let paths = session::Paths::new()?;
+    if fresh_sign_in::take_personal_pick() {
+        // "Sign in with a Teams (free) account": the personal account becomes the active one
+        // (a work account without a session stays in the list) and signs in below.
+        paths.update_config(fresh_sign_in::use_personal_account)?;
+    }
     let mut cfg = paths.load_config()?;
+    // What the app bar shows and hides follows the account's kind (Teams free lacks channels).
+    ui.account_kind(cfg.is_personal());
     // "Sign in with the browser" on the error screen asks for a new sign-in, not the stored one.
     let stored = if fresh_sign_in::is_picked() {
         None
@@ -346,13 +363,13 @@ async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
                         | offline_start::OnRefreshError::Fail => return Err(e.into()),
                         offline_start::OnRefreshError::SignIn => {
                             tracing::warn!(err = %e, "stored session rejected, signing in again");
-                            fresh_sign_in::run(ui, &cfg).await?
+                            sign_in_fresh_or_personal(ui, &cfg).await?
                         }
                     }
                 }
             }
         }
-        None => fresh_sign_in::run(ui, &cfg).await?,
+        None => sign_in_fresh_or_personal(ui, &cfg).await?,
     };
     session::persist(&cfg, &client).await?;
     let me = match cfg.self_mri.clone() {
@@ -407,7 +424,46 @@ fn saved_engine(
 /// generic "Sign-in failed".
 fn show_sign_in_failure(ui: &UiHandle, err: &anyhow::Error) {
     let shown = sign_in_failure::describe(err);
-    ui.login_error(shown.message, shown.report, shown.browser_first);
+    ui.login_error(
+        shown.message,
+        shown.report,
+        shown.browser_first,
+        shown.personal_account,
+    );
+}
+
+/// [`sign_in_fresh`] for the first sign-in, which gives way to a personal account when the user
+/// picks one while the work sign-in waits (the sign-in screen's link).
+async fn sign_in_fresh_or_personal(ui: &UiHandle, cfg: &session::Config) -> anyhow::Result<Client> {
+    tokio::select! {
+        r = sign_in_fresh(ui, cfg) => r,
+        () = fresh_sign_in::personal_picked() => Err(fresh_sign_in::PersonalPicked.into()),
+    }
+}
+
+/// A sign-in from scratch for the account in `cfg`: the browser sign-in for a personal (Teams free)
+/// account, which has no device code, and the device code for a work one.
+async fn sign_in_fresh(ui: &UiHandle, cfg: &session::Config) -> anyhow::Result<Client> {
+    if cfg.is_personal() {
+        personal_sign_in(ui, cfg).await
+    } else {
+        fresh_sign_in::run(ui, cfg).await
+    }
+}
+
+/// The personal-account sign-in: the Microsoft sign-in page opens in the browser, which comes
+/// back to IronTeams on a loopback address. The login screen says so and can open the page again.
+async fn personal_sign_in(ui: &UiHandle, cfg: &session::Config) -> anyhow::Result<Client> {
+    let ui2 = ui.clone();
+    let client = Client::sign_in_personal(&cfg.epid, move |url| {
+        if let Err(err) = external::open(url) {
+            tracing::warn!(%err, "personal sign-in: the browser did not open");
+        }
+        ui2.login_personal_browser(url.to_string());
+    })
+    .await?;
+    ui.login_checking();
+    Ok(client)
 }
 
 /// IronTeams's desktop-file id (the Flatpak's app id), which is also its Wayland app id and X11 window
@@ -762,6 +818,7 @@ fn main() -> anyhow::Result<()> {
     cmd!(on_retry_login, || Cmd::RetryLogin);
     // Not a command: the sign-in that waits for it does not read the command queue.
     window.on_sign_in_browser(fresh_sign_in::pick_browser);
+    window.on_sign_in_personal(fresh_sign_in::pick_personal);
     cmd!(on_select_chat, |id| Cmd::SelectChat(id.into()));
     cmd!(on_select_channel, |id, title| Cmd::SelectChannel(
         id.into(),

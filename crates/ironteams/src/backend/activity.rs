@@ -465,6 +465,10 @@ impl Engine {
     /// another client), or a timer or reconnect asks for a catch-up: reload the feed. Requests
     /// are coalesced by [`RefreshGate`], so a burst of pushes costs one fetch, not one each.
     pub(crate) fn on_activity_event(self: &Arc<Self>) {
+        // A personal (Teams free) account has no Activity feed in IronTeams yet (account_gate.rs).
+        if self.client.is_personal() {
+            return;
+        }
         let Some(mut delay) = self.activity.lock().unwrap().gate.request(Instant::now()) else {
             return;
         };

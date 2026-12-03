@@ -19,6 +19,9 @@ import { SelectBar } from "molecules/select_bar.slint";
 import { DropZone } from "molecules/drop_zone.slint";
 import { LoginView } from "pages/login.slint";
 import { CalendarView, JoinBanner, CalStore } from "pages/calendar.slint";
+import { ComingSoonPage } from "pages/coming_soon.slint";
+import { AccountStore } from "stores/account_store.slint";
+export { AccountStore } from "stores/account_store.slint";
 import { CallsPage, CallsPageStore } from "pages/calls_page.slint";
 import { ActivityView } from "pages/activity.slint";
 import { PeopleStore, PersonHover } from "molecules/people.slint";
@@ -111,6 +114,7 @@ export { ListStore, SectionRow, SectionChoice } from "organisms/lists.slint";
 export { RemindStore, ReminderRow, SnoozedRow, LaterRow } from "organisms/remind.slint";
 export { ChatNoteStore } from "organisms/chat_note.slint";
 export { MeetingOptionsStore } from "stores/meeting_options_store.slint";
+export { MeetingAppsStore, MeetingAppRow } from "stores/meeting_apps_store.slint";
 export { AiAccessRow, AiAccessStore } from "organisms/ai_access.slint";
 export { ChannelStore, PostAuthor, PostItem, Replier } from "organisms/channel_posts.slint";
 export { FindStore, HitRow, PickRow, SharedRow } from "stores/find_store.slint";
@@ -165,7 +169,7 @@ export component AppWindow inherits Window {
     changed width => { AppsStore.window-width = root.width; }
 
     // --- state set from Rust ---
-    in property <string> login-state: "checking"; // checking | code | browser | error | ready
+    in property <string> login-state: "checking"; // checking | code | browser | personal-browser | error | ready
     in property <string> user-code;
     in property <string> verify-url;
     in property <string> login-error;
@@ -173,6 +177,12 @@ export component AppWindow inherits Window {
     in property <string> login-report;
     // The organization refused the device code: "Sign in with the browser" is the main button.
     in property <bool> login-browser-first;
+    // The work sign-in refused a personal Microsoft account: "Sign in with a Teams (free)
+    // account" is the main button.
+    in property <bool> login-personal-account;
+    // "Use a personal account (Teams free)" on the code screen; hidden while an account that
+    // already runs signs in again.
+    in property <bool> login-personal-link: true;
     // The sign-in splash is still on screen (it fades out over the main UI).
     out property <bool> splash-shown: splash.shown;
     in property <string> me-initials;
@@ -425,6 +435,9 @@ export component AppWindow inherits Window {
     callback copy-login-report();
     // "Sign in with the browser" on the code or the error screen.
     callback sign-in-browser();
+    // "Use a personal account (Teams free)" on the code screen, "Sign in with a Teams (free)
+    // account" on the error screen.
+    callback sign-in-personal();
     callback select-chat(string);
     callback select-channel(string, string);
     callback toggle-team(int);
@@ -672,11 +685,14 @@ export component AppWindow inherits Window {
         error: root.login-error;
         report: root.login-report;
         browser-first: root.login-browser-first;
+        personal-account: root.login-personal-account;
+        personal-link: root.login-personal-link;
         copy-code => { root.copy-code(); }
         copy-report => { root.copy-login-report(); }
         open-url(u) => { root.open-url(u); }
         retry => { root.retry-login(); }
         sign-in-browser => { root.sign-in-browser(); }
+        sign-in-personal => { root.sign-in-personal(); }
     }
 
     if root.login-state == "ready": win-keys := AppKeys {
@@ -1170,21 +1186,21 @@ export component AppWindow inherits Window {
                     }
                 }
                 // At least as large as their content needs, as the layout they were in gave them.
-                if root.view == "calendar": CalendarView {
+                if root.view == "calendar" && !AccountStore.coming-soon("calendar"): CalendarView {
                     x: 0px;
                     y: 0px;
                     width: max(parent.width, self.min-width);
                     height: max(parent.height, self.min-height);
                     window-width: root.width;
                 }
-                if root.view == "onedrive": OneDriveView {
+                if root.view == "onedrive" && !AccountStore.coming-soon("onedrive"): OneDriveView {
                     x: 0px;
                     y: 0px;
                     width: max(parent.width, self.min-width);
                     height: max(parent.height, self.min-height);
                     window-width: root.width;
                 }
-                if root.view == "calls": CallsPage {
+                if root.view == "calls" && !AccountStore.coming-soon("calls"): CallsPage {
                     x: 0px;
                     y: 0px;
                     width: max(parent.width, self.min-width);
@@ -1201,7 +1217,12 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                if root.view == "activity": ActivityView {
+                if AccountStore.coming-soon(root.view): ComingSoonPage {
+                    width: parent.width;
+                    height: parent.height;
+                    key: root.view;
+                }
+                if root.view == "activity" && !AccountStore.coming-soon("activity"): ActivityView {
                     width: parent.width;
                     height: parent.height;
                     items: root.activity-items;

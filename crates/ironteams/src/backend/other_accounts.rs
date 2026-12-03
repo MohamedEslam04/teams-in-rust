@@ -106,7 +106,9 @@ pub fn targets(cfg: &session::Config) -> Vec<Target> {
     cfg.sync_active();
     let mut others: Vec<&session::Account> = cfg
         .usable_accounts()
-        .filter(|a| a.label != cfg.account)
+        // A personal (Teams free) account has no work services to poll: its listener would only
+        // run into `Error::NotForPersonal`.
+        .filter(|a| a.label != cfg.account && !a.is_personal())
         .collect();
     others.sort_by_key(|a| std::cmp::Reverse(a.last_used_ms.unwrap_or(0)));
     let mut out: Vec<Target> = others
@@ -793,6 +795,15 @@ mod tests {
         assert_eq!(t.len(), MAX_LISTENERS);
         assert!(t.iter().all(|t| t.label != "e" && t.label != c.account));
         assert_eq!(t[0].switch_args(), (Some("d".into()), None));
+    }
+
+    #[test]
+    fn a_personal_account_is_not_listened_to() {
+        let mut c = cfg_with(&[("a", 1), ("b", 2)]);
+        c.accounts.iter_mut().find(|a| a.label == "b").unwrap().kind =
+            session::AccountKind::Personal;
+        let t = targets(&c);
+        assert!(t.iter().all(|t| t.label != "b"));
     }
 
     #[test]

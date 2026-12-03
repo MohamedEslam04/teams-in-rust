@@ -10,17 +10,18 @@ pub use voice::wire as install_voice;
 
 use crate::data::{
     AttachmentData, ChatData, HeaderData, ImgData, InlineImageData, MeetingCardData, MsgData,
-    Pixels, RecipientData, Scroll, SegmentData, TeamData, TileData,
+    Pixels, RecipientData, Scroll, SegmentData, TeamChannel, TeamData, TileData,
 };
 use crate::markdown::{PostKind, Segment, TableSeg};
 use crate::reactions;
 use crate::support::inline_images;
 use crate::ui_api::UiHandle;
 use crate::{
-    AppWindow, AvatarTile, BodyPart, ChannelRow, ChatRow, ComposerEmoji, EmojiItem, FileItem,
-    ImageItem, InlineImage, InlineImageStore, LinkCard, LoopCard, MeetingCard, MeetingPerson, Msg,
-    PendingAttachment, PostBlock, QuoteItem, ReactionItem, Reactor, ReaderItem, Recipient,
-    SplitStore, TableCellItem, TableRowItem, TeamRow, VideoClipItem, VoiceItem,
+    AccountStore, AppWindow, AvatarTile, BodyPart, ChannelRow, ChatRow, ComposerEmoji,
+    DirectCallStore, EmojiItem, FileItem, ImageItem, InlineImage, InlineImageStore, LinkCard,
+    LoopCard, MeetingCard, MeetingPerson, Msg, PendingAttachment, PostBlock, QuoteItem,
+    ReactionItem, Reactor, ReaderItem, Recipient, SplitStore, TableCellItem, TableRowItem, TeamRow,
+    VideoClipItem, VoiceItem,
 };
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, StyledText, VecModel};
 use std::cell::RefCell;
@@ -48,6 +49,7 @@ mod gifs;
 mod lists;
 pub(crate) mod mcp_access;
 mod media;
+mod meeting_apps;
 mod meeting_options;
 pub(crate) mod message_toast;
 mod model_sync;
@@ -168,6 +170,22 @@ fn tiles(t: &[TileData]) -> ModelRc<AvatarTile> {
 
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
+}
+
+/// The channel rows under a team in the Teams view.
+fn channel_rows(channels: Vec<TeamChannel>) -> ModelRc<ChannelRow> {
+    model(
+        channels
+            .into_iter()
+            .map(|c| ChannelRow {
+                id: c.id.into(),
+                name: c.name.into(),
+                unread: c.unread,
+                hidden: c.hidden,
+                private: c.private,
+            })
+            .collect(),
+    )
 }
 
 /// Makes section `i` of the chat list (favorites, chats, channels) show `rows`, patching the model
@@ -714,16 +732,52 @@ impl UiHandle {
         self.run(|w| w.set_login_state("browser".into()));
     }
 
+    /// The sign-in screen of a personal (Teams free) account: the Microsoft sign-in page is open
+    /// in the browser, and `url` opens it again.
+    pub fn login_personal_browser(&self, url: String) {
+        self.run(move |w| {
+            w.set_user_code("".into());
+            w.set_verify_url(url.into());
+            w.set_login_state("personal-browser".into());
+        });
+    }
+
+    /// Tells the window which kind of account runs. A personal (Teams free) one hides what Teams
+    /// free lacks, shows "coming soon" for what IronTeams has not built for it yet, and has no
+    /// call buttons.
+    pub fn account_kind(&self, personal: bool) {
+        self.run(move |w| {
+            w.global::<AccountStore>().set_personal(personal);
+            if personal {
+                w.global::<DirectCallStore>().set_available(false);
+            }
+        });
+    }
+
     /// The sign-in error screen. `report` is what its "Copy error details" button copies; empty
     /// hides the button. `browser_first` makes "Sign in with the browser" the main button (the
-    /// organization refused the device code).
-    pub fn login_error(&self, err: String, report: String, browser_first: bool) {
+    /// organization refused the device code); `personal_account` makes "Sign in with a Teams
+    /// (free) account" the main one (the work sign-in refused a personal Microsoft account).
+    pub fn login_error(
+        &self,
+        err: String,
+        report: String,
+        browser_first: bool,
+        personal_account: bool,
+    ) {
         self.run(move |w| {
+            w.set_login_personal_account(personal_account);
             w.set_login_error(err.into());
             w.set_login_report(report.into());
             w.set_login_browser_first(browser_first);
             w.set_login_state("error".into());
         });
+    }
+
+    /// Shows or hides the sign-in screen's "Use a personal account (Teams free)" link (hidden
+    /// while an account that already runs signs in again).
+    pub fn login_personal_link(&self, shown: bool) {
+        self.run(move |w| w.set_login_personal_link(shown));
     }
 
     pub fn ready(&self, my_initials: String) {
@@ -1123,18 +1177,12 @@ impl UiHandle {
                             avatar,
                             has_avatar,
                             expanded: t.expanded,
-                            channels: model(
-                                t.channels
-                                    .into_iter()
-                                    .map(|c| ChannelRow {
-                                        id: c.id.into(),
-                                        name: c.name.into(),
-                                        unread: c.unread,
-                                        hidden: c.hidden,
-                                        private: c.private,
-                                    })
-                                    .collect(),
-                            ),
+                            channels: channel_rows(t.channels),
+                            hidden_channels: channel_rows(t.hidden_channels),
+                            hidden_channels_open: t.hidden_channels_open,
+                            hidden: t.hidden,
+                            hidden_teams: t.hidden_teams.min(i32::MAX as usize) as i32,
+                            hidden_teams_open: t.hidden_teams_open,
                         }
                     })
                     .collect(),

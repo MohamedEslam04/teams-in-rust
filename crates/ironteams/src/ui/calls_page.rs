@@ -76,6 +76,10 @@ fn set(w: &AppWindow, d: CallsData) {
     s.set_results(model(d.results.into_iter().map(person_item).collect()));
     s.set_speed(model(d.speed.into_iter().map(person_item).collect()));
     s.set_dial(d.dial.into());
+    s.set_pstn(d.pstn);
+    s.set_dial_note(d.dial_note.into());
+    s.set_prefill(d.prefill.into());
+    s.set_prefill_seq(d.prefill_seq);
     s.set_loading(d.loading);
     s.set_error(d.error.into());
     s.set_voicemail_error(d.voicemail_error.into());
@@ -392,8 +396,9 @@ mod tests {
         );
     }
 
+    /// A number the account can call: its row calls it (in E.164), then the box empties.
     #[test]
-    fn a_phone_number_in_the_search_box_shows_a_disabled_call_row() {
+    fn a_phone_number_in_the_search_box_calls_it() {
         let app = app();
         app.set_view("calls".into());
         let log = commands(&app);
@@ -403,22 +408,115 @@ mod tests {
             CallsData {
                 filter: "all".into(),
                 dial: "+15550100000".into(),
+                pstn: true,
                 ..Default::default()
             },
         );
         let row = labelled(&app, "Call +15550100000");
         assert_eq!(row.len(), 1, "a Call <number> row appears");
-        assert_eq!(
-            row[0].accessible_enabled(),
-            Some(false),
-            "IronTeams cannot dial phone numbers yet"
-        );
-        assert_eq!(
-            row[0].accessible_description().unwrap_or_default().as_str(),
-            "IronTeams can't call phone numbers yet."
-        );
+        assert_eq!(row[0].accessible_enabled(), Some(true));
         row[0].invoke_accessible_default_action();
-        assert!(log.borrow().is_empty(), "no call is placed");
+        assert_eq!(
+            *log.borrow(),
+            [
+                ("call-number".to_string(), "+15550100000".to_string()),
+                ("query".to_string(), String::new()),
+            ]
+        );
+    }
+
+    /// Where the number can't be called (a personal account, no licence, an emergency number,
+    /// no country code), the row is disabled and says why.
+    #[test]
+    fn a_number_that_cannot_be_called_shows_a_disabled_row_that_says_why() {
+        let why = "Calling phone numbers needs a work account with a Teams Phone licence.";
+        for (pstn, note) in [
+            (false, why),
+            (true, "Add the country code: start the number with +."),
+        ] {
+            let app = app();
+            app.set_view("calls".into());
+            let log = commands(&app);
+            set(
+                &app,
+                CallsData {
+                    filter: "all".into(),
+                    dial: "01001234567".into(),
+                    pstn,
+                    dial_note: note.into(),
+                    ..Default::default()
+                },
+            );
+            let row = labelled(&app, "Call 01001234567");
+            assert_eq!(row.len(), 1);
+            assert_eq!(row[0].accessible_enabled(), Some(false), "{note}");
+            assert_eq!(
+                row[0].accessible_description().unwrap_or_default().as_str(),
+                note
+            );
+            row[0].invoke_accessible_default_action();
+            assert!(log.borrow().is_empty(), "no call is placed");
+        }
+    }
+
+    /// The dial pad types into the search box; it is there only where numbers can be called.
+    #[test]
+    fn the_dial_pad_types_the_number_into_the_search_box() {
+        let app = app();
+        app.set_view("calls".into());
+        let log = commands(&app);
+        assert!(
+            labelled(&app, "Dial pad").is_empty(),
+            "no PSTN, no dial pad"
+        );
+        set(
+            &app,
+            CallsData {
+                filter: "all".into(),
+                pstn: true,
+                ..Default::default()
+            },
+        );
+        labelled(&app, "Dial pad")[0].invoke_accessible_default_action();
+        for key in ["Key 0", "Key 1", "Key 0"] {
+            labelled(&app, key)[0].invoke_accessible_default_action();
+        }
+        assert_eq!(
+            log.borrow().last(),
+            Some(&("query".to_string(), "010".to_string()))
+        );
+        assert_eq!(search_text(&app), "010");
+    }
+
+    /// A `tel:` link puts its number in the box and opens the dial pad.
+    #[test]
+    fn a_tel_link_fills_the_search_box_and_opens_the_dial_pad() {
+        let app = app();
+        app.set_view("calls".into());
+        set(
+            &app,
+            CallsData {
+                filter: "all".into(),
+                pstn: true,
+                dial: "+15550100000".into(),
+                prefill: "+15550100000".into(),
+                prefill_seq: 1,
+                ..Default::default()
+            },
+        );
+        assert_eq!(search_text(&app), "+15550100000");
+        assert_eq!(labelled(&app, "Key 5").len(), 1, "the dial pad is open");
+    }
+
+    fn search_text(app: &AppWindow) -> String {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+        ElementHandle::find_by_accessible_label(app, "Type a name")
+            .find(|e| {
+                e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::TextInput)
+            })
+            .and_then(|e| e.accessible_value())
+            .unwrap_or_default()
+            .to_string()
     }
 
     #[test]

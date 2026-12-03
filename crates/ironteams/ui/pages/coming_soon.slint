@@ -1,0 +1,28 @@
+import { Theme } from "../tokens/theme.slint";
+import { RailItems } from "../stores/apps_store.slint";
+
+// A page Teams free has that IronTeams does not do for a personal account yet (`AccountStore`).
+export component ComingSoonPage inherits Rectangle {
+    // The app bar entry it stands for (`calendar`, `calls`, ...).
+    in property <string> key;
+    background: Theme.main;
+    VerticalLayout {
+        alignment: center;
+        padding: 32px;
+        spacing: 8px;
+        Text {
+            text: @tr("{} is coming soon for Teams (free)", RailItems.label(root.key));
+            color: Theme.fg;
+            font-size: 18px * Theme.font-scale;
+            font-weight: 600;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            text: @tr("Teams free has it, but IronTeams does not do it for a personal account yet. Chats work now.");
+            color: Theme.fg-muted;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}

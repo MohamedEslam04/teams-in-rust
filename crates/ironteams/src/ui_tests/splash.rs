@@ -95,3 +95,52 @@ fn the_browser_sign_in_is_offered_on_the_code_and_error_screens() {
     frames(100);
     assert_eq!(picked.get(), 2);
 }
+
+/// A personal account can be picked up front (a link on the code screen) and from the error
+/// screen, where it is offered only when the work sign-in refused a personal Microsoft account.
+#[test]
+fn a_personal_account_is_offered_up_front_and_after_the_work_refusal() {
+    let app = new_window();
+    app.window().set_size(LogicalSize::new(1200., 800.));
+    app.show().unwrap();
+    let picked = std::rc::Rc::new(std::cell::Cell::new(0));
+    let p = picked.clone();
+    app.on_sign_in_personal(move || p.set(p.get() + 1));
+
+    app.set_user_code("ABCD1234".into());
+    app.set_login_state("code".into());
+    frames(600);
+    let link: Vec<_> = ElementHandle::find_by_element_id(&app, "LoginView::pt").collect();
+    assert_eq!(link.len(), 1, "the code screen offers a personal account");
+    link[0].mock_single_click(PointerEventButton::Left);
+    frames(100);
+    assert_eq!(picked.get(), 1);
+
+    // An account that already runs and signs in again does not get the link.
+    app.set_login_personal_link(false);
+    frames(100);
+    assert_eq!(
+        ElementHandle::find_by_element_id(&app, "LoginView::pt").count(),
+        0
+    );
+    app.set_login_personal_link(true);
+
+    // Any other error: no personal button.
+    app.set_login_error("Sign-in failed: auth: invalid_grant: AADSTS70018".into());
+    app.set_login_personal_account(false);
+    app.set_login_state("error".into());
+    frames(600);
+    assert_eq!(
+        ElementHandle::find_by_element_id(&app, "LoginView::pb").count(),
+        0
+    );
+
+    // The personal-account refusal: the button is there and picks it.
+    app.set_login_personal_account(true);
+    frames(100);
+    let button: Vec<_> = ElementHandle::find_by_element_id(&app, "LoginView::pb").collect();
+    assert_eq!(button.len(), 1, "the refusal offers Teams (free)");
+    button[0].mock_single_click(PointerEventButton::Left);
+    frames(100);
+    assert_eq!(picked.get(), 2);
+}

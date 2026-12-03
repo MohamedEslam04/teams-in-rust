@@ -14,6 +14,7 @@ import { PreJoin } from "../organisms/call_prejoin.slint";
 import { PeoplePanel, MorePanel } from "../organisms/call_people.slint";
 import { CaptionStrip } from "../molecules/call_captions.slint";
 import { HeldBar } from "../molecules/call_held.slint";
+import { BreakoutBar } from "../molecules/call_breakout.slint";
 import { DeviceBar } from "../molecules/call_device_bar.slint";
 import { CallFeedback } from "../organisms/call_feedback.slint";
 import { ReactionMenu, ReactionsOverlay } from "../molecules/call_reactions.slint";
@@ -23,10 +24,12 @@ import { TopBar, ShareMenu, SharePicker, LeaveMenu, Banner, ControlBanner, CallC
 import { CallChatStore } from "../stores/call_chat_store.slint";
 import { CallChatToast } from "../molecules/call_chat_toast.slint";
 import { TransferCard } from "../organisms/call_transfer.slint";
+import { KeypadCard } from "../organisms/call_keypad.slint";
 import { CameraMenu } from "../organisms/call_camera_menu.slint";
 import { AudioMenu } from "../organisms/call_audio_menu.slint";
 import { VideoEffectsPanel } from "../organisms/video_effects.slint";
 import { CallHealthPanel, NetworkBanner } from "../organisms/call_health.slint";
+import { MeetingAppsPanel } from "../organisms/call_meeting_apps.slint";
 import { CallHealthStore } from "../stores/call_health_store.slint";
 import { Tokens } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
@@ -114,7 +117,8 @@ component InCall inherits Rectangle {
         }
         if CallStore.held-name != "": HeldBar { c: root.c; }
         if CallStore.other-device || CallStore.sound-off: DeviceBar { c: root.c; }
-        if CallStore.phase == "reconnecting": Banner {
+        // A breakout move rejoins too: its notice says where to, not that the connection dropped.
+        if CallStore.phase == "reconnecting" && !CallStore.breakout-moving: Banner {
             c: root.c;
             message: "Reconnecting… Your connection was interrupted.";
             tone: Fixed.call-banner-warn;
@@ -135,12 +139,14 @@ component InCall inherits Rectangle {
             dismiss-label: "Dismiss notice";
         }
         if CallStore.control-mode != "": ControlBanner { c: root.c; }
+        if CallStore.breakout-room != "" || CallStore.breakout-offer != "": BreakoutBar { c: root.c; }
         HorizontalLayout {
             Stage { c: root.c; horizontal-stretch: 1; }
             if VideoFxStore.open: VideoEffectsPanel { c: root.c; width: 320px; }
             if !VideoFxStore.open && CallStore.panel == "people": PeoplePanel { c: root.c; width: 320px; }
             if !VideoFxStore.open && CallStore.panel == "more": MorePanel { c: root.c; width: 320px; fold: root.fold; }
             if !VideoFxStore.open && CallStore.panel == "health": CallHealthPanel { c: root.c; width: 320px; }
+            if !VideoFxStore.open && CallStore.panel == "apps": MeetingAppsPanel { c: root.c; width: 320px; }
             // The call's chat: the app window draws it over this place (it holds the composer's
             // state), see `CallChatStore`.
             if !VideoFxStore.open && CallStore.panel == "chat": Rectangle { width: 320px; }
@@ -244,6 +250,13 @@ component InCall inherits Rectangle {
         y: 64px;
         z: 30;
         width: 340px;
+    }
+    // The Keypad (keypad tones for a phone menu), under the top bar.
+    if CallStore.menu == "keypad" && CallStore.phase == "connected": KeypadCard {
+        c: root.c;
+        x: root.width - self.width - 12px;
+        y: 64px;
+        z: 30;
     }
     // The Leave chevron's menu (End meeting), under the Leave button.
     if CallStore.menu == "leave": LeaveMenu {

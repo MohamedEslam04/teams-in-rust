@@ -240,7 +240,7 @@ export struct PersonItem {
 export struct PinnedItem { id: string, sender: string, preview: string }
 
 export struct ChannelRow { id: string, name: string, unread: bool, hidden: bool, private: bool }
-export struct TeamRow { id: string, name: string, initials: string, color: color, avatar: image, has-avatar: bool, expanded: bool, channels: [ChannelRow] }
+export struct TeamRow { id: string, name: string, initials: string, color: color, avatar: image, has-avatar: bool, expanded: bool, channels: [ChannelRow], hidden-channels: [ChannelRow], hidden-channels-open: bool, hidden: bool, hidden-teams: int, hidden-teams-open: bool }
 
 export struct ActivityRow {
     id: string,

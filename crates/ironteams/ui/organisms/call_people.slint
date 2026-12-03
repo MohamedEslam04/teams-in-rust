@@ -12,6 +12,7 @@ import { Button, FlexButton, ButtonVariant } from "../atoms/button.slint";
 import { Switch, SwitchVariant } from "../atoms/check.slint";
 import { Heading, HeadingVariant } from "../atoms/heading.slint";
 import { Tokens } from "../tokens/types.slint";
+import { AppsStore } from "../stores/apps_store.slint";
 
 // A row of the People panel is a click away from the person's card (`person-card`), when their
 // MRI is known.
@@ -545,6 +546,19 @@ export component MorePanel inherits Rectangle {
                     options: CallStore.caption-translations;
                     current: CallStore.caption-translation;
                     picked(i) => { CallStore.command("caption-translation", "" + i); }
+                }
+                // The meeting's apps (Whiteboard, Polls, Q&A, Notes/Loop): their own panel.
+                if CallStore.kind == "meeting": Heading { c: root.c; variant: HeadingVariant.caption; text: "Apps"; }
+                if CallStore.kind == "meeting": HorizontalLayout {
+                    alignment: start;
+                    Button { c: root.c; variant: ButtonVariant.action;
+                        label: "Meeting apps";
+                        tip: "Whiteboard, polls, Q&A, notes and the meeting's other apps";
+                        clicked => {
+                            CallStore.panel = "apps";
+                            AppsStore.command("meeting-apps", CallStore.chat-id);
+                        }
+                    }
                 }
                 Heading { c: root.c; variant: HeadingVariant.caption; text: "Video"; }
                 HorizontalLayout {

@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) async fn run_meeting(
     hub: Arc<Hub>,
-    target: JoinTarget,
+    mut target: JoinTarget,
     mut opts: JoinOptions,
     sink: EventSink,
     mut ctl: mpsc::UnboundedReceiver<Control>,
@@ -16,6 +16,10 @@ pub(super) async fn run_meeting(
     let mut dropped: Option<Ending> = None;
     let mut rejoins = ending::REJOINS;
     let mut held = false;
+    // Breakout rooms: where this meeting's moves stand, and whether the call joined next is the
+    // end of one (`target` is then the room, or the main meeting again).
+    let mut rooms = breakout::Rooms::main(target.clone());
+    let mut moved = false;
     loop {
         let wait = if dropped.is_some() {
             ending::REJOIN_AFTER
@@ -45,7 +49,11 @@ pub(super) async fn run_meeting(
             }
         };
         match joined {
-            Ok((call, events, pushes)) => {
+            Ok((mut call, events, pushes)) => {
+                call.rooms = rooms.clone();
+                if std::mem::take(&mut moved) {
+                    breakout::arrived(&call.rooms, &sink);
+                }
                 if dropped.take().is_some() {
                     tracing::info!(left = rejoins, "rejoined the meeting after a drop");
                     sink.send(Event::Notice(ending::REJOINED.into()));
@@ -56,6 +64,13 @@ pub(super) async fn run_meeting(
                 {
                     Outcome::Over => return,
                     Outcome::VideoRefused => {}
+                    Outcome::Moved { go, opts: now } => {
+                        breakout::leaving(&go, &sink);
+                        rooms = rooms.after(&go);
+                        target = go.target;
+                        (opts, rejoins, moved) = (now, ending::REJOINS, true);
+                        continue;
+                    }
                     Outcome::Dropped {
                         ending: end,
                         opts: now,
@@ -211,6 +226,7 @@ pub(super) async fn join_meeting(
         echo: EchoWatch::default(),
         meeting_ref,
         join_locked: meeting_locked(&conv.raw),
+        rooms: breakout::Rooms::default(),
     };
     Ok((call, events, pushes))
 }
@@ -291,6 +307,7 @@ pub fn adopt(
             echo: EchoWatch::default(),
             meeting_ref: None,
             join_locked: None,
+            rooms: breakout::Rooms::default(),
         };
         // A test call's echo bot may be in the roster already (the updates that came with the
         // add): seen now, its leaving ends the call.
@@ -316,7 +333,8 @@ pub fn adopt(
             .run(events, pushes, opts, sink.clone(), &mut rx, vec![])
             .await
         {
-            Outcome::Over => {}
+            // An answered call follows no breakout moves.
+            Outcome::Over | Outcome::Moved { .. } => {}
             // No join is known for a group chat's call, so neither is redone here: the ended
             // screen says what happened.
             Outcome::VideoRefused => {

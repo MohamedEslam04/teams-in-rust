@@ -8,8 +8,11 @@ use crate::client_info::{
     USER_AGENT, scope_for,
 };
 use crate::error::{Error, Result};
-use crate::http::{Tokens, headers_for};
+use crate::http::{
+    Backend, Tokens, backend_of, backend_of_personal, headers_for, headers_for_personal,
+};
 use crate::logsafe;
+use crate::personal;
 use crate::reqlog::Req;
 use reqwest::Method;
 use serde_json::Value;
@@ -60,6 +63,12 @@ struct State {
     region: Option<String>,
     /// Tokens for every other audience, minted on first use.
     cache: TokenCache,
+    /// Personal account: the token service wanted the Teams free `Origin` last time, so the next
+    /// token request starts with it.
+    personal_origin: bool,
+    /// Personal account: the middle-tier token was refused once, so it is not asked for again in
+    /// this run (every refused token request counts against the account).
+    personal_mt_refused: bool,
 }
 
 /// Request body for [`Client::request_raw_as`].
@@ -83,6 +92,9 @@ pub struct Client {
     http: reqwest::Client,
     tenant: String,
     epid: String,
+    /// A personal (Teams free) account: its session's tenant is a personal one
+    /// ([`personal::is_personal_tenant`]). Fixed for the client's life.
+    personal: bool,
     state: Arc<Mutex<State>>,
 }
 
@@ -170,7 +182,8 @@ fn audience_owns(aud: &Audience, url: &Url) -> bool {
             && url.path().starts_with("/api/mcps/");
     }
     // The meeting options service is on the Teams web hosts too (`/api/mt/<region>/` plus
-    // `/beta/meetings/v1/options/`), and takes the Spaces token (`meeting_options`).
+    // `/beta/meetings/v1/options/`), and takes the Spaces token (`meeting_options`); so, as a
+    // guess, does the breakout rooms service (`/beta/breakoutRoom/`, `breakout_rooms`).
     if *aud == Audience::Spaces
         && url.scheme() == "https"
         && matches!(
@@ -178,7 +191,8 @@ fn audience_owns(aud: &Audience, url: &Url) -> bool {
             Some("teams.microsoft.com" | "teams.cloud.microsoft")
         )
         && url.path().starts_with("/api/mt/")
-        && url.path().contains("/beta/meetings/v1/options/")
+        && (url.path().contains("/beta/meetings/v1/options/")
+            || url.path().contains("/beta/breakoutRoom/"))
     {
         return true;
     }
@@ -205,6 +219,13 @@ fn audience_owns(aud: &Audience, url: &Url) -> bool {
         && (host == want
             || (*aud == Audience::Loki && host.ends_with(&format!(".{want}")))
             || api_host(aud) == Some(host.as_str()))
+}
+
+/// True when `url` is a work Teams service that a personal account has no use for: a host the
+/// work table gives credentials and the personal table does not. A link on any other host is not
+/// refused (it goes without credentials, as for a work account).
+fn refused_for_personal(url: &Url) -> bool {
+    backend_of_personal(url) == Backend::Other && backend_of(url) != Backend::Other
 }
 
 /// [`auth::refresh`] with an optional `claims` request parameter (conditional access).
@@ -311,6 +332,68 @@ impl Client {
         .await
     }
 
+    /// Signs a personal Microsoft account (Teams free) in: binds a loopback listener, calls
+    /// `on_url` once with the Microsoft sign-in page to open in the browser, waits for the browser
+    /// to come back with a code and redeems it (see [`personal`]). The session's tenant is
+    /// [`personal::TENANT`], which is how the client and the stored session know the kind.
+    pub async fn sign_in_personal(epid: &str, on_url: impl FnOnce(&str)) -> Result<Client> {
+        let http = build_http()?;
+        let (listener, port) = personal::bind_loopback()?;
+        let sign_in = personal::SignIn::new(port)?;
+        tracing::info!(port, "personal sign-in: waiting for the browser");
+        on_url(&sign_in.authorize_url());
+        let query = personal::wait_for_redirect(listener, personal::SIGN_IN_WAIT).await?;
+        let code = sign_in.code_from_query(&query)?;
+        let (tok, origin) =
+            personal::token_request(&http, &sign_in.exchange_form(&code), false).await?;
+        let refresh_token = tok
+            .refresh_token
+            .ok_or_else(|| Error::Auth("sign-in returned no refresh token".into()))?;
+        tracing::info!(origin, "personal sign-in: code redeemed");
+        let client = Self::unrefreshed(
+            http,
+            Session {
+                tenant: personal::TENANT.into(),
+                refresh_token,
+                epid: epid.into(),
+            },
+        );
+        client.state.lock().await.personal_origin = origin;
+        client.sign_in_stored().await?;
+        Ok(client)
+    }
+
+    /// True for a personal (Teams free) account's client. Work-only services fail at once with
+    /// [`Error::NotForPersonal`] and send nothing.
+    pub fn is_personal(&self) -> bool {
+        self.personal
+    }
+
+    /// The headers a request to `url` carries with `tokens`: the table of this client's account
+    /// kind ([`headers_for`] or [`headers_for_personal`]).
+    pub fn headers_for(&self, url: &Url, tokens: &Tokens) -> Vec<(&'static str, String)> {
+        if self.personal {
+            headers_for_personal(url, tokens, &self.epid)
+        } else {
+            headers_for(url, tokens, &self.epid)
+        }
+    }
+
+    /// True when this is a personal account and `url` is a work Teams service: the request is not
+    /// sent at all (it would go without credentials, answer 401 and start a token refresh).
+    fn refuses(&self, url: &Url) -> bool {
+        self.personal && refused_for_personal(url)
+    }
+
+    /// True when this is a personal account whose middle-tier token was not minted (refused, or
+    /// not asked yet) and `url` is the Teams free middle tier: the request would go without its
+    /// bearer, so it is not sent.
+    async fn no_middle_tier_token(&self, url: &Url) -> bool {
+        self.personal
+            && backend_of_personal(url) == Backend::TeamsApi
+            && self.state.lock().await.tokens.spaces.is_none()
+    }
+
     /// Resumes a session from a stored refresh token.
     pub async fn resume(session: Session) -> Result<Client> {
         Self::connect(build_http()?, session).await
@@ -342,6 +425,11 @@ impl Client {
     /// Takes over the session of `other` (a new sign-in of the same tenant), so every clone of
     /// this client uses its tokens from now on.
     pub async fn adopt(&self, other: Client) {
+        if other.personal != self.personal {
+            // Never expected (one account kind per process): keep the session this client has.
+            tracing::error!("a sign-in of another account kind was not taken over");
+            return;
+        }
         let mut theirs = other.state.lock().await;
         let mut mine = self.state.lock().await;
         std::mem::swap(&mut *mine, &mut *theirs);
@@ -366,9 +454,12 @@ impl Client {
             geo: None,
             region: None,
             cache: TokenCache::default(),
+            personal_origin: false,
+            personal_mt_refused: false,
         };
         Client {
             http,
+            personal: personal::is_personal_tenant(&session.tenant),
             tenant: session.tenant,
             epid: session.epid,
             state: Arc::new(Mutex::new(state)),
@@ -389,11 +480,14 @@ impl Client {
             geo: None,
             region: None,
             cache: TokenCache::default(),
+            personal_origin: false,
+            personal_mt_refused: false,
         };
         Ok(Client {
             http: build_http()?,
             tenant: String::new(),
             epid: epid.into(),
+            personal: false,
             state: Arc::new(Mutex::new(state)),
         })
     }
@@ -403,6 +497,9 @@ impl Client {
     /// time, each with the refresh token Spaces returned, and the skypetoken exchange (which needs
     /// only the Spaces token) overlaps them.
     pub async fn refresh_all(&self) -> Result<()> {
+        if self.personal {
+            return Box::pin(self.refresh_personal()).await;
+        }
         let stored = self.state.lock().await.refresh_token.clone();
         let http = &self.http;
         let Fetched {
@@ -488,6 +585,84 @@ impl Client {
         Ok(())
     }
 
+    /// [`Client::refresh_all`] of a personal account: the Teams free token from the stored
+    /// refresh token, its skypetoken, then (optional) the middle-tier token. Two or three token
+    /// requests, never a work audience.
+    async fn refresh_personal(&self) -> Result<()> {
+        let (stored, origin, mt_refused) = {
+            let st = self.state.lock().await;
+            (
+                st.refresh_token.clone(),
+                st.personal_origin,
+                st.personal_mt_refused,
+            )
+        };
+        let (auth_tok, origin) = personal::token_request(
+            &self.http,
+            &personal::refresh_form(&stored, personal::AUTHZ_SCOPE),
+            origin,
+        )
+        .await
+        .inspect_err(|e| {
+            tracing::warn!(reason = %logsafe::text(&e.to_string()), "personal token refresh failed");
+        })?;
+        let mut rt = auth_tok.refresh_token.clone().unwrap_or(stored);
+        let sky = personal::skypetoken(&self.http, &auth_tok.access_token).await?;
+        let mut mt = None;
+        let mut mt_refused_now = mt_refused;
+        if !mt_refused {
+            match personal::token_request(
+                &self.http,
+                &personal::refresh_form(&rt, personal::MT_SCOPE),
+                origin,
+            )
+            .await
+            {
+                Ok((t, _)) => {
+                    if let Some(new_rt) = t.refresh_token.clone() {
+                        rt = new_rt;
+                    }
+                    mt = Some(t);
+                }
+                // A refusal is not asked again this run; a network error is, next time.
+                Err(e) => {
+                    mt_refused_now = matches!(e, Error::Auth(_) | Error::PolicyBlocked { .. });
+                    tracing::info!(reason = %logsafe::text(&e.to_string()), "personal middle-tier token not minted, profiles stay unnamed");
+                }
+            }
+        }
+        let min_s = [
+            Some(auth_tok.expires_in_s),
+            Some(sky.expires_in_s),
+            mt.as_ref().map(|t| t.expires_in_s),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(3600);
+        let mut st = self.state.lock().await;
+        st.refresh_token = rt;
+        st.personal_origin = origin;
+        st.personal_mt_refused = mt_refused_now;
+        st.cache.clear();
+        st.tokens = Tokens {
+            skype: Some(sky.token),
+            spaces: mt.map(|t| t.access_token),
+            csa: None,
+            presence: None,
+            graph: None,
+        };
+        st.expires_at = SystemTime::now() + Duration::from_secs(min_s);
+        st.chat_service = sky.chat_service;
+        st.middle_tier = sky.middle_tier;
+        st.presence = sky.presence;
+        st.mcp_service = None;
+        st.geo = None;
+        st.region = sky.region;
+        tracing::info!(chat_service = %st.chat_service, middle_tier = st.tokens.spaces.is_some(), ttl_s = min_s, "personal account tokens refreshed");
+        Ok(())
+    }
+
     /// Refreshes tokens if any of them expires soon.
     pub async fn ensure_fresh(&self) -> Result<()> {
         let due = refresh_due(self.state.lock().await.expires_at, SystemTime::now());
@@ -501,6 +676,9 @@ impl Client {
     /// An access token for `aud`, minted with the refresh token on first use and again shortly
     /// before it expires (wall clock). The rotated refresh token replaces the stored one.
     pub async fn token_for(&self, aud: &Audience) -> Result<String> {
+        if self.personal {
+            return Err(Error::NotForPersonal);
+        }
         let rt = {
             let st = self.state.lock().await;
             if let Some(t) = st.cache.get(aud, SystemTime::now()) {
@@ -530,6 +708,9 @@ impl Client {
     /// passed to the token request and skips the cache. Checking that the asking app owns
     /// `resource` is the caller's job (`webhost::shim::check_token_request`).
     pub async fn app_token(&self, resource: &str, claims: Option<&str>) -> Result<AppToken> {
+        if self.personal {
+            return Err(Error::NotForPersonal);
+        }
         let aud = Audience::app(resource)
             .ok_or_else(|| Error::Protocol(format!("not an app resource: {resource:?}")))?;
         let rt = {
@@ -589,6 +770,9 @@ impl Client {
             Ok(parsed) => parsed,
             Err(e) => return Err(self.bad_url(&e, Some(url)).await),
         };
+        if self.personal {
+            return Err(Error::NotForPersonal);
+        }
         if !audience_owns(aud, &parsed) {
             return Err(Error::Protocol(format!(
                 "{url} is not a host of {}",
@@ -766,6 +950,9 @@ impl Client {
             Ok(parsed) => parsed,
             Err(e) => return Err(self.bad_url(&e, Some(url)).await),
         };
+        if self.refuses(&parsed) || self.no_middle_tier_token(&parsed).await {
+            return Err(Error::NotForPersonal);
+        }
         self.ensure_fresh().await?;
         let mut refreshed = false;
         let mut resent = false;
@@ -774,7 +961,7 @@ impl Client {
             attempt += 1;
             let tokens = self.tokens().await;
             let mut req = self.http.request(method.clone(), parsed.clone());
-            for (k, v) in headers_for(&parsed, &tokens, &self.epid) {
+            for (k, v) in self.headers_for(&parsed, &tokens) {
                 req = req.header(k, v);
             }
             for (k, v) in extra {
@@ -802,7 +989,10 @@ impl Client {
                 Err(e) => return Err(e.into()),
             };
             let status = resp.status().as_u16();
-            if status == 401 && !refreshed {
+            // A personal account refreshes for its chat service only: a refresh is two or three
+            // token requests, and the other Teams free hosts are not known to take its tokens.
+            let refreshes = !self.personal || backend_of_personal(&parsed) == Backend::ChatService;
+            if status == 401 && !refreshed && refreshes {
                 rq.done(None);
                 tracing::warn!(req = %rq.label(), "401, refreshing tokens");
                 refreshed = true;
@@ -875,10 +1065,13 @@ impl Client {
             Ok(parsed) => parsed,
             Err(e) => return Err(self.bad_url(&e, None).await),
         };
+        if self.refuses(&parsed) {
+            return Err(Error::NotForPersonal);
+        }
         self.ensure_fresh().await?;
         let tokens = self.tokens().await;
         let mut req = self.http.get(parsed.clone());
-        for (k, v) in headers_for(&parsed, &tokens, &self.epid) {
+        for (k, v) in self.headers_for(&parsed, &tokens) {
             req = req.header(k, v);
         }
         for (k, v) in extra {
@@ -961,6 +1154,79 @@ where
 mod tests {
     use super::*;
 
+    fn session(tenant: &str) -> Session {
+        Session {
+            tenant: tenant.into(),
+            refresh_token: "RT".into(),
+            epid: "e".into(),
+        }
+    }
+
+    #[test]
+    fn the_kind_of_a_client_comes_from_its_session() {
+        assert!(Client::restore(session("consumers")).unwrap().is_personal());
+        assert!(
+            !Client::restore(session("organizations"))
+                .unwrap()
+                .is_personal()
+        );
+        assert!(
+            !Client::restore(session("72f988bf-86f1-41af-91ab-2d7cd011db47"))
+                .unwrap()
+                .is_personal()
+        );
+        assert!(!Client::offline("e").unwrap().is_personal());
+    }
+
+    #[test]
+    fn a_personal_client_refuses_the_work_services_and_sends_its_own() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        for work in [
+            "https://teams.microsoft.com/api/csa/api/v1/teams/users/me",
+            "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/conversations",
+            "https://teams.microsoft.com/api/mt/emea/beta/users/fetchShortProfile",
+            "https://graph.microsoft.com/v1.0/me/drive",
+            "https://presence.teams.microsoft.com/v1/presence/getpresence/",
+        ] {
+            assert!(refused_for_personal(&u(work)), "{work}");
+        }
+        for ok in [
+            "https://msgapi.teams.live.com/v1/users/ME/conversations",
+            "https://teams.live.com/api/mt/beta/users/fetchShortProfile",
+            "https://us-api.asm.skype.com/v1/objects/0-x/views/imgo",
+            // A link in a message goes out without credentials, as for a work account.
+            "https://example.com/picture.png",
+        ] {
+            assert!(!refused_for_personal(&u(ok)), "{ok}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_personal_client_sends_nothing_to_a_work_service() {
+        let c = Client::restore(session("consumers")).unwrap();
+        let e = c
+            .request(
+                Method::GET,
+                "https://teams.microsoft.com/api/csa/api/v1/teams/users/me",
+                None,
+                &[],
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(e, Error::NotForPersonal), "{e}");
+        let e = c.token_for(&Audience::Graph).await.unwrap_err();
+        assert!(matches!(e, Error::NotForPersonal), "{e}");
+        let e = c
+            .bytes(
+                "https://teams.microsoft.com/api/mt/emea/beta/users/x/profilepicturev2",
+                &[],
+                10,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(e, Error::NotForPersonal), "{e}");
+    }
+
     #[test]
     fn retry_after_is_read_as_seconds_only() {
         assert_eq!(retry_after_secs("7"), Some(Duration::from_secs(7)));
@@ -1000,7 +1266,7 @@ mod tests {
     }
 
     #[test]
-    fn the_spaces_token_goes_to_the_meeting_options_service_only() {
+    fn the_spaces_token_goes_to_the_meeting_options_and_breakout_services_only() {
         let u = |s: &str| Url::parse(s).unwrap();
         for host in ["teams.microsoft.com", "teams.cloud.microsoft"] {
             assert!(audience_owns(
@@ -1010,6 +1276,10 @@ mod tests {
                 ))
             ));
         }
+        assert!(audience_owns(
+            &Audience::Spaces,
+            &u("https://teams.microsoft.com/api/mt/emea/beta/breakoutRoom/open/t/o/th/0")
+        ));
         // Other Teams web paths are not Spaces' (they use the skypetoken or another audience).
         assert!(!audience_owns(
             &Audience::Spaces,

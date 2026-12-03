@@ -121,7 +121,7 @@ pub fn service_error(e: &teams_proto::Error) -> ServiceError {
     use teams_proto::Error as E;
     match e {
         E::Auth(_) | E::PolicyBlocked { .. } | E::NotSignedIn => ServiceError::SignedOut,
-        E::NotMember { .. } => ServiceError::NotAllowed,
+        E::NotMember { .. } | E::NotForPersonal => ServiceError::NotAllowed,
         E::Status { status, .. } => match status {
             401 => ServiceError::SignedOut,
             403 => ServiceError::NotAllowed,

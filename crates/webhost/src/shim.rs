@@ -27,9 +27,13 @@ pub const SHIM_JS: &str = include_str!("shim.js");
 pub const HOST_SDK_VERSION: &str = "2.59.0";
 
 /// teams-js `ErrorCode.NOT_SUPPORTED_ON_PLATFORM`.
-const NOT_SUPPORTED: i64 = 100;
+pub const NOT_SUPPORTED: i64 = 100;
 /// teams-js `ErrorCode.PERMISSION_REQUIRED`: the user has not granted the app the permission.
 const PERMISSION_REQUIRED: i64 = 1000;
+/// teams-js `ErrorCode.INTERNAL_ERROR`.
+pub const INTERNAL_ERROR: i64 = 500;
+/// teams-js `ErrorCode.INVALID_ARGUMENTS`.
+const INVALID_ARGUMENTS: i64 = 4000;
 
 /// A device permission an app can be granted (the manifest's `devicePermissions`, switched per
 /// app in the Store settings). Anything not granted is refused, see [`allows`].
@@ -127,6 +131,66 @@ pub struct HostContext {
     pub app_session_id: String,
     /// Reported as `app.host.name`. Apps commonly check for `Teams`.
     pub host_name: String,
+    /// The meeting the app runs in (side panel or stage), else `None`.
+    pub meeting: Option<MeetingContext>,
+}
+
+/// The meeting a side panel or stage app runs in, as Teams reports it in the context.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MeetingContext {
+    /// The meeting chat's thread (`19:meeting_…@thread.v2`), reported as `chatId`.
+    pub chat_id: String,
+    /// The chat message the meeting hangs on (channel meetings); `0` or empty otherwise.
+    pub message_id: String,
+    /// Whether the app may ask to share its content to the meeting stage.
+    pub can_share_to_stage: bool,
+}
+
+impl MeetingContext {
+    /// Teams' context `meetingId`: base64 of `0#<thread>#<message id or 0>` (the web client's
+    /// meeting tab context, read 2026-12-03).
+    pub fn meeting_id(&self) -> String {
+        use base64::Engine as _;
+        let thread = self.chat_id.split(';').next().unwrap_or_default();
+        let message = if self.message_id.is_empty() {
+            "0"
+        } else {
+            self.message_id.as_str()
+        };
+        base64::engine::general_purpose::STANDARD.encode(format!("0#{thread}#{message}"))
+    }
+}
+
+/// Where the app is shown, reported as teams-js `frameContext`. teams-js only lets the meeting
+/// calls (`meeting.shareAppContentToStage`, …) run in a side panel or on the stage, and
+/// `authentication.notifySuccess` only in a sign-in window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameContext {
+    /// A personal or chat tab, a task module.
+    #[default]
+    Content,
+    /// The meeting's side panel.
+    SidePanel,
+    /// The meeting stage.
+    MeetingStage,
+    /// The sign-in window `authentication.authenticate` opens.
+    Authentication,
+}
+
+impl FrameContext {
+    /// The teams-js spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FrameContext::Content => "content",
+            FrameContext::SidePanel => "sidePanel",
+            FrameContext::MeetingStage => "meetingStage",
+            FrameContext::Authentication => "authentication",
+        }
+    }
+
+    fn in_meeting(self) -> bool {
+        matches!(self, FrameContext::SidePanel | FrameContext::MeetingStage)
+    }
 }
 
 impl Default for HostContext {
@@ -143,6 +207,7 @@ impl Default for HostContext {
             locale: "en-us".into(),
             app_session_id: uuid::Uuid::new_v4().to_string(),
             host_name: "Teams".into(),
+            meeting: None,
         }
     }
 }
@@ -166,6 +231,11 @@ pub struct ShimConfig {
     /// Empty means none: the shim refuses the matching teams-js calls ([`handle`]) and the
     /// page's own browser APIs (`shim.js`).
     pub granted: Vec<String>,
+    /// Where the app is shown (`initialize` and `getContext` report it).
+    pub frame_context: FrameContext,
+    /// A Microsoft-owned app (the service's `isMicrosoftOwned`): it may also get tokens for the
+    /// reviewed first-party resources, see [`crate::first_party`].
+    pub first_party: bool,
 }
 
 impl ShimConfig {
@@ -198,6 +268,8 @@ impl ShimConfig {
             sso_resource,
             valid_domains,
             granted,
+            frame_context: FrameContext::Content,
+            first_party: false,
         }
     }
 }
@@ -248,6 +320,36 @@ pub enum AppEvent {
     Unsupported(String),
 }
 
+/// An `authentication.authenticate` call: the app's sign-in page, to open in a window of its own
+/// whose `authentication.notifySuccess` (or `notifyFailure`) answers the call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuthRequest {
+    /// The page, with `{oauthRedirectMethod}` and `{authId}` filled.
+    pub url: String,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+/// A meeting call the shim cannot answer by itself: the window's host callback answers it with
+/// [`host_response`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum HostRequest {
+    /// `meeting.shareAppContentToStage`: show `url`, a page of the app's own origins, on the
+    /// meeting stage. `options` is teams-js `shareOptions` (`{sharingProtocol}`), or null.
+    ShareToStage { url: String, options: Value },
+    /// `meeting.stopSharingAppContentToStage`.
+    StopSharingToStage,
+    /// `meeting.getAppContentStageSharingState`: answered with `{isAppSharing}`.
+    StageSharingState,
+}
+
+/// A teams-js `SdkError` (`{errorCode, message}`), for the meeting calls' answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SdkError {
+    pub code: i64,
+    pub message: String,
+}
+
 /// Result of handling one message from the page.
 #[derive(Debug, Default, PartialEq)]
 pub struct Handled {
@@ -256,6 +358,13 @@ pub struct Handled {
     pub event: Option<AppEvent>,
     /// A token to fetch; answer it with [`token_response`].
     pub token: Option<(TokenRequest, ReplyTo)>,
+    /// A sign-in window to open; answer it with [`token_response`] (same `[ok, result]` shape)
+    /// once the window reports, or `Err("CancelledByUser")` when it closes first.
+    pub auth: Option<(AuthRequest, ReplyTo)>,
+    /// In a sign-in window: the result it reports (`notifySuccess`) or its failure reason.
+    pub auth_result: Option<Result<String, String>>,
+    /// A meeting call for the host callback; answer it with [`host_response`].
+    pub host: Option<(HostRequest, ReplyTo)>,
 }
 
 /// Handles one `framelessPostMessage` string sent from a page of `origin`.
@@ -319,12 +428,85 @@ pub fn handle(cfg: &ShimConfig, raw: &str, origin: &str) -> Handled {
     }
     match func {
         "initialize" => reply(json!([
-            "content",
+            cfg.frame_context.as_str(),
             "desktop",
-            runtime_config().to_string(),
+            runtime_config(cfg.frame_context).to_string(),
             HOST_SDK_VERSION
         ])),
-        "getContext" => reply(json!([legacy_context(&cfg.context)])),
+        "getContext" => reply(json!([legacy_context(&cfg.context, cfg.frame_context)])),
+        "authentication.getUser" => reply(user_profile(&cfg.context)),
+        "authentication.authenticate" if cfg.frame_context != FrameContext::Authentication => {
+            match auth_request(&args) {
+                Ok(request) => Handled {
+                    auth: Some((request, to)),
+                    ..Handled::default()
+                },
+                Err(reason) => reply(json!([false, reason])),
+            }
+        }
+        // The sign-in window reports; one-way, the window then closes itself.
+        "authentication.authenticate.success"
+            if cfg.frame_context == FrameContext::Authentication =>
+        {
+            Handled {
+                auth_result: Some(Ok(result_text(args.first()))),
+                ..Handled::default()
+            }
+        }
+        "authentication.authenticate.failure"
+            if cfg.frame_context == FrameContext::Authentication =>
+        {
+            let reason = result_text(args.first());
+            Handled {
+                auth_result: Some(Err(if reason.is_empty() {
+                    "Failed".into()
+                } else {
+                    reason
+                })),
+                ..Handled::default()
+            }
+        }
+        // Whiteboard's own host messages (teams-js `sendCustomMessage`, no answer awaited):
+        // `loadingCallback [loaded, message]` and `criticalError [...]`.
+        "loadingCallback" => {
+            if args.first().is_some_and(truthy) {
+                event(AppEvent::Success)
+            } else {
+                event(AppEvent::Failure {
+                    reason: "loadingCallback".into(),
+                    message: result_text(args.get(1)),
+                })
+            }
+        }
+        "criticalError" => event(AppEvent::Failure {
+            reason: "criticalError".into(),
+            message: Value::Array(args.clone()).to_string(),
+        }),
+        "meeting.getAppContentStageSharingCapabilities" if cfg.frame_context.in_meeting() => {
+            let can = cfg
+                .context
+                .meeting
+                .as_ref()
+                .is_some_and(|m| m.can_share_to_stage);
+            reply(json!([null, { "doesAppHaveSharePermission": can }]))
+        }
+        "meeting.shareAppContentToStage" if cfg.frame_context.in_meeting() => {
+            match share_request(cfg, &args) {
+                Ok(request) => Handled {
+                    host: Some((request, to)),
+                    ..Handled::default()
+                },
+                Err(e) => reply(host_args(Err(e))),
+            }
+        }
+        "meeting.stopSharingAppContentToStage" if cfg.frame_context.in_meeting() => Handled {
+            host: Some((HostRequest::StopSharingToStage, to)),
+            ..Handled::default()
+        },
+        "meeting.getAppContentStageSharingState" if cfg.frame_context.in_meeting() => Handled {
+            host: Some((HostRequest::StageSharingState, to)),
+            ..Handled::default()
+        },
         "authentication.getAuthToken" => {
             let strings = |v: Option<&Value>| -> Vec<String> {
                 v.and_then(Value::as_array)
@@ -391,21 +573,134 @@ fn response(to: &ReplyTo, args: Value) -> Value {
 }
 
 /// The runtime the host reports: only what the shim answers, so teams-js' own `isSupported()`
-/// checks keep apps from calling the rest.
-fn runtime_config() -> Value {
+/// checks keep apps from calling the rest. `meeting` only in a side panel or on the stage.
+fn runtime_config(frame: FrameContext) -> Value {
+    let mut supports = json!({ "authentication": {} });
+    if frame.in_meeting() {
+        supports["meeting"] = json!({});
+    }
     json!({
         "apiVersion": 4,
         "hostVersionsInfo": {
             "adaptiveCardSchemaVersion": { "majorVersion": 1, "minorVersion": 5 }
         },
         "isLegacyTeams": false,
-        "supports": { "authentication": {} },
+        "supports": supports,
     })
 }
 
-fn legacy_context(c: &HostContext) -> Value {
-    json!({
-        "frameContext": "content",
+/// `authentication.getUser`: the signed-in user's profile, with the claim names of the id token
+/// Teams answers with (`oid`, `tid`, `upn`, `name`, ...). UNVERIFIED against Teams' own answer
+/// beyond the fields Whiteboard reads (`oid`, `tid`, `upn`, `unique_name`, `name`).
+fn user_profile(c: &HostContext) -> Value {
+    if c.user_object_id.is_empty() || c.tenant_id.is_empty() {
+        return json!([false, "IronTeams does not know the signed-in user yet"]);
+    }
+    let upn = &c.user_principal_name;
+    json!([true, {
+        "oid": c.user_object_id,
+        "tid": c.tenant_id,
+        "upn": upn,
+        "unique_name": upn,
+        "preferred_username": upn,
+        "name": c.user_display_name,
+    }])
+}
+
+/// The `authentication.authenticate` arguments `[url, width, height, isExternal]` as a sign-in
+/// window to open, or the reason it is refused. teams-js sends an absolute URL; the page must be
+/// https. Sign-in in the system browser (`isExternal`) needs Teams' `auth-callback` deep link,
+/// which IronTeams does not take, so it is refused.
+fn auth_request(args: &[Value]) -> Result<AuthRequest, String> {
+    if args.get(3).and_then(Value::as_bool) == Some(true) {
+        return Err("IronTeams cannot sign in through an external browser yet".into());
+    }
+    let url = args
+        .first()
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .replace("{oauthRedirectMethod}", "web")
+        .replace("{authId}", &uuid::Uuid::new_v4().to_string());
+    let page = url::Url::parse(&url)
+        .ok()
+        .filter(|u| u.scheme() == "https" && u.host_str().is_some())
+        .ok_or_else(|| "the sign-in page must be an https address".to_string())?;
+    let size = |i: usize| {
+        args.get(i)
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| (100..=4000).contains(n))
+    };
+    Ok(AuthRequest {
+        url: page.to_string(),
+        width: size(1),
+        height: size(2),
+    })
+}
+
+/// `meeting.shareAppContentToStage [url, shareOptions]` as a host request. Like Teams, only a
+/// page of the app's own origins can go on the stage, and only when sharing is allowed.
+fn share_request(cfg: &ShimConfig, args: &[Value]) -> Result<HostRequest, SdkError> {
+    let allowed = cfg
+        .context
+        .meeting
+        .as_ref()
+        .is_some_and(|m| m.can_share_to_stage);
+    if !allowed {
+        return Err(SdkError {
+            code: PERMISSION_REQUIRED,
+            message: "this app cannot share to the meeting stage".into(),
+        });
+    }
+    let url = args.first().and_then(Value::as_str).unwrap_or_default();
+    let own = url::Url::parse(url).is_ok_and(|u| u.scheme() == "https")
+        && origin_of(url).is_some_and(|o| cfg.allowed_origins.iter().any(|a| same_origin(a, &o)));
+    if !own {
+        return Err(SdkError {
+            code: INVALID_ARGUMENTS,
+            message: "the stage can only show an https page of the app itself".into(),
+        });
+    }
+    Ok(HostRequest::ShareToStage {
+        url: url.to_string(),
+        options: args.get(1).cloned().unwrap_or(Value::Null),
+    })
+}
+
+/// The answer to a [`HostRequest`]: teams-js meeting callbacks take `(error, result)`.
+pub fn host_response(to: &ReplyTo, result: Result<Value, SdkError>) -> Value {
+    response(to, host_args(result))
+}
+
+fn host_args(result: Result<Value, SdkError>) -> Value {
+    match result {
+        Ok(v) => json!([null, v]),
+        Err(e) => json!([{ "errorCode": e.code, "message": e.message }, null]),
+    }
+}
+
+/// A teams-js result argument as text: a string as it is, anything else as JSON, nothing as "".
+fn result_text(v: Option<&Value>) -> String {
+    match v {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => other.to_string(),
+    }
+}
+
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Bool(b) => *b,
+        Value::Null => false,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
+fn legacy_context(c: &HostContext, frame: FrameContext) -> Value {
+    let mut ctx = json!({
+        "frameContext": frame.as_str(),
         "hostClientType": "desktop",
         "hostName": c.host_name,
         "appId": c.app_id,
@@ -421,7 +716,13 @@ fn legacy_context(c: &HostContext) -> Value {
         "appSessionId": c.app_session_id,
         "isFullScreen": false,
         "isMultiWindow": true,
-    })
+    });
+    // teams-js 2.x turns these into `meeting.id` and `chat.id`.
+    if let Some(m) = &c.meeting {
+        ctx["meetingId"] = json!(m.meeting_id());
+        ctx["chatId"] = json!(m.chat_id);
+    }
+    ctx
 }
 
 /// Checks a `getAuthToken` request before anything is minted and returns it with `resources`
@@ -430,8 +731,8 @@ fn legacy_context(c: &HostContext) -> Value {
 /// - one resource per request: the manifest's [`ShimConfig::sso_resource`] when known (an app
 ///   may then only ask for that one), else the single resource the app asked for;
 /// - it has the tab SSO form `api://<domain>/<app id>` (or `/botid-<id>`); forms without a domain
-///   (`api://<app id>`, `api://botid-<id>`) cannot be tied to a page, and first-party resources
-///   (`https://…`) are never handed to an app;
+///   (`api://<app id>`, `api://botid-<id>`) cannot be tied to a page, and `https://…` resources
+///   go only to Microsoft-owned apps, under the reviewed allowlist of [`crate::first_party`];
 /// - the page is https and `<domain>` (with its port, 443 when none) is the page's host and
 ///   port, or one of [`ShimConfig::valid_domains`];
 /// - a requested tenant must be the signed-in one.
@@ -451,11 +752,18 @@ pub fn check_token_request(
     let resource = match (&cfg.sso_resource, req.resources.as_slice()) {
         (Some(own), []) => own.clone(),
         (Some(own), [asked]) if asked == own => own.clone(),
+        // A Microsoft app may ask for more than its own: `first_party::check` decides.
+        (Some(_), [asked]) if cfg.first_party => asked.clone(),
         (Some(own), _) => return Err(format!("this app can only get a token for {own}")),
         (None, [asked]) => asked.clone(),
         (None, []) => return Err("no resource: the app has no webApplicationInfo.resource".into()),
         (None, _) => return Err("IronTeams gets a token for one resource at a time".into()),
     };
+    if cfg.first_party && resource.starts_with("https://") {
+        crate::first_party::check(cfg, &resource, &req.origin)?;
+        req.resources = vec![resource];
+        return Ok(req);
+    }
     let (host, port) = app_resource_authority(&resource)?;
     let page = url::Url::parse(&req.origin)
         .ok()
@@ -594,8 +902,8 @@ pub fn deliver_js(msg: &Value) -> String {
     )
 }
 
-/// Fills the `{placeholders}` of a tab `contentUrl` (`{locale}`, `{tid}`, `{entityId}`, ...).
-/// Unknown placeholders are left as they are.
+/// Fills the `{placeholders}` of a tab `contentUrl` (`{locale}`, `{tid}`, `{entityId}`, ...,
+/// and in a meeting `{meetingId}` and `{chatId}`). Unknown placeholders are left as they are.
 pub fn expand_url(template: &str, ctx: &HostContext) -> String {
     let values = [
         ("locale", ctx.locale.as_str()),
@@ -609,6 +917,12 @@ pub fn expand_url(template: &str, ctx: &HostContext) -> String {
         ("hostClientType", "desktop"),
         ("appSessionId", &ctx.app_session_id),
     ];
+    let meeting_id = ctx.meeting.as_ref().map(MeetingContext::meeting_id);
+    let chat_id = ctx.meeting.as_ref().map(|m| m.chat_id.as_str());
+    let meeting = [("meetingId", meeting_id.as_deref()), ("chatId", chat_id)];
+    let values = values
+        .into_iter()
+        .chain(meeting.into_iter().filter_map(|(k, v)| Some((k, v?))));
     let mut out = template.to_string();
     for (name, value) in values {
         let encoded: String = url::form_urlencoded::byte_serialize(value.as_bytes()).collect();
@@ -656,6 +970,10 @@ pub fn injected_script(shim: bool, title: Option<&str>, granted: Option<&[String
     s.push_str(SHIM_JS);
     s
 }
+
+#[cfg(test)]
+#[path = "shim_meeting_tests.rs"]
+mod meeting_tests;
 
 #[cfg(test)]
 mod tests {

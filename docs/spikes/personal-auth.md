@@ -124,5 +124,7 @@ spike only records whether one came back.
 
 ## Results
 
-Not run yet. Record the date, the client used, the three GO/NO-GO lines and a link to the scrubbed
+Not run yet. The desktop app now uses the PKCE flow of this spike for personal accounts
+([docs/accounts/personal.md](../accounts/personal.md)), so its live check answers the same
+questions from the product; record the outcome in both places. Record the date, the client used, the three GO/NO-GO lines and a link to the scrubbed
 transcript here.
