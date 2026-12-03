@@ -3,6 +3,7 @@ use serde_json::json;
 
 mod escalate;
 mod lifecycle;
+mod organizer;
 mod other_device;
 mod people;
 mod reactions_and_commands;

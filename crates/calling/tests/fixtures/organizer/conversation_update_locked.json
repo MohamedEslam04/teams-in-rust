@@ -1,0 +1,17 @@
+{
+  "meetingDetails": {
+    "meetingCapability": {
+      "lockMeeting": true,
+      "attendeeRestrictions": "UnRestricted",
+      "recorderOption": "OrganizersAndPresentersOnly"
+    }
+  },
+  "links": {
+    "mute": "https://api.flightproxy.skype.com/api/v2/cp/conv-example.conv.skype.com/conv/AAAAAAAAAAAAAAAAAAAAAA/mute?i=1",
+    "removeParticipant": "https://api.flightproxy.skype.com/api/v2/cp/conv-example.conv.skype.com/conv/AAAAAAAAAAAAAAAAAAAAAA/removeParticipant?i=1",
+    "updateParticipantRole": "https://api.flightproxy.skype.com/api/v2/cp/conv-example.conv.skype.com/conv/AAAAAAAAAAAAAAAAAAAAAA/updateParticipantRole?i=1",
+    "updateMeetingSettings": "https://api.flightproxy.skype.com/api/v2/cp/conv-example.conv.skype.com/conv/AAAAAAAAAAAAAAAAAAAAAA/updateMeetingSettings?i=1",
+    "publishState": "https://api.flightproxy.skype.com/api/v2/cp/conv-example.conv.skype.com/conv/AAAAAAAAAAAAAAAAAAAAAA/publishState?i=1",
+    "removeState": "https://api.flightproxy.skype.com/api/v2/cp/conv-example.conv.skype.com/conv/AAAAAAAAAAAAAAAAAAAAAA/removeState?i=1"
+  }
+}

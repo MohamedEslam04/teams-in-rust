@@ -18,7 +18,7 @@ import { CallFeedback } from "../organisms/call_feedback.slint";
 import { ReactionMenu, ReactionsOverlay } from "../molecules/call_reactions.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Stage, ViewMenu } from "../organisms/call_stage.slint";
-import { TopBar, ShareMenu, Banner, ControlBanner } from "../organisms/call_top_bar.slint";
+import { TopBar, ShareMenu, LeaveMenu, Banner, ControlBanner } from "../organisms/call_top_bar.slint";
 import { TransferCard } from "../organisms/call_transfer.slint";
 import { CameraMenu } from "../organisms/call_camera_menu.slint";
 import { AudioMenu } from "../organisms/call_audio_menu.slint";
@@ -208,6 +208,13 @@ component InCall inherits Rectangle {
         y: 64px;
         z: 30;
         width: 340px;
+    }
+    // The Leave chevron's menu (End meeting), under the Leave button.
+    if CallStore.menu == "leave": LeaveMenu {
+        c: root.c;
+        x: root.width - self.width - 12px;
+        y: 64px;
+        z: 30;
     }
     // The Share chevron's dropdown (Give control).
     if CallStore.menu == "share": ShareMenu {

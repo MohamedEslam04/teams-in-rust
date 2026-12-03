@@ -177,6 +177,7 @@ impl CallModel {
             Event::Caption(c) => return self.caption(c),
             #[cfg(any(test, feature = "calls"))]
             Event::Hand(h) => return replace(&mut self.hand, h),
+            Event::Locked(on) => return replace(&mut self.locked, on),
             #[cfg(any(test, feature = "calls"))]
             Event::Reaction { mri, name } => return self.reacted(mri, name, now),
             #[cfg(any(test, feature = "calls"))]
@@ -544,6 +545,41 @@ impl CallModel {
         (self.phase.active() && self.roster.iter().any(|p| p.lobby)).then_some(Control::AdmitAll)
     }
 
+    /// Our role in a running meeting (`organizer`, `presenter`, `attendee`, or empty when the
+    /// roster names none, or this is no meeting or not running).
+    fn meeting_role(&self) -> &str {
+        if !self.phase.active() || !matches!(self.kind, CallKind::Meeting { .. }) {
+            return "";
+        }
+        self.roster
+            .iter()
+            .find(|p| p.me)
+            .map_or("", |p| p.role.as_str())
+    }
+
+    /// An organizer or presenter control, when our role allows it and its person is where it
+    /// applies: in the call (Deny: in the lobby), not us, and in the state it changes (a hand up
+    /// to lower, a spotlight to stop). Nothing changes here: the roster that follows shows it.
+    pub fn moderate(&mut self, a: Moderate) -> Option<Control> {
+        if !a.allowed(self.meeting_role()) {
+            return None;
+        }
+        let others = || self.roster.iter().filter(|p| !p.me && !p.is_bot());
+        let in_call = || others().filter(|p| !p.lobby);
+        let fits = match &a {
+            Moderate::Deny(mri) => others().any(|p| p.lobby && p.mri == *mri),
+            Moderate::Mute(mri) => in_call().any(|p| p.mri == *mri && !p.muted),
+            Moderate::Remove(mri) | Moderate::Role { mri, .. } => in_call().any(|p| p.mri == *mri),
+            Moderate::Spotlight(mri) => in_call().any(|p| p.mri == *mri && !p.spotlight),
+            Moderate::StopSpotlight(mri) => in_call().any(|p| p.mri == *mri && p.spotlight),
+            Moderate::LowerHand(mri) => in_call().any(|p| p.mri == *mri && p.hand),
+            Moderate::MuteAll => in_call().next().is_some(),
+            Moderate::LowerAllHands => in_call().any(|p| p.hand),
+            Moderate::Lock(_) | Moderate::EndForAll => true,
+        };
+        fits.then_some(Control::Moderate(a))
+    }
+
     /// The transfer dialog's "Transfer now".
     pub fn transfer(&mut self, mri: &str) -> Option<Control> {
         self.pick(mri, |mri, name| Control::Transfer { mri, name })
@@ -617,6 +653,9 @@ impl CallModel {
         people.sort_by_key(|p| p.lobby);
         let in_lobby = people.iter().filter(|p| p.lobby).count();
         let can_admit = self.phase.active() && people.iter().any(|p| p.me && p.role != "attendee");
+        let role = self.meeting_role();
+        let can_moderate = Moderate::MuteAll.allowed(role);
+        let can_organize = Moderate::EndForAll.allowed(role);
         let other_device = self.phase.active() && people.iter().any(|p| p.me && p.elsewhere);
         let (invited, chat_people) = self.absent_people(&people);
         CallData {
@@ -667,6 +706,9 @@ impl CallModel {
             in_call: people.len() - in_lobby,
             in_lobby,
             can_admit,
+            can_moderate,
+            can_organize,
+            locked: self.locked,
             people,
             mics: self.devices.mics.iter().map(|d| d.name.clone()).collect(),
             mic: self.devices.mic,

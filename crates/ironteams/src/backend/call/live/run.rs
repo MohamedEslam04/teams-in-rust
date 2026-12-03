@@ -91,6 +91,11 @@ impl Call {
                     Some(Control::Camera(on)) => self.camera_control(on, &camera_tx, &sink).await,
                     Some(Control::Remote(a)) => self.control_action(a, &share_tx, &sink).await,
                     Some(Control::VideoView(view)) => view_changed = self.video.set_view(view),
+                    Some(Control::Moderate(m @ Moderate::EndForAll)) => {
+                        if self.moderate(m, &sink).await {
+                            break None;
+                        }
+                    }
                     Some(c) => {
                         follow(&mut opts, &c);
                         self.control(c, &mut audio, &sink).await
@@ -337,6 +342,9 @@ impl Call {
                             if let Some(on) = recording_state(&body) {
                                 tracing::info!(on, "recording state");
                                 sink.send(Event::Recording(on));
+                            }
+                            if let Some(on) = meeting_locked(&body) {
+                                sink.send(Event::Locked(on));
                             }
                             for ev in self.bots.conversation(&body) {
                                 // Recording or transcription switched on or off.

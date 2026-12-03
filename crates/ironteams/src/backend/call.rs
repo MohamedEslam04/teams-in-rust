@@ -71,6 +71,8 @@ mod fake;
 pub use fake::*;
 mod escalate;
 pub use escalate::*;
+mod organizer;
+pub use organizer::*;
 
 #[cfg(test)]
 mod tests;

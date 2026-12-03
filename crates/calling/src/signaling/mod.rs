@@ -13,6 +13,7 @@ pub mod controls;
 pub mod endpoints;
 pub mod lobby;
 pub mod meeting;
+pub mod organizer;
 pub mod recorder;
 pub mod roster;
 pub mod video;

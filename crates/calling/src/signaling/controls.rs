@@ -28,7 +28,9 @@
 //! `sendMessage` link only when it names this conversation ([`send_message_url`]).
 //!
 //! Server-side mute by an organizer shows as `serverMuted` on a roster stream (see
-//! [`super::roster`]); the organizer operations (`mute` link) are not modelled here.
+//! [`super::roster`]); the organizer operations (`mute`, `removeParticipant`, spotlight, lock,
+//! roles, end for all) are [`super::organizer`]'s, which takes its sequence numbers from here
+//! ([`Controls::next_state_sequence`]).
 
 use super::{CallSession, insert_path};
 use crate::types::Links;
@@ -269,6 +271,13 @@ impl Controls {
     /// The `stateId` of the hand we raised, while it is up.
     pub fn hand_state_id(&self) -> Option<&str> {
         self.hand.as_deref()
+    }
+
+    /// The next `sequenceNumber` of a published-state request (`publishState`, `removeState`,
+    /// `updateMeetingSettings`): one rising count per call, shared with our hand.
+    pub fn next_state_sequence(&mut self) -> u64 {
+        self.state_sequence += 1;
+        self.state_sequence
     }
 
     /// The `updateEndpointState` request that sets our mute state, which it remembers.

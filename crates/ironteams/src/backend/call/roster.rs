@@ -128,6 +128,8 @@ pub struct Person {
     pub elsewhere: bool,
     /// `organizer`, `presenter`, `attendee` or empty.
     pub role: String,
+    /// Spotlit for everyone by an organizer or presenter.
+    pub spotlight: bool,
     /// Heard right now (the meeting mixer names their audio source).
     pub speaking: bool,
     /// When they last spoke, as a rising count (0: not yet); the floating call shows the latest

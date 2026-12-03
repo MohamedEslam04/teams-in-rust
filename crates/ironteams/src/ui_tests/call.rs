@@ -1208,13 +1208,15 @@ fn one_page_has_no_pager_and_a_page_that_loses_its_people_gives_way() {
     assert!(!c.shows("Next page"));
 }
 
-fn tile_menu_roster(c: &CallHarness) {
+/// Ada (speaking), Bo and us, with our role in the meeting.
+fn tile_menu_roster(c: &CallHarness, my_role: &str) {
     let p = |mri: &str, name: &str, me, spoke| Person {
         mri: mri.into(),
         name: name.into(),
         me,
         spoke,
         speaking: spoke > 0,
+        role: if me { my_role.into() } else { String::new() },
         ..Default::default()
     };
     c.fake.emit(Event::Roster(vec![
@@ -1225,24 +1227,22 @@ fn tile_menu_roster(c: &CallHarness) {
 }
 
 #[test]
-fn the_tile_menu_offers_pin_and_shows_what_the_call_cannot_do_yet_as_disabled() {
+fn an_attendees_tile_menu_offers_only_pin() {
     let c = CallHarness::new();
     c.connected();
-    tile_menu_roster(&c);
+    tile_menu_roster(&c, "attendee");
     assert!(!c.shows("Pin for me"));
 
     click(&c.button("More options for Bo Ström"));
-    let pin = c.row("Pin for me");
-    assert_eq!(pin.accessible_enabled(), Some(true));
-    for label in ["Mute participant", "Spotlight for everyone"] {
-        assert_eq!(c.row(label).accessible_enabled(), Some(false), "{label}");
+    assert_eq!(c.row("Pin for me").accessible_enabled(), Some(true));
+    for label in [
+        "Mute participant",
+        "Spotlight for everyone",
+        "Remove from meeting",
+    ] {
+        assert!(!c.shows(label), "an attendee has no {label:?}");
     }
     assert!(!c.shows("Report"), "there is no API for it");
-    // The disabled rows do nothing.
-    let asked = c.sent().len();
-    click(&c.row("Mute participant"));
-    assert!(c.shows("Pin for me"), "the menu stays open");
-    assert_eq!(c.sent().len(), asked, "nothing was asked of the call");
 
     // A click outside closes it; our own tile only offers Pin.
     click(&c.button("More options for Me"));
@@ -1250,6 +1250,51 @@ fn the_tile_menu_offers_pin_and_shows_what_the_call_cannot_do_yet_as_disabled() 
     click(&c.button("More options for Me"));
     assert!(c.shows("Pin for me"));
     assert!(!c.shows("Mute participant") && !c.shows("Spotlight for everyone"));
+}
+
+#[test]
+fn an_organizers_tile_menu_mutes_spotlights_changes_roles_and_removes() {
+    let c = CallHarness::new();
+    c.connected();
+    tile_menu_roster(&c, "organizer");
+
+    click(&c.button("More options for Bo Ström"));
+    for label in [
+        "Mute participant",
+        "Pin for me",
+        "Spotlight for everyone",
+        "Make a presenter",
+        "Remove from meeting",
+    ] {
+        assert_eq!(c.row(label).accessible_enabled(), Some(true), "{label}");
+    }
+    click(&c.row("Mute participant"));
+    assert!(!c.shows("Pin for me"), "the menu closed");
+    assert_eq!(c.fake.calls().last().unwrap(), "mute 8:orgid:bo");
+
+    click(&c.button("More options for Bo Ström"));
+    click(&c.row("Spotlight for everyone"));
+    assert_eq!(c.fake.calls().last().unwrap(), "spotlight 8:orgid:bo");
+
+    // Remove asks to be clicked again.
+    click(&c.button("More options for Bo Ström"));
+    click(&c.row("Remove from meeting"));
+    assert_eq!(c.fake.calls().last().unwrap(), "spotlight 8:orgid:bo");
+    click(&c.row("Click again to remove"));
+    assert_eq!(c.fake.calls().last().unwrap(), "remove 8:orgid:bo");
+}
+
+#[test]
+fn a_presenters_tile_menu_has_no_role_change() {
+    let c = CallHarness::new();
+    c.connected();
+    tile_menu_roster(&c, "presenter");
+    click(&c.button("More options for Bo Ström"));
+    assert!(c.shows("Mute participant") && c.shows("Remove from meeting"));
+    assert!(
+        !c.shows("Make a presenter"),
+        "only an organizer changes roles"
+    );
 }
 
 /// What the person card shows: its person's MRI while it is open, else "".
@@ -1292,7 +1337,7 @@ fn clicking_a_tile_asks_for_that_persons_card_and_shows_it_over_the_call() {
         .unwrap();
     let c = CallHarness::on(Harness::with_store(store));
     c.connected();
-    tile_menu_roster(&c);
+    tile_menu_roster(&c, "");
     assert_eq!(card_of(&c), "");
 
     let bo = tile_of(&c, "Bo Ström");
@@ -1349,7 +1394,7 @@ fn clicking_a_tile_asks_for_that_persons_card_and_shows_it_over_the_call() {
 fn the_person_card_closes_on_escape_and_on_a_click_outside_it() {
     let c = CallHarness::new();
     c.connected();
-    tile_menu_roster(&c);
+    tile_menu_roster(&c, "");
     click(&tile_of(&c, "Bo Ström"));
     assert_eq!(card_of(&c), "8:orgid:bo");
     key(&c.h.app, Key::Escape, true);
@@ -1378,7 +1423,7 @@ fn the_person_card_closes_on_escape_and_on_a_click_outside_it() {
 fn a_bot_or_a_tile_without_an_mri_has_no_card() {
     let c = CallHarness::new();
     c.connected();
-    tile_menu_roster(&c);
+    tile_menu_roster(&c, "");
     let run = c.h.runner();
     for mri in ["28:bot", ""] {
         run(Cmd::Call(CallCmd::PersonCard(mri.into())));
@@ -1410,7 +1455,7 @@ fn a_bot_or_a_tile_without_an_mri_has_no_card() {
 fn pinning_a_person_makes_their_tile_the_large_one_until_unpinned() {
     let c = CallHarness::new();
     c.connected();
-    tile_menu_roster(&c);
+    tile_menu_roster(&c, "");
     assert!(!c.shows("Pinned: Bo Ström"));
     assert_eq!(tiles(&c).len(), 3, "the gallery");
 
@@ -1447,7 +1492,7 @@ fn pinning_a_person_makes_their_tile_the_large_one_until_unpinned() {
 fn a_pin_ends_when_the_person_leaves_and_when_a_view_is_picked() {
     let c = CallHarness::new();
     c.connected();
-    tile_menu_roster(&c);
+    tile_menu_roster(&c, "");
     click(&c.button("More options for Bo Ström"));
     click(&c.row("Pin for me"));
     c.with_role("Pinned: Bo Ström", AccessibleRole::Text);
@@ -2385,6 +2430,53 @@ fn an_attendee_sees_no_admit_buttons() {
     click(&c.button("People"));
     assert!(c.shows("Waiting in lobby (1)"));
     assert!(c.all("Admit Guest").is_empty() && c.all("Admit all").is_empty());
+    for label in ["Deny Guest", "Mute all", "Lower all hands", "Lock meeting"] {
+        assert!(c.all(label).is_empty(), "an attendee has no {label:?}");
+    }
+    assert!(c.all("Leave options").is_empty(), "nor End meeting");
+}
+
+#[test]
+fn a_presenter_denies_from_the_lobby_and_mutes_everyone_but_does_not_lock() {
+    let c = CallHarness::new();
+    c.connected();
+    lobby_roster(&c, "presenter");
+    click(&c.button("People"));
+    click(&c.button("Deny Guest"));
+    assert_eq!(c.sent().last().unwrap(), &format!("mod-deny {GUEST}"));
+    assert_eq!(c.fake.calls().last().unwrap(), &format!("deny {GUEST}"));
+    click(&c.button("Mute all"));
+    assert_eq!(c.fake.calls().last().unwrap(), "mute_all");
+    assert!(c.all("Lock meeting").is_empty(), "only an organizer locks");
+    assert!(
+        c.all("Leave options").is_empty(),
+        "only an organizer ends it"
+    );
+}
+
+#[test]
+fn an_organizer_locks_the_meeting_and_ends_it_for_everyone() {
+    let c = CallHarness::new();
+    c.connected();
+    lobby_roster(&c, "organizer");
+    click(&c.button("People"));
+    click(&c.button("Lock meeting"));
+    assert_eq!(c.fake.calls().last().unwrap(), "lock");
+    assert!(c.shows("Unlock meeting"), "the service said it is locked");
+    assert!(c.shows("The meeting is locked: nobody else can join."));
+
+    // End meeting asks once more; Cancel keeps the call.
+    click(&c.button("Leave options"));
+    click(&c.button("End meeting"));
+    click(&c.button("Cancel"));
+    assert_eq!(c.phase(), "connected");
+    assert_eq!(c.fake.calls().last().unwrap(), "lock");
+    click(&c.button("Leave options"));
+    click(&c.button("End meeting"));
+    click(&c.button("End meeting for everyone"));
+    assert_eq!(c.fake.calls().last().unwrap(), "end_for_all");
+    assert_eq!(c.phase(), "ended");
+    assert!(c.shows("You ended the meeting for everyone."));
 }
 
 #[test]
