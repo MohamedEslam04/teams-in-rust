@@ -15,7 +15,7 @@ export component NavEntry inherits Rectangle {
     background: root.active ? Theme.selected : (touch.has-hover ? Theme.surface-hover : transparent);
     accessible-role: button;
     accessible-label: root.label;
-    accessible-description: root.active ? "Current section" : "";
+    accessible-description: root.active ? @tr("Current section") : "";
     Rectangle { x: 0; y: 7px; width: 3px; height: 20px; border-radius: 2px; background: root.active ? Theme.accent : transparent; }
     HorizontalLayout {
         padding-left: 14px;
@@ -42,8 +42,8 @@ export component Breadcrumbs inherits HorizontalLayout {
             border-radius: 4px;
             background: crumb-touch.has-hover && i < DriveStore.crumbs.length - 1 ? Theme.surface-hover : transparent;
             accessible-role: button;
-            accessible-label: "Breadcrumb " + c;
-            accessible-description: i == DriveStore.crumbs.length - 1 ? "Current folder" : "";
+            accessible-label: @tr("Breadcrumb {}", c);
+            accessible-description: i == DriveStore.crumbs.length - 1 ? @tr("Current folder") : "";
             ct := Text {
                 x: 8px;
                 text: c;
