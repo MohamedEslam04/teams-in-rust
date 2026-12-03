@@ -497,6 +497,40 @@ pub fn audio_formats(sdp: &str) -> Vec<AudioFormat> {
         .collect()
 }
 
+/// The payload types of `sdp`'s live non-audio lines (video, data), sorted, without any the live
+/// audio line also lists. A packet of one of them on the audio track is not audio: the Opus
+/// decoder takes every payload type it does not know, so a share's H.264 delivered there
+/// (live 2026-12-03) decoded as garbage and crowded out the real audio.
+pub fn non_audio_payload_types(sdp: &str) -> Vec<u8> {
+    let parsed = Parsed::new(sdp);
+    let live: Vec<MediaLine<'_>> = parsed
+        .sections
+        .iter()
+        .filter_map(|s| MediaLine::parse(&s[0]))
+        .filter(|m| m.port != "0")
+        .collect();
+    let numbers = |m: &MediaLine<'_>| -> Vec<u8> {
+        m.formats
+            .split_whitespace()
+            .filter_map(|pt| pt.parse().ok())
+            .collect()
+    };
+    let audio: Vec<u8> = live
+        .iter()
+        .find(|m| m.kind == "audio")
+        .map(numbers)
+        .unwrap_or_default();
+    let mut out: Vec<u8> = live
+        .iter()
+        .filter(|m| m.kind != "audio")
+        .flat_map(numbers)
+        .filter(|pt| !audio.contains(pt))
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// The format we send with on `sdp`'s audio line ([`AudioFormat::preferred`]): Opus whenever it
 /// is there, else the first G.711.
 pub fn audio_format(sdp: &str) -> Option<AudioFormat> {

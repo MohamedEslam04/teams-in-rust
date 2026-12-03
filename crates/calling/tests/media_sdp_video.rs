@@ -4,7 +4,7 @@
 
 use calling::media::sdp::{
     answer_direction, direct_answer, directions, from_teams, from_teams_with, live_role_direction,
-    mid_of_role, source_stream_ids, to_teams_answer_with, to_teams_offer, to_teams_reoffer,
+    mid_of_role, non_audio_payload_types, source_stream_ids, to_teams_answer_with, to_teams_offer, to_teams_reoffer,
     with_role_direction,
 };
 use calling::video::VideoRole;
@@ -150,6 +150,26 @@ fn a_media_server_s_one_to_one_answer_declares_each_line_s_first_ssrc() {
     assert_eq!(value(&kept[2], "mid"), Some("3"));
     assert_eq!(ssrc_lines(&kept[2]), ["a=ssrc:89104 cname:89104"]);
     assert_eq!(source_stream_ids(DIRECT_SERVER_ANSWER).get("3"), Some(&854));
+}
+
+#[test]
+fn the_payload_types_of_the_video_and_data_lines_are_named_for_the_audio_to_drop() {
+    // Live 2026-12-03: a share's H.264 (pt 107) reached the audio track and the Opus decoder,
+    // which takes any payload type it does not know. The live non-audio lines' payload types,
+    // sorted, without the ones the audio line also lists (the sharing line's 101 is the audio
+    // line's telephone-event).
+    assert_eq!(
+        non_audio_payload_types(FULL_REOFFER),
+        [99, 107, 114, 115, 116, 122, 123, 125, 126, 127]
+    );
+    // Declined lines (port 0) name nothing.
+    assert_eq!(non_audio_payload_types(DIRECT_SERVER_ANSWER), [107]);
+    // An audio-only session names none.
+    let audio_only: String = FULL_REOFFER
+        .split_inclusive('\n')
+        .take_while(|l| !l.starts_with("m=video"))
+        .collect();
+    assert!(non_audio_payload_types(&audio_only).is_empty());
 }
 
 #[test]
