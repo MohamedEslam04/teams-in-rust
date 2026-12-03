@@ -397,6 +397,7 @@ fn share_asks_the_engine_and_follows_what_it_reports() {
     // The Share picker opens first (Screen or Window); the desktop's own dialog comes after.
     assert_eq!(cs(&c.h.app).get_menu(), "share-picker");
     assert!(c.shows("Optimize for motion and video"));
+    assert!(c.shows("Include computer sound"));
     click(&c.button("Screen"));
     assert_eq!(cs(&c.h.app).get_menu(), "", "choosing closes the picker");
     // The button turns only when the engine says it shares.
@@ -410,6 +411,32 @@ fn share_asks_the_engine_and_follows_what_it_reports() {
         c.fake.calls()[1..],
         ["share on screen", "share off"].map(String::from)
     );
+}
+
+/// "Include computer sound" sits in the sharing options while we share; the model keeps it and
+/// the window shows it checked. Turned off again at the end: the switch it drives is
+/// process-wide.
+#[test]
+fn include_computer_sound_is_a_switch_of_the_sharing_options() {
+    let c = CallHarness::new();
+    c.connected();
+    c.fake.emit(Event::Share {
+        available: true,
+        sharing: true,
+    });
+    click(&c.button("Sharing options"));
+    let item = || c.button("Include computer sound");
+    assert_eq!(item().accessible_checked(), Some(false));
+    click(&item());
+    assert!(
+        c.sent().iter().any(|s| s == "computer-sound on"),
+        "{:?}",
+        c.sent()
+    );
+    assert_eq!(item().accessible_checked(), Some(true));
+    assert!(cs(&c.h.app).get_computer_sound());
+    click(&item());
+    assert_eq!(item().accessible_checked(), Some(false));
 }
 
 #[test]

@@ -8,6 +8,9 @@ const PLAYOUT_PREFILL_FRAMES: usize = 3;
 const PLAYOUT_PREFILL_LIMIT_FRAMES: usize = 7;
 /// Above this many queued frames a call's playout drops the oldest audio.
 const PLAYOUT_MAX_FRAMES: usize = 15;
+/// The audio faded out when the buffer runs dry and in when it plays again: an eighth of a
+/// 20 ms frame, 2.5 ms. A cut from speech straight to silence (or back) is a click.
+const FADE_DIVISOR: usize = 8;
 
 /// Playout buffer between the decoder and an output device callback.
 ///
@@ -16,7 +19,8 @@ const PLAYOUT_MAX_FRAMES: usize = 15;
 /// jitter does not cause stutter. When the device asks for more than is queued, the shortfall
 /// is filled with silence and the buffer re-primes (an *underrun*), one frame deeper each time
 /// up to its prefill limit. Above `max` frames the oldest audio is dropped, which bounds
-/// latency when the network delivers a burst.
+/// latency when the network delivers a burst. The last 2.5 ms before an underrun fade out, and
+/// the first 2.5 ms when playing starts (or starts again) fade in, so neither clicks.
 ///
 /// Units are interleaved samples of the *device* format; `frame_len` is one 20 ms frame of it.
 pub struct JitterBuffer {
@@ -35,6 +39,8 @@ pub struct JitterBuffer {
     callback_len: usize,
     /// The fewest samples queued at a callback while playing, since [`stats`](Self::stats).
     low_water: Option<usize>,
+    /// The next audio played comes after silence: fade it in.
+    fade_in: bool,
 }
 
 /// What a playout buffer went through, for the log. Durations in ms; counts since it was made.
@@ -65,6 +71,7 @@ impl JitterBuffer {
             overflows: 0,
             callback_len: 0,
             low_water: None,
+            fade_in: true,
         }
     }
 
@@ -105,7 +112,13 @@ impl JitterBuffer {
         for (o, s) in out.iter_mut().zip(self.queue.drain(..n)) {
             *o = s;
         }
+        let fade = self.frame_len / FADE_DIVISOR;
+        if std::mem::take(&mut self.fade_in) {
+            ramp(&mut out[..n.min(fade)], true);
+        }
         if n < out.len() {
+            ramp(&mut out[n.saturating_sub(fade)..n], false);
+            self.fade_in = true;
             out[n..].fill(0);
             self.playing = false;
             self.underruns += 1;
@@ -139,6 +152,17 @@ impl JitterBuffer {
             prefill_ms: ms(self.prefill),
             callback_ms: ms(self.callback_len),
         }
+    }
+}
+
+/// Fades `samples` linearly in from silence (`up`) or out to it. The ramp reaches neither end:
+/// its first sample in is above zero and its last sample out below full.
+fn ramp(samples: &mut [i16], up: bool) {
+    let len = samples.len() as i32 + 1;
+    for (i, s) in samples.iter_mut().enumerate() {
+        let step = i as i32 + 1;
+        let gain = if up { step } else { len - step };
+        *s = (i32::from(*s) * gain / len) as i16;
     }
 }
 
@@ -232,6 +256,51 @@ mod tests {
         jb.push(&[7; FRAME_SAMPLES * 2]);
         let mut out = vec![0i16; FRAME_SAMPLES * 4];
         jb.pop_into(&mut out);
-        assert!(out[..FRAME_SAMPLES * 2].iter().all(|&s| s == 7));
+        let fade = FRAME_SAMPLES / FADE_DIVISOR;
+        assert!(out[fade..FRAME_SAMPLES * 2 - fade].iter().all(|&s| s == 7));
+    }
+
+    /// Playing starts from silence with a short fade in: no click.
+    #[test]
+    fn playout_fades_in_when_it_starts() {
+        let fade = FRAME_SAMPLES / FADE_DIVISOR;
+        let mut jb = JitterBuffer::new(FRAME_SAMPLES, 1, 10);
+        jb.push(&[10_000; FRAME_SAMPLES * 2]);
+        let mut out = vec![0i16; FRAME_SAMPLES];
+        jb.pop_into(&mut out);
+        assert!(out[0] > 0 && out[0] < 200, "first sample {}", out[0]);
+        assert!(out[..fade].windows(2).all(|w| w[0] <= w[1]), "rises");
+        assert!(out[fade..].iter().all(|&s| s == 10_000));
+        // The next callback plays on at full level.
+        jb.pop_into(&mut out);
+        assert!(out.iter().all(|&s| s == 10_000));
+    }
+
+    /// Running dry fades the last audio out to the silence that follows, and the audio after it
+    /// fades in again: neither edge clicks.
+    #[test]
+    fn playout_fades_out_when_it_runs_dry_and_in_when_it_resumes() {
+        let fade = FRAME_SAMPLES / FADE_DIVISOR;
+        let mut jb = JitterBuffer::new(FRAME_SAMPLES, 1, 10);
+        let mut out = vec![0i16; FRAME_SAMPLES];
+        jb.push(&[10_000; FRAME_SAMPLES * 3 / 2]);
+        jb.pop_into(&mut out);
+        // Half a frame left: it plays, fading out, then silence.
+        jb.pop_into(&mut out);
+        let half = FRAME_SAMPLES / 2;
+        assert_eq!(jb.underruns(), 1);
+        assert!(out[..half - fade].iter().all(|&s| s == 10_000));
+        let tail = &out[half - fade..half];
+        assert!(tail.windows(2).all(|w| w[0] >= w[1]), "falls");
+        assert!(
+            tail[fade - 1] > 0 && tail[fade - 1] < 200,
+            "last {}",
+            tail[fade - 1]
+        );
+        assert!(out[half..].iter().all(|&s| s == 0));
+        // Primed again: the audio fades in.
+        jb.push(&[10_000; FRAME_SAMPLES * 2]);
+        jb.pop_into(&mut out);
+        assert!(out[0] < 200 && out[fade..].iter().all(|&s| s == 10_000));
     }
 }

@@ -13,6 +13,7 @@ use crate::{Error, FRAME_SAMPLES, Result, SAMPLE_RATE};
 use nnnoiseless::DenoiseState;
 use sonora::config::{
     AdaptiveDigital, EchoCanceller, GainController2, HighPassFilter, NoiseSuppression,
+    NoiseSuppressionLevel,
 };
 use sonora::{AudioProcessing, Config, StreamConfig};
 use std::time::{Duration, Instant};
@@ -24,7 +25,8 @@ const CHUNK: usize = FRAME_SAMPLES / 2;
 const REFERENCE_DEPTH: usize = 50;
 pub use super::latency::DEFAULT_STREAM_DELAY_MS;
 
-/// AEC + noise suppression (WebRTC's, then RNNoise) + AGC on 48 kHz mono frames of 10 ms or 20 ms.
+/// AEC + noise suppression (WebRTC's, then RNNoise above [`NoiseLevel::Low`]) + AGC on 48 kHz
+/// mono frames of 10 ms or 20 ms.
 ///
 /// Feed every frame that is played with [`process_render`](Self::process_render) and every
 /// microphone frame through [`process_capture`](Self::process_capture), in the order they
@@ -41,6 +43,22 @@ pub struct AudioProcessor {
 pub struct ProcessingOptions {
     pub echo_cancellation: bool,
     pub noise_suppression: bool,
+    /// How hard noise suppression works when it is on.
+    pub noise_level: NoiseLevel,
+}
+
+/// Teams' noise suppression levels (its Off is `noise_suppression` false), mapped onto WebRTC's
+/// suppressor and RNNoise.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NoiseLevel {
+    /// Steady noise only (a fan): WebRTC's suppressor at its lowest (~6 dB), no RNNoise.
+    Low,
+    /// WebRTC's suppressor at its default (~12 dB), then RNNoise for typing and clicks.
+    #[default]
+    Auto,
+    /// Every background sound that is not speech: WebRTC's at its strongest (~21 dB), then
+    /// RNNoise.
+    High,
 }
 
 impl Default for ProcessingOptions {
@@ -48,17 +66,31 @@ impl Default for ProcessingOptions {
         ProcessingOptions {
             echo_cancellation: true,
             noise_suppression: true,
+            noise_level: NoiseLevel::Auto,
         }
     }
 }
 
 impl ProcessingOptions {
+    /// Whether RNNoise runs after the WebRTC chain: noise suppression on, above Low.
+    pub fn rnnoise(self) -> bool {
+        self.noise_suppression && self.noise_level != NoiseLevel::Low
+    }
+
     /// The sonora configuration for these options.
     pub fn config(self) -> Config {
+        let level = match self.noise_level {
+            NoiseLevel::Low => NoiseSuppressionLevel::Low,
+            NoiseLevel::Auto => NoiseSuppressionLevel::Moderate,
+            NoiseLevel::High => NoiseSuppressionLevel::VeryHigh,
+        };
         Config {
             high_pass_filter: Some(HighPassFilter::default()),
             echo_canceller: self.echo_cancellation.then(EchoCanceller::default),
-            noise_suppression: self.noise_suppression.then(NoiseSuppression::default),
+            noise_suppression: self.noise_suppression.then(|| NoiseSuppression {
+                level,
+                ..NoiseSuppression::default()
+            }),
             gain_controller2: Some(GainController2 {
                 adaptive_digital: Some(AdaptiveDigital::default()),
                 ..Default::default()
@@ -75,7 +107,31 @@ impl AudioProcessor {
     }
 
     pub fn with_options(options: ProcessingOptions) -> Self {
-        let config = options.config();
+        Self::build(
+            options.config(),
+            options.rnnoise().then(|| {
+                let mut st = DenoiseState::new();
+                // The first output frame carries a fade-in; spend it on silence.
+                st.process_frame(&mut [0.0; CHUNK], &[0.0; CHUNK]);
+                st
+            }),
+        )
+    }
+
+    /// Echo cancellation alone: no filter, suppressor or gain control, for audio that is not a
+    /// microphone. The computer sound (the speaker's monitor) goes through it so the call's own
+    /// playback, which the monitor carries too, is taken out of what we send.
+    pub fn echo_only() -> Self {
+        Self::build(
+            Config {
+                echo_canceller: Some(EchoCanceller::default()),
+                ..Default::default()
+            },
+            None,
+        )
+    }
+
+    fn build(config: Config, transients: Option<Box<DenoiseState<'static>>>) -> Self {
         let stream = StreamConfig::new(SAMPLE_RATE, 1);
         let mut processor = Self {
             apm: AudioProcessing::builder()
@@ -84,12 +140,7 @@ impl AudioProcessor {
                 .render_config(stream)
                 .build(),
             stream_delay_ms: 0,
-            transients: options.noise_suppression.then(|| {
-                let mut st = DenoiseState::new();
-                // The first output frame carries a fade-in; spend it on silence.
-                st.process_frame(&mut [0.0; CHUNK], &[0.0; CHUNK]);
-                st
-            }),
+            transients,
         };
         processor.set_stream_delay_ms(DEFAULT_STREAM_DELAY_MS);
         processor
@@ -273,5 +324,46 @@ impl EchoReference {
             frame: frame.to_vec(),
             at: Instant::now(),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn noise_levels_map_onto_the_suppressor_and_rnnoise() {
+        let at = |noise_level| ProcessingOptions {
+            noise_level,
+            ..ProcessingOptions::default()
+        };
+        let level = |o: ProcessingOptions| o.config().noise_suppression.map(|n| n.level);
+        assert_eq!(level(at(NoiseLevel::Low)), Some(NoiseSuppressionLevel::Low));
+        assert_eq!(
+            level(at(NoiseLevel::Auto)),
+            Some(NoiseSuppressionLevel::Moderate)
+        );
+        assert_eq!(
+            level(at(NoiseLevel::High)),
+            Some(NoiseSuppressionLevel::VeryHigh)
+        );
+        assert!(!at(NoiseLevel::Low).rnnoise());
+        assert!(at(NoiseLevel::Auto).rnnoise() && at(NoiseLevel::High).rnnoise());
+        let off = ProcessingOptions {
+            noise_suppression: false,
+            ..at(NoiseLevel::High)
+        };
+        assert_eq!(level(off), None);
+        assert!(!off.rnnoise());
+        // Auto is what noise suppression always was.
+        assert_eq!(ProcessingOptions::default().noise_level, NoiseLevel::Auto);
+        for l in [NoiseLevel::Low, NoiseLevel::Auto, NoiseLevel::High] {
+            let mut p = AudioProcessor::with_options(at(l));
+            assert_eq!(p.transients.is_some(), at(l).rnnoise());
+            assert_eq!(
+                p.process_capture(&[0; FRAME_SAMPLES]).unwrap().len(),
+                FRAME_SAMPLES
+            );
+        }
     }
 }

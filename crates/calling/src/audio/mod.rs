@@ -22,19 +22,28 @@
 #[cfg(feature = "aec")]
 mod aec;
 mod codec;
+#[cfg(all(feature = "devices", feature = "aec"))]
+mod computer_sound;
 #[cfg(feature = "devices")]
 mod device;
 mod g711;
 mod jitter;
 mod latency;
 mod pipeline;
+mod reorder;
 mod resample;
 mod source;
 mod volume;
 
 #[cfg(feature = "aec")]
-pub use aec::{AudioProcessor, EchoCancelled, EchoReference, ProcessingOptions, echo_cancelled};
-pub use codec::{OPUS_SILENCE, OpusDecoder, OpusEncoder};
+pub use aec::{
+    AudioProcessor, EchoCancelled, EchoReference, NoiseLevel, ProcessingOptions, echo_cancelled,
+};
+pub use codec::{MAX_CONCEALED_SAMPLES, OPUS_SILENCE, OpusDecoder, OpusEncoder};
+#[cfg(all(feature = "devices", feature = "aec"))]
+pub use computer_sound::{
+    COMPUTER_SOUND_SUPPORTED, WithComputerSound, computer_sound, set_computer_sound,
+};
 #[cfg(feature = "devices")]
 pub use device::{Capture, DeviceInfo, Playback, list_input_devices, list_output_devices};
 pub use g711::{alaw_decode, alaw_encode, ulaw_decode, ulaw_encode};
@@ -43,6 +52,7 @@ pub use latency::{
     DEFAULT_STREAM_DELAY_MS, DelayEstimator, DelaySample, DeviceLatency, device_latency,
 };
 pub use pipeline::{spawn_capture_encoder, spawn_decoder_playback};
+pub use reorder::{MAX_CONCEALED_PACKETS, REORDER_WAIT, REORDER_WINDOW, Released, Reorder};
 pub use resample::InputConverter;
 pub use source::{FrameSink, FrameSource, Paced, ToneSource, WavSink, WavSource};
 pub use volume::{

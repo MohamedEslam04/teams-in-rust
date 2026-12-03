@@ -90,6 +90,8 @@ pub enum CallCmd {
     VideoApply,
     /// The audio devices open again (a change of noise suppression applies).
     AudioRefresh,
+    /// "Include computer sound" on or off.
+    ComputerSound(bool),
     /// Who the window shows now, and how large (see [`view_plan::visible_roles`]): a meeting's
     /// camera subscriptions follow it. Sent by `ui/call.rs`, not by a click.
     VideoView(Vec<(String, view_plan::TileRole)>),
@@ -131,6 +133,7 @@ impl CallCmd {
             "video-preview" => CallCmd::VideoPreview(arg == "on"),
             "video-apply" => CallCmd::VideoApply,
             "audio-refresh" => CallCmd::AudioRefresh,
+            "computer-sound" => CallCmd::ComputerSound(arg == "on"),
             "video-view" => CallCmd::VideoView(view_plan::decode(arg)?),
             "leave" => CallCmd::Leave,
             "close" => CallCmd::Close,

@@ -38,12 +38,15 @@ where
     rx
 }
 
-/// Decode packets from `packets` into `sink`. An empty packet means "lost" and is concealed as
-/// one 20 ms frame; a 40 or 60 ms packet of a meeting's media server gives two or three. A packet
-/// that does not decode is skipped: SRTP authenticated it, so it is not damaged audio but
-/// something else on the line, and concealing it added 20 ms that never was (the playout fell
-/// behind and dropped real speech). When `packets` closes the sink is finished and the result
-/// is returned through the handle.
+/// Decode packets from `packets` into `sink`. An empty packet means "one packet lost" (the
+/// media layer's reordering says so for a gap in the sequence): the losses before a packet are
+/// concealed when it comes, as long as it (see [`OpusDecoder::recover`]: the last one rebuilt
+/// from the packet's in-band FEC), and losses at the very end are not played. A 40 or 60 ms
+/// packet of a meeting's media server gives two or three frames. A packet that does not decode
+/// is skipped: SRTP authenticated it, so it is not damaged audio but something else on the
+/// line, and concealing it added 20 ms that never was (the playout fell behind and dropped real
+/// speech). When `packets` closes the sink is finished and the result is returned through the
+/// handle.
 pub fn spawn_decoder_playback<K>(
     mut packets: mpsc::Receiver<OpusPacket>,
     mut sink: K,
@@ -57,7 +60,24 @@ where
         // The audio a packet decodes to, and how often that changed: a meeting's media server
         // sends 40 or 60 ms, which the playout has to be deep enough for.
         let (mut packet_len, mut changes) = (0usize, 0u64);
+        // Packets lost just before the next one, and the concealment so far (for the log).
+        let (mut lost, mut concealed) = (0usize, Concealed::default());
         while let Some(packet) = packets.recv().await {
+            if packet.is_empty() {
+                lost += 1;
+                continue;
+            }
+            if lost > 0 {
+                match decoder.recover(std::mem::take(&mut lost), &packet) {
+                    Ok(pcm) => {
+                        concealed.saw(pcm.len());
+                        for frame in pcm.chunks(crate::FRAME_SAMPLES) {
+                            sink.write_frame(frame).await?;
+                        }
+                    }
+                    Err(e) => tracing::debug!("audio playback: nothing concealed: {e}"),
+                }
+            }
             let pcm = match decoder.decode(&packet) {
                 Ok(f) => f,
                 Err(e) => {
@@ -93,4 +113,28 @@ where
         }
         sink.finish().await
     })
+}
+
+/// The concealment of lost packets so far: each one goes to [`crate::diag`], and the log hears
+/// of the 1st, 2nd, 4th, 8th...
+#[derive(Default)]
+struct Concealed {
+    times: u64,
+    ms: u64,
+}
+
+impl Concealed {
+    fn saw(&mut self, samples: usize) {
+        let ms = (samples * 1000 / crate::SAMPLE_RATE as usize) as u64;
+        self.times += 1;
+        self.ms += ms;
+        crate::diag::concealed(ms);
+        if self.times.is_power_of_two() {
+            tracing::info!(
+                times = self.times,
+                concealed_ms = self.ms,
+                "audio playback: concealed lost packets"
+            );
+        }
+    }
 }

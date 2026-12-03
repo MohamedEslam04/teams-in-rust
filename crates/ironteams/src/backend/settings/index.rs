@@ -217,6 +217,11 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ("devices", "Play test sound", "audio"),
     (
         "devices",
+        "Noise suppression",
+        "background noise auto high low off denoise rnnoise",
+    ),
+    (
+        "devices",
         "Ask about call quality after calls",
         "calls survey feedback rating",
     ),

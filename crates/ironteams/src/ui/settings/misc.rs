@@ -124,6 +124,27 @@ pub(super) fn list_devices(w: &AppWindow, shared: &Shared) {
     }
 }
 
+/// The speaker level bar's meter for the test sound: hands the window the loudest sample heard
+/// at most every 50 ms (it runs on the audio thread, which must not post every buffer).
+pub(super) fn speaker_meter(weak: slint::Weak<AppWindow>) -> SpeakerMeter {
+    let mut last: Option<Instant> = None;
+    let mut loudest = 0.0f32;
+    Box::new(move |peak| {
+        loudest = loudest.max(peak);
+        if last.is_some_and(|t| t.elapsed() < Duration::from_millis(50)) {
+            return;
+        }
+        last = Some(Instant::now());
+        let level = std::mem::take(&mut loudest);
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            let g = w.global::<SettingsStore>();
+            if g.get_speaker_testing() {
+                g.set_speaker_level(level);
+            }
+        });
+    })
+}
+
 pub(super) fn stop_mic(w: &AppWindow, c: &mut Ctl) {
     c.mic = None;
     c.mic_probe.stop();

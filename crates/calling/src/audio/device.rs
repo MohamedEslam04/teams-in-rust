@@ -327,6 +327,16 @@ impl Playback {
     }
 
     fn open(device: Option<&str>, tap: Option<Tap>) -> Result<Self> {
+        // What is played also goes to the computer sound's echo canceller (the monitor it
+        // captures carries our playback too), whoever else taps it.
+        #[cfg(feature = "aec")]
+        let tap: Option<Tap> = Some(match tap {
+            Some(mut tap) => Box::new(move |f: &[i16]| {
+                tap(f);
+                super::computer_sound::played(f);
+            }) as Tap,
+            None => Box::new(super::computer_sound::played) as Tap,
+        });
         let output = Output {
             buffer: Arc::new(Mutex::new(JitterBuffer::new(0, 0, 0))),
             tap: tap.map(|t| Arc::new(Mutex::new(t))),

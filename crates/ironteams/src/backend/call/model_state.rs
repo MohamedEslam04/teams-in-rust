@@ -702,6 +702,7 @@ impl CallModel {
             hand: self.hand,
             can_share: self.can_share && self.phase.active(),
             sharing: self.sharing,
+            computer_sound: self.computer_sound,
             can_camera: self.can_camera && self.phase.active(),
             camera: self.camera,
             // While we present, nobody else does (a meeting has one presenter).

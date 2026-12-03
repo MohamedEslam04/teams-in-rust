@@ -23,6 +23,8 @@ pub struct CallModel {
     /// The driver can share a screen in this call (it negotiated a sharing line).
     pub can_share: bool,
     pub sharing: bool,
+    /// "Include computer sound": mixed into what we send while we share (Linux).
+    pub computer_sound: bool,
     /// The chat header's "Share screen": share (the picker opens) as soon as the call can.
     pub share_when_ready: bool,
     /// The driver can send our camera in this call (it negotiated a main-video line).

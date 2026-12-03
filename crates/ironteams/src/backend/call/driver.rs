@@ -108,6 +108,8 @@ pub struct CallData {
     pub hand: bool,
     pub can_share: bool,
     pub sharing: bool,
+    /// "Include computer sound" is on (it is sent while `sharing`).
+    pub computer_sound: bool,
     pub can_camera: bool,
     pub camera: bool,
     /// Who else shares a screen (their name), or empty.

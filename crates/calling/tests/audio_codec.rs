@@ -1,6 +1,6 @@
 mod audio_common;
 use audio_common::*;
-use calling::audio::{OPUS_SILENCE, OpusDecoder, OpusEncoder};
+use calling::audio::{MAX_CONCEALED_SAMPLES, OPUS_SILENCE, OpusDecoder, OpusEncoder};
 use calling::{FRAME_SAMPLES, SAMPLE_RATE};
 
 const RATE: f64 = SAMPLE_RATE as f64;
@@ -171,4 +171,39 @@ fn packets_shorter_than_20_ms_are_joined_not_padded() {
         }
         assert_eq!(out.len(), samples * packets, "{samples}-sample packets");
     }
+}
+
+/// Lost packets are made up as long as the packet after them (a 60 ms one: three frames each),
+/// the last from that packet's in-band FEC, and never more than 120 ms however many were lost.
+#[test]
+fn lost_packets_are_recovered_as_long_as_the_next_one_up_to_a_cap() {
+    let mut enc = OpusEncoder::new().unwrap();
+    let mut dec = OpusDecoder::new().unwrap();
+    let pcm = sine(1000.0, RATE, 0.5, FRAME_SAMPLES * 12);
+    let packets: Vec<Vec<u8>> = pcm
+        .chunks(FRAME_SAMPLES)
+        .map(|f| enc.encode(f).unwrap())
+        .collect();
+    for p in &packets[..8] {
+        dec.decode(p).unwrap();
+    }
+    // Packet 8 lost: rebuilt from 9.
+    let rebuilt = dec.recover(1, &packets[9]).unwrap();
+    assert_eq!(rebuilt.len(), FRAME_SAMPLES);
+    assert!(rms(&rebuilt) > 0.05, "rms {}", rms(&rebuilt));
+    assert_eq!(dec.decode(&packets[9]).unwrap().len(), FRAME_SAMPLES);
+    // Many lost: capped.
+    assert_eq!(
+        dec.recover(40, &packets[10]).unwrap().len(),
+        MAX_CONCEALED_SAMPLES
+    );
+    assert!(dec.recover(0, &packets[10]).unwrap().is_empty());
+
+    let long = sine(1000.0, RATE, 0.5, FRAME_SAMPLES * 3);
+    let mut enc60 =
+        opus::Encoder::new(SAMPLE_RATE, opus::Channels::Mono, opus::Application::Voip).unwrap();
+    let p60 = enc60.encode_vec(&long, 4000).unwrap();
+    let mut dec = OpusDecoder::new().unwrap();
+    dec.decode(&p60).unwrap();
+    assert_eq!(dec.recover(1, &p60).unwrap().len(), FRAME_SAMPLES * 3);
 }

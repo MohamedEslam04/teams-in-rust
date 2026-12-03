@@ -9,6 +9,9 @@ const EXPECTED_LOSS_PERCENT: i32 = 10;
 const MAX_PACKET: usize = 1275;
 /// The longest Opus packet, 120 ms, in 48 kHz mono samples.
 const MAX_PACKET_SAMPLES: usize = FRAME_SAMPLES * 6;
+/// The most audio [`OpusDecoder::recover`] makes for packets that never came: 120 ms. A longer
+/// gap has run the playout dry already, and concealing it after the fact would only add delay.
+pub const MAX_CONCEALED_SAMPLES: usize = FRAME_SAMPLES * 6;
 
 /// One 20 ms Opus frame of digital silence (TOC `0xF8`: CELT-only, fullband, 20 ms, mono, one
 /// frame; payload `0xFF 0xFE`: the silence flag). Sent in place of the microphone while muted:
@@ -96,18 +99,45 @@ impl OpusDecoder {
             .decode(packet, &mut out, false)
             .map_err(|e| audio_err("decode", e))?;
         out.truncate(n);
-        // Whole frames, and nothing padded: a 10 ms packet padded to 20 ms played the audio at
-        // half speed, and the playout buffer dropped what piled up behind it.
-        if self.pending.is_empty() && n.is_multiple_of(FRAME_SAMPLES) {
-            return Ok(out);
+        Ok(self.whole_frames(out))
+    }
+
+    /// Whole frames, and nothing padded: a 10 ms packet padded to 20 ms played the audio at
+    /// half speed, and the playout buffer dropped what piled up behind it.
+    fn whole_frames(&mut self, out: Vec<i16>) -> Vec<i16> {
+        if self.pending.is_empty() && out.len().is_multiple_of(FRAME_SAMPLES) {
+            return out;
         }
         self.pending.extend_from_slice(&out);
         let whole = self.pending.len() / FRAME_SAMPLES * FRAME_SAMPLES;
-        Ok(self.pending.drain(..whole).collect())
+        self.pending.drain(..whole).collect()
     }
 
     /// Synthesise one frame for a packet that never arrived.
     pub fn conceal(&mut self) -> Result<Vec<i16>> {
         self.decode(&[])
+    }
+
+    /// Synthesise the audio of `lost` packets that never arrived, just before `next` (which is
+    /// not decoded here: [`decode`](Self::decode) it after). Each lost packet is taken to be as
+    /// long as `next`, and at most [`MAX_CONCEALED_SAMPLES`] are made. libopus conceals all but
+    /// the last frame and rebuilds that one from the low-bitrate copy `next` carries of it
+    /// (in-band FEC, which our encoder and Teams' send), or conceals it too when `next` has none.
+    pub fn recover(&mut self, lost: usize, next: &[u8]) -> Result<Vec<i16>> {
+        let per_packet = match self.inner.get_nb_samples(next) {
+            Ok(n) if n > 0 => n,
+            _ => FRAME_SAMPLES,
+        };
+        let samples = (lost * per_packet).min(MAX_CONCEALED_SAMPLES);
+        if samples == 0 {
+            return Ok(Vec::new());
+        }
+        let mut out = vec![0i16; samples];
+        let n = self
+            .inner
+            .decode(next, &mut out, true)
+            .map_err(|e| audio_err("decode fec", e))?;
+        out.truncate(n);
+        Ok(self.whole_frames(out))
     }
 }
