@@ -571,7 +571,7 @@ mod tests {
             .iter_mut()
             .find(|a| a.label == "guest")
             .unwrap()
-            .kind = session::AccountKind::Unknown("personal".into());
+            .kind = session::AccountKind::Unknown("future".into());
         let before = c.clone();
         assert!(matches!(
             apply_account_arg(&mut c, &arg("guest")),

@@ -19,6 +19,9 @@ import { SelectBar } from "molecules/select_bar.slint";
 import { DropZone } from "molecules/drop_zone.slint";
 import { LoginView } from "pages/login.slint";
 import { CalendarView, JoinBanner, CalStore } from "pages/calendar.slint";
+import { ComingSoonPage } from "pages/coming_soon.slint";
+import { AccountStore } from "stores/account_store.slint";
+export { AccountStore } from "stores/account_store.slint";
 import { CallsPage, CallsPageStore } from "pages/calls_page.slint";
 import { ActivityView } from "pages/activity.slint";
 import { PeopleStore, PersonHover } from "molecules/people.slint";
@@ -1148,21 +1151,21 @@ export component AppWindow inherits Window {
                     }
                 }
                 // At least as large as their content needs, as the layout they were in gave them.
-                if root.view == "calendar": CalendarView {
+                if root.view == "calendar" && !AccountStore.coming-soon("calendar"): CalendarView {
                     x: 0px;
                     y: 0px;
                     width: max(parent.width, self.min-width);
                     height: max(parent.height, self.min-height);
                     window-width: root.width;
                 }
-                if root.view == "onedrive": OneDriveView {
+                if root.view == "onedrive" && !AccountStore.coming-soon("onedrive"): OneDriveView {
                     x: 0px;
                     y: 0px;
                     width: max(parent.width, self.min-width);
                     height: max(parent.height, self.min-height);
                     window-width: root.width;
                 }
-                if root.view == "calls": CallsPage {
+                if root.view == "calls" && !AccountStore.coming-soon("calls"): CallsPage {
                     x: 0px;
                     y: 0px;
                     width: max(parent.width, self.min-width);
@@ -1179,7 +1182,12 @@ export component AppWindow inherits Window {
                     }
                 }
 
-                if root.view == "activity": ActivityView {
+                if AccountStore.coming-soon(root.view): ComingSoonPage {
+                    width: parent.width;
+                    height: parent.height;
+                    key: root.view;
+                }
+                if root.view == "activity" && !AccountStore.coming-soon("activity"): ActivityView {
                     width: parent.width;
                     height: parent.height;
                     items: root.activity-items;

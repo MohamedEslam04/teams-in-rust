@@ -94,7 +94,7 @@ component SplashLogo inherits Rectangle {
 }
 
 export component LoginView inherits Rectangle {
-    in property <string> state; // checking | code | error
+    in property <string> state; // checking | code | browser | error
     // Sign-in is done: the splash fades out (and leaves the tree's hit testing) over the main UI.
     in property <bool> done;
     out property <bool> shown: root.visible;
@@ -149,6 +149,26 @@ export component LoginView inherits Rectangle {
                 }
             }
             Text { text: "Waiting for you to finish signing in…"; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; }
+        }
+        // A personal (Teams free) account signs in in the browser, which comes back to IronTeams.
+        if root.state == "browser": VerticalLayout {
+            spacing: 12px;
+            Text { text: "Sign in with your personal Microsoft account (Teams free) in the browser."; color: Theme.fg-muted; horizontal-alignment: center; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: open-text.preferred-width + 32px;
+                    height: 36px;
+                    border-radius: 6px;
+                    background: ob.has-hover ? Theme.accent : Theme.accent-strong;
+                    accessible-role: button;
+                    accessible-label: open-text.text;
+                    accessible-action-default => { root.open-url(root.verify-url); }
+                    open-text := Text { text: "Open the sign-in page again"; color: Theme.on-accent; font-weight: 600; }
+                    ob := TouchArea { mouse-cursor: pointer; clicked => { root.open-url(root.verify-url); } }
+                }
+            }
+            Text { text: "Waiting for the browser to come back to IronTeams…"; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; }
         }
         if root.state == "error": VerticalLayout {
             spacing: 12px;

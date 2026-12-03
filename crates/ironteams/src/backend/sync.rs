@@ -26,6 +26,7 @@ const GAP_PAGES: usize = 4;
 impl Engine {
     /// Fetches conversations, teams and names; writes them to the store.
     pub async fn sync(self: &Arc<Self>) -> anyhow::Result<()> {
+        let personal = self.client.is_personal();
         let convs = self.client.conversations(0, 200).await?;
         let snap = self.client.snapshot().await.unwrap_or_default();
         self.remember_members(&snap.chats);
@@ -104,6 +105,15 @@ impl Engine {
                     .into_iter()
                     .filter_map(|m| name_of(m))
                     .collect();
+                let others = if personal {
+                    super::account_gate::personal_title_names(
+                        others,
+                        c.last_message.as_ref(),
+                        &self.me,
+                    )
+                } else {
+                    others
+                };
                 let (team_id, team_name, channel_name) = channel_info
                     .get(&c.id)
                     .cloned()
@@ -190,9 +200,12 @@ impl Engine {
             d.chats = true;
             d.teams = true;
         });
-        // Sections, channel visibility and notification state come from other aggregator calls.
-        let e = self.clone();
-        tokio::spawn(async move { e.lists_refresh().await });
+        // Sections, channel visibility and notification state come from other aggregator calls
+        // (work only: a personal account has no chat aggregator).
+        if !personal {
+            let e = self.clone();
+            tokio::spawn(async move { e.lists_refresh().await });
+        }
         // If a conversation is open, refresh its newest page.
         let cur = self.view.lock().unwrap().current.clone();
         if let Some(id) = cur {

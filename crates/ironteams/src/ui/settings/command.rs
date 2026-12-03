@@ -818,13 +818,19 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                 (c.env.hooks.open_url)(url);
             }
         }
-        "add-account" => {
+        "add-account" | "add-personal-account" => {
             let c = shared.borrow();
             let label = arg.trim();
+            let personal = name == "add-personal-account";
             // The new account becomes the active one; IronTeams has no tokens for it, so the next
-            // start runs the device-code sign-in (the code is shown in the login screen).
+            // start signs in to it: the device code shown in the login screen for a work account,
+            // the browser for a personal (Teams free) one.
             let r = c.env.paths.update_config(|cfg| {
-                cfg.add_account(label)?;
+                if personal {
+                    cfg.add_personal_account(label)?;
+                } else {
+                    cfg.add_account(label)?;
+                }
                 cfg.switch_account(label)
             });
             match r {

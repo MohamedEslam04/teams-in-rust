@@ -1957,7 +1957,7 @@ fn the_profile_menu_lists_the_accounts_with_their_saved_unread_counts() {
         serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     let mut other = raw["accounts"][1].clone();
     other["label"] = "home".into();
-    other["kind"] = "personal".into();
+    other["kind"] = "future".into();
     other["display_name"] = "Home Account".into();
     raw["accounts"].as_array_mut().unwrap().push(other);
     std::fs::write(&file, raw.to_string()).unwrap();

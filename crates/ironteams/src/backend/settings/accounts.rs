@@ -25,7 +25,12 @@ pub fn account_rows(cfg: &session::Config, themes: &appearance::ThemesFile) -> V
         .map(|a| AccountRow {
             label: a.label.clone(),
             name: a.display_name.clone().unwrap_or_default(),
-            upn: a.upn.clone().unwrap_or_default(),
+            // A personal account with no sign-in name yet says what it is.
+            upn: match &a.upn {
+                Some(upn) => upn.clone(),
+                None if a.is_personal() => "Teams (free)".into(),
+                None => String::new(),
+            },
             active: a.label == cfg.account,
             unread: a.last_unread.unwrap_or(0),
             theme: themes.accounts.get(&a.label).cloned().unwrap_or_default(),

@@ -2,6 +2,7 @@
 // badges, then the pinned apps.
 import { AppsStore, RailItems } from "../stores/apps_store.slint";
 import { CallsPageStore } from "../stores/calls_page_store.slint";
+import { AccountStore } from "../stores/account_store.slint";
 import { Icon } from "../atoms/widgets.slint";
 import { Motion, PopIn } from "../tokens/motion.slint";
 import { RailApps } from "apps_rail.slint";
@@ -22,8 +23,9 @@ export component AppRail inherits Rectangle {
         spacing: 0px;
         for item in AppsStore.rail-fixed: ri := Rectangle {
             property <int> badge-count: item.key == "activity" ? root.activity-unread : (item.key == "chat" ? root.chats-unread : 0);
-            // Calls shows only in a build with calls; a hidden entry takes no room.
-            property <bool> shown: item.shown && (item.key != "calls" || CallsPageStore.available);
+            // Calls shows only in a build with calls; a hidden entry takes no room. A personal
+            // (Teams free) account has no Teams entry, and Calls stays as "coming soon".
+            property <bool> shown: item.shown && !AccountStore.hidden(item.key) && (item.key != "calls" || CallsPageStore.available || AccountStore.personal);
             height: shown ? 60px : 0px;
             visible: shown;
             // Named here, so the entry keeps its name when the label under the icon is gone.

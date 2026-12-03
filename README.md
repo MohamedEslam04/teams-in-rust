@@ -37,6 +37,12 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   the next start (people without a photo are not asked again). Starting IronTeams a second
   time raises the running window instead of opening another one. `--account label[@tenant]` starts
   on a given account or organization (see [Command line](#command-line)).
+- **Personal accounts (Teams free):** Settings › Accounts › Add a Teams (free) account adds a
+  personal Microsoft account. It signs in in the browser (the Microsoft page comes back to
+  IronTeams on a local address) and has its own keyring entry and chats. Its chat list, chats,
+  sending and receiving (new messages are polled every 20 seconds) work; Activity, Calendar, Calls
+  and OneDrive say "coming soon", and Teams (which Teams free does not have) is hidden. Not yet
+  tested live: see [docs/accounts/personal.md](docs/accounts/personal.md).
 - **Chat:**
   - 1:1, group, meeting and self-notes chats, with custom sections (each sortable by recent activity, A to Z or unread first), a Muted section and a Meeting chats section (switches in Settings › Chats, saved in your Teams account so Teams shows the same), filters and list options
   - a group chat's avatar shows its members' photos as Teams does: the other members by name, A to Z, one, two halves or a half and two quarters, initials for a member without a photo (chat list, header, split pane and pop-out)
@@ -351,7 +357,8 @@ release once per start, shows a banner when there is one, and never downloads an
 cannot be turned off.
 
 Start **IronTeams** from your launcher. On first start it shows a code: open the link, enter the code
-and sign in with your work account.
+and sign in with your work account. For a personal Microsoft account (Teams free), add it in
+Settings › Accounts and sign in in the browser instead.
 
 ### Windows, macOS and the AppImage
 
@@ -571,6 +578,9 @@ Translations: interface strings are wrapped in `@tr()` and compiled in from
 IronTeams talks to the same internal endpoints the Teams web client uses. They are undocumented and
 Microsoft can change them at any time, which would break IronTeams. Your organization's policies may
 not allow third-party clients, so check with your IT team before you use IronTeams with a work account.
+A personal account signs in with the client id of Microsoft's own Teams free web app, which is not a
+documented integration: Microsoft can block it, and a personal account it flags loses mail, OneDrive
+and Xbox too, so sign in once by hand and never script it.
 Use it at your own risk.
 
 On first run IronTeams downloads Microsoft Teams' notification and ringtone sounds from Microsoft's CDN

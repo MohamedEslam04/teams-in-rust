@@ -17,10 +17,11 @@ use crate::reactions;
 use crate::support::inline_images;
 use crate::ui_api::UiHandle;
 use crate::{
-    AppWindow, AvatarTile, BodyPart, ChannelRow, ChatRow, ComposerEmoji, EmojiItem, FileItem,
-    ImageItem, InlineImage, InlineImageStore, LinkCard, LoopCard, MeetingCard, MeetingPerson, Msg,
-    PendingAttachment, PostBlock, QuoteItem, ReactionItem, Reactor, ReaderItem, Recipient,
-    SplitStore, TableCellItem, TableRowItem, TeamRow, VideoClipItem, VoiceItem,
+    AccountStore, AppWindow, AvatarTile, BodyPart, ChannelRow, ChatRow, ComposerEmoji,
+    DirectCallStore, EmojiItem, FileItem, ImageItem, InlineImage, InlineImageStore, LinkCard,
+    LoopCard, MeetingCard, MeetingPerson, Msg, PendingAttachment, PostBlock, QuoteItem,
+    ReactionItem, Reactor, ReaderItem, Recipient, SplitStore, TableCellItem, TableRowItem, TeamRow,
+    VideoClipItem, VoiceItem,
 };
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, StyledText, VecModel};
 use std::cell::RefCell;
@@ -704,6 +705,28 @@ impl UiHandle {
             w.set_user_code(code.into());
             w.set_verify_url(url.into());
             w.set_login_state("code".into());
+        });
+    }
+
+    /// The sign-in screen of a personal (Teams free) account: the Microsoft sign-in page is open
+    /// in the browser, and `url` opens it again.
+    pub fn login_browser(&self, url: String) {
+        self.run(move |w| {
+            w.set_user_code("".into());
+            w.set_verify_url(url.into());
+            w.set_login_state("browser".into());
+        });
+    }
+
+    /// Tells the window which kind of account runs. A personal (Teams free) one hides what Teams
+    /// free lacks, shows "coming soon" for what IronTeams has not built for it yet, and has no
+    /// call buttons.
+    pub fn account_kind(&self, personal: bool) {
+        self.run(move |w| {
+            w.global::<AccountStore>().set_personal(personal);
+            if personal {
+                w.global::<DirectCallStore>().set_available(false);
+            }
         });
     }
 
