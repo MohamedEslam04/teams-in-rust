@@ -62,6 +62,7 @@ where
                 Ok(f) => f,
                 Err(e) => {
                     skipped += 1;
+                    crate::diag::decode_error();
                     // The 1st, 2nd, 4th, 8th...: a steady stream of them does not flood the log.
                     if skipped.is_power_of_two() {
                         tracing::warn!(
@@ -74,6 +75,9 @@ where
             if !pcm.is_empty() && pcm.len() != packet_len {
                 packet_len = pcm.len();
                 changes += 1;
+                crate::diag::packet_ms(
+                    u32::try_from(packet_len * 1000 / crate::SAMPLE_RATE as usize).unwrap_or(0),
+                );
                 if changes.is_power_of_two() {
                     tracing::info!(
                         packet_ms = packet_len * 1000 / crate::SAMPLE_RATE as usize,

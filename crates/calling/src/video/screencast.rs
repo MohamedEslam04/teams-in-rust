@@ -215,7 +215,13 @@ pub(crate) async fn capture_stream(
         size,
         area,
     )?;
-    tracing::info!(node, ?source, ?size, "screen capture started");
+    tracing::info!(
+        backend = "portal+pipewire",
+        node,
+        ?source,
+        ?size,
+        "screen capture started"
+    );
     Ok(capture)
 }
 
@@ -276,7 +282,12 @@ pub async fn pick(kind: ShareKind, settings: CaptureSettings) -> Result<Option<S
         size,
         area,
     )?;
-    tracing::info!(?size, "screen capture started");
+    let backend = if cfg!(target_os = "windows") {
+        "d3d11screencapturesrc"
+    } else {
+        "avfvideosrc"
+    };
+    tracing::info!(backend, ?size, "screen capture started");
     Ok(Some(capture))
 }
 

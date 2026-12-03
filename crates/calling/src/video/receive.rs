@@ -558,6 +558,8 @@ mod decoder {
                     }
                     if let Some(s) = stats.sample(Instant::now()) {
                         log_stats(mid.as_deref(), &s);
+                        // The Call health panel shows each remote line.
+                        crate::diag::video_received(mid.as_deref(), &s, Instant::now());
                     }
                     let Some(unit) = unit else {
                         continue;

@@ -541,6 +541,12 @@ impl PlayoutReport {
             self.seen = PlayoutStats::default();
             self.summed = PlayoutStats::default();
         }
+        // The call's stats count what this playout went through (`crate::diag`).
+        crate::diag::playout(
+            s.underruns.saturating_sub(self.seen.underruns) as u64,
+            s.overflows.saturating_sub(self.seen.overflows) as u64,
+            s.dropped_ms.saturating_sub(self.seen.dropped_ms) as u64,
+        );
         self.lowest_ms = match (self.lowest_ms, s.lowest_ms) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
