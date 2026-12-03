@@ -186,9 +186,6 @@ jobs:
     env:
       # mold links the large test and GUI binaries several times faster than the default linker.
       RUSTFLAGS: -C link-arg=-fuse-ld=mold
-      # Full debug info made the GUI crate's test rustc outgrow 13G RAM + 12G swap on its own
-      # (oom_kill, run 47185120976). Line tables keep file:line in panics and backtraces.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -198,12 +195,15 @@ jobs:
         with:
           tool: cargo-nextest
       # The GUI crate's test build can outgrow the runner's memory too (exit 143), as clippy does.
+      # Its rustc alone filled 13G RAM + 12G swap and was killed (oom_kill, runs 47185120976 and
+      # 47189616045), so 24G here.
       - name: More swap
         run: |
           sudo swapoff -a
-          sudo fallocate -l 12G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
+          sudo fallocate -l 24G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile >/dev/null && sudo swapon /mnt/swapfile
           free -h
+          df -h /mnt
       # Some runs hung until the job limit and lost their whole log: the timeout around cargo
       # never fired and the job ended 10 minutes after the limit, so the runner itself had
       # stopped answering, starved of memory. The build and the tests run in this cgroup: past
