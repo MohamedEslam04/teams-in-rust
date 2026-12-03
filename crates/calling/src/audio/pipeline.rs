@@ -54,6 +54,9 @@ where
     tokio::spawn(async move {
         let mut decoder = OpusDecoder::new()?;
         let mut skipped = 0u64;
+        // The audio a packet decodes to, and how often that changed: a meeting's media server
+        // sends 40 or 60 ms, which the playout has to be deep enough for.
+        let (mut packet_len, mut changes) = (0usize, 0u64);
         while let Some(packet) = packets.recv().await {
             let pcm = match decoder.decode(&packet) {
                 Ok(f) => f,
@@ -68,6 +71,17 @@ where
                     continue;
                 }
             };
+            if !pcm.is_empty() && pcm.len() != packet_len {
+                packet_len = pcm.len();
+                changes += 1;
+                if changes.is_power_of_two() {
+                    tracing::info!(
+                        packet_ms = packet_len * 1000 / crate::SAMPLE_RATE as usize,
+                        changes,
+                        "audio playback: packets decode to"
+                    );
+                }
+            }
             // A 40 or 60 ms packet is two or three frames; the sink takes 20 ms at a time.
             for frame in pcm.chunks(crate::FRAME_SAMPLES) {
                 sink.write_frame(frame).await?;

@@ -177,11 +177,15 @@ fn jitter_buffer_waits_for_prefill_then_plays() {
 fn jitter_buffer_underrun_gives_silence_then_reprefills() {
     let mut jb = JitterBuffer::new(FRAME_SAMPLES, 2, 10);
     jb.push(&[5i16; FRAME_SAMPLES * 2]);
-    let mut out = vec![0i16; FRAME_SAMPLES * 3];
+    let mut out = vec![0i16; FRAME_SAMPLES];
     jb.pop_into(&mut out);
-    assert!(out[..FRAME_SAMPLES * 2].iter().all(|&s| s == 5));
+    assert!(out.iter().all(|&s| s == 5));
+    // A callback of two frames finds one: it plays it and pads the rest.
+    let mut out = vec![0i16; FRAME_SAMPLES * 2];
+    jb.pop_into(&mut out);
+    assert!(out[..FRAME_SAMPLES].iter().all(|&s| s == 5));
     assert!(
-        out[FRAME_SAMPLES * 2..].iter().all(|&s| s == 0),
+        out[FRAME_SAMPLES..].iter().all(|&s| s == 0),
         "underrun pads with silence"
     );
     assert_eq!(jb.underruns(), 1);
