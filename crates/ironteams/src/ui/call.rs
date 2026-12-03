@@ -165,6 +165,11 @@ fn set(w: &AppWindow, d: CallData, photos: HashMap<String, Pixels>) {
     s.set_can_organize(d.can_organize);
     s.set_hands_up(d.hands_up);
     s.set_locked(d.locked);
+    s.set_breakout_room(d.breakout_room.into());
+    s.set_breakout_left(d.breakout_left.into());
+    s.set_can_return(d.can_return);
+    s.set_breakout_offer(d.breakout_offer.into());
+    s.set_breakout_moving(d.breakout_moving);
     let images = photo_images(&photos);
     // Every tile and People row shows its person's live reaction.
     let live = live_reactions(&d.reactions);

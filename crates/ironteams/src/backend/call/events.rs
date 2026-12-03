@@ -64,6 +64,9 @@ pub enum Event {
     /// A calm note on the call (the blue bar; dismissable): something the call did for the user.
     #[cfg(any(test, feature = "calls"))]
     Notice(String),
+    /// Breakout rooms: the room we are in, a move under way, a room we may join
+    /// ([`breakout::RoomNews`]).
+    Breakout(breakout::RoomNews),
     /// Something went wrong; the call may go on.
     Error(String),
     /// The call is over, and why.
@@ -134,6 +137,10 @@ pub enum Control {
     /// Who the window shows and how large ([`CallCmd::VideoView`]): the meeting's camera
     /// subscriptions follow it.
     VideoView(Vec<(String, view_plan::TileRole)>),
+    /// "Join room": move into the open breakout room we are assigned to.
+    JoinRoom,
+    /// "Return to main meeting" from a breakout room.
+    ReturnToMain,
     Leave,
 }
 

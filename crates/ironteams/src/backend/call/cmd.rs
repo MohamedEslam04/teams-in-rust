@@ -72,6 +72,10 @@ pub enum CallCmd {
     Admit(String),
     /// The People panel's "Admit all".
     AdmitAll,
+    /// "Join room": the open breakout room we are assigned to.
+    JoinRoom,
+    /// "Return to main meeting" from a breakout room.
+    ReturnToMain,
     /// An organizer or presenter control (`mod-*`: [`Moderate::parse`]).
     Moderate(Moderate),
     /// The People panel opened.
@@ -154,6 +158,8 @@ impl CallCmd {
             "end-held" => CallCmd::EndHeld,
             "admit" if !arg.is_empty() => CallCmd::Admit(arg.into()),
             "admit-all" => CallCmd::AdmitAll,
+            "breakout-join" => CallCmd::JoinRoom,
+            "breakout-return" => CallCmd::ReturnToMain,
             "people-open" => CallCmd::PeopleOpen,
             "people-filter" => CallCmd::PeopleFilter(arg.into()),
             "share-invite" => CallCmd::ShareInvite,

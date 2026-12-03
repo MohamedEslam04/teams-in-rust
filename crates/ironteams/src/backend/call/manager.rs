@@ -422,6 +422,8 @@ impl CallManager {
                 CallCmd::Control(a) => m.remote_control(a),
                 CallCmd::Admit(mri) => m.admit(&mri),
                 CallCmd::AdmitAll => m.admit_all(),
+                CallCmd::JoinRoom => m.breakout_control(Control::JoinRoom),
+                CallCmd::ReturnToMain => m.breakout_control(Control::ReturnToMain),
                 CallCmd::Moderate(a) => m.moderate(a),
                 CallCmd::PeopleOpen => {
                     m.people_opened();

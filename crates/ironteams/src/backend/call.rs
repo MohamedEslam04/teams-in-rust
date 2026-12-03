@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(feature = "calls")]
 mod bots;
+pub(crate) mod breakout;
 #[cfg(feature = "calls")]
 pub(crate) mod camera;
 #[cfg(feature = "calls")]

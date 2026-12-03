@@ -170,7 +170,8 @@ fn audience_owns(aud: &Audience, url: &Url) -> bool {
             && url.path().starts_with("/api/mcps/");
     }
     // The meeting options service is on the Teams web hosts too (`/api/mt/<region>/` plus
-    // `/beta/meetings/v1/options/`), and takes the Spaces token (`meeting_options`).
+    // `/beta/meetings/v1/options/`), and takes the Spaces token (`meeting_options`); so, as a
+    // guess, does the breakout rooms service (`/beta/breakoutRoom/`, `breakout_rooms`).
     if *aud == Audience::Spaces
         && url.scheme() == "https"
         && matches!(
@@ -178,7 +179,8 @@ fn audience_owns(aud: &Audience, url: &Url) -> bool {
             Some("teams.microsoft.com" | "teams.cloud.microsoft")
         )
         && url.path().starts_with("/api/mt/")
-        && url.path().contains("/beta/meetings/v1/options/")
+        && (url.path().contains("/beta/meetings/v1/options/")
+            || url.path().contains("/beta/breakoutRoom/"))
     {
         return true;
     }
@@ -1000,7 +1002,7 @@ mod tests {
     }
 
     #[test]
-    fn the_spaces_token_goes_to_the_meeting_options_service_only() {
+    fn the_spaces_token_goes_to_the_meeting_options_and_breakout_services_only() {
         let u = |s: &str| Url::parse(s).unwrap();
         for host in ["teams.microsoft.com", "teams.cloud.microsoft"] {
             assert!(audience_owns(
@@ -1010,6 +1012,10 @@ mod tests {
                 ))
             ));
         }
+        assert!(audience_owns(
+            &Audience::Spaces,
+            &u("https://teams.microsoft.com/api/mt/emea/beta/breakoutRoom/open/t/o/th/0")
+        ));
         // Other Teams web paths are not Spaces' (they use the skypetoken or another audience).
         assert!(!audience_owns(
             &Audience::Spaces,

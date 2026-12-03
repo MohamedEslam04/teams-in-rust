@@ -92,8 +92,14 @@ impl Call {
                     sink.send(Event::Error(format!("Audio device: {e:#}")));
                 }
             }
-            // Share and Camera are handled by the run loop, which owns their channels.
-            Control::Share(_) | Control::Camera(_) | Control::Remote(_) | Control::Leave => {}
+            // Share and Camera are handled by the run loop, which owns their channels; so are the
+            // breakout moves.
+            Control::Share(_)
+            | Control::Camera(_)
+            | Control::Remote(_)
+            | Control::JoinRoom
+            | Control::ReturnToMain
+            | Control::Leave => {}
             // Before the call runs (an early control): kept for the first subscriptions.
             Control::VideoView(view) => {
                 self.video.set_view(view);

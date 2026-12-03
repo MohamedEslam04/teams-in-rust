@@ -73,6 +73,7 @@ mod join;
 pub use join::*;
 mod audio;
 use audio::*;
+mod breakout;
 mod talk;
 use talk::*;
 mod controls;
@@ -248,6 +249,9 @@ pub(super) enum Outcome {
         opts: JoinOptions,
         held: bool,
     },
+    /// A breakout move: this call was left (or its room closed), and the join loop joins the
+    /// room or the main meeting next with `opts` ([`breakout`]).
+    Moved { go: breakout::Go, opts: JoinOptions },
 }
 
 /// One joined call.
@@ -296,6 +300,8 @@ struct Call {
     /// Whether the join's answer said the meeting is locked (`meetingCapability.lockMeeting`),
     /// told to the window once the call runs. UNVERIFIED that the answer carries it.
     join_locked: Option<bool>,
+    /// Breakout rooms: our room, the way back, a move counting down ([`breakout::Rooms`]).
+    rooms: breakout::Rooms,
 }
 
 /// The ended screen of a test call once the echo bot hung up, as Teams ends it.

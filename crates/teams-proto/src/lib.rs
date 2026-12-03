@@ -7,6 +7,7 @@ pub mod actions;
 pub mod activity;
 pub mod ams;
 pub mod auth;
+pub mod breakout_rooms;
 pub mod broker;
 pub mod call_settings;
 pub mod card;

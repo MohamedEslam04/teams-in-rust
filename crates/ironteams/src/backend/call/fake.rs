@@ -193,6 +193,8 @@ impl CallHandle for FakeHandle {
                 None => a.action().into(),
             },
             Control::Remote(a) => format!("control {a:?}"),
+            Control::JoinRoom => "join room".into(),
+            Control::ReturnToMain => "return to main".into(),
             Control::Leave => "leave".into(),
         };
         self.log.lock().unwrap().push(line);

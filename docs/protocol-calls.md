@@ -1275,6 +1275,63 @@ trip stays `-`), that the loss and jitter numbers match what Teams' own Call hea
 same meeting, and that the banner appears on a throttled network (for example
 `tc qdisc add dev <if> root netem loss 8%`) and goes when the throttle is removed.
 
+## Breakout rooms (built 2026-12-03, everything UNVERIFIED live)
+
+Sources: rusty-teams `crates/calling/src/breakout.rs` (MIT; parsing unit tested there, never run
+live with an organizer) and the Teams web client's code (read for facts, not copied). No capture
+of a real move exists yet.
+
+A room is a meeting of its own (its own `19:meeting_...` thread and join link). A participant
+**leaves** the main meeting's call and **joins** the room's (Teams web: `leaveMainMeetingForParticipant`
+once the room call connects); coming back is the reverse. IronTeams leaves first, then joins.
+
+**Participant side** (`calling::signaling::breakout`, `backend/call/live/breakout.rs`):
+
+- *Assignment*: the main meeting's `conversation/localParticipantUpdate` carries
+  `breakoutDetails.mainMeetingProperties` with `breakoutRoomVersion`, `breakoutRoomManagers`,
+  `allBreakoutRooms` and `assignedBreakoutRooms[0]` (`name`, `isOpen`, `meetingJoinUrl`,
+  `invitees`, `eTag`, `moveJitter`). Teams web's move rule (between the last assignment and this
+  one): closed→open, none→open = into the room; open→closed, open→gone = back; open→open with
+  another link = across. An older `breakoutRoomVersion` is ignored.
+- *Invite*: a `replaces` call (`callNotification.callType: "replaces"`, maybe as
+  `call/replacement` on the call's own callbacks, maybe as a ring; both are taken, and the Hub never
+  rings it) with `invitationData.breakoutRoomData`: `isRoomInvite` + `meetingName`, or
+  `isMainMeetingInvite`; `relatedMeetingCoords` (`<tenantId>/<organizerId>/<thread, first : as _>/<messageId>`
+  per rusty-teams, or an object with the four fields as Teams web builds it); `shouldAutoAcceptInvite`
+  (`allowMoveParticipantsAutomatically`; false: the window offers "Join room").
+- *In the room*: its `conversationUpdate` has `meetingDetails.breakoutDetails.breakoutRoomProperties`
+  (`mainMeetingJoinUrl`, `remainingRoomDuration` as `[-]hh:mm:ss`, `remainingRoomDurationMs`,
+  `isRoomAutoJoinEnabled`, `allowUsersToSelectBreakoutRoom`) and `breakoutDetails.additionalData`, a
+  JSON string with `allowJoinBackToMainMeeting: "true"` ("Return to main meeting").
+- *Room closed*: the room call ends with `callControllerSubCode` **4097** (closed by the organizer,
+  Teams' "KickedFromBreakoutRoom") or **5030** (its timer ran out). IronTeams then joins the main
+  meeting again; Teams web does so after a jitter delay, on the timer only with auto-join.
+- IronTeams counts a move down for 5 s ("Moving you to Room 1 in 5 s…" in the notice bar), joins
+  with the same mic, devices and camera, then says "You've been moved to Room 1." The room's name
+  and time left show in a bar under the top bar. Moves log at info as `breakout: …` with six-character
+  thread ids.
+
+**Organizer side** (`teams_proto::breakout_rooms`, no UI yet): the middle tier's
+`beta/breakoutRoom` service, every path ending in the main meeting's
+`<tenantId>/<organizerId>/<thread with every : as _>/<messageId>`, changes with `?newVersion=<n>`:
+`GET bulk/` (list), `POST <coords>` (create: `breakoutRoomConfigurations.roomCount`,
+`preconfiguration`, `settings`), `PUT bulk/` (assign: rooms with `coordinates`, `roomName`,
+`participants`, `settings.restrictChatAccess`), `POST open/` and `POST close/` (`rooms[].coordinates`,
+`useNewTimerFlow`, `totalParticipantCount`), `GET|PUT settings/` (`roomDuration` `hh:mm:ss`,
+`allowUsersToSelectBreakoutRoom`, `managers`, `extensionData.allowJoinBackToMainMeeting` and
+`allowMoveParticipantsAutomatically` as `"true"`/`"false"`), `POST announce/` (`roomThreadIds`,
+`message`), `POST add/`, `GET details/`, `PUT|DELETE <room coords>`, `DELETE rooms/all/`,
+`GET assignees/`. Teams web sends them with auth source `CMDStable` and no skypetoken; IronTeams
+sends its Spaces token (a guess). Not built: taking control of the rooms
+(`takeControlToManageBreakoutRooms`, a `publishState` of type `ManageBreakoutRooms`), presenter
+assist, and the organizer joining a room.
+
+**Live test** (needs an organizer in Teams and the IronTeams user as a participant): the organizer
+creates 2 rooms, assigns the user, opens the rooms (auto-move on, "return to main" on, a 5-minute
+timer); IronTeams should count down, join the room, show its name and timer, and offer "Return to
+main meeting"; then try Return, the organizer's "Join room"-style reopen, and Close rooms (back to
+the main meeting by itself). Save the log (`breakout:` lines) and `IRONTEAMS_CALL_DUMP` pushes.
+
 ## Organizer and presenter controls (built 2026-12-03, UNVERIFIED live in IronTeams)
 
 `calling::signaling::organizer` builds each request; `backend/call/live/moderate.rs` sends it and

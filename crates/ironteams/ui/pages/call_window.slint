@@ -14,6 +14,7 @@ import { PreJoin } from "../organisms/call_prejoin.slint";
 import { PeoplePanel, MorePanel } from "../organisms/call_people.slint";
 import { CaptionStrip } from "../molecules/call_captions.slint";
 import { HeldBar } from "../molecules/call_held.slint";
+import { BreakoutBar } from "../molecules/call_breakout.slint";
 import { DeviceBar } from "../molecules/call_device_bar.slint";
 import { CallFeedback } from "../organisms/call_feedback.slint";
 import { ReactionMenu, ReactionsOverlay } from "../molecules/call_reactions.slint";
@@ -114,7 +115,8 @@ component InCall inherits Rectangle {
         }
         if CallStore.held-name != "": HeldBar { c: root.c; }
         if CallStore.other-device || CallStore.sound-off: DeviceBar { c: root.c; }
-        if CallStore.phase == "reconnecting": Banner {
+        // A breakout move rejoins too: its notice says where to, not that the connection dropped.
+        if CallStore.phase == "reconnecting" && !CallStore.breakout-moving: Banner {
             c: root.c;
             message: "Reconnecting… Your connection was interrupted.";
             tone: Fixed.call-banner-warn;
@@ -135,6 +137,7 @@ component InCall inherits Rectangle {
             dismiss-label: "Dismiss notice";
         }
         if CallStore.control-mode != "": ControlBanner { c: root.c; }
+        if CallStore.breakout-room != "" || CallStore.breakout-offer != "": BreakoutBar { c: root.c; }
         HorizontalLayout {
             Stage { c: root.c; horizontal-stretch: 1; }
             if VideoFxStore.open: VideoEffectsPanel { c: root.c; width: 320px; }
