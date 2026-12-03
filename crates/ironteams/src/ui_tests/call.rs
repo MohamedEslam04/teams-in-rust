@@ -870,7 +870,7 @@ fn join_with_an_id_opens_the_prejoin_for_that_meeting() {
 }
 
 #[test]
-fn chat_shrinks_the_call_to_a_bar_and_opens_the_meeting_chat() {
+fn chat_opens_the_meeting_chat_beside_the_stage_without_leaving_the_call() {
     let c = CallHarness::new();
     c.connected();
     let opened = Log::default();
@@ -878,11 +878,11 @@ fn chat_shrinks_the_call_to_a_bar_and_opens_the_meeting_chat() {
     c.h.app
         .on_select_chat(move |id| o.borrow_mut().push(id.to_string()));
     click(&c.button("Chat"));
-    assert!(cs(&c.h.app).get_minimized());
-    assert_eq!(*opened.borrow(), [THREAD.to_owned()]);
-    assert_eq!(c.h.app.get_view(), "chat");
-    click(&c.button("Back to call"));
-    assert!(!cs(&c.h.app).get_minimized());
+    assert!(!cs(&c.h.app).get_minimized(), "the call stays full size");
+    assert_eq!(cs(&c.h.app).get_panel(), "chat");
+    assert!(opened.borrow().is_empty(), "the main view does not move");
+    click(&c.button("Chat"));
+    assert_eq!(cs(&c.h.app).get_panel(), "");
 }
 
 #[test]
@@ -1690,15 +1690,16 @@ fn the_captions_languages_are_picked_in_more_and_named_on_the_strip() {
     assert!(c.shows("Spoken language: Arabic (Saudi Arabia)"));
     c.with_role("Translate captions to", AccessibleRole::Combobox)
         .invoke_accessible_default_action();
-    c.with_role("French", AccessibleRole::ListItem)
+    // The first rows: the list box shows six at a time.
+    c.with_role("Arabic", AccessibleRole::ListItem)
         .invoke_accessible_default_action();
-    assert_eq!(c.fake.calls().last().unwrap(), "caption translation fr");
-    assert!(c.shows("Spoken language: Arabic (Saudi Arabia) · Translated to French"));
+    assert_eq!(c.fake.calls().last().unwrap(), "caption translation ar");
+    assert!(c.shows("Spoken language: Arabic (Saudi Arabia) · Translated to Arabic"));
     c.with_role("Spoken language", AccessibleRole::Combobox)
         .invoke_accessible_default_action();
-    c.with_role("German (Germany)", AccessibleRole::ListItem)
+    c.with_role("Albanian", AccessibleRole::ListItem)
         .invoke_accessible_default_action();
-    assert_eq!(c.fake.calls().last().unwrap(), "caption language de-de");
+    assert_eq!(c.fake.calls().last().unwrap(), "caption language sq-al");
 }
 
 #[test]
@@ -1756,7 +1757,7 @@ impl CallHarness {
 }
 
 #[test]
-fn chat_in_a_direct_call_opens_the_one_on_one_chat_and_shrinks_the_call() {
+fn chat_in_a_direct_call_shows_the_one_on_one_chat_beside_the_stage() {
     let c = CallHarness::new();
     c.direct();
     let opened = Log::default();
@@ -1767,12 +1768,15 @@ fn chat_in_a_direct_call_opens_the_one_on_one_chat_and_shrinks_the_call() {
     assert_eq!(chat.accessible_enabled(), Some(true));
     assert_eq!(
         chat.accessible_description().unwrap(),
-        "Open the chat with Ada Example"
+        "Show the chat with Ada Example"
     );
     click(&chat);
-    assert!(cs(&c.h.app).get_minimized());
-    assert_eq!(*opened.borrow(), [DM.to_owned()]);
-    assert_eq!(c.h.app.get_view(), "chat");
+    assert!(!cs(&c.h.app).get_minimized());
+    assert_eq!(cs(&c.h.app).get_panel(), "chat");
+    assert!(
+        opened.borrow().is_empty(),
+        "the 1:1 chat shows beside the stage"
+    );
 }
 
 /// A 1:1 call shares through its re-offer, not a meeting's line switch: its disabled controls
@@ -2552,8 +2556,8 @@ fn recorder_bots_have_no_tile_no_row_and_no_count() {
 fn a_call_that_ends_while_minimized_comes_back_to_its_ended_screen() {
     let c = CallHarness::new();
     c.connected();
-    click(&c.button("Chat"));
-    assert!(cs(&c.h.app).get_minimized());
+    // Shrunk to its floating card (a rail click does it).
+    cs(&c.h.app).set_minimized(true);
     click(&c.button("Leave"));
     assert_eq!(c.phase(), "ended");
     assert!(
