@@ -224,6 +224,7 @@ fn open_channel(app: &AppWindow, posts: Vec<PostItem>) {
                 channel(CHANNEL, "tech only", true),
                 channel("g3", "Announcements", false),
             ])),
+            ..Default::default()
         },
         TeamRow {
             id: "t2".into(),
@@ -234,6 +235,7 @@ fn open_channel(app: &AppWindow, posts: Vec<PostItem>) {
             has_avatar: false,
             expanded: false,
             channels: ModelRc::default(),
+            ..Default::default()
         },
     ])));
     app.set_current_id(CHANNEL.into());

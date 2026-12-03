@@ -1891,6 +1891,17 @@ msgstr "المجتمعات"
 msgid "{} (hidden)"
 msgstr "{} (مخفية)"
 
+# The Teams view: a team's hidden channels sit under a row that opens them; hidden teams are
+# grouped at the end of the list.
+msgid "1 hidden channel"
+msgstr "قناة مخفية واحدة"
+
+msgid "{} hidden channels"
+msgstr "{} قنوات مخفية"
+
+msgid "Hidden teams ({})"
+msgstr "الفرق المخفية ({})"
+
 msgid "Next unread chat"
 msgstr "المحادثة التالية غير المقروءة"
 

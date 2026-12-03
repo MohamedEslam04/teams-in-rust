@@ -10,7 +10,7 @@ pub use voice::wire as install_voice;
 
 use crate::data::{
     AttachmentData, ChatData, HeaderData, ImgData, InlineImageData, MeetingCardData, MsgData,
-    Pixels, RecipientData, Scroll, SegmentData, TeamData, TileData,
+    Pixels, RecipientData, Scroll, SegmentData, TeamChannel, TeamData, TileData,
 };
 use crate::markdown::{PostKind, Segment, TableSeg};
 use crate::reactions;
@@ -168,6 +168,22 @@ fn tiles(t: &[TileData]) -> ModelRc<AvatarTile> {
 
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
+}
+
+/// The channel rows under a team in the Teams view.
+fn channel_rows(channels: Vec<TeamChannel>) -> ModelRc<ChannelRow> {
+    model(
+        channels
+            .into_iter()
+            .map(|c| ChannelRow {
+                id: c.id.into(),
+                name: c.name.into(),
+                unread: c.unread,
+                hidden: c.hidden,
+                private: c.private,
+            })
+            .collect(),
+    )
 }
 
 /// Makes section `i` of the chat list (favorites, chats, channels) show `rows`, patching the model
@@ -1123,18 +1139,12 @@ impl UiHandle {
                             avatar,
                             has_avatar,
                             expanded: t.expanded,
-                            channels: model(
-                                t.channels
-                                    .into_iter()
-                                    .map(|c| ChannelRow {
-                                        id: c.id.into(),
-                                        name: c.name.into(),
-                                        unread: c.unread,
-                                        hidden: c.hidden,
-                                        private: c.private,
-                                    })
-                                    .collect(),
-                            ),
+                            channels: channel_rows(t.channels),
+                            hidden_channels: channel_rows(t.hidden_channels),
+                            hidden_channels_open: t.hidden_channels_open,
+                            hidden: t.hidden,
+                            hidden_teams: t.hidden_teams.min(i32::MAX as usize) as i32,
+                            hidden_teams_open: t.hidden_teams_open,
                         }
                     })
                     .collect(),

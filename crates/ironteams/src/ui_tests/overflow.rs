@@ -133,6 +133,7 @@ fn teams_list_keeps_long_team_and_channel_names_inside_the_list() {
                 has_avatar: false,
                 expanded: true,
                 channels: channels(false),
+                ..Default::default()
             },
             TeamRow {
                 id: "t2".into(),
@@ -143,6 +144,7 @@ fn teams_list_keeps_long_team_and_channel_names_inside_the_list() {
                 has_avatar: false,
                 expanded: true,
                 channels: channels(true),
+                ..Default::default()
             },
         ])));
         let list = ElementHandle::find_by_element_type_name(&app, "Sidebar")

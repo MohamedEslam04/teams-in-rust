@@ -477,7 +477,17 @@ pub struct TeamData {
     /// The team's picture, when it is known.
     pub avatar: Option<Pixels>,
     pub expanded: bool,
+    /// The channels shown in the team's list.
     pub channels: Vec<TeamChannel>,
+    /// The channels hidden in the team (Teams' "N hidden channels" row opens them).
+    pub hidden_channels: Vec<TeamChannel>,
+    /// The "N hidden channels" row is open.
+    pub hidden_channels_open: bool,
+    /// The team is hidden: it sits in the "Hidden teams" group at the end of the list.
+    pub hidden: bool,
+    /// On the hidden teams: how many there are, and whether their group is open.
+    pub hidden_teams: usize,
+    pub hidden_teams_open: bool,
 }
 
 #[derive(Clone, Default)]
