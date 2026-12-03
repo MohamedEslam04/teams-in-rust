@@ -302,13 +302,20 @@ impl WindowState {
     /// Loads from the standard config dir for the account the config makes active; defaults
     /// when there is none or it is unreadable.
     pub fn load() -> WindowState {
-        let Ok(paths) = Paths::new() else {
-            return WindowState::default();
+        let paths = match Paths::new() {
+            Ok(paths) => paths,
+            Err(err) => {
+                tracing::warn!(%err, "session: no app folders, window state uses the defaults");
+                return WindowState::default();
+            }
         };
         let key = paths
             .load_config()
             .map(|c| c.active_token_key())
-            .unwrap_or_default();
+            .unwrap_or_else(|err| {
+                tracing::warn!(%err, "session: config unreadable, window state loads for no account");
+                String::new()
+            });
         WindowState::load_from(paths.window_state_path(), &key)
     }
 
@@ -317,7 +324,10 @@ impl WindowState {
     pub fn load_for(key: &str) -> WindowState {
         match Paths::new() {
             Ok(p) => WindowState::load_from(p.window_state_path(), key),
-            Err(_) => WindowState::default(),
+            Err(err) => {
+                tracing::warn!(%err, "session: no app folders, window state uses the defaults");
+                WindowState::default()
+            }
         }
     }
 
@@ -326,10 +336,21 @@ impl WindowState {
     /// file from before the per-account views has at the top level move into `key`'s entry,
     /// without replacing what that entry already holds.
     pub fn load_from(path: impl AsRef<Path>, key: &str) -> WindowState {
-        let mut s = std::fs::read_to_string(path)
-            .ok()
-            .and_then(|raw| serde_json::from_str::<WindowState>(&raw).ok())
-            .unwrap_or_default();
+        let mut s = match std::fs::read_to_string(path) {
+            Ok(raw) => serde_json::from_str::<WindowState>(&raw).unwrap_or_else(|err| {
+                tracing::warn!(
+                    category = ?err.classify(),
+                    "session: the window state file is corrupt, using the defaults"
+                );
+                WindowState::default()
+            }),
+            Err(err) => {
+                if err.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!(%err, "session: the window state file cannot be read, using the defaults");
+                }
+                WindowState::default()
+            }
+        };
         s.active = key.to_owned();
         s.migrate_legacy();
         s.clamp();
@@ -404,8 +425,11 @@ impl WindowState {
             std::fs::rename(&tmp, path)?;
             Ok(())
         })();
-        if result.is_err() {
-            let _ = std::fs::remove_file(&tmp);
+        if let Err(err) = &result {
+            tracing::warn!(%err, "session: saving the window state failed");
+            if let Err(err) = std::fs::remove_file(&tmp) {
+                tracing::debug!(%err, "session: the temporary window state file was not removed");
+            }
         }
         result
     }

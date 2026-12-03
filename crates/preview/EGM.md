@@ -23,7 +23,11 @@ IronTeams file preview: renders PDF pages to RGBA bitmaps in pure Rust (`hayro`,
 ## Side Effects
 - Network: `GET <item url>/content?format=pdf` through `onedrive::api::graph_raw` with a `teams_proto::Client`; read-only for the file [office.rs:office_to_pdf].
 - Disk: `Document::open_path` reads the file with `std::fs::read` [pdf.rs:open_path].
-- No env vars, no global state, no logging.
+- No env vars or global state; logs through `tracing` (see Logging).
+
+## Logging
+- `tracing`, messages prefixed `preview:`. INFO: PDF opened (pages, bytes, `elapsed_ms`), Office-to-PDF conversion start/end (extension, bytes). WARN: PDF that cannot be opened (error text is fixed wording), conversion failed (HTTP status only), unreadable PDF file (io kind only). DEBUG: each rendered page, PNG encodes.
+- Privacy: no file names or paths; the extension and sizes only.
 
 ## Verification
 - Run: `cargo test -p preview`

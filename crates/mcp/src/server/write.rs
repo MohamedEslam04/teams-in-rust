@@ -121,9 +121,11 @@ fn draft_reply(id: &str, preview: &str) -> String {
 impl Server {
     /// Keeps a draft, with the resource it was made for, and returns what the tool answers.
     fn keep(&self, action: Action, resource: Resource, preview: String) -> String {
+        let kind = action.kind();
         let id = self
             .drafts()
             .add(action, resource, preview.clone(), now_ms());
+        tracing::debug!(kind, "mcp: draft kept");
         draft_reply(&id, &preview)
     }
 
@@ -412,6 +414,7 @@ impl Server {
                     DraftError::Expired => "expired",
                 };
                 self.gw.audit().record(now, "-", None, &p.draft_id, outcome);
+                tracing::info!(outcome, "mcp: send_draft did not run");
                 self.gw.finish(call, &[])?;
                 return Err(e.to_string());
             }
@@ -427,10 +430,18 @@ impl Server {
                 self.gw
                     .audit()
                     .record(now, kind, target.as_deref(), &p.draft_id, "refused");
+                tracing::info!(kind, outcome = "refused", "mcp: draft not sent");
                 return Err(refusal);
             }
         };
+        let sent_at = std::time::Instant::now();
         let result = self.gw.execute(&permit, &draft.action).await;
+        tracing::info!(
+            kind,
+            outcome = if result.is_ok() { "sent" } else { "failed" },
+            elapsed_ms = sent_at.elapsed().as_millis() as u64,
+            "mcp: draft sent"
+        );
         self.gw.audit().record(
             now_ms(),
             kind,

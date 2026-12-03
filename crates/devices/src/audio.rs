@@ -104,13 +104,19 @@ fn audio_err(what: &str, e: impl std::fmt::Display) -> Error {
 }
 
 fn device_id(d: &Device) -> String {
-    d.id().map(|id| id.to_string()).unwrap_or_default()
+    d.id().map(|id| id.to_string()).unwrap_or_else(|err| {
+        tracing::warn!(%err, "devices: audio device id unreadable");
+        String::new()
+    })
 }
 
 fn device_name(d: &Device) -> String {
     d.description()
         .map(|desc| desc.name().to_string())
-        .unwrap_or_else(|_| device_id(d))
+        .unwrap_or_else(|err| {
+            tracing::warn!(%err, "devices: audio device description unreadable, using its id");
+            device_id(d)
+        })
 }
 
 fn supports(d: &Device, input: bool) -> bool {
@@ -151,9 +157,62 @@ fn tidy(list: Vec<AudioDevice>) -> Vec<AudioDevice> {
     list
 }
 
+/// The last listing seen per direction (`[input, output]`): its device count and default
+/// device name. A listing that differs from it is logged at info, an identical one at debug.
+static LAST_LISTING: Mutex<[Option<(usize, Option<String>)>; 2]> = Mutex::new([None, None]);
+
+/// Log the outcome of a listing; at info when it differs from the previous one.
+fn note_listing(input: bool, devices: &[AudioDevice], elapsed: Duration) {
+    let kind = if input { "input" } else { "output" };
+    let default = devices
+        .iter()
+        .find(|d| d.is_default)
+        .map(|d| d.name.clone());
+    let seen = (devices.len(), default.clone());
+    let changed = match LAST_LISTING.lock() {
+        Ok(mut last) => {
+            let slot = &mut last[usize::from(!input)];
+            let changed = slot.as_ref() != Some(&seen);
+            *slot = Some(seen);
+            changed
+        }
+        Err(_) => true,
+    };
+    let count = devices.len();
+    let default_device = default.as_deref().unwrap_or("none");
+    let elapsed_ms = elapsed.as_millis() as u64;
+    if changed {
+        tracing::info!(
+            kind,
+            count,
+            default_device,
+            elapsed_ms,
+            "devices: audio devices listed (new or changed)"
+        );
+    } else {
+        tracing::debug!(
+            kind,
+            count,
+            default_device,
+            elapsed_ms,
+            "devices: audio devices listed"
+        );
+    }
+}
+
 /// The devices of this machine: on Linux the sound server's (PulseAudio or PipeWire) sinks and
 /// sources by the names the desktop shows, else cpal's list.
 fn list(input: bool) -> Result<Vec<AudioDevice>> {
+    let started = std::time::Instant::now();
+    let result = list_devices(input);
+    match &result {
+        Ok(devices) => note_listing(input, devices, started.elapsed()),
+        Err(err) => tracing::warn!(%err, input, "devices: audio listing failed"),
+    }
+    result
+}
+
+fn list_devices(input: bool) -> Result<Vec<AudioDevice>> {
     #[cfg(target_os = "linux")]
     {
         if let Some(list) = crate::pulse::list(input) {
@@ -187,7 +246,10 @@ fn list_cpal(input: bool) -> Result<Vec<AudioDevice>> {
                         .collect()
                 })
             }
-            .unwrap_or_default();
+            .unwrap_or_else(|err| {
+                tracing::warn!(%err, "devices: audio device formats unreadable");
+                Vec::new()
+            });
             summarize(
                 id.clone(),
                 device_name(&d),
@@ -222,6 +284,19 @@ pub fn pick_audio_device(wanted: Option<&str>, input: bool) -> Result<Device> {
     {
         if let Some(list) = crate::pulse::list(input) {
             let chosen = wanted.and_then(|w| find_by_name(&list, w, |d| vec![&d.id, &d.name]));
+            let kind = if input { "input" } else { "output" };
+            match (wanted, chosen) {
+                (Some(wanted), None) => tracing::warn!(
+                    kind,
+                    wanted,
+                    "devices: wanted audio device not on the sound server, using its default"
+                ),
+                (_, chosen) => tracing::debug!(
+                    kind,
+                    device = chosen.map(|d| d.id.as_str()).unwrap_or("default"),
+                    "devices: audio device routed through the sound server"
+                ),
+            }
             crate::pulse::route(chosen.map(|d| d.id.as_str()), input);
             return server_device(input);
         }
@@ -282,6 +357,12 @@ fn open_input(
         .map_err(|e| audio_err("input config", e))?;
     let format = supported.sample_format();
     let config: StreamConfig = supported.into();
+    tracing::debug!(
+        sample_rate = config.sample_rate,
+        channels = config.channels,
+        sample_format = %format,
+        "devices: opening input stream"
+    );
     let stream = match format {
         SampleFormat::I16 => build_input::<i16>(device, &config, on_samples),
         SampleFormat::U16 => build_input::<u16>(device, &config, on_samples),
@@ -314,7 +395,7 @@ where
                 scratch.extend(data.iter().map(|&s| f32::from_sample(s)));
                 on_samples(&scratch);
             },
-            |_| {},
+            |err| tracing::warn!(%err, "devices: input stream error"),
             None,
         )
         .map_err(|e| audio_err("build input stream", e))
@@ -328,6 +409,12 @@ fn open_output(device: &Device, fill: impl FnMut(&mut [f32]) + Send + 'static) -
         .map_err(|e| audio_err("output config", e))?;
     let format = supported.sample_format();
     let config: StreamConfig = supported.into();
+    tracing::debug!(
+        sample_rate = config.sample_rate,
+        channels = config.channels,
+        sample_format = %format,
+        "devices: opening output stream"
+    );
     let stream = match format {
         SampleFormat::I16 => build_output::<i16>(device, &config, fill),
         SampleFormat::U16 => build_output::<u16>(device, &config, fill),
@@ -361,7 +448,7 @@ where
                     *o = T::from_sample(s);
                 }
             },
-            |_| {},
+            |err| tracing::warn!(%err, "devices: output stream error"),
             None,
         )
         .map_err(|e| audio_err("build output stream", e))
@@ -376,10 +463,13 @@ const TEST_TONE_LEVEL: f32 = 0.25;
 /// Play a short tone through `output` (default device when `None`, else an id or name from
 /// [`audio_outputs`]) and return once it has been heard. Makes a sound.
 pub fn test_sound(output: Option<&str>) -> Result<()> {
-    let device = pick_audio_device(output, false)?;
+    let started = std::time::Instant::now();
+    let device = pick_audio_device(output, false)
+        .inspect_err(|err| tracing::warn!(%err, "devices: test sound: no output device"))?;
     let rate = device
         .default_output_config()
-        .map_err(|e| audio_err("output config", e))?;
+        .map_err(|e| audio_err("output config", e))
+        .inspect_err(|err| tracing::warn!(%err, "devices: test sound: output config failed"))?;
     let tone = sine_tone(
         TEST_TONE_HZ,
         TEST_TONE_LEVEL,
@@ -394,14 +484,27 @@ pub fn test_sound(output: Option<&str>) -> Result<()> {
         if playout.fill(buf) {
             flag.store(true, Ordering::Release);
         }
-    })?;
+    })
+    .inspect_err(|err| tracing::warn!(%err, "devices: test sound: output stream failed"))?;
     let deadline =
         std::time::Instant::now() + Duration::from_millis(u64::from(TEST_TONE_MS) + 3000);
     while !done.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
+    let finished = done.load(Ordering::Acquire);
     // The last buffer is handed over before it is audible; let it drain.
     std::thread::sleep(Duration::from_millis(200));
+    if finished {
+        tracing::info!(
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "devices: test sound played"
+        );
+    } else {
+        tracing::warn!(
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "devices: test sound timed out before the tone was handed to the device"
+        );
+    }
     Ok(())
 }
 
@@ -425,12 +528,21 @@ pub fn open_input_stream<F>(
 where
     F: FnMut(&[f32]) + Send + 'static,
 {
-    let device = pick_audio_device(input, true)?;
+    let device = pick_audio_device(input, true)
+        .inspect_err(|err| tracing::warn!(%err, "devices: input stream: no input device"))?;
     let config = device
         .default_input_config()
-        .map_err(|e| audio_err("input config", e))?;
+        .map_err(|e| audio_err("input config", e))
+        .inspect_err(|err| tracing::warn!(%err, "devices: input stream: config failed"))?;
     let (sample_rate, channels) = (config.sample_rate(), config.channels());
-    let (stream, _) = open_input(&device, make_callback(sample_rate, channels))?;
+    let (stream, _) = open_input(&device, make_callback(sample_rate, channels))
+        .inspect_err(|err| tracing::warn!(%err, "devices: input stream failed to open"))?;
+    tracing::info!(
+        sample_rate,
+        channels,
+        device = %device_name(&device),
+        "devices: input stream opened"
+    );
     Ok(DeviceStream {
         _stream: stream,
         sample_rate,
@@ -449,12 +561,21 @@ pub fn open_output_stream<F>(
 where
     F: FnMut(&mut [f32]) + Send + 'static,
 {
-    let device = pick_audio_device(output, false)?;
+    let device = pick_audio_device(output, false)
+        .inspect_err(|err| tracing::warn!(%err, "devices: output stream: no output device"))?;
     let config = device
         .default_output_config()
-        .map_err(|e| audio_err("output config", e))?;
+        .map_err(|e| audio_err("output config", e))
+        .inspect_err(|err| tracing::warn!(%err, "devices: output stream: config failed"))?;
     let (sample_rate, channels) = (config.sample_rate(), config.channels());
-    let stream = open_output(&device, make_fill(sample_rate, channels))?;
+    let stream = open_output(&device, make_fill(sample_rate, channels))
+        .inspect_err(|err| tracing::warn!(%err, "devices: output stream failed to open"))?;
+    tracing::info!(
+        sample_rate,
+        channels,
+        device = %device_name(&device),
+        "devices: output stream opened"
+    );
     Ok(DeviceStream {
         _stream: stream,
         sample_rate,
@@ -486,17 +607,24 @@ impl MicLevelStream {
 /// Open `input` (default microphone when `None`) and report its level. Records nothing: the
 /// samples are reduced to RMS and peak and dropped.
 pub fn mic_level(input: Option<&str>) -> Result<MicLevelStream> {
-    let device = pick_audio_device(input, true)?;
+    let device = pick_audio_device(input, true)
+        .inspect_err(|err| tracing::warn!(%err, "devices: mic level: no input device"))?;
     let supported = device
         .default_input_config()
-        .map_err(|e| audio_err("input config", e))?;
+        .map_err(|e| audio_err("input config", e))
+        .inspect_err(|err| tracing::warn!(%err, "devices: mic level: config failed"))?;
     let mut meter = LevelMeter::new(supported.sample_rate(), supported.channels(), 50);
     let (tx, rx) = mpsc::channel();
     let (stream, _) = open_input(&device, move |samples| {
         for level in meter.push(samples) {
             let _ = tx.send(level);
         }
-    })?;
+    })
+    .inspect_err(|err| tracing::warn!(%err, "devices: mic level stream failed to open"))?;
+    tracing::info!(
+        device = %device_name(&device),
+        "devices: mic level meter opened"
+    );
     Ok(MicLevelStream {
         _stream: stream,
         rx,
@@ -506,8 +634,11 @@ pub fn mic_level(input: Option<&str>) -> Result<MicLevelStream> {
 /// Echo test: route `input` to `output` (defaults when `None`) for `duration`, with at most
 /// 200 ms of delay. Use headphones, or this howls. Makes a sound.
 pub fn loopback(input: Option<&str>, output: Option<&str>, duration: Duration) -> Result<()> {
-    let in_dev = pick_audio_device(input, true)?;
-    let out_dev = pick_audio_device(output, false)?;
+    let started = std::time::Instant::now();
+    let in_dev = pick_audio_device(input, true)
+        .inspect_err(|err| tracing::warn!(%err, "devices: loopback: no input device"))?;
+    let out_dev = pick_audio_device(output, false)
+        .inspect_err(|err| tracing::warn!(%err, "devices: loopback: no output device"))?;
     let in_cfg = in_dev
         .default_input_config()
         .map_err(|e| audio_err("input config", e))?;
@@ -528,12 +659,22 @@ pub fn loopback(input: Option<&str>, output: Option<&str>, duration: Duration) -
         if let Ok(mut f) = producer.lock() {
             f.push(&converted);
         }
-    })?;
+    })
+    .inspect_err(|err| tracing::warn!(%err, "devices: loopback: input stream failed"))?;
     let _speaker = open_output(&out_dev, move |buf| match fifo.lock() {
         Ok(mut f) => f.pop_into(buf),
         Err(_) => buf.fill(0.0),
-    })?;
+    })
+    .inspect_err(|err| tracing::warn!(%err, "devices: loopback: output stream failed"))?;
+    tracing::info!(
+        duration_ms = duration.as_millis() as u64,
+        "devices: loopback started"
+    );
     std::thread::sleep(duration);
+    tracing::info!(
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "devices: loopback finished"
+    );
     Ok(())
 }
 

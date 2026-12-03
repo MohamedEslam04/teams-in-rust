@@ -143,8 +143,15 @@ pub async fn channel_recordings(client: &Client) -> Result<Vec<Recording>> {
                 "{GRAPH}/teams/{}/channels?$select=id,displayName",
                 encode_path_segment(&team_id)
             );
-            let Ok(channels) = graph(client, "channels", Method::GET, &url, None).await else {
-                return Vec::new();
+            let channels = match graph(client, "channels", Method::GET, &url, None).await {
+                Ok(v) => v,
+                Err(e) => {
+                    tracing::debug!(
+                        err = %crate::api::err_kind(&e),
+                        "onedrive: team channels unreadable, skipped"
+                    );
+                    return Vec::new();
+                }
             };
             parse_named(&channels)
                 .into_iter()
@@ -160,7 +167,7 @@ pub async fn channel_recordings(client: &Client) -> Result<Vec<Recording>> {
     // A channel's two calls depend on each other; different channels do not.
     let mut out: Vec<Recording> = stream::iter(channels)
         .map(|(team_id, channel_id, place)| async move {
-            let folder = graph(
+            let folder = match graph(
                 client,
                 "files_folder",
                 Method::GET,
@@ -168,14 +175,29 @@ pub async fn channel_recordings(client: &Client) -> Result<Vec<Recording>> {
                 None,
             )
             .await
-            .ok()
-            .and_then(|v| parse_files_folder(&v));
+            {
+                Ok(v) => parse_files_folder(&v),
+                Err(e) => {
+                    tracing::debug!(
+                        err = %crate::api::err_kind(&e),
+                        "onedrive: channel files folder unreadable, skipped"
+                    );
+                    None
+                }
+            };
             let Some(folder) = folder else {
                 return Vec::new();
             };
-            list_recordings(client, &folder, &place)
-                .await
-                .unwrap_or_default()
+            match list_recordings(client, &folder, &place).await {
+                Ok(v) => v,
+                Err(e) => {
+                    tracing::debug!(
+                        err = %crate::api::err_kind(&e),
+                        "onedrive: channel recordings unreadable, skipped"
+                    );
+                    Vec::new()
+                }
+            }
         })
         .buffer_unordered(CRAWL_CONCURRENCY)
         .concat()

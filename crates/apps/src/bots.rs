@@ -612,8 +612,10 @@ async fn invoke(client: &Client, req: Request, what: &'static str) -> Result<Opt
         .request(req.method, &req.url, req.body.as_ref(), &[])
         .await?;
     if !(200..300).contains(&status) {
+        tracing::warn!(what, status, "apps: bot invoke refused");
         return Err(Error::status(what, status, &body));
     }
+    tracing::debug!(what, status, "apps: bot invoke answered");
     if body.trim().is_empty() {
         return Ok(None);
     }
@@ -675,7 +677,10 @@ pub enum QueryOutcome {
 /// An attachment's card, which the bot may send as an object or as a JSON string.
 fn card(v: &Value) -> Value {
     match v {
-        Value::String(s) => serde_json::from_str(s).unwrap_or_else(|_| v.clone()),
+        Value::String(s) => serde_json::from_str(s).unwrap_or_else(|err| {
+            tracing::debug!(%err, "apps: bot card is not JSON text, keeping it as a string");
+            v.clone()
+        }),
         other => other.clone(),
     }
 }
@@ -785,8 +790,10 @@ pub async fn query_extension(
         .request(req.method, &req.url, req.body.as_ref(), &[])
         .await?;
     if !(200..300).contains(&status) {
+        tracing::warn!(status, "apps: messaging extension query refused");
         return Err(Error::status("messaging extension query", status, &body));
     }
+    tracing::debug!(status, "apps: messaging extension query answered");
     if body.trim().is_empty() {
         return Ok(QueryOutcome::Empty);
     }

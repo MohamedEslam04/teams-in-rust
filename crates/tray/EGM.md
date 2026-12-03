@@ -38,7 +38,11 @@ IronTeams tray and desktop integration: a StatusNotifierItem (SNI) tray icon wit
 - Disk: writes or removes the autostart desktop entry and the macOS LaunchAgent plist (no `launchctl` call in code) [autostart.rs].
 - Windows registry: HKCU `...\Run` values written, deleted and read via `windows_sys` FFI [autostart.rs]. `idle_for` calls `GetLastInputInfo` and `GetTickCount` via `windows_sys` (Cargo enables `Win32_System_SystemInformation` and `Win32_UI_Input_KeyboardAndMouse` for it); on macOS it calls `CGEventSourceSecondsSinceLastEventType` from the CoreGraphics framework through `extern "C"` [idle.rs].
 - Reads env vars `XDG_CONFIG_HOME`, `HOME` and `WAYLAND_DISPLAY`; probes `/.flatpak-info`; embeds `packaging/io.github.mohamedeslam04.ironteams.desktop` at compile time [autostart.rs, lib.rs].
-- Logging (info): the idle source when it changes (`idle: input idle time source`, `source` = `wayland`, `dbus-screensaver`, `mutter` or `none`), the Wayland notification requested (notifier `version`, `input_only`), each `idled` and `resumed` event, and a warn when the watcher ends [idle.rs:note_source, wayland]. One global: the Wayland watcher's last idle state (`static INPUT`, a `Mutex`) and its start-once guard [idle.rs:wayland], plus the last logged source [idle.rs:note_source].
+- Logging (info; also see the Logging section below): the idle source when it changes (`idle: input idle time source`, `source` = `wayland`, `dbus-screensaver`, `mutter` or `none`), the Wayland notification requested (notifier `version`, `input_only`), each `idled` and `resumed` event, and a warn when the watcher ends [idle.rs:note_source, wayland]. One global: the Wayland watcher's last idle state (`static INPUT`, a `Mutex`) and its start-once guard [idle.rs:wayland], plus the last logged source [idle.rs:note_source].
+
+## Logging
+- Besides the idle lines above, `tray:` / `autostart:` / `screen:` lines. INFO: the tray registered or not (with the reason), stopped, autostart entry written or removed. DEBUG: unread count, mute and focus checkmarks, menu clicks, screen-lock probes that found no service. WARN: tray thread or runtime that could not start, no session bus for the launcher badge, a launcher badge or icon update that failed or was dropped, nobody listening for tray events, an autostart entry that could not be written, removed or read. On Windows and macOS a missing StatusNotifier tray is INFO, not WARN.
+- Privacy: counts and error kinds only; never the unread messages or any path of the user.
 
 ## Verification
 - Run: `cargo test -p tray`

@@ -117,7 +117,12 @@ pub async fn followed_sites(client: &Client) -> Result<Vec<Site>> {
             .as_array()
             .map(|a| a.iter().filter_map(parse_site).collect())
             .unwrap_or_default()),
-        Err(e) if is_status(&e, 403) => team_sites(client).await,
+        Err(e) if is_status(&e, 403) => {
+            tracing::info!(
+                "onedrive: followed sites refused (403), using the sites of joined teams"
+            );
+            team_sites(client).await
+        }
         Err(e) => Err(e),
     }
 }
@@ -140,8 +145,12 @@ async fn team_sites(client: &Client) -> Result<Vec<Site>> {
     {
         let url = format!("{GRAPH}/groups/{id}/sites/root?$select=id,displayName,webUrl");
         // A team without a site (or one we cannot read) is skipped, not fatal.
-        if let Ok(v) = graph(client, "team_site", Method::GET, &url, None).await {
-            out.extend(parse_site(&v));
+        match graph(client, "team_site", Method::GET, &url, None).await {
+            Ok(v) => out.extend(parse_site(&v)),
+            Err(e) => tracing::debug!(
+                err = %crate::api::err_kind(&e),
+                "onedrive: team has no readable site, skipped"
+            ),
         }
     }
     Ok(out)

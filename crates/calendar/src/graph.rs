@@ -24,6 +24,25 @@ pub(crate) fn enc(s: &str) -> String {
     out
 }
 
+/// What failed, for a log line: the call and HTTP status or the error kind, never the message
+/// (a Graph answer can name a subject, an address or a file).
+pub(crate) fn err_kind(e: &Error) -> String {
+    match e {
+        Error::Status {
+            context, status, ..
+        } => format!("{context} HTTP {status}"),
+        Error::Http(_) => "http".to_owned(),
+        Error::Protocol(_) => "protocol".to_owned(),
+        _ => "other".to_owned(),
+    }
+}
+
+/// The last 6 characters of an id, for log lines (ids are never logged whole).
+pub(crate) fn short_id(id: &str) -> &str {
+    let skip = id.chars().count().saturating_sub(6);
+    id.char_indices().nth(skip).map_or(id, |(i, _)| &id[i..])
+}
+
 /// Raw response of a Graph or Outlook call, so a caller can look at the status itself.
 pub(crate) async fn send_raw(
     client: &Client,

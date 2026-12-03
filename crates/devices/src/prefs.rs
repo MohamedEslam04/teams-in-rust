@@ -37,17 +37,38 @@ impl DevicePrefs {
     /// (the caller then falls back to the default device).
     pub fn find_microphone<'a>(&self, inputs: &'a [AudioDevice]) -> Option<&'a AudioDevice> {
         let wanted = self.microphone.as_deref()?;
-        find_by_name(inputs, wanted, |d| vec![&d.id, &d.name])
+        let found = find_by_name(inputs, wanted, |d| vec![&d.id, &d.name]);
+        if found.is_none() {
+            tracing::warn!(
+                wanted,
+                "devices: chosen microphone not found, using the default"
+            );
+        }
+        found
     }
 
     pub fn find_speaker<'a>(&self, outputs: &'a [AudioDevice]) -> Option<&'a AudioDevice> {
         let wanted = self.speaker.as_deref()?;
-        find_by_name(outputs, wanted, |d| vec![&d.id, &d.name])
+        let found = find_by_name(outputs, wanted, |d| vec![&d.id, &d.name]);
+        if found.is_none() {
+            tracing::warn!(
+                wanted,
+                "devices: chosen speaker not found, using the default"
+            );
+        }
+        found
     }
 
     pub fn find_camera<'a>(&self, cameras: &'a [Camera]) -> Option<&'a Camera> {
         let wanted = self.camera.as_deref()?;
-        find_by_name(cameras, wanted, |c| vec![&c.bus, &c.path, &c.name])
+        let found = find_by_name(cameras, wanted, |c| vec![&c.bus, &c.path, &c.name]);
+        if found.is_none() {
+            tracing::warn!(
+                wanted,
+                "devices: chosen camera not found, using the default"
+            );
+        }
+        found
     }
 }
 

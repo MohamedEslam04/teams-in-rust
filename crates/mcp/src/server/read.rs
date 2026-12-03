@@ -305,7 +305,10 @@ impl Server {
                         })
                         .map(|m| format!("  {}", message_line(m, me, shared))),
                 ),
-                Err(e) => out.push(format!("  (could not read: {e})")),
+                Err(e) => {
+                    tracing::debug!(err = %e, "mcp: catch_up could not read a conversation");
+                    out.push(format!("  (could not read: {e})"));
+                }
             }
         }
         if convs.len() > 10 {
@@ -431,7 +434,12 @@ impl Server {
             return Ok("Nobody found.".into());
         }
         let mris: Vec<String> = found.iter().map(|f| f.mri.clone()).collect();
-        let presence = self.gw.presence(&permit, &mris).await.unwrap_or_default();
+        let presence = self
+            .gw
+            .presence(&permit, &mris)
+            .await
+            .inspect_err(|err| tracing::warn!(%err, "mcp: presence lookup failed, showing none"))
+            .unwrap_or_default();
         Ok(found
             .iter()
             .map(|f| {

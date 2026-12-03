@@ -33,9 +33,14 @@ pub struct Attachment {
 impl Attachment {
     /// The file's bytes when they came with the attachment.
     pub fn bytes(&self) -> Option<Vec<u8>> {
-        base64::engine::general_purpose::STANDARD
-            .decode(self.content_bytes.as_deref()?)
-            .ok()
+        let encoded = self.content_bytes.as_deref()?;
+        match base64::engine::general_purpose::STANDARD.decode(encoded) {
+            Ok(bytes) => Some(bytes),
+            Err(err) => {
+                tracing::warn!(%err, len = encoded.len(), "calendar: attachment content is not valid base64");
+                None
+            }
+        }
     }
 }
 
@@ -188,8 +193,12 @@ pub async fn event_detail(client: &Client, id: &str) -> Result<EventDetail> {
         && let Some(master_id) = d.event.series_master_id.clone()
     {
         // Without the master the occurrence is shown as it came.
-        if let Ok(master) = fetch_detail(client, &master_id).await {
-            d.fill_from_master(master);
+        match fetch_detail(client, &master_id).await {
+            Ok(master) => d.fill_from_master(master),
+            Err(e) => tracing::warn!(
+                err = %crate::graph::err_kind(&e),
+                "calendar: series master of an occurrence unreadable, showing the occurrence as is"
+            ),
         }
     }
     Ok(d)

@@ -51,6 +51,10 @@ impl Capture {
             .extend_from_slice(&mono[..mono.len().min(room)]);
         if self.is_full() {
             self.paused = true;
+            tracing::info!(
+                max_s = self.max_samples / SAMPLE_RATE as usize,
+                "voice: recording reached the length cap and paused"
+            );
         }
     }
 
@@ -142,13 +146,19 @@ impl Recorder {
                 }
             }
         });
-        let ready = ready_rx
-            .recv()
-            .unwrap_or_else(|_| Err(Error::Audio("the recording thread ended".into())));
-        if let Err(e) = ready {
+        let ready = ready_rx.recv().unwrap_or_else(|_| {
+            tracing::warn!("voice: the recording thread ended before it reported");
+            Err(Error::Audio("the recording thread ended".into()))
+        });
+        if let Err(err) = ready {
+            tracing::warn!(%err, "voice: recording failed to start");
             let _ = thread.join();
-            return Err(e);
+            return Err(err);
         }
+        tracing::info!(
+            default_device = input_device.is_none(),
+            "voice: recording started"
+        );
         Ok(Self {
             capture,
             stop: Some(stop_tx),
@@ -159,11 +169,13 @@ impl Recorder {
     /// Stop appending samples. The microphone stays open so [`Recorder::resume`] is instant.
     pub fn pause(&self) {
         locked(&self.capture).pause();
+        tracing::debug!("voice: recording paused");
     }
 
     /// Continue after [`Recorder::pause`]. Does nothing once [`MAX_DURATION`] is reached.
     pub fn resume(&self) {
         locked(&self.capture).resume();
+        tracing::debug!("voice: recording resumed");
     }
 
     /// Paused by [`Recorder::pause`] or by reaching [`MAX_DURATION`].
@@ -198,11 +210,22 @@ impl Recorder {
     /// Stop and return everything recorded.
     pub fn finish(mut self) -> Result<Clip> {
         self.close_stream();
-        Ok(locked(&self.capture).clip())
+        let clip = locked(&self.capture).clip();
+        tracing::info!(
+            duration_ms = clip.duration().as_millis() as u64,
+            samples = clip.samples.len(),
+            "voice: recording finished"
+        );
+        Ok(clip)
     }
 
     /// Stop and throw the recording away.
-    pub fn cancel(self) {}
+    pub fn cancel(self) {
+        tracing::info!(
+            elapsed_ms = self.elapsed().as_millis() as u64,
+            "voice: recording cancelled"
+        );
+    }
 
     fn close_stream(&mut self) {
         drop(self.stop.take());

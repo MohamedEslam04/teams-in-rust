@@ -182,6 +182,14 @@ fn date_time_ms(v: &Value, key: &str) -> Option<i64> {
     crate::tz::date_time_zone_ms(v.get(key)?)
 }
 
+/// The time zone name of `v[key]` for a log line (a zone name is not personal data).
+fn zone_name<'a>(v: &'a Value, key: &str) -> &'a str {
+    v.get(key)
+        .and_then(|t| t.get("timeZone"))
+        .and_then(Value::as_str)
+        .unwrap_or("none")
+}
+
 fn parse_attendee(a: &Value) -> Attendee {
     let addr = a.get("emailAddress").unwrap_or(&Value::Null);
     Attendee {
@@ -214,8 +222,22 @@ fn reminder_minutes(v: &Value) -> Option<u32> {
 /// Parses one Graph event. `None` when it has no id.
 pub(crate) fn parse_event(v: &Value) -> Option<Event> {
     let id = opt_str(v, "id")?;
-    let start_ms = date_time_ms(v, "start").unwrap_or(0);
-    let end_ms = date_time_ms(v, "end").unwrap_or(start_ms);
+    let start_ms = date_time_ms(v, "start").unwrap_or_else(|| {
+        tracing::warn!(
+            id = %crate::graph::short_id(&id),
+            zone = zone_name(v, "start"),
+            "calendar: event start is missing or unreadable, using 0"
+        );
+        0
+    });
+    let end_ms = date_time_ms(v, "end").unwrap_or_else(|| {
+        tracing::warn!(
+            id = %crate::graph::short_id(&id),
+            zone = zone_name(v, "end"),
+            "calendar: event end is missing or unreadable, using its start"
+        );
+        start_ms
+    });
     let organizer = v
         .get("organizer")
         .and_then(|o| o.get("emailAddress"))
@@ -277,10 +299,18 @@ pub(crate) fn parse_event(v: &Value) -> Option<Event> {
 /// Parses the events of a calendarView page (`{"value": [...]}`). Items without an id are
 /// skipped.
 pub fn parse_events(page: &Value) -> Vec<Event> {
-    page.get("value")
-        .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(parse_event).collect())
-        .unwrap_or_default()
+    let Some(items) = page.get("value").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let events: Vec<Event> = items.iter().filter_map(parse_event).collect();
+    if events.len() < items.len() {
+        tracing::warn!(
+            skipped = items.len() - events.len(),
+            total = items.len(),
+            "calendar: events without an id skipped"
+        );
+    }
+    events
 }
 
 /// `@odata.nextLink` of a page, when there are more.

@@ -35,6 +35,13 @@ fn revoked() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
     REVOKED.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The last six characters of an id or account label, for log lines: enough to tell accounts
+/// apart, too little to name one.
+pub(crate) fn short(id: &str) -> String {
+    let tail: Vec<char> = id.chars().rev().take(6).collect();
+    tail.into_iter().rev().collect()
+}
+
 /// Whether the tokens of this account label were removed in this process.
 pub fn tokens_revoked(label: &str) -> bool {
     revoked().contains(label)
@@ -454,6 +461,7 @@ impl Config {
             return Err(Error::Account(format!("account {label:?} already exists")));
         }
         self.accounts.push(Account::fresh(label));
+        tracing::info!(acct = %short(label), accounts = self.accounts.len(), "session: account added");
         Ok(self.accounts.last().expect("just pushed"))
     }
 
@@ -468,6 +476,7 @@ impl Config {
             a.last_used_ms = Some(now_ms());
         }
         self.load_active(label);
+        tracing::info!(acct = %short(label), "session: account switched");
         Ok(())
     }
 
@@ -492,6 +501,11 @@ impl Config {
                 .expect("at least one usable account");
             self.load_active(&next);
         }
+        tracing::info!(
+            acct = %short(label),
+            accounts = self.accounts.len(),
+            "session: account removed from the config"
+        );
         Ok(())
     }
 
@@ -528,6 +542,11 @@ impl Config {
         self.sync_active();
         self.tenant = tenant.into();
         self.sync_active();
+        tracing::info!(
+            acct = %short(&self.account),
+            tenant = %short(tenant),
+            "session: organization switched"
+        );
         Ok(())
     }
 
@@ -635,17 +654,29 @@ impl Paths {
     pub fn load_config(&self) -> Result<Config> {
         match std::fs::read_to_string(self.config_path()) {
             Ok(s) => {
-                let mut c: Config = serde_json::from_str(&s)?;
+                // Only the category: the message can quote a value of the file.
+                let mut c: Config = serde_json::from_str(&s).inspect_err(|err| {
+                    tracing::warn!(
+                        category = ?err.classify(),
+                        line = err.line(),
+                        column = err.column(),
+                        "session: config.json could not be parsed"
+                    );
+                })?;
                 c.normalize();
                 Ok(c)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                tracing::info!("session: no config.json yet, creating the defaults");
                 let mut c = Config::default();
                 c.normalize();
                 self.save_config(&c)?;
                 Ok(c)
             }
-            Err(e) => Err(e.into()),
+            Err(e) => {
+                tracing::warn!(err = %e, "session: config.json could not be read");
+                Err(e.into())
+            }
         }
     }
 
@@ -681,6 +712,15 @@ impl Paths {
 
     /// Saves the config atomically, after copying the legacy fields into the active account.
     pub fn save_config(&self, c: &Config) -> Result<()> {
+        let saved = self.write_config(c);
+        match &saved {
+            Ok(()) => tracing::debug!("session: config.json saved"),
+            Err(err) => tracing::warn!(%err, "session: saving config.json failed"),
+        }
+        saved
+    }
+
+    fn write_config(&self, c: &Config) -> Result<()> {
         let mut c = c.clone();
         c.sync_active();
         std::fs::create_dir_all(&self.config_dir)?;
@@ -707,20 +747,36 @@ struct ServiceEntries(&'static str);
 
 impl TokenStore for ServiceEntries {
     fn get(&self, key: &str) -> Result<Option<String>> {
-        match keyring::Entry::new(self.0, key)?.get_password() {
+        let entry = keyring::Entry::new(self.0, key).inspect_err(|err| {
+            tracing::warn!(%err, service = self.0, "session: keyring entry could not be opened");
+        })?;
+        match entry.get_password() {
             Ok(t) => Ok(Some(t)),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(e.into()),
+            Err(e) => {
+                tracing::warn!(err = %e, service = self.0, "session: keyring read failed");
+                Err(e.into())
+            }
         }
     }
     fn set(&self, key: &str, token: &str) -> Result<()> {
-        keyring::Entry::new(self.0, key)?.set_password(token)?;
+        keyring::Entry::new(self.0, key)
+            .and_then(|entry| entry.set_password(token))
+            .inspect_err(|err| {
+                tracing::warn!(%err, service = self.0, "session: keyring write failed");
+            })?;
         Ok(())
     }
     fn delete(&self, key: &str) -> Result<()> {
-        match keyring::Entry::new(self.0, key)?.delete_credential() {
+        let entry = keyring::Entry::new(self.0, key).inspect_err(|err| {
+            tracing::warn!(%err, service = self.0, "session: keyring entry could not be opened");
+        })?;
+        match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(e.into()),
+            Err(e) => {
+                tracing::warn!(err = %e, service = self.0, "session: keyring delete failed");
+                Err(e.into())
+            }
         }
     }
 }
@@ -744,19 +800,32 @@ impl TokenStore for Migrating<'_> {
         };
         // Only drop the old entry once the new one is safely written.
         if self.new.set(key, &t).is_ok() {
-            let _ = self.old.delete(key);
+            tracing::info!(
+                "session: a sign-in from the old keyring service was moved to the new one"
+            );
+            if let Err(err) = self.old.delete(key) {
+                tracing::warn!(%err, "session: the old keyring entry could not be removed after the move");
+            }
+        } else {
+            tracing::warn!(
+                "session: moving a sign-in from the old keyring service failed, using it as is"
+            );
         }
         Ok(Some(t))
     }
     fn set(&self, key: &str, token: &str) -> Result<()> {
         self.new.set(key, token)?;
         // A stale old entry would only come back after a sign-out.
-        let _ = self.old.delete(key);
+        if let Err(err) = self.old.delete(key) {
+            tracing::debug!(%err, "session: the old keyring entry could not be removed");
+        }
         Ok(())
     }
     fn delete(&self, key: &str) -> Result<()> {
         self.new.delete(key)?;
-        let _ = self.old.delete(key);
+        if let Err(err) = self.old.delete(key) {
+            tracing::debug!(%err, "session: the old keyring entry could not be removed");
+        }
         Ok(())
     }
 }
@@ -848,7 +917,14 @@ impl<S: TokenStore + ?Sized> TokenStore for Chunked<'_, S> {
             match self.inner.get(&Self::part_key(key, i))? {
                 Some(part) => token.push_str(&part),
                 // A part went missing: the token is unusable, as if there were none.
-                None => return Ok(None),
+                None => {
+                    tracing::warn!(
+                        part = i,
+                        parts = n,
+                        "session: a part of a split keyring token is missing, treating it as no sign-in"
+                    );
+                    return Ok(None);
+                }
             }
         }
         Ok(Some(token))
@@ -862,6 +938,10 @@ impl<S: TokenStore + ?Sized> TokenStore for Chunked<'_, S> {
         }
         let chars: Vec<char> = token.chars().collect();
         let parts: Vec<String> = chars.chunks(self.max).map(|c| c.iter().collect()).collect();
+        tracing::debug!(
+            parts = parts.len(),
+            "session: splitting a long token over several keyring entries"
+        );
         for (i, part) in parts.iter().enumerate() {
             self.inner.set(&Self::part_key(key, i), part)?;
         }
@@ -945,6 +1025,11 @@ pub fn forget_account_tokens(store: &dyn TokenStore, account: &Account) -> Resul
         ))?;
     }
     drop(gone);
+    tracing::info!(
+        acct = %short(&account.label),
+        tenants = account.orgs.len() + 1,
+        "session: the tokens of an account were removed"
+    );
     Ok(())
 }
 
@@ -1002,9 +1087,18 @@ pub fn stored_session_in(
     let own = token_key(&c.account, &c.tenant, home);
     let token = match store.get(&own)? {
         Some(t) => Some(t),
-        None if own != c.account => store.get(&c.account)?,
+        None if own != c.account => {
+            tracing::debug!(
+                acct = %short(&c.account),
+                "session: no token for this organization yet, starting from the home token"
+            );
+            store.get(&c.account)?
+        }
         None => None,
     };
+    if token.is_none() {
+        tracing::info!(acct = %short(&c.account), "session: no saved sign-in for the account");
+    }
     Ok(token.map(|rt| teams_proto::Session {
         tenant: c.tenant.clone(),
         refresh_token: rt,
@@ -1037,6 +1131,10 @@ pub fn persist_session_in(
     // (and deletes what was written).
     let gone = revoked();
     if gone.contains(&c.account) {
+        tracing::debug!(
+            acct = %short(&c.account),
+            "session: token not saved, the account was signed out in this run"
+        );
         return Ok(());
     }
     let r = save_token_in(
@@ -1047,6 +1145,14 @@ pub fn persist_session_in(
         &s.refresh_token,
     );
     drop(gone);
+    match &r {
+        Ok(()) => tracing::debug!(acct = %short(&c.account), "session: refresh token saved"),
+        Err(err) => tracing::warn!(
+            %err,
+            acct = %short(&c.account),
+            "session: saving the refresh token failed"
+        ),
+    }
     r
 }
 

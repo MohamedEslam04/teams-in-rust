@@ -2,7 +2,7 @@
 //! shortcuts, versions and preview.
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ use teams_proto::files::{SIMPLE_UPLOAD_MAX, encode_path_segment};
 use teams_proto::time::parse_iso_ms;
 use teams_proto::{Client, Error, Result};
 
-use crate::api::{ItemRef, graph, graph_raw};
+use crate::api::{ItemRef, err_kind, graph, graph_raw};
 use crate::browse::{children_of, my_drive};
 use crate::model::{DriveItem, parse_item};
 use crate::package::{DocKind, zip_bytes};
@@ -199,6 +199,36 @@ pub async fn upload_file(
     name: &str,
     data: Vec<u8>,
 ) -> Result<DriveItem> {
+    let bytes = data.len();
+    let started = Instant::now();
+    tracing::info!(
+        bytes,
+        session = bytes > SIMPLE_UPLOAD_MAX,
+        "onedrive: upload started"
+    );
+    let result = upload_file_inner(client, parent, name, data).await;
+    match &result {
+        Ok(_) => tracing::info!(
+            bytes,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "onedrive: upload ok"
+        ),
+        Err(e) => tracing::warn!(
+            bytes,
+            err = %err_kind(e),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "onedrive: upload failed"
+        ),
+    }
+    result
+}
+
+async fn upload_file_inner(
+    client: &Client,
+    parent: &ItemRef,
+    name: &str,
+    data: Vec<u8>,
+) -> Result<DriveItem> {
     let stored = if data.len() <= SIMPLE_UPLOAD_MAX {
         client
             .put_bytes(&upload_url(parent, name), data, None)
@@ -239,6 +269,30 @@ pub async fn upload_folder(
     parent: &ItemRef,
     local: &Path,
 ) -> Result<FolderUpload> {
+    let started = Instant::now();
+    tracing::info!("onedrive: folder upload started");
+    let result = upload_folder_inner(client, parent, local).await;
+    match &result {
+        Ok(r) => tracing::info!(
+            folders = r.folders,
+            files = r.files,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "onedrive: folder upload ok"
+        ),
+        Err(e) => tracing::warn!(
+            err = %err_kind(e),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "onedrive: folder upload failed"
+        ),
+    }
+    result
+}
+
+async fn upload_folder_inner(
+    client: &Client,
+    parent: &ItemRef,
+    local: &Path,
+) -> Result<FolderUpload> {
     let name = local
         .file_name()
         .and_then(|n| n.to_str())
@@ -267,7 +321,12 @@ pub async fn upload_folder(
                 stack.push((path, ItemRef::from(&sub)));
             } else if kind.is_file() {
                 let data = std::fs::read(&path).map_err(|e| io_err(&path, e))?;
-                upload_file(client, &remote, &n, data).await?;
+                // Per file at debug: a folder can hold thousands.
+                tracing::debug!(
+                    bytes = data.len(),
+                    "onedrive: uploading a file of the folder"
+                );
+                upload_file_inner(client, &remote, &n, data).await?;
                 report.files += 1;
             }
         }
@@ -333,6 +392,29 @@ pub async fn copy_to(
     dest: &ItemRef,
     new_name: Option<&str>,
 ) -> Result<DriveItem> {
+    let started = Instant::now();
+    tracing::info!("onedrive: copy started");
+    let result = copy_to_inner(client, item, dest, new_name).await;
+    match &result {
+        Ok(_) => tracing::info!(
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "onedrive: copy ok"
+        ),
+        Err(e) => tracing::warn!(
+            err = %err_kind(e),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "onedrive: copy failed"
+        ),
+    }
+    result
+}
+
+async fn copy_to_inner(
+    client: &Client,
+    item: &ItemRef,
+    dest: &ItemRef,
+    new_name: Option<&str>,
+) -> Result<DriveItem> {
     let (dest_drive, dest_id) = resolve(client, dest).await?;
     let r = graph_raw(
         client,
@@ -367,7 +449,13 @@ pub async fn copy_to(
             .get("location")
             .and_then(|h| h.to_str().ok())
             .map(str::to_owned);
-        let text = resp.text().await.unwrap_or_default();
+        let text = match resp.text().await {
+            Ok(t) => t,
+            Err(e) => {
+                tracing::warn!(err = %e.without_url(), "onedrive: copy monitor body unreadable");
+                String::new()
+            }
+        };
         match parse_monitor(status, location.as_deref(), &text) {
             Monitor::Done(id) => {
                 let new = ItemRef::new(&dest_drive, &id);
@@ -390,6 +478,28 @@ pub async fn delete(client: &Client, item: &ItemRef) -> Result<()> {
 
 /// Downloads a file, or a folder as a zip built on the client.
 pub async fn download(client: &Client, item: &DriveItem) -> Result<Vec<u8>> {
+    let started = Instant::now();
+    let folder = item.is_folder;
+    tracing::info!(folder, size = item.size, "onedrive: download started");
+    let result = download_inner(client, item).await;
+    match &result {
+        Ok(data) => tracing::info!(
+            folder,
+            bytes = data.len(),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "onedrive: download ok"
+        ),
+        Err(e) => tracing::warn!(
+            folder,
+            err = %err_kind(e),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "onedrive: download failed"
+        ),
+    }
+    result
+}
+
+async fn download_inner(client: &Client, item: &DriveItem) -> Result<Vec<u8>> {
     if !item.is_folder {
         return download_file(client, &ItemRef::from(item)).await;
     }

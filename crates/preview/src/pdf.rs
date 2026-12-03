@@ -43,6 +43,12 @@ impl Rgba {
         w.write_image_data(&self.pixels)
             .map_err(std::io::Error::other)?;
         w.finish().map_err(std::io::Error::other)?;
+        tracing::debug!(
+            width = self.width,
+            height = self.height,
+            bytes = out.len(),
+            "preview: encoded page as png"
+        );
         Ok(out)
     }
 }
@@ -56,19 +62,36 @@ impl Document {
     /// Opens a PDF from its bytes. A PDF encrypted with an empty user password (common for
     /// "no printing" restrictions) opens; one that needs a password does not.
     pub fn open(bytes: Vec<u8>) -> Result<Document> {
-        let pdf = Pdf::new(bytes).map_err(|e| match e {
-            LoadPdfError::Decryption(DecryptionError::PasswordProtected) => {
-                Error::PasswordProtected
-            }
-            LoadPdfError::Decryption(_) => Error::Encrypted,
-            LoadPdfError::Invalid => Error::Invalid,
+        let len = bytes.len();
+        let started = std::time::Instant::now();
+        let pdf = Pdf::new(bytes).map_err(|e| {
+            let err = match e {
+                LoadPdfError::Decryption(DecryptionError::PasswordProtected) => {
+                    Error::PasswordProtected
+                }
+                LoadPdfError::Decryption(_) => Error::Encrypted,
+                LoadPdfError::Invalid => Error::Invalid,
+            };
+            tracing::warn!(%err, bytes = len, "preview: could not open pdf");
+            err
         })?;
+        tracing::info!(
+            pages = pdf.pages().len(),
+            bytes = len,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "preview: opened pdf"
+        );
         Ok(Document { pdf })
     }
 
     /// Opens a PDF file.
     pub fn open_path(path: &Path) -> Result<Document> {
-        Document::open(std::fs::read(path)?)
+        let bytes = std::fs::read(path).map_err(|err| {
+            // The kind only: the message names the path, which can be a user's file.
+            tracing::warn!(kind = ?err.kind(), "preview: could not read pdf file");
+            err
+        })?;
+        Document::open(bytes)
     }
 
     pub fn page_count(&self) -> usize {
@@ -93,8 +116,11 @@ impl Document {
     /// [`MAX_SIDE`] pixels tall and correspondingly narrower.
     pub fn render_page(&self, page: usize, width: u32) -> Result<Rgba> {
         if !(1..=MAX_SIDE).contains(&width) {
+            tracing::debug!(width, "preview: refused page width out of range");
             return Err(Error::BadWidth { width });
         }
+        let started = std::time::Instant::now();
+        let page_no = page;
         let page = self.page(page)?;
         let (pw, ph) = page.render_dimensions();
         let (pw, ph) = (pw.max(1.0) as f64, ph.max(1.0) as f64);
@@ -128,6 +154,13 @@ impl Document {
                 target_init: TargetInit::Clear(WHITE),
                 ..Default::default()
             },
+        );
+        tracing::debug!(
+            page = page_no,
+            width = w,
+            height = h,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "preview: rendered pdf page"
         );
         Ok(Rgba {
             width: w.into(),

@@ -14,25 +14,42 @@ use std::process::Command;
 /// `pactl` with a plain-C locale; its standard output, or `None` when it is missing, cannot reach
 /// a server or fails.
 fn pactl(args: &[&str]) -> Option<String> {
-    let out = Command::new("pactl")
-        .args(args)
-        .env("LC_ALL", "C")
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    let out = match Command::new("pactl").args(args).env("LC_ALL", "C").output() {
+        Ok(out) => out,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            tracing::debug!("devices: pactl is not installed, no sound server listing");
+            return None;
+        }
+        Err(err) => {
+            tracing::warn!(%err, "devices: pactl could not be run");
+            return None;
+        }
+    };
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        tracing::warn!(
+            status = %out.status,
+            stderr = %stderr.trim(),
+            "devices: pactl failed, no sound server listing"
+        );
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// The server's sinks (`input` false) or sources, `None` when no server answers (the ALSA list
 /// is used then).
 pub(crate) fn list(input: bool) -> Option<Vec<AudioDevice>> {
-    let nodes = parse_nodes(&pactl(&[
+    let json = pactl(&[
         "-f",
         "json",
         "list",
         if input { "sources" } else { "sinks" },
-    ])?)?;
+    ])?;
+    let Some(nodes) = parse_nodes(&json) else {
+        tracing::warn!(input, "devices: pactl listing could not be parsed");
+        return None;
+    };
     let default = pactl(&[if input {
         "get-default-source"
     } else {

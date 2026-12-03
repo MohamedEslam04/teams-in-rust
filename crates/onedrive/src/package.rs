@@ -122,7 +122,10 @@ fn package(parts: Vec<(&str, Vec<u8>)>) -> Vec<u8> {
     let entries: Vec<(String, Vec<u8>)> =
         parts.into_iter().map(|(p, d)| (p.to_owned(), d)).collect();
     // Writing to memory with fixed names cannot fail.
-    zip_bytes(&entries).unwrap_or_default()
+    zip_bytes(&entries).unwrap_or_else(|_| {
+        tracing::warn!("onedrive: packaging a blank document failed, using an empty file");
+        Vec::new()
+    })
 }
 
 fn docx() -> Vec<u8> {

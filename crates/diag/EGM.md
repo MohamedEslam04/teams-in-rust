@@ -29,7 +29,11 @@ IronTeams diagnostics: a "Report a problem" feature that writes a local `.tar.gz
 - Reads `<config_dir>/config.json`, `<data_dir>/logs/*`, caller-supplied log files and the two OS release files [bundle.rs].
 - Reads env vars via `compat` (`XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`, `IRONTEAMS_RENDERER`, `IRONTEAMS_LOG`, `LANG` values; `WAYLAND_DISPLAY`, `DISPLAY`, `FLATPAK_ID`, `IRONTEAMS_HOME`, `IRONTEAMS_DEMO` presence only) [bundle.rs:system_info].
 - Reads the local clock and user directories; compiles regexes once in a `LazyLock` [bundle.rs, redact.rs:RULES].
-- No network, no keyring, no logging.
+- No network, no keyring; logs through `tracing` (see Logging).
+
+## Logging
+- `tracing`, messages prefixed `diag:`. INFO: report written (path, bytes, counts, `elapsed_ms`). WARN: report failed (io or JSON error, which carry no content), log folder unreadable. DEBUG: `/etc/os-release` or kernel release unreadable.
+- Privacy: the bundle text still goes through `redact`; log lines never carry config values or log contents.
 
 ## Verification
 - Run: `cargo test -p diag`

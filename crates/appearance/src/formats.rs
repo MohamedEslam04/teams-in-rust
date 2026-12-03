@@ -25,7 +25,15 @@ pub fn set(date: DateFormat, time: TimeFormat) {
 
 /// Sets the time zone from an IANA name; none, or a name that is not one, follows the system.
 pub fn set_time_zone(name: Option<&str>) {
-    let zone = name.and_then(|n| n.trim().parse::<Tz>().ok());
+    let zone = name.and_then(|n| {
+        n.trim().parse::<Tz>().ok().or_else(|| {
+            tracing::warn!(
+                name = n,
+                "appearance: unknown time zone name, following the system"
+            );
+            None
+        })
+    });
     *ZONE.write().unwrap_or_else(|e| e.into_inner()) = zone;
 }
 

@@ -10,8 +10,12 @@ use std::path::{Path, PathBuf};
 
 /// `/dev/video*` nodes under `dev_dir`, sorted by number.
 fn video_nodes(dev_dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dev_dir) else {
-        return Vec::new();
+    let entries = match std::fs::read_dir(dev_dir) {
+        Ok(entries) => entries,
+        Err(err) => {
+            tracing::warn!(%err, "devices: cannot read the device directory, no cameras");
+            return Vec::new();
+        }
     };
     let mut nodes: Vec<(u32, PathBuf)> = entries
         .filter_map(|e| {
@@ -88,7 +92,14 @@ fn enumerate(
         .into_iter()
         .filter_map(|path| match probe(&path) {
             Ok(camera) => camera,
-            Err(_) => sysfs_camera(sys_dir, dev_dir, path.file_name()?.to_str()?),
+            Err(err) => {
+                tracing::warn!(
+                    %err,
+                    node = %path.display(),
+                    "devices: camera node cannot be probed, falling back to sysfs (no format list)"
+                );
+                sysfs_camera(sys_dir, dev_dir, path.file_name()?.to_str()?)
+            }
         })
         .collect()
 }
@@ -182,11 +193,42 @@ fn frame_sizes(fd: i32, pixel_format: u32) -> Vec<(u32, u32)> {
 
 /// Capture-capable cameras, in `/dev/video` order.
 pub fn cameras() -> crate::Result<Vec<Camera>> {
-    Ok(enumerate(
+    let started = std::time::Instant::now();
+    let found = enumerate(
         Path::new("/dev"),
         Path::new("/sys/class/video4linux"),
         probe,
-    ))
+    );
+    note_listing(&found, started.elapsed());
+    Ok(found)
+}
+
+/// The camera names of the last listing; a listing that differs is logged at info, an
+/// identical one at debug.
+static LAST_LISTING: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+
+fn note_listing(found: &[Camera], elapsed: std::time::Duration) {
+    let names: Vec<String> = found.iter().map(|c| c.name.clone()).collect();
+    let changed = match LAST_LISTING.lock() {
+        Ok(mut last) => {
+            let changed = last.as_ref() != Some(&names);
+            *last = Some(names.clone());
+            changed
+        }
+        Err(_) => true,
+    };
+    let count = found.len();
+    let elapsed_ms = elapsed.as_millis() as u64;
+    if changed {
+        tracing::info!(
+            count,
+            cameras = %names.join(", "),
+            elapsed_ms,
+            "devices: cameras listed (new or changed)"
+        );
+    } else {
+        tracing::debug!(count, elapsed_ms, "devices: cameras listed");
+    }
 }
 
 /// V4L2 ABI (linux/videodev2.h), declared here so no system library or bindings crate is needed.

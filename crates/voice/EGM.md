@@ -32,8 +32,12 @@ IronTeams voice messages with no UI and no network: microphone recording, AAC-in
 - Spawns ffmpeg (`-version` probe and encode with a feeder thread writing PCM to stdin) [encode.rs:ffmpeg_runs, encode_with].
 - Creates and deletes `ironteams-voice-<pid>-<counter>-<nanos>.m4a` in the system temp dir; uses a global `AtomicU32` counter [encode.rs:TempFile].
 - Reads `IRONTEAMS_FFMPEG` via `compat::var_os` and `std::env::current_exe`; process-global `OnceLock` for the downloaded path [encode.rs:ffmpeg_program, DOWNLOADED].
-- Windows: loads `mfplat.dll` and `mfreadwrite.dll` at run time, initialises COM and Media Foundation; macOS: AudioToolbox FFI writes the output file; on native failure prints to stderr via `eprintln!` before falling back [native_aac.rs, encode.rs].
+- Windows: loads `mfplat.dll` and `mfreadwrite.dll` at run time, initialises COM and Media Foundation; macOS: AudioToolbox FFI writes the output file; on native failure logs a `tracing` warning before falling back [native_aac.rs, encode.rs].
 - Holds up to 15 min of 48 kHz f32 samples in memory while recording [record.rs:Capture].
+
+## Logging
+- `tracing`, messages prefixed `voice:`. INFO: recording started / finished (duration, sample count) / cancelled / hit the length cap, playback started, a clip encoded (clip length, bytes, elapsed). DEBUG: pause, resume, seek, speed, stream open and idle release, the end of a clip, ffmpeg probes, a decode. WARN: every failure (recording or playback could not start, encode or decode failed, truncated or skipped audio packets, the native encoder falling back to ffmpeg, a temp file that cannot be removed).
+- Privacy: durations, byte counts, sample counts and codes only; never the audio, the message key or a file path.
 
 ## Verification
 - Run: `cargo test -p voice`

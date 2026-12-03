@@ -42,8 +42,14 @@ pub fn hash_id(id: &str) -> String {
 /// skipped.
 pub fn last_reads(data_dir: &Path) -> BTreeMap<String, String> {
     let mut out: BTreeMap<String, String> = BTreeMap::new();
-    let Ok(bytes) = std::fs::read(data_dir.join(AUDIT_FILE)) else {
-        return out;
+    let bytes = match std::fs::read(data_dir.join(AUDIT_FILE)) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(err = %e, "mcp: cannot read the access log");
+            }
+            return out;
+        }
     };
     for line in String::from_utf8_lossy(&bytes).lines() {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {

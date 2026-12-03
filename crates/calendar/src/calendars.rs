@@ -256,6 +256,10 @@ pub async fn person_view(
     let url = view_url(&format!("{GRAPH}/users/{}", enc(upn)), start_ms, end_ms);
     let (status, text) = send_raw(client, &Audience::Graph, Method::GET, &url, None).await?;
     if is_access_denied(status, &text) {
+        tracing::info!(
+            status,
+            "calendar: a colleague's calendar is not readable, falling back to free/busy"
+        );
         let schedules = get_schedule(
             client,
             &[upn.to_string()],

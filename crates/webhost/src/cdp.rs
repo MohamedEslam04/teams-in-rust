@@ -46,7 +46,8 @@ impl Cdp {
 
         tokio::spawn(async move {
             while let Some(text) = out_rx.recv().await {
-                if sink.send(Message::text(text)).await.is_err() {
+                if let Err(err) = sink.send(Message::text(text)).await {
+                    tracing::warn!(%err, "webhost: sending to the browser over DevTools failed");
                     break;
                 }
             }
@@ -55,23 +56,39 @@ impl Cdp {
 
         let reader_pending = pending.clone();
         tokio::spawn(async move {
-            while let Some(Ok(msg)) = stream.next().await {
+            loop {
+                let msg = match stream.next().await {
+                    Some(Ok(msg)) => msg,
+                    Some(Err(err)) => {
+                        tracing::warn!(%err, "webhost: the DevTools connection failed");
+                        break;
+                    }
+                    None => {
+                        tracing::debug!("webhost: the DevTools connection ended");
+                        break;
+                    }
+                };
                 let text = match msg {
                     Message::Text(t) => t,
-                    Message::Close(_) => break,
+                    Message::Close(_) => {
+                        tracing::debug!("webhost: the browser closed the DevTools connection");
+                        break;
+                    }
                     _ => continue,
                 };
                 let Ok(v) = serde_json::from_str::<Value>(&text) else {
+                    tracing::debug!("webhost: a DevTools message was not valid JSON");
                     continue;
                 };
                 if let Some(id) = v["id"].as_u64() {
                     let call = reader_pending.lock().unwrap().calls.remove(&id);
                     if let Some((method, reply)) = call {
                         let result = match v.get("error") {
-                            Some(e) => Err(Error::Cdp {
-                                method,
-                                message: e["message"].as_str().unwrap_or("").to_string(),
-                            }),
+                            Some(e) => {
+                                let message = e["message"].as_str().unwrap_or("").to_string();
+                                tracing::debug!(%method, %message, "webhost: a DevTools command failed");
+                                Err(Error::Cdp { method, message })
+                            }
                             None => Ok(v["result"].clone()),
                         };
                         let _ = reply.send(result);

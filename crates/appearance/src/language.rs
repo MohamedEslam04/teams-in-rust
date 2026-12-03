@@ -13,6 +13,12 @@ static CURRENT: RwLock<Option<&'static Language>> = RwLock::new(None);
 /// system gives none).
 pub fn set_from_with(prefs: &GeneralPrefs, system: Option<&str>) -> &'static Language {
     let lang = resolve_language(prefs, system);
+    tracing::info!(
+        tag = lang.tag,
+        saved = prefs.language.is_some(),
+        system = system.is_some(),
+        "appearance: interface language chosen"
+    );
     *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = Some(lang);
     lang
 }

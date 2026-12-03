@@ -104,6 +104,34 @@ pub fn write_bundle_with(
     sections: &[(&str, String)],
     out: &Path,
 ) -> Result<PathBuf, Error> {
+    let started = std::time::Instant::now();
+    let result = write_bundle_inner(paths, app_version, extra_logs, sections, out);
+    match &result {
+        Ok(written) => tracing::info!(
+            path = %written.display(),
+            bytes = fs::metadata(written).map_or(0, |m| m.len()),
+            logs = extra_logs.len(),
+            sections = sections.len(),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "diag: problem report written"
+        ),
+        Err(err) => tracing::warn!(
+            path = %out.display(),
+            %err,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "diag: writing problem report failed"
+        ),
+    }
+    result
+}
+
+fn write_bundle_inner(
+    paths: &Paths,
+    app_version: &str,
+    extra_logs: &[PathBuf],
+    sections: &[(&str, String)],
+    out: &Path,
+) -> Result<PathBuf, Error> {
     let mut files: Vec<(String, Vec<u8>)> = vec![
         ("README.txt".into(), README.as_bytes().to_vec()),
         (
@@ -122,14 +150,18 @@ pub fn write_bundle_with(
     }
 
     let mut log_files = extra_logs.to_vec();
-    if let Ok(rd) = fs::read_dir(paths.data_dir.join("logs")) {
-        let mut found: Vec<PathBuf> = rd
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.is_file())
-            .collect();
-        found.sort();
-        log_files.extend(found);
+    match fs::read_dir(paths.data_dir.join("logs")) {
+        Ok(rd) => {
+            let mut found: Vec<PathBuf> = rd
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_file())
+                .collect();
+            found.sort();
+            log_files.extend(found);
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => tracing::warn!(%err, "diag: log folder unreadable, report has no app logs"),
     }
     for (i, path) in log_files.iter().enumerate() {
         let bytes = fs::read(path)?;
@@ -195,6 +227,7 @@ Another log can be added with: ironteams-cli diag --log FILE\n";
 
 fn system_info(app_version: &str) -> String {
     let os = fs::read_to_string("/etc/os-release")
+        .map_err(|err| tracing::debug!(%err, "diag: /etc/os-release unreadable"))
         .ok()
         .and_then(|s| {
             s.lines()
@@ -204,7 +237,10 @@ fn system_info(app_version: &str) -> String {
         .unwrap_or_else(|| "unknown".into());
     let kernel = fs::read_to_string("/proc/sys/kernel/osrelease")
         .map(|s| s.trim().to_string())
-        .unwrap_or_else(|_| "unknown".into());
+        .unwrap_or_else(|err| {
+            tracing::debug!(%err, "diag: kernel release unreadable");
+            "unknown".into()
+        });
     let mut out = format!(
         "ironteams {app_version}\nos {os}\nkernel {kernel}\narch {}\n",
         std::env::consts::ARCH

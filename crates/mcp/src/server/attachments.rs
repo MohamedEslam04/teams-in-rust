@@ -76,7 +76,9 @@ fn encode(img: &DynamicImage, format: ImageFormat, quality: u8) -> Option<Vec<u8
         }
         _ => img.write_to(Cursor::new(&mut out), ImageFormat::Png),
     };
-    done.ok().map(|()| out)
+    done.inspect_err(|err| tracing::warn!(%err, "mcp: encoding an image failed"))
+        .ok()
+        .map(|()| out)
 }
 
 /// Decodes an image (PNG, JPEG, GIF or WebP; a GIF gives its first frame), scales it down to

@@ -20,6 +20,11 @@ pub fn to_16k(samples: &[f32], rate: u32) -> Vec<f32> {
         return samples.to_vec();
     }
     if rate == 0 || samples.is_empty() {
+        tracing::warn!(
+            rate,
+            samples = samples.len(),
+            "stt: nothing to resample (zero rate or no samples)"
+        );
         return Vec::new();
     }
     let want = (samples.len() as u64 * u64::from(TARGET_RATE) / u64::from(rate)) as usize;

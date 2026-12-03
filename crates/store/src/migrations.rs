@@ -174,17 +174,40 @@ pub(crate) fn run(conn: &mut Connection) -> Result<()> {
     let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     let supported = MIGRATIONS.len() as i64;
     if current > supported {
+        tracing::warn!(
+            found = current,
+            supported,
+            "store: database schema is newer than this build supports"
+        );
         return Err(Error::SchemaTooNew {
             found: current,
             supported,
         });
     }
+    let started = std::time::Instant::now();
     for (i, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
-        let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
-        // PRAGMA does not accept bound parameters.
-        tx.execute_batch(&format!("PRAGMA user_version = {}", i + 1))?;
-        tx.commit()?;
+        if let Err(err) = apply(conn, i, sql) {
+            tracing::warn!(%err, version = i + 1, "store: schema migration failed");
+            return Err(err);
+        }
+        tracing::debug!(version = i + 1, "store: applied schema migration");
     }
+    if current < supported {
+        tracing::info!(
+            migrated_from = current,
+            schema = supported,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "store: migrated schema"
+        );
+    }
+    Ok(())
+}
+
+fn apply(conn: &mut Connection, i: usize, sql: &str) -> Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute_batch(sql)?;
+    // PRAGMA does not accept bound parameters.
+    tx.execute_batch(&format!("PRAGMA user_version = {}", i + 1))?;
+    tx.commit()?;
     Ok(())
 }

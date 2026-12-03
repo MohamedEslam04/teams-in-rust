@@ -295,6 +295,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "uuid",
  "zbus 5.19.0",
 ]
@@ -306,6 +307,7 @@ dependencies = [
  "reqwest",
  "serde_json",
  "teams-proto",
+ "tracing",
  "url",
 ]
 
@@ -956,6 +958,7 @@ dependencies = [
  "serde",
  "serde_json",
  "teams-proto",
+ "tracing",
 ]
 
 [[package]]
@@ -1755,6 +1758,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
@@ -1770,6 +1774,7 @@ dependencies = [
  "session",
  "tar",
  "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
@@ -4173,6 +4178,7 @@ dependencies = [
  "teams-proto",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -5062,6 +5068,7 @@ dependencies = [
  "serde_json",
  "teams-proto",
  "tokio",
+ "tracing",
  "url",
  "zip 9.7.0",
 ]
@@ -5628,6 +5635,7 @@ dependencies = [
  "teams-proto",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -7527,6 +7535,7 @@ version = "0.0.0"
 dependencies = [
  "rusqlite",
  "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
@@ -8894,6 +8903,7 @@ dependencies = [
  "devices",
  "symphonia",
  "thiserror 2.0.21",
+ "tracing",
  "windows",
 ]
 

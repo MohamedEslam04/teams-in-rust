@@ -122,11 +122,25 @@ fn outbox_from_row(r: &Row<'_>) -> Result<OutboxItem> {
 }
 
 fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .and_then(|d| i64::try_from(d.as_millis()).ok())
-        .unwrap_or(0)
+    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_millis()).unwrap_or(0),
+        Err(err) => {
+            tracing::warn!(%err, "store: system clock is before the unix epoch, using 0");
+            0
+        }
+    }
+}
+
+/// A conversation id for log lines: the first 8 characters after the `19:` prefix.
+fn short_conv(id: &str) -> &str {
+    let id = id.strip_prefix("19:").unwrap_or(id);
+    id.char_indices().nth(8).map_or(id, |(i, _)| &id[..i])
+}
+
+/// The last 6 characters of an id, for log lines (ids are never logged whole).
+fn short_id(id: &str) -> &str {
+    let skip = id.chars().count().saturating_sub(6);
+    id.char_indices().nth(skip).map_or(id, |(i, _)| &id[i..])
 }
 
 /// The kv key of the time of the last `Store::maintain`.
@@ -219,6 +233,26 @@ impl Store {
     /// Opens (creating if needed) the database at `path`, creating parent
     /// directories, enabling WAL and foreign keys, and running migrations.
     pub fn open(path: &Path) -> Result<Store> {
+        let started = std::time::Instant::now();
+        let result = Self::open_file(path);
+        match &result {
+            Ok(_) => tracing::info!(
+                path = %path.display(),
+                schema = migrations::MIGRATIONS.len(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "store: opened db"
+            ),
+            Err(err) => tracing::warn!(
+                path = %path.display(),
+                %err,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "store: opening db failed"
+            ),
+        }
+        result
+    }
+
+    fn open_file(path: &Path) -> Result<Store> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -240,10 +274,16 @@ impl Store {
         let mut store = Store { conn };
         migrations::run(&mut store.conn)?;
         // A row still `sending` means the app died mid-send; send it again.
-        store.conn.execute(
+        let requeued = store.conn.execute(
             "UPDATE outbox SET state = 'queued' WHERE state = 'sending'",
             [],
         )?;
+        if requeued > 0 {
+            tracing::info!(
+                count = requeued,
+                "store: re-queued outbox rows left sending by an earlier run"
+            );
+        }
         Ok(store)
     }
 
@@ -262,7 +302,9 @@ impl Store {
         for c in rows {
             insert_conversation(&tx, c)?;
         }
-        Ok(tx.commit()?)
+        tx.commit()?;
+        tracing::debug!(count = rows.len(), "store: upserted conversations");
+        Ok(())
     }
 
     /// Forgets a conversation (after leaving a group chat): its row, cached messages, draft, note and
@@ -280,6 +322,7 @@ impl Store {
         self.conn
             .prepare_cached("DELETE FROM kv WHERE key = ?1")?
             .execute([unread_mark_key(id)])?;
+        tracing::debug!(conv = %short_conv(id), "store: deleted conversation and its cached data");
         Ok(())
     }
 
@@ -339,9 +382,16 @@ impl Store {
 
     /// The horizon of a manual unread mark, if the conversation has one.
     pub fn unread_mark(&self, id: &str) -> Result<Option<i64>> {
-        Ok(self
-            .get_kv(&unread_mark_key(id))?
-            .and_then(|v| v.parse().ok()))
+        let Some(raw) = self.get_kv(&unread_mark_key(id))? else {
+            return Ok(None);
+        };
+        match raw.parse::<i64>() {
+            Ok(ms) => Ok(Some(ms)),
+            Err(err) => {
+                tracing::warn!(%err, conv = %short_conv(id), "store: unreadable unread mark, ignoring it");
+                Ok(None)
+            }
+        }
     }
 
     /// Conversations ordered by `last_activity_ms` descending (id breaks ties).
@@ -444,7 +494,9 @@ impl Store {
         for m in rows {
             insert_message(&tx, m)?;
         }
-        Ok(tx.commit()?)
+        tx.commit()?;
+        tracing::debug!(count = rows.len(), "store: upserted messages");
+        Ok(())
     }
 
     /// Marks a message deleted and drops its content, keeping the row so
@@ -1098,6 +1150,12 @@ impl Store {
                 item.importance,
                 item.cards
             ])?;
+        tracing::debug!(
+            id = %short_id(&item.client_message_id),
+            conv = %short_conv(&item.conversation_id),
+            kind = item.kind.as_db(),
+            "store: outbox item queued"
+        );
         Ok(())
     }
 
@@ -1167,6 +1225,7 @@ impl Store {
                  WHERE client_message_id = ?1 AND state = 'queued'",
             )?
             .execute([client_message_id])?;
+        tracing::debug!(id = %short_id(client_message_id), "store: outbox item sending");
         Ok(())
     }
 
@@ -1179,6 +1238,7 @@ impl Store {
                  WHERE client_message_id = ?1 AND state = 'sending'",
             )?
             .execute([client_message_id])?;
+        tracing::debug!(id = %short_id(client_message_id), "store: outbox item re-queued after a network error");
         Ok(())
     }
 
@@ -1190,6 +1250,11 @@ impl Store {
                  WHERE client_message_id = ?1",
             )?
             .execute(params![client_message_id, error])?;
+        tracing::warn!(
+            id = %short_id(client_message_id),
+            error_len = error.len(),
+            "store: outbox item marked failed"
+        );
         Ok(())
     }
 
@@ -1201,6 +1266,7 @@ impl Store {
                  WHERE client_message_id = ?1 AND state = 'failed'",
             )?
             .execute([client_message_id])?;
+        tracing::debug!(id = %short_id(client_message_id), "store: outbox item retried");
         Ok(())
     }
 
@@ -1209,6 +1275,7 @@ impl Store {
         self.conn
             .prepare_cached("DELETE FROM outbox WHERE client_message_id = ?1")?
             .execute([client_message_id])?;
+        tracing::debug!(id = %short_id(client_message_id), "store: outbox item removed");
         Ok(())
     }
 
@@ -1216,7 +1283,8 @@ impl Store {
 
     /// Drops every stored profile picture (clearing the media cache); names and emails stay.
     pub fn clear_avatars(&self) -> Result<()> {
-        self.conn.execute("UPDATE users SET avatar = NULL", [])?;
+        let cleared = self.conn.execute("UPDATE users SET avatar = NULL", [])?;
+        tracing::info!(count = cleared, "store: cleared stored profile pictures");
         Ok(())
     }
 
@@ -1229,6 +1297,24 @@ impl Store {
     /// because they were copied from messages), drafts, the outbox, saved messages (they carry
     /// their own copy of sender and preview, no join to `messages`) and every other kv entry.
     pub fn clear_cache(&self, kv_keys: &[&str]) -> Result<()> {
+        let started = std::time::Instant::now();
+        let result = self.clear_cache_inner(kv_keys);
+        match &result {
+            Ok(()) => tracing::info!(
+                kv_keys = kv_keys.len(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "store: cleared cache"
+            ),
+            Err(err) => tracing::warn!(
+                %err,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "store: clearing cache failed"
+            ),
+        }
+        result
+    }
+
+    fn clear_cache_inner(&self, kv_keys: &[&str]) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM messages", [])?;
         // The delete trigger emptied the index already; this keeps it consistent whatever the
@@ -1259,16 +1345,28 @@ impl Store {
     }
 
     fn maintain_at(&self, now_ms: i64, interval_ms: i64) -> Result<bool> {
-        let last = self
-            .get_kv(MAINTAINED_KEY)?
-            .and_then(|v| v.parse::<i64>().ok());
+        let last = match self.get_kv(MAINTAINED_KEY)? {
+            Some(raw) => match raw.parse::<i64>() {
+                Ok(t) => Some(t),
+                Err(err) => {
+                    tracing::warn!(%err, "store: unreadable last-maintenance time, treating as never run");
+                    None
+                }
+            },
+            None => None,
+        };
         if last.is_some_and(|t| now_ms - t < interval_ms) {
             return Ok(false);
         }
+        let started = std::time::Instant::now();
         self.conn.execute_batch("PRAGMA optimize")?;
         // The stamp first: written after the checkpoint it would fill the log again.
         self.set_kv(MAINTAINED_KEY, &now_ms.to_string())?;
         self.checkpoint()?;
+        tracing::info!(
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "store: weekly maintenance done (optimize + wal checkpoint)"
+        );
         Ok(true)
     }
 
