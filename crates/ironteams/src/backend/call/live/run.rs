@@ -326,6 +326,10 @@ impl Call {
                             }
                             self.bots.roster(&delta);
                             self.step_bots(&sink).await;
+                            if self.echo_left() {
+                                hang_up = true;
+                                break Some(Ending::Over(TEST_CALL_OVER.into()));
+                            }
                         }
                         CallEvent::ConversationUpdate(body) => {
                             if let Some(snapshot) = roster_snapshot(&body) {
@@ -338,6 +342,10 @@ impl Call {
                                     }
                                 }
                                 self.bots.roster(snapshot);
+                                if self.echo_left() {
+                                    hang_up = true;
+                                    break Some(Ending::Over(TEST_CALL_OVER.into()));
+                                }
                             }
                             if let Some(on) = recording_state(&body) {
                                 tracing::info!(on, "recording state");
@@ -649,5 +657,19 @@ pub(super) fn follow(opts: &mut JoinOptions, c: &Control) {
         }
         Control::Sound(off) => opts.sound_off = *off,
         _ => {}
+    }
+}
+
+impl Call {
+    /// Whether Teams' echo bot, once in the roster, has left it: the test call is over and we
+    /// hang up, as Teams does (rusty-teams, live).
+    pub(super) fn echo_left(&mut self) -> bool {
+        let left = self
+            .echo
+            .bot_left(self.roster.participants().iter().map(|p| p.mri.as_str()));
+        if left {
+            tracing::info!("test call: the echo bot left, the call ends");
+        }
+        left
     }
 }

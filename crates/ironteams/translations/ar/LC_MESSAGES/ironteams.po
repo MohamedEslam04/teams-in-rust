@@ -1694,6 +1694,15 @@ msgstr "افتراضي النظام"
 msgid "Play test sound"
 msgstr "تشغيل صوت تجريبي"
 
+msgid "Test call"
+msgstr "مكالمة تجريبية"
+
+msgid "Make a test call"
+msgstr "إجراء مكالمة تجريبية"
+
+msgid "Calls Teams' echo service: it plays a message, records you and plays it back, so you can check your microphone and speaker."
+msgstr "يتصل بخدمة الصدى في Teams: تشغّل رسالة ثم تسجّل صوتك وتعيد تشغيله، لتتحقق من الميكروفون ومكبر الصوت."
+
 msgid "Microphone"
 msgstr "الميكروفون"
 

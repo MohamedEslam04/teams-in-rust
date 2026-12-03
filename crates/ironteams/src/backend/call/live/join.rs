@@ -200,6 +200,7 @@ pub(super) async fn join_meeting(
         camera: Camera::default(),
         video,
         control: RemoteControl::default(),
+        echo: EchoWatch::default(),
     };
     Ok((call, events, pushes))
 }
@@ -277,7 +278,11 @@ pub fn adopt(
             camera: Camera::default(),
             video: RemoteVideo::default(),
             control: RemoteControl::default(),
+            echo: EchoWatch::default(),
         };
+        // A test call's echo bot may be in the roster already (the updates that came with the
+        // add): seen now, its leaving ends the call.
+        call.echo_left();
         match group.offer.as_deref().filter(|_| meeting) {
             // The media server's offer names each line's stream ids: the gallery and the shared
             // screen are subscribed as in a meeting.

@@ -31,13 +31,15 @@
 use super::Engine;
 use super::call::{self, CallKind, CallManager, CurrentCall};
 use super::ringtone::RingtoneChoice;
+use super::test_call::{TEST_CALL_FAILED, TEST_CALL_NAME};
 use crate::data::{Pixels, color_for, initials};
 use anyhow::Context;
 use calling::incoming::{AnswerAs, NoOffer};
 use calling::invitation::{CallEvent, NgcPush, classify};
-use calling::media::MediaSession;
+use calling::media::{MediaOptions, MediaSession};
 use calling::ngc_trouter::CallPush;
 use calling::signaling::bodies::reject_request;
+use calling::signaling::echo::ECHO_BOT_MRI;
 use calling::signaling::video::video_modalities;
 use calling::signaling::{CallSession, NgcClient};
 use calling::video::VideoRole;
@@ -281,6 +283,8 @@ pub enum CallCmd {
     ShareScreen(String),
     /// Call this MRI (profile card).
     DialPerson(String),
+    /// Settings > Devices "Make a test call": call Teams' echo bot ([`super::test_call`]).
+    TestCall,
     /// Cancel the outgoing call while it rings.
     Cancel,
     /// Close the screen of an outgoing call that is over.
@@ -299,6 +303,7 @@ impl CallCmd {
             "dial-video" if !arg.is_empty() => CallCmd::DialVideo(arg.to_owned()),
             "share-screen" if !arg.is_empty() => CallCmd::ShareScreen(arg.to_owned()),
             "dial-person" if !arg.is_empty() => CallCmd::DialPerson(arg.to_owned()),
+            "test-call" => CallCmd::TestCall,
             "cancel" => CallCmd::Cancel,
             "close" => CallCmd::Close,
             _ => return None,
@@ -684,6 +689,14 @@ impl Engine {
                 }
                 let name = self.person_name(&mri);
                 self.dial(mri, name, DialWith::Audio)
+            }
+            CallCmd::TestCall => {
+                tracing::info!("test call asked for");
+                self.dial(
+                    ECHO_BOT_MRI.to_owned(),
+                    TEST_CALL_NAME.to_owned(),
+                    DialWith::Audio,
+                )
             }
             CallCmd::Cancel => {
                 self.cancel_outgoing();
@@ -1365,8 +1378,14 @@ impl Engine {
                     vec![]
                 }
             };
-        let (media, media_events) =
-            MediaSession::with_options(ice, call::share::media_options()).await?;
+        // A test call talks to Teams' echo bot: audio only, as rusty-teams runs it live.
+        let test = mri == ECHO_BOT_MRI;
+        let options = if test {
+            MediaOptions::default()
+        } else {
+            call::share::media_options()
+        };
+        let (media, media_events) = MediaSession::with_options(ice, options).await?;
         // Nothing is shared yet: the sharing line receives only. The camera line receives only,
         // unless this is a Video call (see `dial_offer`).
         let camera_line = media.video_sender(VideoRole::MainVideo).is_some();
@@ -1394,7 +1413,22 @@ impl Engine {
         if let Some(o) = self.direct().outgoing.as_mut().filter(|o| o.id == id) {
             o.session = Some(s.callbacks.session_id().to_owned());
         }
-        let chat_id = super::util::one_on_one_chat_id(&self.me, &mri).unwrap_or_default();
+        // The 1:1 chat with the echo bot goes with the bot's add (and the call window's Chat).
+        let echo_thread = if test {
+            match super::test_call::echo_thread(&self.client, &self.me).await {
+                Ok(t) => Some(t),
+                Err(err) => {
+                    let _ = media.close().await;
+                    return Err(err);
+                }
+            }
+        } else {
+            None
+        };
+        let chat_id = match &echo_thread {
+            Some(t) => t.clone(),
+            None => super::util::one_on_one_chat_id(&self.me, &mri).unwrap_or_default(),
+        };
         let callee = Participant {
             mri,
             display_name: Some(name.clone()),
@@ -1403,9 +1437,13 @@ impl Engine {
         // The 1:1 chat goes with the ring, as the official client's does: without it the callee's
         // devices did not ring and the call went to voicemail (live 2026-11-29).
         let thread = Some(chat_id.as_str()).filter(|c| !c.is_empty());
-        let conv = ngc
-            .place_call(&s, &[callee], thread, &SdpBlob::ngc(offer), &modalities)
-            .await?;
+        let conv = if test {
+            ngc.place_test_call(&s, &SdpBlob::ngc(offer), &modalities)
+                .await?
+        } else {
+            ngc.place_call(&s, &[callee], thread, &SdpBlob::ngc(offer), &modalities)
+                .await?
+        };
         let mut links = conv.links.clone();
         // What the ring carried and where it went, no ids: whether the 1:1 chat went with it
         // (without it a callee was never rung, live 2026-11-29) and the conversation's region.
@@ -1489,7 +1527,25 @@ impl Engine {
                             } else {
                                 name
                             };
-                            let adopted = m.adopt(s, links, media, media_events, CallKind::Direct { peer_name, chat_id }, None, None, Vec::new());
+                            // A test call runs once the media server answered: the echo bot is
+                            // added now; the roster updates that bring it go to the call.
+                            let mut early = Vec::new();
+                            if let Some(t) = &echo_thread {
+                                if let Err(err) = ngc.add_echo_bot(&s, &links, &conv.controller, t).await {
+                                    tracing::warn!(%err, "test call: adding the echo bot failed");
+                                    self.ui.banner(TEST_CALL_FAILED.into());
+                                    hang_up_placed(&ngc, &s, &links, &conv.controller).await;
+                                    let _ = media.close().await;
+                                    return Ok(());
+                                }
+                                tracing::info!("test call: the echo bot is asked in");
+                                while let Ok(ev) = events.try_recv() {
+                                    if let CallEvent::RosterUpdate(delta) = ev {
+                                        early.push(delta);
+                                    }
+                                }
+                            }
+                            let adopted = m.adopt(s, links, media, media_events, CallKind::Direct { peer_name, chat_id }, None, None, early);
                             if video && adopted.is_err() {
                                 call::camera::take_accept_with_video();
                             }
@@ -2210,6 +2266,7 @@ mod tests {
             CallCmd::parse("dial-person", "8:orgid:x"),
             Some(CallCmd::DialPerson("8:orgid:x".into()))
         );
+        assert_eq!(CallCmd::parse("test-call", ""), Some(CallCmd::TestCall));
         assert_eq!(
             CallCmd::parse("hold-accept", ""),
             Some(CallCmd::AcceptWaiting(CurrentCall::Hold))

@@ -10,6 +10,7 @@ pub mod call_ops;
 pub mod callbacks;
 pub mod content_sharing;
 pub mod controls;
+pub mod echo;
 pub mod endpoints;
 pub mod lobby;
 pub mod meeting;

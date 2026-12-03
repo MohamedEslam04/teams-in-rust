@@ -1309,3 +1309,30 @@ Not built: "Don't allow attendees to unmute" and the attendee mic/camera switche
 meeting options service, `meetings/v1/options`, or per-attendee `attendeeAudioRestricted` states);
 reading the lock from the join answer (only conversation updates and our own Lock are read); the
 `removeParticipantFailure` callback is not shown (a refused HTTP request is).
+
+## Make a test call: Teams' echo bot (built 2026-12-03, UNVERIFIED live in IronTeams)
+
+Settings > Devices > "Make a test call" (`DirectCallStore.command("test-call")`) calls Teams' echo
+bot, which plays a prompt, records you and plays it back, then hangs up. Ported from rusty-teams
+(MIT), where it runs live (`ROADMAP.md` "Test call (Echo bot)", `scripts/call-echo-e2e.mjs`, commits
+00d18bb3 and 81cf74f4); `calling::signaling::echo` builds each request:
+
+1. The 1:1 chat with the bot (`echo_bot_threads`: `19:<our oid>_<bot id>@unq.gbl.spaces` or the
+   reverse) is looked up (`GET <chat service>/v1/users/ME/conversations/<id>`), else created as a
+   unique-roster chat (`POST /v1/threads`, `echo_chat_body`: both members `Admin`,
+   `fixedRoster`, `uniquerosterthread`). `backend/test_call.rs`.
+2. The conversation rings nobody: the outgoing call's body with `participants.to: []`,
+   `conversationRequest.scenario: "UserInitiatedTestCall"` and `suppressDialout: true`
+   (`test_call_body`), audio only. The media server answers it like a placed call.
+3. Once the call runs, the bot is added on the conversation's `addParticipantAndModality` link
+   with `participants.to: [{id: 28:cf28171e-fcfd-47e4-a1d6-79460b0b3ca0, participantId}]` (no
+   display name) and `groupChat: {threadId: <the chat>, messageId: null}` (`echo_bot_request`).
+   A refused add hangs up with a banner.
+4. The call ends (we hang up, the ended screen says "The test call ended.") once the bot, seen in
+   the roster, is no longer in it (`EchoWatch`, run loop `echo_left`).
+
+`docs/research/calls.md` named `8:echo123`: that is the Skype echo service of the Azure
+Communication Services samples, not the bot Teams' test call adds. The logs say `test call asked
+for`, `test call: the chat with the echo bot exists|created`, `test call: the echo bot is asked
+in`, `test call: adding the echo bot failed` (WARN) and `test call: the echo bot left, the call
+ends`, with no ids.

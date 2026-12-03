@@ -45,6 +45,7 @@ use calling::signaling::call_ops::{
 };
 use calling::signaling::content_sharing::{SESSION_UPDATE, is_session_event};
 use calling::signaling::controls::{Reaction, parse_reactions};
+use calling::signaling::echo::EchoWatch;
 use calling::signaling::meeting::{MeetingTarget, meeting_from_csa_chat, meeting_from_join_url};
 use calling::signaling::organizer::meeting_locked;
 use calling::signaling::roster::{Presence, roster_snapshot};
@@ -285,7 +286,13 @@ struct Call {
     video: RemoteVideo,
     /// Remote control of a shared screen (on by default; `IRONTEAMS_REMOTE_CONTROL=0` turns it off).
     control: RemoteControl,
+    /// Whether Teams' echo bot was in the call and left: a test call ends then
+    /// ([`TEST_CALL_OVER`]).
+    echo: EchoWatch,
 }
+
+/// The ended screen of a test call once the echo bot hung up, as Teams ends it.
+pub(crate) const TEST_CALL_OVER: &str = "The test call ended.";
 
 #[cfg(test)]
 mod tests;
