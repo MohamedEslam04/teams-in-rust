@@ -132,15 +132,47 @@ fn redacted_sdp_hides_the_ice_password_and_the_sdes_keys() {
         l.contains(&"a=crypto:2 AES_CM_128_HMAC_SHA1_80 inline:<redacted>"),
         "{out}"
     );
-    // A crypto line without a key, the fingerprint, the ufrag and the candidates stay.
-    assert!(l.contains(&"a=crypto:3 AES_CM_128_HMAC_SHA1_80 192.0.2.1"));
-    assert!(
-        l.iter()
-            .any(|x| x.starts_with("a=fingerprint:sha-256 AA:BB"))
-    );
-    assert!(l.contains(&"a=ice-ufrag:eP7I"));
     assert!(l.contains(&"a=mid:video_1"));
     assert_eq!(l.len(), NATIVE_OFFER.lines().count());
+}
+
+#[test]
+fn redacted_sdp_hides_the_ufrag_the_fingerprint_and_every_address() {
+    let out = redacted(NATIVE_OFFER);
+    let l = lines(&out);
+    // No address is left anywhere: origin, connection, candidates and their related addresses.
+    assert!(!out.contains("192.0.2."), "{out}");
+    assert!(l.contains(&"o=- 0 0 IN IP4 <ip>"), "{out}");
+    assert!(l.contains(&"c=IN IP4 <ip>"), "{out}");
+    assert!(l.contains(&"a=ice-ufrag:<redacted>"), "{out}");
+    assert!(!out.contains("eP7I"), "{out}");
+    // The hash function says which fingerprint it was; the certificate's hash is gone.
+    assert!(l.contains(&"a=fingerprint:sha-256 <redacted>"), "{out}");
+    assert!(!out.contains("AA:BB"), "{out}");
+    // A candidate keeps what a refusal is read from: its kind, transport and ports.
+    assert!(
+        l.contains(&"a=candidate:7 1 UDP 1694495743 <ip> 50000 typ srflx raddr <ip> rport 50000"),
+        "{out}"
+    );
+    assert!(
+        l.contains(&"a=crypto:3 AES_CM_128_HMAC_SHA1_80 <ip>"),
+        "{out}"
+    );
+    // IPv6 and a candidate's `ufrag` extension too.
+    let v6 = "a=candidate:1 1 udp 2122260223 2001:db8::7 50000 typ host generation 0 ufrag Ab1x network-id 1\r\n";
+    assert_eq!(
+        redacted(v6),
+        "a=candidate:1 1 udp 2122260223 <ip> 50000 typ host generation 0 ufrag <redacted> network-id 1\r\n"
+    );
+}
+
+#[test]
+fn codecs_name_each_live_lines_encodings_once() {
+    let sdp = "v=0\r\nm=audio 9 RTP/SAVPF 111 0 8\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:8 PCMA/8000\r\nm=video 9 RTP/SAVPF 107 108\r\na=mid:1\r\na=rtpmap:107 H264/90000\r\na=rtpmap:108 H264/90000\r\nm=video 0 RTP/SAVPF 107\r\na=mid:2\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:3\r\n";
+    assert_eq!(
+        calling::media::sdp::codecs(sdp),
+        "0 opus/PCMU/PCMA, 1 H264, 2 declined, 3 -"
+    );
 }
 
 // --- inbound: Teams -> webrtc-rs ---
