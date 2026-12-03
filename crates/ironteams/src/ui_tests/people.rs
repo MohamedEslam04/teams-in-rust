@@ -709,11 +709,11 @@ fn a_participant_has_remove_but_your_own_row_does_not() {
 }
 
 #[test]
-fn a_one_on_one_popover_has_no_remove_and_no_group_photo() {
+fn a_one_on_one_has_no_participants_popover_to_remove_from() {
     let h = Harness::new();
     wire(&h);
     h.select(ONE_ON_ONE);
-    click(&touch(&h.app, "ChatPaneHeader::people-touch"));
+    assert!(ids(&h.app, "ChatPaneHeader::people-touch").is_empty());
     assert!(ids(&h.app, "ParticipantsPanel::remove-btn").is_empty());
     assert!(ids(&h.app, "ParticipantsPanel::photo-btn").is_empty());
 }
