@@ -151,6 +151,7 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::backend::Cmd;
+    use slint::ComponentHandle;
     use std::sync::atomic::Ordering;
     use store::{ConvKind, ConversationRow};
 

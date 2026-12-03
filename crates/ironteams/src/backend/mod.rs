@@ -1109,7 +1109,8 @@ impl Engine {
                     let _ = crate::external::open(&url);
                 }
             }
-            Cmd::OpenLink(raw) => self.open_link(&raw).await?,
+            // Boxed: a link to a message reaches `handle` again through the thread it opens.
+            Cmd::OpenLink(raw) => Box::pin(self.open_link(&raw)).await?,
             Cmd::OpenThread(root) => {
                 {
                     let mut v = self.view.lock().unwrap();
