@@ -147,7 +147,12 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   Share invite button (copies the join link), and sections for who is in the meeting, who was
   invited but has not joined (Declined or No response) and who is only in the meeting chat;
   clicking a person there or a participant's tile opens their profile card, and the speaker strip
-  scrolls to show everyone. Adding a person to a 1:1 call makes a group chat and moves the call
+  scrolls to show everyone. A meeting's presenters and organizers mute someone or everyone,
+  spotlight someone for everyone (and stop it), lower someone's hand or all hands, remove
+  someone, and deny a person in the lobby (tile "…" menu, People panel); an organizer also
+  locks or unlocks the meeting, makes someone a presenter or an attendee, and ends the meeting
+  for everyone (Leave menu, asks once more). Attendees see only Pin. Not yet confirmed live.
+  Adding a person to a 1:1 call makes a group chat and moves the call
   there, as Teams does (not yet confirmed live); "Calling …" goes once the person joins, the add
   fails or a minute passes without an answer. Pre-join offers Computer audio or Don't use audio; when your account is
   also in the call on another device, a banner says so and the call's sound can be turned off or

@@ -1149,3 +1149,38 @@ What IronTeams does now:
 Still unknown: whether the service takes the participant acceptance (the live check), whether the
 first roster update lists everyone already in the call, and how to rejoin a group chat's call
 (no join by thread is known for a `huddleGroupCall`).
+
+## Organizer and presenter controls (built 2026-12-03, UNVERIFIED live in IronTeams)
+
+`calling::signaling::organizer` builds each request; `backend/call/live/moderate.rs` sends it and
+logs `organizer action` at info (action, the person's MRI shortened to its last six characters,
+the HTTP status; never a name). The result shows in the roster that follows, not in the answer:
+nothing in the window changes until the roster (or a conversation update) says so, except the
+lock, which flips on a 2xx (rusty-teams does the same).
+
+Who may: a presenter or an organizer mutes, removes, denies, spotlights and lowers hands; only an
+organizer (a co-organizer counts) locks, changes roles and ends the meeting for everyone. Our role
+is read from the roster as Teams web reads it: `meetingRole` (else `role`), the participant's
+`meetingRoles` list and our endpoint's `endpointMeetingRoles`; an attendee in any of them is an
+attendee (Teams web's own check, read in its code).
+
+| Action | Request | Source |
+|---|---|---|
+| Mute one, Mute all | `POST mute` `{from, scope: "specified", muteParticipants: [{id}], mediaTypes: ["audio"]}`; Mute all lists everyone else in the call (not the lobby, not bots) | rusty-teams, live with guests (`all` answers 202 and mutes nobody); Teams web code builds the same body |
+| Remove, Deny (lobby) | `POST removeParticipant` `{participants: {from, to: [{id, displayName}]}, links: {removeParticipantSuccess, removeParticipantFailure}}` | rusty-teams, live (remove and deny) |
+| Spotlight | `POST publishState` `{from, publishedState: {stateType: "spotlight", level: "user", content: {}, sequenceNumber}, scope: "specified", to: [{id}]}` | rusty-teams, live (on and off) |
+| Stop spotlight, lower someone's hand | `POST removeState` `{from, sequenceNumber, scope: "specified", stateIds: [<their spotlight or raiseHands stateId from the roster>]}` | rusty-teams, live |
+| Lower all hands | `POST removeState` `{from, sequenceNumber, scope: "all", stateType: "raiseHands"}` | rusty-teams, live |
+| Lock, Unlock | `PUT updateMeetingSettings` `{from, meetingSettings: {lockMeeting}, sequenceNumber}`; a conversation update's `meetingCapability.lockMeeting` is read back | rusty-teams, live (a new guest sees "This meeting is locked"); Teams web code: PUT with `lockMeeting` |
+| Make presenter, Make attendee | `POST updateParticipantRole` `{from, scope: "specified", to: [{id, meetingRole}]}` | rusty-teams, live for "make attendee"; "make presenter" UNVERIFIED |
+| End meeting | `DELETE <conversationController>` `{participants: {from}, conversationTransactionEnd: {reason: "noError", code: 0, phrase: "ConversationEndForAllInitiated"}, callTransactionEnd: {code: 0, phrase: "CallEndReasonLocalUserInitiated"}}` | rusty-teams, live; Teams web code deletes the controller with that phrase |
+
+Each operation goes to the conversation's link of its name (Teams web reads `mute`,
+`removeParticipant`, `publishState`, `removeState`, `updateMeetingSettings` and
+`updateParticipantRole` from a joined conversation), else to `<controller>/<name>`. Published-state
+requests share one rising `sequenceNumber` with our own hand.
+
+Not built: "Don't allow attendees to unmute" and the attendee mic/camera switches (they are the
+meeting options service, `meetings/v1/options`, or per-attendee `attendeeAudioRestricted` states);
+reading the lock from the join answer (only conversation updates and our own Lock are read); the
+`removeParticipantFailure` callback is not shown (a refused HTTP request is).
