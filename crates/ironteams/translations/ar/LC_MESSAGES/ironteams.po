@@ -1724,6 +1724,15 @@ msgstr "افتراضي النظام"
 msgid "Play test sound"
 msgstr "تشغيل صوت تجريبي"
 
+msgid "Test call"
+msgstr "مكالمة تجريبية"
+
+msgid "Make a test call"
+msgstr "إجراء مكالمة تجريبية"
+
+msgid "Calls Teams' echo service: it plays a message, records you and plays it back, so you can check your microphone and speaker."
+msgstr "يتصل بخدمة الصدى في Teams: تشغّل رسالة ثم تسجّل صوتك وتعيد تشغيله، لتتحقق من الميكروفون ومكبر الصوت."
+
 msgid "Microphone"
 msgstr "الميكروفون"
 
@@ -3295,3 +3304,12 @@ msgstr "تم إخفاء الدردشة"
 
 msgid "{} is out of office"
 msgstr "{} خارج المكتب"
+
+msgid "Keyboard shortcut to unmute"
+msgstr "اختصار لوحة المفاتيح لإلغاء كتم الصوت"
+
+msgid "Hold Ctrl+Space to talk"
+msgstr "اضغط مع الاستمرار على Ctrl+Space للتحدث"
+
+msgid "While you're muted in a call, hold Ctrl+Space to unmute; let go to mute again."
+msgstr "أثناء كتم صوتك في مكالمة، اضغط مع الاستمرار على Ctrl+Space لإلغاء الكتم، واتركه ليُكتم الصوت مجددًا."

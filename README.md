@@ -224,6 +224,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     opened again every 3 s), in-call requests are sent again after an expired token or a network
     blip, the keep-alive survives a failure, and a silent connection to the service is replaced
     after 100 s. The end screen's duration is your own time in the call. Not yet confirmed live.
+  - Keyboard shortcut to unmute (Settings > Calls, off by default): hold Ctrl+Space while muted
+    in the call window to talk; letting go mutes again. Others see a normal unmute and mute.
+  - Make a test call (Settings > Devices): calls Teams' echo bot, which plays a message, records
+    you and plays it back; the call ends when the bot hangs up. Not yet confirmed live.
   - Outgoing 1:1 calls: the ring carries the 1:1 chat, so the callee's devices ring again. A call
     forwarded to voicemail shows "Forwarded to voicemail", and when the voicemail picks up the
     window is titled "<name> (voicemail)" with a banner "<name> didn't answer: you're leaving a
@@ -320,7 +324,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   buttons of Teams web pages, Outlook, mail), and `ironteams <link>` takes any Teams link. A meeting
   link opens the pre-join screen, chat, channel, team and message links open that chat, channel or
   message (a `users=` chat link opens the chat with those people, or New chat when there is none), a
-  call link opens the chat with the person, and apps, tabs and files open in the browser. A running
+  call link opens the chat with the person and offers Call (or Video call) in the chat's banner, never ringing by itself, and apps, tabs and files open in the browser. A running
   IronTeams receives the link and raises its window. https Teams links in a browser still open in
   the browser: a desktop file cannot claim only some hosts
   A Teams link clicked inside a message takes the same route (a chat, channel or message link

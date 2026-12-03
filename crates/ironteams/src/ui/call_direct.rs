@@ -20,6 +20,12 @@ pub fn install(w: &AppWindow, tx: tokio::sync::mpsc::UnboundedSender<Cmd>) {
 }
 
 impl UiHandle {
+    /// A call link's chat offers the call in its banner: `button` (Call or Video call) sends
+    /// `cmd`; nothing rings before.
+    pub fn call_link_prompt(&self, text: String, button: &'static str, cmd: CallCmd) {
+        self.run(move |w: AppWindow| super::settings::call_banner(&w, text, button, cmd));
+    }
+
     /// Opens, fills or closes (`open: false`) the incoming-call toast.
     pub fn call_incoming(&self, v: CallView) {
         self.run(move |w: AppWindow| {

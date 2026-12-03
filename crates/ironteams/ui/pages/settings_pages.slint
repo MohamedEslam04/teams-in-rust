@@ -18,6 +18,7 @@ import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Field, FieldVariant } from "../atoms/field.slint";
 import { Fixed } from "../tokens/fixed.slint";
 import { IconButton } from "../atoms/widgets.slint";
+import { DirectCallStore } from "../organisms/call_incoming.slint";
 
 // The Teams changes that were only planned, so the user sees exactly what was not sent.
 component DryRuns inherits SettingsSection {
@@ -1147,6 +1148,13 @@ export component DevicesPage inherits SettingsSections {
             value: SettingsStore.call-feedback;
             picked(v) => { SettingsStore.call-feedback = v; SettingsStore.command("call-feedback", v); }
         }
+        // Teams' "Make a test call": the echo bot (only where calls are built in).
+        if DirectCallStore.available: SettingsButtonRow {
+            label: @tr("Test call");
+            description: @tr("Calls Teams' echo service: it plays a message, records you and plays it back, so you can check your microphone and speaker.");
+            button-label: @tr("Make a test call");
+            clicked => { DirectCallStore.command("test-call", ""); }
+        }
     }
     if SettingsStore.devices-status != "": PageNote { text: SettingsStore.devices-status; }
 }
@@ -1192,6 +1200,15 @@ component CallTargetRow inherits SettingsRow {
 }
 
 export component CallsSettingsPage inherits SettingsSections {
+    SettingsSection {
+        title: @tr("Keyboard shortcut to unmute");
+        SettingsSwitchRow {
+            label: @tr("Hold Ctrl+Space to talk");
+            description: @tr("While you're muted in a call, hold Ctrl+Space to unmute; let go to mute again.");
+            checked: SettingsStore.push-to-talk;
+            toggled(on) => { SettingsStore.push-to-talk = on; SettingsStore.command("push-to-talk", on ? "1" : "0"); }
+        }
+    }
     SettingsSection {
         title: @tr("Ringtone");
         description: @tr("The sound IronTeams plays for an incoming call. It is kept on this computer.");

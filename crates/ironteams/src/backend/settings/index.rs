@@ -220,7 +220,17 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "Ask about call quality after calls",
         "calls survey feedback rating",
     ),
+    (
+        "devices",
+        "Make a test call",
+        "echo test call microphone speaker check audio",
+    ),
     ("calls", "Ringtone", "incoming call sound ring custom file"),
+    (
+        "calls",
+        "Keyboard shortcut to unmute",
+        "push to talk hold ctrl space unmute mute",
+    ),
     (
         "notifications",
         "Message sound",

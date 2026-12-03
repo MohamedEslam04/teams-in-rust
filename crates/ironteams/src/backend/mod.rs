@@ -97,6 +97,8 @@ mod stickers;
 pub(crate) mod storyline;
 mod sync;
 mod team_photo;
+#[cfg(feature = "calls")]
+pub(crate) mod test_call;
 mod trail;
 pub(crate) mod typing;
 mod undo;

@@ -480,3 +480,43 @@ fn the_live_sharing_line_s_direction_is_read() {
         Some("sendrecv")
     );
 }
+
+/// What the web client offers on every video line, and rusty-teams answers a media server's with.
+const SIGNALING_FB: &str = "a=x-signaling-fb:* x-message app send:src recv:src,vc";
+
+fn signaling_fb(section: &[&str]) -> usize {
+    section
+        .iter()
+        .filter(|l| l.starts_with("a=x-signaling-fb:"))
+        .count()
+}
+
+/// rusty-teams (live) answers a media server's video lines with the signalling feedback the web
+/// client offers: the media controller drives video (source requests, `vc`) through it. The
+/// sharing line gets it too, though the offer's own sharing line states none; audio and the
+/// declined stubs get none.
+#[test]
+fn a_media_server_s_video_lines_are_answered_with_signaling_feedback() {
+    let teams = to_teams_answer_with(OUR_ANSWER, FULL_REOFFER, SHARE);
+    let ours = sections(&teams);
+    let share = ours
+        .iter()
+        .find(|s| value(s, "mid") == Some("3"))
+        .expect("sharing line answered");
+    assert!(has(share, SIGNALING_FB), "{share:?}");
+    assert_eq!(signaling_fb(share), 1, "{share:?}");
+    assert_eq!(signaling_fb(&ours[0]), 0, "audio: {:?}", ours[0]);
+    let gallery = ours.iter().find(|s| value(s, "mid") == Some("2")).unwrap();
+    assert!(gallery[0].starts_with("m=video 0 "));
+    assert_eq!(signaling_fb(gallery), 0, "a stub stays a stub");
+}
+
+/// A browser's 1:1 offer states no signalling feedback on its video lines: its answer is as before.
+#[test]
+fn a_browser_s_video_lines_are_answered_without_signaling_feedback() {
+    let roles = [VideoRole::MainVideo, VideoRole::ApplicationSharing];
+    let teams = to_teams_answer_with(WEBRTC_ANSWER, WEB_VIDEO_OFFER, &roles);
+    for s in sections(&teams) {
+        assert_eq!(signaling_fb(&s), 0, "{s:?}");
+    }
+}

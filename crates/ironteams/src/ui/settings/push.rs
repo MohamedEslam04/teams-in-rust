@@ -429,6 +429,7 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     g.set_speaker_volume(f32::from(l.devices.speaker_volume));
     g.set_open_files(s(l.files.open_office_in.slug()));
     g.set_call_feedback(s(l.calls.ask_feedback.slug()));
+    g.set_push_to_talk(l.calls.push_to_talk);
     g.set_ringtone(s(l.calls.ringtone.slug()));
     g.set_ringtone_file(s(file_label(l.calls.ringtone_file.as_deref())));
     g.set_message_sound(s(l.sounds.message.slug()));

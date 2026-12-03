@@ -145,6 +145,16 @@ pub fn install(
                     let _ = tx.send(Cmd::Undo(token));
                 }
             }
+            // The call a link offered, placed only now that it was asked for.
+            #[cfg(feature = "calls")]
+            BannerAction::Dial(cmd) => {
+                w.set_banner(SharedString::new());
+                w.set_banner_action(SharedString::new());
+                banner_shared.borrow_mut().banner_action = BannerAction::None;
+                if let Some(tx) = &banner_shared.borrow().tx {
+                    let _ = tx.send(Cmd::DirectCall(cmd));
+                }
+            }
         }
     });
 

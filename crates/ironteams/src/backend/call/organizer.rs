@@ -26,6 +26,9 @@ pub enum Moderate {
     LowerHand(String),
     /// "Lower all hands".
     LowerAllHands,
+    /// Mute all's "Don't allow attendees to unmute": the meeting option `AttendeeRestrictions`
+    /// with the mic off, the camera as it was (rusty-teams writes it, live there).
+    NoUnmute,
     /// "Lock the meeting" (`true`) or "Unlock the meeting".
     Lock(bool),
     /// The Leave menu's "End meeting".
@@ -47,6 +50,7 @@ impl Moderate {
             "mod-stop-spotlight" => Moderate::StopSpotlight(mri()?),
             "mod-lower-hand" => Moderate::LowerHand(mri()?),
             "mod-lower-hands" => Moderate::LowerAllHands,
+            "mod-no-unmute" => Moderate::NoUnmute,
             "mod-lock" => Moderate::Lock(arg == "on"),
             "mod-end" => Moderate::EndForAll,
             "mod-presenter" => Moderate::Role {
@@ -73,6 +77,7 @@ impl Moderate {
             | Moderate::Role { mri: m, .. } => Some(m),
             Moderate::MuteAll
             | Moderate::LowerAllHands
+            | Moderate::NoUnmute
             | Moderate::Lock(_)
             | Moderate::EndForAll => None,
         }
@@ -89,6 +94,7 @@ impl Moderate {
             Moderate::StopSpotlight(_) => "stop_spotlight",
             Moderate::LowerHand(_) => "lower_hand",
             Moderate::LowerAllHands => "lower_all_hands",
+            Moderate::NoUnmute => "no_unmute",
             Moderate::Lock(true) => "lock",
             Moderate::Lock(false) => "unlock",
             Moderate::EndForAll => "end_for_all",
@@ -105,7 +111,7 @@ impl Moderate {
     pub fn organizer_only(&self) -> bool {
         matches!(
             self,
-            Moderate::Lock(_) | Moderate::EndForAll | Moderate::Role { .. }
+            Moderate::Lock(_) | Moderate::EndForAll | Moderate::Role { .. } | Moderate::NoUnmute
         )
     }
 
@@ -130,6 +136,7 @@ impl Moderate {
             Moderate::StopSpotlight(_) => format!("Couldn't stop spotlighting {name}."),
             Moderate::LowerHand(_) => format!("Couldn't lower {name}'s hand."),
             Moderate::LowerAllHands => "Couldn't lower all hands.".into(),
+            Moderate::NoUnmute => "Couldn't stop attendees from unmuting.".into(),
             Moderate::Lock(true) => "Couldn't lock the meeting.".into(),
             Moderate::Lock(false) => "Couldn't unlock the meeting.".into(),
             Moderate::EndForAll => "Couldn't end the meeting for everyone.".into(),
@@ -142,6 +149,10 @@ impl Moderate {
         }
     }
 }
+
+/// What the call says when the service's `removeParticipantFailure` callback refused a Remove or
+/// Deny it had taken (the callback names nobody).
+pub const REMOVE_FAILED: &str = "Teams couldn't remove that person from the meeting.";
 
 /// What the ended screen says after our End meeting.
 pub const YOU_ENDED_MEETING: &str = "You ended the meeting for everyone.";
@@ -184,6 +195,7 @@ mod tests {
             ("mod-lock", "on", Moderate::Lock(true)),
             ("mod-lock", "off", Moderate::Lock(false)),
             ("mod-end", "", Moderate::EndForAll),
+            ("mod-no-unmute", "", Moderate::NoUnmute),
             (
                 "mod-presenter",
                 ADA,
@@ -238,6 +250,7 @@ mod tests {
         let organizer_only = [
             Moderate::Lock(true),
             Moderate::EndForAll,
+            Moderate::NoUnmute,
             Moderate::Role {
                 mri: ADA.into(),
                 presenter: true,
@@ -275,5 +288,11 @@ mod tests {
             Moderate::EndForAll.failed(""),
             "Couldn't end the meeting for everyone."
         );
+        assert_eq!(
+            Moderate::NoUnmute.failed(""),
+            "Couldn't stop attendees from unmuting."
+        );
+        assert_eq!(Moderate::NoUnmute.action(), "no_unmute");
+        assert_eq!(Moderate::NoUnmute.target(), None);
     }
 }

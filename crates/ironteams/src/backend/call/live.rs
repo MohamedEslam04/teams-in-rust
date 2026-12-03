@@ -23,8 +23,8 @@ use super::remote_video::{self, RemoteVideo};
 use super::share::{self, Sending, SessionNews, Share, ShareMsg};
 use super::{
     CallDriver, CallHandle, Caption, Control, ControlAction, Device, Devices, Event, EventSink,
-    JoinOptions, JoinTarget, Link, Moderate, Person, Phase, live_phase, reaction_named,
-    recording_state,
+    JoinOptions, JoinTarget, Link, Moderate, Person, Phase, REMOVE_FAILED, live_phase,
+    reaction_named, recording_state,
 };
 use crate::backend::outsider::{Standing, classify as classify_outsider};
 use anyhow::Context;
@@ -45,6 +45,7 @@ use calling::signaling::call_ops::{
 };
 use calling::signaling::content_sharing::{SESSION_UPDATE, is_session_event};
 use calling::signaling::controls::{Reaction, parse_reactions};
+use calling::signaling::echo::EchoWatch;
 use calling::signaling::meeting::{MeetingTarget, meeting_from_csa_chat, meeting_from_join_url};
 use calling::signaling::organizer::meeting_locked;
 use calling::signaling::roster::{Presence, roster_snapshot};
@@ -57,6 +58,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use teams_proto::Client;
+use teams_proto::meeting_options::MeetingRef;
 use teams_proto::mt::Profile;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -196,9 +198,14 @@ async fn next_state(next: &mut Option<NextMedia>) -> Option<MediaState> {
 /// The media of a multi-party call's ring answered as a meeting participant
 /// ([`calling::incoming::AnswerAs::Participant`]): a meeting join's lines (the gallery, camera,
 /// sharing and data lines), so the answer to the media server's offer keeps them as a meeting's
-/// media restart keeps them ([`restart_options`]).
-pub fn participant_media_options() -> MediaOptions {
-    media_options(true, true)
+/// media restart keeps them ([`restart_options`]): with the ring's `offer`, no more gallery slots
+/// than it has `main-video` lines beyond the camera's (a spare slot would take the sharing line).
+/// A ring whose offer comes with the attach answer gets the join's slots.
+pub fn participant_media_options(offer: Option<&str>) -> MediaOptions {
+    match offer {
+        Some(offer) => restart_options(true, true, offer),
+        None => media_options(true, true),
+    }
 }
 
 /// What the ended screen of a group call says when the media servers refused our declared video
@@ -280,7 +287,19 @@ struct Call {
     video: RemoteVideo,
     /// Remote control of a shared screen (on by default; `IRONTEAMS_REMOTE_CONTROL=0` turns it off).
     control: RemoteControl,
+    /// Whether Teams' echo bot was in the call and left: a test call ends then
+    /// ([`TEST_CALL_OVER`]).
+    echo: EchoWatch,
+    /// The meeting's options page (`AttendeeRestrictions` for "Don't allow attendees to
+    /// unmute"), when the join named its tenant, organizer and thread.
+    meeting_ref: Option<MeetingRef>,
+    /// Whether the join's answer said the meeting is locked (`meetingCapability.lockMeeting`),
+    /// told to the window once the call runs. UNVERIFIED that the answer carries it.
+    join_locked: Option<bool>,
 }
+
+/// The ended screen of a test call once the echo bot hung up, as Teams ends it.
+pub(crate) const TEST_CALL_OVER: &str = "The test call ended.";
 
 #[cfg(test)]
 mod tests;

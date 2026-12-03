@@ -519,6 +519,14 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                 stop_mic(w, &mut c);
             }
         }
+        "push-to-talk" => {
+            let mut c = shared.borrow_mut();
+            c.local.calls.push_to_talk = bit(arg);
+            tracing::info!(on = c.local.calls.push_to_talk, "push to talk setting");
+            let r = c.local.save_calls();
+            push_local(w, &c);
+            saved(w, r);
+        }
         "call-feedback" => {
             let mut c = shared.borrow_mut();
             c.local.calls.ask_feedback = Ask::from_slug(arg).unwrap_or_default();

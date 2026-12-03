@@ -55,7 +55,7 @@ Layout: left rail with Speed dial, Contacts, History (with voicemail as a filter
 Starting
 - Phone or video icon in a chat header (1:1 or group chat); dial pad; call back from history; speed dial; deep link https://teams.microsoft.com/l/call/0/0?users=... (documented as a "deep link to a workflow") [V for existence] https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/build-and-test/deep-links
 - Group call from group chat; add people during the call; 1:1 call promoted to group call [V] (ACS table below confirms promote and add)
-- Test call (Windows/Mac only) and echo test 8:echo123 in ACS [V]
+- Test call (Windows/Mac only) and echo test 8:echo123 in ACS [V]. Teams' own test call adds the echo bot `28:cf28171e-fcfd-47e4-a1d6-79460b0b3ca0` instead (rusty-teams, live; `docs/protocol-calls.md` "Make a test call")
 
 Incoming call
 - Toast / incoming-call window; large or small incoming window setting (large always used with RTT or captions) [V]

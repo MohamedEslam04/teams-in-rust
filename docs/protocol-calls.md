@@ -727,9 +727,16 @@ What IronTeams does (`calling::signaling::{roster, video}`, `calling::media`,
   sections of the answer. A media restart (lobby admission: a full new offer) is answered on a
   fresh session built as the join's (`talk::media_options`), with the slots capped at the offer's
   `main-video` lines beyond the camera's: webrtc-rs gives each offered line to a line of ours not
-  placed yet, a receive-only one first, in order, so on the admission offer the slots take mids
-  2 and 5-12, the camera 13 and the sharing line stays 3 (`calling` test
-  `a_fresh_meeting_session_places_its_gallery_lines_on_the_restart_offer`). Until 2026-11-25 the
+  placed yet, a receive-only one first, in order, so a spare slot would take the sharing line.
+  The camera takes the offer's first `main-video` line, as the web client and rusty-teams
+  (libwebrtc) place it: `MediaSession::accept_offer` has the not yet placed camera read as
+  receive-only while the offer places the lines (it was made before the slots) and sending again
+  before the answer, unless that first line is offered `recvonly`. On the admission offer the
+  camera takes mid 2, the slots 5-13 and the sharing line stays 3 (`calling` test
+  `a_fresh_meeting_session_places_its_gallery_lines_on_the_restart_offer`; until 2026-12-03 the
+  slots took 2 and 5-12 and the camera 13). A multi-party ring answered as a meeting participant
+  caps its slots the same way when the ring carries the offer (`participant_media_options`); an
+  offer that only comes with the attach answer gets the join's nine. Until 2026-11-25 the
   fresh session had no slots: `remote video lines slots=0 share=false`, nothing subscribed. Its
   lines' stream ids are read from that offer once it takes over, and every subscription is sent
   again. A re-offer on the same session keeps the stream ids it leaves out. UNVERIFIED: that the
@@ -746,7 +753,11 @@ What IronTeams does (`calling::signaling::{roster, video}`, `calling::media`,
 - A join that offers video lines is laid out as the web client's (camera mid 1, gallery 2-10,
   sharing mid 11; `IRONTEAMS_MEETING_VIDEO_LAYOUT=sharing-second` puts the sharing line at mid 2,
   IronTeams's first layout), every video line states `a=x-signaling-fb:* x-message app send:src
-  recv:src,vc` and an `a=x-ssrc-range` (`1-1` when it sends nothing). The join declares
+  recv:src,vc` and an `a=x-ssrc-range` (`1-1` when it sends nothing). Our answer to a media
+  server's offer (one whose video lines state `a=x-signaling-fb`: a restart, a re-offer, a
+  multi-party ring) states the same feedback on each live video line, the sharing line included,
+  as rusty-teams answers (live there); a browser's 1:1 offer states none and its answer is
+  unchanged. UNVERIFIED live in IronTeams. The join declares
   `callModalities: ["Audio"]` and no `mediaDescriptions`: a join that declared only `Audio` kept
   audio up but had every video line answered with port 0, and a join that declared the lines
   (`ScreenViewer`, `mediaDescriptions` naming every video mid 1-11 `recvonly`, `requestId` 1,
@@ -1294,10 +1305,52 @@ Each operation goes to the conversation's link of its name (Teams web reads `mut
 `updateParticipantRole` from a joined conversation), else to `<controller>/<name>`. Published-state
 requests share one rising `sequenceNumber` with our own hand.
 
-Not built: "Don't allow attendees to unmute" and the attendee mic/camera switches (they are the
-meeting options service, `meetings/v1/options`, or per-attendee `attendeeAudioRestricted` states);
-reading the lock from the join answer (only conversation updates and our own Lock are read); the
-`removeParticipantFailure` callback is not shown (a refused HTTP request is).
+Also (2026-12-03, UNVERIFIED live in IronTeams):
+- An organizer's Mute all asks first, as Teams does, with a "Don't allow attendees to unmute"
+  switch. With it on, after the mute the meeting option `AttendeeRestrictions` is written with
+  the mic off and the camera as it was: the options are read (`meetings/v1/options`, the
+  Meeting options dialog's service), then the one change is written (`Moderate::NoUnmute`,
+  `live/moderate.rs` `no_unmute`; rusty-teams writes `OptionWrite::restrictions`, live with
+  guests). It needs the meeting's tenant, organizer and thread from the join; a group call has
+  none and says "Couldn't stop attendees from unmuting." Logged as `organizer action` with
+  `action=no_unmute` and the status only.
+- The join's answer is read for `meetingCapability.lockMeeting` (`meeting_locked`), so a meeting
+  that was locked before we joined shows "Locked" at once (logged `the join's answer says whether
+  the meeting is locked`); UNVERIFIED that the answer carries it (rusty-teams reads only
+  conversation updates).
+- A `conversation/removeParticipantFailure` callback (a Remove or Deny the service took, then
+  could not do) shows "Teams couldn't remove that person from the meeting." (it names nobody).
+- Lower all hands shows only while someone else's hand is up (`CallData::hands_up`).
+
+Not built: the per-attendee mic and camera switches (`attendeeAudioRestricted` states) and the
+People panel's attendee mic/camera switches for everyone.
+
+## Make a test call: Teams' echo bot (built 2026-12-03, UNVERIFIED live in IronTeams)
+
+Settings > Devices > "Make a test call" (`DirectCallStore.command("test-call")`) calls Teams' echo
+bot, which plays a prompt, records you and plays it back, then hangs up. Ported from rusty-teams
+(MIT), where it runs live (`ROADMAP.md` "Test call (Echo bot)", `scripts/call-echo-e2e.mjs`, commits
+00d18bb3 and 81cf74f4); `calling::signaling::echo` builds each request:
+
+1. The 1:1 chat with the bot (`echo_bot_threads`: `19:<our oid>_<bot id>@unq.gbl.spaces` or the
+   reverse) is looked up (`GET <chat service>/v1/users/ME/conversations/<id>`), else created as a
+   unique-roster chat (`POST /v1/threads`, `echo_chat_body`: both members `Admin`,
+   `fixedRoster`, `uniquerosterthread`). `backend/test_call.rs`.
+2. The conversation rings nobody: the outgoing call's body with `participants.to: []`,
+   `conversationRequest.scenario: "UserInitiatedTestCall"` and `suppressDialout: true`
+   (`test_call_body`), audio only. The media server answers it like a placed call.
+3. Once the call runs, the bot is added on the conversation's `addParticipantAndModality` link
+   with `participants.to: [{id: 28:cf28171e-fcfd-47e4-a1d6-79460b0b3ca0, participantId}]` (no
+   display name) and `groupChat: {threadId: <the chat>, messageId: null}` (`echo_bot_request`).
+   A refused add hangs up with a banner.
+4. The call ends (we hang up, the ended screen says "The test call ended.") once the bot, seen in
+   the roster, is no longer in it (`EchoWatch`, run loop `echo_left`).
+
+`docs/research/calls.md` named `8:echo123`: that is the Skype echo service of the Azure
+Communication Services samples, not the bot Teams' test call adds. The logs say `test call asked
+for`, `test call: the chat with the echo bot exists|created`, `test call: the echo bot is asked
+in`, `test call: adding the echo bot failed` (WARN) and `test call: the echo bot left, the call
+ends`, with no ids.
 
 ## Call settings: forwarding, also ring, unanswered, call group, delegates, voicemail (2026-12-03, everything UNVERIFIED live)
 

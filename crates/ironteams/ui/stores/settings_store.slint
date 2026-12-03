@@ -258,6 +258,8 @@ export global SettingsStore {
 
     // --- Calls ---
     in-out property <string> call-feedback: "sometimes"; // always | sometimes | never
+    // "Keyboard shortcut to unmute": the call window sends `ptt down|up` on Ctrl+Space.
+    in-out property <bool> push-to-talk: false;
     in-out property <string> ringtone: "default"; // default | a Teams ringtone | ironteams | chime | soft | pulse | custom
     // Teams' own sounds, from the table in `teams_assets` (the default first).
     in-out property <[SOption]> ringtone-originals;

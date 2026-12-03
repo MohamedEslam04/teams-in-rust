@@ -254,6 +254,9 @@ export component PeoplePanel inherits Rectangle {
     property <bool> chat-open: true;
     // Share invite copied the link a moment ago.
     property <bool> copied: false;
+    // An organizer's Mute all asks first, as Teams does, with "Don't allow attendees to unmute".
+    property <bool> mute-asking: false;
+    property <bool> no-unmute: false;
     // `people-open` clears the filter and reads who the meeting invited and who its chat holds.
     init => { CallStore.command("people-open", ""); }
     Timer {
@@ -294,11 +297,51 @@ export component PeoplePanel inherits Rectangle {
             spacing: 6px;
             Button { c: root.c; variant: ButtonVariant.toolbar;
                 label: "Mute all";
-                clicked => { CallStore.command("mod-mute-all", ""); }
+                clicked => {
+                    if CallStore.can-organize {
+                        root.no-unmute = false;
+                        root.mute-asking = true;
+                    } else {
+                        CallStore.command("mod-mute-all", "");
+                    }
+                }
             }
-            Button { c: root.c; variant: ButtonVariant.toolbar;
+            // Only while someone else's hand is up, as in Teams.
+            if CallStore.hands-up: Button { c: root.c; variant: ButtonVariant.toolbar;
                 label: "Lower all hands";
                 clicked => { CallStore.command("mod-lower-hands", ""); }
+            }
+        }
+        if CallStore.can-moderate && root.mute-asking: VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: "Mute everyone else in the meeting?";
+                color: root.c.fg;
+                font-size: 13px * Theme.font-scale;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+            Switch { c: root.c; variant: SwitchVariant.row;
+                label: "Don't allow attendees to unmute";
+                checked: root.no-unmute;
+                toggled(on) => { root.no-unmute = on; }
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+                Button { c: root.c; variant: ButtonVariant.toolbar;
+                    label: "Mute everyone";
+                    clicked => {
+                        CallStore.command("mod-mute-all", "");
+                        if root.no-unmute { CallStore.command("mod-no-unmute", ""); }
+                        root.mute-asking = false;
+                    }
+                }
+                Button { c: root.c; variant: ButtonVariant.toolbar;
+                    label: "Cancel";
+                    clicked => { root.mute-asking = false; }
+                }
             }
         }
         // On a row of its own: the panel is too narrow for three buttons.

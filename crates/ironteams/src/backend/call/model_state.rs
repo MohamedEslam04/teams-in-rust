@@ -322,11 +322,38 @@ impl CallModel {
                 None
             }
             p if p.active() => {
+                // A click while push to talk holds the mic open: the click wins.
+                self.push_to_talk = false;
                 self.muted = !self.muted;
                 Some(self.muted)
             }
             _ => None,
         }
+    }
+
+    /// Push to talk (Teams' "Keyboard shortcut to unmute": hold Ctrl+Space while muted). Pressed
+    /// (`down`) while muted in a running call it unmutes, once per hold; released it mutes again.
+    /// Returns the new mute state to signal, as the toggle does.
+    pub fn push_to_talk(&mut self, down: bool) -> Option<bool> {
+        if !self.phase.active() {
+            self.push_to_talk = false;
+            return None;
+        }
+        if down {
+            if self.push_to_talk || !self.muted {
+                return None;
+            }
+            self.push_to_talk = true;
+            self.muted = false;
+            tracing::info!("push to talk: unmuted while held");
+        } else {
+            if !std::mem::take(&mut self.push_to_talk) || self.muted {
+                return None;
+            }
+            self.muted = true;
+            tracing::info!("push to talk: muted again");
+        }
+        Some(self.muted)
     }
 
     /// The Share toggle: what to ask the driver while a call that can share runs. The state
@@ -580,7 +607,7 @@ impl CallModel {
             Moderate::LowerHand(mri) => in_call().any(|p| p.mri == *mri && p.hand),
             Moderate::MuteAll => in_call().next().is_some(),
             Moderate::LowerAllHands => in_call().any(|p| p.hand),
-            Moderate::Lock(_) | Moderate::EndForAll => true,
+            Moderate::Lock(_) | Moderate::EndForAll | Moderate::NoUnmute => true,
         };
         fits.then_some(Control::Moderate(a))
     }
@@ -661,6 +688,8 @@ impl CallModel {
         let role = self.meeting_role();
         let can_moderate = Moderate::MuteAll.allowed(role);
         let can_organize = Moderate::EndForAll.allowed(role);
+        // As `moderate` lets Lower all hands go: someone else in the call has a hand up.
+        let hands_up = people.iter().any(|p| !p.me && !p.lobby && p.hand);
         let other_device = self.phase.active() && people.iter().any(|p| p.me && p.elsewhere);
         let (invited, chat_people) = self.absent_people(&people);
         CallData {
@@ -716,6 +745,7 @@ impl CallModel {
             can_admit,
             can_moderate,
             can_organize,
+            hands_up,
             locked: self.locked,
             people,
             mics: self.devices.mics.iter().map(|d| d.name.clone()).collect(),

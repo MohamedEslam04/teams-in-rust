@@ -12,6 +12,13 @@ impl Call {
         ctl: &mut mpsc::UnboundedReceiver<Control>,
         early: Vec<Control>,
     ) -> Outcome {
+        if let Some(on) = self.join_locked.take() {
+            tracing::info!(
+                locked = on,
+                "the join's answer says whether the meeting is locked"
+            );
+            sink.send(Event::Locked(on));
+        }
         let (sender_tx, sender_rx) = watch::channel(self.media.audio_sender());
         let (play_tx, play_rx) = watch::channel(None);
         let mut audio = Audio {
@@ -326,6 +333,10 @@ impl Call {
                             }
                             self.bots.roster(&delta);
                             self.step_bots(&sink).await;
+                            if self.echo_left() {
+                                hang_up = true;
+                                break Some(Ending::Over(TEST_CALL_OVER.into()));
+                            }
                         }
                         CallEvent::ConversationUpdate(body) => {
                             if let Some(snapshot) = roster_snapshot(&body) {
@@ -338,6 +349,10 @@ impl Call {
                                     }
                                 }
                                 self.bots.roster(snapshot);
+                                if self.echo_left() {
+                                    hang_up = true;
+                                    break Some(Ending::Over(TEST_CALL_OVER.into()));
+                                }
                             }
                             if let Some(on) = recording_state(&body) {
                                 tracing::info!(on, "recording state");
@@ -376,6 +391,11 @@ impl Call {
                             if scope == "conversation" && is_session_event(&event) =>
                         {
                             self.session_frame(&event, &body, &sink).await;
+                        }
+                        CallEvent::Other { event, .. } if event == "removeParticipantFailure" => {
+                            // A Remove or Deny the service took and then could not do.
+                            tracing::info!(action = "remove", "organizer action refused by its callback");
+                            sink.send(Event::Error(REMOVE_FAILED.into()));
                         }
                         CallEvent::Other { event, body, .. } if event == "addParticipantFailure" => {
                             // The recorder bot's invitation when one is pending, else a person
@@ -649,5 +669,19 @@ pub(super) fn follow(opts: &mut JoinOptions, c: &Control) {
         }
         Control::Sound(off) => opts.sound_off = *off,
         _ => {}
+    }
+}
+
+impl Call {
+    /// Whether Teams' echo bot, once in the roster, has left it: the test call is over and we
+    /// hang up, as Teams does (rusty-teams, live).
+    pub(super) fn echo_left(&mut self) -> bool {
+        let left = self
+            .echo
+            .bot_left(self.roster.participants().iter().map(|p| p.mri.as_str()));
+        if left {
+            tracing::info!("test call: the echo bot left, the call ends");
+        }
+        left
     }
 }

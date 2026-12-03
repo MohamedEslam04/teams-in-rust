@@ -160,6 +160,7 @@ fn set(w: &AppWindow, d: CallData, photos: HashMap<String, Pixels>) {
     s.set_can_admit(d.can_admit);
     s.set_can_moderate(d.can_moderate);
     s.set_can_organize(d.can_organize);
+    s.set_hands_up(d.hands_up);
     s.set_locked(d.locked);
     let images = photo_images(&photos);
     // Every tile and People row shows its person's live reaction.

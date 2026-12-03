@@ -63,6 +63,22 @@ pub(super) fn banner(w: &AppWindow, c: &mut Ctl, text: String, button: &str, act
     c.banner_action = action;
 }
 
+/// A call link's offer in the chat's banner: `button` places the call (`cmd`). It stays until
+/// pressed, closed or replaced.
+#[cfg(feature = "calls")]
+pub fn call_banner(w: &AppWindow, text: String, button: &str, cmd: crate::backend::DirectCallCmd) {
+    w.set_banner_browser_help(false);
+    if let Some(shared) = ctl() {
+        banner(
+            w,
+            &mut shared.borrow_mut(),
+            text,
+            button,
+            BannerAction::Dial(cmd),
+        );
+    }
+}
+
 /// The ffmpeg download offer and its progress: an info banner that stays; its button, unless
 /// `button` is empty, starts the download.
 pub fn ffmpeg_banner(w: &AppWindow, text: String, button: &str) {
