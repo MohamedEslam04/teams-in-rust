@@ -186,6 +186,9 @@ jobs:
     env:
       # mold links the large test and GUI binaries several times faster than the default linker.
       RUSTFLAGS: -C link-arg=-fuse-ld=mold
+      # Full debug info made the GUI crate's test rustc outgrow 13G RAM + 12G swap on its own
+      # (oom_kill, run 47185120976). Line tables keep file:line in panics and backtraces.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
