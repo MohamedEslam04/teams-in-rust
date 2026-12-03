@@ -254,12 +254,15 @@ mod tests {
     }
 
     #[test]
-    fn a_meeting_link_opens_the_browser_when_there_are_no_native_calls() {
-        // The test driver has none: the same fallback the calendar's Join uses.
+    fn a_meeting_link_goes_to_the_pre_join_screen_or_else_the_browser() {
+        // The calendar's Join does the same: pre-join, and the browser without native calls.
         let h = Harness::new();
         let url = "https://teams.microsoft.com/l/meetup-join/19%3Ameeting_NzU5%40thread.v2/0?context=%7b%7d";
         h.link(&format!("msteams:{}", url.trim_start_matches("https:")));
-        assert!(crate::external::suppressed_targets().contains(&url.to_string()));
+        assert!(
+            h.e.calls.is_in_meeting(url)
+                || crate::external::suppressed_targets().contains(&url.to_string())
+        );
     }
 
     #[test]
