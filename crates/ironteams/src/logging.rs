@@ -1,26 +1,37 @@
 //! The log of a normal launch. The app starts from a desktop icon or an AppImage, where stdout
 //! and stderr go nowhere, so the log is a file in `<data_dir>/logs/` (the folder `ironteams-cli
 //! diag` and "Report a problem" already collect), size-rotated so it never grows without limit.
+//! The log is the first thing read when something goes wrong, so it holds what the app does: the
+//! start and the exit of the process ([`log_start`], [`log_exit`]), every panic with its backtrace
+//! and thread, and the HTTP requests (`teams_proto::reqlog`). It holds ids, shortened, and never
+//! message text, names, addresses or secrets.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
+
+use flate2::Compression;
+use flate2::write::GzEncoder;
 
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
 
-/// Info for the app and the call code, warnings from everything else. The raw conversation
-/// properties of `ongoing_call::capture` are a development aid and stay off. `teams_proto` and
-/// the rest stay at warn: they are the chatty ones. The WebRTC stack's packet handlers warn about
-/// every duplicate SRTP packet and stray STUN reply a relayed call has (20 000 lines in one
-/// evening, none of them actionable), so those two targets only log errors.
-const DEFAULT_FILTER: &str = "ironteams=info,ironteams::ongoing_call::capture=warn,calling=info,teams_proto=warn,\
+/// Info for the app, the call code and the protocol crate, warnings from everything else. The
+/// raw conversation properties of `ongoing_call::capture` are a development aid and stay off.
+/// `teams_proto` at info shows its summary of the HTTP traffic (one line per host every 5 minutes)
+/// and the sign-in and trouter lines; each request is a debug line, unless it failed or was slow
+/// (`teams_proto::http`, see `reqlog`), which is a warning. The WebRTC stack's packet handlers
+/// warn about every duplicate SRTP packet and stray STUN reply a relayed call has (20 000 lines
+/// in one evening, none of them actionable), so those two targets only log errors.
+const DEFAULT_FILTER: &str = "ironteams=info,ironteams::ongoing_call::capture=warn,calling=info,teams_proto=info,\
 rtc::peer_connection::handler=error,rtc_ice::agent::agent_selector=error,warn";
 const FILE_NAME: &str = "ironteams.log";
-/// 5 files of up to 5 MiB: `ironteams.log` and `ironteams.log.1` ... `.4`, the oldest deleted.
-const MAX_BYTES: u64 = 5 * 1024 * 1024;
-const KEEP: usize = 5;
+/// 10 files of up to 10 MiB, 100 MiB at most: `ironteams.log` and the gzipped `ironteams.log.1.gz`
+/// ... `.9.gz`, the oldest deleted.
+const MAX_BYTES: u64 = 10 * 1024 * 1024;
+const KEEP: usize = 10;
 
 /// The directives to use and whether the user chose them: `IRONTEAMS_LOG` when it is set and
 /// valid, the default otherwise.
@@ -31,8 +42,8 @@ fn pick_directives(env: Option<&str>) -> (String, bool) {
     }
 }
 
-/// An append-only log file that moves to `<name>.1` (and the older ones one up) when the next
-/// line would take it over `max` bytes; at most `keep` files exist. A failing disk never
+/// An append-only log file that moves to `<name>.1.gz` (gzipped; the older ones one up) when the
+/// next line would take it over `max` bytes; at most `keep` files exist. A failing disk never
 /// reaches the caller: a log must not break the app.
 struct RotatingFile {
     dir: PathBuf,
@@ -55,12 +66,27 @@ impl RotatingFile {
             file: None,
             size: 0,
         };
+        log.compress_legacy();
         log.reopen()?;
         Ok(log)
     }
 
+    /// `<name>.<n>.gz`, the `n`th older file.
     fn numbered(&self, n: usize) -> PathBuf {
-        self.dir.join(format!("{}.{n}", self.name))
+        self.dir.join(format!("{}.{n}.gz", self.name))
+    }
+
+    /// Versions up to 0.2.1 kept the older files plain (`<name>.1` ...): they are gzipped in
+    /// place on the next start, so no history is lost and none stays uncompressed.
+    fn compress_legacy(&self) {
+        for n in 1..self.keep {
+            let plain = self.dir.join(format!("{}.{n}", self.name));
+            if plain.is_file()
+                && (self.numbered(n).exists() || gzip_file(&plain, &self.numbered(n)).is_ok())
+            {
+                let _ = fs::remove_file(&plain);
+            }
+        }
     }
 
     fn reopen(&mut self) -> io::Result<()> {
@@ -85,10 +111,32 @@ impl RotatingFile {
             for n in (1..self.keep - 1).rev() {
                 let _ = fs::rename(self.numbered(n), self.numbered(n + 1));
             }
-            let _ = fs::rename(&current, self.numbered(1));
+            // A few tenths of a second for 10 MiB of text, once per 10 MiB; a file that cannot
+            // be compressed is dropped rather than kept plain beside the others.
+            let _ = gzip_file(&current, &self.numbered(1));
+            let _ = fs::remove_file(&current);
         }
         let _ = self.reopen();
     }
+}
+
+/// Writes `from` gzipped to `to` (private to the user, like the log); a failed write leaves no
+/// half file.
+fn gzip_file(from: &Path, to: &Path) -> io::Result<()> {
+    let result = (|| {
+        let mut input = File::open(from)?;
+        let mut opts = OpenOptions::new();
+        opts.create(true).write(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        let mut out = GzEncoder::new(opts.open(to)?, Compression::fast());
+        io::copy(&mut input, &mut out)?;
+        out.finish()?.sync_all()
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(to);
+    }
+    result
 }
 
 impl Write for RotatingFile {
@@ -151,12 +199,74 @@ pub fn init(logs_dir: Option<&Path>) {
     install_panic_hook();
 }
 
+/// When the process started, for the uptime in [`log_exit`].
+static STARTED: OnceLock<Instant> = OnceLock::new();
+
+/// The first lines of a run: what version on what system, so a log that comes without a bug
+/// report still says what produced it. `data_dir` is where the data lives, the home folder
+/// written as `~`.
+pub fn log_start(data_dir: Option<&Path>) {
+    STARTED.get_or_init(Instant::now);
+    let env = |name: &str| compat::var(name).unwrap_or_default();
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        git = env!("IRONTEAMS_GIT_SHA"),
+        os = %os_name(),
+        arch = std::env::consts::ARCH,
+        desktop = %env("XDG_CURRENT_DESKTOP"),
+        session = %env("XDG_SESSION_TYPE"),
+        wayland = compat::var_os("WAYLAND_DISPLAY").is_some(),
+        x11 = compat::var_os("DISPLAY").is_some(),
+        demo = compat::var_os("IRONTEAMS_DEMO").is_some(),
+        pid = std::process::id(),
+        data_dir = %data_dir.map(tilde).unwrap_or_default(),
+        "process start"
+    );
+}
+
+/// The last line of a run that ended on its own (a quit, not a crash): how long it ran. Also
+/// writes the HTTP summary of the minutes since the last one.
+pub fn log_exit() {
+    teams_proto::reqlog::flush_summary();
+    let up = STARTED.get().map_or(0, |t| t.elapsed().as_secs());
+    tracing::info!(uptime_s = up, pid = std::process::id(), "clean exit");
+}
+
+/// `linux ubuntu 24.04`, `windows`, `macos`: the OS and, where the system file says it, the
+/// distribution.
+fn os_name() -> String {
+    let os = std::env::consts::OS;
+    let release = fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let field = |key: &str| {
+        release
+            .lines()
+            .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+            .map(|v| v.trim().trim_matches('"').to_owned())
+            .unwrap_or_default()
+    };
+    let (id, version) = (field("ID"), field("VERSION_ID"));
+    format!("{os} {id} {version}").trim().to_owned()
+}
+
+/// `path` with the home folder as `~`, so the log does not carry the user name.
+fn tilde(path: &Path) -> String {
+    let home = compat::var_os("HOME").or_else(|| compat::var_os("USERPROFILE"));
+    match home.as_deref().map(Path::new).map(|h| path.strip_prefix(h)) {
+        Some(Ok(rest)) => format!("~/{}", rest.display()),
+        _ => path.display().to_string(),
+    }
+}
+
 /// The panic goes to the log first, then to the hook that was there (the message on stderr).
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let backtrace = std::backtrace::Backtrace::force_capture();
-        tracing::error!("panic: {info}\n{backtrace}");
+        // The hook runs on the thread that panicked, a tokio worker or a task included; `info`
+        // holds the location and the message.
+        let thread = std::thread::current();
+        let thread = thread.name().unwrap_or("<unnamed>");
+        tracing::error!("panic: {info}\nthread: {thread}\n{backtrace}");
         previous(info);
     }));
 }
@@ -164,9 +274,19 @@ fn install_panic_hook() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
 
     fn lines(dir: &Path, name: &str) -> String {
         fs::read_to_string(dir.join(name)).unwrap_or_default()
+    }
+
+    /// The text of a gzipped file.
+    fn unzipped(dir: &Path, name: &str) -> String {
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(File::open(dir.join(name)).unwrap())
+            .read_to_string(&mut text)
+            .unwrap();
+        text
     }
 
     fn files(dir: &Path) -> Vec<String> {
@@ -214,6 +334,24 @@ mod tests {
     }
 
     #[test]
+    fn the_home_folder_is_written_as_a_tilde() {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        if let Some(home) = home.filter(|h| h.is_absolute() && h.as_os_str().len() > 1) {
+            assert_eq!(
+                tilde(&home.join(".local/share/ironteams")),
+                "~/.local/share/ironteams"
+            );
+        }
+        assert_eq!(tilde(Path::new("/srv/data")), "/srv/data");
+    }
+
+    #[test]
+    fn the_default_filter_shows_the_http_summary_and_failures_not_each_request() {
+        assert!(DEFAULT_FILTER.contains("teams_proto=info"));
+        assert!(!DEFAULT_FILTER.contains("teams_proto::http"));
+    }
+
+    #[test]
     fn writes_append_to_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let mut log = RotatingFile::open(dir.path(), "a.log", 1000, 3).unwrap();
@@ -241,7 +379,8 @@ mod tests {
         log.write_all(b"12345678\n").unwrap();
         log.write_all(b"abcdefgh\n").unwrap();
         assert_eq!(lines(dir.path(), "a.log"), "abcdefgh\n");
-        assert_eq!(lines(dir.path(), "a.log.1"), "12345678\n");
+        assert_eq!(unzipped(dir.path(), "a.log.1.gz"), "12345678\n");
+        assert_eq!(files(dir.path()), ["a.log", "a.log.1.gz"]);
     }
 
     #[test]
@@ -251,10 +390,71 @@ mod tests {
         for line in ["aaaa\n", "bbbb\n", "cccc\n", "dddd\n", "eeee\n"] {
             log.write_all(line.as_bytes()).unwrap();
         }
-        assert_eq!(files(dir.path()), ["a.log", "a.log.1", "a.log.2"]);
+        assert_eq!(files(dir.path()), ["a.log", "a.log.1.gz", "a.log.2.gz"]);
         assert_eq!(lines(dir.path(), "a.log"), "eeee\n");
-        assert_eq!(lines(dir.path(), "a.log.1"), "dddd\n");
-        assert_eq!(lines(dir.path(), "a.log.2"), "cccc\n");
+        assert_eq!(unzipped(dir.path(), "a.log.1.gz"), "dddd\n");
+        assert_eq!(unzipped(dir.path(), "a.log.2.gz"), "cccc\n");
+    }
+
+    #[test]
+    fn the_app_keeps_ten_files_of_ten_mib() {
+        assert_eq!(MAX_BYTES, 10 * 1024 * 1024);
+        assert_eq!(KEEP, 10);
+    }
+
+    #[test]
+    fn ten_files_hold_the_newest_nine_rotations_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = RotatingFile::open(dir.path(), "a.log", 5, KEEP).unwrap();
+        // 14 lines of 5 bytes: 13 rotations, only the newest 9 are kept.
+        for i in 0..14 {
+            log.write_all(format!("{i:03}\n\n").as_bytes()).unwrap();
+        }
+        let mut want = vec!["a.log".to_owned()];
+        want.extend((1..KEEP).map(|n| format!("a.log.{n}.gz")));
+        let mut got = files(dir.path());
+        got.sort();
+        want.sort();
+        assert_eq!(got, want);
+        assert_eq!(lines(dir.path(), "a.log"), "013\n\n");
+        assert_eq!(unzipped(dir.path(), "a.log.1.gz"), "012\n\n");
+        assert_eq!(unzipped(dir.path(), "a.log.9.gz"), "004\n\n");
+    }
+
+    #[test]
+    fn a_rotated_file_is_really_smaller_and_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = RotatingFile::open(dir.path(), "a.log", 4000, 3).unwrap();
+        let line = "INFO ironteams: a line of the log that repeats itself\n";
+        for _ in 0..80 {
+            log.write_all(line.as_bytes()).unwrap();
+        }
+        let packed = fs::metadata(dir.path().join("a.log.1.gz")).unwrap();
+        assert!(packed.len() < 1000, "{} bytes", packed.len());
+        assert!(unzipped(dir.path(), "a.log.1.gz").starts_with("INFO ironteams: a line"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(packed.permissions().mode() & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn files_of_the_old_plain_scheme_are_gzipped_on_open_and_nothing_is_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.log"), "current\n").unwrap();
+        fs::write(dir.path().join("a.log.1"), "newer\n").unwrap();
+        fs::write(dir.path().join("a.log.2"), "older\n").unwrap();
+        let mut log = RotatingFile::open(dir.path(), "a.log", 1000, 5).unwrap();
+        assert_eq!(
+            files(dir.path()),
+            ["a.log", "a.log.1.gz", "a.log.2.gz"],
+            "no plain file is left"
+        );
+        assert_eq!(unzipped(dir.path(), "a.log.1.gz"), "newer\n");
+        assert_eq!(unzipped(dir.path(), "a.log.2.gz"), "older\n");
+        log.write_all(b"more\n").unwrap();
+        assert_eq!(lines(dir.path(), "a.log"), "current\nmore\n");
     }
 
     #[test]
@@ -329,5 +529,9 @@ mod tests {
         assert!(text.contains("panic: panicked at"), "{text}");
         assert!(text.contains("the sky fell"), "{text}");
         assert!(text.contains("backtrace"), "{text}");
+        let thread = std::thread::current();
+        let thread = thread.name().unwrap_or("<unnamed>");
+        assert!(text.contains(&format!("thread: {thread}\n")), "{text}");
+        assert!(text.contains("logging.rs"), "the location: {text}");
     }
 }

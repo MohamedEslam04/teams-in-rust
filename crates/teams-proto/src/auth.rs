@@ -5,6 +5,9 @@ use crate::client_info::{
     RESOURCE_SPACES, USER_AGENT, scope_for,
 };
 use crate::error::{Error, Result};
+use crate::logsafe;
+use crate::reqlog::Req;
+use reqwest::Method;
 use serde_json::Value;
 use std::time::Duration;
 
@@ -313,6 +316,12 @@ pub fn parse_authz(body: &str) -> Result<SkypeToken> {
     })
 }
 
+/// A failed sign-in step goes in the log whatever the log level, with the reason (the token
+/// service's error code and text, scrubbed of anything token-like).
+fn warn_sign_in(what: &str, e: &Error) {
+    tracing::warn!(reason = %logsafe::text(&e.to_string()), "{what}");
+}
+
 fn token_url(tenant: &str, v2: bool) -> String {
     if v2 {
         format!("{AUTHORITY}/{tenant}/oauth2/v2.0/token")
@@ -323,14 +332,15 @@ fn token_url(tenant: &str, v2: bool) -> String {
 
 /// Starts a device-code sign-in.
 pub async fn start_device_code(http: &reqwest::Client, tenant: &str) -> Result<DeviceCode> {
-    let resp = http
-        .post(format!("{AUTHORITY}/{tenant}/oauth2/devicecode"))
+    let url = format!("{AUTHORITY}/{tenant}/oauth2/devicecode");
+    let req = http
+        .post(&url)
         .header("User-Agent", USER_AGENT)
-        .form(&[("client_id", CLIENT_ID), ("resource", RESOURCE_SPACES)])
-        .send()
-        .await?;
-    let body = resp.text().await?;
-    parse_device_code(&body)
+        .form(&[("client_id", CLIENT_ID), ("resource", RESOURCE_SPACES)]);
+    let mut rq = Req::begin_str(&Method::POST, &url, 1);
+    let resp = rq.send(req).await?;
+    let body = rq.text(resp).await?;
+    parse_device_code(&body).inspect_err(|e| warn_sign_in("device code request failed", e))
 }
 
 /// Polls until the user finishes signing in, the code expires, or sign-in fails.
@@ -346,17 +356,16 @@ pub async fn poll_device_code(
         if tokio::time::Instant::now() > deadline {
             return Err(Error::DeviceCodeExpired);
         }
-        let resp = http
-            .post(token_url(tenant, false))
-            .header("User-Agent", USER_AGENT)
-            .form(&[
-                ("client_id", CLIENT_ID),
-                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-                ("code", dc.device_code.as_str()),
-            ])
-            .send()
-            .await?;
-        match parse_token_response(&resp.text().await?)? {
+        let url = token_url(tenant, false);
+        let req = http.post(&url).header("User-Agent", USER_AGENT).form(&[
+            ("client_id", CLIENT_ID),
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ("code", dc.device_code.as_str()),
+        ]);
+        let mut rq = Req::begin_str(&Method::POST, &url, 1);
+        let resp = rq.send(req).await?;
+        let body = rq.text(resp).await?;
+        match parse_token_response(&body).inspect_err(|e| warn_sign_in("sign-in poll failed", e))? {
             PollOutcome::Pending => {}
             PollOutcome::SlowDown => interval += 5,
             PollOutcome::Done(t) => return Ok(t),
@@ -372,18 +381,20 @@ pub async fn refresh(
     resource: &str,
 ) -> Result<TokenResponse> {
     let scope = scope_for(resource);
-    let resp = http
-        .post(token_url(tenant, true))
-        .header("User-Agent", USER_AGENT)
-        .form(&[
-            ("client_id", CLIENT_ID),
-            ("grant_type", "refresh_token"),
-            ("refresh_token", refresh_token),
-            ("scope", scope.as_str()),
-        ])
-        .send()
-        .await?;
-    match parse_token_response(&resp.text().await?)? {
+    let url = token_url(tenant, true);
+    let req = http.post(&url).header("User-Agent", USER_AGENT).form(&[
+        ("client_id", CLIENT_ID),
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh_token),
+        ("scope", scope.as_str()),
+    ]);
+    let mut rq = Req::begin_str(&Method::POST, &url, 1);
+    let resp = rq.send(req).await?;
+    let body = rq.text(resp).await?;
+    let outcome = parse_token_response(&body).inspect_err(|e| {
+        tracing::warn!(resource = %logsafe::text(resource), reason = %logsafe::text(&e.to_string()), "token refresh rejected");
+    })?;
+    match outcome {
         PollOutcome::Done(t) => Ok(t),
         _ => Err(Error::Auth(
             "unexpected pending response to a refresh".into(),
@@ -393,20 +404,23 @@ pub async fn refresh(
 
 /// Exchanges the `api.spaces.skype.com` access token for a skypetoken.
 pub async fn skypetoken(http: &reqwest::Client, spaces_access_token: &str) -> Result<SkypeToken> {
-    let resp = http
-        .post("https://teams.microsoft.com/api/authsvc/v1.0/authz")
+    let url = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
+    let req = http
+        .post(url)
         .header("User-Agent", USER_AGENT)
         .header("Authorization", format!("Bearer {spaces_access_token}"))
         .header("Accept", "application/json; ver=1.0")
-        .header("Content-Length", "0")
-        .send()
-        .await?;
+        .header("Content-Length", "0");
+    let mut rq = Req::begin_str(&Method::POST, url, 1);
+    let resp = rq.send(req).await?;
     let status = resp.status().as_u16();
-    let body = resp.text().await?;
+    let body = rq.text(resp).await?;
     if status >= 400 {
-        return Err(Error::status("authz", status, &body));
+        let e = Error::status("authz", status, &body);
+        warn_sign_in("skypetoken exchange failed", &e);
+        return Err(e);
     }
-    parse_authz(&body)
+    parse_authz(&body).inspect_err(|e| warn_sign_in("skypetoken answer not understood", e))
 }
 
 #[cfg(test)]

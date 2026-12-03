@@ -143,15 +143,17 @@ impl Client {
         if let Some(r) = range {
             req = req.header("Content-Range", r);
         }
-        let resp = req
+        let req = req
             .header("Content-Type", "application/octet-stream")
-            .body(data)
-            .send()
+            .body(data);
+        // Upload session URLs carry a temporary access token: keep them out of error text.
+        let mut rq = crate::reqlog::Req::begin(&reqwest::Method::PUT, &parsed, 1);
+        let resp = rq
+            .send(req)
             .await
-            // Upload session URLs carry a temporary access token: keep them out of error text.
             .map_err(|e| Error::Http(e.without_url()))?;
         let status = resp.status().as_u16();
-        let text = resp.text().await.unwrap_or_default();
+        let text = rq.text(resp).await.unwrap_or_default();
         if !(200..300).contains(&status) {
             return Err(Error::status("file_upload", status, &text));
         }

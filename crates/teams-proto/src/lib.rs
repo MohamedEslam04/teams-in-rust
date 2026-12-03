@@ -42,6 +42,7 @@ pub mod posts;
 pub mod presence;
 pub mod recaps;
 pub mod receipts;
+pub mod reqlog;
 pub mod scheduled;
 pub mod search;
 pub mod sections;

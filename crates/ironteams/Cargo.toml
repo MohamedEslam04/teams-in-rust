@@ -23,6 +23,8 @@ calling = { version = "0.0.0", path = "../calling", optional = true }
 diag = { version = "0.0.0", path = "../diag" }
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 emoji = { version = "0.0.0", path = "../emoji" }
+# Gzips the rotated log files (`logging.rs`), the same version as `diag` and `teams-proto`.
+flate2 = "1.1.11"
 iana-time-zone = "0.1.65"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 notify-rust = "4.19.0"

@@ -11,6 +11,130 @@ pub fn url(url: &str) -> String {
     url[..end].to_owned()
 }
 
+/// The path of a request for the log: words of the API (`conversations`, `messages`, `v1`,
+/// `beta`) stay, every other segment (an id, a conversation id, a file name, a user) becomes
+/// `..` and the last few characters of it, the way the call log writes `who=..15b1d8`. The query
+/// string is dropped. Cut at 160 characters.
+pub fn path(path: &str) -> String {
+    let end = path.find(['?', '#']).unwrap_or(path.len());
+    let mut out = path[..end]
+        .split('/')
+        .map(segment)
+        .collect::<Vec<_>>()
+        .join("/");
+    if let Some((cut, _)) = out.char_indices().nth(160) {
+        out.truncate(cut);
+        out.push_str("...");
+    }
+    out
+}
+
+/// A host name for the log. A tenant's own host (`contoso-my.sharepoint.com`,
+/// `contoso.onmicrosoft.com`) loses its first label and an address is not written.
+pub fn host(host: &str) -> String {
+    let host = host.to_ascii_lowercase();
+    if host.parse::<std::net::IpAddr>().is_ok() || host.starts_with('[') {
+        return "<ip>".to_owned();
+    }
+    for tenant_domain in [".sharepoint.com", ".onmicrosoft.com"] {
+        if let Some(first) = host.strip_suffix(tenant_domain)
+            && !first.contains('.')
+        {
+            return format!("<tenant>{tenant_domain}");
+        }
+    }
+    host
+}
+
+/// Whether the path of a request to `host` says nothing private: Microsoft's own services and
+/// the few others the app talks to. Any other host is a link from a message or a web page, and
+/// its path is not logged.
+pub fn is_service_host(host: &str) -> bool {
+    const KNOWN: [&str; 12] = [
+        "microsoft.com",
+        "microsoftonline.com",
+        "office.com",
+        "office365.com",
+        "office.net",
+        "skype.com",
+        "live.com",
+        "sharepoint.com",
+        "windows.net",
+        "azureedge.net",
+        "elevenlabs.io",
+        "github.com",
+    ];
+    let host = host.to_ascii_lowercase();
+    KNOWN
+        .iter()
+        .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
+/// One path segment: an API word as it is, anything else as `..tail`. An OData call such as
+/// `items('abc')` keeps its name and shortens what is inside the brackets.
+fn segment(seg: &str) -> String {
+    if is_word(seg) {
+        return seg.to_owned();
+    }
+    if let Some((name, rest)) = seg.split_once('(')
+        && is_word(name)
+    {
+        return format!("{name}({})", tail(rest.trim_end_matches([')', ':'])));
+    }
+    tail(seg)
+}
+
+/// An API word: letters (a hyphen or underscore inside, one digit at the end), `$value`, a
+/// version such as `v1.0`. A name with a dot, a space or several digits is not one.
+fn is_word(seg: &str) -> bool {
+    let word = seg.strip_prefix('$').unwrap_or(seg);
+    if word.is_empty() {
+        return seg.is_empty();
+    }
+    let version = word.strip_prefix('v').is_some_and(|v| {
+        v.split('.')
+            .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    });
+    let letters = word.len() <= 40
+        && word.as_bytes()[0].is_ascii_alphabetic()
+        && word
+            .trim_end_matches(|c: char| c.is_ascii_digit())
+            .bytes()
+            .all(|b| b.is_ascii_alphabetic() || b == b'-' || b == b'_')
+        && word.bytes().rev().take_while(u8::is_ascii_digit).count() <= 1;
+    version || letters
+}
+
+/// `..` and the last characters of an id: its letters and digits only, a conversation id
+/// without its `@thread.v2` ending, half of them at most 6 (a short id is not given away).
+fn tail(seg: &str) -> String {
+    let decoded = percent_decode(seg);
+    let id = decoded.split('@').next().unwrap_or_default();
+    let chars: Vec<char> = id.chars().filter(char::is_ascii_alphanumeric).collect();
+    let n = (chars.len() / 2).min(6);
+    format!("..{}", chars[chars.len() - n..].iter().collect::<String>())
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// A server's text for the log: query strings dropped, anything that looks like a token masked
 /// (`Bearer x`, a run of 24 or more letters, digits, `+-_` that has a digit, any run of 40 or
 /// more) and at most 200 characters, ending in `...` when it was cut.
@@ -161,5 +285,70 @@ mod tests {
     fn long_words_and_hosts_without_digits_are_kept() {
         let t = "https://emea.ng.msg.teams.microsoft.com/v1/users InternalServerErrorOccurred";
         assert_eq!(text(t), t);
+    }
+
+    #[test]
+    fn a_path_keeps_the_api_words_and_shortens_the_ids() {
+        assert_eq!(
+            path(
+                "/v1/users/ME/conversations/19%3Aabcdef0123456789abcdef%40thread.v2/messages?startTime=1&sig=SECRET"
+            ),
+            "/v1/users/ME/conversations/..abcdef/messages"
+        );
+        assert_eq!(
+            path("/v1.0/me/drive/items/01ABCDEFGHIJKLMNOP/content"),
+            "/v1.0/me/drive/items/..KLMNOP/content"
+        );
+        assert_eq!(
+            path("/api/mt/emea/beta/users/fetchShortProfile"),
+            "/api/mt/emea/beta/users/fetchShortProfile"
+        );
+        assert_eq!(
+            path("/tenant/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0/oauth2/v2.0/token"),
+            "/tenant/..d8e9f0/oauth2/v2.0/token"
+        );
+    }
+
+    #[test]
+    fn a_path_never_shows_a_file_name_or_an_address() {
+        let out = path("/personal/jane.doe_contoso_com/Documents/Annual%20Report%202026.docx");
+        assert!(!out.contains("jane") && !out.contains("Annual"), "{out}");
+        assert!(path("/users/jane@contoso.com/photo").starts_with("/users/.."));
+        assert!(!path("/users/jane@contoso.com/photo").contains("contoso"));
+        assert_eq!(path("/x/items('01ABCDEFGHIJ')/c"), "/x/items(..EFGHIJ)/c");
+    }
+
+    #[test]
+    fn a_short_id_is_not_given_away() {
+        assert_eq!(path("/a/1234"), "/a/..34");
+        assert_eq!(path("/a/7"), "/a/..");
+    }
+
+    #[test]
+    fn a_long_path_is_cut() {
+        let long = format!("/{}", "word/".repeat(100));
+        assert_eq!(path(&long).chars().count(), 163);
+    }
+
+    #[test]
+    fn a_tenant_host_loses_its_name_and_an_address_is_hidden() {
+        assert_eq!(host("contoso-my.sharepoint.com"), "<tenant>.sharepoint.com");
+        assert_eq!(host("contoso.onmicrosoft.com"), "<tenant>.onmicrosoft.com");
+        assert_eq!(host("graph.microsoft.com"), "graph.microsoft.com");
+        assert_eq!(
+            host("emea.ng.msg.teams.microsoft.com"),
+            "emea.ng.msg.teams.microsoft.com"
+        );
+        assert_eq!(host("192.168.1.20"), "<ip>");
+        assert_eq!(host("[::1]"), "<ip>");
+    }
+
+    #[test]
+    fn only_service_hosts_get_their_path_logged() {
+        assert!(is_service_host("graph.microsoft.com"));
+        assert!(is_service_host("eu-api.asm.skype.com"));
+        assert!(is_service_host("teams.microsoft.com"));
+        assert!(!is_service_host("evilmicrosoft.com"));
+        assert!(!is_service_host("example.org"));
     }
 }
