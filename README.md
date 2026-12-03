@@ -240,6 +240,13 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   keeps up with changes made elsewhere while you are away; tray icon
   with unread badge, close to tray, autostart, window state, desktop
   notifications, a local redacted problem report (`ironteams-cli diag`).
+- **Teams links:** IronTeams registers as the handler of `msteams:` links on Linux (the "Open in app"
+  buttons of Teams web pages, Outlook, mail), and `ironteams <link>` takes any Teams link. A meeting
+  link opens the pre-join screen, chat, channel, team and message links open that chat, channel or
+  message (a `users=` chat link opens the chat with those people, or New chat when there is none), a
+  call link opens the chat with the person, and apps, tabs and files open in the browser. A running
+  IronTeams receives the link and raises its window. https Teams links in a browser still open in
+  the browser: a desktop file cannot claim only some hosts
 - **Live:** real-time updates over Teams' push channel, automatic reconnect and catch-up.
 
 
@@ -430,6 +437,7 @@ under the old keyring name is moved to the new one when it is first read, so you
 | `--hidden` | Start in the tray without showing the window |
 | `--reset-theme` | Put the theme back to the default (IronTeams Light and Dark following the system), drop the active account's own theme, the call theme and the fonts, then start as usual. Custom themes stay |
 | `--report-problem` | Write the local problem report (see below) |
+| `<link>` | A `msteams:` or `https://teams.microsoft.com/...` link (also `teams.cloud.microsoft`, `teams.live.com`) to open in IronTeams; `xdg-open` passes `msteams:` links this way |
 
 Switching accounts and Settings › Restart use these flags to start IronTeams again. A second launch
 of the same data folder (`IRONTEAMS_HOME` or the default) hands over to the running instance and

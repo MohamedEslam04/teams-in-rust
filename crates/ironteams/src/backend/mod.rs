@@ -42,6 +42,7 @@ mod chat_note;
 mod clip_capture;
 mod cloud_stt;
 pub(crate) mod composer_apps;
+mod deep_link;
 mod dictation;
 mod dirty_stats;
 mod drafts;
@@ -185,6 +186,9 @@ pub enum Cmd {
     SaveEdit(String),
     Delete(String),
     OpenUrl(String),
+    /// A Teams link (`msteams:` or an https Teams URL) from a launch or a second launch
+    /// (`deep_link`).
+    OpenLink(String),
     OpenThread(String),
     CloseThread,
     AttachImage,
@@ -1105,6 +1109,7 @@ impl Engine {
                     let _ = crate::external::open(&url);
                 }
             }
+            Cmd::OpenLink(raw) => self.open_link(&raw).await?,
             Cmd::OpenThread(root) => {
                 {
                     let mut v = self.view.lock().unwrap();

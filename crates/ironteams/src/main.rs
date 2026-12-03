@@ -47,6 +47,7 @@ mod spell;
 mod start_timing;
 mod suggest;
 mod support;
+mod teams_link;
 mod topbar;
 mod tray_wiring;
 mod ui;
@@ -600,7 +601,10 @@ fn main() -> anyhow::Result<()> {
     // and exits, or waits while the old process of an account switch lets go. Before anything
     // reads the config, the store or the keyring. The log is not up yet; `lock_error` is
     // reported once it is.
-    let (mut single, lock_error) = match single_instance() {
+    // A Teams link in the arguments (`ironteams msteams:/l/...`, what the desktop passes for a
+    // `msteams:` link): the running instance is handed it, or this one opens it once it is up.
+    let link = args.iter().find(|a| teams_link::is_link_arg(a)).cloned();
+    let (mut single, lock_error) = match single_instance(link.as_deref()) {
         Ok(Some(instance::Acquired::Activated)) => return Ok(()),
         Ok(Some(instance::Acquired::Primary(held))) => (Some(held), None),
         Ok(None) => (None, None),
@@ -707,22 +711,30 @@ fn main() -> anyhow::Result<()> {
     calling::video::portal::set_host_app_id(APP_ID);
 
     let window = AppWindow::new()?;
-    // A second launch raises this window. The listener runs on its own thread, so the request
-    // is handed to the UI thread.
-    if let Some(held) = single.as_mut() {
-        let weak = window.as_weak();
-        if let Err(e) = held.listen(move || {
-            let _ = weak.upgrade_in_event_loop(|w| tray_wiring::show_and_raise(&w));
-        }) {
-            tracing::warn!(error = %e, "instance: not listening, a second launch cannot raise this window");
-        }
-    }
     composer::wire(&window);
     if let Ok(view) = compat::var("IRONTEAMS_VIEW") {
         window.set_view(view.into());
     }
     let ui = UiHandle::new(window.as_weak());
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Cmd>();
+    // A second launch raises this window, and opens the Teams link it was given, if any. The
+    // listener runs on its own thread, so the request is handed to the UI thread and the engine.
+    if let Some(held) = single.as_mut() {
+        let weak = window.as_weak();
+        let links = tx.clone();
+        if let Err(e) = held.listen(move |request| {
+            if let instance::Request::Open(url) = request {
+                let _ = links.send(Cmd::OpenLink(url));
+            }
+            let _ = weak.upgrade_in_event_loop(|w| tray_wiring::show_and_raise(&w));
+        }) {
+            tracing::warn!(error = %e, "instance: not listening, a second launch cannot raise this window");
+        }
+    }
+    // The link this launch was given waits in the queue until the engine is up.
+    if let Some(url) = link {
+        let _ = tx.send(Cmd::OpenLink(url));
+    }
     let window_status = window_watch::install();
 
     macro_rules! cmd {
@@ -1193,14 +1205,15 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Takes the lock of the data folder (see `instance`). `None` in demo mode, which runs next to
+/// Takes the lock of the data folder (see `instance`), or hands `link` (a Teams link the launch was
+/// given) to its owner. `None` in demo mode, which runs next to
 /// the real app and never touches its data.
-fn single_instance() -> std::io::Result<Option<instance::Acquired>> {
+fn single_instance(link: Option<&str>) -> std::io::Result<Option<instance::Acquired>> {
     if compat::var_os("IRONTEAMS_DEMO").is_some() {
         return Ok(None);
     }
     let paths = session::Paths::new().map_err(|e| std::io::Error::other(e.to_string()))?;
-    instance::acquire(&paths.data_dir, instance::WAIT).map(Some)
+    instance::acquire_link(&paths.data_dir, instance::WAIT, link).map(Some)
 }
 
 #[cfg(test)]

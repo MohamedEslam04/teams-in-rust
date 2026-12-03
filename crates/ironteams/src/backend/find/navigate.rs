@@ -158,10 +158,21 @@ impl Engine {
 
     /// Opens a chat or channel in Chat (a channel with its `Team › channel` title).
     pub(super) async fn open_conversation(self: &Arc<Self>, conv: &str) -> anyhow::Result<()> {
-        let title = self
-            .conv_row(conv)
-            .filter(|c| c.kind == ConvKind::Channel)
-            .map(|_| self.location_of(conv, "", ""));
+        self.open_conversation_or(conv, "").await
+    }
+
+    /// [`Self::open_conversation`], with `fallback` as the title of a channel the store does not
+    /// know yet (a Teams link to a channel that has not synced): the header shows it until it does.
+    pub(in super::super) async fn open_conversation_or(
+        self: &Arc<Self>,
+        conv: &str,
+        fallback: &str,
+    ) -> anyhow::Result<()> {
+        let title = match self.conv_row(conv) {
+            Some(c) if c.kind == ConvKind::Channel => Some(self.location_of(conv, "", "")),
+            Some(_) => None,
+            None => (!fallback.is_empty()).then(|| fallback.to_owned()),
+        };
         // `open` does nothing for the chat already open, which would leave a quick view (Saved,
         // Mentions, Followed threads) covering the message it lands on: it closes here.
         self.close_quick();
