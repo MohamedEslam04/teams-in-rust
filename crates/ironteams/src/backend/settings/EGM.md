@@ -4,6 +4,7 @@
 Settings data and Engine handling: preference structs with atomic JSON persistence, theme palettes, notification settings, account and org rows, settings page rows, and the "Find in Settings" index.
 
 Files:
+- `oof.rs`: My out of office (automatic replies, `calendar::auto_replies`): `Oof` {Unread, Read(AutoReplies), Unavailable(why)} in `ServerData.oof` (read apart from the other reads, a refusal is no page error), `oof_error_text` (401/403 -> "set them in Outlook or Teams"), `oof_line` ("Out of office until ..."), `OofForm::replies(zone)` (the editor's text -> `AutoReplies`, times read in the user's zone), `mode_of`/`audience_of`. `SettingsCmd::SetAutoReplies` writes it and answers `UiHandle::settings_oof_done`.
 - `accounts.rs`: Account/org row builders, ServerData (Teams-side settings snapshot), SettingsCmd enum, app-permission rows.
 - `engine.rs`: impl Engine: runs SettingsCmd, reloads/reads Teams settings, sets presence/work location, license refresh, 10-min notification-prefs poller.
 - `index.rs`: Settings page list, 'Find in Settings' keyword INDEX and find(), device list types and audio/camera row builders.

@@ -240,6 +240,11 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   keeps up with changes made elsewhere while you are away; tray icon
   with unread badge, close to tray, autostart, window state, desktop
   notifications, a local redacted problem report (`ironteams-cli diag`).
+- **Out of office:** the profile menu has Schedule out of office (also Settings › General): automatic
+  replies on or off, an optional start and end, the reply for people in your organization and the one
+  for people outside it, and who outside gets it (no one, your contacts, everyone). While replies run,
+  the profile menu says "Out of office until ..." and shows the reply. It is the Outlook mailbox
+  setting, so a sign-in without the mailbox settings permission is told to set it in Outlook or Teams
 - **Teams links:** IronTeams registers as the handler of `msteams:` links on Linux (the "Open in app"
   buttons of Teams web pages, Outlook, mail), and `ironteams <link>` takes any Teams link. A meeting
   link opens the pre-join screen, chat, channel, team and message links open that chat, channel or

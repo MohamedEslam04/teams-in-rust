@@ -654,6 +654,42 @@ pub(super) fn push_profile(w: &AppWindow, c: &Ctl) {
         )
         .unwrap_or_default()));
     g.set_me_initials(w.get_me_initials());
+    push_oof(&g, d.map(|d| &d.oof));
+}
+
+/// My automatic replies in the profile card: the line under my status, the reply that goes out,
+/// and, unless the editor is open (what is typed stays), the editor's fields. A read that was
+/// refused only blocks the editor, with the reason; one that has not happened leaves it as it was.
+fn push_oof(g: &SettingsStore<'_>, oof: Option<&Oof>) {
+    match oof {
+        Some(Oof::Read(r)) => {
+            let now = teams_proto::time::now_ms();
+            g.set_oof_blocked(false);
+            g.set_me_oof(s(st::oof_line(r, now, expiry::at_label)));
+            g.set_me_oof_note(s(if r.active_at(now) {
+                r.internal_message.as_str()
+            } else {
+                ""
+            }));
+            if !g.get_oof_open() {
+                g.set_oof_mode(s(st::mode_of(r.status)));
+                g.set_oof_internal(s(r.internal_message.as_str()));
+                g.set_oof_external(s(r.external_message.as_str()));
+                g.set_oof_audience(s(st::audience_of(r.external_audience)));
+                g.set_oof_start(s(r.start_ms.map(expiry::wall_text).unwrap_or_default()));
+                g.set_oof_end(s(r.end_ms.map(expiry::wall_text).unwrap_or_default()));
+            }
+        }
+        Some(Oof::Unavailable(why)) => {
+            g.set_oof_blocked(true);
+            g.set_me_oof(s(""));
+            g.set_me_oof_note(s(""));
+            if !g.get_oof_open() || g.get_oof_error().is_empty() {
+                g.set_oof_error(s(why.as_str()));
+            }
+        }
+        Some(Oof::Unread) | None => {}
+    }
 }
 
 pub(super) fn push_accounts(w: &AppWindow, c: &Ctl) {
@@ -775,6 +811,21 @@ impl UiHandle {
             c.server = Some(data);
             push_server(&w, &c);
             push_accounts(&w, &c);
+        });
+    }
+
+    /// The answer to "Save out of office": the editor closes, or stays open with why not.
+    pub fn settings_oof_done(&self, result: Result<(), String>) {
+        self.run(move |w| {
+            let g = w.global::<SettingsStore>();
+            g.set_oof_busy(false);
+            match result {
+                Ok(()) => {
+                    g.set_oof_error(s(""));
+                    g.set_oof_open(false);
+                }
+                Err(why) => g.set_oof_error(s(why)),
+            }
         });
     }
 
