@@ -43,7 +43,9 @@ export component Pill inherits Rectangle {
             text: root.label;
             color: root.c.fg;
             font-size: 12px * Theme.font-scale;
-            horizontal-alignment: root.toggle ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+            // Centred: a pill stretched by its layout keeps its label in the middle (a pill at its
+            // natural width looks the same either way).
+            horizontal-alignment: TextHorizontalAlignment.center;
             vertical-alignment: center;
         }
     }

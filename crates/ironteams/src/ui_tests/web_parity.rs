@@ -268,7 +268,7 @@ fn the_message_menu_has_translation_and_more_actions() {
 }
 
 #[test]
-fn the_calls_page_calls_by_name_and_has_contacts_forwarding_and_custom_setup() {
+fn the_calls_page_calls_by_name_and_has_contacts_forwarding_and_call_settings() {
     let h = Harness::new();
     let page = h.app.global::<CallsPageStore>();
     page.set_available(true);
@@ -291,7 +291,7 @@ fn the_calls_page_calls_by_name_and_has_contacts_forwarding_and_custom_setup() {
         forwarding.accessible_description().unwrap(),
         "Unknown: IronTeams can't read it yet"
     );
-    click(&button(&h.app, "Custom Setup"));
+    click(&button(&h.app, "Call settings"));
     let settings = h.app.global::<SettingsStore>();
     assert!(settings.get_open());
     assert_eq!(settings.get_page(), "calls");
