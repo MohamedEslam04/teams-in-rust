@@ -672,4 +672,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 7bcda411 ("chore(release): version 0.2.2", 2026-12-03)
+Docs synced to commit 41d313e1 ("chore(release): version 0.2.3", 2026-12-03)
