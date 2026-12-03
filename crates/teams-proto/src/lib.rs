@@ -14,6 +14,7 @@ pub mod cards;
 pub mod channel_files;
 pub mod channel_tabs;
 pub mod chat_card;
+pub mod chat_sections;
 pub mod chatsvc;
 pub mod client;
 pub mod client_info;

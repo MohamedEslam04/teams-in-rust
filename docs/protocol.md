@@ -658,6 +658,19 @@ list options) in the store's key/value table under `lists`. A local move wins ov
 Writing the sections back needs a capture of the web client's mutation requests (DevTools), see
 the plan item.
 
+### Chat list section switches ("Muted" and "Meeting chats")
+| Call | Notes | Live |
+|---|---|---|
+| `GET chatsvc/<region>/v1/users/ME/properties` | `simpleCollabUserSettings` is a JSON **string**: `{"id":"simpleCollabUserSettingsId","hasUserEnabledMutedChatSection":bool,"hasUserEnabledMeetingChatSection":bool,...}`; both flags may be missing | read by rusty-teams live; IronTeams: UNVERIFIED |
+| `PUT chatsvc/<region>/v1/users/ME/properties?name=simpleCollabUserSettings` | body `{"simpleCollabUserSettings":"<the whole object as a string>"}`. Every write reads the bag fresh, sets one flag, keeps every other key (and refuses a value it cannot parse), then reads the bag back. Logged at INFO with the field, value and HTTP outcome | rusty-teams ran it live as a no-op round trip (same shape as Teams, 200, value unchanged); IronTeams: UNVERIFIED |
+
+Code: `crates/teams-proto/src/chat_sections.rs` (wire format adapted from rusty-teams, MIT,
+`chatsvc/src/settings.rs`), the engine side in `crates/ironteams/src/backend/lists.rs`. The Muted
+section holds the muted chats that are in no other section, five rows then "See all"; a muted meeting
+chat goes to Muted while that section is on. A missing flag means Muted off and Meeting chats on here
+(rusty-teams assumes both off; Teams' own default is not verified). The sections' collapse state stays
+on this computer: the `isExpanded` write of the system folders is not captured (see above).
+
 ### Chat item menu and list state (8.2, 8.3)
 - Mute: `PUT chat/v1/users/ME/conversations/<id>/properties?name=alerts` (`teams_proto::actions::set_muted`, from 5.x). The state is read from the aggregator: `chats[].members[].isMuted` of our own member entry (`ChatMeta::muted_by`), channels from `isMuted`. The flag has no end time, so a timed mute ("Mute" submenu: 1 hour, 8 hours, until tomorrow 08:00, 1 week) is a normal mute plus a local end time per chat (`Local.mute_until`); `Engine::lists_expire_mutes` runs the same path as Unmute once the end has passed. The menu shows "Unmute (muted until 14:30)". A chat muted and unmuted in another client keeps no end time once unmuted here; one unmuted elsewhere keeps its saved end time until it passes (the unmute then changes nothing).
 - Hide: `unpinnedTime` property (`set_hidden`); IronTeams also keeps a local "hidden until a newer message".

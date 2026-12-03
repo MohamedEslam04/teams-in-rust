@@ -7,6 +7,10 @@
 //! computer: sections made in IronTeams, where each item sits, which chats are hidden and the list
 //! options. A move made here wins over what Teams has until it is removed.
 //!
+//! The "Muted" and "Meeting chats" sections are switched on and off in the account
+//! (`teams_proto::chat_sections`): muted chats and meeting chats get a section of their own while
+//! their switch is on, and the switch is written to Teams.
+//!
 //! Mute, hide and the channel items (hide, notifications) are real Teams settings: they are
 //! written to the account (`teams_proto::actions` and `teams_proto::teams`) and mirrored here.
 //! Teams' mute is on or off with no end time (see `docs/protocol.md`), so "Mute for 1 hour" and
@@ -20,6 +24,8 @@ use chrono::{Duration as Days, NaiveTime, TimeZone};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
+use store::ConvKind;
+use teams_proto::chat_sections::{self, ChatSection, ChatSectionSettings};
 use teams_proto::sections::{FolderKind, Folders};
 use teams_proto::teams::{ChannelKind, ChannelNotify, ChannelRef, NotifyLevel, TeamEntry};
 use teams_proto::time::now_ms;
@@ -29,6 +35,8 @@ const KV_KEY: &str = "lists";
 /// Key of the account's sections and favorites as last read from Teams: the list draws them at
 /// start-up, before `conversationFolders` answers.
 const KV_SERVER: &str = "lists-server";
+/// Key of the "Muted" and "Meeting chats" section switches as last read from Teams.
+const KV_SWITCHES: &str = "lists-switches";
 /// The id "Move to section" uses for Favorites.
 pub(super) const FAVORITES: &str = "favorites";
 /// The account's lists are fetched again at most this often.
@@ -75,6 +83,8 @@ pub enum ListsCmd {
     NotifyWhenAvailable(String, bool),
     /// `previews`, `times` or `combined`, on or off.
     Option(String, bool),
+    /// Turns the "Muted" or "Meeting chats" section on or off, here and in Teams.
+    ChatSection(ChatSection, bool),
     /// "Sort by" of a section: `favorites`, `chats`, `channels` or a section id.
     Sort(String, SortBy),
     ChannelMenu(String),
@@ -111,6 +121,7 @@ impl ListsCmd {
             "notify-available" => ListsCmd::NotifyWhenAvailable(a, true),
             "notify-available-off" => ListsCmd::NotifyWhenAvailable(a, false),
             "option" => ListsCmd::Option(a, b == "on"),
+            "chat-section" => ListsCmd::ChatSection(ChatSection::from_slug(&a)?, b == "on"),
             "sort" => ListsCmd::Sort(a, SortBy::parse(&b)?),
             "channel-menu" => ListsCmd::ChannelMenu(a),
             "channel-show" => ListsCmd::ChannelShow(a),
@@ -298,6 +309,12 @@ pub(super) struct State {
     /// `server` and `server_favs` came from Teams in this run (not from the saved copy).
     server_known: bool,
     muted: HashSet<String>,
+    /// The "Muted" and "Meeting chats" section switches of the account.
+    switches: ChatSectionSettings,
+    /// `switches` came from Teams in this run (not from the saved copy) or from the user.
+    switches_known: bool,
+    /// Switch changes being written to Teams.
+    switch_writes: u32,
     channels: HashMap<String, ChannelInfo>,
     last_refresh_ms: i64,
 }
@@ -317,11 +334,17 @@ pub(super) struct Overlay {
     server_of: HashMap<String, String>,
     server_favs: HashSet<String>,
     muted: HashSet<String>,
+    switches: ChatSectionSettings,
     hidden_channels: HashSet<String>,
     unknown_sections: HashSet<String>,
 }
 
 impl Overlay {
+    /// Whether the account has the "Muted" or the "Meeting chats" section turned on.
+    pub(super) fn section_on(&self, section: ChatSection) -> bool {
+        self.switches.enabled(section)
+    }
+
     pub(super) fn is_muted(&self, id: &str) -> bool {
         self.muted.contains(id)
     }
@@ -378,6 +401,41 @@ impl Overlay {
             return Placement::Favorites;
         }
         Placement::Default
+    }
+}
+
+/// Which of the list's fixed sections a chat is drawn in: `favorites`, `channels`, `muted`,
+/// `meetings` or `chats`. A chat the user put in a section of their own is placed before this.
+/// A channel never goes to `muted`, and a muted meeting chat goes to `muted` while that section is
+/// on. `apart` is false where the list is a filter or a search: there every chat stays among the
+/// chats.
+pub(super) fn fixed_section(
+    kind: ConvKind,
+    favorite: bool,
+    muted: bool,
+    combined: bool,
+    apart: bool,
+    on: impl Fn(ChatSection) -> bool,
+) -> &'static str {
+    match kind {
+        _ if favorite => "favorites",
+        ConvKind::Channel if !combined => "channels",
+        ConvKind::Channel => "chats",
+        _ if apart && muted && on(ChatSection::Muted) => "muted",
+        ConvKind::Meeting if apart && on(ChatSection::Meeting) => "meetings",
+        _ => "chats",
+    }
+}
+
+/// The saved switches: a key the account does not have is `null`.
+fn switches_to_json(s: &ChatSectionSettings) -> Value {
+    json!({"muted": s.muted, "meeting": s.meeting})
+}
+
+fn switches_from_json(v: &Value) -> ChatSectionSettings {
+    ChatSectionSettings {
+        muted: v.get("muted").and_then(Value::as_bool),
+        meeting: v.get("meeting").and_then(Value::as_bool),
     }
 }
 
@@ -521,7 +579,7 @@ impl Engine {
         }
         // Read before taking the lists' lock: the sync and the Teams view take the lists' lock
         // while they hold the store's, so taking them the other way round could deadlock both.
-        let (saved, last) = {
+        let (saved, last, last_switches) = {
             let store = self.store.lock().unwrap();
             let read = |key: &str| {
                 store
@@ -530,7 +588,7 @@ impl Engine {
                     .flatten()
                     .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             };
-            (read(KV_KEY), read(KV_SERVER))
+            (read(KV_KEY), read(KV_SERVER), read(KV_SWITCHES))
         };
         let fresh = {
             let mut st = self.lists.lock().unwrap();
@@ -547,9 +605,16 @@ impl Engine {
             {
                 (st.server, st.server_favs) = server_from_json(&v);
             }
-            st.local.opts
+            // The switches Teams had last time, until the refresh reads them again.
+            if !st.switches_known
+                && let Some(v) = last_switches
+            {
+                st.switches = switches_from_json(&v);
+            }
+            (st.local.opts, st.switches)
         };
-        self.ui.list_options(fresh);
+        self.ui.list_options(fresh.0);
+        self.ui.chat_sections_on(fresh.1);
     }
 
     fn lists_save(&self) {
@@ -620,6 +685,7 @@ impl Engine {
             server_of,
             server_favs: st.server_favs.clone(),
             muted: st.muted.clone(),
+            switches: st.switches,
             hidden_channels: st
                 .channels
                 .iter()
@@ -736,6 +802,15 @@ impl Engine {
             Ok(t) => self.lists_apply_teams(&t),
             Err(err) => tracing::warn!(%err, "reading the channel state failed"),
         }
+        // Under the settings lock, so a switch being written is not read back from before.
+        let read = {
+            let _turn = self.settings_writes.lock().await;
+            chat_sections::read(&self.client).await
+        };
+        match read {
+            Ok(r) => self.lists_apply_switches(r),
+            Err(err) => tracing::warn!(%err, "reading the chat list switches failed"),
+        }
         self.mark(|d| {
             d.chats = true;
             d.teams = true;
@@ -764,6 +839,91 @@ impl Engine {
         drop(st);
         if let Err(err) = self.store.lock().unwrap().set_kv(KV_SERVER, &json) {
             tracing::warn!(%err, "saving the chat list sections failed");
+        }
+    }
+
+    /// The "Muted" and "Meeting chats" switches as Teams has them now: saved for the next start and
+    /// shown in the settings; the list is drawn again when one changed. Not while a switch is
+    /// being written: the read may be from before it.
+    pub(super) fn lists_apply_switches(&self, read: ChatSectionSettings) {
+        let changed = {
+            let mut st = self.lists.lock().unwrap();
+            if st.switch_writes > 0 {
+                return;
+            }
+            st.switches_known = true;
+            std::mem::replace(&mut st.switches, read) != read
+        };
+        if changed {
+            self.show_switches(read);
+        }
+    }
+
+    /// Saves the switches, shows them in the settings and draws the list again.
+    fn show_switches(&self, s: ChatSectionSettings) {
+        let json = switches_to_json(&s).to_string();
+        if let Err(err) = self.store.lock().unwrap().set_kv(KV_SWITCHES, &json) {
+            tracing::warn!(%err, "saving the chat list switches failed");
+        }
+        self.ui.chat_sections_on(s);
+        self.mark(|d| d.chats = true);
+    }
+
+    /// Turns the "Muted" or "Meeting chats" section on or off. The list changes at once; Teams is
+    /// written next (read, merge, write, read back, see `teams_proto::chat_sections`). When Teams
+    /// does not take it the switch goes back and the error is shown.
+    async fn set_chat_section(
+        self: &Arc<Self>,
+        section: ChatSection,
+        on: bool,
+    ) -> anyhow::Result<()> {
+        self.lists_load();
+        let (was, now) = {
+            let mut st = self.lists.lock().unwrap();
+            let was = st.switches.get(section);
+            st.switches.set(section, Some(on));
+            st.switches_known = true;
+            st.switch_writes += 1;
+            (was, st.switches)
+        };
+        self.ui.chat_sections_on(now);
+        self.mark(|d| d.chats = true);
+        if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
+            self.lists.lock().unwrap().switch_writes -= 1;
+            return Ok(());
+        }
+        let wrote = {
+            let _turn = self.settings_writes.lock().await;
+            chat_sections::write(&self.client, section, on).await
+        };
+        let mut st = self.lists.lock().unwrap();
+        st.switch_writes -= 1;
+        match wrote {
+            Ok(read) => {
+                // What Teams has now, unless another change is still being written: that one
+                // shows its own answer.
+                if st.switch_writes == 0 {
+                    st.switches = read;
+                }
+                let shown = st.switches;
+                drop(st);
+                self.show_switches(shown);
+                Ok(())
+            }
+            Err(err) => {
+                // Teams refused: put the old switch back.
+                st.switches.set(section, was);
+                let back = st.switches;
+                drop(st);
+                self.show_switches(back);
+                let name = match section {
+                    ChatSection::Muted => "Muted",
+                    ChatSection::Meeting => "Meeting chats",
+                };
+                Err(anyhow::anyhow!(
+                    "Teams did not take the change to the {name} section: {err}"
+                ))
+            }
         }
     }
 
@@ -863,6 +1023,7 @@ impl Engine {
             }
             ListsCmd::NotifyWhenAvailable(person, on) => self.set_watching(&person, on),
             ListsCmd::Option(name, on) => self.set_option(&name, on),
+            ListsCmd::ChatSection(section, on) => self.set_chat_section(section, on).await,
             ListsCmd::Sort(id, by) => self.set_sort(&id, by),
             ListsCmd::ChannelMenu(id) => self.channel_menu(&id).await,
             ListsCmd::ChannelShow(id) => self.set_channel_shown(&id, true).await,
@@ -1510,9 +1671,130 @@ mod tests {
             server_of,
             server_favs: ["c-fav".to_string()].into(),
             muted: HashSet::new(),
+            switches: ChatSectionSettings::default(),
             hidden_channels: ["chan-hidden".to_string()].into(),
             unknown_sections: HashSet::new(),
         }
+    }
+
+    fn both_on(_: ChatSection) -> bool {
+        true
+    }
+
+    fn only_meeting(s: ChatSection) -> bool {
+        s == ChatSection::Meeting
+    }
+
+    #[test]
+    fn a_muted_chat_goes_to_the_muted_section_only_when_it_is_on() {
+        let muted = |on: fn(ChatSection) -> bool| {
+            fixed_section(ConvKind::Group, false, true, false, true, on)
+        };
+        assert_eq!(muted(both_on), "muted");
+        assert_eq!(muted(only_meeting), "chats");
+        // An unmuted chat stays among the chats.
+        assert_eq!(
+            fixed_section(ConvKind::OneOnOne, false, false, false, true, both_on),
+            "chats"
+        );
+    }
+
+    #[test]
+    fn muted_is_where_a_muted_meeting_chat_goes_and_meetings_take_the_rest() {
+        let meeting = |muted: bool, on: fn(ChatSection) -> bool| {
+            fixed_section(ConvKind::Meeting, false, muted, false, true, on)
+        };
+        assert_eq!(meeting(true, both_on), "muted");
+        assert_eq!(meeting(false, both_on), "meetings");
+        // Muted section off: a muted meeting chat is still a meeting chat.
+        assert_eq!(meeting(true, only_meeting), "meetings");
+        // Meeting section off: it is a plain chat, muted or not.
+        assert_eq!(meeting(false, |s| s == ChatSection::Muted), "chats");
+        assert_eq!(meeting(true, |_| false), "chats");
+    }
+
+    #[test]
+    fn favorites_and_channels_never_go_to_muted_or_meetings() {
+        assert_eq!(
+            fixed_section(ConvKind::Group, true, true, false, true, both_on),
+            "favorites"
+        );
+        assert_eq!(
+            fixed_section(ConvKind::Meeting, true, false, false, true, both_on),
+            "favorites"
+        );
+        assert_eq!(
+            fixed_section(ConvKind::Channel, false, true, false, true, both_on),
+            "channels"
+        );
+        // Chats and channels together: a channel is a plain chat row.
+        assert_eq!(
+            fixed_section(ConvKind::Channel, false, true, true, true, both_on),
+            "chats"
+        );
+    }
+
+    #[test]
+    fn a_filter_or_a_search_keeps_every_chat_among_the_chats() {
+        for kind in [ConvKind::Group, ConvKind::Meeting, ConvKind::OneOnOne] {
+            assert_eq!(
+                fixed_section(kind, false, true, false, false, both_on),
+                "chats"
+            );
+        }
+    }
+
+    #[test]
+    fn the_section_switches_start_as_ironteams_drew_the_list_before_and_follow_the_account() {
+        let none = Overlay {
+            switches: ChatSectionSettings::default(),
+            ..overlay()
+        };
+        assert!(!none.section_on(ChatSection::Muted));
+        assert!(none.section_on(ChatSection::Meeting));
+        let set = Overlay {
+            switches: ChatSectionSettings {
+                muted: Some(true),
+                meeting: Some(false),
+            },
+            ..overlay()
+        };
+        assert!(set.section_on(ChatSection::Muted));
+        assert!(!set.section_on(ChatSection::Meeting));
+    }
+
+    #[test]
+    fn the_saved_switches_keep_a_key_the_account_does_not_have_unset() {
+        for s in [
+            ChatSectionSettings::default(),
+            ChatSectionSettings {
+                muted: Some(true),
+                meeting: None,
+            },
+            ChatSectionSettings {
+                muted: Some(false),
+                meeting: Some(true),
+            },
+        ] {
+            assert_eq!(switches_from_json(&switches_to_json(&s)), s);
+        }
+        assert_eq!(
+            switches_from_json(&json!({"muted": "yes"})),
+            ChatSectionSettings::default()
+        );
+    }
+
+    #[test]
+    fn parses_the_section_switch_command() {
+        assert_eq!(
+            ListsCmd::parse("chat-section", "muted\ton"),
+            Some(ListsCmd::ChatSection(ChatSection::Muted, true))
+        );
+        assert_eq!(
+            ListsCmd::parse("chat-section", "meeting\toff"),
+            Some(ListsCmd::ChatSection(ChatSection::Meeting, false))
+        );
+        assert_eq!(ListsCmd::parse("chat-section", "sideways\ton"), None);
     }
 
     #[test]

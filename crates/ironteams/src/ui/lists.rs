@@ -5,6 +5,7 @@ use super::{UiHandle, chat_row, model};
 use crate::lists_data::{ChannelMenuData, ChoiceData, ListOptions, SectionData};
 use crate::{AppWindow, ListStore, SectionChoice, SectionRow};
 use slint::ComponentHandle;
+use teams_proto::chat_sections::{ChatSection, ChatSectionSettings};
 
 impl UiHandle {
     fn list_store(&self, f: impl FnOnce(ListStore<'_>) + Send + 'static) {
@@ -62,12 +63,22 @@ impl UiHandle {
         });
     }
 
+    /// The account's "Muted" and "Meeting chats" section switches, for the settings and the list
+    /// menu.
+    pub fn chat_sections_on(&self, s: ChatSectionSettings) {
+        self.list_store(move |l| {
+            l.set_muted_section(s.enabled(ChatSection::Muted));
+            l.set_meeting_section(s.enabled(ChatSection::Meeting));
+        });
+    }
+
     /// Opens or closes the fixed sections (Favorites, Chats, Meetings, Teams and channels).
     pub fn fixed_sections_open(&self, open: bool) {
         self.list_store(move |s| {
             s.set_favorites_open(open);
             s.set_chats_open(open);
             s.set_meetings_open(open);
+            s.set_muted_open(open);
             s.set_channels_open(open);
         });
     }

@@ -18,7 +18,7 @@ Files:
 - `engage.rs`: Fills EngageStore (Viva Engage feed) and StorylineStore (profile, counts, posts) from backend data.
 - `find.rs`: Fills FindStore for search results/filters/picks, quick views, in-chat find, channel tabs, Shared/Files tab and chat-tab state. Also the Unreads view's keyboard helpers (`unreads_step`, `unreads_index`, wired as pure FindStore callbacks).
 - `gifs.rs`: Fills GifStore items and status from GifRow results.
-- `lists.rs`: Fills ListStore (chat sections, move-to choices, list options, fixed sections open, channel menu) and switches the rail view.
+- `lists.rs`: Fills ListStore (chat sections, move-to choices, list options, the Muted/Meeting section switches via `chat_sections_on`, fixed sections open, channel menu) and switches the rail view.
 - `mcp_access.rs`: `UiHandle::ai_access` fills `AiAccessStore` (switches, target and its `target-attachments`, meeting chat and its `meeting-attachments`, overview rows with `attachments`/`channel`, connect text, the bulk change's `bulk-team`/`bulk-names`/`bulk-count` and `can-undo-bulk`) from `AiAccessData`; `ai_access_explainer` opens the first-time dialog; `ai_access_bulk` opens the Team menu's bulk confirmation (`bulk-open`); `install` wires the store's `command` to `Cmd::McpAccess` and sets `available` only with the `mcp` cargo feature (without it every AI access control stays hidden).
 - `media.rs`: Fills MediaStore picture viewer state (open, index, count, title, image, failed, status).
 - `message_toast.rs`: Maintains the bottom-right message card stack (max 3, thread-local VecModel), wires card actions to engine commands, and shows Settings pages from desktop cards.

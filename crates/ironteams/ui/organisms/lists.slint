@@ -50,6 +50,16 @@ export global ListStore {
     in-out property <bool> meetings-all: false;
     in property <int> meetings-count;
     in property <int> meetings-unread;
+    // Muted chats sit in their own section, under the Meetings rows at the end of `chats-main`
+    // (`section` "muted"), when the account has it on; same layout: the newest five, then "See
+    // all". Muted unread chats stay bold in it with no count, so it has no unread number.
+    in-out property <bool> muted-open: false;
+    in-out property <bool> muted-all: false;
+    in property <int> muted-count;
+    // The account's switches for the two sections (Teams' "Chat list" settings), also shown in
+    // Settings > Chats and the list's "... > Customize view" menu.
+    in property <bool> muted-section: false;
+    in property <bool> meeting-section: true;
     // The name dialog: "" | new-section | rename-section. `dialog-target` is the chat to move into
     // the new section, or the section being renamed.
     in-out property <string> dialog;
@@ -69,6 +79,7 @@ export global ListStore {
     // Pinned to the top of its team (pinned channels list).
     in property <bool> channel-pinned: false;
     // Names: new-section, rename-section, delete-section, section-toggle, collapse-all, move,
+    // chat-section (muted | meeting, then on | off: the section switch, written to Teams),
     // remove-section, mute, mute-for, unmute, notify-available, notify-available-off, copy-link, hide, option, sort
     // (a section: favorites | chats | channels | a section id, then recent | alpha | unread), channel-menu, channel-show,
     // channel-hide, channel-notify, channel-link, channel-team, channel-leave.
