@@ -86,10 +86,9 @@ impl Document {
 
     /// Opens a PDF file.
     pub fn open_path(path: &Path) -> Result<Document> {
-        let bytes = std::fs::read(path).map_err(|err| {
+        let bytes = std::fs::read(path).inspect_err(|err| {
             // The kind only: the message names the path, which can be a user's file.
             tracing::warn!(kind = ?err.kind(), "preview: could not read pdf file");
-            err
         })?;
         Document::open(bytes)
     }
