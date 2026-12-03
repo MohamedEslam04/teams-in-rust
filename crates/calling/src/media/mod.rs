@@ -1233,7 +1233,9 @@ impl PeerConnectionEventHandler for Handler {
                 };
                 let Some(event) = event else { break };
                 match event {
-                    TrackRemoteEvent::OnRtpPacket(packet) if !packet.payload.is_empty() => {
+                    // Padding-only packets (no payload) go through the reordering too: they take a
+                    // sequence number, and missing it would look like a lost packet.
+                    TrackRemoteEvent::OnRtpPacket(packet) => {
                         let payload_type = packet.header.payload_type;
                         // Video that webrtc-rs delivered to the audio track (live 2026-12-03:
                         // a share's H.264): not decoded, and not taken for a speaker.
@@ -1250,14 +1252,16 @@ impl PeerConnectionEventHandler for Handler {
                             continue;
                         }
                         arrivals.see(packet.header.ssrc, packet.header.sequence_number);
-                        let heard = heard_sources(&packet.header.csrc, packet.header.ssrc);
-                        speakers.send_if_modified(|now| {
-                            let changed = *now != heard;
-                            if changed {
-                                *now = heard;
-                            }
-                            changed
-                        });
+                        if !packet.payload.is_empty() {
+                            let heard = heard_sources(&packet.header.csrc, packet.header.ssrc);
+                            speakers.send_if_modified(|now| {
+                                let changed = *now != heard;
+                                if changed {
+                                    *now = heard;
+                                }
+                                changed
+                            });
+                        }
                         let late_before = reorder.late();
                         let ready = reorder.push(
                             packet.header.ssrc,
@@ -1293,6 +1297,8 @@ fn play_audio(
         let packets = match r {
             Released::Lost(n) if n <= MAX_CONCEALED_PACKETS => vec![Vec::new(); usize::from(n)],
             Released::Lost(_) => continue,
+            // Padding: nothing to play.
+            Released::Packet((_, payload)) if payload.is_empty() => continue,
             Released::Packet((payload_type, payload)) => {
                 match incoming_codec(&lock(formats), payload_type) {
                     Some(AudioCodec::Opus) => vec![payload.to_vec()],
