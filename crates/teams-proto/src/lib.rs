@@ -38,6 +38,7 @@ pub mod model;
 pub mod mt;
 pub mod onenote;
 pub mod people;
+pub mod personal;
 pub mod photo;
 pub mod planner;
 pub mod posts;

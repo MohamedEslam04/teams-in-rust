@@ -7,7 +7,6 @@ use serde_json::{Value, json};
 
 use crate::client::Client;
 use crate::error::{Error, Result};
-use crate::http::headers_for;
 
 /// Folder Teams uses for files sent in chats.
 pub const CHAT_FILES_FOLDER: &str = "Microsoft Teams Chat Files";
@@ -137,7 +136,7 @@ impl Client {
             url::Url::parse(url).map_err(|e| Error::Protocol(format!("bad url {url}: {e}")))?;
         let tokens = self.tokens().await;
         let mut req = self.http().put(parsed.clone());
-        for (k, v) in headers_for(&parsed, &tokens, self.epid()) {
+        for (k, v) in self.headers_for(&parsed, &tokens) {
             req = req.header(k, v);
         }
         if let Some(r) = range {

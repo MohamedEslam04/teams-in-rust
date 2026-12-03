@@ -1,9 +1,12 @@
 //! Per-host request header policy.
 //!
 //! Each Teams backend expects a different token and header set. [`headers_for`] is a pure
-//! function so the policy can be unit-tested without network access.
+//! function so the policy can be unit-tested without network access. A personal (Teams free)
+//! session has its own table, [`headers_for_personal`]: its tokens go only to the Teams free hosts,
+//! and the work hosts get none of them (nor do the Teams free hosts get a work session's).
 
 use crate::client_info::{CLIENT_NAME, CLIENT_VERSION, TEAMS_ORIGIN, USER_AGENT};
+use crate::personal;
 use url::Url;
 
 /// Access tokens currently held by a session. `None` means "not available".
@@ -142,6 +145,77 @@ pub fn headers_for(url: &Url, t: &Tokens, epid: &str) -> Vec<(&'static str, Stri
     h
 }
 
+/// Classifies a URL of a personal (Teams free) session: exact hosts and path prefixes, https on
+/// the default port, never a suffix match on a host (`msgapi.teams.live.com.example` and
+/// `evilteams.live.com` get nothing). Every work host is [`Backend::Other`] here. The paths on
+/// `teams.live.com` other than the chat service and the middle tier (meeting and invite links in
+/// messages) get nothing either.
+pub fn backend_of_personal(url: &Url) -> Backend {
+    if url.scheme() != "https" || url.port().is_some() || !url.username().is_empty() {
+        return Backend::Other;
+    }
+    let host = url.host_str().unwrap_or_default();
+    let path = url.path();
+    match host {
+        "msgapi.teams.live.com" => Backend::ChatService,
+        "teams.live.com" if personal::under(path, personal::CHATSVC_PATH) => Backend::ChatService,
+        "teams.live.com" if personal::under(path, "/api/mt") => Backend::TeamsApi,
+        "presence.teams.live.com" => Backend::Presence,
+        // Pictures and voice messages: the AMS hosts serve both kinds of account.
+        h if h.ends_with(".asm.skype.com") => Backend::Ams,
+        _ => Backend::Other,
+    }
+}
+
+/// [`headers_for`] of a personal (Teams free) session. The chat service gets the skypetoken in
+/// both headers the web app sends and the Teams free origin; the middle tier its bearer
+/// ([`Tokens::spaces`] holds the Teams free middle-tier token); presence the skypetoken.
+/// UNVERIFIED beyond the spike's request shape (docs/spikes/personal-auth.md).
+pub fn headers_for_personal(url: &Url, t: &Tokens, epid: &str) -> Vec<(&'static str, String)> {
+    let mut h: Vec<(&'static str, String)> = vec![("User-Agent", USER_AGENT.to_string())];
+    let backend = backend_of_personal(url);
+    if backend == Backend::Other {
+        return h;
+    }
+    h.push(("BehaviorOverride", "redirectAs404".into()));
+    h.push(("Accept-Language", "en-US".into()));
+    let skype = |h: &mut Vec<(&'static str, String)>| {
+        if let Some(s) = &t.skype {
+            h.push(("X-Skypetoken", s.clone()));
+        }
+    };
+    match backend {
+        Backend::ChatService => {
+            skype(&mut h);
+            if let Some(s) = &t.skype {
+                h.push(("Authentication", format!("skypetoken={s}")));
+            }
+            h.push(("Origin", personal::ORIGIN.into()));
+            h.push(("Referer", format!("{}/", personal::ORIGIN)));
+            h.push(("Accept", "application/json; ver=1.0;".into()));
+        }
+        Backend::TeamsApi => {
+            if let Some(s) = &t.spaces {
+                h.push(("Authorization", format!("Bearer {s}")));
+            }
+            skype(&mut h);
+            h.push(("Origin", personal::ORIGIN.into()));
+        }
+        Backend::Presence => {
+            skype(&mut h);
+            h.push(("x-ms-client-version", CLIENT_VERSION.into()));
+            h.push(("x-ms-endpoint-id", epid.into()));
+        }
+        Backend::Ams => {
+            if let Some(s) = &t.skype {
+                h.push(("Authorization", format!("skype_token {s}")));
+            }
+        }
+        Backend::Csa | Backend::Trouter | Backend::Graph | Backend::Other => {}
+    }
+    h
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,6 +317,82 @@ mod tests {
             let h = headers_for(&u(url), &toks(), "e");
             assert_eq!(h.len(), 1, "{url}");
             assert_eq!(h[0].0, "User-Agent");
+        }
+    }
+
+    #[test]
+    fn personal_chat_service_gets_the_skypetoken_and_the_teams_free_origin() {
+        for url in [
+            "https://msgapi.teams.live.com/v1/users/ME/conversations",
+            "https://teams.live.com/api/chatsvc/consumer/v1/users/ME/properties",
+        ] {
+            let h = headers_for_personal(&u(url), &toks(), "e");
+            assert_eq!(get(&h, "X-Skypetoken"), Some("SK"), "{url}");
+            assert_eq!(get(&h, "Authentication"), Some("skypetoken=SK"), "{url}");
+            assert_eq!(get(&h, "Origin"), Some("https://teams.live.com"), "{url}");
+            assert_eq!(get(&h, "Authorization"), None, "{url}");
+        }
+        let h = headers_for_personal(
+            &u("https://teams.live.com/api/mt/beta/users/x"),
+            &toks(),
+            "e",
+        );
+        assert_eq!(get(&h, "Authorization"), Some("Bearer SP"));
+        let h = headers_for_personal(
+            &u("https://presence.teams.live.com/v1/presence/getpresence/"),
+            &toks(),
+            "ep",
+        );
+        assert_eq!(get(&h, "X-Skypetoken"), Some("SK"));
+        assert_eq!(get(&h, "x-ms-endpoint-id"), Some("ep"));
+        let h = headers_for_personal(
+            &u("https://us-api.asm.skype.com/v1/objects/0-x"),
+            &toks(),
+            "e",
+        );
+        assert_eq!(get(&h, "Authorization"), Some("skype_token SK"));
+    }
+
+    /// A personal session's tokens never go to a work host, a look-alike host or another path of
+    /// teams.live.com; a work session's never go to a Teams free host.
+    #[test]
+    fn credentials_never_cross_account_kinds() {
+        for url in [
+            "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/conversations",
+            "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME",
+            "https://teams.microsoft.com/api/csa/api/v1/teams/users/me",
+            "https://teams.microsoft.com/api/mt/emea/beta/users/x",
+            "https://presence.teams.microsoft.com/v1/presence/getpresence/",
+            "https://graph.microsoft.com/v1.0/me/drive",
+            "https://go.trouter.teams.microsoft.com/v4/a",
+            "https://teams.live.com/meet/9312345",
+            "https://teams.live.com/l/invite/abc",
+            "https://teams.live.com/api/mtx",
+            "https://teams.live.com/api/chatsvc/consumerx/v1",
+            "https://msgapi.teams.live.com.evil.example/v1",
+            "https://evilteams.live.com/api/mt/x",
+            "https://msgapi.teams.live.com:8443/v1",
+            "http://msgapi.teams.live.com/v1",
+            "https://asm.skype.com.evil.example/x",
+        ] {
+            let h = headers_for_personal(&u(url), &toks(), "e");
+            assert_eq!(
+                h.len(),
+                1,
+                "{url}: {:?}",
+                h.iter().map(|x| x.0).collect::<Vec<_>>()
+            );
+            assert_eq!(h[0].0, "User-Agent");
+        }
+        for url in [
+            "https://msgapi.teams.live.com/v1/users/ME/conversations",
+            "https://teams.live.com/api/chatsvc/consumer/v1/users/ME",
+            "https://teams.live.com/api/mt/beta/users/x",
+            "https://presence.teams.live.com/v1/presence/getpresence/",
+        ] {
+            let h = headers_for(&u(url), &toks(), "e");
+            assert_eq!(h.len(), 1, "{url}");
+            assert_eq!(backend_of(&u(url)), Backend::Other, "{url}");
         }
     }
 

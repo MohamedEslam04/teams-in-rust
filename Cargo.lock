@@ -7898,6 +7898,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "reqwest",
+ "ring",
  "rustls",
  "serde",
  "serde_json",

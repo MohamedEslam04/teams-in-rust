@@ -41,7 +41,9 @@ pub fn is_transient(e: &Error) -> bool {
         | Error::DeviceCodeExpired
         | Error::NotSignedIn
         // A request built before this refresh answered: the refresh itself never says it.
-        | Error::NotReady => false,
+        | Error::NotReady
+        // Nothing was sent: a personal account has no such service.
+        | Error::NotForPersonal => false,
     }
 }
 
