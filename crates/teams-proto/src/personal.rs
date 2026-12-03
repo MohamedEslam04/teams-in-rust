@@ -317,6 +317,7 @@ pub fn parse_authz(body: &str) -> Result<SkypeToken> {
         middle_tier: MIDDLE_TIER.into(),
         presence: PRESENCE.into(),
         mcp_service: None,
+        groups_service: None,
         geo: None,
         region: v.get("region").and_then(Value::as_str).map(str::to_owned),
     })
