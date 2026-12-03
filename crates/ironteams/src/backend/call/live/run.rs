@@ -12,6 +12,13 @@ impl Call {
         ctl: &mut mpsc::UnboundedReceiver<Control>,
         early: Vec<Control>,
     ) -> Outcome {
+        if let Some(on) = self.join_locked.take() {
+            tracing::info!(
+                locked = on,
+                "the join's answer says whether the meeting is locked"
+            );
+            sink.send(Event::Locked(on));
+        }
         let (sender_tx, sender_rx) = watch::channel(self.media.audio_sender());
         let (play_tx, play_rx) = watch::channel(None);
         let mut audio = Audio {
@@ -384,6 +391,11 @@ impl Call {
                             if scope == "conversation" && is_session_event(&event) =>
                         {
                             self.session_frame(&event, &body, &sink).await;
+                        }
+                        CallEvent::Other { event, .. } if event == "removeParticipantFailure" => {
+                            // A Remove or Deny the service took and then could not do.
+                            tracing::info!(action = "remove", "organizer action refused by its callback");
+                            sink.send(Event::Error(REMOVE_FAILED.into()));
                         }
                         CallEvent::Other { event, body, .. } if event == "addParticipantFailure" => {
                             // The recorder bot's invitation when one is pending, else a person

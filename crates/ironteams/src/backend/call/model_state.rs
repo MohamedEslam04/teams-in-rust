@@ -607,7 +607,7 @@ impl CallModel {
             Moderate::LowerHand(mri) => in_call().any(|p| p.mri == *mri && p.hand),
             Moderate::MuteAll => in_call().next().is_some(),
             Moderate::LowerAllHands => in_call().any(|p| p.hand),
-            Moderate::Lock(_) | Moderate::EndForAll => true,
+            Moderate::Lock(_) | Moderate::EndForAll | Moderate::NoUnmute => true,
         };
         fits.then_some(Control::Moderate(a))
     }
@@ -688,6 +688,8 @@ impl CallModel {
         let role = self.meeting_role();
         let can_moderate = Moderate::MuteAll.allowed(role);
         let can_organize = Moderate::EndForAll.allowed(role);
+        // As `moderate` lets Lower all hands go: someone else in the call has a hand up.
+        let hands_up = people.iter().any(|p| !p.me && !p.lobby && p.hand);
         let other_device = self.phase.active() && people.iter().any(|p| p.me && p.elsewhere);
         let (invited, chat_people) = self.absent_people(&people);
         CallData {
@@ -743,6 +745,7 @@ impl CallModel {
             can_admit,
             can_moderate,
             can_organize,
+            hands_up,
             locked: self.locked,
             people,
             mics: self.devices.mics.iter().map(|d| d.name.clone()).collect(),

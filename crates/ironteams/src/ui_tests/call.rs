@@ -2509,6 +2509,27 @@ fn a_presenter_denies_from_the_lobby_and_mutes_everyone_but_does_not_lock() {
     );
 }
 
+/// An organizer's Mute all asks first, as Teams does, and can keep attendees from unmuting.
+/// Lower all hands shows only while a hand is up.
+#[test]
+fn an_organizer_mutes_everyone_and_may_keep_attendees_from_unmuting() {
+    let c = CallHarness::new();
+    c.connected();
+    lobby_roster(&c, "organizer");
+    click(&c.button("People"));
+    assert!(c.all("Lower all hands").is_empty(), "no hand is up");
+    click(&c.button("Mute all"));
+    assert!(c.shows("Mute everyone else in the meeting?"));
+    click(&c.button("Cancel"));
+    assert!(!c.shows("Mute everyone else in the meeting?"));
+    assert!(!c.sent().iter().any(|s| s.starts_with("mod-mute-all")));
+    click(&c.button("Mute all"));
+    click(&c.with_role("Don't allow attendees to unmute", AccessibleRole::Switch));
+    click(&c.button("Mute everyone"));
+    let sent = c.sent();
+    assert_eq!(&sent[sent.len() - 2..], ["mod-mute-all", "mod-no-unmute"]);
+}
+
 #[test]
 fn an_organizer_locks_the_meeting_and_ends_it_for_everyone() {
     let c = CallHarness::new();

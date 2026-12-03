@@ -187,6 +187,8 @@ export global CallStore {
     // A meeting's presenter or organizer: mute others, remove, deny, spotlight, lower hands
     // (the tile menu, the lobby's Deny, the People panel's Mute all and Lower all hands).
     in property <bool> can-moderate;
+    // Someone else in the call has a hand up: the People panel shows Lower all hands.
+    in property <bool> hands-up;
     // A meeting's organizer: also lock it, change roles and end it for everyone.
     in property <bool> can-organize;
     // The meeting is locked: nobody new can join.
@@ -249,7 +251,7 @@ export global CallStore {
     // admit (MRI), admit-all, person-card (MRI), people-open, people-filter (text), share-invite,
     // mod-mute (MRI), mod-mute-all, mod-remove (MRI), mod-deny (MRI), mod-spotlight (MRI),
     // mod-stop-spotlight (MRI), mod-lower-hand (MRI), mod-lower-hands, mod-lock (on|off), mod-end,
-    // mod-presenter (MRI), mod-attendee (MRI),
+    // mod-presenter (MRI), mod-attendee (MRI), mod-no-unmute, ptt (down|up),
     // control-take-back, control-key (key text), control-input (move x y | down b | up b |
     // scroll dx dy | key-down text | key-up text). See
     // `backend/call.rs` `CallCmd::parse`.

@@ -153,6 +153,14 @@ pub(super) async fn join_meeting(
             return Err(e.into());
         }
     };
+    let meeting_ref = match (&target.tenant_id, &target.organizer_id, &target.thread_id) {
+        (Some(tenant), Some(organizer), Some(thread)) => Some(MeetingRef {
+            tenant_id: tenant.clone(),
+            organizer_id: organizer.clone(),
+            thread_id: thread.clone(),
+        }),
+        _ => None,
+    };
     let mut roster = Roster::default();
     let mut bots = Bots::new(target.thread_id.clone(), true);
     if let Some(snapshot) = roster_snapshot(&conv.raw) {
@@ -201,6 +209,8 @@ pub(super) async fn join_meeting(
         video,
         control: RemoteControl::default(),
         echo: EchoWatch::default(),
+        meeting_ref,
+        join_locked: meeting_locked(&conv.raw),
     };
     Ok((call, events, pushes))
 }
@@ -279,6 +289,8 @@ pub fn adopt(
             video: RemoteVideo::default(),
             control: RemoteControl::default(),
             echo: EchoWatch::default(),
+            meeting_ref: None,
+            join_locked: None,
         };
         // A test call's echo bot may be in the roster already (the updates that came with the
         // add): seen now, its leaving ends the call.

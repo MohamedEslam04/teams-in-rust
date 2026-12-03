@@ -158,6 +158,8 @@ pub struct CallData {
     pub can_moderate: bool,
     /// A meeting's organizer: also lock it, change roles and end it for everyone.
     pub can_organize: bool,
+    /// Someone else in the call has a hand up: the People panel shows Lower all hands.
+    pub hands_up: bool,
     /// The meeting is locked.
     pub locked: bool,
     pub mics: Vec<String>,

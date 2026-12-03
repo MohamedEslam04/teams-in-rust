@@ -1305,10 +1305,25 @@ Each operation goes to the conversation's link of its name (Teams web reads `mut
 `updateParticipantRole` from a joined conversation), else to `<controller>/<name>`. Published-state
 requests share one rising `sequenceNumber` with our own hand.
 
-Not built: "Don't allow attendees to unmute" and the attendee mic/camera switches (they are the
-meeting options service, `meetings/v1/options`, or per-attendee `attendeeAudioRestricted` states);
-reading the lock from the join answer (only conversation updates and our own Lock are read); the
-`removeParticipantFailure` callback is not shown (a refused HTTP request is).
+Also (2026-12-03, UNVERIFIED live in IronTeams):
+- An organizer's Mute all asks first, as Teams does, with a "Don't allow attendees to unmute"
+  switch. With it on, after the mute the meeting option `AttendeeRestrictions` is written with
+  the mic off and the camera as it was: the options are read (`meetings/v1/options`, the
+  Meeting options dialog's service), then the one change is written (`Moderate::NoUnmute`,
+  `live/moderate.rs` `no_unmute`; rusty-teams writes `OptionWrite::restrictions`, live with
+  guests). It needs the meeting's tenant, organizer and thread from the join; a group call has
+  none and says "Couldn't stop attendees from unmuting." Logged as `organizer action` with
+  `action=no_unmute` and the status only.
+- The join's answer is read for `meetingCapability.lockMeeting` (`meeting_locked`), so a meeting
+  that was locked before we joined shows "Locked" at once (logged `the join's answer says whether
+  the meeting is locked`); UNVERIFIED that the answer carries it (rusty-teams reads only
+  conversation updates).
+- A `conversation/removeParticipantFailure` callback (a Remove or Deny the service took, then
+  could not do) shows "Teams couldn't remove that person from the meeting." (it names nobody).
+- Lower all hands shows only while someone else's hand is up (`CallData::hands_up`).
+
+Not built: the per-attendee mic and camera switches (`attendeeAudioRestricted` states) and the
+People panel's attendee mic/camera switches for everyone.
 
 ## Make a test call: Teams' echo bot (built 2026-12-03, UNVERIFIED live in IronTeams)
 

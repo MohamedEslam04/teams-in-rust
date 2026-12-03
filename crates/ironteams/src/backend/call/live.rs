@@ -23,8 +23,8 @@ use super::remote_video::{self, RemoteVideo};
 use super::share::{self, Sending, SessionNews, Share, ShareMsg};
 use super::{
     CallDriver, CallHandle, Caption, Control, ControlAction, Device, Devices, Event, EventSink,
-    JoinOptions, JoinTarget, Link, Moderate, Person, Phase, live_phase, reaction_named,
-    recording_state,
+    JoinOptions, JoinTarget, Link, Moderate, Person, Phase, REMOVE_FAILED, live_phase,
+    reaction_named, recording_state,
 };
 use crate::backend::outsider::{Standing, classify as classify_outsider};
 use anyhow::Context;
@@ -58,6 +58,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use teams_proto::Client;
+use teams_proto::meeting_options::MeetingRef;
 use teams_proto::mt::Profile;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -289,6 +290,12 @@ struct Call {
     /// Whether Teams' echo bot was in the call and left: a test call ends then
     /// ([`TEST_CALL_OVER`]).
     echo: EchoWatch,
+    /// The meeting's options page (`AttendeeRestrictions` for "Don't allow attendees to
+    /// unmute"), when the join named its tenant, organizer and thread.
+    meeting_ref: Option<MeetingRef>,
+    /// Whether the join's answer said the meeting is locked (`meetingCapability.lockMeeting`),
+    /// told to the window once the call runs. UNVERIFIED that the answer carries it.
+    join_locked: Option<bool>,
 }
 
 /// The ended screen of a test call once the echo bot hung up, as Teams ends it.
