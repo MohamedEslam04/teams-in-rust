@@ -23,6 +23,7 @@ impl CallModel {
             target: Some(target),
             chat_id,
             my_name: std::mem::take(&mut self.my_name),
+            caption_prefs: std::mem::take(&mut self.caption_prefs),
             mic_on: true,
             devices: devices.or_default(),
             ..Default::default()
@@ -120,6 +121,7 @@ impl CallModel {
             kind,
             chat_id,
             my_name: std::mem::take(&mut self.my_name),
+            caption_prefs: std::mem::take(&mut self.caption_prefs),
             mic_on: true,
             connected_at: Some(now),
             devices: devices.or_default(),
@@ -174,6 +176,7 @@ impl CallModel {
                 return replace(&mut self.transcribing, on);
             }
             Event::Captions(on) => return self.set_captions(on),
+            Event::CaptionLanguage(code) => return replace(&mut self.meeting_language, code),
             Event::Caption(c) => return self.caption(c),
             #[cfg(any(test, feature = "calls"))]
             Event::Hand(h) => return replace(&mut self.hand, h),
@@ -230,6 +233,8 @@ impl CallModel {
         self.control_name.clear();
         self.recording = false;
         self.transcribing = false;
+        self.meeting_language.clear();
+        self.started_transcription = false;
         self.notice.clear();
         // An error from a call that ran (a camera that would not turn on) is not the ended
         // screen's; one from a join that failed is its reason.
@@ -547,7 +552,7 @@ impl CallModel {
 
     /// Our role in a running meeting (`organizer`, `presenter`, `attendee`, or empty when the
     /// roster names none, or this is no meeting or not running).
-    fn meeting_role(&self) -> &str {
+    pub(super) fn meeting_role(&self) -> &str {
         if !self.phase.active() || !matches!(self.kind, CallKind::Meeting { .. }) {
             return "";
         }
@@ -686,6 +691,9 @@ impl CallModel {
             transcribing: self.transcribing,
             captions: self.captions,
             caption_lines: self.caption_lines.clone(),
+            caption_language: self.caption_language().to_owned(),
+            caption_translation: self.caption_prefs.translation.clone(),
+            can_set_caption_language: self.may_change_spoken(),
             notice: self.notice.clone(),
             error: self.error.clone(),
             ended: self.ended.clone(),

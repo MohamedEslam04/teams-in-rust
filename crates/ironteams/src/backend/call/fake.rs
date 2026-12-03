@@ -166,6 +166,15 @@ impl CallHandle for FakeHandle {
                 speaker.as_deref().unwrap_or("default")
             ),
             Control::Captions(on) => format!("captions {}", if *on { "on" } else { "off" }),
+            Control::CaptionLanguage { code, apply } => {
+                format!(
+                    "caption language {code}{}",
+                    if *apply { "" } else { " (invite)" }
+                )
+            }
+            Control::CaptionTranslation(t) => {
+                format!("caption translation {}", t.as_deref().unwrap_or("off"))
+            }
             Control::Recording(on) => format!("recording {}", start_stop(*on)),
             Control::Transcription(on) => format!("transcription {}", start_stop(*on)),
             Control::Hold(h) => format!("hold {}", if *h { "on" } else { "off" }),

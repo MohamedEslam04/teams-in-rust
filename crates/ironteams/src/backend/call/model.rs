@@ -45,6 +45,12 @@ pub struct CallModel {
     pub captions: bool,
     /// The latest captions, oldest first.
     pub caption_lines: Vec<Caption>,
+    /// The captions' language choice (`caption_language.rs`), kept across calls.
+    pub caption_prefs: caption_language::CaptionPrefs,
+    /// The meeting's spoken language as the recorder bot says ([`Event::CaptionLanguage`]).
+    pub meeting_language: String,
+    /// We asked to start the transcription: we may change the spoken language while it runs.
+    pub started_transcription: bool,
     pub notice: String,
     pub roster: Vec<Person>,
     pub error: String,

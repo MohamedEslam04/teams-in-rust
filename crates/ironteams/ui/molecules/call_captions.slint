@@ -40,6 +40,13 @@ export component CaptionStrip inherits Rectangle {
         padding-left: 14px;
         padding-right: 14px;
         spacing: 4px;
+        // The spoken language and the translation (Teams shows them in its captions settings).
+        if CallStore.caption-label != "": Text {
+            text: CallStore.caption-label;
+            color: Fixed.white-b0;
+            font-size: 12px * Theme.font-scale;
+            overflow: elide;
+        }
         if CallStore.caption-lines.length == 0: Text {
             text: "Waiting for someone to speak…";
             color: Fixed.white-b0;
