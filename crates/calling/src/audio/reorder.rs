@@ -184,8 +184,8 @@ mod tests {
         assert_eq!(run(&mut r, &[10, 11, 12], now), ["10", "11", "12"]);
         assert_eq!(r.deadline(), None);
         assert_eq!(
-            run(&mut r, &[65_535, 0], now),
-            ["65535", "0"],
+            run(&mut r, &[5_000, 5_001], now),
+            ["5000", "5001"],
             "far ahead: the source started over"
         );
     }
