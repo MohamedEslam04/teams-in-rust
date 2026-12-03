@@ -927,6 +927,16 @@ fn main() -> anyhow::Result<()> {
     }
     {
         let tx = tx.clone();
+        window
+            .global::<MeetingOptionsStore>()
+            .on_command(move |name, arg| {
+                if let Some(c) = backend::MeetingOptionsCmd::parse(&name, &arg) {
+                    let _ = tx.send(Cmd::MeetingOptions(c));
+                }
+            });
+    }
+    {
+        let tx = tx.clone();
         window.global::<ChatNoteStore>().on_edited(move |text| {
             let _ = tx.send(Cmd::NoteEdited(text.into()));
         });

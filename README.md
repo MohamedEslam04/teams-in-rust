@@ -133,7 +133,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   each line in its own direction) with replies, announcements, follow thread, channel files,
   plus a management page: discover and join, channels, members, tags, email address, notifications.
 - **Calendar:** day, week and month views, event peek and full view, the event form with
-  recurrence, the scheduling assistant, rooms, proposals, filters, share and print.
+  recurrence, the scheduling assistant, rooms, proposals, filters, share and print. The peek's
+  Meeting options (organizer) is a native dialog: who bypasses the lobby, who can present,
+  attendee mic and camera, meeting chat, reactions and recording on start (ported from the
+  rusty-teams protocol notes; not yet tried live in IronTeams, the browser page is the fallback).
 - **OneDrive:** browse, For you, Shared, People, Media and Meetings views, create and upload,
   share dialog, recycle bin and a native PDF and Office preview.
 - **Apps:** the app bar, the Store, Planner and To Do, Workflows, OneNote and Lists (read-only),

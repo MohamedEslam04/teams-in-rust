@@ -719,7 +719,7 @@ Built from the calls and endpoints above. **UNVERIFIED** means no request was se
 | Out of office (Settings › General) | would be Graph `PATCH /me/mailboxSettings` `automaticRepliesSetting` (needs `MailboxSettings.ReadWrite`, not confirmed for IronTeams's token). Shown greyed out | **UNVERIFIED**: not built |
 | Translation preferences (Settings › General) | a Teams account setting; its write is not known. Shown greyed out | **UNVERIFIED**: not built |
 | Call forwarding status (Calls page) | the same unknown service as Settings › Calls; the Calls page shows "Forwarding: unknown" and opens Settings › Calls | **UNVERIFIED**: not read |
-| Meeting options | no call: the organizer's page `https://teams.microsoft.com/meetingOptions/?organizerId=<Oid>&tenantId=<Tid>&threadId=<thread>&messageId=0&language=en-US`, built from the join URL's thread and `context` (`Tid`, `Oid`), opened in the browser (shape from `docs/research/calendar-meetings.md`) | **UNVERIFIED** (page not opened) |
+| Meeting options | native dialog (`teams_proto::meeting_options`, see "Meeting options" below); the organizer's browser page `https://teams.microsoft.com/meetingOptions/?organizerId=<Oid>&tenantId=<Tid>&threadId=<thread>&messageId=0&language=en-US` (from the join URL's thread and `context`, shape from `docs/research/calendar-meetings.md`) stays the fallback | **UNVERIFIED** (the service is verified live for Rusty Teams, not yet sent by IronTeams; the browser page was not opened) |
 | Meeting notes and Recap | no call: links found in the event body or preview. Notes are a Loop address or a `.loop` file on SharePoint; the recap is a Teams address that names a recap. Where Teams puts them in an event is not documented, so an event without such a link shows no entry | **UNVERIFIED** |
 | Attendance report | not built: Graph `OnlineMeetings` is refused for this client and no web address is documented | skipped |
 | Delete a voicemail | `DELETE graph/v1.0/me/messages/<id>` (the voicemail is a mail item); Mark as unread is the existing `PATCH {"isRead": false}` | **UNVERIFIED** (delete); read PATCH verified |
@@ -749,3 +749,19 @@ If the chat cannot be created the app falls back to the plain add and logs
 `no group chat for the 1:1 call (…); adding the person to the 1:1 call instead`.
 
 Docs synced to commit 09fe5c2 ("feat(IronTeams): chat list sections and menus, channel post cards, cloud attach and adaptive cards (chat 8.1 to 8.8)", 2026-11-19)
+
+## Meeting options (`teams_proto::meeting_options`, feat/meeting-options) 2026-12-03
+
+The native Meeting options dialog (calendar event peek, organizer only; the call window can open it later). The wire format comes from Rusty Teams (MIT, `crates/calling/src/meeting_options.rs`), where it was "read, written and restored live in a Meet now meeting" (its ROADMAP.md line 184). **UNVERIFIED for IronTeams**: nothing of this has been sent by IronTeams to any account yet.
+
+| What | Request | Status |
+|---|---|---|
+| Read | `GET https://teams.microsoft.com/api/mt/<region>//beta/meetings/v1/options/<tenantId>/<organizerId>/<threadId>/0?monarch=true` (note the double slash after the region, as Teams sends it; ids percent-encoded, `<threadId>` is `19:meeting_...@thread.v2`) | **UNVERIFIED** |
+| Write (one option per request) | `POST https://teams.cloud.microsoft/api/mt/<region>/beta/meetings/v1/options/<tenantId>/<organizerId>/<threadId>/0/0?monarch=true`, body `{"options":[{"name":<N>,"type":<T>,"currentValue":<V>,"isRecommended":null}]}`, extra header `x-ms-test-user: False` | **UNVERIFIED** |
+| Headers (both) | `X-Ms-Migration: True`, `x-ms-client-caller: meeting-options-dialog`, `X-MS-Request-Id: <uuid>`, `Authorization: Bearer <Spaces token>` | **UNVERIFIED** |
+
+- `<region>` is the last segment of the middle tier (`regionGtms.middleTier`, for example `emea`); `emea` when it has none. The tenant and organizer are the `Tid` and `Oid` of the join URL's `context`, the thread is its chat thread (`calendar::meeting_ref`).
+- Token: the Spaces audience (`api.spaces.skype.com`, scope `.default`). Rusty asks for `user_impersonation` of the same resource, which `.default` covers, but whether the service takes IronTeams's token is not known. A 401 or 403 (also what a non-organizer gets) is shown as "Teams did not allow ..." with the browser page offered. `client::audience_owns` lets the Spaces token go to the two Teams web hosts only for `/api/mt/` paths that contain `/beta/meetings/v1/options/`.
+- Options (name, type, values): `AutoAdmittedUsers` List (`Everyone`, `EveryoneInSameAndFederatedCompany`, `EveryoneInCompany`, `EveryoneInCompanyExcludingGuests`, `InvitedUsers`, `OrganizerOnly`); `PresenterOption` List (`Everyone`, `EveryoneInCompany`, `OrganizerOnly`); `AllowMeetingChat` List (`Enabled`, `InMeeting`, `Disabled`); `AllowTeamsMeetingReactions` Boolean; `AutoRecordAndTranscribeMode` List (`AutoRecordingAndTranscription` or `Off`; other modes, such as `AutoTranscriptionOnly`, read as off); `AttendeeRestrictions` BitMask string, `DisableAudio` and `DisableVideo` joined by a comma, or `UnRestricted`.
+- A write failed when the answer has `success: false` at the top or on one of its options. After the last write the options are read again and the dialog closes only if every change is there.
+- Credit: Rusty Teams is credited in the README.

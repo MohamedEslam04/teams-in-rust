@@ -31,6 +31,7 @@ pub mod lists;
 pub mod live_call;
 pub mod logsafe;
 pub mod meeting_events;
+pub mod meeting_options;
 pub mod mentions;
 pub mod model;
 pub mod mt;

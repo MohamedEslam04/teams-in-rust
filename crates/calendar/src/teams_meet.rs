@@ -3,6 +3,7 @@
 
 use reqwest::Method;
 use serde_json::{Value, json};
+use teams_proto::meeting_options::MeetingRef;
 use teams_proto::{Client, Error, Result};
 
 fn percent_decode(s: &str) -> String {
@@ -34,12 +35,10 @@ pub fn meeting_chat_thread_id(join_url: &str) -> Option<String> {
     (segment.starts_with("19:") && segment.contains("@thread.")).then_some(segment)
 }
 
-/// The page where the organizer sets a meeting's options (lobby, who presents, recording),
-/// built from the join URL: its thread and the `Tid` (tenant) and `Oid` (organizer) of its
-/// `context` parameter. The shape is the one `docs/research/calendar-meetings.md` records; the
-/// page itself is the organizer's only (Teams refuses it for others). `None` when the join link
-/// carries no thread or no context (a `/meet/<code>` link).
-pub fn meeting_options_url(join_url: &str) -> Option<String> {
+/// Where a meeting's options live, from the join URL: its thread and the `Tid` (tenant) and
+/// `Oid` (organizer) of its `context` parameter. `None` when the join link carries no thread or
+/// no context (a `/meet/<code>` link).
+pub fn meeting_ref(join_url: &str) -> Option<MeetingRef> {
     let thread = meeting_chat_thread_id(join_url)?;
     let query = join_url.split_once('?')?.1.split('#').next()?;
     let context = query
@@ -51,11 +50,19 @@ pub fn meeting_options_url(join_url: &str) -> Option<String> {
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
     };
-    let (tenant, organizer) = (id("Tid")?, id("Oid")?);
-    Some(format!(
-        "https://teams.microsoft.com/meetingOptions/?organizerId={organizer}&tenantId={tenant}&threadId={}&messageId=0&language=en-US",
-        crate::graph::enc(&thread)
-    ))
+    Some(MeetingRef {
+        tenant_id: id("Tid")?.to_owned(),
+        organizer_id: id("Oid")?.to_owned(),
+        thread_id: thread,
+    })
+}
+
+/// The page where the organizer sets a meeting's options (lobby, who presents, recording),
+/// built from the join URL ([`meeting_ref`]). The shape is the one
+/// `docs/research/calendar-meetings.md` records; the page itself is the organizer's only (Teams
+/// refuses it for others). `None` when the join link carries no thread or no context.
+pub fn meeting_options_url(join_url: &str) -> Option<String> {
+    meeting_ref(join_url).map(|meeting| meeting.web_url())
 }
 
 /// `https://teams.microsoft.com/meet/<id>?p=<passcode>`, the page that joins by meeting ID.
@@ -214,6 +221,23 @@ mod tests {
         ] {
             assert_eq!(meeting_options_url(none), None, "{none}");
         }
+    }
+
+    #[test]
+    fn the_meeting_ref_names_tenant_organizer_and_thread() {
+        let u = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=%7b%22Tid%22%3a%22aaaa-1111%22%2c%22Oid%22%3a%22bbbb-2222%22%7d";
+        assert_eq!(
+            meeting_ref(u),
+            Some(MeetingRef {
+                tenant_id: "aaaa-1111".into(),
+                organizer_id: "bbbb-2222".into(),
+                thread_id: "19:meeting_abc@thread.v2".into(),
+            })
+        );
+        assert_eq!(
+            meeting_ref("https://teams.microsoft.com/meet/123456789012?p=abc"),
+            None
+        );
     }
 
     #[test]

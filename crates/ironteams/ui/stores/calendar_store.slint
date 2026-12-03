@@ -70,8 +70,9 @@ export struct CalPeek {
     can-cancel: bool,
     can-delete: bool,
     has-attendees: bool,
-    // Browser pages: the meeting's notes and recap when the event names them, and the
-    // organizer's meeting options. Empty when there is none.
+    // Browser pages: the meeting's notes and recap when the event names them. The organizer's
+    // meeting options open the native dialog (MeetingOptionsStore); `options-url` is only
+    // non-empty when the user is the organizer and may open it. Empty when there is none.
     notes-url: string,
     recap-url: string,
     options-url: string,
