@@ -78,6 +78,8 @@ const NAMES: &[&str] = &[
     "join",
     "join-cancel",
     "join-code",
+    "requests",
+    "request-answer",
     "communities",
     "community-open",
     "community-more",
@@ -215,6 +217,8 @@ pub(crate) struct State {
     notice: String,
     discover: Vec<DiscoverTeam>,
     requested: Vec<DiscoverTeam>,
+    /// People waiting to join the teams we own (the Pending invites tab).
+    owner_requests: Vec<RequestData>,
     join_info: String,
     communities: Vec<Community>,
     community: Option<u64>,
@@ -247,6 +251,7 @@ impl Default for State {
             notice: String::new(),
             discover: vec![],
             requested: vec![],
+            owner_requests: vec![],
             join_info: String::new(),
             communities: vec![],
             community: None,
@@ -326,6 +331,7 @@ impl State {
                 .iter()
                 .map(|t| discover_row(t, true))
                 .collect(),
+            owner_requests: self.owner_requests.clone(),
             join_info: self.join_info.clone(),
             communities: self
                 .communities
@@ -466,9 +472,13 @@ impl Engine {
 
     /// Runs one command; failures are shown in the page or the open dialog, not as a banner.
     pub(super) async fn manage_cmd(self: &Arc<Self>, c: TeamsCmd) -> anyhow::Result<()> {
-        if let Err(err) = self.manage_run(&c).await {
+        let outcome = self.manage_run(&c).await;
+        if outcome.is_ok() && WRITES.contains(&c.name.as_str()) {
+            tracing::info!(cmd = %c.name, "teams command done");
+        }
+        if let Err(err) = outcome {
             tracing::warn!(%err, cmd = %c.name, "teams command failed");
-            let text = err.to_string();
+            let text = explain(&err, &c.name);
             self.manage_state(|s| {
                 s.loading = false;
                 s.dialog.busy = false;
@@ -797,11 +807,14 @@ impl Engine {
             }
             "team-archive" => {
                 let team = c.arg(0).to_string();
-                self.manage_state(|s| s.allow_team(&team))?;
+                let t = self.manage_state(|s| {
+                    s.allow_team(&team)?;
+                    s.team_ref(&team)
+                })?;
                 if c.flag(1) {
-                    self.client.archive_team(&team).await?;
+                    self.client.archive_team(&t).await?;
                 } else {
-                    self.client.unarchive_team(&team).await?;
+                    self.client.unarchive_team(&t).await?;
                 }
                 self.manage_reload().await?;
                 self.manage_notice(if c.flag(1) {
@@ -883,6 +896,41 @@ impl Engine {
                 };
                 self.manage_state(|s| s.join_info = text);
             }
+            // ---- owner: pending join requests ----
+            "requests" => self.manage_requests().await?,
+            "request-answer" => {
+                let (group, mri, accept) = (
+                    c.arg(0).to_string(),
+                    c.arg(1).to_string(),
+                    c.arg(2) == "accept",
+                );
+                let team = self
+                    .manage_state(|s| {
+                        s.page
+                            .entries
+                            .iter()
+                            .find(|t| !group.is_empty() && t.group_id == group)
+                            .map(|t| t.id.clone())
+                    })
+                    .ok_or_else(|| anyhow::anyhow!("that team is not in your list any more"))?;
+                self.manage_state(|s| s.allow_team(&team))?;
+                self.client
+                    .answer_join_request(&group, &mri, accept)
+                    .await?;
+                self.manage_state(|s| {
+                    s.owner_requests
+                        .retain(|r| !(r.group == group && r.mri == mri))
+                });
+                // An accepted person changes the team's head count.
+                if accept {
+                    self.manage_reload().await?;
+                }
+                self.manage_notice(if accept {
+                    "Request accepted"
+                } else {
+                    "Request declined"
+                });
+            }
             // ---- T3.1 communities ----
             "communities" => {
                 let list = self.client.communities().await?;
@@ -923,6 +971,50 @@ impl Engine {
             s.notice = notice.into();
         });
         self.ui.teams_dialog(String::new());
+    }
+
+    /// Loads the people waiting to join the teams we own (an owner's view of join requests).
+    async fn manage_requests(self: &Arc<Self>) -> anyhow::Result<()> {
+        // (thread id, group id, name) of each team we may answer for.
+        let owned: Vec<(String, String, String)> = self.manage_state(|s| {
+            s.page
+                .entries
+                .iter()
+                .filter(|t| is_owner(t) && !t.group_id.is_empty() && !t.is_deleted)
+                .map(|t| (t.id.clone(), t.group_id.clone(), t.name.clone()))
+                .collect()
+        });
+        if owned.is_empty() {
+            self.manage_state(|s| s.owner_requests.clear());
+            return Ok(());
+        }
+        let groups: Vec<String> = owned.iter().map(|(_, g, _)| g.clone()).collect();
+        let found = self.client.find_join_requests(&groups).await?;
+        let mris: Vec<String> = found.iter().map(|r| r.user_mri.clone()).collect();
+        self.manage_names(&mris).await;
+        self.manage_state(|s| {
+            let rows: Vec<RequestData> = found
+                .iter()
+                .filter_map(|r| {
+                    // The service keys the list by group id; the thread id is read too.
+                    let (_, group, name) = owned
+                        .iter()
+                        .find(|(thread, group, _)| *group == r.team_id || *thread == r.team_id)?;
+                    Some(RequestData {
+                        group: group.clone(),
+                        team_name: name.clone(),
+                        mri: r.user_mri.clone(),
+                        name: s
+                            .names
+                            .get(&r.user_mri)
+                            .cloned()
+                            .unwrap_or_else(|| "Unknown person".into()),
+                    })
+                })
+                .collect();
+            s.owner_requests = rows;
+        });
+        Ok(())
     }
 
     async fn manage_feed(&self, older_than: Option<u64>) -> anyhow::Result<()> {
@@ -1469,6 +1561,57 @@ impl Engine {
     }
 }
 
+/// The commands that change something on the service, logged when they succeed.
+const WRITES: &[&str] = &[
+    "leave-team",
+    "leave-channel",
+    "channel-create",
+    "channel-edit",
+    "channel-delete",
+    "channel-restore",
+    "channel-archive",
+    "member-add",
+    "member-role",
+    "member-remove",
+    "team-create",
+    "team-edit",
+    "team-setting",
+    "team-code",
+    "team-archive",
+    "team-delete",
+    "join",
+    "join-cancel",
+    "join-code",
+    "request-answer",
+];
+
+/// What the page or dialog says about a failed command. A 403 is the service saying we may not,
+/// so it gets a sentence about who can instead of the raw answer.
+fn explain(err: &anyhow::Error, cmd: &str) -> String {
+    let forbidden = err.chain().any(|e| {
+        matches!(
+            e.downcast_ref::<teams_proto::Error>(),
+            Some(teams_proto::Error::Status { status: 403, .. })
+        )
+    });
+    if !forbidden {
+        return err.to_string();
+    }
+    match cmd {
+        "team-create" => "Your organization does not let you create teams.".into(),
+        "join" | "join-code" => "Your organization does not let you join this team.".into(),
+        "channel-create" | "channel-edit" | "channel-delete" | "channel-restore"
+        | "channel-archive" | "mod-set" => {
+            "You are not allowed to change channels here. Ask a team owner, or check the team's member permissions.".into()
+        }
+        "team-archive" | "team-delete" | "team-edit" | "team-setting" | "team-code"
+        | "member-add" | "member-role" | "member-remove" | "requests" | "request-answer" => {
+            "Only a team owner can do that.".into()
+        }
+        _ => "You do not have permission to do that.".into(),
+    }
+}
+
 fn urlenc(s: &str) -> String {
     s.bytes()
         .map(|b| {
@@ -1505,6 +1648,30 @@ mod tests {
         assert_eq!(c.args, ["t", "Name", "", "private"]);
         assert!(TeamsCmd::parse("open", "").unwrap().args.is_empty());
         assert!(TeamsCmd::parse("nope", "").is_none());
+    }
+
+    #[test]
+    fn a_403_says_who_may_instead_of_the_raw_answer() {
+        let forbidden = |cmd| {
+            explain(
+                &anyhow::Error::from(teams_proto::Error::status("archive team", 403, "nope")),
+                cmd,
+            )
+        };
+        assert_eq!(forbidden("team-archive"), "Only a team owner can do that.");
+        assert_eq!(
+            forbidden("request-answer"),
+            "Only a team owner can do that."
+        );
+        assert!(forbidden("team-create").contains("create teams"));
+        assert!(forbidden("channel-delete").contains("team owner"));
+        assert_eq!(
+            forbidden("tag-create"),
+            "You do not have permission to do that."
+        );
+        // Other failures keep the service's own text.
+        let other = anyhow::Error::from(teams_proto::Error::status("archive team", 500, "boom"));
+        assert_eq!(explain(&other, "team-archive"), other.to_string());
     }
 
     #[test]

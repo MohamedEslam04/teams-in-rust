@@ -23,11 +23,11 @@ channels (posts, replies, files, cards) is in `plans/chat.md` phase 8. This file
 
 ## Phase T1: see and join
 
-- [ ] BLOCKED: pending join requests need the owner-side `findJoinRequests` body, unknown after nine read-only tries (400/500); the rest of the page is built and tested. **T1.1 "Your teams and channels" page.** Impact 4, effort 2.
+- [ ] UNVERIFIED LIVE: the owner's pending join requests are built (body found in the web client's schema 2026-12-03: `GroupIdList`), waiting for one live request; the rest of the page is built and tested. **T1.1 "Your teams and channels" page.** Impact 4, effort 2.
   - **What.** The Teams, Pending invites and Analytics tabs, the filters, sort and search, and per-team rows with their channels.
   - **How.** Graph `/me/joinedTeams`, `/teams/{id}/channels` and `/teams/{id}/members` (counts), plus CSA (already used).
   - **Status.** Done: the Teams, Discover, Analytics and Communities tabs, filters, sort, search, rows with their channels (`ui_tests::teams::page_lists_teams_with_counts_and_filters_sorts_and_searches`, `expanding_a_team_shows_all_its_channels_with_the_hidden_one_flagged`, `tabs_load_their_data_and_analytics_counts_the_list`; live: the list loads and filters in the sandbox run).
-  - **BLOCKED: pending invites.** The tab lists only the join requests made in this session (with Cancel). Nothing returns the invites sent to you, and the owner view `POST MT/beta/teams/findJoinRequests` answered `500 groupList cannot be null` for nine body shapes (`docs/protocol.md`). Not ticked until a body is found.
+  - **Pending invites tab.** It lists the join requests made in this session (with Cancel), and for the teams you own the people waiting to join them (Accept, Decline): `findJoinRequests` with `{"GroupIdList":[group ids]}` and `joinRequestAdminAction` with `{GroupId, UserMri, ActionType}`, both from the web client's own schema (`docs/protocol.md`; the nine earlier tries used `groupList`, the server's error name, not the JSON property). Unit tested (`teams::tests::join_request_bodies_use_the_web_clients_property_names`, `join_requests_are_read_keyed_by_team_or_flat`; UI `pending_invites_asks_for_the_requests_to_our_teams_and_answers_them`). Not run live: it needs a second person asking to join a team you own. Nothing returns the invites sent to you.
 - [x] **T1.2 Discover and join.** Impact 3, effort 3.
   - **What.** Browse public teams and join them; "Join team" with a code.
   - **How.** Browsing: `GET /groups?$filter=resourceProvisioningOptions/Any(x:x eq 'Team') and visibility eq 'Public'`. Joining: T0.
@@ -59,11 +59,11 @@ channels (posts, replies, files, cards) is in `plans/chat.md` phase 8. This file
     - Moderation: who can start posts, reply permissions, bot posts, moderators.
   - **How.** T0 (the Graph scopes are missing).
   - **Evidence.** `ui_tests::teams::edit_channel_sends_the_new_name_and_description`, `delete_and_archive_ask_first_and_deleted_channels_can_be_restored`, `moderation_dialog_changes_who_can_post_reply_and_pin`; live check in the sandbox team: `cargo test -p kelma live_teams -- --ignored` with `KELMA_SANDBOX_FILE`: rename (standard and private), moderation stored and read back, archive and unarchive, delete, listed under deleted, restore.
-- [ ] BLOCKED: pending requests need the same unknown `findJoinRequests` body; add, remove and role change are built but not run live (no member changes on the work tenant). **T2.3 Members.** Impact 4, effort 2.
+- [ ] UNVERIFIED LIVE: add, remove and role change are built but not run live (no member changes on the work tenant); pending requests are built (T1.1). **T2.3 Members.** Impact 4, effort 2.
   - **What.** Team and channel members with Owner / Member / Guest roles: add, remove, change role, pending requests.
   - **How.** `/teams/{id}/members` and `/channels/{id}/members` (granted). Inviting a new guest goes to the web host.
   - **Status.** Done in the UI: team and channel rosters with names, add (people search), change role, remove (`ui_tests::teams::members_dialog_changes_roles_removes_and_adds_people`, `a_plain_member_cannot_change_roles_or_remove_team_members`). Live in the sandbox: rosters of the team and of a private channel, and the people search (read only). Adding, removing and changing members were not run live (rule: no changes to the sandbox members).
-  - **BLOCKED: pending requests.** Same endpoint as T1.1: `findJoinRequests` answers `500 groupList cannot be null` for every body tried. Guests: the invite call is not wired.
+  - **Pending requests.** Same endpoints as T1.1. Guests: the invite call is not wired.
 - [x] **T2.4 Tags.** Impact 3, effort 3.
   - **What.** Create, edit and delete tags, and add members. Tags can be @mentioned in chat (chat plan 6.1).
   - **How.** T0.
@@ -76,7 +76,7 @@ channels (posts, replies, files, cards) is in `plans/chat.md` phase 8. This file
   - **What.** From scratch (private, public or org-wide), from a group or team, or from a template; name, description, privacy.
   - **How.** T0, with the web host as a fallback.
   - **Status.** Done: the New team dialog (name, description, private, public or org-wide), which checks the name first (`ui_tests::teams::new_team_dialog_sends_name_description_and_privacy`; the create call itself was run live by T0.1). Not run again live: a new team is created outside the sandbox team. Not wired: from a group, a team or a template.
-- [ ] BLOCKED: archive team answers `500 ArchiveUnarchiveEnqueuePsOperationFailed` on every try; delete is UI-tested only because the sandbox must stay. Details, permissions, code, members, tags and deleted channels work. **T2.7 Manage team.** Impact 3, effort 4.
+- [ ] UNVERIFIED LIVE: archive team now goes to the provisioning service the web client uses (`groups/<GID>/archive`), the middle-tier route that answered `500` stays as the fallback; delete is UI-tested only because the sandbox must stay. Details, permissions, code, members, tags and deleted channels work. **T2.7 Manage team.** Impact 3, effort 4.
   - **What.**
     - Members, pending requests, channels.
     - Settings: team picture, member permissions, guest permissions, @mentions, team code, fun stuff.
@@ -84,7 +84,7 @@ channels (posts, replies, files, cards) is in `plans/chat.md` phase 8. This file
     - Archive and unarchive; delete the team; get a link to the team.
   - **How.** T0, with the web host as a fallback.
   - **Status.** Done in the UI and live in the sandbox: edit name and description, member and guest permissions (10 and 3 stored keys), the team code (generate, reset, remove), members, tags, deleted channels, link to the team (`ui_tests::teams::manage_team_edits_details_code_permissions_and_copies_the_link`).
-  - **BLOCKED: archive team.** `POST MT/beta/teams/<id>/archive` answers `500 ArchiveUnarchiveEnqueuePsOperationFailed` on three more tries from the UI command. The chat-level flag does not archive the group, so the UI menu offers it and shows that error. Delete team is UI and unit tested only (the sandbox team must stay). Not wired: team picture, apps, retention labels.
+  - **Archive team.** (The new route is UNVERIFIED, see `docs/protocol.md`; failures with `403` now say "Only a team owner can do that.") `POST MT/beta/teams/<id>/archive` answers `500 ArchiveUnarchiveEnqueuePsOperationFailed` on three more tries from the UI command. The chat-level flag does not archive the group, so the UI menu offers it and shows that error. Delete team is UI and unit tested only (the sandbox team must stay). Not wired: team picture, apps, retention labels.
 - [x] **T2.8 Channel notifications** (all activity, off, custom) and per-channel settings. Shared with the chat plan.
   - **Evidence.** `ui_tests::teams::notification_dialog_sets_the_level_and_replies`; live check in the sandbox team: `cargo test -p kelma live_teams -- --ignored` with `KELMA_SANDBOX_FILE`: banner and feed, off and feed set and read back.
 - [ ] DEFERRED: needs test tenant (the read-only settings query is verified live; the one throwaway draft post waits for the test tenant, by the user's choice). **T2.9 Storyline posts** (the "New storyline post" in the new menu) through the Viva Engage token (`plans/store-and-apps.md`). Impact 2, effort 3.
