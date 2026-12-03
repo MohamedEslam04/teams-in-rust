@@ -70,7 +70,7 @@ component ZonePicker inherits SettingsBlock {
         horizontal-alignment: Theme.start-align;
     }
     SettingsNote {
-        text: SettingsStore.time-zone == "" ? @tr("Following this computer ({}). Chat times, the calendar, OneDrive and Store dates use it.", SettingsStore.zone-label(SettingsStore.system-time-zone) != "" ? SettingsStore.zone-label(SettingsStore.system-time-zone) : SettingsStore.system-time-zone)
+        text: SettingsStore.time-zone == "" ? @tr("Following this computer: {}. Chat times, the calendar, OneDrive and Store dates use it.", SettingsStore.zone-label(SettingsStore.system-time-zone) != "" ? SettingsStore.zone-label(SettingsStore.system-time-zone) : SettingsStore.system-time-zone)
             : @tr("Now: {}. Chat times, the calendar, OneDrive and Store dates use it.", root.now-label != "" ? root.now-label : SettingsStore.time-zone);
     }
     HorizontalLayout {

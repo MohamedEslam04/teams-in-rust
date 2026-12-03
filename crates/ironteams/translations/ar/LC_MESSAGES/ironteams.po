@@ -1876,8 +1876,8 @@ msgstr "إعادة تعيين الحالة في"
 msgid "Reset status at"
 msgstr "إعادة تعيين الحالة عند"
 
-msgid "Following this computer ({}). Chat times, the calendar, OneDrive and Store dates use it."
-msgstr "يتبع هذا الكمبيوتر ({}). تستخدمه أوقات الدردشة والتقويم وOneDrive وتواريخ المتجر."
+msgid "Following this computer: {}. Chat times, the calendar, OneDrive and Store dates use it."
+msgstr "يتبع هذا الكمبيوتر: {}. تستخدمه أوقات الدردشة والتقويم وOneDrive وتواريخ المتجر."
 
 msgid "Now: {}. Chat times, the calendar, OneDrive and Store dates use it."
 msgstr "الآن: {}. تستخدمها أوقات الدردشة والتقويم وOneDrive وتواريخ المتجر."
