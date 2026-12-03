@@ -136,11 +136,11 @@ pub async fn personal_picked() {
 /// Makes a personal (Teams free) account the active one: the one the config already has, else a
 /// new `personal` one next to the others. A work account without a session stays in the list.
 pub fn use_personal_account(cfg: &mut session::Config) -> session::Result<()> {
-    if let Some(label) = cfg
+    let existing = cfg
         .usable_accounts()
         .find(|a| a.is_personal())
-        .map(|a| a.label.clone())
-    {
+        .map(|a| a.label.clone());
+    if let Some(label) = existing {
         return cfg.switch_account(&label);
     }
     let mut label = "personal".to_string();
