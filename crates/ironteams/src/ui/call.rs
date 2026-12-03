@@ -1,6 +1,7 @@
 //! UI-thread side of the call window: fills the `CallStore` global (`ui/stores/call_store.slint`).
 
 use super::{UiHandle, model};
+use crate::backend::call::caption_language;
 use crate::backend::call::view_plan::{self, ViewSend, ViewState, speaker_order};
 use crate::backend::call::{
     Absent, CallData, Floating, Found, Person, REACTIONS, is_meeting_chat, matches_query,
@@ -128,6 +129,19 @@ fn set(w: &AppWindow, d: CallData, photos: HashMap<String, Pixels>) {
             })
             .collect(),
     ));
+    // The language pickers' rows never change: filled once.
+    if slint::Model::row_count(&s.get_spoken_languages()) == 0 {
+        s.set_spoken_languages(texts(caption_language::spoken_names()));
+        s.set_caption_translations(texts(caption_language::translation_names()));
+    }
+    s.set_spoken_language(caption_language::spoken_index(&d.caption_language).map_or(-1, int));
+    s.set_caption_translation(int(caption_language::translation_index(
+        &d.caption_translation,
+    )));
+    s.set_caption_label(
+        caption_language::label(&d.caption_language, &d.caption_translation).into(),
+    );
+    s.set_can_set_caption_language(d.can_set_caption_language);
     s.set_notice(d.notice.into());
     s.set_error(d.error.into());
     s.set_ended(d.ended.into());

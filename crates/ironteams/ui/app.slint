@@ -38,6 +38,10 @@ export { ChatWindow } from "organisms/chat_window.slint";
 import { ChatColumn } from "organisms/chat_column.slint";
 import { SplitStore } from "stores/split_store.slint";
 export { SplitStore } from "stores/split_store.slint";
+import { CallChatStore } from "stores/call_chat_store.slint";
+export { CallChatStore } from "stores/call_chat_store.slint";
+import { VideoFxStore } from "stores/video_fx_store.slint";
+import { CallChat } from "organisms/call_top_bar.slint";
 import { ComposeStore } from "stores/compose_store.slint";
 export { ComposeStore } from "stores/compose_store.slint";
 export { MsgSelect } from "stores/msg_select_store.slint";
@@ -1607,6 +1611,61 @@ export component AppWindow inherits Window {
 
     // The call window (pre-join, meeting, call ended) covers the area right of the rail; while the meeting chat is open it is a floating bar.
     if root.login-state == "ready" && CallStore.phase != "" && !CallStore.minimized: CallWindow { x: CallStore.fullscreen ? 0px : AppsStore.rail-width; y: CallStore.fullscreen ? 0px : 48px; z: 45; width: CallStore.fullscreen ? root.width : root.width - AppsStore.rail-width; height: CallStore.fullscreen ? root.height : root.height - 48px; open-chat => { CallStore.minimized = true; root.view = "chat"; root.select-chat(CallStore.chat-id); } }
+    // The call's chat beside the stage (the call's Chat button): over the place the call window
+    // leaves for it, below its top bar. The split pane's path: its box is the main composer,
+    // which writes to this chat while it is the box in use (`ComposeStore` "call").
+    if root.login-state == "ready" && CallStore.in-call-phase() && !CallStore.minimized && CallStore.panel == "chat" && !VideoFxStore.open && CallChatStore.open: ChatColumn {
+        x: root.width - 320px;
+        y: CallStore.fullscreen ? 0px : 48px + 62px;
+        z: 46;
+        width: 320px;
+        height: root.height - self.y;
+        chat-title: CallChatStore.title;
+        avatar: CallChatStore.avatar;
+        has-avatar: CallChatStore.has-avatar;
+        tiles: CallChatStore.tiles;
+        initials: CallChatStore.initials;
+        tone: CallChatStore.color;
+        kind: CallChatStore.kind;
+        person: CallChatStore.person;
+        presence: CallChatStore.presence;
+        messages: CallChatStore.messages;
+        scroll-tick: CallChatStore.scroll-tick;
+        closable: true;
+        close-tip: @tr("Hide chat");
+        react(id, k) => { root.react(id, k); }
+        open-url(u) => { root.open-url(u); }
+        activated => { CallChatStore.focus-tick += 1; }
+        close => { CallChat.toggle(false); }
+        Composer {
+            vertical-stretch: 0;
+            window-width: 320px;
+            in-use: ComposeStore.in-use == "call";
+            draft <=> CallChatStore.draft;
+            focus-tick <=> CallChatStore.focus-tick;
+            cursor-tick: CallChatStore.cursor-tick;
+            enter-sends <=> root.enter-sends;
+            important <=> CallChatStore.important;
+            urgent <=> CallChatStore.urgent;
+            skin-tone <=> root.skin-tone;
+            recent-emoji: root.recent-emoji;
+            pending-attachments: ComposeStore.in-use == "call" ? root.pending-attachments : [];
+            init => { CallChatStore.focus-tick += 1; }
+            used => { root.use-box("call", CallChatStore.conv-id); }
+            set-enter-sends(on) => { root.set-enter-sends(on); }
+            paste-image => { root.paste-image(); }
+            remove-attachment(i) => { root.remove-attachment(i); }
+            emoji-used(e) => { root.emoji-used(e); }
+            skin-tone-changed(t) => { root.skin-tone-changed(t); }
+            // Chat, importance, text: the engine sends it to the call's chat only.
+            send(text) => { MediaStore.command("call-chat-send", CallChatStore.conv-id + "\u{1f}" + (CallChatStore.urgent ? "urgent" : (CallChatStore.important ? "high" : "")) + "\u{1f}" + text); }
+            typing-tick => { root.typing-tick(); }
+            draft-edited(text) => { root.draft-edited(text); }
+            attach-image => { root.attach-image(); }
+            attach-file => { root.attach-file(); }
+            attach-cloud => { DriveStore.command("pick-begin", "attach"); }
+        }
+    }
     if root.login-state == "ready" && CallStore.phase != "" && CallStore.minimized: CallMini { x: clamp(root.width - self.width - 16px + CallStore.mini-dx, AppsStore.rail-width, root.width - self.width); y: clamp(root.height - self.height - 16px + CallStore.mini-dy, 48px, root.height - self.height); z: 45; }
 
     // The full-size picture viewer (plan chat 9.5), above everything else.

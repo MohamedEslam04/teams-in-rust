@@ -29,6 +29,7 @@ use std::rc::Rc;
 pub(crate) mod activity;
 pub(crate) mod appstore;
 pub(crate) mod call;
+mod call_chat;
 #[cfg(feature = "calls")]
 pub(crate) mod call_direct;
 #[cfg(feature = "calls")]

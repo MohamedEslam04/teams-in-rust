@@ -6,12 +6,18 @@
 //!
 //! Caption text arrives on the media's data channel, not here: `live.rs` reads it
 //! (docs/protocol-calls.md, "Caption text").
+//!
+//! The captions' languages (`caption_language.rs`): the meeting's spoken language goes with the
+//! bot's invitation, and as a `setLanguage` command when the user picks one while the bot runs
+//! the captions; a translation of our captions goes once the bot has a command URL. The bot's
+//! roster entry says which spoken language runs ([`Event::CaptionLanguage`]).
 
 use super::{Control, Event, EventSink};
 use calling::Links;
 use calling::signaling::recorder::{
-    BotStep, CommandContext, RecorderBot, RecorderCommand, RecorderFlow, RecordingState,
-    chat_thread_id, command_body, new_correlation_id, recorder_bot, recording_file_name, refusal,
+    BotStep, CommandContext, LanguageCommand, RecorderBot, RecorderCommand, RecorderFlow,
+    RecordingState, chat_thread_id, command_body, language_command_body, new_correlation_id,
+    recorder_bot, recording_file_name, refusal,
 };
 use calling::signaling::{CallSession, NgcClient};
 use serde_json::Value;
@@ -25,6 +31,13 @@ pub(super) struct Bots {
     thread: Option<String>,
     /// A call that is no meeting (1:1) invites the bot with `addParticipant`.
     threadless: bool,
+    /// The meeting's spoken language for the bot's invitation (empty: the service's default).
+    spoken: String,
+    /// Language commands waiting for the bot to listen, in the order asked.
+    languages: Vec<LanguageCommand>,
+    /// The spoken language the bot last said it runs, and one not yet told to the window.
+    reported: Option<String>,
+    report: Option<String>,
 }
 
 impl Bots {
@@ -35,19 +48,41 @@ impl Bots {
             state: RecordingState::default(),
             thread,
             threadless: !meeting,
+            spoken: String::new(),
+            languages: Vec::new(),
+            reported: None,
+            report: None,
         }
     }
 
     /// Queues a More command. False when `c` is none.
     pub(super) fn ask(&mut self, c: &Control) -> bool {
-        let cmd = match *c {
-            Control::Captions(on) => RecorderCommand::Captions(on),
-            Control::Recording(on) => RecorderCommand::Recording(on),
-            Control::Transcription(on) => RecorderCommand::Transcription(on),
+        let cmd = match c {
+            Control::Captions(on) => RecorderCommand::Captions(*on),
+            Control::Recording(on) => RecorderCommand::Recording(*on),
+            Control::Transcription(on) => RecorderCommand::Transcription(*on),
+            Control::CaptionLanguage { code, apply } => {
+                self.spoken.clone_from(code);
+                if *apply && !code.is_empty() {
+                    self.queue(LanguageCommand::Meeting(code.clone()));
+                }
+                return true;
+            }
+            Control::CaptionTranslation(lang) => {
+                self.queue(LanguageCommand::Subtitle(lang.clone()));
+                return true;
+            }
             _ => return false,
         };
         self.flow.request(cmd);
         true
+    }
+
+    /// A language command replaces a waiting one of its kind: only the latest choice goes.
+    fn queue(&mut self, cmd: LanguageCommand) {
+        let same = |a: &LanguageCommand| std::mem::discriminant(a) == std::mem::discriminant(&cmd);
+        self.languages.retain(|a| !same(a));
+        self.languages.push(cmd);
     }
 
     /// A roster delta or snapshot: where the bot is.
@@ -58,7 +93,13 @@ impl Bots {
                 self.bot = None;
                 self.flow.bot_left();
             }
-            Some(Some(b)) => self.bot = Some(b),
+            Some(Some(b)) => {
+                if b.spoken_language.is_some() && b.spoken_language != self.reported {
+                    self.reported.clone_from(&b.spoken_language);
+                    self.report.clone_from(&b.spoken_language);
+                }
+                self.bot = Some(b);
+            }
         }
     }
 
@@ -99,13 +140,23 @@ impl Bots {
         controller: &str,
         sink: &EventSink,
     ) {
+        if let Some(lang) = self.report.take() {
+            sink.send(Event::CaptionLanguage(lang));
+        }
         loop {
             match self.flow.next(self.bot.as_ref()) {
-                BotStep::Wait => return,
+                BotStep::Wait => break,
                 BotStep::AddBot => {
                     let added = match self.thread.clone() {
                         Some(t) => ngc
-                            .add_recorder_bot(s, links, controller, &t, self.threadless)
+                            .add_recorder_bot(
+                                s,
+                                links,
+                                controller,
+                                &t,
+                                self.threadless,
+                                &self.spoken,
+                            )
                             .await
                             .map_err(|e| reason(&e)),
                         None => Err("this call has no chat for the recorder".to_owned()),
@@ -129,6 +180,7 @@ impl Bots {
                         meeting_title: "",
                         file_name: &file_name,
                         correlation_id: &correlation_id,
+                        spoken_language: &self.spoken,
                     };
                     let body = command_body(cmd, s, &ctx);
                     if let Err(e) = ngc.recorder_command(s, &url, body).await {
@@ -144,6 +196,43 @@ impl Bots {
                 }
             }
         }
+        let Some((url, ready)) = ready_languages(&mut self.languages, self.bot.as_ref()) else {
+            return;
+        };
+        for cmd in ready {
+            let timestamp = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+            let body = language_command_body(&cmd, s, &timestamp);
+            if let Err(e) = ngc.recorder_command(s, &url, body).await {
+                tracing::warn!(%e, ?cmd, "captions language refused");
+                sink.send(Event::Error(language_refused(&cmd, &reason(&e))));
+            }
+        }
+    }
+}
+
+/// The waiting language commands that can go to `bot` now (taken out of `waiting`): a
+/// translation once it has a command URL, the meeting's language once it also runs the captions.
+fn ready_languages(
+    waiting: &mut Vec<LanguageCommand>,
+    bot: Option<&RecorderBot>,
+) -> Option<(String, Vec<LanguageCommand>)> {
+    let bot = bot?;
+    let url = bot.command_url.clone()?;
+    let (ready, wait): (Vec<_>, Vec<_>) = std::mem::take(waiting)
+        .into_iter()
+        .partition(|c| bot.captions || matches!(c, LanguageCommand::Subtitle(_)));
+    *waiting = wait;
+    (!ready.is_empty()).then_some((url, ready))
+}
+
+/// What the call window hears when a language command was refused for `why`.
+fn language_refused(cmd: &LanguageCommand, why: &str) -> String {
+    match cmd {
+        LanguageCommand::Meeting(_) => format!("Couldn't change the spoken language: {why}"),
+        LanguageCommand::Subtitle(Some(_)) => format!(
+            "Couldn't translate your captions: {why}. Translated captions need Teams Premium."
+        ),
+        LanguageCommand::Subtitle(None) => format!("Couldn't turn off the translation: {why}"),
     }
 }
 
@@ -229,6 +318,77 @@ mod tests {
                 Event::Captions(false),
                 Event::Error("Couldn't turn on live captions: Not allowed (403/0)".into()),
             ]
+        );
+    }
+
+    fn listening(captions: bool) -> RecorderBot {
+        RecorderBot {
+            command_url: Some("https://x.teams.microsoft.com/c".into()),
+            captions,
+            recording: false,
+            spoken_language: None,
+            transcript_initiator: None,
+        }
+    }
+
+    #[test]
+    fn a_picked_language_waits_for_the_captions_and_only_the_latest_goes() {
+        let mut b = Bots::new(Some("19:meeting_x@thread.v2".into()), true);
+        // Before the captions start: the language goes with the invitation, not as a change.
+        assert!(b.ask(&Control::CaptionLanguage {
+            code: "ar-sa".into(),
+            apply: false
+        }));
+        assert_eq!(b.spoken, "ar-sa");
+        assert!(b.languages.is_empty());
+        assert!(b.ask(&Control::CaptionLanguage {
+            code: "fr-fr".into(),
+            apply: true
+        }));
+        assert!(b.ask(&Control::CaptionLanguage {
+            code: "de-de".into(),
+            apply: true
+        }));
+        assert!(b.ask(&Control::CaptionTranslation(Some("en".into()))));
+        assert_eq!(ready_languages(&mut b.languages, None), None, "no bot yet");
+        // A bot with a command URL but no captions running takes the translation only.
+        let (_, ready) = ready_languages(&mut b.languages, Some(&listening(false))).unwrap();
+        assert_eq!(ready, [LanguageCommand::Subtitle(Some("en".into()))]);
+        let (url, ready) = ready_languages(&mut b.languages, Some(&listening(true))).unwrap();
+        assert_eq!(url, "https://x.teams.microsoft.com/c");
+        assert_eq!(ready, [LanguageCommand::Meeting("de-de".into())]);
+        assert_eq!(
+            ready_languages(&mut b.languages, Some(&listening(true))),
+            None,
+            "all sent"
+        );
+    }
+
+    #[test]
+    fn the_bots_spoken_language_is_reported_once_per_change() {
+        let mut b = Bots::new(None, true);
+        let with = |lang: &str| {
+            json!({"participants": {RECORDER_BOT_MRI: {"version": 1, "state": "active",
+            "endpoints": {"e": {"endpointMetadata": {"commandUrl": "https://x.teams.microsoft.com/c",
+                "spokenLanguage": lang}}}}}})
+        };
+        b.roster(&with("ar-sa"));
+        assert_eq!(b.report.take().as_deref(), Some("ar-sa"));
+        b.roster(&with("AR-SA"));
+        assert_eq!(b.report, None, "the same language");
+        b.roster(&with("en-us"));
+        assert_eq!(b.report.as_deref(), Some("en-us"));
+    }
+
+    #[test]
+    fn a_refused_translation_says_it_needs_premium() {
+        assert_eq!(
+            language_refused(&LanguageCommand::Subtitle(Some("fr".into())), "403"),
+            "Couldn't translate your captions: 403. Translated captions need Teams Premium."
+        );
+        assert_eq!(
+            language_refused(&LanguageCommand::Meeting("fr-fr".into()), "no"),
+            "Couldn't change the spoken language: no"
         );
     }
 

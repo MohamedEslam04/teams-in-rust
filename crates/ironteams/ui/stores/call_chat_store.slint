@@ -1,0 +1,38 @@
+// The call's chat beside the stage (the call's Chat button), as Teams shows a meeting's chat in a
+// side panel: a meeting's chat, a group call's group chat, a 1:1 call's 1:1 chat. Rust fills it
+// (src/ui/call_chat.rs) through the pop-out window's path, like the split view's `SplitStore`:
+// the panel's message box is the main composer, which sends `MediaStore` "call-chat-send"; the
+// Chat button sends "call-chat" (open) and "call-chat-close". While the panel is closed, `unread`
+// counts the messages that came, and the newest shows as a short toast.
+import { AvatarTile, Msg } from "../tokens/types.slint";
+
+export global CallChatStore {
+    // The panel shows a chat.
+    in-out property <bool> open;
+    in-out property <string> conv-id;
+    in-out property <string> title;
+    // The header's picture (see `SplitStore`).
+    in-out property <image> avatar;
+    in-out property <bool> has-avatar;
+    in-out property <[AvatarTile]> tiles;
+    in-out property <string> initials;
+    in-out property <color> color;
+    in-out property <string> kind;
+    in-out property <string> person;
+    in-out property <string> presence;
+    in-out property <[Msg]> messages;
+    in-out property <string> draft;
+    // Rust bumps it to put the box's cursor at the end of its text.
+    in-out property <int> cursor-tick;
+    in-out property <bool> important;
+    in-out property <bool> urgent;
+    // Bumped when the chat opens: its list goes to the newest message.
+    in-out property <int> scroll-tick;
+    // Bumped to put the keyboard focus in the panel's box.
+    in-out property <int> focus-tick;
+    // Messages from others since the panel was last open (the Chat button's badge).
+    in-out property <int> unread;
+    // The newest of them, for a few seconds (who and the start of the text); "" for none.
+    in-out property <string> toast-name;
+    in-out property <string> toast-text;
+}

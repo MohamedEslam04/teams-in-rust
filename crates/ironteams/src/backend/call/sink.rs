@@ -327,6 +327,7 @@ impl Shared {
             }
             let idle = CallModel {
                 my_name: m.my_name.clone(),
+                caption_prefs: m.caption_prefs.clone(),
                 ..Default::default()
             };
             let mut model = std::mem::replace(&mut *m, idle);

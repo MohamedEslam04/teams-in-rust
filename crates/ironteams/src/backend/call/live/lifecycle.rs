@@ -98,7 +98,11 @@ impl Call {
             Control::VideoView(view) => {
                 self.video.set_view(view);
             }
-            Control::Captions(_) | Control::Recording(_) | Control::Transcription(_) => {
+            Control::Captions(_)
+            | Control::CaptionLanguage { .. }
+            | Control::CaptionTranslation(_)
+            | Control::Recording(_)
+            | Control::Transcription(_) => {
                 self.bots.ask(&c);
                 self.step_bots(sink).await;
             }

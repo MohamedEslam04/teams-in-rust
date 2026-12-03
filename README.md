@@ -157,6 +157,17 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   fails or a minute passes without an answer. Pre-join offers Computer audio or Don't use audio; when your account is
   also in the call on another device, a banner says so and the call's sound can be turned off or
   back on here.
+  - The call's Chat button opens the chat beside the stage instead of leaving the call screen,
+    as Teams does: a meeting's chat, a group call's group chat or a 1:1 call's 1:1 chat, with
+    its messages and the same message box as the chat view. While the panel is closed the
+    button counts the messages others sent and the newest shows for a few seconds as a toast
+    (click it to open the chat). Not yet confirmed live.
+  - Live captions: More › Language and speech › Spoken language sets the meeting's spoken
+    language (one for everyone; while the meeting is transcribed only the organizer or whoever
+    started the transcription may change it, as in Teams) and Translate captions to asks for
+    your own captions in another language (Teams Premium; a refusal says so). The choice is kept
+    for the next meeting and the captions strip names both. The request shapes come from the
+    Teams web client's own code and are not yet confirmed live.
   - The call screen puts a shared screen on its own content stage and the people in a filmstrip
     beside it, below it, or hidden (View menu; your choice is kept). A camera never takes the
     share's place. Pin a person to keep them on the stage. Full screen is immersive: the control

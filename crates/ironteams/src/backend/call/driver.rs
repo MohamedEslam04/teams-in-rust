@@ -123,6 +123,12 @@ pub struct CallData {
     pub transcribing: bool,
     pub captions: bool,
     pub caption_lines: Vec<Caption>,
+    /// The captions' spoken language (a `caption_language::SPOKEN` code; empty: unknown) and our
+    /// translation (a `TRANSLATIONS` code; empty: none).
+    pub caption_language: String,
+    pub caption_translation: String,
+    /// We may change the meeting's spoken language now (Teams' rule).
+    pub can_set_caption_language: bool,
     /// Teams' consent notice, shown when recording or transcription starts.
     pub notice: String,
     pub error: String,

@@ -14,6 +14,13 @@
 //!   `meetingStates.cloudRecording` / `meetingStates.transcription` (`value.State: Active`, with
 //!   a rising `sequenceNumber`).
 //! - **Caption text** arrives on the media's data channel, not here (see [`crate::captions`]).
+//! - **Languages.** The meeting's spoken language goes with the invitation (`botData
+//!   .spokenLanguage`) and, once the bot listens, as a `setLanguage` command; the bot's roster
+//!   entry names it (`endpointMetadata.spokenLanguage`). A translation of our own captions is a
+//!   `setLanguage` command with `subtitleLanguages` ([`language_command_body`]). Shapes read from
+//!   the Teams web client's own code (its cached bundle: `sendCaptionsBotRequestLanguageCommand`,
+//!   `requestClosedCaptionSubtitleAsync`, `botRestClientService.sendCommand`), facts only;
+//!   UNVERIFIED live by IronTeams.
 //!
 //! Facts: rusty-teams `crates/calling/src/captions.rs`, `recording.rs`, `roster.rs`
 //! `caption_bot` and `signaling.rs` `add_caption_bot`/`bot_command` (MIT); eisbaw/ost
@@ -80,12 +87,15 @@ pub fn add_bot_url(links: &Links, controller: &str, threadless: bool) -> String 
     control_url(links, controller, name)
 }
 
-/// The bot's invitation. `initiator_token` is our token for [`RECORDER_RESOURCE`].
+/// The bot's invitation. `initiator_token` is our token for [`RECORDER_RESOURCE`];
+/// `spoken_language` the meeting's spoken language (BCP 47, lowercase, `""` for the service's
+/// default).
 pub fn add_bot_body(
     s: &CallSession,
     thread_id: &str,
     threadless: bool,
     initiator_token: &str,
+    spoken_language: &str,
 ) -> Value {
     let group_chat = if threadless {
         Value::Null
@@ -107,7 +117,7 @@ pub fn add_bot_body(
             "mode": "RecordingAndTranscription",
             "iCalUid": null,
             "consumerType": "Teams",
-            "spokenLanguage": "",
+            "spokenLanguage": spoken_language,
             "initiatorUserToken": initiator_token,
             "exchangeId": null,
             "meetingOrganizer": s.me.display_name,
@@ -132,6 +142,9 @@ pub struct CommandContext<'a> {
     /// See [`recording_file_name`].
     pub file_name: &'a str,
     pub correlation_id: &'a str,
+    /// The meeting's spoken language (BCP 47, lowercase, `""` for the default) for a recording
+    /// or transcription start.
+    pub spoken_language: &'a str,
 }
 
 /// The body of a command to the bot's command URL. The skypetoken is added when it is sent.
@@ -164,7 +177,7 @@ pub fn command_body(cmd: RecorderCommand, s: &CallSession, ctx: &CommandContext<
             "meetingTitle": ctx.meeting_title,
             "exchangeId": null,
             "meetingOrganizer": s.me.display_name,
-            "spokenLanguage": "",
+            "spokenLanguage": ctx.spoken_language,
             "type": "start",
         });
         if cmd == RecorderCommand::Recording(true) {
@@ -173,6 +186,42 @@ pub fn command_body(cmd: RecorderCommand, s: &CallSession, ctx: &CommandContext<
         body["actionParameters"] = p;
     }
     body
+}
+
+/// A language of the live captions, sent to the bot once it listens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LanguageCommand {
+    /// The meeting's spoken language (BCP 47, lowercase): what everyone's captions are
+    /// recognised in. Teams lets the organizer, whoever started the transcription, or anyone
+    /// while it is not transcribed change it.
+    Meeting(String),
+    /// Our own captions translated to this language (Teams' subtitle codes: `fr`, `zh-Hans`, …),
+    /// or the translation off. Teams Premium; the service may refuse it.
+    Subtitle(Option<String>),
+}
+
+/// The body of a [`LanguageCommand`] to the bot's command URL, as Teams web builds it: action
+/// `setLanguage` on the captions mode, the language under `actionParameters` with its `type`.
+/// The skypetoken is added when it is sent.
+pub fn language_command_body(cmd: &LanguageCommand, s: &CallSession, timestamp: &str) -> Value {
+    const SET_LANGUAGE: &str = "setLanguage";
+    let mut params = match cmd {
+        LanguageCommand::Meeting(lang) => json!({"spokenLanguage": lang}),
+        LanguageCommand::Subtitle(lang) => json!({
+            "applyForAllParticipants": false,
+            "subtitleLanguages": lang.iter().collect::<Vec<_>>(),
+        }),
+    };
+    params["type"] = json!(SET_LANGUAGE);
+    json!({
+        "timestamp": timestamp,
+        "participantMri": s.me.mri,
+        "participantLegId": s.me.participant_id,
+        "action": SET_LANGUAGE,
+        "mode": "transcription",
+        "processingModes": ["closedCaptions"],
+        "actionParameters": params,
+    })
 }
 
 /// A fresh `correlationId` for a recording start.
@@ -221,6 +270,12 @@ pub struct RecorderBot {
     pub captions: bool,
     /// `processingModes.recording.state` is `Active`.
     pub recording: bool,
+    /// The meeting's spoken language as the bot runs it (`endpointMetadata.spokenLanguage`,
+    /// lowercase), when it says.
+    pub spoken_language: Option<String>,
+    /// Who started the transcription (`processingModes.realTimeTranscript.userId`): they may
+    /// change the spoken language while it runs.
+    pub transcript_initiator: Option<String>,
 }
 
 /// What a roster delta or snapshot says about the recorder bot: `None` when nothing,
@@ -247,6 +302,16 @@ pub fn recorder_bot(roster: &Value) -> Option<Option<RecorderBot>> {
             .map(str::to_owned),
         captions: mode("closedCaptions"),
         recording: mode("recording"),
+        spoken_language: meta
+            .iter()
+            .find_map(|m| m["spokenLanguage"].as_str())
+            .filter(|l| !l.is_empty())
+            .map(str::to_lowercase),
+        transcript_initiator: meta
+            .iter()
+            .find_map(|m| m["processingModes"]["realTimeTranscript"]["userId"].as_str())
+            .filter(|u| !u.is_empty())
+            .map(str::to_owned),
     }))
 }
 
@@ -468,10 +533,11 @@ impl NgcClient {
         controller: &str,
         thread_id: &str,
         threadless: bool,
+        spoken_language: &str,
     ) -> Result<()> {
         let token = self.recorder_token().await?;
         let url = add_bot_url(links, controller, threadless);
-        let body = add_bot_body(s, thread_id, threadless, &token);
+        let body = add_bot_body(s, thread_id, threadless, &token, spoken_language);
         self.post("add_recorder_bot", s, &url, &body)
             .await
             .map(drop)

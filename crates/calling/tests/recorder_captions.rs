@@ -5,9 +5,9 @@
 use calling::Links;
 use calling::captions::{CaptionLine, Captions, Depacketizer, parse_caption_message};
 use calling::signaling::recorder::{
-    BotStep, CommandContext, RECORDER_BOT_MRI, RecorderCommand, RecorderFlow, RecordingState,
-    StateChange, add_bot_body, add_bot_url, chat_thread_id, command_body, endpoint_metadata_body,
-    recorder_bot, recording_file_name, refusal,
+    BotStep, CommandContext, LanguageCommand, RECORDER_BOT_MRI, RecorderCommand, RecorderFlow,
+    RecordingState, StateChange, add_bot_body, add_bot_url, chat_thread_id, command_body,
+    endpoint_metadata_body, language_command_body, recorder_bot, recording_file_name, refusal,
 };
 use calling::signaling::{CallSession, CallbackLinks, LocalEndpoint};
 use serde_json::{Value, json};
@@ -39,6 +39,7 @@ fn ctx() -> CommandContext<'static> {
         meeting_title: "Standup",
         file_name: "Standup-20261119_084412-Meeting Recording",
         correlation_id: "corr-1",
+        spoken_language: "ar-sa",
     }
 }
 
@@ -46,7 +47,7 @@ fn ctx() -> CommandContext<'static> {
 
 #[test]
 fn the_bot_invitation_names_the_recorder_the_meeting_and_our_token() {
-    let body = add_bot_body(&session(), THREAD, false, "recorder-token");
+    let body = add_bot_body(&session(), THREAD, false, "recorder-token", "ar-sa");
     assert_eq!(body["participants"]["from"]["id"], ME);
     assert_eq!(body["participants"]["to"][0]["id"], RECORDER_BOT_MRI);
     assert!(
@@ -63,6 +64,8 @@ fn the_bot_invitation_names_the_recorder_the_meeting_and_our_token() {
     assert_eq!(bot["initiatorUserToken"], "recorder-token");
     assert_eq!(bot["meetingOrganizer"], "Self Example");
     assert_eq!(bot["recorderFeatures"]["useUnmixedAudio"], true);
+    // The meeting's spoken language goes with the invitation (Teams web's botData).
+    assert_eq!(bot["spokenLanguage"], "ar-sa");
     assert_eq!(body["groupChat"]["threadId"], THREAD);
     for link in ["addParticipantSuccess", "addParticipantFailure"] {
         let url = body["links"][link].as_str().unwrap();
@@ -72,7 +75,7 @@ fn the_bot_invitation_names_the_recorder_the_meeting_and_our_token() {
 
 #[test]
 fn a_call_without_a_chat_thread_adds_the_bot_without_a_group_chat() {
-    let body = add_bot_body(&session(), "19:a_b@unq.gbl.spaces", true, "t");
+    let body = add_bot_body(&session(), "19:a_b@unq.gbl.spaces", true, "t", "");
     assert_eq!(body["groupChat"], Value::Null);
     assert_eq!(
         body["participantInvitationData"]["botData"]["threadId"],
@@ -127,6 +130,7 @@ fn start_recording_records_video_to_onedrive_and_transcribes() {
     assert_eq!(p["meetingTitle"], "Standup");
     assert_eq!(p["correlationId"], "corr-1");
     assert_eq!(p["meetingOrganizer"], "Self Example");
+    assert_eq!(p["spokenLanguage"], "ar-sa");
     let storage = &p["recordingStorageSettings"][0];
     assert_eq!(storage["StorageType"], "OnedriveForBusiness");
     assert_eq!(storage["StorageLocation"], "Recordings");
@@ -185,6 +189,44 @@ fn the_caption_preference_is_our_endpoint_metadata() {
     );
 }
 
+// --- the captions' languages (Teams web's setLanguage command) ---
+
+#[test]
+fn the_meetings_spoken_language_is_a_set_language_command() {
+    let b = language_command_body(
+        &LanguageCommand::Meeting("ar-sa".into()),
+        &session(),
+        "2026-11-19T08:44:12.705Z",
+    );
+    assert_eq!(b["action"], "setLanguage");
+    assert_eq!(b["mode"], "transcription");
+    assert_eq!(b["processingModes"], json!(["closedCaptions"]));
+    assert_eq!(b["participantMri"], ME);
+    assert_eq!(b["participantLegId"], "part-1");
+    assert_eq!(b["timestamp"], "2026-11-19T08:44:12.705Z");
+    assert_eq!(
+        b["actionParameters"],
+        json!({"spokenLanguage": "ar-sa", "type": "setLanguage"})
+    );
+    assert!(b.get("participantSkypeToken").is_none(), "added on send");
+}
+
+#[test]
+fn a_translation_asks_for_one_subtitle_language_and_off_for_none() {
+    let on = language_command_body(
+        &LanguageCommand::Subtitle(Some("fr".into())),
+        &session(),
+        "t",
+    );
+    assert_eq!(on["action"], "setLanguage");
+    assert_eq!(
+        on["actionParameters"],
+        json!({"applyForAllParticipants": false, "subtitleLanguages": ["fr"], "type": "setLanguage"})
+    );
+    let off = language_command_body(&LanguageCommand::Subtitle(None), &session(), "t");
+    assert_eq!(off["actionParameters"]["subtitleLanguages"], json!([]));
+}
+
 // --- the bot in the roster ---
 
 fn bot_delta(state: &str, metadata: Value) -> Value {
@@ -207,6 +249,25 @@ fn the_roster_names_the_bots_command_url_and_what_it_runs() {
     assert_eq!(bot.command_url.as_deref(), Some(COMMAND_URL));
     assert!(bot.captions);
     assert!(!bot.recording);
+}
+
+#[test]
+fn the_roster_names_the_meetings_spoken_language_and_who_transcribes() {
+    let delta = bot_delta(
+        "active",
+        json!({"commandUrl": COMMAND_URL, "spokenLanguage": "AR-SA", "processingModes": {
+            "closedCaptions": {"state": "Active"},
+            "realTimeTranscript": {"state": "Active", "userId": "8:orgid:starter"}
+        }}),
+    );
+    let bot = recorder_bot(&delta).unwrap().unwrap();
+    assert_eq!(bot.spoken_language.as_deref(), Some("ar-sa"));
+    assert_eq!(bot.transcript_initiator.as_deref(), Some("8:orgid:starter"));
+    let bare = recorder_bot(&bot_delta("active", json!({"commandUrl": COMMAND_URL})))
+        .unwrap()
+        .unwrap();
+    assert_eq!(bare.spoken_language, None);
+    assert_eq!(bare.transcript_initiator, None);
 }
 
 #[test]
@@ -239,6 +300,8 @@ fn bot(url: bool) -> calling::signaling::recorder::RecorderBot {
         command_url: url.then(|| COMMAND_URL.to_owned()),
         captions: false,
         recording: false,
+        spoken_language: None,
+        transcript_initiator: None,
     }
 }
 

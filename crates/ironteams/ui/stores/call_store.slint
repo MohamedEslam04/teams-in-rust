@@ -136,6 +136,15 @@ export global CallStore {
     // Live captions are on, and their latest lines (oldest first).
     in property <bool> captions;
     in property <[CallCaption]> caption-lines;
+    // The captions' languages (More › Language and speech, `caption_language.rs`): the spoken
+    // languages' names and the meeting's (-1: not known yet), whether we may change it now, the
+    // translation rows ("Don't translate" first) and ours, and the strip's line about them.
+    in property <[string]> spoken-languages;
+    in property <int> spoken-language: -1;
+    in property <bool> can-set-caption-language: true;
+    in property <[string]> caption-translations;
+    in property <int> caption-translation;
+    in property <string> caption-label;
     // Teams' consent notice when recording or transcription starts.
     in property <string> notice;
     in property <string> error;

@@ -50,6 +50,10 @@ pub enum CallCmd {
     DismissError,
     /// More › Language and speech › Show live captions.
     Captions(bool),
+    /// More › Language and speech › Spoken language (a `caption_language::SPOKEN` code).
+    CaptionLanguage(&'static str),
+    /// More › Language and speech › Translate captions to (`None`: don't translate).
+    CaptionTranslation(Option<&'static str>),
     /// More › Record and transcribe › Start/Stop recording.
     Recording(bool),
     /// More › Record and transcribe › Start/Stop transcription.
@@ -130,6 +134,12 @@ impl CallCmd {
             "rejoin" => CallCmd::Rejoin,
             "dismiss-error" => CallCmd::DismissError,
             "captions" => CallCmd::Captions(arg == "on"),
+            "caption-language" => {
+                CallCmd::CaptionLanguage(caption_language::spoken_code(arg.parse().ok()?)?)
+            }
+            "caption-translation" => {
+                CallCmd::CaptionTranslation(caption_language::translation_code(arg.parse().ok()?)?)
+            }
             "recording" => CallCmd::Recording(arg == "start"),
             "transcription" => CallCmd::Transcription(arg == "start"),
             "dismiss-notice" => CallCmd::DismissNotice,

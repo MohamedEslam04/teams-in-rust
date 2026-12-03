@@ -170,11 +170,50 @@ Teams web's More › "Record and transcribe" › Start recording / Start transcr
 
    - Recording file name: `<title>-<YYYYMMDD_HHMMSS>-Meeting Recording`.
    - ost sends `participantSkypeToken: ""` and `spokenLanguage: en-us`. rusty-teams sends the real
-     token and `""`. IronTeams follows rusty-teams.
+     token and `""`. IronTeams sends the real token and the meeting's spoken language when the user
+     chose one (`""` otherwise), see "Caption languages" below.
    - rusty-teams retries a stop that the recorder answers while it "still settles".
 4. **Caption preference.** rusty-teams also sends `PUT updateEndpointMetadata`
    `{participants.from, endpointMetadata {holographicCapabilities: 3, transcriptionPrefs
    {closedCaptions: true|false}}}` with each captions start and stop.
+
+### Caption languages (2026-12-03, UNVERIFIED live)
+
+Read from the Teams web client's own code in its cached bundle (the web host profile's service
+worker cache: `sendCaptionsBotRequestLanguageCommand`, `setSpokenLanguageForActiveCaptions`,
+`requestClosedCaptionSubtitleAsync`, `botRestClientService.sendCommand`, the calling settings
+`spokenLanguages` and `subtitleLanguages`). Facts only, no code copied. Code:
+`calling::signaling::recorder` (`LanguageCommand`, `language_command_body`) and IronTeams's
+`backend/call/caption_language.rs`.
+
+- **The meeting's spoken language** (one for everyone; the bot recognises speech in it):
+  - with the invitation: `botData.spokenLanguage` (lowercase BCP 47, e.g. `ar-sa`);
+  - once the bot runs the captions: `POST <commandUrl>`, the usual command body with
+    `action: setLanguage`, `mode: transcription`, `processingModes: [closedCaptions]` and
+    `actionParameters: {spokenLanguage, type: setLanguage}`;
+  - a recording or transcription start carries it as `actionParameters.spokenLanguage`;
+  - the bot's roster entry names it: `endpointMetadata.spokenLanguage`.
+  - Who may change it (the web client's `canChangeMeetingSpokenLanguage`): anyone while the
+    meeting is not transcribed, else the organizer or whoever started the transcription
+    (`processingModes.realTimeTranscript.userId`). IronTeams applies the rule before sending.
+  - The languages: `ar-ae ar-sa da-dk de-de en-au en-ca en-gb en-in en-nz en-us es-es es-mx fi-fi
+    fil-ph fr-ca fr-fr hi-in is-is it-it ja-jp kk-kz ko-kr ms-my mt-mt nb-no nl-be nl-nl pl-pl
+    pt-br ru-ru sv-se zh-cn zh-hk cs-cz pt-pt tr-tr vi-vn th-th he-il uk-ua el-gr hu-hu ro-ro
+    sk-sk sq-al zh-tw cy-gb de-ch ca-es lt-lt bg-bg lv-lv et-ee hr-hr sl-si id-id sr-rs` (57).
+- **Translated captions** (ours only; the meeting setting `allowTranslatedCaptions`, Teams
+  Premium): the same command, `actionParameters: {applyForAllParticipants: false,
+  subtitleLanguages: [<code>], type: setLanguage}`; an empty list turns it off. The web client
+  sends it once the bot is in the meeting, without waiting for the captions mode. Codes: `ar da
+  de en es fi fr fr-ca hi it ja ko nb nl pl pt pt-pt ru sv zh-Hans zh-Hant cs tr vi th he uk el hu
+  ro sk` (31).
+- The web client also has a per-user spoken language (`actionParameters.userSpokenLanguage`,
+  multilingual meetings); IronTeams does not send it.
+- UNVERIFIED: how the translated text arrives on the data channel. The web client keeps the
+  bot's `endpointMetadata.textTracks[]` (`{lang, source, translations[]}`) and reads a
+  `trackLanguage` on each entry; IronTeams shows whatever caption entries arrive, so a translated
+  entry with the original's utterance id replaces it in place.
+- UNVERIFIED: the shape of a refusal (no Premium, policy): it is shown as the call's error, with
+  a note that translated captions need Teams Premium.
 
 ### State and consent
 

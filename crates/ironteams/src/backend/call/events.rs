@@ -22,6 +22,8 @@ pub enum Event {
     Captions(bool),
     /// A live caption.
     Caption(Caption),
+    /// The meeting's spoken language, as the recorder bot runs it (a BCP 47 code, lowercase).
+    CaptionLanguage(String),
     /// Our hand (raised elsewhere, or lowered by an organizer).
     #[cfg(any(test, feature = "calls"))]
     Hand(bool),
@@ -85,6 +87,16 @@ pub enum Control {
     Share(bool),
     /// Live captions on or off.
     Captions(bool),
+    /// The meeting's spoken language for the captions (a `caption_language::SPOKEN` code, empty
+    /// for the service's default). `apply`: the user picked it, so it goes to the bot now if it
+    /// listens; otherwise it only goes with the bot's invitation.
+    CaptionLanguage {
+        code: String,
+        apply: bool,
+    },
+    /// Our captions translated to this language (a `caption_language::TRANSLATIONS` code), or
+    /// not translated.
+    CaptionTranslation(Option<String>),
     /// Start or stop recording the meeting.
     Recording(bool),
     /// Start or stop transcribing the meeting.
