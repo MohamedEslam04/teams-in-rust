@@ -522,8 +522,9 @@ impl Engine {
         let mut spec = form::confirm(format!("New task in {title}"), String::new(), "Add", false);
         spec.fields = vec![
             ("Title".into(), task),
-            ("Due date (2026-11-25, optional)".into(), String::new()),
+            ("Due date (optional)".into(), String::new()),
         ];
+        spec.kinds = vec!["text".into(), "dateTime".into()];
         self.form_open(Pending::TaskNew, spec, String::new());
         Ok(())
     }
@@ -536,11 +537,9 @@ impl Engine {
         let mut spec = form::confirm("Edit task".into(), String::new(), "Save", false);
         spec.fields = vec![
             ("Title".into(), title),
-            (
-                "Due date (2026-11-25, empty for none)".into(),
-                due_input(due),
-            ),
+            ("Due date (optional)".into(), due_input(due)),
         ];
+        spec.kinds = vec!["text".into(), "dateTime".into()];
         self.form_open(Pending::TaskEdit(id.to_owned()), spec, String::new());
         Ok(())
     }

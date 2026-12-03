@@ -216,6 +216,10 @@ export global AppsStore {
     in property <string> form-link-label;
     in property <string> form-error;
     in property <[AppRow]> form-choices;
+    // What each field holds: text | boolean | dateTime | number (src/ui/appstore.rs).
+    in property <string> form-kind1: "text";
+    in property <string> form-kind2: "text";
+    in property <string> form-kind3: "text";
     in property <string> form-label1;
     in property <string> form-label2;
     in property <string> form-label3;

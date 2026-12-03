@@ -230,6 +230,9 @@ pub struct FormData {
     pub danger: bool,
     /// Up to three `(label, starting text)` fields.
     pub fields: Vec<(String, String)>,
+    /// What each field holds, so the dialog shows the right control: `text` (also when missing),
+    /// `boolean` (Yes / No), `dateTime` (a day picked from a calendar) or `number`.
+    pub kinds: Vec<String>,
     /// A second button that opens a link (`Open in Teams on the web`).
     pub link_label: String,
     /// What to pick from (a team, a chat); `selected` marks the pick.
