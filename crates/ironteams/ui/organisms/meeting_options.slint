@@ -35,10 +35,10 @@ component OptionGroup inherits VerticalLayout {
 }
 
 export component MeetingOptionsDialog inherits DialogFrame {
-    in property <length> max-height: 560px;
+    in property <length> room: 560px;
     title: @tr("Meeting options");
     dialog-width: 460px;
-    height: root.max-height;
+    height: root.room;
     close => { MeetingOptionsStore.command("close", ""); }
     ScrollView {
         vertical-stretch: 1;

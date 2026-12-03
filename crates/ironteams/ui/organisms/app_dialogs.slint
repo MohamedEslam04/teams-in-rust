@@ -78,7 +78,7 @@ export component MeetingOptionsLayer inherits Rectangle {
     MeetingOptionsDialog {
         x: (root.width - self.width) / 2;
         y: max(8px, (root.height - self.height) / 3);
-        max-height: min(560px, root.height - 24px);
+        room: min(560px, root.height - 24px);
     }
 }
 
