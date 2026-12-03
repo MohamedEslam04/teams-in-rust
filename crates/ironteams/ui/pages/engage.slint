@@ -84,9 +84,11 @@ export component EngagePostCard inherits Rectangle {
     in property <bool> writable: false;
     function send-reply() {
         if EngageStore.reply-text != "" {
-            EngageStore.command("reply", root.p.id + "\u{1f}" + EngageStore.reply-text);
+            // Emptied before sending: a refusal puts the text back only into an empty box.
+            let text = EngageStore.reply-text;
             EngageStore.reply-text = "";
             EngageStore.reply-to = "";
+            EngageStore.command("reply", root.p.id + "\u{1f}" + text);
         }
     }
     height: lay.preferred-height;
@@ -183,8 +185,10 @@ export component EngageView inherits Rectangle {
     background: Theme.main;
     function post() {
         if EngageStore.draft != "" && EngageStore.community != "" {
-            EngageStore.command("post", EngageStore.draft);
+            // Emptied before sending: a refusal puts the text back only into an empty box.
+            let text = EngageStore.draft;
             EngageStore.draft = "";
+            EngageStore.command("post", text);
         }
     }
     TouchArea { }
