@@ -281,6 +281,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   for people outside it, and who outside gets it (no one, your contacts, everyone). While replies run,
   the profile menu says "Out of office until ..." and shows the reply. It is the Outlook mailbox
   setting, so a sign-in without the mailbox settings permission is told to set it in Outlook or Teams
+  (someone else's out of office shows as a strip above the message box of your 1:1 chat with them,
+  "<Name> is out of office", with the message they left when the presence service sends it)
 - **Teams links:** IronTeams registers as the handler of `msteams:` links on Linux (the "Open in app"
   buttons of Teams web pages, Outlook, mail), and `ironteams <link>` takes any Teams link. A meeting
   link opens the pre-join screen, chat, channel, team and message links open that chat, channel or

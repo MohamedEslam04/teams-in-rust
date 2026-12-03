@@ -24,6 +24,7 @@ import { ActivityView } from "pages/activity.slint";
 import { PeopleStore, PersonHover } from "molecules/people.slint";
 import { NewChatPane } from "organisms/new_chat.slint";
 import { ParticipantsPanel, LeaveConfirm } from "organisms/participants.slint";
+import { OofNotice } from "molecules/oof_notice.slint";
 import { PinnedBanner } from "molecules/pinned_banner.slint";
 import { ImmersiveReader } from "organisms/reader.slint";
 import { ProfileCard } from "organisms/profile_card.slint";
@@ -243,6 +244,9 @@ export component AppWindow inherits Window {
     // The other person of an open 1:1 chat ("" otherwise) and their availability.
     in property <string> current-person;
     in property <string> current-presence;
+    // The other person of a 1:1 chat is out of office, and the message they left.
+    in property <bool> current-oof: false;
+    in property <string> current-oof-note;
     in property <bool> current-is-channel;
     // The last channel that was open (Rust sets it; it is remembered across starts): the Teams
     // page opens it again instead of showing the chat that is open.
@@ -973,6 +977,12 @@ export component AppWindow inherits Window {
                                 }
 
                                 if root.posts-mode && ChannelStore.compose-open: AnnouncementBar { }
+
+                                if root.current-oof && root.current-kind == "chat" && !root.posts-mode && !root.unavailable && !root.opening: OofNotice {
+                                    vertical-stretch: 0;
+                                    name: root.current-title;
+                                    note: root.current-oof-note;
+                                }
 
                                 // Composer
                                 if (!root.posts-mode || ChannelStore.compose-open) && !root.unavailable && !root.opening: Composer {

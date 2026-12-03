@@ -497,6 +497,10 @@ pub struct HeaderData {
     pub person: String,
     /// Their availability for the dot on the photo (`""` draws none).
     pub presence: String,
+    /// The other person of a 1:1 chat is out of office: the notice above the composer shows.
+    pub oof: bool,
+    /// The message they left for it, as plain text (`""` when there is none).
+    pub oof_note: String,
     /// A group chat's members' tiles (see `ChatData::tiles`).
     pub tiles: Vec<TileData>,
 }

@@ -3290,3 +3290,8 @@ msgstr "تم حذف الرسالة"
 
 msgid "Chat hidden"
 msgstr "تم إخفاء الدردشة"
+
+# The strip above the message box of a 1:1 chat (ui/molecules/oof_notice.slint).
+
+msgid "{} is out of office"
+msgstr "{} خارج المكتب"

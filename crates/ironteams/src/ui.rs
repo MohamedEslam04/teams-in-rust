@@ -1165,6 +1165,8 @@ impl UiHandle {
             w.set_current_muted(h.muted);
             w.set_current_person(h.person.into());
             w.set_current_presence(h.presence.into());
+            w.set_current_oof(h.oof);
+            w.set_current_oof_note(h.oof_note.into());
             w.set_thread_root(h.thread_root.into());
         });
     }
