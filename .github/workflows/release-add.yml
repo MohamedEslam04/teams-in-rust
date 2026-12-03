@@ -138,13 +138,25 @@ jobs:
             done
           fi
           # A newer release with this system's feed would be the base of the delta and break the
-          # order of the feed: add systems to releases oldest first.
+          # order of the feed: add systems to releases oldest first. Versions compare as SemVer: a
+          # pre-release is older than its release (0.2.0-beta.3 < 0.2.0), which `sort -V` alone
+          # gets backwards.
+          newer() { # $1 > $2
+            local a=$1 b=$2 ac=${1%%-*} bc=${2%%-*}
+            if [[ "$ac" != "$bc" ]]; then
+              [[ $(printf '%s\n%s\n' "$ac" "$bc" | sort -V | tail -1) == "$ac" ]]; return
+            fi
+            [[ "$a" == "$b" ]] && return 1
+            [[ "$a" != *-* ]] && return 0
+            [[ "$b" != *-* ]] && return 1
+            [[ $(printf '%s\n%s\n' "${a#*-}" "${b#*-}" | sort -V | tail -1) == "${a#*-}" ]]
+          }
           for ch in "${channels[@]}"; do
             gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
               -q ".[] | select(.draft | not) | select(any(.assets[]; .name == \"releases.$ch.json\")) | .tag_name" |
               while read -r other; do
                 o=${other#v}
-                if [[ "$o" != "$version" && $(printf '%s\n%s\n' "$version" "$o" | sort -V | tail -1) == "$o" ]]; then
+                if newer "$o" "$version"; then
                   problem "The newer release $other already has $platform files ($ch); add $platform to releases in order, not to $tag now."
                 fi
               done
