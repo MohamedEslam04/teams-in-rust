@@ -43,7 +43,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   - rich text both ways: a formatting toolbar (bold to tables, colors and code blocks) and Teams' shortcuts
   - @mentions, reply quotes, forward, pin, save, mark unread, mark as important, drafts and an offline outbox;
     editing a message changes only your own text and keeps its forwarded or quoted part
-  - new chats and group management, profile cards, read receipts (in a group, every older message
+  - new chats and group management (rename, add people with Teams' history choice - none, the past N days or all -, remove people, leave, a group photo; each change shows at once and goes back with a banner if Teams refuses; the participants list shows presence dots), profile cards, read receipts (the composer's switch also sets your account's setting; in a group, every older message
     of yours that someone read shows an eye mark with the reader count, and a click lists the
     readers), pinned-message banner, and Notify when available for the person of a 1:1 chat; apps
     and bots do not count in a chat's derived title or member count

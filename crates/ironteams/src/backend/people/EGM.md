@@ -5,17 +5,18 @@ People and conversation features: `PeopleCmd` dispatch, new chat pane, add-peopl
 
 Files:
 - `commands.rs`: Engine::people_cmd dispatcher for PeopleCmd, chat-open reset/loader (also stops a running jump and drops a failed jump's error line), member/name/PersonData helpers, receipt-poll startup (paused while the main window is hidden)
-- `members.rs`: Guest/standing lookup, add-people search/pick, group_from_direct, leave group, profile card build and fill (profile_in)
+- `members.rs`: Guest/standing lookup, add-people search/pick (optimistic, with the history choice), group_from_direct, leave group, profile card build and fill (profile_in)
+- `group_edit.rs`: remove a person, group photo set/remove/read (`group_photo_px`, `group_photo_tiles`), roster read-back (`read_back_roster`, `read_back_topic`), `members_ui` / `presence_in_members` (the participants list's dots), pure `reconciled`, `hex_encode/hex_decode`; every change shows at once and rolls back with a banner when Teams refuses
 - `mention_flow.rs`: @mention candidate query/picker state, team tags cache, mention pruning and edit-restore
 - `model.rs`: PeopleCmd enum + parse, NewChat and people State structs, CardFacts, card fill/badge/facts helpers, CARD_FRESH
-- `new_chat.rs`: New chat pane search/add/send, open_with chat planner/creator, `create_group` (shared by New chat and a call's group chat), `create_call_group` (the group chat a 1:1 call escalates into, `call/escalate.rs`), direct row ensure, quick_message, rename, push_members
+- `new_chat.rs`: New chat pane search/add/send, open_with chat planner/creator, `create_group` (shared by New chat and a call's group chat), `create_call_group` (the group chat a 1:1 call escalates into, `call/escalate.rs`), direct row ensure, quick_message, rename (optimistic, rolled back with a banner), push_members
 - `pins_and_receipts.rs`: Pinned messages refresh/unpin/jump+flash, history jumps (to the first message, a date, or a quoted message: `begin_nav`, `load_to_start`, `load_back` over `Engine::walk_back`/`Engine::fetch_page` of `backend/page_fetch.rs`, `walk_ended`, `nav_retry`, `jump_to_first`, `jump_to_date`, `jump_to_quote`, `land_on_row` (an anchored window around the target, `Engine::landing_window`, holes in its range read first with `fill_landing_gaps`), pure `day_start`), read-receipt setting/horizons/receipt_marks, unread-mention check
 - `pure.rs`: Pure (no I/O) helpers for people/chat: open-chat planning, name matching, mention re-insertion, pin sorting, read receipts (`receipt` for groups, `delivery_states` for 1:1), conv-kind check, pin preview.
 
 ## Interface
-- `[model.rs:PeopleCmd]` pub enum of people UI commands (Mention*, NewChat*, Rename, Participants, Add*, Leave, Profile*, Org*, Pin*, Receipts, JumpFirst, JumpDate(String), QuoteJump(String), NavStop, NavRetry; UI names "jump-first", "jump-date", "quote-jump", "nav-stop" (Stop on a jump's loading line, Dismiss on its error line), "nav-retry" (Retry on the error line))
+- `[model.rs:PeopleCmd]` pub enum of people UI commands (Mention*, NewChat*, Rename, Participants, Add*, `AddHistory(HistoryShare)` (UI "add-history" `none` | `all` | `days:N`), `Remove(mri)`, `GroupPhoto`, `GroupPhotoRemove`, Leave, Profile*, Org*, Pin*, Receipts, JumpFirst, JumpDate(String), QuoteJump(String), NavStop, NavRetry; UI names "jump-first", "jump-date", "quote-jump", "nav-stop" (Stop on a jump's loading line, Dismiss on its error line), "nav-retry" (Retry on the error line))
 - `[pure.rs:Plan]` pub(in backend) enum {Notes, Direct(String), Existing(String), CreateGroup(Vec<String>), Unsupported}; Debug+PartialEq; outcome of picking people in To:
-- `[model.rs:PeopleCmd::parse]` pub fn parse(name:&str,arg:&str)->Option<PeopleCmd>; maps kebab-case UI command names, add-history/receipts take arg=="on"
+- `[model.rs:PeopleCmd::parse]` pub fn parse(name:&str,arg:&str)->Option<PeopleCmd>; maps kebab-case UI command names, receipts takes arg=="on", add-history takes `HistoryShare::parse`
 - `[pure.rs:plan]` pub(in backend) fn plan(me:&str, picked:&[String], groups:&[(String,Vec<String>)]) -> Plan; 0 others=Notes, 1=Direct(one_on_one_id) or Unsupported, 2+=Existing/CreateGroup
 - `[model.rs:State]` pub(in backend) Default struct of engine people state (members, candidates, entries, tags, seq counters, new_chat, pins, horizons, standing, profiles, org, jump/flash, `nav_seq`, `nav_loading`, `nav_failed: Option<usize>` (messages read when a jump's page failed) and `nav_retry: Option<NavRetry{First, Date(String), PostsFirst}>` for history jumps; `NavRetry` is pub(in backend))
 - `[pure.rs:matches_query]` pub(in backend) fn matches_query(name:&str, query:&str) -> bool; every query word is a prefix of some alphanumeric-split word of name, case-insensitive
@@ -72,7 +73,10 @@ Files:
 - `[pure.rs:Plan::Direct]` the 1:1 chat id is deterministic and the chat only exists after the first message is sent
 - `[members.rs:profile_in]` card_mri checked after async fetches; if another card opened, final card_details push skipped
 - `[pure.rs:with_at_signs]` mentions are located in order via a moving cursor `at`; empty display names and names not found after the cursor are skipped (no entry emitted)
-- `[members.rs:add_pick]` 1:1 chats take no members: delegates to group_from_direct; history flag selects from=0 vs now_ms()
+- `[members.rs:add_pick]` 1:1 chats take no members: delegates to group_from_direct; the history choice (`State::add_history`, reset to none each time the popover opens) becomes `shareHistoryTime` -1 / now minus N days / 0 through `Client::add_members`; the person shows in the list before the request and is taken out again (banner "Couldn't add …") when it fails; after success the roster is read back and the change forced in (`reconciled`)
+- `[group_edit.rs:read_back_roster]` the answer right after a write can still be the old one: the change just made is forced into it, so a lagging read never undoes what Teams accepted; the name is never taken from the read-back
+- `[group_edit.rs:group_photo_px]` a group's own picture is a PNG thumbnail kept hex encoded in the KV table under `group_photo:<chat>` and decoded once per session (`State::group_photos`); `render.rs:group_tiles` draws it as one full tile; Teams' own picture is not read (no read request known)
+- `[group_edit.rs:remove_person]` only in a group chat and never for our own MRI (our row has kind `self` and no Remove button)
 - `[pure.rs:sort_pins]` relies on pinned_at being an ISO timestamp so lexicographic order equals time order
 - `[commands.rs:on_chat_opened]` clears entries/candidates/add_results and closes card/participants before loading new chat; members, tabs, pins loaded concurrently via tokio::join!
 - `[pure.rs:receipt]` 'sent' with empty line/readers until seen_by is non-empty; for one_on_one the state is 'seen' with an empty line and empty readers (only tests exercise that: `receipt_marks` calls `receipt(..., false, ..)` for groups and `delivery_states` for 1:1)
@@ -92,7 +96,7 @@ Files:
 - `[commands.rs:on_chat_opened]` spawns tokio task loading members, channel tabs, pins; network calls
 - `[commands.rs:people_cmd ProfileCopyEmail]` writes email to system clipboard via arboard and shows banner
 - `[commands.rs:resolve_names]` network profiles fetch; upserts user rows into store
-- `[members.rs:add_pick/leave]` network add_member/leave_thread; store delete_conversation/upsert_user
+- `[members.rs:add_pick/leave]` network add_members/leave_thread; store delete_conversation/upsert_user
 - `[members.rs:profile_in]` network profile_card, directory_details, get_presence, schedule/org reads; applies presence
 - `[new_chat.rs:open_with]` network create_group_chat; upsert conversation row; opens chat
 - `[new_chat.rs:create_call_group]` network create_group_chat; upsert conversation row and members; marks the chat list dirty; does not open the chat
@@ -100,7 +104,8 @@ Files:
 - `[new_chat.rs:rename]` network rename_thread; store upsert_conversation
 - `[pins_and_receipts.rs:load_back]` network `client.messages` pages back for a jump (through `Engine::fetch_page`, with retries and waits), storing messages and driving the loading line (`ui.loading_older`, `ui.loading_progress`); a failed walk sets `ui.nav_error`
 - `[pins_and_receipts.rs:jump_to_first/jump_to_date]` log `jump started` and `jump ended` at info (`page_fetch::JumpLog`)
-- `[pins_and_receipts.rs:set_receipts/jump_to_with/refresh_pins]` writes KV RECEIPTS_KEY; spawns 3s flash timer; network pinned/set_pinned/messages fetch storing messages
+- `[pins_and_receipts.rs:set_receipts/jump_to_with/refresh_pins]` writes KV RECEIPTS_KEY; spawns 3s flash timer; network pinned/set_pinned/messages fetch storing messages; `set_receipts` also writes the account's `readReceiptsEnabled` (the Settings > Privacy request, one settings write at a time), reads it back and rolls the switch back with a banner when refused; offline it stays local; `note_receipts_server` is also called by Settings' read
+- `[group_edit.rs, members.rs, new_chat.rs]` network add_members/remove_member/rename_thread/set_group_photo/remove_group_photo/thread_members; INFO log lines name the operation, the last characters of the chat id and the outcome, never names
 
 ## Verification
 - Run: `cargo test -p ironteams`

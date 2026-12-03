@@ -19,7 +19,13 @@ pub enum PeopleCmd {
     ParticipantsOpen,
     AddQuery(String),
     AddPick(String),
-    AddHistory(bool),
+    /// The history choice of "Add people": `none`, `all` or `days:N`.
+    AddHistory(HistoryShare),
+    /// Removes a person from the open group chat.
+    Remove(String),
+    /// "Change group photo": a picture from a file picker becomes the group chat's picture.
+    GroupPhoto,
+    GroupPhotoRemove,
     Leave(String),
     Profile(String),
     ProfileCopyEmail,
@@ -67,7 +73,10 @@ impl PeopleCmd {
             "participants-open" => PeopleCmd::ParticipantsOpen,
             "add-query" => PeopleCmd::AddQuery(a),
             "add-pick" => PeopleCmd::AddPick(a),
-            "add-history" => PeopleCmd::AddHistory(arg == "on"),
+            "add-history" => PeopleCmd::AddHistory(HistoryShare::parse(arg)),
+            "remove" => PeopleCmd::Remove(a),
+            "group-photo" => PeopleCmd::GroupPhoto,
+            "group-photo-remove" => PeopleCmd::GroupPhotoRemove,
             "leave" => PeopleCmd::Leave(a),
             "profile" => PeopleCmd::Profile(a),
             "profile-copy-email" => PeopleCmd::ProfileCopyEmail,
@@ -133,7 +142,10 @@ pub(in super::super) struct State {
     /// search still on its way does not fill the list again after them.
     pub(super) new_chat_seq: u64,
     pub(super) new_chat: NewChat,
-    pub(super) add_history: bool,
+    pub(super) add_history: HistoryShare,
+    /// Group chats' own pictures (a decoded copy, `None` when the chat has none), by chat. Filled
+    /// from the store on first use, so the chat list does not read it again.
+    pub(super) group_photos: HashMap<String, Option<crate::data::Pixels>>,
     pub(super) add_results: Vec<Person>,
     pub(super) card_email: Option<String>,
     /// The person the profile card shows.

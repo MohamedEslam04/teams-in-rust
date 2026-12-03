@@ -20,6 +20,8 @@ export global PeopleStore {
     in-out property <bool> participants-open: false;
     in property <[PersonItem]> members;
     in property <[PersonItem]> add-results;
+    // The open group chat has a picture of its own.
+    in property <bool> group-photo: false;
     // Chat id waiting for a "Leave this chat?" confirmation; empty when none.
     in-out property <string> leave-confirm;
 
@@ -151,7 +153,8 @@ export global PeopleStore {
 
     // (name, argument). Names: mention-query, mention-pick, new-chat-open, new-chat-close,
     // new-chat-query, new-chat-add, new-chat-remove, new-chat-name, new-chat-send, rename,
-    // participants-open, add-query, add-pick, add-history, leave, profile, profile-copy-email,
+    // participants-open, add-query, add-pick, add-history (none, all or days:N), remove, group-photo,
+    // group-photo-remove, leave, profile, profile-copy-email,
     // profile-chat, pin-jump, pin-unpin, receipts, jump-first, jump-date (YYYY-MM-DD or days:N),
     // quote-jump (the quoted message's id).
     callback command(string, string);

@@ -639,13 +639,175 @@ fn the_participants_popover_lists_members_and_adds_people_with_or_without_histor
 
     click(&touch(&h.app, "ParticipantsPanel::add-btn"));
     add_results(&h, vec![person(5, "Mona Adel")]);
-    click(&touch(&h.app, "ParticipantsPanel::history-toggle"));
-    assert_eq!(log.borrow().last().unwrap(), "add-history on");
+    // Teams' three choices: none (the start), the past N days, all.
+    assert!(ids(&h.app, "ParticipantsPanel::days-input").is_empty());
+    click(&touch(&h.app, "ParticipantsPanel::history-all"));
+    assert_eq!(log.borrow().last().unwrap(), "add-history all");
+    click(&touch(&h.app, "ParticipantsPanel::history-days"));
+    assert_eq!(log.borrow().last().unwrap(), "add-history days:30");
+    assert_eq!(ids(&h.app, "ParticipantsPanel::days-input").len(), 1);
+    click(&touch(&h.app, "ParticipantsPanel::history-none"));
+    assert_eq!(log.borrow().last().unwrap(), "add-history none");
+    assert!(ids(&h.app, "ParticipantsPanel::days-input").is_empty());
     click(&touch(&h.app, "ParticipantsPanel::add-hit"));
     assert_eq!(
         log.borrow().last().unwrap(),
         &format!("add-pick {}", mri(5))
     );
+}
+
+/// Adding shows the person at once; the offline client cannot reach Teams, so they go again and a
+/// banner says why.
+#[test]
+fn adding_a_person_goes_back_with_a_banner_when_teams_refuses() {
+    let h = Harness::new();
+    wire(&h);
+    h.engine
+        .test_set_members(BACKEND, &[demo::ME, &mri(3), &mri(4)]);
+    h.select(BACKEND);
+    click(&touch(&h.app, "ChatPaneHeader::people-touch"));
+    click(&touch(&h.app, "ParticipantsPanel::add-btn"));
+    add_results(&h, vec![person(5, "Mona Adel")]);
+    h.runner()(Cmd::People(PeopleCmd::AddHistory(
+        teams_proto::threads::HistoryShare::Days(7),
+    )));
+    click(&touch(&h.app, "ParticipantsPanel::add-hit"));
+    assert_eq!(
+        names(ps(&h.app).get_members()),
+        vec!["Me (You)", "Sara Hassan", "Omar Khaled"]
+    );
+    assert_eq!(ps(&h.app).get_member_count(), 3);
+    assert!(
+        h.app.get_banner().contains("Couldn't add Mona Adel"),
+        "{}",
+        h.app.get_banner()
+    );
+}
+
+#[test]
+fn a_participant_has_remove_but_your_own_row_does_not() {
+    let h = Harness::new();
+    let log = wire(&h);
+    h.engine
+        .test_set_members(BACKEND, &[demo::ME, &mri(3), &mri(4)]);
+    h.select(BACKEND);
+    click(&touch(&h.app, "ChatPaneHeader::people-touch"));
+    let remove = ids(&h.app, "ParticipantsPanel::remove-btn");
+    assert_eq!(remove.len(), 2, "Sara and Omar, not our own row");
+    click(&remove[0]);
+    assert_eq!(log.borrow().last().unwrap(), &format!("remove {}", mri(3)));
+    // The offline client is refused: Sara is back in her place, with a banner.
+    assert_eq!(
+        names(ps(&h.app).get_members()),
+        vec!["Me (You)", "Sara Hassan", "Omar Khaled"]
+    );
+    assert!(
+        h.app.get_banner().contains("Couldn't remove Sara Hassan"),
+        "{}",
+        h.app.get_banner()
+    );
+}
+
+#[test]
+fn a_one_on_one_popover_has_no_remove_and_no_group_photo() {
+    let h = Harness::new();
+    wire(&h);
+    h.select(ONE_ON_ONE);
+    click(&touch(&h.app, "ChatPaneHeader::people-touch"));
+    assert!(ids(&h.app, "ParticipantsPanel::remove-btn").is_empty());
+    assert!(ids(&h.app, "ParticipantsPanel::photo-btn").is_empty());
+}
+
+#[test]
+fn a_participants_dot_follows_their_presence() {
+    let h = Harness::new();
+    wire(&h);
+    h.engine.test_set_members(BACKEND, &[demo::ME, &mri(77)]);
+    h.select(BACKEND);
+    click(&touch(&h.app, "ChatPaneHeader::people-touch"));
+    let dots = |h: &Harness| -> Vec<String> {
+        ps(&h.app)
+            .get_members()
+            .iter()
+            .map(|p| p.presence.to_string())
+            .collect()
+    };
+    assert_eq!(dots(&h)[1], "");
+    h.engine.test_set_presence(&mri(77), "Busy");
+    assert_eq!(dots(&h)[1], "Busy", "the open list is drawn again");
+    h.engine.test_set_presence(&mri(77), "Away");
+    assert_eq!(dots(&h)[1], "Away");
+}
+
+fn small_png() -> Vec<u8> {
+    let mut png = Vec::new();
+    image::DynamicImage::new_rgb8(120, 80)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    png
+}
+
+/// The tiles of the group chat's row in the chat list.
+fn tiles_of(h: &Harness, chat: &str) -> usize {
+    h.chats()
+        .into_iter()
+        .find(|r| r.id.as_str() == chat)
+        .unwrap_or_else(|| panic!("a row for {chat}"))
+        .tiles
+        .row_count()
+}
+
+#[test]
+fn a_group_photo_fills_the_chat_rows_circle_and_goes_when_removed() {
+    let h = Harness::new();
+    wire(&h);
+    h.engine
+        .test_set_members(BACKEND, &[demo::ME, &mri(3), &mri(4)]);
+    h.select(BACKEND);
+    click(&touch(&h.app, "ChatPaneHeader::people-touch"));
+    assert!(ids(&h.app, "ParticipantsPanel::photo-btn").len() == 1);
+    assert!(ids(&h.app, "ParticipantsPanel::photo-remove").is_empty());
+
+    h.engine.test_show_group_photo(BACKEND, &small_png());
+    h.runner()(Cmd::People(PeopleCmd::ParticipantsOpen));
+    assert_eq!(tiles_of(&h, BACKEND), 1, "the picture alone");
+    assert!(ps(&h.app).get_group_photo());
+    assert_eq!(ids(&h.app, "ParticipantsPanel::photo-remove").len(), 1);
+
+    // Teams refuses (the offline client): the picture stays and a banner says why.
+    h.runner()(Cmd::People(PeopleCmd::GroupPhotoRemove));
+    assert_eq!(tiles_of(&h, BACKEND), 1);
+    assert!(
+        h.app
+            .get_banner()
+            .contains("Couldn't remove the group photo"),
+        "{}",
+        h.app.get_banner()
+    );
+}
+
+#[test]
+fn a_group_photo_teams_refuses_is_taken_back_and_a_bad_file_is_not_sent() {
+    let h = Harness::new();
+    wire(&h);
+    h.select(BACKEND);
+    let before = tiles_of(&h, BACKEND);
+    h.rt.block_on(h.engine.test_set_group_photo(BACKEND, small_png()));
+    h.engine.render_dirty();
+    assert_eq!(tiles_of(&h, BACKEND), before, "back as it was");
+    assert!(
+        h.app
+            .get_banner()
+            .contains("Couldn't change the group photo"),
+        "{}",
+        h.app.get_banner()
+    );
+
+    h.rt.block_on(
+        h.engine
+            .test_set_group_photo(BACKEND, b"not a picture".to_vec()),
+    );
+    assert_eq!(h.app.get_banner(), "Pick a JPEG or PNG picture.");
 }
 
 #[test]

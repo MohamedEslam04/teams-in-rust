@@ -25,6 +25,19 @@ impl Engine {
         self.ui.members(data, add);
     }
 
+    /// "Change group photo" with `bytes` instead of a file picker.
+    #[cfg(test)]
+    pub(crate) async fn test_set_group_photo(self: &Arc<Self>, conv: &str, bytes: Vec<u8>) {
+        self.set_group_photo(conv, bytes).await;
+    }
+
+    /// A group picture as if Teams had taken it.
+    #[cfg(test)]
+    pub(crate) fn test_show_group_photo(self: &Arc<Self>, conv: &str, png: &[u8]) {
+        let px = decode_image(png, AVATAR_PX, AVATAR_PX);
+        self.keep_group_photo(conv, px, Some(png));
+    }
+
     #[cfg(test)]
     pub(crate) fn test_member_name(self: &Arc<Self>, mri: &str) -> String {
         self.member_data(mri).name

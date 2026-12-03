@@ -641,6 +641,27 @@ else created for the tests (channels, tags, addresses) was removed again except 
 channel named "tests". The CLI refuses to write anywhere else: every write targets the sandbox
 unless `--team <thread id> --group <group id>` is given, and a channel id must belong to that team.
 
+## Group chat people, photo and read receipts (plan 6.3, 6.7) 2026-12-03
+
+Code: `crates/teams-proto/src/threads.rs`, the engine side in `crates/ironteams/src/backend/people/`
+(`members.rs`, `group_edit.rs`, `new_chat.rs`, `pins_and_receipts.rs`). The facts come from the Teams web
+client's JavaScript (its Add people dialog, its chat service transport and its GraphQL schema) and
+from rusty-teams (`chatsvc/src/members.rs`, MIT). **No request below has been sent to a shared chat**:
+each is built and unit-tested, and each needs the live check in `plans/chat.md` 6.3.
+
+| Request | Body | Status |
+|---|---|---|
+| Add people `PUT <chatService>/v1/threads/<id>/members` | `{"members":[{"id":"<mri>","role":"Admin","shareHistoryTime":<n>}]}` | **UNVERIFIED** live. Replaces the single-person `PUT …/members/<mri>` the first version sent. The web client's request builds the same array |
+| `shareHistoryTime` | the dialog's three choices: "Don't include chat history" = `-1`, "Include all chat history" = `0`, "Include history from the past N days" = `now_ms - N * 86400000` (N from 1 to 999; the dialog keeps N and the client turns it into this before the call) | **UNVERIFIED** live; the web client's code and rusty-teams agree (`HistoryShare::share_history_time`). The earlier IronTeams "no history" sent `now_ms`, which is not what the dialog sends |
+| Remove a person `DELETE <chatService>/v1/threads/<id>/members/<mri>` | none | **UNVERIFIED** live for another person; the same request is Leave for ourselves, which worked in the sandbox group (2026-11-19) |
+| Rename `PUT …/threads/<id>/properties?name=topic` | `{"topic":"<name>"}` | ✅ in the sandbox group (2026-11-19) |
+| Read the roster and name back `GET …/threads/<id>?view=msnp24Equivalent` | `members[].id`, `properties.topic` | ✅ read; IronTeams reads it after an add or remove and after a rename (and logs whether it agrees) |
+| Group photo `PUT <regionGtms.groupsServiceV2>/v1/threads/<id>/profilepicture` | the picture's bytes, `Content-Type` of the picture (JPEG or PNG) | **UNVERIFIED**. From the web client's `updateGroupProfileAvatar` (`newImageDataUrl` becomes a blob of the data URL's type). The host is the sign-in answer's `regionGtms.groupsServiceV2` (`SkypeToken::groups_service`); when the answer has none the UI says so. Credentials are the usual `headers_for` ones for the host, so a host outside Teams' own gets none. The web client reads a group picture from the middle tier's image service (`mtImageService`); that read is not built, so Teams' own picture is not shown (IronTeams keeps the one it set, per computer) |
+| Remove the photo `DELETE <groupsServiceV2>/v1/threads/<id>/profilepicture` | none | **UNVERIFIED** |
+| Read receipts on/off `PUT <chatService>/v1/users/ME/properties?name=readReceiptsEnabled` | `{"readReceiptsEnabled":"true"\|"false"}` | The same request Settings > Privacy sends since 2026-11-19; the composer menu's switch now sends it too and reads `GET …/users/ME/properties` back |
+
+Add people in a 1:1 chat starts a group chat instead (New chat with both people); Teams does the same.
+
 ## Chat list, channel posts and cards (plan 8.1 to 8.8) 2026-11-19
 
 Code: `crates/teams-proto/src/{sections,channel_files,posts,chat_card}.rs`, the engine side in

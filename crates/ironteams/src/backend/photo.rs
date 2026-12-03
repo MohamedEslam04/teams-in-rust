@@ -14,7 +14,7 @@ use teams_proto::photo::check_photo;
 const SIZE: u32 = AVATAR_PX;
 
 /// The picture as a small PNG, which is what the store keeps for an avatar.
-fn thumbnail_png(bytes: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn thumbnail_png(bytes: &[u8]) -> Option<Vec<u8>> {
     let img = image::load_from_memory(bytes).ok()?;
     let img = if img.width() > SIZE || img.height() > SIZE {
         img.thumbnail(SIZE, SIZE)

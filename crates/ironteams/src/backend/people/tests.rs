@@ -40,8 +40,28 @@ fn commands_parse_by_name() {
         Some(PeopleCmd::MentionDrop("toast".into()))
     );
     assert_eq!(
-        PeopleCmd::parse("add-history", "on"),
-        Some(PeopleCmd::AddHistory(true))
+        PeopleCmd::parse("add-history", "none"),
+        Some(PeopleCmd::AddHistory(HistoryShare::None))
+    );
+    assert_eq!(
+        PeopleCmd::parse("add-history", "all"),
+        Some(PeopleCmd::AddHistory(HistoryShare::All))
+    );
+    assert_eq!(
+        PeopleCmd::parse("add-history", "days:14"),
+        Some(PeopleCmd::AddHistory(HistoryShare::Days(14)))
+    );
+    assert_eq!(
+        PeopleCmd::parse("remove", "8:orgid:a"),
+        Some(PeopleCmd::Remove("8:orgid:a".into()))
+    );
+    assert_eq!(
+        PeopleCmd::parse("group-photo", ""),
+        Some(PeopleCmd::GroupPhoto)
+    );
+    assert_eq!(
+        PeopleCmd::parse("group-photo-remove", ""),
+        Some(PeopleCmd::GroupPhotoRemove)
     );
     assert_eq!(
         PeopleCmd::parse("receipts", "off"),
