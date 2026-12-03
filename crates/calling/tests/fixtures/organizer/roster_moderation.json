@@ -1,0 +1,54 @@
+{
+  "type": "Delta",
+  "sequenceNumber": 21,
+  "participantCounts": {"lobbyParticipants": 1, "totalParticipants": 4},
+  "participants": {
+    "8:orgid:00000000-0000-0000-0000-0000000000a1": {
+      "version": 4,
+      "state": "active",
+      "role": "admin",
+      "meetingRole": "organizer",
+      "meetingRoles": ["organizer"],
+      "details": {"displayName": "Organizer Example"},
+      "endpoints": {
+        "00000000-0000-4000-8000-0000000000e1": {
+          "endpointMeetingRoles": ["organizer"],
+          "call": {"mediaStreams": [{"type": "audio", "label": "main-audio", "sourceId": 201, "direction": "sendrecv", "serverMuted": false}]}
+        }
+      }
+    },
+    "8:orgid:00000000-0000-0000-0000-0000000000a2": {
+      "version": 7,
+      "state": "active",
+      "details": {"displayName": "Presenter Example"},
+      "meetingRoles": ["presenter"],
+      "publishedStates": [
+        {"stateType": "spotlight", "content": {}, "stateId": "spot-7", "typeRank": 1},
+        {"stateType": "raiseHands", "content": {"skinTone": 0}, "stateId": "hand-3", "typeRank": 2}
+      ],
+      "endpoints": {
+        "00000000-0000-4000-8000-0000000000e2": {
+          "call": {"mediaStreams": [{"type": "audio", "label": "main-audio", "sourceId": 202, "direction": "sendrecv", "serverMuted": true}]}
+        }
+      }
+    },
+    "8:orgid:00000000-0000-0000-0000-0000000000b2": {
+      "version": 2,
+      "state": "active",
+      "meetingRole": "presenter",
+      "details": {"displayName": "Self Example"},
+      "endpoints": {
+        "sess-1": {
+          "endpointMeetingRoles": ["attendee"],
+          "call": {"mediaStreams": [{"type": "audio", "label": "main-audio", "sourceId": 203, "direction": "sendrecv"}]}
+        }
+      }
+    },
+    "8:teamsvisitor:00000000000000000000000000000c01": {
+      "version": 1,
+      "state": "active",
+      "details": {"displayName": "Guest Example"},
+      "endpoints": {"00000000-0000-4000-8000-0000000000e4": {"lobby": {}, "endpointMeetingRoles": ["attendee"]}}
+    }
+  }
+}

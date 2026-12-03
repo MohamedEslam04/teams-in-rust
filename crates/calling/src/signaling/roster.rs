@@ -20,7 +20,10 @@ const SENDING: [&str; 2] = ["sendonly", "sendrecv"];
 /// A stream direction that neither sends nor receives: every stream of a participant on hold.
 const INACTIVE: &str = "inactive";
 const RAISE_HANDS: &str = "raiseHands";
+const SPOTLIGHT: &str = "spotlight";
 const ROLE_KEYS: [&str; 2] = ["meetingRole", "role"];
+/// The role lists Teams web reads beside `meetingRole`: the participant's, and each endpoint's.
+const ROLE_LISTS: [&str; 2] = ["meetingRoles", "endpointMeetingRoles"];
 
 /// A participant's role in the meeting (`meetingRole`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +62,8 @@ pub enum Presence {
     Connected,
 }
 
-/// A raised hand (`publishedStates[]` entry of type `raiseHands`).
+/// A raised hand (`publishedStates[]` entry of type `raiseHands`). A spotlight (type `spotlight`)
+/// has the same shape: what `removeState` names to withdraw it, and its place in the queue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RaisedHand {
     /// What `removeState` names to lower it.
@@ -120,6 +124,9 @@ pub struct RosterParticipant {
     /// meeting or call.
     pub held: bool,
     pub hand: Option<RaisedHand>,
+    /// Spotlit for everyone by an organizer or presenter (a `spotlight` published state; shape
+    /// from rusty-teams `roster.rs`, verified live there).
+    pub spotlight: Option<RaisedHand>,
     pub endpoints: Vec<RosterEndpoint>,
     pub version: u64,
     /// The roster names them as the presenter of the meeting's content-sharing session: a
@@ -442,15 +449,13 @@ fn participant_from(
         display_name,
         tenant_id,
         guest,
-        role: ROLE_KEYS
-            .iter()
-            .filter_map(|k| p[*k].as_str())
-            .find_map(MeetingRole::parse),
+        role: role_of(p, raw_endpoints.iter().map(|(_, e)| *e)),
         presence,
         self_muted: all(|e| e.self_muted),
         server_muted: all(|e| e.server_muted),
         held: all(|e| e.held),
-        hand: raised_hand(p, raw_endpoints.iter().map(|(_, e)| *e)),
+        hand: published_state(p, raw_endpoints.iter().map(|(_, e)| *e), RAISE_HANDS),
+        spotlight: published_state(p, raw_endpoints.iter().map(|(_, e)| *e), SPOTLIGHT),
         content_sharing: sharing.is_some(),
         sharing_links: sharing
             .map(|c| super::bodies::parse_links(&c["links"]))
@@ -543,12 +548,45 @@ fn source_id(v: &Value) -> Option<u32> {
         .and_then(|id| u32::try_from(id).ok())
 }
 
-/// The first `raiseHands` state, on the participant or one of its endpoints.
-fn raised_hand<'a>(p: &'a Value, endpoints: impl Iterator<Item = &'a Value>) -> Option<RaisedHand> {
+/// The participant's role, as Teams web reads it: `meetingRole` (else a `role` that names one),
+/// the `meetingRoles` list and every endpoint's `endpointMeetingRoles`. An attendee in any of
+/// them is an attendee (Teams web's own test), else an organizer in any is an organizer, else a
+/// presenter.
+fn role_of<'a>(p: &'a Value, endpoints: impl Iterator<Item = &'a Value>) -> Option<MeetingRole> {
+    let named = ROLE_KEYS
+        .iter()
+        .filter_map(|k| p[*k].as_str())
+        .find_map(MeetingRole::parse);
+    let listed = std::iter::once(p)
+        .chain(endpoints)
+        .flat_map(|holder| ROLE_LISTS.iter().map(move |k| &holder[*k]))
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(Value::as_str);
+    let roles: Vec<MeetingRole> = named
+        .into_iter()
+        .chain(listed.filter_map(MeetingRole::parse))
+        .collect();
+    [
+        MeetingRole::Attendee,
+        MeetingRole::Organizer,
+        MeetingRole::Presenter,
+    ]
+    .into_iter()
+    .find(|r| roles.contains(r))
+}
+
+/// The first published state of `state_type` (`raiseHands`, `spotlight`), on the participant or
+/// one of its endpoints.
+fn published_state<'a>(
+    p: &'a Value,
+    endpoints: impl Iterator<Item = &'a Value>,
+    state_type: &str,
+) -> Option<RaisedHand> {
     std::iter::once(p)
         .chain(endpoints)
         .flat_map(|holder| holder["publishedStates"].as_array().into_iter().flatten())
-        .filter(|s| s["stateType"].as_str() == Some(RAISE_HANDS))
+        .filter(|s| s["stateType"].as_str() == Some(state_type))
         .find_map(|s| {
             let state_id = match &s["stateId"] {
                 Value::String(t) => t.clone(),
