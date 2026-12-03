@@ -46,14 +46,15 @@ component ActivityItem inherits Rectangle {
     border-radius: 4px;
     background: root.selected ? Theme.selected : (touch.has-hover || (root.photo-over && root.data.person != "") ? Theme.surface-hover : transparent);
     accessible-role: list-item;
-    accessible-label: root.data.title + (root.data.unread ? ", unread" : "");
+    accessible-label: root.data.unread ? @tr("{}, unread", root.data.title) : root.data.title;
     accessible-item-selected: root.selected;
     accessible-description: root.data.preview + " · " + root.data.location;
 
     HorizontalLayout {
         padding-left: 12px;
-        // Room for a missed call's Call and Chat buttons.
-        padding-right: root.data.call-mri != "" ? 130px : 10px;
+        // The time stays in the same place on every row; a missed call's Call and Chat buttons
+        // sit under it, and only the lines below the title leave room for them.
+        padding-right: 10px;
         spacing: 10px;
         Rectangle {
             width: 40px;
@@ -92,15 +93,24 @@ component ActivityItem inherits Rectangle {
                 }
                 Text { text: root.data.time; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; horizontal-stretch: 0; vertical-alignment: center; }
             }
-            Text {
-                text: root.data.preview;
-                color: root.data.unread ? Theme.fg : Theme.fg-subtle;
-                font-weight: root.data.unread ? 600 : 400;
-                font-size: 12px * Theme.font-scale;
-                overflow: elide;
-                horizontal-alignment: root.data.rtl-preview ? right : left;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: root.data.preview;
+                    color: root.data.unread ? Theme.fg : Theme.fg-subtle;
+                    font-weight: root.data.unread ? 600 : 400;
+                    font-size: 12px * Theme.font-scale;
+                    overflow: elide;
+                    horizontal-alignment: root.data.rtl-preview ? right : left;
+                    horizontal-stretch: 1;
+                }
+                if root.data.call-mri != "": Rectangle { width: 124px; }
             }
-            Text { text: root.data.location; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
+            HorizontalLayout {
+                spacing: 6px;
+                Text { text: root.data.location; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; horizontal-stretch: 1; }
+                if root.data.call-mri != "": Rectangle { width: 124px; }
+            }
         }
         if root.data.unread: Rectangle {
             width: 8px;
@@ -139,8 +149,8 @@ component ActivityItem inherits Rectangle {
     // A missed call: call back or open the chat from the row, as Teams does (above the row's
     // own click area).
     if root.data.call-mri != "": HorizontalLayout {
-        x: root.width - 126px;
-        y: (root.height - 26px) / 2;
+        x: root.width - 128px;
+        y: 38px;
         width: 118px;
         height: 26px;
         spacing: 6px;
@@ -162,7 +172,7 @@ component ActivityItem inherits Rectangle {
             drop-shadow-color: Fixed.black-80;
             toggle := MenuEntry {
                 y: 1px;
-                label: root.data.unread ? "Mark as read" : "Mark as unread";
+                label: root.data.unread ? @tr("Mark as read") : @tr("Mark as unread");
                 activated => { root.toggle-read(); menu.close(); }
             }
         }
@@ -287,7 +297,7 @@ export component ActivityView inherits Rectangle {
                         height: 56px;
                         padding-left: 16px;
                         padding-right: 12px;
-                        Text { text: "Activity"; color: Theme.fg; font-size: 20px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                        Text { text: @tr("Activity"); color: Theme.fg; font-size: 20px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
                         Rectangle { horizontal-stretch: 1; }
                         // Reminders and saved messages in one list.
                         VerticalLayout {
@@ -318,13 +328,13 @@ export component ActivityView inherits Rectangle {
                                 font-size: 13px * Theme.font-scale;
                                 vertical-alignment: center;
                                 single-line: true;
-                                accessible-label: "Search activity";
+                                accessible-label: @tr("Search activity");
                                 edited => { root.search(self.text); }
                             }
                         }
                         if search-input.text == "": Text {
                             x: 36px;
-                            text: "Search activity";
+                            text: @tr("Search activity");
                             color: Theme.fg-subtle;
                             font-size: 13px * Theme.font-scale;
                             vertical-alignment: center;
@@ -337,9 +347,9 @@ export component ActivityView inherits Rectangle {
                         padding-bottom: 8px;
                         spacing: 6px;
                         alignment: start;
-                        f-unread := Pill { label: "Unread"; active: root.filter == "unread"; clicked => { root.toggle-filter("unread"); } }
-                        f-mentions := Pill { label: "@Mentions"; active: root.filter == "mentions"; clicked => { root.toggle-filter("mentions"); } }
-                        f-tags := Pill { label: "Tag mentions"; active: root.filter == "tags"; clicked => { root.toggle-filter("tags"); } }
+                        f-unread := Pill { label: @tr("Unread"); active: root.filter == "unread"; clicked => { root.toggle-filter("unread"); } }
+                        f-mentions := Pill { label: @tr("@Mentions"); active: root.filter == "mentions"; clicked => { root.toggle-filter("mentions"); } }
+                        f-tags := Pill { label: @tr("Tag mentions"); active: root.filter == "tags"; clicked => { root.toggle-filter("tags"); } }
                     }
                     Rectangle { height: 1px; background: Theme.border; }
 
@@ -375,9 +385,9 @@ export component ActivityView inherits Rectangle {
                                 }
                             }
                         }
-                        if root.items.length == 0 && root.loading: SkeletonList { count: 8; label: "Loading activity"; }
+                        if root.items.length == 0 && root.loading: SkeletonList { count: 8; label: @tr("Loading activity"); }
                         if root.items.length == 0 && !root.loading: Text {
-                            text: root.filter == "all" && search-input.text == "" ? "No activity yet" : "Nothing matches";
+                            text: root.filter == "all" && search-input.text == "" ? @tr("No activity yet") : @tr("Nothing matches");
                             color: Theme.fg-subtle;
                             font-size: 13px * Theme.font-scale;
                             horizontal-alignment: center;
@@ -394,7 +404,7 @@ export component ActivityView inherits Rectangle {
                 if root.selected-id == "": VerticalLayout {
                     alignment: center;
                     Image { source: @image-url("../icons/activity.svg"); colorize: Theme.border; width: 96px; height: 96px; x: (parent.width - 96px) / 2; }
-                    Text { text: "Select an item to preview it"; color: Theme.fg-subtle; horizontal-alignment: center; }
+                    Text { text: @tr("Select an item to preview it"); color: Theme.fg-subtle; horizontal-alignment: center; }
                 }
                 if root.selected-id != "": VerticalLayout {
                     Rectangle {
@@ -407,8 +417,8 @@ export component ActivityView inherits Rectangle {
                             VerticalLayout {
                                 alignment: center;
                                 horizontal-stretch: 1;
-                                Text { text: root.preview-title; color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 700; overflow: elide; }
-                                Text { text: root.preview-location; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; }
+                                Text { text: root.preview-title; color: Theme.fg; font-size: 16px * Theme.font-scale; font-weight: 700; overflow: elide; horizontal-alignment: Theme.start-align; }
+                                Text { text: root.preview-location; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
                             }
                             go := Rectangle {
                                 width: go-text.preferred-width + 28px;
@@ -419,7 +429,7 @@ export component ActivityView inherits Rectangle {
                                 border-color: Theme.accent;
                                 background: go-touch.has-hover ? Theme.accent-soft : transparent;
                                 go-text := Text {
-                                    text: root.preview-is-channel ? "Go to channel" : "Go to chat";
+                                    text: root.preview-is-channel ? @tr("Go to channel") : @tr("Go to chat");
                                     color: Theme.fg;
                                     font-size: 12px * Theme.font-scale;
                                     horizontal-alignment: center;
@@ -444,7 +454,7 @@ export component ActivityView inherits Rectangle {
                         }
                         if root.preview-loading || (root.preview-id != root.selected-id && root.preview.length == 0): Rectangle {
                             accessible-role: text;
-                            accessible-label: "Loading";
+                            accessible-label: @tr("Loading");
                             Spinner { size: 22px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
                         }
                     }
@@ -470,13 +480,13 @@ export component ActivityView inherits Rectangle {
                                         text <=> root.reply-text;
                                         mention-box: "activity";
                                         mention-conv: root.preview-conv;
-                                        label: root.preview-is-channel ? "Reply in thread" : "Reply";
+                                        label: root.preview-is-channel ? @tr("Reply in thread") : @tr("Reply");
                                         accepted => { root.reply-now(); }
                                     }
                                 }
                                 if reply-input.text == "": Text {
                                     x: 10px;
-                                    text: root.preview-is-channel ? "Reply in thread" : "Reply";
+                                    text: root.preview-is-channel ? @tr("Reply in thread") : @tr("Reply");
                                     color: Theme.fg-subtle;
                                     font-size: 13px * Theme.font-scale;
                                     vertical-alignment: center;
@@ -510,12 +520,12 @@ export component ActivityView inherits Rectangle {
             VerticalLayout {
                 padding-top: 1px;
                 mark-all-entry := MenuEntry {
-                    label: "Mark all as read";
+                    label: @tr("Mark all as read");
                     hint: "Shift+Esc";
                     activated => { root.mark-all(); more-menu.close(); }
                 }
                 settings-entry := MenuEntry {
-                    label: "Notification settings";
+                    label: @tr("Notification settings");
                     activated => { root.notification-settings(); more-menu.close(); }
                 }
             }
