@@ -500,8 +500,31 @@ fn direct_call(app: &AppWindow) {
     s.set_phase("connected".into());
 }
 
+/// Closes an open PopupWindow (a chat row's or the chat header's menu): Escape, then a press on
+/// the top bar's empty edge outside any menu.
+fn close_popups(app: &AppWindow) {
+    for _ in 0..2 {
+        key(app, Key::Escape, true);
+        key(app, Key::Escape, false);
+    }
+    let at = LogicalPosition::new(
+        app.window().size().width as f32 / 2. / app.window().scale_factor(),
+        2.,
+    );
+    app.window().dispatch_event(WindowEvent::PointerPressed {
+        position: at,
+        button: PointerEventButton::Left,
+    });
+    app.window().dispatch_event(WindowEvent::PointerReleased {
+        position: at,
+        button: PointerEventButton::Left,
+    });
+    app.window().dispatch_event(WindowEvent::PointerExited);
+}
+
 /// Back to the chat view with nothing open over it.
 fn reset(app: &AppWindow) {
+    close_popups(app);
     let s = app.global::<CallStore>();
     s.set_menu("".into());
     s.set_panel("".into());
@@ -566,13 +589,6 @@ fn reset(app: &AppWindow) {
     app.set_current_is_channel(false);
     app.set_view("chat".into());
     settle();
-}
-
-fn click(app: &AppWindow, label: &str, button: PointerEventButton) {
-    ElementHandle::find_by_accessible_label(app, label)
-        .find(|e| e.size().height > 0.)
-        .unwrap_or_else(|| panic!("no element labelled {label:?}"))
-        .mock_single_click(button);
 }
 
 type Setup = Box<dyn Fn(&S)>;
@@ -650,19 +666,6 @@ fn scenes() -> Vec<Scene> {
             s.app.set_menu_x((s.w as f32 * 0.45).into());
             s.app.set_menu_y((s.h as f32 * 0.35).into());
             s.app.set_menu_open(true);
-        }),
-        scene("main-chat-item-menu", true, |s| {
-            open_chat(s.app);
-            warm_settle(s);
-            let row = ElementHandle::find_by_element_type_name(s.app, "ChatItem")
-                .find(|e| e.size().height > 0.)
-                .expect("a chat row");
-            row.mock_single_click(PointerEventButton::Right);
-        }),
-        scene("main-chat-header-menu", true, |s| {
-            open_chat(s.app);
-            warm_settle(s);
-            click(s.app, "More chat options", PointerEventButton::Left);
         }),
         // ---- Main shell: other pages ----
         scene("main-teams", true, |s| open_teams(s.app)),
@@ -1287,6 +1290,26 @@ fn scenes() -> Vec<Scene> {
             },
         ));
     }
+    // Popup menus last: a PopupWindow is closed by `close_popups`, and should one stay open it
+    // can only cover the scenes after it.
+    v.extend(vec![
+        scene("main-chat-item-menu", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            let row = ElementHandle::find_by_element_type_name(s.app, "ChatItem")
+                .find(|e| e.size().height > 0.)
+                .expect("a chat row");
+            row.mock_single_click(PointerEventButton::Right);
+        }),
+        scene("main-chat-header-menu", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            ElementHandle::find_by_element_type_name(s.app, "HeaderMoreButton")
+                .find(|e| e.size().height > 0.)
+                .expect("the header's more button")
+                .mock_single_click(PointerEventButton::Left);
+        }),
+    ]);
     v
 }
 
