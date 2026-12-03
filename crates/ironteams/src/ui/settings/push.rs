@@ -744,6 +744,33 @@ pub(super) fn push_accounts(w: &AppWindow, c: &Ctl) {
             .collect(),
     ));
     let live = c.server.as_ref().and_then(|d| d.tenants.as_deref());
+    g.set_entries(model(
+        st::entry_rows(&cfg, live, &c.others)
+            .into_iter()
+            .map(|e| {
+                let own = e.label == cfg.account;
+                SEntry {
+                    elsewhere: !own && (c.env.hooks.window_open)(e.label.as_str()),
+                    own,
+                    initials: crate::data::initials(if e.name.is_empty() {
+                        &e.label
+                    } else {
+                        &e.name
+                    })
+                    .into(),
+                    unread: i32::try_from(e.unread).unwrap_or(i32::MAX),
+                    label: e.label.into(),
+                    tenant: e.tenant.unwrap_or_default().into(),
+                    org: e.org.into(),
+                    name: e.name.into(),
+                    email: e.email.into(),
+                    personal: e.personal,
+                    guest: e.guest,
+                    active: e.active,
+                }
+            })
+            .collect(),
+    ));
     g.set_orgs(model(
         st::org_rows(&cfg, live)
             .into_iter()

@@ -31,10 +31,14 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   silently; `IRONTEAMS_SIGN_IN=browser` makes it the first choice. It gets through only what Teams
   in a browser gets through: a policy that requires a managed or compliant device still refuses
   it.
-- **Accounts:** the profile menu lists your accounts (photo or initials, name, sign-in name and the
-  unread count each one had when you last used it, a check on the active one); the active
-  account's organizations sit under it, and Add account and Manage accounts open Settings ›
-  Accounts. Picking another account switches by restarting IronTeams on it, which takes a moment
+- **Accounts and orgs:** the profile menu lists every account in every organization as one list,
+  like Teams (an organization's briefcase and name, "(Guest)" where you are a guest, a personal
+  account's picture and name, the email under each, unread counts, a check on the active one), and
+  Settings › Accounts shows the same entries grouped by account; Add account opens the chooser.
+  **Open in new window** runs another account next to this one, in its own window (one window per
+  account; the title and notifications name the organization). A personal account's guest
+  organizations are listed too (UNVERIFIED, see [docs/accounts/orgs.md](docs/accounts/orgs.md)).
+  Picking another account switches by restarting IronTeams on it, which takes a moment
   because each account is a separate session. If the switch would cut something short (a call
   that is on or ringing, a voice message being recorded, messages still waiting in the outbox,
   uploads in progress), a dialog lists it and Cancel keeps everything as it was; your drafts are

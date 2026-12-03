@@ -101,6 +101,15 @@ pub struct Hooks {
     /// account `label[@tenant]` (already written to the config), opening the Teams link given
     /// with it (a notification of that account was clicked).
     pub relaunch: Box<dyn Fn(String, Option<String>)>,
+    /// Whether the account `label` is open in an IronTeams window of its own (another process,
+    /// `instance::is_held`).
+    pub window_open: Box<dyn Fn(&str) -> bool>,
+    /// "Open in new window": starts IronTeams for the account `label[@tenant]` in a window of its
+    /// own (`relaunch::open_window`), leaving this one and the config's active account alone.
+    pub open_window: Box<dyn Fn(String) -> Result<(), String>>,
+    /// Brings the window of the account `label` forward (`instance::activate`); false when it
+    /// does not answer.
+    pub focus_window: Box<dyn Fn(&str) -> bool>,
     /// Runs after the tokens were removed: the app closes.
     pub signed_out: Box<dyn Fn()>,
     pub report_problem: Arc<dyn Fn() -> Result<String, String> + Send + Sync>,
@@ -162,6 +171,7 @@ impl SettingsEnv {
     pub fn system() -> Option<SettingsEnv> {
         let paths = session::Paths::new().ok()?;
         let report_paths = session::Paths::new().ok()?;
+        let (open_dir, focus_dir) = (paths.data_dir.clone(), paths.data_dir.clone());
         Some(SettingsEnv {
             paths,
             tokens: Arc::new(session::SystemKeyring),
@@ -214,8 +224,21 @@ impl SettingsEnv {
                         hidden: false,
                         account: Some(account),
                         open,
+                        // A window of its own stays one after a switch in it.
+                        window: session::window_account().is_some(),
                     });
                     let _ = slint::quit_event_loop();
+                }),
+                window_open: Box::new(move |label| {
+                    crate::instance::is_held(&crate::instance::account_dir(&open_dir, label))
+                }),
+                open_window: Box::new(|account| {
+                    crate::relaunch::open_window(&account).map_err(|e| e.to_string())
+                }),
+                focus_window: Box::new(move |label| {
+                    crate::instance::activate(&crate::instance::account_dir(&focus_dir, label))
+                        .inspect_err(|e| tracing::warn!(error = %e, "window: no answer"))
+                        .is_ok()
                 }),
                 signed_out: Box::new(|| {
                     let _ = slint::quit_event_loop();

@@ -378,16 +378,53 @@ export component AccountsPage inherits SettingsSections {
             clicked => { SettingsStore.command("restart", ""); }
         }
     }
+    // The same entries as the profile menu's "Accounts and orgs", grouped under their account:
+    // the account's name and email, then its organizations (a personal account's own entry
+    // first). Picking one switches; "Open in new window" runs it next to this one.
     SettingsSection {
-        title: @tr("Accounts");
-        description: @tr("The account IronTeams signs in with. Switching restarts IronTeams. Each account keeps its own chats on this computer.");
+        title: @tr("Accounts and orgs");
+        description: @tr("Each account with the organizations it belongs to. Picking one switches to it (IronTeams restarts), or open it in a window of its own to use both at once. Each account keeps its own chats on this computer.");
         SettingsBlock {
-            for a in SettingsStore.accounts: SRadio {
-                group: @tr("Account");
-                label: a.name != "" ? a.name : a.label;
-                detail: a.personal ? (a.upn != "" ? a.upn + " · " : "") + @tr("Teams free") : a.upn;
-                checked: a.active;
-                picked => { SettingsStore.command("switch-account", a.label); }
+            for e[i] in SettingsStore.entries: VerticalLayout {
+                spacing: 2px;
+                if i == 0 || SettingsStore.entries[i - 1].label != e.label: VerticalLayout {
+                    padding-top: i == 0 ? 0px : Space.s;
+                    Text {
+                        horizontal-alignment: Theme.start-align;
+                        text: e.name != "" ? e.name : e.label;
+                        color: Theme.fg;
+                        font-size: Theme.font-body;
+                        font-weight: 700;
+                        wrap: word-wrap;
+                        accessible-role: text;
+                        accessible-label: @tr("Account");
+                        accessible-value: self.text;
+                    }
+                    if e.email != "" || e.personal: Text {
+                        horizontal-alignment: Theme.start-align;
+                        text: e.email + (e.personal ? (e.email != "" ? " · " : "") + @tr("Teams free") : "");
+                        color: Theme.fg-muted;
+                        font-size: Theme.font-small;
+                        overflow: elide;
+                        accessible-role: none;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Space.s;
+                    SRadio {
+                        horizontal-stretch: 1;
+                        group: @tr("Account");
+                        label: e.org == "" ? (e.personal ? @tr("Personal (Teams free)") : (e.name != "" ? e.name : e.label)) : (e.guest ? @tr("{} (Guest)", e.org) : e.org);
+                        detail: e.elsewhere ? @tr("Open in another window") : (e.unread > 0 && !e.active ? @tr("{} unread", e.unread) : "");
+                        checked: e.active;
+                        picked => { SettingsStore.command("switch-entry", SettingsStore.j2(e.label, e.tenant)); }
+                    }
+                    if !e.own && !e.active && !e.elsewhere: Button {
+                        variant: ButtonVariant.settings;
+                        label: @tr("Open in new window");
+                        clicked => { SettingsStore.command("open-window", SettingsStore.j2(e.label, e.tenant)); }
+                    }
+                }
             }
         }
     }
@@ -534,20 +571,6 @@ export component AccountsPage inherits SettingsSections {
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 Button { variant: ButtonVariant.settings; label: @tr("Cancel removal"); clicked => { SettingsStore.confirm-remove = ""; } }
                 Button { variant: ButtonVariant.settings; label: @tr("Yes, remove the account"); danger: true; clicked => { SettingsStore.command("remove-account", SettingsStore.confirm-remove); SettingsStore.confirm-remove = ""; } }
-            }
-        }
-    }
-    SettingsSection {
-        title: @tr("Organizations");
-        description: @tr("Organizations this account belongs to, as a member or a guest.");
-        SettingsBlock {
-            if SettingsStore.orgs.length == 0: SettingsNote { text: @tr("No organization list yet."); }
-            for o in SettingsStore.orgs: SRadio {
-                group: @tr("Organization");
-                label: o.name;
-                detail: o.home ? @tr("Home organization") : @tr("Guest");
-                checked: o.active;
-                picked => { SettingsStore.command("switch-org", o.tenant); }
             }
         }
     }

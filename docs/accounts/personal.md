@@ -22,8 +22,10 @@ A user with no account yet can also pick it on the login screen: the code screen
 "Use a personal account (Teams free)" link, and a personal account refused by the work sign-in
 (AADSTS500200) gets a "Sign in with a Teams (free) account" button; either adds a `personal` account
 next to any work one and signs in to it. The account gets the tenant segment `consumers`, its own keyring entry
-(`<label>@consumers`) and its own message cache (`cache-<label>-consumers.sqlite`). It has no
-organizations. The account lists mark it with a "Teams free" badge.
+(`<label>@consumers`) and its own message cache (`cache-<label>-consumers.sqlite`). It can also be
+a guest in work organizations: those show as entries of their own in "Accounts and orgs"
+([orgs.md](orgs.md); how they are found is UNVERIFIED). The account lists mark it with a "Teams
+free" badge.
 
 ## Sign-in
 

@@ -3428,3 +3428,27 @@ msgstr "حاول مرة أخرى"
 msgid "Teams free"
 msgstr "Teams المجاني"
 
+
+msgid "Switch to {}"
+msgstr "التبديل إلى {}"
+
+msgid "Show the window of {}"
+msgstr "إظهار نافذة {}"
+
+msgid "Open in another window"
+msgstr "مفتوح في نافذة أخرى"
+
+msgid "Open {} in a new window"
+msgstr "فتح {} في نافذة جديدة"
+
+msgid "{} (Guest)"
+msgstr "{} (ضيف)"
+
+msgid "Personal (Teams free)"
+msgstr "شخصي (Teams المجاني)"
+
+msgid "Open in new window"
+msgstr "فتح في نافذة جديدة"
+
+msgid "Each account with the organizations it belongs to. Picking one switches to it (IronTeams restarts), or open it in a window of its own to use both at once. Each account keeps its own chats on this computer."
+msgstr "كل حساب مع المؤسسات التي ينتمي إليها. اختيار أحدها ينقلك إليه (تتم إعادة تشغيل IronTeams)، أو افتحه في نافذة خاصة به لتستخدم الاثنين معًا. يحتفظ كل حساب بمحادثاته على هذا الكمبيوتر."

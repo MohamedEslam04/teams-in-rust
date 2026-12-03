@@ -397,7 +397,10 @@ impl Engine {
             let b = compose(&p.sender, &p.title, &p.line, caps.markup);
             let mut n = notify_rust::Notification::new();
             n.appname("IronTeams")
-                .summary(&b.summary)
+                .summary(&crate::support::account_tag::tagged(
+                    &b.summary,
+                    crate::support::account_tag::get(),
+                ))
                 .body(&b.body)
                 .icon(tray::APP_ID);
             #[cfg(target_os = "linux")]

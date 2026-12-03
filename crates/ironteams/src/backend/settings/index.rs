@@ -122,8 +122,11 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "Keep running when I close the window",
         "tray close",
     ),
-    ("accounts", "Accounts", "sign in switch account"),
-    ("accounts", "Organizations", "tenant org guest switch"),
+    (
+        "accounts",
+        "Accounts and orgs",
+        "sign in switch account tenant org organization guest window",
+    ),
     ("privacy", "Read receipts", "seen read"),
     (
         "privacy",

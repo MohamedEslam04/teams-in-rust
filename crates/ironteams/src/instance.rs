@@ -1,7 +1,10 @@
-//! One IronTeams per data folder.
+//! One IronTeams window per account.
 //!
-//! A lock file (`<data_dir>/instance.lock`, an exclusive advisory lock held for the life of the
-//! process) says which process owns the data; a crash frees it by itself. A local socket lets a
+//! Each account has an instance folder in the data folder ([`account_dir`],
+//! `instances/<label>`): its lock file (`instance.lock`, an exclusive advisory lock held for the
+//! life of the process) says which process runs the account; a crash frees it by itself. Two
+//! accounts can be open at once, each in its own process and window ("Open in new window",
+//! docs/accounts/orgs.md); the account's own data (cache, keyring entry) is its own. A local socket lets a
 //! second launch hand over one request to the owner while the second launch exits
 //! (docs/designs/account-switching-relaunch.md, section 1): `activate`, which raises the window,
 //! or `open <url>`, a Teams link the launch was given (`msteams:` or an https Teams URL), which
@@ -19,7 +22,7 @@
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
@@ -56,6 +59,39 @@ pub enum Acquired {
     /// Another instance owns it and was asked to raise its window (and to open the link this
     /// process was given, if any): this process should exit.
     Activated,
+}
+
+/// The instance folder of the account `label` in `data_dir`: what [`acquire`] locks for a process
+/// that runs it. Labels are letters, digits, `.`, `_` and `-` (`session`), so it is one plain
+/// folder name.
+pub fn account_dir(data_dir: &Path, label: &str) -> PathBuf {
+    data_dir.join("instances").join(label)
+}
+
+/// Whether another process holds the lock of `dir` (an account open in its own window). Reads
+/// only: a folder with no lock file is not held, and the lock is let go at once when it was free.
+pub fn is_held(dir: &Path) -> bool {
+    let Ok(lock) = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(dir.join(LOCK_FILE))
+    else {
+        return false;
+    };
+    match lock.try_lock() {
+        Ok(()) => {
+            let _ = lock.unlock();
+            false
+        }
+        Err(TryLockError::WouldBlock) => true,
+        Err(TryLockError::Error(_)) => false,
+    }
+}
+
+/// Asks the process that holds `dir` to raise its window (a click on an account that is open in
+/// another window).
+pub fn activate(dir: &Path) -> io::Result<()> {
+    sys::Endpoint::new(dir, runtime_dir().as_deref()).connect(b"activate\n")
 }
 
 /// The ownership of the data folder: the lock and, once [`Instance::listen`] ran, the socket.
@@ -667,6 +703,36 @@ mod tests {
         assert_ne!(name_hash(a.path()), name_hash(b.path()));
         first.release();
         second.release();
+    }
+
+    #[test]
+    fn each_account_has_its_own_lock_and_a_click_raises_its_window() {
+        let data = tempfile::tempdir().unwrap();
+        let (a, b) = (
+            account_dir(data.path(), "work"),
+            account_dir(data.path(), "home"),
+        );
+        assert_eq!(a, data.path().join("instances").join("work"));
+        assert!(!is_held(&a), "nothing runs yet");
+        let (first, activations) = listening(&a);
+        assert!(is_held(&a));
+        assert!(!is_held(&b), "another account is free");
+        // The other account opens next to it.
+        let second = primary(&b);
+        assert!(is_held(&b));
+        // Looking did not take the lock: a launch for the first account still reaches it.
+        let again = acquire_with(&a, None, Duration::from_secs(5), None).unwrap();
+        assert!(matches!(again, Acquired::Activated), "got {again:?}");
+        activations.recv_timeout(Duration::from_secs(5)).unwrap();
+        // `activate` (a click on the account in the other window's menu) raises it too.
+        send(&first, b"activate\n");
+        assert_eq!(
+            activations.recv_timeout(Duration::from_secs(5)).unwrap(),
+            Request::Activate
+        );
+        first.release();
+        second.release();
+        assert!(!is_held(&a) && !is_held(&b));
     }
 
     #[test]

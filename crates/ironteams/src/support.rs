@@ -3,6 +3,7 @@
 //! keyword alerts), the freeze watchdog, the images placed between the composer's lines and
 //! dictated text put in at the cursor.
 
+pub(crate) mod account_tag;
 pub(crate) mod dictation_text;
 pub(crate) mod error_text;
 pub(crate) mod inline_images;
