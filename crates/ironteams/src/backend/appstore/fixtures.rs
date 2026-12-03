@@ -685,13 +685,20 @@ pub fn transcript_vtt() -> &'static str {
      00:00:06.000 --> 00:00:09.500\n<v Sam>Let us start with the release.</v>\n"
 }
 
-/// A meeting chat's tabs (Graph `chats/{id}/tabs?$expand=teamsApp`).
+/// A meeting chat's tabs (Graph `chats/{id}/tabs?$expand=teamsApp`): Whiteboard and the notes
+/// with a page to host, Polls with none (it opens in the browser).
 pub fn meeting_tabs() -> Value {
     json!({"value": [
-        {"displayName": "Whiteboard", "webUrl": "https://example.invalid/whiteboard",
-         "teamsApp": {"id": "wb", "displayName": "Whiteboard"}},
-        {"displayName": "Notes", "webUrl": "https://example.invalid/notes",
+        {"id": "tab-wb", "displayName": "Whiteboard", "webUrl": "https://example.invalid/whiteboard",
+         "configuration": {"entityId": "board-1",
+            "contentUrl": "https://whiteboard.example.invalid/meeting?board={entityId}&m={meetingId}"},
+         "teamsApp": {"id": "95de633a-083e-42f5-b444-a4295d8e9314", "displayName": "Whiteboard"}},
+        {"id": "tab-notes", "displayName": "Notes", "webUrl": "https://example.invalid/notes",
+         "configuration": {"entityId": "notes-1",
+            "contentUrl": "https://loop.example.invalid/notes?c={chatId}"},
          "teamsApp": {"id": "notes", "displayName": "Meeting notes"}},
+        {"id": "tab-polls", "displayName": "Polls", "webUrl": "https://example.invalid/polls",
+         "teamsApp": {"id": "polls", "displayName": "Forms"}},
     ]})
 }
 

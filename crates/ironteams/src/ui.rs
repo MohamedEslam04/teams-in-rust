@@ -48,6 +48,7 @@ mod gifs;
 mod lists;
 pub(crate) mod mcp_access;
 mod media;
+mod meeting_apps;
 mod meeting_options;
 pub(crate) mod message_toast;
 mod model_sync;

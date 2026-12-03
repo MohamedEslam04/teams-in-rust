@@ -124,10 +124,25 @@ fn target(
     who: &Who,
     grants: &Grants,
 ) -> Option<WebTarget> {
+    target_in(def, entity_id, template, title, who, grants, None)
+}
+
+/// [`target`] for a page that runs in `meeting` (a side panel or stage app): the meeting is in
+/// its context and fills `{meetingId}` and `{chatId}`.
+pub(super) fn target_in(
+    def: &AppDefinition,
+    entity_id: &str,
+    template: &str,
+    title: &str,
+    who: &Who,
+    grants: &Grants,
+    meeting: Option<webhost::MeetingContext>,
+) -> Option<WebTarget> {
     if !template.starts_with("https://") {
         return None;
     }
-    let ctx = context(def, entity_id, who);
+    let mut ctx = context(def, entity_id, who);
+    ctx.meeting = meeting;
     let url = webhost::shim::expand_url(template, &ctx);
     if !url.starts_with("https://") || webhost::shim::origin_of(&url).is_none() {
         return None;
@@ -139,13 +154,15 @@ fn target(
         .filter(|p| grants.allowed(&def.id, *p))
         .collect();
     // The shim refuses everything not in this list, with the manifest spelling as the name.
-    let shim = ShimConfig::for_app(
+    let mut shim = ShimConfig::for_app(
         ctx,
         &url,
         sso_resource(def),
         def.valid_domains.clone(),
         granted.iter().map(|p| p.as_str().to_owned()).collect(),
     );
+    // Microsoft's own apps (Whiteboard, Forms, Approvals, Loop) name https:// SSO resources.
+    shim.first_party = def.is_microsoft;
     Some(WebTarget {
         url,
         title: title.to_owned(),
@@ -261,7 +278,7 @@ impl Engine {
     }
 
     /// Who the host tells an app it is working for.
-    fn apps_who(&self) -> Who {
+    pub(super) fn apps_who(&self) -> Who {
         let cfg = self.cfg.lock().unwrap();
         Who {
             display_name: cfg.display_name.clone(),
@@ -282,25 +299,7 @@ impl Engine {
         target: WebTarget,
         on_submit: Option<TaskSubmit>,
     ) -> webhost::Result<()> {
-        let paths = session::Paths::new().map_err(|e| webhost::Error::Startup(e.to_string()))?;
-        let mut opts = webhost::WebOptions::new(webhost::default_profile_dir(&paths.data_dir));
-        opts.title = Some(target.title.clone());
-        opts.size = Some((1200, 800));
-        opts.shim = Some(target.shim.clone());
-        opts.saved_browser = super::browser_help::saved_browser();
-        let client = self.client.clone();
-        opts.token = Some(Arc::new(move |req: webhost::TokenRequest| {
-            let client = client.clone();
-            Box::pin(async move {
-                let resource = req.resources.first().ok_or("no resource")?.clone();
-                let claims = webhost::shim::merge_claims(&req.claims);
-                client
-                    .app_token(&resource, claims.as_deref())
-                    .await
-                    .map(|t| t.access_token)
-                    .map_err(|e| webhost::shim::token_failure_reason(&e.to_string()))
-            })
-        }));
+        let opts = self.host_options(&target)?;
         let win = webhost::open(&target.url, opts).await?;
         let Some(on_submit) = on_submit else {
             win.closed().await;
@@ -322,6 +321,31 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// The web host options for `target`: its title and shim, a 1200x800 window, the saved
+    /// browser, and app tokens from the signed-in session (after the shim's checks).
+    pub(super) fn host_options(&self, target: &WebTarget) -> webhost::Result<webhost::WebOptions> {
+        let paths = session::Paths::new().map_err(|e| webhost::Error::Startup(e.to_string()))?;
+        let mut opts = webhost::WebOptions::new(webhost::default_profile_dir(&paths.data_dir));
+        opts.title = Some(target.title.clone());
+        opts.size = Some((1200, 800));
+        opts.shim = Some(target.shim.clone());
+        opts.saved_browser = super::browser_help::saved_browser();
+        let client = self.client.clone();
+        opts.token = Some(Arc::new(move |req: webhost::TokenRequest| {
+            let client = client.clone();
+            Box::pin(async move {
+                let resource = req.resources.first().ok_or("no resource")?.clone();
+                let claims = webhost::shim::merge_claims(&req.claims);
+                client
+                    .app_token(&resource, claims.as_deref())
+                    .await
+                    .map(|t| t.access_token)
+                    .map_err(|e| webhost::shim::token_failure_reason(&e.to_string()))
+            })
+        }));
+        Ok(opts)
     }
 }
 

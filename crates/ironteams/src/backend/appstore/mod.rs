@@ -15,6 +15,7 @@ mod flows;
 mod form;
 #[cfg(test)]
 mod live;
+pub(crate) mod meeting_apps;
 mod notes;
 mod player;
 mod recaps;
@@ -63,6 +64,8 @@ pub struct Apps {
     opened: Vec<String>,
     /// The recording player window while it is open (see `player.rs`).
     player: Option<Arc<webhost::WebWindow>>,
+    /// The call window's Apps panel: the meeting's tabs (see `meeting_apps.rs`).
+    meeting: meeting_apps::MeetingApps,
     /// The submit callback of the last task module opened in tests.
     #[cfg(test)]
     task_submit: Option<webhost_open::TaskSubmit>,
@@ -139,6 +142,15 @@ impl Engine {
             Manage => self.shop_manage().await,
             StoreSettings => self.shop_settings().await,
             Grant(app, perm, on) => self.shop_grant(&app, &perm, on),
+            MeetingApps(thread) => self.meeting_apps_load(&thread).await,
+            MeetingAppOpen(tab) => {
+                self.meeting_app_open(&tab, webhost::FrameContext::SidePanel)
+                    .await
+            }
+            MeetingAppStage(tab) => {
+                self.meeting_app_open(&tab, webhost::FrameContext::MeetingStage)
+                    .await
+            }
             BrowserChoose => {
                 self.browser_choose().await;
                 Ok(())
