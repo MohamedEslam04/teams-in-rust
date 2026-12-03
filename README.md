@@ -22,6 +22,15 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   never in a file. Several accounts and guest organizations. When a Conditional Access or
   security policy blocks the sign-in (non-compliant device, approved apps only, security
   defaults), the error says so by name instead of showing a bare code.
+- **Sign in with the browser:** for an organization that blocks the device code. When the device
+  code is refused by policy, the error screen offers "Sign in with the browser"; the code screen
+  offers it too ("Sign in with the browser instead"). IronTeams opens Microsoft's sign-in page in
+  a Chrome, Edge or other Chromium window with a fresh profile, reads the code the page sends back
+  (the page is never loaded), closes the window and deletes that profile. The refresh token goes to
+  the keyring as before, so restarts and account switches work the same. It is never chosen
+  silently; `IRONTEAMS_SIGN_IN=browser` makes it the first choice. It gets through only what Teams
+  in a browser gets through: a policy that requires a managed or compliant device still refuses
+  it.
 - **Accounts:** the profile menu lists your accounts (photo or initials, name, sign-in name and the
   unread count each one had when you last used it, a check on the active one); the active
   account's organizations sit under it, and Add account and Manage accounts open Settings ›
@@ -456,6 +465,7 @@ sharing on Windows and macOS (`IRONTEAMS_GST_LAUNCH` points at another `gst-laun
 | `IRONTEAMS_LOG=ironteams=debug,teams_proto=info` | More detail in the log (`logs/` in the data folder; also printed to the terminal). The default is `ironteams=info,calling=info`, warnings from the rest, with WebRTC's duplicate-packet warnings left out. Tokens are never logged |
 | `IRONTEAMS_DEMO=1` | Offline demo with sample data: no account, no network |
 | `IRONTEAMS_HOME=<dir>` | Keep config, cache and data under `<dir>` |
+| `IRONTEAMS_SIGN_IN=browser` | Sign in with the browser instead of a device code whenever IronTeams has to sign in from scratch (first sign-in, a new account, a session your organization ended). Without it the device code comes first and the browser is offered on the code screen and when a policy refuses the code |
 | `IRONTEAMS_BROWSER=<path>` | An override only: the Chromium-family browser Teams apps open in. You never need it: IronTeams finds Chrome, Edge, Chromium, Brave or Vivaldi itself (also Flatpak, snap and `/opt` installs), and when none is found it asks you in the app to choose one (kept for next time) or get Chrome. Order: this variable, the browser you chose, then detection |
 | `IRONTEAMS_VIDEO_SUBSCRIBE=static` | In meetings, ask for video the older way (the latest speakers at one size) instead of by tile role |
 | `IRONTEAMS_FFMPEG=<path>` | Run this ffmpeg for voice messages and video clips instead of looking for one. Only an override: on Linux the app offers to download ffmpeg when none is found |
@@ -572,6 +582,12 @@ IronTeams talks to the same internal endpoints the Teams web client uses. They a
 Microsoft can change them at any time, which would break IronTeams. Your organization's policies may
 not allow third-party clients, so check with your IT team before you use IronTeams with a work account.
 Use it at your own risk.
+
+Organizations often block the device-code sign-in on purpose, because a device code can be phished.
+"Sign in with the browser" signs in the way Teams in a browser does: on Microsoft's own sign-in page,
+with the Teams web client's identity, in a real Chromium browser. It does not get around a policy that
+also refuses Teams in a browser, but your administrator may still see it as going around their choice,
+and it may go against Microsoft's terms. Ask your IT team before you use it.
 
 On first run IronTeams downloads Microsoft Teams' notification and ringtone sounds from Microsoft's CDN
 (the files Teams web plays). They are not part of IronTeams and not shipped with it; turn this off in

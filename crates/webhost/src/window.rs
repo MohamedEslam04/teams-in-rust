@@ -56,6 +56,12 @@ pub struct WebOptions {
     pub token: Option<TokenCallback>,
     /// How long to wait for the browser and its DevTools endpoint.
     pub startup_timeout: Duration,
+    /// Captures the first request to this address (same scheme, host, port and path; any query
+    /// or fragment) instead of sending it: the window shows [`CAPTURED_PAGE`] and
+    /// [`WebWindow::captured`] returns the full address. For a sign-in that ends on a redirect
+    /// carrying a code. A capturing window is a plain page: no shim, no bridge and no injected
+    /// script. The address is never logged.
+    pub capture: Option<String>,
 }
 
 impl WebOptions {
@@ -69,9 +75,16 @@ impl WebOptions {
             shim: None,
             token: None,
             startup_timeout: Duration::from_secs(20),
+            capture: None,
         }
     }
 }
+
+/// What a capturing window shows once the address it waited for arrived (the window is closed
+/// right after).
+pub const CAPTURED_PAGE: &str = "<!doctype html><meta charset=\"utf-8\"><title>IronTeams</title>\
+<p style=\"font:16px sans-serif;margin:3em;text-align:center\">Signed in. IronTeams is finishing; \
+this window closes by itself.</p>";
 
 /// The host profile under IronTeams's data directory.
 pub fn default_profile_dir(data_dir: &Path) -> PathBuf {
@@ -93,6 +106,10 @@ struct Inner {
     exited: AtomicBool,
     /// Execution context id -> security origin, from `Runtime.executionContextCreated`.
     contexts: Mutex<HashMap<i64, String>>,
+    /// [`WebOptions::capture`].
+    capture: Option<String>,
+    /// The captured address, once it arrived.
+    captured: watch::Sender<Option<String>>,
 }
 
 /// An open host window. Dropping it closes the window and stops the browser.
@@ -112,6 +129,7 @@ pub async fn open(url: &str, opts: WebOptions) -> Result<WebWindow> {
     tracing::info!(
         browser = %exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         shim = opts.shim.is_some(),
+        capture = opts.capture.is_some(),
         "webhost: opening a window"
     );
     tokio::fs::create_dir_all(&opts.profile_dir)
@@ -193,6 +211,8 @@ pub async fn open(url: &str, opts: WebOptions) -> Result<WebWindow> {
         pgid,
         exited: AtomicBool::new(false),
         contexts: Mutex::new(HashMap::new()),
+        capture: opts.capture.clone(),
+        captured: watch::channel(None).0,
     });
     tokio::spawn(watch_child(child, kill_rx, inner.clone()));
     tokio::spawn(run_events(inner.clone(), events));
@@ -200,12 +220,15 @@ pub async fn open(url: &str, opts: WebOptions) -> Result<WebWindow> {
     let win = WebWindow { inner };
     let shim_on = opts.shim.is_some();
     let granted = shim_cfg_granted(&win.inner);
-    let prepared = tokio::time::timeout(
-        opts.startup_timeout,
-        prepare(&win.inner, url, shim_on, opts.title.as_deref(), granted),
-    )
-    .await
-    .unwrap_or_else(|_| Err(Error::Startup("timed out preparing the page".into())));
+    let page = async {
+        match opts.capture.as_deref() {
+            Some(capture) => prepare_capture(&win.inner, url, capture).await,
+            None => prepare(&win.inner, url, shim_on, opts.title.as_deref(), granted).await,
+        }
+    };
+    let prepared = tokio::time::timeout(opts.startup_timeout, page)
+        .await
+        .unwrap_or_else(|_| Err(Error::Startup("timed out preparing the page".into())));
     if let Err(err) = &prepared {
         tracing::warn!(%err, "webhost: preparing the page failed");
     }
@@ -264,6 +287,92 @@ async fn prepare(
     match nav["errorText"].as_str() {
         Some(e) => Err(Error::Startup(format!("could not load the page: {e}"))),
         None => Ok(()),
+    }
+}
+
+/// Loads `url` with every request to `capture` paused (see [`on_paused`]). Nothing is injected
+/// into the page.
+async fn prepare_capture(inner: &Inner, url: &str, capture: &str) -> Result<()> {
+    let s = Some(inner.session.as_str());
+    inner
+        .cdp
+        .call(
+            "Fetch.enable",
+            json!({ "patterns": capture_pattern(capture) }),
+            s,
+        )
+        .await?;
+    let nav = inner
+        .cdp
+        .call("Page.navigate", json!({ "url": url }), s)
+        .await?;
+    match nav["errorText"].as_str() {
+        Some(e) => Err(Error::Startup(format!("could not load the page: {e}"))),
+        None => Ok(()),
+    }
+}
+
+/// The `Fetch.enable` patterns that pause the requests to `capture` (its query varies). The
+/// pattern is wide; [`is_capture`] decides.
+fn capture_pattern(capture: &str) -> Value {
+    json!([{ "urlPattern": format!("{capture}*"), "requestStage": "Request" }])
+}
+
+/// Whether `url` is the address `capture` names: same scheme, host, port and path. A look-alike
+/// host or a longer path is not.
+fn is_capture(capture: &str, url: &str) -> bool {
+    let (Ok(want), Ok(got)) = (url::Url::parse(capture), url::Url::parse(url)) else {
+        return false;
+    };
+    want.scheme() == got.scheme()
+        && want.host_str() == got.host_str()
+        && want.port_or_known_default() == got.port_or_known_default()
+        && want.path() == got.path()
+}
+
+/// The `Fetch.fulfillRequest` answer for a captured request: [`CAPTURED_PAGE`], so the address
+/// is never sent.
+fn captured_reply(request_id: &str) -> Value {
+    use base64::Engine;
+    json!({
+        "requestId": request_id,
+        "responseCode": 200,
+        "responseHeaders": [{ "name": "Content-Type", "value": "text/html; charset=utf-8" }],
+        "body": base64::engine::general_purpose::STANDARD.encode(CAPTURED_PAGE),
+    })
+}
+
+/// A request `Fetch.enable` paused: the captured address is kept (the first one only) and
+/// answered with [`CAPTURED_PAGE`]; anything else goes on unchanged.
+async fn on_paused(inner: Arc<Inner>, params: Value) {
+    let Some(id) = params["requestId"].as_str() else {
+        return;
+    };
+    let url = params["request"]["url"].as_str().unwrap_or_default();
+    let s = Some(inner.session.as_str());
+    let hit = inner.capture.as_deref().is_some_and(|c| is_capture(c, url));
+    let released = if hit {
+        // The address carries a code: it is kept, never logged.
+        let first = inner.captured.send_if_modified(|c| {
+            let first = c.is_none();
+            if first {
+                *c = Some(url.to_string());
+            }
+            first
+        });
+        tracing::info!(first, "webhost: the address the window waited for arrived");
+        inner
+            .cdp
+            .call("Fetch.fulfillRequest", captured_reply(id), s)
+            .await
+    } else {
+        inner
+            .cdp
+            .call("Fetch.continueRequest", json!({ "requestId": id }), s)
+            .await
+    };
+    if let Err(err) = released {
+        tracing::debug!(%err, "webhost: a paused request was not released");
     }
 }
 
@@ -440,6 +549,9 @@ async fn run_events(inner: Arc<Inner>, mut events: mpsc::UnboundedReceiver<Event
                 }
             }
             "Runtime.executionContextsCleared" if ours => inner.contexts.lock().unwrap().clear(),
+            "Fetch.requestPaused" if ours => {
+                tokio::spawn(on_paused(inner.clone(), ev.params.clone()));
+            }
             "Runtime.bindingCalled" if ours => {
                 let origin = ev.params["executionContextId"]
                     .as_i64()
@@ -601,6 +713,19 @@ impl WebWindow {
             .map(|_| ())
     }
 
+    /// The address [`WebOptions::capture`] waited for, once the page went there. `Err(Closed)`
+    /// when the window closes first (the user closed it, or the browser ended).
+    pub async fn captured(&self) -> Result<String> {
+        let mut found = self.inner.captured.subscribe();
+        let mut closed = self.inner.closed.subscribe();
+        let got = tokio::select! {
+            r = found.wait_for(Option::is_some) => r.ok().and_then(|v| (*v).clone()),
+            _ = closed.wait_for(|c| *c) => None,
+        };
+        got.or_else(|| self.inner.captured.borrow().clone())
+            .ok_or(Error::Closed)
+    }
+
     /// Whether the window has closed.
     pub fn is_closed(&self) -> bool {
         *self.inner.closed.borrow()
@@ -667,6 +792,57 @@ mod tests {
         );
         assert_eq!(default_origin("data:text/html,hi"), None, "opaque origin");
         assert_eq!(default_origin("not a url"), None);
+    }
+
+    const NATIVE: &str = "https://login.microsoftonline.com/common/oauth2/nativeclient";
+
+    #[test]
+    fn the_capture_pattern_pauses_every_request_to_the_address() {
+        assert_eq!(
+            capture_pattern(NATIVE),
+            json!([{ "urlPattern": format!("{NATIVE}*"), "requestStage": "Request" }])
+        );
+    }
+
+    #[test]
+    fn only_the_exact_address_is_captured_whatever_its_query() {
+        for hit in [
+            format!("{NATIVE}?code=0.AXo&state=s"),
+            format!("{NATIVE}#code=0.AXo&state=s"),
+            NATIVE.to_string(),
+            // Host names are not case sensitive.
+            "https://LOGIN.microsoftonline.com/common/oauth2/nativeclient?code=c".into(),
+        ] {
+            assert!(is_capture(NATIVE, &hit), "{hit}");
+        }
+        for miss in [
+            "https://login.microsoftonline.com.evil.example/common/oauth2/nativeclient?code=c",
+            "http://login.microsoftonline.com/common/oauth2/nativeclient?code=c",
+            "https://login.microsoftonline.com:8443/common/oauth2/nativeclient?code=c",
+            "https://login.microsoftonline.com/common/oauth2/nativeclientx?code=c",
+            "https://login.microsoftonline.com/common/oauth2/nativeclient/x?code=c",
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?redirect_uri=https%3A%2F%2Flogin.microsoftonline.com%2Fcommon%2Foauth2%2Fnativeclient",
+            "not a url",
+        ] {
+            assert!(!is_capture(NATIVE, miss), "{miss}");
+        }
+        assert!(!is_capture("not a url", NATIVE));
+    }
+
+    #[test]
+    fn a_captured_request_is_answered_with_the_done_page() {
+        use base64::Engine;
+        let reply = captured_reply("interception-7");
+        assert_eq!(reply["requestId"], "interception-7");
+        assert_eq!(reply["responseCode"], 200);
+        assert_eq!(
+            reply["responseHeaders"],
+            json!([{ "name": "Content-Type", "value": "text/html; charset=utf-8" }])
+        );
+        let body = base64::engine::general_purpose::STANDARD
+            .decode(reply["body"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(body, CAPTURED_PAGE.as_bytes());
     }
 
     #[test]

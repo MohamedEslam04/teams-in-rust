@@ -8,6 +8,7 @@ description = "Web host for IronTeams: a Chromium --app window driven over CDP, 
 publish = false
 
 [dependencies]
+base64 = "0.23.1"
 compat = { version = "0.0.0", path = "../compat" }
 futures-util = "0.3.34"
 serde_json = "1.0.154"
