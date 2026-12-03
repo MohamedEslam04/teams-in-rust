@@ -1062,8 +1062,30 @@ export component DevicesPage inherits SettingsSections {
             SRadio { group: @tr("Speaker"); label: @tr("System default"); checked: SettingsStore.speaker == ""; picked => { SettingsStore.command("speaker", ""); } }
             for d in SettingsStore.speakers: SRadio { group: @tr("Speaker"); label: d.name; checked: SettingsStore.speaker == d.id; picked => { SettingsStore.command("speaker", d.id); } }
             HorizontalLayout {
+                spacing: Space.m;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
-                Button { variant: ButtonVariant.settings; label: @tr("Play test sound"); clicked => { SettingsStore.command("test-sound", ""); } }
+                Button {
+                    variant: ButtonVariant.settings;
+                    label: SettingsStore.speaker-testing ? @tr("Playing test sound…") : @tr("Play test sound");
+                    clicked => { SettingsStore.command("test-sound", ""); }
+                }
+                if SettingsStore.speaker-testing: Rectangle {
+                    width: 200px;
+                    height: 8px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: Theme.surface;
+                    accessible-role: progress-indicator;
+                    accessible-label: @tr("Speaker level");
+                    accessible-value: Math.round(SettingsStore.speaker-level * 100) + "%";
+                    Rectangle {
+                        x: 0;
+                        // The test sound peaks at a quarter of full scale: show that as most of the bar.
+                        width: parent.width * clamp(SettingsStore.speaker-level * 3.5, 0, 1);
+                        border-radius: 4px;
+                        background: Theme.accent;
+                    }
+                }
             }
         }
     }

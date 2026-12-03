@@ -122,7 +122,11 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
                 cameras: vec![],
                 error: None,
             }),
-            test_sound: Arc::new(|_| Ok(())),
+            // Never played: the meter hears one buffer at a fifth of full scale.
+            test_sound: Arc::new(|_, mut meter| {
+                meter(0.2);
+                Ok(())
+            }),
             // Recorded, never played; the picker answers `None` (cancelled) unless a test says.
             play_sound: Box::new(move |kind, choice, file| {
                 l3.borrow_mut().push(format!(
@@ -2244,6 +2248,18 @@ fn quiet_hours_and_keyword_alerts_save_to_the_temp_home() {
     assert_eq!(slint::Model::row_count(&store(app).get_keywords()), 2);
     cmd("keyword-remove", "Deploy window");
     assert_eq!(Local::load(&dir).general.keyword_alerts, ["نشر"]);
+}
+
+#[test]
+fn the_test_sound_shows_what_the_speaker_played() {
+    let ui = window(Home::new("test-sound"));
+    let app = &ui.app;
+    open_page(app, "devices");
+    press(app, "Play test sound");
+    let g = store(app);
+    assert!(!g.get_speaker_testing(), "done playing");
+    assert!((g.get_speaker_level() - 0.2).abs() < 1e-6);
+    assert_eq!(g.get_notice(), "Played a test sound.");
 }
 
 #[test]

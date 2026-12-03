@@ -1,7 +1,7 @@
 //! Audio device enumeration and the settings-page helpers (test sound, mic level meter,
 //! mic-to-speaker loopback) over cpal. ALSA on Linux; PipeWire serves ALSA clients.
 
-use crate::dsp::{LevelMeter, MicLevel, Remix, sine_tone};
+use crate::dsp::{LevelMeter, MicLevel, Remix, TEST_MELODY_MS, peak, test_melody};
 use crate::{AudioDevice, Error, Result, find_by_name};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
@@ -457,15 +457,22 @@ where
         .map_err(|e| audio_err("build output stream", e))
 }
 
-/// Length and pitch of the settings page's test sound.
-const TEST_TONE_MS: u32 = 600;
-const TEST_TONE_HZ: f32 = 440.0;
 /// Quiet enough not to startle anyone on a loud system volume.
 const TEST_TONE_LEVEL: f32 = 0.25;
 
-/// Play a short tone through `output` (default device when `None`, else an id or name from
-/// [`audio_outputs`]) and return once it has been heard. Makes a sound.
+/// Play the test sound (a short rising chime, [`test_melody`]) through `output` (default device
+/// when `None`, else an id or name from [`audio_outputs`]) and return once it has been heard.
+/// Makes a sound.
 pub fn test_sound(output: Option<&str>) -> Result<()> {
+    test_sound_metered(output, |_| {})
+}
+
+/// [`test_sound`], telling `meter` the loudest sample (0.0..=1.0) of each buffer it hands the
+/// device, for a level meter. `meter` runs on the audio thread: keep it short.
+pub fn test_sound_metered(
+    output: Option<&str>,
+    mut meter: impl FnMut(f32) + Send + 'static,
+) -> Result<()> {
     let started = std::time::Instant::now();
     let device = pick_audio_device(output, false)
         .inspect_err(|err| tracing::warn!(%err, "devices: test sound: no output device"))?;
@@ -473,24 +480,20 @@ pub fn test_sound(output: Option<&str>) -> Result<()> {
         .default_output_config()
         .map_err(|e| audio_err("output config", e))
         .inspect_err(|err| tracing::warn!(%err, "devices: test sound: output config failed"))?;
-    let tone = sine_tone(
-        TEST_TONE_HZ,
-        TEST_TONE_LEVEL,
-        TEST_TONE_MS,
-        rate.sample_rate(),
-        rate.channels(),
-    );
+    let tone = test_melody(TEST_TONE_LEVEL, rate.sample_rate(), rate.channels());
     let done = Arc::new(AtomicBool::new(false));
     let flag = done.clone();
     let mut playout = Playout::new(tone);
     let _out = open_output(&device, move |buf| {
-        if playout.fill(buf) {
+        let finished = playout.fill(buf);
+        meter(peak(buf));
+        if finished {
             flag.store(true, Ordering::Release);
         }
     })
     .inspect_err(|err| tracing::warn!(%err, "devices: test sound: output stream failed"))?;
     let deadline =
-        std::time::Instant::now() + Duration::from_millis(u64::from(TEST_TONE_MS) + 3000);
+        std::time::Instant::now() + Duration::from_millis(u64::from(TEST_MELODY_MS) + 3000);
     while !done.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }

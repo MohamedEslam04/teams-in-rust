@@ -15,7 +15,7 @@ Files:
 ## Interface
 - `[command.rs:command]` pub(super) fn command(&Shared, &AppWindow, name:&str, arg:&str); the SettingsStore command dispatcher, UI thread only
 - `[push.rs:read_portal]` pub(super) fn() -> Option<PortalSettings>; blocking read of xdg portal with 400ms timeout on a temp current-thread runtime
-- `[hooks.rs:PlaySound]` pub type Arc<dyn Fn(Option<String>)->Result<(),String>+Send+Sync>
+- `[hooks.rs:PlaySound]` pub type Arc<dyn Fn(Option<String>, SpeakerMeter)->Result<(),String>+Send+Sync>; `SpeakerMeter` = Box<dyn FnMut(f32)+Send>, told the peak of each buffer on the audio thread
 - `[push.rs:watch_portal]` pub(super) fn(Weak<AppWindow>); spawns thread 'ironteams-portal' streaming portal changes to portal_changed
 - `[hooks.rs:Autostart]` pub struct { set: Box<dyn Fn(bool)->Result<(),String>>, get: Box<dyn Fn()->bool> }
 - `[push.rs:portal_changed]` pub(crate) fn(&AppWindow, PortalChange); applies change to ctl().portal then look_changed (re-exported under cfg(test) for the UI tests)
@@ -150,6 +150,7 @@ Files:
 - `[command.rs:"focus"]` Sets process-global focus state (support::quiet::set_focus) and updates tray via tray_wiring::apply_focus
 - `[updates.rs:start_update]` Spawns std::thread running updater::run_cycle/run_rollback (network download)
 - `[command.rs:"test-sound"|"sign-out"|"report-problem"]` Spawn std threads when env.background, reply via weak.upgrade_in_event_loop; sign-out deletes stored tokens from the keyring
+- `[command.rs:"test-sound"]` ignored while SettingsStore speaker-testing is set; sets it, plays with `misc::speaker_meter` (posts the loudest peak to speaker-level at most every 50 ms while speaker-testing) and clears both when the sound ends. Without env.background it plays inline and leaves the loudest peak on speaker-level
 - `[updates.rs:install_self_update]` Starts repeating 30s slint::Timer; reads pending update from disk via src.pending()
 - `[misc.rs:remove_account_cache]` Deletes the account's media cache folders, transcripts files and SQLite db files; [write_or_plan/request_load] send Cmd::Settings to the engine channel (network writes to Teams); [install.rs:install] apply_general sets process-wide date/time format settings
 - `[updates.rs:restart_to_update]` apply_on_exit(true) schedules installer/relaunch, then invokes hooks.quit to quit the process; apply_update_on_quit does likewise on exit

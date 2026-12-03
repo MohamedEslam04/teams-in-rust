@@ -248,6 +248,9 @@ export global SettingsStore {
     in-out property <float> speaker-volume: 100;
     in-out property <float> mic-level;
     in-out property <bool> mic-testing: false;
+    // The test sound is playing, and the loudest of what it hands the speaker (0 to 1).
+    in-out property <bool> speaker-testing: false;
+    in-out property <float> speaker-level;
     in-out property <string> devices-status;
 
     // --- Calls ---

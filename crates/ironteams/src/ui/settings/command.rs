@@ -480,23 +480,42 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             g.set_all_devices(bit(arg));
             push_devices(w, &shared.borrow());
         }
+        // The speaker's level bar shows while it plays; a second press waits for the first.
+        "test-sound" if g.get_speaker_testing() => {}
         "test-sound" => {
             let c = shared.borrow();
             let out = c.local.devices.speaker.clone();
             let play = c.env.hooks.test_sound.clone();
+            g.set_speaker_testing(true);
             if c.env.background {
                 notice(w, "Playing a test sound…");
                 let weak = w.as_weak();
+                let meter = speaker_meter(weak.clone());
                 std::thread::spawn(move || {
-                    let r = play(out);
+                    let r = play(out, meter);
                     let _ = weak.upgrade_in_event_loop(move |w| {
+                        let g = w.global::<SettingsStore>();
+                        g.set_speaker_testing(false);
+                        g.set_speaker_level(0.0);
                         if let Err(e) = r {
                             notice(&w, format!("Could not play the test sound: {e}"));
                         }
                     });
                 });
             } else {
-                match play(out) {
+                let level = Arc::new(std::sync::Mutex::new(0.0f32));
+                let heard = Arc::clone(&level);
+                let r = play(
+                    out,
+                    Box::new(move |peak| {
+                        let mut l = heard.lock().unwrap_or_else(|e| e.into_inner());
+                        *l = l.max(peak);
+                    }),
+                );
+                g.set_speaker_testing(false);
+                // Nothing is drawn while it plays here: the loudest it got stays on the bar.
+                g.set_speaker_level(*level.lock().unwrap_or_else(|e| e.into_inner()));
+                match r {
                     Ok(()) => notice(w, "Played a test sound."),
                     Err(e) => notice(w, format!("Could not play the test sound: {e}")),
                 }

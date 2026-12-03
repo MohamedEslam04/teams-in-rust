@@ -1,7 +1,11 @@
 use super::*;
 
-/// Plays the test sound on an output (`None`: the default one).
-pub type PlaySound = Arc<dyn Fn(Option<String>) -> Result<(), String> + Send + Sync>;
+/// Plays the test sound on an output (`None`: the default one), telling the meter the loudest
+/// sample (0 to 1) of each buffer handed to the device, on the audio thread.
+pub type PlaySound = Arc<dyn Fn(Option<String>, SpeakerMeter) -> Result<(), String> + Send + Sync>;
+
+/// What the speaker's level bar hears while the test sound plays.
+pub type SpeakerMeter = Box<dyn FnMut(f32) + Send>;
 
 /// Puts text on the clipboard.
 pub type CopyText = Box<dyn Fn(&str) -> Result<(), String>>;
@@ -206,8 +210,8 @@ impl SettingsEnv {
                     l.error = (!errs.is_empty()).then(|| errs.join("; "));
                     l
                 }),
-                test_sound: Arc::new(|out| {
-                    devices::test_sound(out.as_deref()).map_err(|e| e.to_string())
+                test_sound: Arc::new(|out, meter| {
+                    devices::test_sound_metered(out.as_deref(), meter).map_err(|e| e.to_string())
                 }),
                 play_sound: Box::new(|kind, choice, file| {
                     sounds::preview(kind, choice, file.as_deref());
