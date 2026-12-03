@@ -41,9 +41,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # The GUI crate (192k lines of Rust, 44k of Slint) takes about 110 minutes to build its tests on
-    # macos-latest (3 cores, 7 GB); Windows needs about 55 for the whole workspace.
-    timeout-minutes: 240
+    timeout-minutes: 150
     defaults:
       run:
         shell: bash
@@ -59,20 +57,19 @@ jobs:
           # `ci/platforms-*` branch saves too, so a rerun after a fix skips the hour-long macOS build.
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/ci/platforms-') }}
-      # The crates around the GUI crate first, on macOS: their results arrive in minutes, and
-      # they stay visible when the GUI crate's build below runs past its limit.
-      - name: Tests, all but the GUI crate (macOS)
+      # macOS: every crate but the GUI one. The GUI crate's test build is one rustc that runs alone
+      # for most of it and starves the 7 GB runner (macos-latest): it ran past 2.5 hours and was
+      # cancelled (run 47177447609), after 110 minutes in release-add.yml's `check` job. That job
+      # (a tag release's macOS check) and the release build still compile and test it there; this
+      # weekly check keeps to the crates with the platform code (calling, devices, tray, voice,
+      # webhost, stt) and stays within minutes. Windows runs the whole workspace.
+      - name: Tests, all but the GUI crate
         if: runner.os == 'macOS'
         timeout-minutes: 60
         run: cargo test --workspace --exclude ironteams --locked --no-fail-fast
-      # The build has its own step so the log says which one stalled. The GUI crate's test build is
-      # one rustc that runs alone for most of it: about 110 minutes on macos-latest (release-add.yml's
-      # `check` job took 1h50), 20 on Windows.
-      - name: Build the tests
-        timeout-minutes: 180
-        run: cargo test --workspace --locked --no-run
-      - name: Run the tests
-        timeout-minutes: 30
+      - name: Tests, the whole workspace
+        if: runner.os != 'macOS'
+        timeout-minutes: 120
         run: cargo test --workspace --locked --no-fail-fast
       # The MCP server's tests: the `server` feature is off in the workspace run above.
       - name: MCP tests
