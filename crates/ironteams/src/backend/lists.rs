@@ -1310,15 +1310,28 @@ impl Engine {
         change: Change,
         wrote: teams_proto::error::Result<Folders>,
     ) -> Result<(), String> {
-        let mut st = self.lists.lock().unwrap();
-        st.folder_writes -= 1;
-        let idle = st.folder_writes == 0;
+        // The state is touched in this block only: its guard must not live across the await.
+        let (idle, reread) = {
+            let mut st = self.lists.lock().unwrap();
+            st.folder_writes -= 1;
+            let idle = st.folder_writes == 0;
+            match &wrote {
+                Ok(_) => {
+                    if idle {
+                        st.reread = false;
+                    }
+                    (idle, false)
+                }
+                Err(_) => {
+                    if !st.restore(change.snap) {
+                        st.reread = true;
+                    }
+                    (idle, idle && std::mem::take(&mut st.reread))
+                }
+            }
+        };
         match wrote {
             Ok(f) => {
-                if idle {
-                    st.reread = false;
-                }
-                drop(st);
                 if idle {
                     self.lists_apply_folders(&f);
                     self.dirty_lists();
@@ -1326,11 +1339,6 @@ impl Engine {
                 Ok(())
             }
             Err(err) => {
-                if !st.restore(change.snap) {
-                    st.reread = true;
-                }
-                let reread = idle && std::mem::take(&mut st.reread);
-                drop(st);
                 self.lists_save();
                 self.dirty_lists();
                 if reread {
