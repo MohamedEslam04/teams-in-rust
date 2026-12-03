@@ -15,7 +15,7 @@ Audio and camera devices for the IronTeams settings UI and calls: audio input an
 ## Invariants
 - Device matching: exact id or name first, then the first case-insensitive substring match; audio keys are `[id, name]`, camera keys `[bus, path, name]` [lib.rs:find_by_name, prefs.rs].
 - `DevicePrefs` lookups return `None` for an unset field or an unplugged device, so callers fall back to the default; the struct is `#[serde(default)]` and defaults noise suppression and echo cancellation to on [prefs.rs].
-- Streams always use the device default config; callbacks see interleaved `f32`; unsupported sample formats give `Error::Audio`; stream error callbacks are no-ops [audio.rs:open_input, open_output].
+- Streams always use the device default config; callbacks see interleaved `f32`; unsupported sample formats give `Error::Audio`; stream error callbacks log at WARN [audio.rs:open_input, open_output].
 - `DeviceStream` and `MicLevelStream` are not `Send` (cpal stream); callbacks run on the audio thread; an output fill must write the whole buffer [audio.rs].
 - Listing: on Linux, `audio_inputs` / `audio_outputs` first ask the sound server (`pactl -f json list sources|sinks`, `get-default-source|sink`); monitors are left out. Only when no server answers do they use cpal's ALSA list, kept to `default` / `sysdefault` / `hdmi` PCMs with channels > 0, friendly names and names de-duplicated. Elsewhere the cpal list is used [audio.rs:list, list_cpal, tidy; pulse.rs:list; names.rs].
 - `pick_audio_device(None)` uses the system default. With a sound server, a `wanted` id the server does not list (including an `alsa:...` id saved by an older version) means the server default, not an error; the stream opens the server's `pulse` ALSA PCM or the system default. Without a server (or off Linux) a named device that does not match fails with `Error::Audio` [audio.rs:pick_audio_device, cpal_device; names.rs:pulse_node].
@@ -30,7 +30,11 @@ Audio and camera devices for the IronTeams settings UI and calls: audio input an
 - Opens cpal streams on the default host (ALSA on Linux) and starts them immediately; `test_sound` and `loopback` block the caller and make sound [audio.rs].
 - Linux with `audio`: runs `pactl` as a child process (with `LC_ALL=C`) on every listing and every `pick_audio_device` call, and sets or removes the process environment variables `PULSE_SINK` / `PULSE_SOURCE` through `std::env::set_var` / `remove_var` (only when the value changes) so the next stream reaches the chosen device; the setting stays until the next call [pulse.rs:pactl, route, set_env].
 - Camera discovery reads `/dev`, opens `/dev/video*` read-only non-blocking and issues `VIDIOC_QUERYCAP`, `VIDIOC_ENUM_FMT`, `VIDIOC_ENUM_FRAMESIZES` via `unsafe` `libc::ioctl`; reads `/sys/class/video4linux/<node>/{index,name}` as fallback; does not stream [cameras.rs].
-- No disk I/O (prefs are persisted by the caller), no global state, no logging, no threads spawned by the crate. Environment writes and the `pactl` subprocess are listed above.
+- No disk I/O (prefs are persisted by the caller), no threads spawned by the crate. Global state is only two `static Mutex` holding the last audio / camera listing, to tell a changed listing from a repeat for logging. Environment writes and the `pactl` subprocess are listed above.
+
+## Logging
+- `tracing`, messages prefixed `devices:`. INFO: a new or changed audio / camera listing (counts, default device, camera names; hardware names only), streams and the test sound / loopback / mic meter opened or finished. DEBUG: unchanged listings, device routing, stream formats. WARN: every swallowed failure (pactl missing or failing, unparsable `pactl` JSON, unreadable device descriptions or formats, camera nodes that fall back to sysfs, a chosen device that is gone, cpal stream error callbacks).
+- Privacy: device ids and hardware names only; never user content or paths of user files.
 
 ## Verification
 - Run: `cargo test -p devices`

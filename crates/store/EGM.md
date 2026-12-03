@@ -32,7 +32,11 @@ Local SQLite cache for IronTeams (via `rusqlite`, bundled): conversations, messa
 - Registers SQL functions `kelma_fts_body` and `kelma_fts_fold` (deterministic) on each connection before migrations; triggers depend on them [fts.rs:register].
 - Migrations alter the schema and backfill the FTS index; writes fire FTS triggers [migrations.rs].
 - `clear_cache` runs `VACUUM` and `wal_checkpoint(TRUNCATE)`; `maintain` runs `PRAGMA optimize` and `wal_checkpoint(TRUNCATE)` (no `VACUUM`) [lib.rs:clear_cache, maintain_at, checkpoint].
-- No logging, no global state, no locks; callers serialise access to the connection [lib.rs].
+- Logs through `tracing` (see Logging); no global state, no locks; callers serialise access to the connection [lib.rs].
+
+## Logging
+- `tracing`, messages prefixed `store:`. INFO: db opened (schema version, `elapsed_ms`), schema migrated (`migrated_from`, `schema`), outbox rows re-queued on open, cache cleared, avatars cleared, weekly maintenance done. WARN: open/migration/clear failure, schema newer than supported, outbox item marked failed, unreadable kv numbers, clock before the epoch. DEBUG: batch upserts (counts), outbox state changes, conversation delete.
+- Privacy: ids only and shortened (`id` last 6 chars, `conv` first 8 after `19:`); never message text, names, subjects, kv values or the outbox error text (only its length).
 
 ## Verification
 - Run: `cargo test -p store`

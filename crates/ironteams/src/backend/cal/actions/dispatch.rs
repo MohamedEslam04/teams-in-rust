@@ -1,4 +1,5 @@
 use super::*;
+use crate::backend::MeetingOptionsCmd;
 
 impl Engine {
     pub(super) fn is_offline(&self) -> bool {
@@ -81,21 +82,42 @@ impl Engine {
         }
     }
 
-    /// Notes, Recap and Meeting options: Teams has no native view of them here, so they open in
-    /// the browser. The address comes from the open event, never from the UI.
+    /// Notes and Recap: Teams has no native view of them here, so they open in the browser. The
+    /// address comes from the open event, never from the UI.
     pub(super) fn cal_meeting_link(&self, kind: &str) {
         let Some(p) = self.cal_open_peek() else {
             return;
         };
         let url = match kind {
             "notes" => p.notes_url,
-            "recap" => p.recap_url,
-            _ => p.options_url,
+            _ => p.recap_url,
         };
         if url.starts_with("https://") {
             let _ = crate::external::open(&url);
         } else {
             self.cal_note("This event has no such page");
+        }
+    }
+
+    /// Meeting options: the native dialog (`meeting_options`) for the open event, which the
+    /// peek offers to the organizer only (`PeekData::options_url`). The dialog has the browser
+    /// page as its fallback.
+    pub(super) async fn cal_meeting_options(self: &Arc<Self>) {
+        let meeting = self
+            .cal_open_peek()
+            .filter(|p| !p.options_url.is_empty())
+            .and_then(|_| self.cal_open_event())
+            .and_then(|e| e.join_url)
+            .and_then(|url| ::calendar::meeting_ref(&url));
+        match meeting {
+            Some(meeting) => {
+                self.meeting_options_cmd(MeetingOptionsCmd::Open {
+                    meeting,
+                    editable: true,
+                })
+                .await
+            }
+            None => self.cal_note("This event has no such page"),
         }
     }
 
@@ -165,6 +187,7 @@ impl Engine {
                 }
             }
             CalCmd::Chat => self.cal_open_chat().await,
+            CalCmd::MeetingLink(kind) if kind == "options" => self.cal_meeting_options().await,
             CalCmd::MeetingLink(kind) => self.cal_meeting_link(&kind),
             CalCmd::Rsvp {
                 rsvp,

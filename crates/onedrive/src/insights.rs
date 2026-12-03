@@ -386,7 +386,10 @@ pub async fn insights(client: &Client, kind: InsightKind, top: u32) -> Vec<Insig
     .await
     {
         Ok(v) => parse_insights(&v, kind),
-        Err(_) => Vec::new(),
+        Err(e) => {
+            tracing::warn!(?kind, err = %crate::api::err_kind(&e), "onedrive: insights list unavailable, showing none");
+            Vec::new()
+        }
     }
 }
 

@@ -24,8 +24,9 @@
 pub mod codec;
 pub mod inbound_probe;
 pub mod sdp;
+pub mod stats;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -179,6 +180,10 @@ pub struct MediaSession {
     /// The other side's offer this session answered as the call was accepted, and our answer as
     /// it went out ([`Self::set_answered`]): logged when the caller refuses that answer.
     answered: Mutex<Option<(String, String)>>,
+    /// Our latest offer as it went out, logged with the answer to it.
+    offered: Mutex<Option<String>>,
+    /// Negotiations so far (offer and answer applied, either way), for the log.
+    negotiations: AtomicU64,
     /// The audio formats that negotiation settled on.
     formats: Formats,
     /// The payload types of the video and data lines ([`sdp::non_audio_payload_types`]).
@@ -311,12 +316,14 @@ impl MediaSession {
                     .map_err(media_err("register H.264"))?;
             }
         }
+        // The round trip the other side's receiver reports give, for the session's stats.
+        let rtt: stats::RoundTrip = Arc::new(AtomicU32::new(0));
         let registry = register_default_interceptors(Registry::new(), &mut media_engine)
             .map_err(media_err("interceptors"))?
             // Logs each inbound SSRC's first packet, and the ones no line declared (dropped).
             .with(
                 Slot::Custom(inbound_probe::SLOT),
-                inbound_probe::InboundProbe::default(),
+                inbound_probe::InboundProbe::with_round_trip(Arc::clone(&rtt)),
             );
         let configuration = RTCConfigurationBuilder::new()
             .with_ice_servers(ice_servers.into_iter().map(ice_server).collect())
@@ -355,6 +362,7 @@ impl MediaSession {
             data: options.data_channel.then(|| data_tx.clone()),
             formats: Arc::clone(&formats),
             not_audio: Arc::clone(&not_audio),
+            born: Instant::now(),
         };
         let pc = PeerConnectionBuilder::new()
             .with_configuration(configuration)
@@ -368,6 +376,22 @@ impl MediaSession {
             .map_err(media_err("build peer connection"))?;
         let pc: Arc<dyn PeerConnection> = Arc::new(pc);
         let _ = pc_cell.set(Arc::downgrade(&pc));
+        // The session's stats, every few seconds while it lives (logged, and for the window).
+        let closed = Arc::downgrade(&state);
+        let codec_formats = Arc::clone(&formats);
+        tokio::spawn(stats::monitor(
+            Arc::downgrade(&pc),
+            move || {
+                closed
+                    .upgrade()
+                    .is_none_or(|s| s.closed.load(Ordering::SeqCst))
+            },
+            rtt,
+            move || {
+                AudioFormat::preferred(&lock(&codec_formats))
+                    .map(|f| format!("{:?} {}", f.codec, f.payload_type))
+            },
+        ));
 
         let ssrc = rand::random::<u32>();
         let track = audio_track(ssrc, AudioCodec::Opus);
@@ -442,6 +466,8 @@ impl MediaSession {
                 data_channel,
                 negotiated: Mutex::new(None),
                 answered: Mutex::new(None),
+                offered: Mutex::new(None),
+                negotiations: AtomicU64::new(0),
                 formats,
                 not_audio,
                 audio_rtp_sender,
@@ -466,10 +492,18 @@ impl MediaSession {
             .await
             .map_err(media_err("create offer"))?;
         let local = self.set_local(offer).await?;
-        Ok(match self.negotiated() {
+        let offer = match self.negotiated() {
             Some(negotiated) => sdp::to_teams_reoffer(&local, &negotiated),
             None => sdp::to_teams_offer(&local),
-        })
+        };
+        *lock(&self.offered) = Some(offer.clone());
+        Ok(offer)
+    }
+
+    /// Logs a negotiation that just settled ([`sdp::log_negotiation`]).
+    fn log_negotiation(&self, what: &str, offer: &str, answer: &str) {
+        let n = self.negotiations.fetch_add(1, Ordering::Relaxed) + 1;
+        sdp::log_negotiation(what, n, offer, answer);
     }
 
     /// Withdraws our offer when the other side refused it (`call/rejection` to a re-offer): the
@@ -576,6 +610,8 @@ impl MediaSession {
             .map_err(media_err("set answer"))?;
         self.set_negotiated(answer);
         self.set_formats(answer).await;
+        let offer = lock(&self.offered).take().unwrap_or_default();
+        self.log_negotiation("they answered our offer", &offer, answer);
         Ok(())
     }
 
@@ -625,6 +661,8 @@ impl MediaSession {
         let answer = sdp::to_teams_answer_with_data(&local, offer, &roles, self.data);
         self.set_negotiated(&answer);
         self.set_formats(&answer).await;
+        // As webrtc-rs answered: a 1:1 call's lines are rewritten after (`sdp::direct_answer`).
+        self.log_negotiation("we answered their offer", offer, &answer);
         Ok(answer)
     }
 
@@ -1097,22 +1135,35 @@ struct Handler {
     formats: Formats,
     /// Payload types that are no audio, dropped on the audio track.
     not_audio: NotAudio,
+    /// When the session was built: its ICE and connection states are logged with the time
+    /// since.
+    born: Instant,
+}
+
+impl Handler {
+    fn since_ms(&self) -> u64 {
+        u64::try_from(self.born.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
 }
 
 #[async_trait::async_trait]
 impl PeerConnectionEventHandler for Handler {
     async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
+        tracing::info!(?state, since_ms = self.since_ms(), "ice gathering");
         if state == RTCIceGatheringState::Complete {
             self.gathered.send_replace(true);
         }
     }
 
-    /// Logged so a session that never connects shows how far ICE got (checking, failed).
+    /// Logged so a session that never connects shows how far ICE got (checking, failed), and
+    /// how long each step took from the session's start.
     async fn on_ice_connection_state_change(&self, state: RTCIceConnectionState) {
-        tracing::info!(?state, "ice state");
+        tracing::info!(?state, since_ms = self.since_ms(), "ice state");
     }
 
+    /// ICE and DTLS together: `connected` once the DTLS handshake is done.
     async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
+        tracing::info!(?state, since_ms = self.since_ms(), "peer connection state");
         let state = match state {
             RTCPeerConnectionState::New => MediaState::New,
             RTCPeerConnectionState::Connecting => MediaState::Connecting,
@@ -1159,6 +1210,7 @@ impl PeerConnectionEventHandler for Handler {
         tokio::spawn(async move {
             let mut from_g711: Option<FromG711> = None;
             let mut foreign = 0u64;
+            let mut arrivals = Arrivals::default();
             while let Some(event) = track.poll().await {
                 match event {
                     TrackRemoteEvent::OnRtpPacket(packet) if !packet.payload.is_empty() => {
@@ -1177,6 +1229,7 @@ impl PeerConnectionEventHandler for Handler {
                             }
                             continue;
                         }
+                        arrivals.see(packet.header.ssrc, packet.header.sequence_number);
                         let heard = heard_sources(&packet.header.csrc, packet.header.ssrc);
                         speakers.send_if_modified(|now| {
                             let changed = *now != heard;
@@ -1211,6 +1264,92 @@ impl PeerConnectionEventHandler for Handler {
                 }
             }
         });
+    }
+}
+
+/// How an incoming RTP packet's sequence number follows the one before it of the same source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SeqStep {
+    Next,
+    /// This many packets in between never came (yet).
+    Lost(u16),
+    /// Behind the newest one, or the same again: it came late, or twice.
+    Late,
+    /// Too far ahead to be loss: the source started over.
+    Jump,
+}
+
+/// Further ahead than this counts as a source that started over, not as loss: 20 s of 20 ms
+/// packets.
+const MAX_GAP: u16 = 1000;
+
+fn seq_step(last: u16, seq: u16) -> SeqStep {
+    match seq.wrapping_sub(last) {
+        1 => SeqStep::Next,
+        0 | 0x8000.. => SeqStep::Late,
+        ahead if ahead <= MAX_GAP => SeqStep::Lost(ahead - 1),
+        _ => SeqStep::Jump,
+    }
+}
+
+/// Watches the sequence numbers of an audio track's packets, which are decoded in the order they
+/// arrive with nothing concealed: logs packets lost and late (each a click in the playout) at
+/// 1, 2, 4, 8..., and a switch to another source (two interleaved on one decoder would garble
+/// it).
+#[derive(Debug, Default)]
+struct Arrivals {
+    /// The source and newest sequence number seen.
+    last: Option<(u32, u16)>,
+    lost: u64,
+    late: u64,
+    switches: u64,
+}
+
+impl Arrivals {
+    fn see(&mut self, ssrc: u32, seq: u16) -> Option<SeqStep> {
+        let step = match self.last {
+            Some((source, last)) if source == ssrc => seq_step(last, seq),
+            Some(_) => {
+                self.switches += 1;
+                if self.switches.is_power_of_two() {
+                    tracing::info!(
+                        ssrc,
+                        switches = self.switches,
+                        "audio track: packets of another source"
+                    );
+                }
+                self.last = Some((ssrc, seq));
+                return None;
+            }
+            None => {
+                self.last = Some((ssrc, seq));
+                return None;
+            }
+        };
+        match step {
+            SeqStep::Lost(n) => {
+                let before = self.lost;
+                self.lost += u64::from(n);
+                if before == 0 || self.lost.ilog2() > before.ilog2() {
+                    tracing::warn!(ssrc, lost = self.lost, "audio track: packets lost");
+                }
+            }
+            SeqStep::Late => {
+                self.late += 1;
+                if self.late.is_power_of_two() {
+                    tracing::warn!(
+                        ssrc,
+                        late = self.late,
+                        "audio track: a packet came late or twice"
+                    );
+                }
+                // The newest stays the newest.
+                return Some(step);
+            }
+            SeqStep::Next | SeqStep::Jump => {}
+        }
+        self.last = Some((ssrc, seq));
+        Some(step)
     }
 }
 
@@ -1309,6 +1448,27 @@ async fn forward_video(
 mod tests {
     use super::*;
     use crate::audio::OPUS_SILENCE;
+
+    #[test]
+    fn an_audio_tracks_sequence_shows_loss_lateness_and_switches() {
+        assert_eq!(seq_step(10, 11), SeqStep::Next);
+        assert_eq!(seq_step(65_535, 0), SeqStep::Next, "wraps");
+        assert_eq!(seq_step(10, 13), SeqStep::Lost(2));
+        assert_eq!(seq_step(10, 9), SeqStep::Late);
+        assert_eq!(seq_step(10, 10), SeqStep::Late);
+        assert_eq!(seq_step(10, 5_000), SeqStep::Jump);
+        let mut a = Arrivals::default();
+        assert_eq!(a.see(7, 100), None);
+        assert_eq!(a.see(7, 103), Some(SeqStep::Lost(2)));
+        assert_eq!(a.see(7, 102), Some(SeqStep::Late));
+        assert_eq!(
+            a.see(7, 104),
+            Some(SeqStep::Next),
+            "a late one keeps the newest"
+        );
+        assert_eq!(a.see(9, 1), None);
+        assert_eq!((a.lost, a.late, a.switches), (2, 1, 1));
+    }
 
     fn opus_sender() -> AudioSender {
         let formats = Formats::default();

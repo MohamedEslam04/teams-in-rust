@@ -31,10 +31,31 @@ pub fn config_dir() -> Result<PathBuf, Error> {
 
 /// Reads a JSON preferences file. A missing or corrupt file gives the defaults.
 pub(crate) fn load_json<T: DeserializeOwned + Default>(path: &Path) -> T {
-    fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("prefs");
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                tracing::debug!(
+                    file,
+                    "appearance: no preferences file yet, using the defaults"
+                );
+            } else {
+                tracing::warn!(%err, file, "appearance: cannot read the preferences file, using the defaults");
+            }
+            return T::default();
+        }
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(value) => {
+            tracing::debug!(file, "appearance: preferences loaded");
+            value
+        }
+        Err(err) => {
+            tracing::warn!(%err, file, "appearance: the preferences file is corrupt, using the defaults");
+            T::default()
+        }
+    }
 }
 
 /// Writes JSON atomically: a temp file in the same directory, flushed, then renamed over the target.
@@ -51,8 +72,13 @@ pub(crate) fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<(), Erro
         f.sync_all()?;
         fs::rename(&tmp, path)
     })();
-    if write.is_err() {
-        let _ = fs::remove_file(&tmp);
+    if let Err(err) = &write {
+        tracing::warn!(%err, file = name, "appearance: saving the preferences file failed");
+        if let Err(err) = fs::remove_file(&tmp) {
+            tracing::debug!(%err, "appearance: the temporary preferences file was not removed");
+        }
+    } else {
+        tracing::debug!(file = name, "appearance: preferences saved");
     }
     Ok(write?)
 }
@@ -65,7 +91,14 @@ where
     T: DeserializeOwned + Default,
 {
     let v = serde_json::Value::deserialize(d)?;
-    Ok(T::deserialize(v).unwrap_or_default())
+    Ok(T::deserialize(v).unwrap_or_else(|err| {
+        // Only the category: the message can quote the stored value.
+        tracing::warn!(
+            category = ?err.classify(),
+            "appearance: a stored preference has the wrong shape, using its default"
+        );
+        T::default()
+    }))
 }
 
 /// Adds `path`, `load`, `load_from`, `save` and `save_to` to a preferences type that is
@@ -82,7 +115,10 @@ macro_rules! prefs_file {
             pub fn load() -> Self {
                 Self::path()
                     .map(|p| Self::load_from(&p))
-                    .unwrap_or_default()
+                    .unwrap_or_else(|err| {
+                        tracing::warn!(%err, "appearance: no preferences folder, using the defaults");
+                        Self::default()
+                    })
             }
 
             pub fn load_from(path: &std::path::Path) -> Self {

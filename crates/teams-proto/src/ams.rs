@@ -235,21 +235,18 @@ impl Client {
         let url = format!("{AMS_UPLOAD}{id}/content/{content}");
         self.ensure_fresh().await?;
         let skype = self.tokens().await.skype.unwrap_or_default();
-        let resp = self
+        let req = self
             .http()
             .put(&url)
             .header("Authorization", format!("skype_token {skype}"))
             .header("Content-Type", "application/octet-stream")
-            .body(data)
-            .send()
-            .await?;
+            .body(data);
+        let mut rq = crate::reqlog::Req::begin_str(&Method::PUT, &url, 1);
+        let resp = rq.send(req).await?;
         let status = resp.status().as_u16();
+        let text = rq.text(resp).await.unwrap_or_default();
         if !(200..300).contains(&status) {
-            return Err(Error::status(
-                "ams_upload",
-                status,
-                &resp.text().await.unwrap_or_default(),
-            ));
+            return Err(Error::status("ams_upload", status, &text));
         }
         Ok(id)
     }

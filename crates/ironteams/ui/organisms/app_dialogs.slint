@@ -11,6 +11,8 @@ import { FindStore } from "../stores/find_store.slint";
 import { ChatHeaderStore, RemoveHistoryConfirm } from "chat_header.slint";
 import { LeaveConfirm } from "participants.slint";
 import { PeopleStore } from "../molecules/people.slint";
+import { MeetingOptionsDialog } from "meeting_options.slint";
+import { MeetingOptionsStore } from "../stores/meeting_options_store.slint";
 import { AiAccessStore, AiBulkCard, AiConnectCard, AiExplainerCard, AiOverviewCard } from "ai_access.slint";
 
 // The OneDrive file picker, opened from the composer's "Attach cloud files".
@@ -58,6 +60,25 @@ export component RemindLayer inherits Rectangle {
         x: (root.width - self.width) / 2;
         y: max(8px, (root.height - self.height) / 3);
         close => { RemindStore.open = false; }
+    }
+}
+
+// The Meeting options dialog (opened from the calendar's event peek; the call window can open
+// it too). Esc and a click outside close it.
+export component MeetingOptionsLayer inherits Rectangle {
+    background: Theme.scrim;
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape { MeetingOptionsStore.command("close", ""); return accept; }
+            reject
+        }
+    }
+    TouchArea { clicked => { MeetingOptionsStore.command("close", ""); } }
+    MeetingOptionsDialog {
+        x: (root.width - self.width) / 2;
+        y: max(8px, (root.height - self.height) / 3);
+        room: min(560px, root.height - 24px);
     }
 }
 

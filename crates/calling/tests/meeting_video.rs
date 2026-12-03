@@ -18,6 +18,7 @@ use serde_json::json;
 
 const FULL_REOFFER: &str = include_str!("fixtures/media/teams_meeting_full_reoffer.sdp");
 const MEETING_ANSWER: &str = include_str!("fixtures/media/teams_meeting_answer.sdp");
+const RING_OFFER: &str = include_str!("fixtures/media/teams_meeting_ring_offer.sdp");
 const SIGNALING_FB: &str = "a=x-signaling-fb:* x-message app send:src recv:src,vc";
 
 fn join_options(layout: VideoLayout) -> MediaOptions {
@@ -536,5 +537,52 @@ async fn a_group_call_ring_is_accepted_declaring_its_camera_and_sharing_lines() 
             .get("mediaDescriptions")
             .is_none()
     );
+    session.close().await.unwrap();
+}
+
+/// Live 2026-12-03: a participant of a running meeting called us (`multiParty`, the ring's keys
+/// with `meetingProperties`), the media server's offer (every line `sendrecv`, no `a=setup`) was
+/// answered as a meeting participant, and the service ended the call 0.2 s later: 410/301000
+/// `SdpParsingFailure`. The answer's nine receive-only gallery lines stated no `a=x-ssrc-range`,
+/// which every live line of every SDP the service has taken from us states (the join offer's
+/// placeholder `1-1`; the 1:1 media-server answers' `N-N`, live 2026-11-25). Every live line of the
+/// answer states its label and one SSRC range: a gallery line the placeholder `1-1`, the camera,
+/// sharing and data lines their own SSRC.
+#[tokio::test]
+async fn a_meeting_ring_answer_states_a_label_and_an_ssrc_range_on_every_live_line() {
+    let options = MediaOptions {
+        data_channel: true,
+        ..join_options(VideoLayout::WebClient)
+    };
+    let (session, _events) = MediaSession::with_options(vec![], options).await.unwrap();
+    let answer = session.accept_offer(RING_OFFER).await.unwrap();
+    let slots = session.slot_mids().await;
+    assert_eq!(slots.len(), 9, "{answer}");
+    let live: Vec<_> = sections(&answer)
+        .into_iter()
+        .filter(|s| s[0].split(' ').nth(1) != Some("0"))
+        .collect();
+    // Audio, ten main-video lines, sharing, data.
+    assert_eq!(live.len(), 13, "{answer}");
+    for s in &live {
+        assert!(attr(s, "label").is_some(), "{s:?}");
+        assert_eq!(
+            s.iter()
+                .filter(|l| l.starts_with("a=x-ssrc-range:"))
+                .count(),
+            1,
+            "{s:?}"
+        );
+    }
+    for s in &live {
+        let mid = attr(s, "mid").unwrap_or_default();
+        let range = attr(s, "x-ssrc-range");
+        if slots.iter().any(|m| m == mid) {
+            assert!(s.contains(&"a=recvonly"), "{s:?}");
+            assert_eq!(range, Some("1-1"), "{s:?}");
+        } else {
+            assert_ne!(range, Some("1-1"), "{s:?}");
+        }
+    }
     session.close().await.unwrap();
 }

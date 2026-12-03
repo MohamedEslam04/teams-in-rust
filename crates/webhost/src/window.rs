@@ -102,24 +102,38 @@ pub struct WebWindow {
 
 /// Opens `url` in a new host window.
 pub async fn open(url: &str, opts: WebOptions) -> Result<WebWindow> {
+    let started = tokio::time::Instant::now();
     let exe = browser::find_browser_saved(opts.browser.as_deref(), opts.saved_browser.as_deref())
         .ok_or_else(|| {
         let looked_for = browser::CANDIDATES.join(", ");
-        tracing::debug!(%looked_for, "no Chromium-family browser found");
+        tracing::warn!(%looked_for, "webhost: no Chromium-family browser found, cannot open the window");
         Error::NoBrowser
     })?;
-    tokio::fs::create_dir_all(&opts.profile_dir).await?;
+    tracing::info!(
+        browser = %exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        shim = opts.shim.is_some(),
+        "webhost: opening a window"
+    );
+    tokio::fs::create_dir_all(&opts.profile_dir)
+        .await
+        .inspect_err(
+            |err| tracing::warn!(%err, "webhost: cannot create the browser profile folder"),
+        )?;
     // A window closed just before may still be shutting down: give it a moment.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while browser::profile_in_use(&opts.profile_dir) {
         if tokio::time::Instant::now() >= deadline {
+            tracing::warn!("webhost: the browser profile is in use by another browser");
             return Err(Error::ProfileInUse(opts.profile_dir.clone()));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let port_file = opts.profile_dir.join("DevToolsActivePort");
     match tokio::fs::remove_file(&port_file).await {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            tracing::warn!(err = %e, "webhost: cannot remove the old DevTools port file");
+            return Err(e.into());
+        }
         _ => {}
     }
     // Its own process group: launchers such as /usr/bin/brave-browser are scripts that run the
@@ -133,8 +147,13 @@ pub async fn open(url: &str, opts: WebOptions) -> Result<WebWindow> {
         .kill_on_drop(true);
     #[cfg(unix)]
     command.process_group(0);
-    let mut child = command.spawn()?;
-    let pgid = child.id().ok_or(Error::Closed)?;
+    let mut child = command
+        .spawn()
+        .inspect_err(|err| tracing::warn!(%err, "webhost: the browser could not be started"))?;
+    let pgid = child.id().ok_or_else(|| {
+        tracing::warn!("webhost: the browser exited before it reported its process id");
+        Error::Closed
+    })?;
     let connected = tokio::time::timeout(
         opts.startup_timeout,
         connect(&mut child, &port_file, opts.startup_timeout),
@@ -142,8 +161,15 @@ pub async fn open(url: &str, opts: WebOptions) -> Result<WebWindow> {
     .await
     .unwrap_or_else(|_| Err(Error::Startup("timed out connecting to DevTools".into())));
     let (cdp, events, target, session) = match connected {
-        Ok(c) => c,
+        Ok(c) => {
+            tracing::info!(
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "webhost: connected to the browser over DevTools"
+            );
+            c
+        }
         Err(e) => {
+            tracing::warn!(err = %e, "webhost: connecting to the browser failed, stopping it");
             browser::signal_group(pgid, browser::Stop::Kill);
             return Err(e);
         }
@@ -174,12 +200,20 @@ pub async fn open(url: &str, opts: WebOptions) -> Result<WebWindow> {
     let win = WebWindow { inner };
     let shim_on = opts.shim.is_some();
     let granted = shim_cfg_granted(&win.inner);
-    tokio::time::timeout(
+    let prepared = tokio::time::timeout(
         opts.startup_timeout,
         prepare(&win.inner, url, shim_on, opts.title.as_deref(), granted),
     )
     .await
-    .unwrap_or_else(|_| Err(Error::Startup("timed out preparing the page".into())))?;
+    .unwrap_or_else(|_| Err(Error::Startup("timed out preparing the page".into())));
+    if let Err(err) = &prepared {
+        tracing::warn!(%err, "webhost: preparing the page failed");
+    }
+    prepared?;
+    tracing::info!(
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "webhost: window open, page loading"
+    );
     Ok(win)
 }
 
@@ -251,10 +285,13 @@ async fn grant_browser_permissions(inner: &Inner, granted: &[String]) {
             .map(|c| c.allowed_origins.clone())
             .unwrap_or_default()
     };
-    let _ = inner
+    if let Err(err) = inner
         .cdp
         .call("Browser.resetPermissions", json!({}), None)
-        .await;
+        .await
+    {
+        tracing::warn!(%err, "webhost: could not reset the browser permissions");
+    }
     for origin in origins {
         let r = inner
             .cdp
@@ -358,10 +395,11 @@ async fn watch_child(
     kill: oneshot::Receiver<()>,
     inner: Arc<Inner>,
 ) {
-    tokio::select! {
-        _ = child.wait() => {}
-        _ = kill => {}
-    }
+    let asked_to_stop = tokio::select! {
+        _ = child.wait() => false,
+        _ = kill => true,
+    };
+    tracing::info!(asked_to_stop, "webhost: the browser process is ending");
     // The launcher may exit before the browser it started, so wait for the whole group. `stop`
     // sent SIGTERM, which lets the browser save its profile (cookies) before it exits.
     let group_gone = async {
@@ -374,6 +412,7 @@ async fn watch_child(
         .await
         .is_err()
     {
+        tracing::warn!("webhost: the browser did not exit in 5 s, killing it");
         browser::signal_group(inner.pgid, browser::Stop::Kill);
         let _ = child.wait().await;
     }
@@ -426,6 +465,7 @@ async fn run_events(inner: Arc<Inner>, mut events: mpsc::UnboundedReceiver<Event
 /// shuts down), and SIGKILL from `watch_child` if it is still running after 5 s.
 fn stop(inner: &Inner) {
     if let Some(kill) = inner.kill.lock().unwrap().take() {
+        tracing::info!("webhost: stopping the window and its browser");
         if !inner.exited.load(Ordering::SeqCst) {
             browser::signal_group(inner.pgid, browser::Stop::Term);
         }
@@ -454,19 +494,36 @@ async fn on_binding(inner: Arc<Inner>, name: String, payload: String, origin: St
                 tracing::info!(%origin, %reason, "app token request refused");
                 Err(reason)
             }
-            (Some(cb), Ok(request)) => cb(request).await,
-            (None, Ok(_)) => Err("IronTeams has no token provider for this window".into()),
+            (Some(cb), Ok(request)) => {
+                let asked = std::time::Instant::now();
+                let result = cb(request).await;
+                tracing::info!(
+                    outcome = if result.is_ok() { "ok" } else { "failed" },
+                    elapsed_ms = asked.elapsed().as_millis() as u64,
+                    "webhost: app token request answered"
+                );
+                result
+            }
+            (None, Ok(_)) => {
+                tracing::warn!("webhost: an app asked for a token but the window has no provider");
+                Err("IronTeams has no token provider for this window".into())
+            }
         };
         shim::deliver_js(&shim::token_response(&to, result))
     } else if name == shim::BRIDGE_BINDING {
         let Some((id, payload)) = shim::parse_bridge(&payload) else {
+            tracing::debug!("webhost: a bridge message could not be parsed");
             return;
         };
         let handler = inner.bridge.lock().unwrap().clone();
         let result = match handler {
             Some(h) => h(BridgeCall { payload, origin }).await,
-            None => Err("IronTeams has no handler for window.ironteams.invoke".into()),
+            None => {
+                tracing::warn!("webhost: a bridge call arrived but no handler is set");
+                Err("IronTeams has no handler for window.ironteams.invoke".into())
+            }
         };
+        tracing::debug!(ok = result.is_ok(), "webhost: bridge call answered");
         shim::bridge_reply_js(id, &result)
     } else {
         return;
@@ -558,7 +615,12 @@ impl WebWindow {
     /// Closes the window and stops its browser.
     pub async fn close(&self) {
         let browser_close = self.inner.cdp.call("Browser.close", json!({}), None);
-        let _ = tokio::time::timeout(Duration::from_secs(2), browser_close).await;
+        if tokio::time::timeout(Duration::from_secs(2), browser_close)
+            .await
+            .is_err()
+        {
+            tracing::debug!("webhost: Browser.close did not answer in 2 s, stopping the browser");
+        }
         stop(&self.inner);
         self.closed().await;
     }

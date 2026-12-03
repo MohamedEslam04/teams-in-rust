@@ -22,6 +22,7 @@ IronTeams diagnostics: a "Report a problem" feature that writes a local `.tar.gz
 - Redaction is rule-ordered and idempotent, favouring over-redaction: auth headers (also an `xi-api-key` header line and `"xi-api-key": "…"` fields), an ElevenLabs key by its shape (`sk_` and 20 or more letters or digits, replaced by `<api-key>`; a shorter `sk_` word is kept), bearer tokens, JWTs, secret-like keys, personal JSON fields, conversation ids, MRIs, phone numbers, emails, tenant hosts, home paths, GUIDs, long blobs [redact.rs:RULES].
 - Output file is created with mode 0600 on unix; tar entries are 0600 [bundle.rs:write_bundle].
 - Argument errors: a flag without a value or an unknown argument yields an `Error::Io`; an `--out` that is an existing directory gets the default file name [bundle.rs:report_from_args].
+- A log whose name ends in `.gz` (the app's rotated `ironteams.log.N.gz`) is decompressed before the cut and the redaction, and its entry is named without `.gz`; a damaged file gives what could be read [bundle.rs:read_log].
 - A missing `<data_dir>/logs` is ignored; an unreadable log is an error [bundle.rs:write_bundle].
 
 ## Side Effects
@@ -29,7 +30,11 @@ IronTeams diagnostics: a "Report a problem" feature that writes a local `.tar.gz
 - Reads `<config_dir>/config.json`, `<data_dir>/logs/*`, caller-supplied log files and the two OS release files [bundle.rs].
 - Reads env vars via `compat` (`XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`, `IRONTEAMS_RENDERER`, `IRONTEAMS_LOG`, `LANG` values; `WAYLAND_DISPLAY`, `DISPLAY`, `FLATPAK_ID`, `IRONTEAMS_HOME`, `IRONTEAMS_DEMO` presence only) [bundle.rs:system_info].
 - Reads the local clock and user directories; compiles regexes once in a `LazyLock` [bundle.rs, redact.rs:RULES].
-- No network, no keyring, no logging.
+- No network, no keyring; logs through `tracing` (see Logging).
+
+## Logging
+- `tracing`, messages prefixed `diag:`. INFO: report written (path, bytes, counts, `elapsed_ms`). WARN: report failed (io or JSON error, which carry no content), log folder unreadable. DEBUG: `/etc/os-release` or kernel release unreadable.
+- Privacy: the bundle text still goes through `redact`; log lines never carry config values or log contents.
 
 ## Verification
 - Run: `cargo test -p diag`

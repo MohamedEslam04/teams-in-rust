@@ -24,6 +24,8 @@ pub(super) enum Second {
     PopOut,
     /// The main window's pane right of the open chat ("Open in split view").
     Split,
+    /// The call window's panel beside the stage: the chat of the call that runs (`call_chat.rs`).
+    Call,
 }
 
 fn escape(s: &str) -> String {
@@ -75,6 +77,7 @@ impl Engine {
                 match to {
                     Second::PopOut => "Pop out is available for chats; channels stay here",
                     Second::Split => "Split view is available for chats; channels stay here",
+                    Second::Call => "This meeting's chat is in its channel",
                 }
                 .into(),
             );
@@ -90,12 +93,14 @@ impl Engine {
             let slot = match to {
                 Second::PopOut => &mut media.popout,
                 Second::Split => &mut media.split,
+                Second::Call => &mut media.call_chat,
             };
             slot.replace(conv.to_string())
         };
         match to {
             Second::PopOut => self.ui.popout_open(conv.to_string(), title),
             Second::Split => self.ui.split_open(conv.to_string(), title),
+            Second::Call => self.ui.call_chat_open(conv.to_string(), title),
         }
         if before.as_deref() != Some(conv) {
             // Its box was in use for the chat it showed: it now writes to this one.
@@ -155,10 +160,17 @@ impl Engine {
     /// Pushes the header of each second chat (its photo or initials, and a 1:1 chat's person and
     /// presence) to the split pane and the pop-out window.
     pub(in crate::backend) fn render_second_headers(self: &Arc<Self>) {
-        let (split, popout) = {
+        let (split, popout, call) = {
             let media = self.media.lock().unwrap();
-            (media.split.clone(), media.popout.clone())
+            (
+                media.split.clone(),
+                media.popout.clone(),
+                media.call_chat.clone(),
+            )
         };
+        if let Some(conv) = call {
+            self.ui.call_chat_header(self.header_data(&conv, ""));
+        }
         if let Some(conv) = split {
             self.ui.split_header(self.header_data(&conv, ""));
         }
@@ -167,12 +179,13 @@ impl Engine {
         }
     }
 
-    fn render_second(self: &Arc<Self>, to: Second) {
+    pub(super) fn render_second(self: &Arc<Self>, to: Second) {
         let conv = {
             let media = self.media.lock().unwrap();
             match to {
                 Second::PopOut => media.popout.clone(),
                 Second::Split => media.split.clone(),
+                Second::Call => media.call_chat.clone(),
             }
         };
         let Some(conv) = conv else {
@@ -198,6 +211,7 @@ impl Engine {
         match to {
             Second::PopOut => self.ui.popout_messages(msgs),
             Second::Split => self.ui.split_messages(msgs),
+            Second::Call => self.ui.call_chat_messages(msgs),
         }
     }
 
@@ -229,13 +243,16 @@ impl Engine {
             match to {
                 Second::PopOut => media.popout.take(),
                 Second::Split => media.split.take(),
+                Second::Call => media.call_chat.take(),
             }
         };
         if let Some(conv) = gone {
             self.second_box_gone(&conv, None);
         }
-        if let Second::Split = to {
-            self.ui.split_close();
+        match to {
+            Second::Split => self.ui.split_close(),
+            Second::Call => self.ui.call_chat_close(false),
+            Second::PopOut => {}
         }
     }
 

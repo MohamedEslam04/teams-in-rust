@@ -23,7 +23,8 @@ use super::remote_video::{self, RemoteVideo};
 use super::share::{self, Sending, SessionNews, Share, ShareMsg};
 use super::{
     CallDriver, CallHandle, Caption, Control, ControlAction, Device, Devices, Event, EventSink,
-    JoinOptions, JoinTarget, Link, Person, Phase, live_phase, reaction_named, recording_state,
+    JoinOptions, JoinTarget, Link, Moderate, Person, Phase, live_phase, reaction_named,
+    recording_state,
 };
 use crate::backend::outsider::{Standing, classify as classify_outsider};
 use anyhow::Context;
@@ -45,6 +46,7 @@ use calling::signaling::call_ops::{
 use calling::signaling::content_sharing::{SESSION_UPDATE, is_session_event};
 use calling::signaling::controls::{Reaction, parse_reactions};
 use calling::signaling::meeting::{MeetingTarget, meeting_from_csa_chat, meeting_from_join_url};
+use calling::signaling::organizer::meeting_locked;
 use calling::signaling::roster::{Presence, roster_snapshot};
 use calling::signaling::{CallSession, Controls, NgcClient, Roster};
 use calling::video::remote_input::InputInjector;
@@ -73,6 +75,7 @@ mod talk;
 use talk::*;
 mod controls;
 mod lifecycle;
+mod moderate;
 mod renegotiate;
 mod reoffers;
 use reoffers::*;
@@ -133,6 +136,14 @@ pub(crate) fn supersede<T>(pending: &mut Option<T>, superseded: &mut Option<T>) 
     if let Some(r) = pending.take() {
         *superseded = Some(r);
     }
+}
+
+/// Whether the service ended a call over the answer we gave: a native caller refused it (406/4122
+/// `FinalAnswerError`, live 2026-11-25 and 2026-11-30), or the service could not read it (410/301000
+/// `SdpParsingFailure`, a meeting participant's call answered live 2026-12-03, or another `Sdp…`
+/// phrase). Such an end logs the offer and our answer, secrets redacted.
+pub(crate) fn answer_refused(code: i64, sub_code: i64, phrase: &str) -> bool {
+    matches!((code, sub_code), (406, 4122) | (410, 301000)) || phrase.starts_with("Sdp")
 }
 
 /// What a `call/rejection` refuses: the re-offer their offer superseded first (it went out

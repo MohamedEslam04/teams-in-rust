@@ -5,7 +5,7 @@ import { Theme } from "../tokens/theme.slint";
 import { Icon, IconButton, SectionHeader } from "../atoms/widgets.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { CallStore, CallPerson, CallAbsent, CallFound } from "../stores/call_store.slint";
-import { DeviceSettings } from "../molecules/call_widgets.slint";
+import { DevicePicker, DeviceSettings } from "../molecules/call_widgets.slint";
 import { PersonHover } from "../molecules/people.slint";
 import { VideoFxStore } from "../stores/video_fx_store.slint";
 import { Button, FlexButton, ButtonVariant } from "../atoms/button.slint";
@@ -78,6 +78,15 @@ component PersonRow inherits Rectangle {
             source: @image-url("../icons/hand.svg");
             tint: root.c.accent;
             y: 12px;
+        }
+        // A presenter or organizer may turn a person in the lobby away.
+        if root.p.lobby && CallStore.can-moderate: VerticalLayout {
+            alignment: center;
+            Button { c: root.c; variant: ButtonVariant.toolbar;
+                accessible-label: "Deny " + CallStore.tagged-name(root.p);
+                label: "Deny";
+                clicked => { CallStore.command("mod-deny", root.p.id); }
+            }
         }
         if root.p.lobby && CallStore.can-admit: VerticalLayout {
             alignment: center;
@@ -233,7 +242,8 @@ export component PeopleSearch inherits VerticalLayout {
 }
 
 // Teams' Participants panel: one search box (it filters the sections below it and finds people
-// to invite), Share invite, and the sections: who is in the meeting (and the lobby), who else was
+// to invite), Share invite, a presenter's or organizer's Mute all and Lower all hands (and an
+// organizer's Lock), and the sections: who is in the meeting (and the lobby), who else was
 // invited, and who is only in the meeting chat. Each section folds under its header.
 export component PeoplePanel inherits Rectangle {
     in property <Tokens> c: Theme.call;
@@ -278,6 +288,34 @@ export component PeoplePanel inherits Rectangle {
                 root.copied = true;
                 CallStore.command("share-invite", "");
             }
+        }
+        if CallStore.can-moderate: HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            Button { c: root.c; variant: ButtonVariant.toolbar;
+                label: "Mute all";
+                clicked => { CallStore.command("mod-mute-all", ""); }
+            }
+            Button { c: root.c; variant: ButtonVariant.toolbar;
+                label: "Lower all hands";
+                clicked => { CallStore.command("mod-lower-hands", ""); }
+            }
+        }
+        // On a row of its own: the panel is too narrow for three buttons.
+        if CallStore.can-organize: HorizontalLayout {
+            alignment: start;
+            Button { c: root.c; variant: ButtonVariant.toolbar;
+                label: CallStore.locked ? "Unlock meeting" : "Lock meeting";
+                clicked => { CallStore.command("mod-lock", CallStore.locked ? "off" : "on"); }
+            }
+        }
+        if CallStore.locked: Text {
+            text: "The meeting is locked: nobody else can join.";
+            color: root.c.fg-subtle;
+            font-size: 12px * Theme.font-scale;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-label: self.text;
         }
         ScrollView {
             content-width: self.width;
@@ -442,12 +480,44 @@ export component MorePanel inherits Rectangle {
                     checked: CallStore.captions;
                     toggled => { CallStore.command("captions", CallStore.captions ? "off" : "on"); }
                 }
+                // The meeting's spoken language (one for everyone) and our own translation.
+                if CallStore.captions: DevicePicker {
+                    c: root.c;
+                    caption: "Spoken language";
+                    key: "caption-language";
+                    options: CallStore.spoken-languages;
+                    current: CallStore.spoken-language;
+                    picked(i) => { CallStore.command("caption-language", "" + i); }
+                }
+                if CallStore.captions && !CallStore.can-set-caption-language: Text {
+                    text: "While the meeting is transcribed, only the organizer or whoever started the transcription can change its spoken language.";
+                    color: root.c.fg-subtle;
+                    font-size: 12px * Theme.font-scale;
+                    wrap: word-wrap;
+                }
+                if CallStore.captions: DevicePicker {
+                    c: root.c;
+                    caption: "Translate captions to";
+                    key: "caption-translation";
+                    options: CallStore.caption-translations;
+                    current: CallStore.caption-translation;
+                    picked(i) => { CallStore.command("caption-translation", "" + i); }
+                }
                 Heading { c: root.c; variant: HeadingVariant.caption; text: "Video"; }
                 HorizontalLayout {
                     alignment: start;
                     Button { c: root.c; variant: ButtonVariant.action;
                         label: "Video effects";
                         clicked => { VideoFxStore.open = true; }
+                    }
+                }
+                Heading { c: root.c; variant: HeadingVariant.caption; text: "Call health"; }
+                HorizontalLayout {
+                    alignment: start;
+                    Button { c: root.c; variant: ButtonVariant.action;
+                        label: "Call health";
+                        tip: "Network, audio and video quality of this call";
+                        clicked => { CallStore.panel = "health"; }
                     }
                 }
                 Heading { c: root.c; variant: HeadingVariant.caption; text: "Device settings"; }

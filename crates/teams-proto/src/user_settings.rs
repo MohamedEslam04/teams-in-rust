@@ -490,7 +490,7 @@ impl NotificationSettings {
     }
 }
 
-fn property_request(chat_service: &str, name: &str, value: Value) -> PlannedRequest {
+pub(crate) fn property_request(chat_service: &str, name: &str, value: Value) -> PlannedRequest {
     PlannedRequest {
         method: Method::PUT,
         url: format!("{chat_service}/v1/users/ME/properties?name={name}"),

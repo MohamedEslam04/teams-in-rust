@@ -112,6 +112,19 @@ pub async fn graph_raw(
     Ok(r)
 }
 
+/// What failed, for a log line: the call and HTTP status or the error kind, never the message
+/// (a Graph answer can name a file, a protocol error a path).
+pub(crate) fn err_kind(e: &Error) -> String {
+    match e {
+        Error::Status {
+            context, status, ..
+        } => format!("{context} HTTP {status}"),
+        Error::Http(_) => "http".to_owned(),
+        Error::Protocol(_) => "protocol".to_owned(),
+        _ => "other".to_owned(),
+    }
+}
+
 /// True when `e` is an HTTP error with `status`.
 pub fn is_status(e: &Error, status: u16) -> bool {
     matches!(e, Error::Status { status: s, .. } if *s == status)

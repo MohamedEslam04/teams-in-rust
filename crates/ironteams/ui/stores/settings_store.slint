@@ -77,6 +77,35 @@ export global SettingsStore {
     in-out property <string> note-clear-after: "never";
     in-out property <bool> note-show-when-messaged: false;
 
+    // --- Out of office: my automatic replies (an Outlook mailbox setting) ---
+    // The editor under the profile card's "Schedule out of office" row is showing, and a save is on
+    // its way.
+    in-out property <bool> oof-open: false;
+    in-out property <bool> oof-busy: false;
+    // Reading or changing them is refused on this account; `oof-error` says why in words.
+    in-out property <bool> oof-blocked: false;
+    // off | on | scheduled
+    in-out property <string> oof-mode: "off";
+    in-out property <string> oof-internal;
+    in-out property <string> oof-external;
+    // none | contacts | all: who outside the organization gets the external reply.
+    in-out property <string> oof-audience: "all";
+    // `2026-12-24 09:00` in my time zone; only a scheduled reply uses them.
+    in-out property <string> oof-start;
+    in-out property <string> oof-end;
+    in-out property <string> oof-error;
+    // A refusal stays on show for a blocked account; a save that failed is forgotten once the editor
+    // closes.
+    changed oof-open => {
+        if (!root.oof-open && !root.oof-blocked) {
+            root.oof-error = "";
+        }
+    }
+    // What the card says under my status while replies are on ("Out of office until 12/24 9:00 AM")
+    // and the internal reply that goes out; "" when they are off.
+    in-out property <string> me-oof;
+    in-out property <string> me-oof-note;
+
     // --- Appearance (9.3) ---
     in-out property <string> theme-shown;     // light | dark: what is drawn now
     // The theme gallery (built-in, then custom) and the same themes for the light and dark
@@ -396,6 +425,17 @@ export global SettingsStore {
         root.confirm-sign-out = false;
         root.status-open = false;
         root.message-open = false;
+        root.oof-open = false;
+        root.profile-open = true;
+        root.command("profile", "");
+    }
+
+    // Opens the profile menu with the out of office editor showing (Settings > General).
+    public function open-out-of-office() {
+        root.confirm-sign-out = false;
+        root.status-open = false;
+        root.message-open = false;
+        root.oof-open = true;
         root.profile-open = true;
         root.command("profile", "");
     }

@@ -711,13 +711,32 @@ impl ThemesFile {
     /// are never overwritten. A missing file gives the defaults.
     pub fn load_from(path: &Path) -> (ThemesFile, LoadNote) {
         let mut note = LoadNote::default();
-        let Ok(bytes) = std::fs::read(path) else {
-            return (ThemesFile::default(), note);
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                if err.kind() == std::io::ErrorKind::NotFound {
+                    tracing::debug!("appearance: no themes file yet, using the defaults");
+                } else {
+                    tracing::warn!(%err, "appearance: cannot read the themes file, using the defaults");
+                }
+                return (ThemesFile::default(), note);
+            }
         };
         let Ok(Value::Object(obj)) = serde_json::from_slice::<Value>(&bytes) else {
             let mut bad = path.as_os_str().to_owned();
             bad.push(".bad");
-            note.renamed_bad = std::fs::rename(path, bad).is_ok();
+            match std::fs::rename(path, bad) {
+                Ok(()) => {
+                    note.renamed_bad = true;
+                    tracing::warn!(
+                        "appearance: the themes file is not a JSON object, kept as themes.json.bad"
+                    );
+                }
+                Err(err) => tracing::warn!(
+                    %err,
+                    "appearance: the themes file is not a JSON object and could not be renamed"
+                ),
+            }
             return (ThemesFile::default(), note);
         };
         let field = |key: &str| obj.get(key).cloned();

@@ -193,7 +193,10 @@ impl AppearancePrefs {
     pub fn load() -> AppearancePrefs {
         Self::path()
             .map(|p| Self::load_from(&p))
-            .unwrap_or_default()
+            .unwrap_or_else(|err| {
+                tracing::warn!(%err, "appearance: no preferences folder, using the defaults");
+                AppearancePrefs::default()
+            })
     }
 
     pub fn load_from(path: &Path) -> AppearancePrefs {

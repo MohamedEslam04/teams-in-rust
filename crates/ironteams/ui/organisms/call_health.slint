@@ -1,0 +1,108 @@
+// The Call health panel (Teams: More > Call health): the call's network, audio and video as the
+// last two seconds measured them, and the banner the call window shows while the network is
+// unstable. Data: `CallHealthStore`.
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../tokens/theme.slint";
+import { Tokens } from "../tokens/types.slint";
+import { Fixed } from "../tokens/fixed.slint";
+import { IconButton } from "../atoms/widgets.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+import { CallStore } from "../stores/call_store.slint";
+import { CallHealthStore } from "../stores/call_health_store.slint";
+
+export component CallHealthPanel inherits Rectangle {
+    in property <Tokens> c: Theme.call;
+    background: root.c.panel;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 12px;
+        HorizontalLayout {
+            height: 32px;
+            Text {
+                text: "Call health";
+                color: root.c.fg;
+                font-size: 15px * Theme.font-scale;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            IconButton {
+                c: root.c;
+                icon: @image-url("../icons/close.svg");
+                tooltip: "Close Call health";
+                size: 28px;
+                clicked => { CallStore.panel = ""; }
+            }
+        }
+        if CallHealthStore.waiting: Text {
+            text: "Measuring… The numbers show once the call's audio is flowing.";
+            color: root.c.fg-subtle;
+            font-size: 12px * Theme.font-scale;
+            wrap: word-wrap;
+        }
+        ScrollView {
+            // As wide as the panel (see MorePanel).
+            content-width: self.width;
+            VerticalLayout {
+                width: parent.width;
+                spacing: 6px;
+                alignment: start;
+                for row in CallHealthStore.rows: HorizontalLayout {
+                    padding-top: row.heading ? 10px : 0px;
+                    spacing: 8px;
+                    Text {
+                        text: row.label;
+                        color: row.heading ? root.c.fg-strong : root.c.fg-muted;
+                        font-size: (row.heading ? 13px : 12px) * Theme.font-scale;
+                        font-weight: row.heading ? 600 : 400;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: row.value;
+                        color: row.warn ? root.c.danger-text : root.c.fg;
+                        font-size: 12px * Theme.font-scale;
+                        font-weight: row.warn ? 600 : 400;
+                        horizontal-alignment: right;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Under the top bar while the network has been unstable for 10 s (loss over 5% or a round trip
+// over 500 ms either way), as Teams warns: Call health opens the panel, Dismiss hides it until
+// the network turns unstable again.
+export component NetworkBanner inherits Rectangle {
+    in property <Tokens> c: Theme.call;
+    height: 36px;
+    background: Fixed.call-banner-warn;
+    accessible-role: text;
+    accessible-label: msg.text;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 8px;
+        spacing: 6px;
+        msg := Text {
+            text: "Your network is unstable. Others may not hear or see you well.";
+            color: Fixed.white;
+            font-size: 13px * Theme.font-scale;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Button { c: root.c; variant: ButtonVariant.action;
+            label: "Call health";
+            y: 1px;
+            clicked => { CallStore.panel = "health"; }
+        }
+        Button { c: root.c; variant: ButtonVariant.action;
+            label: "Dismiss";
+            accessible-label: "Dismiss the network warning";
+            y: 1px;
+            clicked => { CallHealthStore.dismissed = true; }
+        }
+    }
+}

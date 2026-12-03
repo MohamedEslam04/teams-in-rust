@@ -38,7 +38,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   time raises the running window instead of opening another one. `--account label[@tenant]` starts
   on a given account or organization (see [Command line](#command-line)).
 - **Chat:**
-  - 1:1, group, meeting and self-notes chats, with custom sections (each sortable by recent activity, A to Z or unread first), filters and list options
+  - 1:1, group, meeting and self-notes chats, with custom sections (each sortable by recent activity, A to Z or unread first), a Muted section and a Meeting chats section (switches in Settings › Chats, saved in your Teams account so Teams shows the same), filters and list options
   - a group chat's avatar shows its members' photos as Teams does: the other members by name, A to Z, one, two halves or a half and two quarters, initials for a member without a photo (chat list, header, split pane and pop-out)
   - rich text both ways: a formatting toolbar (bold to tables, colors and code blocks) and Teams' shortcuts
   - @mentions, reply quotes, forward, pin, save, mark unread, mark as important, drafts and an offline outbox;
@@ -133,7 +133,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   each line in its own direction) with replies, announcements, follow thread, channel files,
   plus a management page: discover and join, channels, members, tags, email address, notifications.
 - **Calendar:** day, week and month views, event peek and full view, the event form with
-  recurrence, the scheduling assistant, rooms, proposals, filters, share and print.
+  recurrence, the scheduling assistant, rooms, proposals, filters, share and print. The peek's
+  Meeting options (organizer) is a native dialog: who bypasses the lobby, who can present,
+  attendee mic and camera, meeting chat, reactions and recording on start (ported from the
+  rusty-teams protocol notes; not yet tried live in IronTeams, the browser page is the fallback).
 - **OneDrive:** browse, For you, Shared, People, Media and Meetings views, create and upload,
   share dialog, recycle bin and a native PDF and Office preview.
 - **Apps:** the app bar, the Store, Planner and To Do, Workflows, OneNote and Lists (read-only),
@@ -147,11 +150,27 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   Share invite button (copies the join link), and sections for who is in the meeting, who was
   invited but has not joined (Declined or No response) and who is only in the meeting chat;
   clicking a person there or a participant's tile opens their profile card, and the speaker strip
-  scrolls to show everyone. Adding a person to a 1:1 call makes a group chat and moves the call
+  scrolls to show everyone. A meeting's presenters and organizers mute someone or everyone,
+  spotlight someone for everyone (and stop it), lower someone's hand or all hands, remove
+  someone, and deny a person in the lobby (tile "…" menu, People panel); an organizer also
+  locks or unlocks the meeting, makes someone a presenter or an attendee, and ends the meeting
+  for everyone (Leave menu, asks once more). Attendees see only Pin. Not yet confirmed live.
+  Adding a person to a 1:1 call makes a group chat and moves the call
   there, as Teams does (not yet confirmed live); "Calling …" goes once the person joins, the add
   fails or a minute passes without an answer. Pre-join offers Computer audio or Don't use audio; when your account is
   also in the call on another device, a banner says so and the call's sound can be turned off or
   back on here.
+  - The call's Chat button opens the chat beside the stage instead of leaving the call screen,
+    as Teams does: a meeting's chat, a group call's group chat or a 1:1 call's 1:1 chat, with
+    its messages and the same message box as the chat view. While the panel is closed the
+    button counts the messages others sent and the newest shows for a few seconds as a toast
+    (click it to open the chat). Not yet confirmed live.
+  - Live captions: More › Language and speech › Spoken language sets the meeting's spoken
+    language (one for everyone; while the meeting is transcribed only the organizer or whoever
+    started the transcription may change it, as in Teams) and Translate captions to asks for
+    your own captions in another language (Teams Premium; a refusal says so). The choice is kept
+    for the next meeting and the captions strip names both. The request shapes come from the
+    Teams web client's own code and are not yet confirmed live.
   - The call screen puts a shared screen on its own content stage and the people in a filmstrip
     beside it, below it, or hidden (View menu; your choice is kept). A camera never takes the
     share's place. Pin a person to keep them on the stage. Full screen is immersive: the control
@@ -199,6 +218,16 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     Hold, resume, camera and screen-share changes in a 1:1 call go out one at a time and their answers
     are matched to the right change (an answer could land on the wrong one and turn the camera off),
     a hold during a media restart waits instead of failing, and sending one no longer stalls the call.
+  - Call health (More > Call health, as in Teams): the call's sent and received bitrate, round
+    trip, packet loss both ways, jitter, whether the media goes through a relay or direct and over
+    UDP or TCP, the audio codec, packet length and playout underruns, and the size, frame rate and
+    bitrate of your camera, your screen and each incoming video, refreshed every 2 seconds. A
+    banner says when the network has been unstable (over 5% loss or a round trip over 500 ms) for
+    10 seconds. Every call's log says what happened without names, addresses or keys: each
+    request with its latency, each callback, roster change (short ids), phase and SDP negotiation
+    (a summary; the full SDP with addresses and keys hidden at debug level), the ICE route and
+    timings, media stats every 10 seconds and a summary with the call's worst moment at the end.
+    Not yet confirmed live.
 - **Settings:** theme: a gallery of twelve built-in themes (IronTeams Dark and Light, Dusk, Harbor,
   Moss, Sandstone, Ember, Glacier, Graphite, Orchard, Aubergine, Aubergine Night), shown as one theme, a light and a dark theme
   that follow the system, or a light and a dark theme on a schedule (switched within a minute of
@@ -217,7 +246,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   with Clear media for the active account only); accessibility; updates (always on).
 - **Make it yours:**
   - Settings › Chats: a Chat list section with the list's view options (message previews, time
-    stamps, chats and channels together, New section; with previews off, rows are one line) and Quick
+    stamps, chats and channels together, Show Muted section and Show Meeting chats section, which Teams
+    keeps in your account, New section; with previews off, rows are one line) and Quick
     reactions, six slots for the message hover bar that you can replace or add to (Reset to default
     brings back like, heart, laugh and surprised)
   - Settings › General › Start: open Activity, Chat (the default), Teams, Calendar or where you left off
@@ -240,6 +270,18 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   keeps up with changes made elsewhere while you are away; tray icon
   with unread badge, close to tray, autostart, window state, desktop
   notifications, a local redacted problem report (`ironteams-cli diag`).
+- **Out of office:** the profile menu has Schedule out of office (also Settings › General): automatic
+  replies on or off, an optional start and end, the reply for people in your organization and the one
+  for people outside it, and who outside gets it (no one, your contacts, everyone). While replies run,
+  the profile menu says "Out of office until ..." and shows the reply. It is the Outlook mailbox
+  setting, so a sign-in without the mailbox settings permission is told to set it in Outlook or Teams
+- **Teams links:** IronTeams registers as the handler of `msteams:` links on Linux (the "Open in app"
+  buttons of Teams web pages, Outlook, mail), and `ironteams <link>` takes any Teams link. A meeting
+  link opens the pre-join screen, chat, channel, team and message links open that chat, channel or
+  message (a `users=` chat link opens the chat with those people, or New chat when there is none), a
+  call link opens the chat with the person, and apps, tabs and files open in the browser. A running
+  IronTeams receives the link and raises its window. https Teams links in a browser still open in
+  the browser: a desktop file cannot claim only some hosts
 - **Live:** real-time updates over Teams' push channel, automatic reconnect and catch-up.
 
 
@@ -430,6 +472,7 @@ under the old keyring name is moved to the new one when it is first read, so you
 | `--hidden` | Start in the tray without showing the window |
 | `--reset-theme` | Put the theme back to the default (IronTeams Light and Dark following the system), drop the active account's own theme, the call theme and the fonts, then start as usual. Custom themes stay |
 | `--report-problem` | Write the local problem report (see below) |
+| `<link>` | A `msteams:` or `https://teams.microsoft.com/...` link (also `teams.cloud.microsoft`, `teams.live.com`) to open in IronTeams; `xdg-open` passes `msteams:` links this way |
 
 Switching accounts and Settings › Restart use these flags to start IronTeams again. A second launch
 of the same data folder (`IRONTEAMS_HOME` or the default) hands over to the running instance and

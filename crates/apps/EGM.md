@@ -32,7 +32,11 @@ Teams apps for IronTeams: the app bar and installed apps, the Store catalog (hom
 ## Side Effects
 - Network through `teams_proto::Client`: `POST beta/users/apps/store`, `POST beta/users/apps/search`, `POST beta/users/apps/batchedDefinitions`, `GET beta/users/apps/store/entitlements`, `POST beta/users/apps/aggregatedEntitlements?appbarview=userpinned`, `GET beta/me/settings/appPolicy`, Graph `appCatalogs/teamsApps` for `org_apps`, per-place `GET` of entitlements, and chat-service `POST /v1/agents/28:<botId>/invoke` for fetch-task, submit-action and query [store.rs, bar.rs, settings.rs, bots.rs]. Calls through `api::send` and `api::read` (app service) add header `x-ms-client-caller: ironteams`; the chat-service bot calls (`fetch_task`, `submit_action`, `query_extension`) send no extra headers [api.rs, bots.rs].
 - `api::send` performs install, uninstall, update or pin only when called by the caller [api.rs:send].
-- No disk, locks, global state or logging [all files].
+- No disk, locks or global state; logs through `tracing` (see Logging) [all files].
+
+## Logging
+- `tracing`, messages prefixed `apps:`. INFO: each change sent to the app service (install, uninstall, update, pin) with the call context, method, HTTP status and `elapsed_ms`. WARN: change refused or not sent, bot invoke or messaging-extension query refused. DEBUG: bot invoke answers, installed-apps counts, non-JSON bot cards.
+- Privacy: no URLs, app or team ids, bot payloads or query text; only the call context and the status.
 
 ## Verification
 - Run: `cargo test -p apps`

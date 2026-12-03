@@ -2,16 +2,20 @@
 //!
 //! A lock file (`<data_dir>/instance.lock`, an exclusive advisory lock held for the life of the
 //! process) says which process owns the data; a crash frees it by itself. A local socket lets a
-//! second launch hand over one request, `activate`, to the owner, which raises its window while
-//! the second launch exits (docs/designs/account-switching-relaunch.md, section 1).
+//! second launch hand over one request to the owner while the second launch exits
+//! (docs/designs/account-switching-relaunch.md, section 1): `activate`, which raises the window,
+//! or `open <url>`, a Teams link the launch was given (`msteams:` or an https Teams URL), which
+//! the owner raises its window for and opens (`teams_link`, `backend::deep_link`).
 //!
 //! - Linux and macOS: a Unix socket in `$XDG_RUNTIME_DIR` (a folder only the user can enter),
 //!   else in the data folder, with mode 0600.
 //! - Windows: a named pipe whose name holds a hash of the data folder, so two `IRONTEAMS_HOME`s
 //!   do not meet. Remote clients are refused.
 //!
-//! The socket takes one line and acts on `activate` only. Nothing crosses it that reads or
-//! changes data, so a local process gains no power from it.
+//! The socket takes one line. Nothing crosses it that reads or changes data: `activate` raises the
+//! window, and `open` carries a URL the owner reads as a Teams link and opens in its own window or
+//! the browser (anything that is not one is dropped there). A meeting link only shows the pre-join
+//! screen; the person still presses Join. So a local process gains no power from it.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
@@ -28,17 +32,29 @@ pub const WAIT: Duration = Duration::from_secs(15);
 const RETRY_EVERY: Duration = Duration::from_millis(100);
 /// One connection gets this long to send its line.
 const READ_TIMEOUT: Duration = Duration::from_secs(1);
-/// A line is at most this many bytes, the newline included; a longer one is dropped.
-const MAX_LINE: usize = 64;
+/// A line is at most this many bytes, the newline included; a longer one is dropped. A meeting
+/// link with its context runs to a thousand or so.
+const MAX_LINE: usize = 4096;
 const LOCK_FILE: &str = "instance.lock";
 const ACTIVATE: &[u8] = b"activate";
+const OPEN: &[u8] = b"open ";
+
+/// What a second launch asks of the running instance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Raise the window.
+    Activate,
+    /// Raise the window and open this link (a `msteams:` or https URL; the receiver checks it).
+    Open(String),
+}
 
 /// What [`acquire`] found.
 #[derive(Debug)]
 pub enum Acquired {
     /// No other process owns the data: this one does, until the `Instance` is dropped.
     Primary(Instance),
-    /// Another instance owns it and was asked to raise its window: this process should exit.
+    /// Another instance owns it and was asked to raise its window (and to open the link this
+    /// process was given, if any): this process should exit.
     Activated,
 }
 
@@ -63,9 +79,10 @@ struct Listener {
 /// While another process holds the lock and its socket does not answer (it may be starting, or
 /// shutting down for an account switch), this tries again for up to `wait`. The lock coming free
 /// makes this process the primary one. Running out of time is a `TimedOut` error: starting a
-/// second engine on the same data is worse than not starting.
-pub fn acquire(data_dir: &Path, wait: Duration) -> io::Result<Acquired> {
-    acquire_with(data_dir, runtime_dir().as_deref(), wait)
+/// second engine on the same data is worse than not starting. `link` is a Teams link (a URL) the
+/// launch was given: a running owner is handed it along with the request to raise its window.
+pub fn acquire(data_dir: &Path, wait: Duration, link: Option<&str>) -> io::Result<Acquired> {
+    acquire_with(data_dir, runtime_dir().as_deref(), wait, link)
 }
 
 /// [`acquire`] with the socket folder given, so tests do not read the environment.
@@ -73,7 +90,12 @@ fn acquire_with(
     data_dir: &Path,
     runtime_dir: Option<&Path>,
     wait: Duration,
+    link: Option<&str>,
 ) -> io::Result<Acquired> {
+    let request = match link {
+        Some(url) => [OPEN, url.as_bytes(), b"\n".as_slice()].concat(),
+        None => b"activate\n".to_vec(),
+    };
     fs::create_dir_all(data_dir)?;
     let lock = open_lock(&data_dir.join(LOCK_FILE))?;
     let endpoint = sys::Endpoint::new(data_dir, runtime_dir);
@@ -91,7 +113,7 @@ fn acquire_with(
                 }));
             }
             Err(TryLockError::WouldBlock) => {
-                if endpoint.connect(b"activate\n").is_ok() {
+                if endpoint.connect(&request).is_ok() {
                     return Ok(Acquired::Activated);
                 }
             }
@@ -108,9 +130,9 @@ fn acquire_with(
 }
 
 impl Instance {
-    /// Starts answering `activate` on a std thread (the tokio runtime need not be up yet).
-    /// `on_activate` runs on that thread, so it must hand work to the UI thread itself.
-    pub fn listen(&mut self, on_activate: impl Fn() + Send + 'static) -> io::Result<()> {
+    /// Starts answering requests on a std thread (the tokio runtime need not be up yet).
+    /// `on_request` runs on that thread, so it must hand work to the UI thread itself.
+    pub fn listen(&mut self, on_request: impl Fn(Request) + Send + 'static) -> io::Result<()> {
         if self.listener.is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
@@ -119,8 +141,8 @@ impl Instance {
         }
         let stop = Arc::new(AtomicBool::new(false));
         let thread = self.endpoint.spawn(stop.clone(), move |line: &[u8]| {
-            if is_activate(line) {
-                on_activate();
+            if let Some(request) = parse_request(line) {
+                on_request(request);
             }
         })?;
         self.listener = Some(Listener { stop, thread });
@@ -187,15 +209,22 @@ fn runtime_dir() -> Option<std::path::PathBuf> {
     None
 }
 
-/// Whether `raw`, what one connection sent, is the `activate` line (newline optional at the end
-/// of the data). A line that did not fit in [`MAX_LINE`] is not.
-fn is_activate(raw: &[u8]) -> bool {
+/// The request in `raw`, what one connection sent: the `activate` line, or `open` and a URL
+/// (newline optional at the end of the data). A line that did not fit in [`MAX_LINE`] is none, and
+/// so is an `open` whose URL is empty or holds a control character.
+fn parse_request(raw: &[u8]) -> Option<Request> {
     let line = match raw.iter().position(|&b| b == b'\n') {
         Some(end) => &raw[..end],
-        None if raw.len() >= MAX_LINE => return false,
+        None if raw.len() >= MAX_LINE => return None,
         None => raw,
     };
-    line.trim_ascii() == ACTIVATE
+    let line = line.trim_ascii();
+    if line == ACTIVATE {
+        return Some(Request::Activate);
+    }
+    let url = line.strip_prefix(OPEN)?.trim_ascii();
+    let url = std::str::from_utf8(url).ok()?;
+    (!url.is_empty() && !url.chars().any(char::is_control)).then(|| Request::Open(url.to_owned()))
 }
 
 /// 16 hex digits naming `data_dir` in a socket or pipe name. FNV-1a, so it is the same in every
@@ -425,19 +454,19 @@ mod tests {
     use std::sync::mpsc;
 
     fn primary(dir: &Path) -> Instance {
-        match acquire_with(dir, None, Duration::ZERO).unwrap() {
+        match acquire_with(dir, None, Duration::ZERO, None).unwrap() {
             Acquired::Primary(instance) => instance,
             Acquired::Activated => panic!("expected to be the primary instance"),
         }
     }
 
-    /// A primary that sends `()` on the channel for every activation.
-    fn listening(dir: &Path) -> (Instance, mpsc::Receiver<()>) {
+    /// A primary that sends every request it gets on the channel.
+    fn listening(dir: &Path) -> (Instance, mpsc::Receiver<Request>) {
         let (tx, rx) = mpsc::channel();
         let mut instance = primary(dir);
         instance
-            .listen(move || {
-                let _ = tx.send(());
+            .listen(move |request| {
+                let _ = tx.send(request);
             })
             .unwrap();
         (instance, rx)
@@ -461,7 +490,7 @@ mod tests {
     fn the_second_launch_activates_the_first_and_does_not_become_primary() {
         let dir = tempfile::tempdir().unwrap();
         let (first, activations) = listening(dir.path());
-        let second = acquire_with(dir.path(), None, Duration::from_secs(5)).unwrap();
+        let second = acquire_with(dir.path(), None, Duration::from_secs(5), None).unwrap();
         assert!(matches!(second, Acquired::Activated), "got {second:?}");
         activations
             .recv_timeout(Duration::from_secs(5))
@@ -495,12 +524,12 @@ mod tests {
     fn listening_twice_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let (mut instance, _rx) = listening(dir.path());
-        let err = instance.listen(|| {}).unwrap_err();
+        let err = instance.listen(|_| {}).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
     }
 
     #[test]
-    fn a_line_other_than_activate_does_not_call_back() {
+    fn a_line_that_is_no_request_does_not_call_back() {
         let dir = tempfile::tempdir().unwrap();
         let (instance, activations) = listening(dir.path());
         send(&instance, b"hello\n");
@@ -508,7 +537,7 @@ mod tests {
         send(&instance, b"ACTIVATE\n");
         // Longer than a line may be, with `activate` first: dropped.
         let mut long = b"activate".to_vec();
-        long.extend_from_slice(&[b' '; 200]);
+        long.resize(MAX_LINE, b' ');
         send(&instance, &long);
         send(&instance, b"");
         // One connection is served at a time, in order: when this one is seen, the others were
@@ -527,19 +556,61 @@ mod tests {
     }
 
     #[test]
-    fn what_counts_as_the_activate_line() {
-        assert!(is_activate(b"activate\n"));
-        assert!(is_activate(b"activate"));
-        assert!(is_activate(b"  activate \r\n"));
-        assert!(is_activate(b"activate\nmore"));
-        assert!(!is_activate(b""));
-        assert!(!is_activate(b"\n"));
-        assert!(!is_activate(b"activat\n"));
-        assert!(!is_activate(b"Activate\n"));
-        assert!(!is_activate(b"hello\nactivate\n"));
+    fn what_counts_as_a_request() {
+        let open = |url: &str| Some(Request::Open(url.into()));
+        assert_eq!(parse_request(b"activate\n"), Some(Request::Activate));
+        assert_eq!(parse_request(b"activate"), Some(Request::Activate));
+        assert_eq!(parse_request(b"  activate \r\n"), Some(Request::Activate));
+        assert_eq!(parse_request(b"activate\nmore"), Some(Request::Activate));
+        assert_eq!(parse_request(b""), None);
+        assert_eq!(parse_request(b"\n"), None);
+        assert_eq!(parse_request(b"activat\n"), None);
+        assert_eq!(parse_request(b"Activate\n"), None);
+        assert_eq!(parse_request(b"hello\nactivate\n"), None);
         let mut long = b"activate".to_vec();
         long.resize(MAX_LINE, b' ');
-        assert!(!is_activate(&long));
+        assert_eq!(parse_request(&long), None);
+        assert_eq!(
+            parse_request(b"open msteams:/l/chat/0/0\n"),
+            open("msteams:/l/chat/0/0")
+        );
+        assert_eq!(
+            parse_request(b"open  https://teams.microsoft.com/meet/1?p=a \r\n"),
+            open("https://teams.microsoft.com/meet/1?p=a")
+        );
+        assert_eq!(parse_request(b"open x"), open("x"));
+        // No URL, a control character in it, or the verb alone.
+        assert_eq!(parse_request(b"open \n"), None);
+        assert_eq!(parse_request(b"open\n"), None);
+        assert_eq!(parse_request(b"open a\x1b[31mb\n"), None);
+        assert_eq!(parse_request(b"OPEN x\n"), None);
+        assert_eq!(parse_request(b"open \xff\xfe\n"), None);
+        // A long link still fits; one past the line does not.
+        let mut link = b"open https://teams.microsoft.com/l/meetup-join/".to_vec();
+        link.resize(MAX_LINE - 1, b'a');
+        assert!(matches!(parse_request(&link), Some(Request::Open(_))));
+        link.resize(MAX_LINE, b'a');
+        assert_eq!(parse_request(&link), None);
+    }
+
+    #[test]
+    fn a_second_launch_with_a_link_hands_it_to_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, requests) = listening(dir.path());
+        let url = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0?context=%7b%22Tid%22%3a%22t%22%7d";
+        let second = acquire_with(dir.path(), None, Duration::from_secs(5), Some(url)).unwrap();
+        assert!(matches!(second, Acquired::Activated), "got {second:?}");
+        assert_eq!(
+            requests.recv_timeout(Duration::from_secs(5)).unwrap(),
+            Request::Open(url.into())
+        );
+        // A launch without one still only activates.
+        acquire_with(dir.path(), None, Duration::from_secs(5), None).unwrap();
+        assert_eq!(
+            requests.recv_timeout(Duration::from_secs(5)).unwrap(),
+            Request::Activate
+        );
+        first.release();
     }
 
     #[test]
@@ -548,7 +619,7 @@ mod tests {
         // The lock, but no listener: the window of a process that is still starting.
         let _first = primary(dir.path());
         let started = Instant::now();
-        let err = acquire_with(dir.path(), None, Duration::from_millis(250)).unwrap_err();
+        let err = acquire_with(dir.path(), None, Duration::from_millis(250), None).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
         assert!(started.elapsed() >= Duration::from_millis(250));
     }
@@ -562,7 +633,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(300));
             old.release();
         });
-        let got = acquire_with(dir.path(), None, Duration::from_secs(10)).unwrap();
+        let got = acquire_with(dir.path(), None, Duration::from_secs(10), None).unwrap();
         assert!(matches!(got, Acquired::Primary(_)), "got {got:?}");
         leaving.join().unwrap();
     }
@@ -575,13 +646,13 @@ mod tests {
         let starting = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(300));
             first
-                .listen(move || {
-                    let _ = tx.send(());
+                .listen(move |request| {
+                    let _ = tx.send(request);
                 })
                 .unwrap();
             first
         });
-        let second = acquire_with(dir.path(), None, Duration::from_secs(10)).unwrap();
+        let second = acquire_with(dir.path(), None, Duration::from_secs(10), None).unwrap();
         assert!(matches!(second, Acquired::Activated), "got {second:?}");
         rx.recv_timeout(Duration::from_secs(5)).unwrap();
         starting.join().unwrap().release();
@@ -624,7 +695,7 @@ mod tests {
             assert!(stale.exists());
             let (first, activations) = listening(dir.path());
             // Binding over the stale file would have failed with `AddrInUse`.
-            let second = acquire_with(dir.path(), None, Duration::from_secs(5)).unwrap();
+            let second = acquire_with(dir.path(), None, Duration::from_secs(5), None).unwrap();
             assert!(matches!(second, Acquired::Activated), "got {second:?}");
             activations.recv_timeout(Duration::from_secs(5)).unwrap();
             first.release();
@@ -648,11 +719,11 @@ mod tests {
         fn the_socket_lives_in_the_runtime_folder_when_there_is_one() {
             let (data, runtime) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
             let Acquired::Primary(mut instance) =
-                acquire_with(data.path(), Some(runtime.path()), Duration::ZERO).unwrap()
+                acquire_with(data.path(), Some(runtime.path()), Duration::ZERO, None).unwrap()
             else {
                 panic!("expected the primary instance");
             };
-            instance.listen(|| {}).unwrap();
+            instance.listen(|_| {}).unwrap();
             let socket = instance.endpoint.0.clone();
             assert_eq!(socket.parent(), Some(runtime.path()));
             let name = socket.file_name().unwrap().to_string_lossy().into_owned();
@@ -662,8 +733,13 @@ mod tests {
             );
             assert!(!data.path().join("instance.sock").exists());
             // A launch that finds the same folders reaches it.
-            let second =
-                acquire_with(data.path(), Some(runtime.path()), Duration::from_secs(5)).unwrap();
+            let second = acquire_with(
+                data.path(),
+                Some(runtime.path()),
+                Duration::from_secs(5),
+                None,
+            )
+            .unwrap();
             assert!(matches!(second, Acquired::Activated), "got {second:?}");
             instance.release();
             assert!(!socket.exists());

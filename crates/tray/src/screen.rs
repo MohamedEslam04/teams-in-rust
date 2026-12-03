@@ -13,7 +13,10 @@ pub async fn screen_locked() -> Option<bool> {
 /// such service (the caller then assumes the user is present).
 #[cfg(target_os = "linux")]
 pub async fn screen_locked() -> Option<bool> {
-    let conn = zbus::Connection::session().await.ok()?;
+    let conn = zbus::Connection::session()
+        .await
+        .inspect_err(|err| tracing::debug!(%err, "screen: no session bus, assuming unlocked"))
+        .ok()?;
     let reply = conn
         .call_method(
             Some("org.freedesktop.ScreenSaver"),
@@ -23,6 +26,15 @@ pub async fn screen_locked() -> Option<bool> {
             &(),
         )
         .await
+        .inspect_err(
+            |err| tracing::debug!(%err, "screen: ScreenSaver.GetActive failed, assuming unlocked"),
+        )
         .ok()?;
-    reply.body().deserialize::<bool>().ok()
+    reply
+        .body()
+        .deserialize::<bool>()
+        .inspect_err(
+            |err| tracing::warn!(%err, "screen: ScreenSaver.GetActive answered an unexpected type"),
+        )
+        .ok()
 }

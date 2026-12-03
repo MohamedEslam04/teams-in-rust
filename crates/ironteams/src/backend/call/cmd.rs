@@ -50,6 +50,10 @@ pub enum CallCmd {
     DismissError,
     /// More › Language and speech › Show live captions.
     Captions(bool),
+    /// More › Language and speech › Spoken language (a `caption_language::SPOKEN` code).
+    CaptionLanguage(&'static str),
+    /// More › Language and speech › Translate captions to (`None`: don't translate).
+    CaptionTranslation(Option<&'static str>),
     /// More › Record and transcribe › Start/Stop recording.
     Recording(bool),
     /// More › Record and transcribe › Start/Stop transcription.
@@ -65,6 +69,8 @@ pub enum CallCmd {
     Admit(String),
     /// The People panel's "Admit all".
     AdmitAll,
+    /// An organizer or presenter control (`mod-*`: [`Moderate::parse`]).
+    Moderate(Moderate),
     /// The People panel opened.
     PeopleOpen,
     /// The People panel's search box changed: its sections show the names that contain the text.
@@ -90,6 +96,9 @@ impl CallCmd {
     pub fn parse(name: &str, arg: &str) -> Option<CallCmd> {
         if name.starts_with("fx-") {
             return video_fx::FxCmd::parse(name, arg).map(CallCmd::Fx);
+        }
+        if name.starts_with("mod-") {
+            return Moderate::parse(name, arg).map(CallCmd::Moderate);
         }
         Some(match name {
             "join-chat" if is_meeting_chat(arg) => CallCmd::JoinChat(arg.into()),
@@ -125,6 +134,12 @@ impl CallCmd {
             "rejoin" => CallCmd::Rejoin,
             "dismiss-error" => CallCmd::DismissError,
             "captions" => CallCmd::Captions(arg == "on"),
+            "caption-language" => {
+                CallCmd::CaptionLanguage(caption_language::spoken_code(arg.parse().ok()?)?)
+            }
+            "caption-translation" => {
+                CallCmd::CaptionTranslation(caption_language::translation_code(arg.parse().ok()?)?)
+            }
             "recording" => CallCmd::Recording(arg == "start"),
             "transcription" => CallCmd::Transcription(arg == "start"),
             "dismiss-notice" => CallCmd::DismissNotice,

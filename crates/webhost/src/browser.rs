@@ -152,10 +152,16 @@ pub struct Sources<'a> {
 /// and detection goes on.
 pub fn resolve(src: &Sources<'_>) -> Option<PathBuf> {
     if let Some(p) = src.explicit {
+        if !is_executable(p) {
+            tracing::warn!(path = %p.display(), "webhost: the browser asked for is not an executable file");
+        }
         return is_executable(p).then(|| p.to_path_buf());
     }
     if let Some(p) = src.env.filter(|p| !p.is_empty()) {
         let p = PathBuf::from(p);
+        if !is_executable(&p) {
+            tracing::warn!(path = %p.display(), "webhost: IRONTEAMS_BROWSER is not an executable file");
+        }
         return is_executable(&p).then_some(p);
     }
     if let Some(p) = src.saved.filter(|p| !p.as_os_str().is_empty()) {
@@ -184,13 +190,21 @@ pub fn find_browser_saved(explicit: Option<&Path>, saved: Option<&Path>) -> Opti
     let env = compat::var_os(BROWSER_ENV);
     let path_var = std::env::var_os("PATH");
     let installed = installed_browsers();
-    resolve(&Sources {
+    let found = resolve(&Sources {
         explicit,
         env: env.as_deref(),
         saved,
         path_var: path_var.as_deref(),
         installed: &installed,
-    })
+    });
+    match &found {
+        Some(p) => tracing::debug!(
+            browser = %p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            "webhost: browser found"
+        ),
+        None => tracing::debug!("webhost: no browser found"),
+    }
+    found
 }
 
 /// The program to run for a path the user picked in a file dialog: the file itself, or for a
@@ -280,8 +294,14 @@ pub(crate) fn signal_group(pgid: u32, stop: Stop) {
         Stop::Kill => libc::SIGKILL,
     };
     // SAFETY: killpg only sends a signal; a stale group id makes it fail with ESRCH.
-    unsafe {
-        libc::killpg(pgid as libc::pid_t, signal);
+    let sent = unsafe { libc::killpg(pgid as libc::pid_t, signal) };
+    if sent != 0 {
+        // Normal when the browser had already exited.
+        tracing::debug!(
+            ?stop,
+            err = %std::io::Error::last_os_error(),
+            "webhost: signalling the browser's process group failed"
+        );
     }
 }
 

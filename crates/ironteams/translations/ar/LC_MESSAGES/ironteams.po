@@ -1879,6 +1879,18 @@ msgstr "إظهار الطوابع الزمنية"
 msgid "Chats and channels together"
 msgstr "الدردشات والقنوات معًا"
 
+msgid "Show Muted section"
+msgstr "إظهار قسم المكتومة"
+
+msgid "Muted chats move to a Muted section instead of staying among your chats. Saved in your Teams account, so Teams shows the same."
+msgstr "تنتقل الدردشات المكتومة إلى قسم المكتومة بدل أن تبقى بين دردشاتك. يُحفظ في حساب Teams، فيظهر نفسه في Teams."
+
+msgid "Show Meeting chats section"
+msgstr "إظهار قسم دردشات الاجتماعات"
+
+msgid "Meeting chats get a section of their own instead of staying among your chats. Saved in your Teams account, so Teams shows the same."
+msgstr "تحصل دردشات الاجتماعات على قسم خاص بها بدل أن تبقى بين دردشاتك. يُحفظ في حساب Teams، فيظهر نفسه في Teams."
+
 msgid "Quick views"
 msgstr "عروض سريعة"
 
@@ -3136,3 +3148,107 @@ msgstr "فشل التحديث"
 
 msgid "Downloading IronTeams {}"
 msgstr "جارٍ تنزيل IronTeams {}"
+
+msgid "My out of office"
+msgstr "غيابي عن المكتب"
+
+msgid "My out of office message"
+msgstr "رسالة غيابي عن المكتب"
+
+msgid "Out of office unavailable"
+msgstr "الغياب عن المكتب غير متاح"
+
+msgid "Schedule out of office"
+msgstr "جدولة الغياب عن المكتب"
+
+msgid "Turn on automatic replies"
+msgstr "تشغيل الردود التلقائية"
+
+msgid "Send replies only during a time period"
+msgstr "إرسال الردود خلال فترة زمنية فقط"
+
+msgid "End"
+msgstr "النهاية"
+
+msgid "Reply to people in my organization"
+msgstr "الرد على الأشخاص داخل مؤسستي"
+
+msgid "Also reply to people outside my organization"
+msgstr "الرد أيضًا على الأشخاص خارج مؤسستي"
+
+msgid "No one"
+msgstr "لا أحد"
+
+msgid "My contacts only"
+msgstr "جهات اتصالي فقط"
+
+msgid "Everyone"
+msgstr "الجميع"
+
+msgid "Reply outside my organization"
+msgstr "الرد خارج مؤسستي"
+
+msgid "Reply to people outside my organization"
+msgstr "الرد على الأشخاص خارج مؤسستي"
+
+msgid "Out of office error"
+msgstr "خطأ في الغياب عن المكتب"
+
+msgid "Save out of office"
+msgstr "حفظ الغياب عن المكتب"
+
+msgid "Automatic replies with a start, an end and a message are an Outlook mailbox setting. The editor opens in your profile menu."
+msgstr "الردود التلقائية بتاريخ بداية ونهاية ورسالة هي إعداد في صندوق بريد Outlook. يفتح المحرر في قائمة ملفك الشخصي."
+
+# The Meeting options dialog (the calendar's event peek).
+
+msgid "Meeting options"
+msgstr "خيارات الاجتماع"
+
+msgid "Loading the meeting options..."
+msgstr "جارٍ تحميل خيارات الاجتماع..."
+
+msgid "Error: {}"
+msgstr "خطأ: {}"
+
+msgid "Only the organizer can change these options."
+msgstr "المنظّم فقط يمكنه تغيير هذه الخيارات."
+
+msgid "Who can bypass the lobby"
+msgstr "من يمكنه تجاوز بهو الانتظار"
+
+msgid "People in my org and trusted orgs"
+msgstr "الأشخاص في مؤسستي والمؤسسات الموثوقة"
+
+msgid "People in my org"
+msgstr "الأشخاص في مؤسستي"
+
+msgid "People in my org, no guests"
+msgstr "الأشخاص في مؤسستي، بدون ضيوف"
+
+msgid "People I invite"
+msgstr "الأشخاص الذين أدعوهم"
+
+msgid "Only me"
+msgstr "أنا فقط"
+
+msgid "Who can present"
+msgstr "من يمكنه التقديم"
+
+msgid "In-meeting only"
+msgstr "أثناء الاجتماع فقط"
+
+msgid "Allow mic for attendees"
+msgstr "السماح بالميكروفون للحاضرين"
+
+msgid "Allow camera for attendees"
+msgstr "السماح بالكاميرا للحاضرين"
+
+msgid "Allow reactions"
+msgstr "السماح بردود الفعل"
+
+msgid "Record automatically"
+msgstr "التسجيل تلقائيًا"
+
+msgid "Saving..."
+msgstr "جارٍ الحفظ..."

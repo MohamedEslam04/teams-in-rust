@@ -303,6 +303,7 @@ impl Call {
     /// meeting. A 1:1 call is told by the run loop's re-offer ([`Call::sync_reoffer`]), one at a
     /// time.
     pub(super) async fn tell_share(&mut self, sending: bool, sink: &EventSink) {
+        tracing::info!(sending, meeting = self.meeting, "own screen share");
         if !self.meeting {
             if !sending {
                 share::leave_session(&self.ngc, &self.s, &mut self.share).await;

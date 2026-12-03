@@ -98,6 +98,7 @@ impl Playback {
             self.playing = false;
             self.ended = true;
             self.idle_since = Some(Instant::now());
+            tracing::debug!("voice: playback reached the end of the clip");
         }
     }
 
@@ -256,6 +257,7 @@ impl StreamThread {
                 // meanwhile either sees the stream gone and reopens it, or keeps it.
                 let playback = locked(&shared);
                 if playback.idle_for().is_some_and(|idle| idle >= IDLE_CLOSE) {
+                    tracing::debug!("voice: output stream released after being idle");
                     still_open.store(false, Ordering::Release);
                     break;
                 }
@@ -273,7 +275,10 @@ impl StreamThread {
                 let _ = thread.join();
                 Err(e)
             }
-            Err(_) => Err(Error::Audio("the playback thread ended".into())),
+            Err(_) => {
+                tracing::warn!("voice: the playback thread ended before it reported");
+                Err(Error::Audio("the playback thread ended".into()))
+            }
         }
     }
 
@@ -323,33 +328,54 @@ impl Player {
     /// Play `clip` from `from` at `speed` (1.0, 1.5 or 2.0 without changing the pitch).
     /// Whatever played before stops. `key` names the message in [`PlayerState`].
     pub fn play(&mut self, key: &str, clip: Arc<Clip>, from: Duration, speed: f32) -> Result<()> {
+        let duration_ms = clip.duration().as_millis() as u64;
         locked(&self.shared).load(key, clip, from, speed);
-        self.ensure_stream().inspect_err(|_| self.stop())
+        self.ensure_stream()
+            .inspect(|_| {
+                tracing::info!(
+                    duration_ms,
+                    from_ms = from.as_millis() as u64,
+                    speed,
+                    "voice: playback started"
+                );
+            })
+            .inspect_err(|err| {
+                tracing::warn!(%err, duration_ms, "voice: playback failed to start");
+                self.stop();
+            })
     }
 
     pub fn pause(&mut self) {
         locked(&self.shared).pause();
+        tracing::debug!("voice: playback paused");
     }
 
     /// Continue, or play again from the start when the message had ended. Reopens the sound
     /// device if it was released while paused.
     pub fn resume(&mut self) -> Result<()> {
         locked(&self.shared).resume();
-        self.ensure_stream().inspect_err(|_| self.pause())
+        tracing::debug!("voice: playback resumed");
+        self.ensure_stream().inspect_err(|err| {
+            tracing::warn!(%err, "voice: playback failed to resume");
+            self.pause();
+        })
     }
 
     /// Jump to `position` (past the end counts as the end), keeping playing or paused as it was.
     pub fn seek(&mut self, position: Duration) {
         locked(&self.shared).seek(position);
+        tracing::debug!(to_ms = position.as_millis() as u64, "voice: playback seek");
     }
 
     /// Change the speed from now on: 1.0, 1.5 or 2.0.
     pub fn set_speed(&mut self, speed: f32) {
         locked(&self.shared).set_speed(speed);
+        tracing::debug!(speed, "voice: playback speed changed");
     }
 
     /// Stop, forget the message and release the sound device.
     pub fn stop(&mut self) {
+        tracing::debug!("voice: playback stopped");
         locked(&self.shared).clear();
         if let Some(stream) = self.stream.take() {
             stream.close();
@@ -368,6 +394,7 @@ impl Player {
         if let Some(old) = self.stream.take() {
             old.close();
         }
+        tracing::debug!("voice: opening the output stream");
         self.stream = Some(StreamThread::start(
             self.output_device.clone(),
             self.shared.clone(),

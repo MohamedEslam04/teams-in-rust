@@ -64,6 +64,7 @@ Files:
 - `[misc.rs:saved]` pub(super) fn(&AppWindow, anyhow::Result<()>); notice 'Saved.' or error
 - `[push.rs:UiHandle::settings_server]` pub fn(&self, ServerData); stores into ctl().server, push_server + push_accounts
 - `[misc.rs:request_load]` pub(super) fn(&mut Ctl, force:bool); sends SettingsCmd::Load, throttled to 60 s
+- `[push.rs:UiHandle::settings_oof_done]` pub fn(&self, Result<(), String>); the out of office editor closes on Ok, stays open with the error on Err; `push_oof` fills the card (`me-oof`, `me-oof-note`) and, with the editor closed, its fields from `ServerData.oof`; command `oof-save` builds an `OofForm` from the `oof-*` store properties
 - `[push.rs:UiHandle::settings_status_failed]` pub fn(&self, String); restores prior status display and shows banner
 - `[misc.rs:list_devices]` pub(super) fn(&AppWindow,&Shared); enumerates devices once (thread when background)
 - `[updates.rs:check_updates]` pub(super) fn(&AppWindow, &mut Ctl, force: bool); starts an update-notice check (thread when env.background, else inline)

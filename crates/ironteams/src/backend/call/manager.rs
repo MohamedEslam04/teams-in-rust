@@ -63,6 +63,7 @@ impl CallManager {
             shared: Arc::new_cyclic(|_me| Shared {
                 model: Mutex::new(CallModel {
                     my_name,
+                    caption_prefs: caption_language::CaptionPrefs::saved(),
                     ..Default::default()
                 }),
                 handle: Mutex::new(None),
@@ -267,6 +268,23 @@ impl CallManager {
         self.shared.push_fx();
     }
 
+    /// The chat of the call that runs (a meeting's, a group call's group chat or the 1:1 chat)
+    /// and when we joined it (unix ms; now while still joining); `None` when no call runs or it
+    /// has no chat. The call window's chat panel and its Chat button badge follow it.
+    pub fn running_chat(&self) -> Option<(String, i64)> {
+        let m = self.shared.model.lock().unwrap();
+        if !m.phase.active() || m.chat_id.is_empty() {
+            return None;
+        }
+        let ago = m.connected_at.map_or(0, |t| {
+            i64::try_from(t.elapsed().as_millis()).unwrap_or(i64::MAX)
+        });
+        Some((
+            m.chat_id.clone(),
+            chrono::Utc::now().timestamp_millis().saturating_sub(ago),
+        ))
+    }
+
     /// Pre-join "Join now".
     pub fn join_now(&self) {
         let Some((target, opts)) = self.shared.model.lock().unwrap().joining() else {
@@ -287,6 +305,8 @@ impl CallManager {
     /// Runs a call window command.
     pub fn command(&self, c: CallCmd) {
         let now = Instant::now();
+        // Sent before `control` (the captions' languages go before the captions start).
+        let mut before: Vec<Control> = Vec::new();
         let control = {
             let mut m = self.shared.model.lock().unwrap();
             match c {
@@ -370,11 +390,21 @@ impl CallManager {
                 }
                 CallCmd::Captions(on) => {
                     let active = m.phase.active();
-                    (active && m.set_captions(on)).then_some(Control::Captions(on))
+                    let changed = active && m.set_captions(on);
+                    if changed && on {
+                        before = m.caption_language_controls();
+                    }
+                    changed.then_some(Control::Captions(on))
                 }
+                CallCmd::CaptionLanguage(code) => m.pick_caption_language(code),
+                CallCmd::CaptionTranslation(code) => m.pick_caption_translation(code),
                 CallCmd::Recording(start) => m.phase.active().then_some(Control::Recording(start)),
                 CallCmd::Transcription(start) => {
-                    m.phase.active().then_some(Control::Transcription(start))
+                    let active = m.phase.active();
+                    if active && start {
+                        m.started_transcription = true;
+                    }
+                    active.then_some(Control::Transcription(start))
                 }
                 CallCmd::DismissNotice => {
                     m.notice.clear();
@@ -391,6 +421,7 @@ impl CallManager {
                 CallCmd::Control(a) => m.remote_control(a),
                 CallCmd::Admit(mri) => m.admit(&mri),
                 CallCmd::AdmitAll => m.admit_all(),
+                CallCmd::Moderate(a) => m.moderate(a),
                 CallCmd::PeopleOpen => {
                     m.people_opened();
                     None
@@ -449,6 +480,9 @@ impl CallManager {
                 }
             }
         };
+        for c in before {
+            self.shared.control(c);
+        }
         match control {
             Some(Control::Leave) => {
                 // The handle goes first, so a driver reporting the end finds the call gone.

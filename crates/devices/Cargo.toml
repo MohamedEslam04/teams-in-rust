@@ -21,6 +21,7 @@ cpal = { version = "0.18.2", optional = true }
 serde_json = { version = "1.0.154", optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
 thiserror = "2.0.21"
+tracing = "0.1.44"
 
 # V4L2 ioctls (`cameras`).
 [target.'cfg(target_os = "linux")'.dependencies]

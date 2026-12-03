@@ -208,6 +208,7 @@ impl Engine {
         if d.messages {
             self.render_popout();
             self.render_split();
+            self.render_call_chat();
         }
         // A second chat's header follows its photo and its person's presence too.
         if d.header || d.chats || d.messages {
@@ -710,14 +711,16 @@ impl Engine {
             rows.retain(|r| r.kind == ConvKind::Meeting);
         }
         let rows = super::remind::filter_snoozed(rows, |r| r.id.as_str(), &snoozed, now);
-        // The whole list gathers meeting chats in their own section, and leaves out those nobody
-        // wrote in. The Meeting chats filter and search list every one of them among the chats.
+        // The whole list gathers muted chats and meeting chats in sections of their own (when the
+        // account has those on), and leaves out the meeting chats nobody wrote in. The filters
+        // and search list every one of them among the chats.
         let listing = search.trim().is_empty();
-        let meetings_apart = listing && matches!(filter.as_str(), "all" | "chats");
+        let sections_apart = listing && matches!(filter.as_str(), "all" | "chats");
         let hide_empty_meetings = listing && filter != "meetings";
         let mut fav = vec![];
         let mut main = vec![];
         let mut meetings = vec![];
+        let mut muted = vec![];
         let mut chans = vec![];
         let mut by_section: HashMap<String, Vec<ChatData>> = HashMap::new();
         // The last message time of each chat, for the sections' sort order.
@@ -851,12 +854,14 @@ impl Engine {
                     })
                     .unwrap_or_default(),
                 channel: r.kind == ConvKind::Channel,
-                section: match &placement {
-                    super::lists::Placement::Favorites => "favorites",
-                    _ if r.kind == ConvKind::Channel && !ov.combined() => "channels",
-                    _ if r.kind == ConvKind::Meeting && meetings_apart => "meetings",
-                    _ => "chats",
-                },
+                section: super::lists::fixed_section(
+                    r.kind,
+                    placement == super::lists::Placement::Favorites,
+                    ov.is_muted(&r.id),
+                    ov.combined(),
+                    sections_apart,
+                    |s| ov.section_on(s),
+                ),
                 kind: match r.kind {
                     ConvKind::OneOnOne => "chat",
                     ConvKind::Notes => "notes",
@@ -881,6 +886,7 @@ impl Engine {
                 "favorites" => fav.push(data),
                 "channels" => chans.push(data),
                 "meetings" => meetings.push(data),
+                "muted" => muted.push(data),
                 _ => main.push(data),
             }
         }
@@ -888,8 +894,10 @@ impl Engine {
         super::lists::sort_chats(&mut fav, ov.sort_of("favorites"), &activity);
         super::lists::sort_chats(&mut main, ov.sort_of("chats"), &activity);
         super::lists::sort_chats(&mut chans, ov.sort_of("channels"), &activity);
-        // The Meetings section's rows end the main list (see `UiHandle::chats`).
+        // The Meetings section's rows end the main list, then the Muted section's (see
+        // `UiHandle::chats`).
         main.extend(meetings);
+        main.extend(muted);
         let shown = fav.len() + main.len() + chans.len();
         self.ui.chats(fav, main, chans);
         self.want_standing(partners);

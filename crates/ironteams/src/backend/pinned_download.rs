@@ -219,8 +219,9 @@ pub(crate) async fn download(
     if have > 0 {
         request = request.header(reqwest::header::RANGE, format!("bytes={have}-"));
     }
+    let mut rq = teams_proto::reqlog::Req::begin_str(&reqwest::Method::GET, pin.url, 1);
     let mut reply = tokio::select! {
-        sent = request.send() => sent.map_err(network)?,
+        sent = rq.send(request) => sent.map_err(network)?,
         () = cancelled(cancel) => return Err(DownloadError::Cancelled),
     };
     let status = reply.status().as_u16();
@@ -267,6 +268,7 @@ pub(crate) async fn download(
         tracing::warn!(got, "download cut short");
         return Err(DownloadError::Network);
     }
+    rq.done(Some(got as usize));
     file.sync_all().map_err(disk)?;
     drop(file);
     finish(pin, hasher, &part, dest)

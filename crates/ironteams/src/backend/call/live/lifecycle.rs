@@ -98,13 +98,20 @@ impl Call {
             Control::VideoView(view) => {
                 self.video.set_view(view);
             }
-            Control::Captions(_) | Control::Recording(_) | Control::Transcription(_) => {
+            Control::Captions(_)
+            | Control::CaptionLanguage { .. }
+            | Control::CaptionTranslation(_)
+            | Control::Recording(_)
+            | Control::Transcription(_) => {
                 self.bots.ask(&c);
                 self.step_bots(sink).await;
             }
             // Our side goes silent at once; the re-offer goes from the run loop, one at a time
             // ([`Call::sync_reoffer`]), once the media is not moving to a new session.
-            Control::Hold(on) => audio.held.store(on, Ordering::Relaxed),
+            Control::Hold(on) => {
+                tracing::info!(on, "hold");
+                audio.held.store(on, Ordering::Relaxed);
+            }
             Control::Sound(off) => calling::audio::set_output_off(off),
             Control::AddPerson { mri, name, thread } => {
                 if let Err(e) = self
@@ -126,6 +133,10 @@ impl Call {
                     .map(|p| (p.mri.clone(), p.display_name.clone()))
                     .collect();
                 self.admit(&waiting, sink).await;
+            }
+            // End meeting is the run loop's: the call is over once it went.
+            Control::Moderate(m) => {
+                self.moderate(m, sink).await;
             }
             Control::Transfer { mri, name } => match self.ngc.transfer(s, links, &mri).await {
                 Ok(()) => self.transferring = Some(name),

@@ -424,7 +424,12 @@ fn command(c: &mut Ctl, w: &AppWindow, name: &str, arg: &str) {
         }
         "visit" => {
             let (view, chat) = arg.split_once('\u{1f}').unwrap_or((arg, ""));
+            let before = c.history.current().map(|p| p.view.clone());
             c.history.visit(view, chat);
+            // The user's trail: a change of page (a chat opened is logged by the command).
+            if c.history.current().map(|p| &p.view) != before.as_ref() {
+                tracing::info!(target: "ironteams::user", view, "user: opened page");
+            }
             show_flags(w, c);
         }
         other => tracing::debug!(command = other, "topbar: unknown command"),

@@ -21,21 +21,49 @@ pub async fn base(client: &Client) -> String {
 /// be on the app service host the client already uses; the answer is returned as JSON (`Null`
 /// when empty), any other status than 2xx is an error.
 pub async fn send(client: &Client, context: &'static str, req: &Request) -> Result<Value> {
-    let (status, text) = client
+    // The URL names apps and teams and can carry a query: the line has the call and the status.
+    let started = std::time::Instant::now();
+    let (status, text) = match client
         .request(
             req.method.clone(),
             &req.url,
             req.body.as_ref(),
             &[("x-ms-client-caller", CALLER)],
         )
-        .await?;
+        .await
+    {
+        Ok(answer) => answer,
+        Err(e) => {
+            tracing::warn!(
+                context,
+                method = %req.method,
+                err = %err_kind(&e),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "apps: change not sent"
+            );
+            return Err(e);
+        }
+    };
+    let elapsed_ms = started.elapsed().as_millis() as u64;
     if !(200..300).contains(&status) {
+        tracing::warn!(context, method = %req.method, status, elapsed_ms, "apps: change refused");
         return Err(Error::status(context, status, &text));
     }
+    tracing::info!(context, method = %req.method, status, elapsed_ms, "apps: change done");
     if text.trim().is_empty() {
         Ok(Value::Null)
     } else {
         Ok(serde_json::from_str(&text)?)
+    }
+}
+
+/// What failed, for a log line: the error kind, never its message.
+pub(crate) fn err_kind(e: &Error) -> &'static str {
+    match e {
+        Error::Status { .. } => "status",
+        Error::Http(_) => "http",
+        Error::Protocol(_) => "protocol",
+        _ => "other",
     }
 }
 

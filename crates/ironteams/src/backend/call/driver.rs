@@ -123,6 +123,12 @@ pub struct CallData {
     pub transcribing: bool,
     pub captions: bool,
     pub caption_lines: Vec<Caption>,
+    /// The captions' spoken language (a `caption_language::SPOKEN` code; empty: unknown) and our
+    /// translation (a `TRANSLATIONS` code; empty: none).
+    pub caption_language: String,
+    pub caption_translation: String,
+    /// We may change the meeting's spoken language now (Teams' rule).
+    pub can_set_caption_language: bool,
     /// Teams' consent notice, shown when recording or transcription starts.
     pub notice: String,
     pub error: String,
@@ -147,6 +153,13 @@ pub struct CallData {
     pub in_lobby: usize,
     /// We may let people in from the lobby (we are not a plain attendee).
     pub can_admit: bool,
+    /// A meeting's presenter or organizer: mute others, remove, deny, spotlight, lower hands
+    /// ([`Moderate::allowed`]).
+    pub can_moderate: bool,
+    /// A meeting's organizer: also lock it, change roles and end it for everyone.
+    pub can_organize: bool,
+    /// The meeting is locked.
+    pub locked: bool,
     pub mics: Vec<String>,
     pub mic: usize,
     /// The chosen microphone's id (`None`: the system default), for the menu's level meter.

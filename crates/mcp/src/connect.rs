@@ -84,7 +84,10 @@ pub fn command_for_install(
 
 /// [`command_for_install`] for the running binary: reads `APPIMAGE` and `FLATPAK_ID`.
 pub fn command_for_this_install() -> CommandChoice {
-    let exe = std::env::current_exe().unwrap_or_else(|_| "ironteams".into());
+    let exe = std::env::current_exe().unwrap_or_else(|err| {
+        tracing::warn!(%err, "mcp: cannot find the running executable, using \"ironteams\"");
+        "ironteams".into()
+    });
     command_for_install(
         &exe,
         std::env::var("APPIMAGE").ok().as_deref(),

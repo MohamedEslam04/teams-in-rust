@@ -29,8 +29,9 @@
 //! - each section states `a=label` and its SSRC as `a=x-ssrc-range:N-N` (Teams drops RTP from
 //!   SSRCs outside the advertised range, mautrix-teams `pkg/teamsmedia/sdp.go`);
 //! - every video line of an offer also states `a=x-signaling-fb:* x-message app send:src
-//!   recv:src,vc`, and a receive-only one the range `1-1` (the web client's meeting join and
-//!   mautrix-teams `writeVideoLine`).
+//!   recv:src,vc` (the web client's meeting join and mautrix-teams `writeVideoLine`), and a
+//!   receive-only one, offered or answered, the range `1-1` (an answer without it:
+//!   `SdpParsingFailure`, live 2026-12-03).
 //!
 //! On the way in, candidates are reduced to what webrtc-rs uses: UDP, component 1 (rtcp-mux makes
 //! the RTCP component redundant), without vendor extras such as `MTURNID`.
@@ -937,9 +938,12 @@ pub fn transport_summary(sdp: &str) -> String {
     )
 }
 
-/// `sdp` with its secrets replaced by `<redacted>`, for a live log of a refused answer: each
-/// `a=ice-pwd` and each SDES key (`inline:<key>` of an `a=crypto` line). Fingerprints, ufrags and
-/// candidates stay: they are what a refusal is read from.
+/// `sdp` for the log file, which goes into problem reports: its secrets and addresses replaced.
+/// `a=ice-pwd`, `a=ice-ufrag` (and a candidate's `ufrag` extension) and the certificate hash of
+/// `a=fingerprint` become `<redacted>` (the hash function stays), each SDES key (`inline:<key>`
+/// of an `a=crypto` line) `inline:<redacted>`, and every IPv4 or IPv6 address (`o=`, `c=`,
+/// `a=rtcp`, a candidate's address and `raddr`) `<ip>`. Everything else stays, ports and
+/// candidate types included: a refused answer is read from the lines, directions and candidates.
 pub fn redacted(sdp: &str) -> String {
     let lines: Vec<String> = sdp
         .lines()
@@ -947,23 +951,90 @@ pub fn redacted(sdp: &str) -> String {
             if line.starts_with("a=ice-pwd:") {
                 return "a=ice-pwd:<redacted>".to_owned();
             }
-            if line.starts_with("a=crypto:") {
-                return line
-                    .split(' ')
-                    .map(|f| {
-                        if f.starts_with("inline:") {
-                            "inline:<redacted>"
-                        } else {
-                            f
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" ");
+            if line.starts_with("a=ice-ufrag:") {
+                return "a=ice-ufrag:<redacted>".to_owned();
             }
-            line.to_owned()
+            if let Some(fingerprint) = line.strip_prefix("a=fingerprint:") {
+                let hash = fingerprint.split(' ').next().unwrap_or("");
+                return format!("a=fingerprint:{hash} <redacted>");
+            }
+            let mut after_ufrag = false;
+            line.split(' ')
+                .map(|f| {
+                    let field = if after_ufrag {
+                        "<redacted>"
+                    } else if f.starts_with("inline:") && line.starts_with("a=crypto:") {
+                        "inline:<redacted>"
+                    } else if f.parse::<std::net::IpAddr>().is_ok() {
+                        "<ip>"
+                    } else {
+                        f
+                    };
+                    after_ufrag = f == "ufrag" && line.starts_with("a=candidate:");
+                    field
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
         })
         .collect();
     join(lines)
+}
+
+/// Each live section of `sdp` as `<mid> <codec>/<codec>...` (the `a=rtpmap` encoding names in
+/// the order the section lists them, each once), sections joined by `, `; a declined section is
+/// `<mid> declined`. The codecs half of a negotiation's log line ([`directions`] is the other).
+pub fn codecs(sdp: &str) -> String {
+    Parsed::new(sdp)
+        .sections
+        .iter()
+        .map(|s| {
+            let mid = s.iter().find_map(|l| attr(l, "mid")).unwrap_or("-");
+            if MediaLine::parse(&s[0]).is_some_and(|m| m.port == "0") {
+                return format!("{mid} declined");
+            }
+            let mut names: Vec<&str> = Vec::new();
+            for name in s
+                .iter()
+                .filter_map(|l| attr(l, "rtpmap"))
+                .filter_map(|m| m.split_whitespace().nth(1))
+                .filter_map(|e| e.split('/').next())
+            {
+                if !names.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+                    names.push(name);
+                }
+            }
+            if names.is_empty() {
+                format!("{mid} -")
+            } else {
+                format!("{mid} {}", names.join("/"))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Logs one SDP negotiation: at info a summary per side ([`directions`], [`codecs`] and
+/// [`transport_summary`]: mids, labels, directions, `x-ssrc-range`s, codecs, candidate kinds; no
+/// address or secret), and at debug both SDPs in full through [`redacted`]. `what` names the
+/// negotiation (`we answered their offer`, `they answered our offer`); `n` counts them per media
+/// session (1 is the first).
+pub fn log_negotiation(what: &str, n: u64, offer: &str, answer: &str) {
+    tracing::info!(
+        n,
+        offer = %directions(offer),
+        answer = %directions(answer),
+        offer_codecs = %codecs(offer),
+        answer_codecs = %codecs(answer),
+        offer_transport = %transport_summary(offer),
+        answer_transport = %transport_summary(answer),
+        "SDP negotiated: {what}"
+    );
+    tracing::debug!(
+        n,
+        offer = ?redacted(offer),
+        answer = ?redacted(answer),
+        "SDP negotiated in full: {what}"
+    );
 }
 
 /// Each section's `a=x-source-streamid` by mid: what a meeting's subscription names as the
@@ -1345,13 +1416,16 @@ fn to_teams(
         if let (false, Some(ssrc)) = (has_range, &ssrc) {
             out.push(format!("a=x-ssrc-range:{ssrc}-{ssrc}"));
         }
+        // As the web client and mautrix-teams offer every video line, and rusty-teams answers a
+        // media server's: a line that sends nothing states the placeholder range `1-1`. A meeting
+        // ring's answer whose receive-only gallery lines stated no range was refused (410/301000
+        // `SdpParsingFailure`, live 2026-12-03); a 1:1 answer's lines all send, so it is as before.
+        if m.kind == "video" && !has_range && ssrc.is_none() {
+            out.push(format!("a=x-ssrc-range:{NO_SSRC_RANGE}"));
+        }
         if offer && m.kind == "video" {
-            // As the web client and mautrix-teams offer every video line: a line that sends
-            // nothing states the placeholder range `1-1`, and each declares the signalling
-            // feedback the media controller drives video with (source requests, `vc`).
-            if !has_range && ssrc.is_none() {
-                out.push(format!("a=x-ssrc-range:{NO_SSRC_RANGE}"));
-            }
+            // Each declares the signalling feedback the media controller drives video with
+            // (source requests, `vc`).
             if !section.iter().any(|l| attr(l, "x-signaling-fb").is_some()) {
                 out.push(VIDEO_SIGNALING_FB.to_owned());
             }

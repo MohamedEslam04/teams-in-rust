@@ -134,17 +134,16 @@ async fn get_latest() -> Result<Release, String> {
         .timeout(TIMEOUT)
         .build()
         .map_err(|e| e.to_string())?;
-    let resp = client
+    let req = client
         .get(LATEST_URL)
-        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json");
+    let mut rq = teams_proto::reqlog::Req::begin_str(&reqwest::Method::GET, LATEST_URL, 1);
+    let resp = rq.send(req).await.map_err(|e| e.to_string())?;
     let status = resp.status();
     if !status.is_success() {
         return Err(format!("HTTP {status}"));
     }
-    let body = resp.text().await.map_err(|e| e.to_string())?;
+    let body = rq.text(resp).await.map_err(|e| e.to_string())?;
     Release::from_json(&body)
 }
 

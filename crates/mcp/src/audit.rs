@@ -96,7 +96,10 @@ impl Audit {
             count: ids.len(),
             hashes: ids.iter().map(|i| hash_id(i)).collect(),
         })
-        .unwrap_or_default()
+        .unwrap_or_else(|err| {
+            tracing::warn!(%err, "mcp: an access log line could not be built");
+            String::new()
+        })
     }
 
     /// Appends an access line. An error means the call must be refused.
@@ -132,7 +135,10 @@ impl Audit {
             message: hash_id(message),
             outcome,
         })
-        .unwrap_or_default()
+        .unwrap_or_else(|err| {
+            tracing::warn!(%err, "mcp: an attachment log line could not be built");
+            String::new()
+        })
     }
 
     /// Appends an attachment line. An error means the call must be refused.
@@ -165,7 +171,10 @@ impl Audit {
             draft,
             outcome,
         })
-        .unwrap_or_default()
+        .unwrap_or_else(|err| {
+            tracing::warn!(%err, "mcp: a write log line could not be built");
+            String::new()
+        })
     }
 
     /// Appends a write line. A log that cannot be written is reported on stderr (the MCP client
@@ -183,6 +192,7 @@ impl Audit {
                 "ironteams mcp: could not write {}: {e}",
                 self.path.display()
             );
+            tracing::warn!(err = %e, "mcp: could not write the write log");
         }
     }
 

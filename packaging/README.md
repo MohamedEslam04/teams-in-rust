@@ -36,6 +36,19 @@ icon under `icons/hicolor/scalable/apps/`) unless it runs in Flatpak or a data d
 files with that marker are ever rewritten (when the AppImage or binary moves). The code is
 `crates/ironteams/src/desktop_entry.rs`.
 
+## Teams links
+
+The desktop file has `Exec=ironteams %u` and `MimeType=x-scheme-handler/msteams;`, so `xdg-open
+msteams:/l/...` (the "Open in app" buttons of the Teams web pages, Outlook, mail clients) starts
+IronTeams with the link, or, when it already runs, hands the link to it over the single-instance
+socket (`crates/ironteams/src/instance.rs`, `teams_link.rs`, `backend/deep_link.rs`). A desktop
+file cannot claim only some https hosts, and claiming `x-scheme-handler/https` would take every web
+link, so `https://teams.microsoft.com/...` links open in the browser unless a launcher or browser
+picker hands them to `ironteams <url>`. The per-user entry written for runs no package installed
+carries the `MimeType` too, except for a build run from a temporary folder. Windows (a registry
+entry in the MSI) and macOS (`CFBundleURLTypes` plus an Apple event handler: a running macOS app gets
+the link as an event, not as a second process) have no registration yet.
+
 ## Native build dependencies
 
 | Need | Why | Fedora | Arch | Freedesktop SDK |

@@ -1,14 +1,16 @@
 # backend/media
 
 ## Overview
-Engine message-menu extras for chat media, including a second chat next to the open one: a pop-out window or the main window's split pane (`extras.rs`). The main media engine is `../media.rs`.
+Engine message-menu extras for chat media, including a second chat next to the open one: a pop-out window, the main window's split pane or the call window's chat panel (`extras.rs`, `call_chat.rs`). The main media engine is `../media.rs`.
 
 Files:
 - `extras.rs`: Engine message-menu extras: second chat in the pop-out window or the split pane (open/render/send/close), Share to Outlook draft, and Report this message (unverified, always refuses). The second chat's message box is the full composer: it sends through `Engine::send_from(Some(conv))` and, while it is the box in use (`Cmd::ComposeTo`), every composer path writes to its chat. `split_conv()` and `popout_conv()` say which chat each shows (dictation follows its box with them).
+- `call_chat.rs`: The call window's chat panel (Teams' in-meeting chat): `MediaCmd::CallChat(conv)` opens the running call's chat (`CallManager::running_chat`; any other chat is ignored) as `Second::Call`, `CallChatClose` closes it and marks what it showed as read; `render_call_chat` (run by `render_dirty` with the messages) renders the panel while open, else counts the Chat button's badge (`UnreadBadge`: messages from others, not events or deleted ones, composed after the join less 5 s or after the newest one the panel showed; the newest unread one once as a toast, `toast_text` cut to 120 characters) over the chat's newest 30 messages, and closes the panel when the call ended or moved to another chat. INFO logs `call chat: panel opened/closed` with the chat id shortened (`short_conv`), never a message's text.
 
 ## Interface
 - `[extras.rs:outlook_draft]` pub(super) fn(sender,place,when,subject,html:&str)->(String,String): HTML-escapes sender/place/when, falls back to "Message from {sender}" for blank subject, prefixes body with a byline paragraph
-- `[extras.rs:Second]` pub(super) enum { PopOut, Split }: where a second chat shows (own window or the main window's split pane)
+- `[extras.rs:Second]` pub(super) enum { PopOut, Split, Call }: where a second chat shows (own window, the main window's split pane, the call window's chat panel)
+- `[call_chat.rs:UnreadBadge]` pub(crate) struct: `watch(conv, joined_ms) -> bool` (a new chat starts over), `seen(rows)`, `count(rows) -> (usize, Option<Arrival>)`; `[call_chat.rs:Engine::render_call_chat]` pub(in crate::backend) fn(self:&Arc<Self>)
 - `[extras.rs:Engine::second_open]` pub(super) async fn(self:&Arc<Self>, conv:&str, to:Second)->anyhow::Result<()>: opens chat in own window or the split pane; channels refused with banner; fetches first page if no local messages and online
 - `[extras.rs:Engine::popout_is_open]` pub(in crate::backend) fn(&self)->bool: true when media.popout is Some
 - `[extras.rs:Engine::render_popout]` pub(in crate::backend) fn(self:&Arc<Self>): pushes newest <=200 stored messages plus queued outbox rows to the pop-out window

@@ -567,7 +567,8 @@ async fn fetch_ams(client: &Client, url: &str) -> Result<FetchedImage> {
             format!("skypetoken_asm={}", tokens.skype.unwrap_or_default()),
         )
         .header("Accept", "image/*");
-    let resp = req.send().await?;
+    let mut rq = crate::reqlog::Req::begin(&reqwest::Method::GET, &parsed, 1);
+    let resp = rq.send(req).await?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(Error::status("image_download", status, ""));
@@ -583,13 +584,13 @@ async fn fetch_ams(client: &Client, url: &str) -> Result<FetchedImage> {
     {
         return Err(too_big(resp.content_length().unwrap_or(0) as usize));
     }
-    let bytes = resp.bytes().await?;
+    let bytes = rq.bytes(resp).await?;
     if bytes.len() > MAX_FULL_IMAGE_BYTES {
         return Err(too_big(bytes.len()));
     }
     Ok(FetchedImage {
         content_type: resolve_content_type(ct.as_deref(), &bytes),
-        bytes: bytes.to_vec(),
+        bytes,
         url: url.to_string(),
     })
 }
@@ -652,13 +653,13 @@ async fn fetch_public(client: &Client, url: &str) -> Result<FetchedImage> {
     if parsed.scheme() != "https" {
         return Err(Error::Protocol("only https images are fetched".into()));
     }
-    let resp = client
+    let mut rq = crate::reqlog::Req::begin(&reqwest::Method::GET, &parsed, 1);
+    let req = client
         .http()
         .get(parsed)
         .header("User-Agent", crate::client_info::USER_AGENT)
-        .header("Accept", "image/*")
-        .send()
-        .await?;
+        .header("Accept", "image/*");
+    let resp = rq.send(req).await?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(Error::status("image_download", status, ""));
@@ -668,13 +669,13 @@ async fn fetch_public(client: &Client, url: &str) -> Result<FetchedImage> {
         .get("content-type")
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
-    let bytes = resp.bytes().await?;
+    let bytes = rq.bytes(resp).await?;
     if bytes.len() > MAX_FULL_IMAGE_BYTES {
         return Err(too_big(bytes.len()));
     }
     Ok(FetchedImage {
         content_type: resolve_content_type(ct.as_deref(), &bytes),
-        bytes: bytes.to_vec(),
+        bytes,
         url: url.to_string(),
     })
 }

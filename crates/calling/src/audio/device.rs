@@ -1,5 +1,6 @@
 //! Real microphone/speaker I/O through cpal (ALSA on Linux; PipeWire serves ALSA clients).
 
+use super::jitter::PlayoutStats;
 use super::latency::device_latency;
 use super::resample::OutputConverter;
 use super::{Frame, FrameSink, FrameSource, InputConverter, JitterBuffer};
@@ -13,10 +14,6 @@ use tokio::sync::mpsc;
 
 /// Frames queued between the capture callback and the consumer: one second.
 const CAPTURE_DEPTH: usize = 50;
-/// Playback starts once this many 20 ms frames are queued.
-const PLAYOUT_PREFILL_FRAMES: usize = 3;
-/// Above this many queued frames the oldest audio is dropped.
-const PLAYOUT_MAX_FRAMES: usize = 10;
 /// How long the microphone may deliver nothing, or the speaker ask for nothing while it is given
 /// audio, before its stream counts as stopped (and silence stands in for the microphone).
 const STALL: Duration = Duration::from_secs(1);
@@ -26,6 +23,8 @@ const STALL: Duration = Duration::from_secs(1);
 const REOPEN_EVERY: Duration = Duration::from_secs(3);
 /// One frame's time: the pace of the silence that stands in for a stopped microphone.
 const FRAME_TIME: Duration = Duration::from_millis(20);
+/// How often a playing speaker logs what its playout buffer went through.
+const PLAYOUT_REPORT_EVERY: Duration = Duration::from_secs(30);
 
 /// The guard of `mutex`, poisoned or not. The playout buffer holds plain samples: a speaker that
 /// played silence for the rest of the call, and a playback task that ended, because a panic once
@@ -306,6 +305,7 @@ pub struct Playback {
     /// The output callbacks so far: a count that stops moving is a stopped stream.
     beats: Arc<AtomicU64>,
     heartbeat: Heartbeat,
+    report: PlayoutReport,
 }
 
 impl Playback {
@@ -341,6 +341,7 @@ impl Playback {
             tap: output.tap,
             beats: output.beats,
             heartbeat: Heartbeat::new(STALL, REOPEN_EVERY, Instant::now()),
+            report: PlayoutReport::new(PLAYOUT_REPORT_EVERY, Instant::now()),
         })
     }
 
@@ -407,8 +408,7 @@ impl Output {
             config.channels
         );
         let frame_len = config.sample_rate as usize / 50 * usize::from(config.channels);
-        *lock(&self.buffer) =
-            JitterBuffer::new(frame_len, PLAYOUT_PREFILL_FRAMES, PLAYOUT_MAX_FRAMES);
+        *lock(&self.buffer) = JitterBuffer::for_playout(frame_len);
         let conv = OutputConverter::new(config.sample_rate, config.channels);
         let tap = self
             .tap
@@ -492,6 +492,100 @@ impl Heartbeat {
 impl Drop for Playback {
     fn drop(&mut self) {
         device_latency().set_output(None);
+        let s = lock(&self.buffer).stats();
+        tracing::info!(
+            underruns = s.underruns,
+            overflows = s.overflows,
+            dropped_ms = s.dropped_ms,
+            prefill_ms = s.prefill_ms,
+            callback_ms = s.callback_ms,
+            "audio playout: speaker closed"
+        );
+    }
+}
+
+/// Whether a count that went from `before` to `now` passed 1, 2, 4, 8...: a log line at each
+/// does not flood the log when the count keeps rising.
+fn passed_power_of_two(before: usize, now: usize) -> bool {
+    now > before && (before == 0 || now.ilog2() > before.ilog2())
+}
+
+/// Logs what the speaker's playout buffer goes through, so a call whose audio clicks shows why:
+/// a warning as underruns (it ran dry and played silence) and overflows (it dropped the oldest
+/// audio) pass 1, 2, 4, 8..., and a summary every `every` with the depths.
+#[derive(Debug)]
+struct PlayoutReport {
+    every: Duration,
+    next: Instant,
+    /// The stats last seen, and those at the last summary.
+    seen: PlayoutStats,
+    summed: PlayoutStats,
+    /// The least queued at a callback since the last summary.
+    lowest_ms: Option<usize>,
+}
+
+impl PlayoutReport {
+    fn new(every: Duration, now: Instant) -> Self {
+        Self {
+            every,
+            next: now + every,
+            seen: PlayoutStats::default(),
+            summed: PlayoutStats::default(),
+            lowest_ms: None,
+        }
+    }
+
+    fn see(&mut self, s: PlayoutStats, now: Instant) {
+        if s.underruns < self.seen.underruns || s.overflows < self.seen.overflows {
+            // The device was opened again, with a new buffer: its counts start over.
+            self.seen = PlayoutStats::default();
+            self.summed = PlayoutStats::default();
+        }
+        // The call's stats count what this playout went through (`crate::diag`).
+        crate::diag::playout(
+            s.underruns.saturating_sub(self.seen.underruns) as u64,
+            s.overflows.saturating_sub(self.seen.overflows) as u64,
+            s.dropped_ms.saturating_sub(self.seen.dropped_ms) as u64,
+        );
+        self.lowest_ms = match (self.lowest_ms, s.lowest_ms) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        if passed_power_of_two(self.seen.underruns, s.underruns) {
+            tracing::warn!(
+                underruns = s.underruns,
+                queued_ms = s.buffered_ms,
+                prefill_ms = s.prefill_ms,
+                callback_ms = s.callback_ms,
+                "audio playout: ran dry, silence until it fills again"
+            );
+        }
+        if passed_power_of_two(self.seen.overflows, s.overflows) {
+            tracing::warn!(
+                overflows = s.overflows,
+                dropped_ms = s.dropped_ms,
+                queued_ms = s.buffered_ms,
+                "audio playout: over its cap, dropped the oldest audio"
+            );
+        }
+        self.seen = s;
+        if now < self.next {
+            return;
+        }
+        self.next = now + self.every;
+        let lowest_ms = self.lowest_ms.take();
+        tracing::info!(
+            underruns = s.underruns.saturating_sub(self.summed.underruns),
+            overflows = s.overflows.saturating_sub(self.summed.overflows),
+            dropped_ms = s.dropped_ms.saturating_sub(self.summed.dropped_ms),
+            queued_ms = s.buffered_ms,
+            lowest_ms = ?lowest_ms,
+            prefill_ms = s.prefill_ms,
+            callback_ms = s.callback_ms,
+            "audio playout: last {:?}",
+            self.every
+        );
+        self.summed = s;
     }
 }
 
@@ -567,7 +661,12 @@ impl FrameSink for Playback {
         }
         let frame = super::volume::scale(frame, super::volume::played_volume());
         let samples = self.conv.convert(&frame);
-        lock(&self.buffer).push(&samples);
+        let stats = {
+            let mut buffer = lock(&self.buffer);
+            buffer.push(&samples);
+            buffer.stats()
+        };
+        self.report.see(stats, Instant::now());
         Ok(())
     }
 }
@@ -640,6 +739,17 @@ mod tests {
             "stopped again: the wait starts"
         );
         assert!(heart.reopen(10, at(9_000)));
+    }
+
+    #[test]
+    fn playout_warnings_come_at_1_2_4_8() {
+        let logged: Vec<usize> = (1..=20)
+            .filter(|&n| passed_power_of_two(n - 1, n))
+            .collect();
+        assert_eq!(logged, [1, 2, 4, 8, 16]);
+        assert!(passed_power_of_two(0, 3), "several at once still log");
+        assert!(!passed_power_of_two(5, 5));
+        assert!(!passed_power_of_two(5, 6));
     }
 
     /// A stand-in for a microphone stream: `frames` frames of ones, then nothing. The sender is

@@ -637,6 +637,30 @@ export component ProfileMenu inherits Rectangle {
                             accessible-value: self.text;
                         }
                     }
+                    // While my automatic replies are on: when, and the reply that goes out.
+                    if SettingsStore.me-oof != "": VerticalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 2px;
+                        Text {
+                            text: SettingsStore.me-oof;
+                            color: Theme.fg-subtle;
+                            font-size: Theme.font-small;
+                            wrap: word-wrap;
+                            accessible-role: text;
+                            accessible-label: @tr("My out of office");
+                            accessible-value: self.text;
+                        }
+                        if SettingsStore.me-oof-note != "": Text {
+                            text: SettingsStore.me-oof-note;
+                            color: Theme.fg-muted;
+                            font-size: Theme.font-small;
+                            wrap: word-wrap;
+                            accessible-role: text;
+                            accessible-label: @tr("My out of office message");
+                            accessible-value: self.text;
+                        }
+                    }
                     // Teams' "Pause notifications >" (the same pause as Settings > Notifications).
                     pause-row := StatusMenuRow {
                         label: SettingsStore.paused ? @tr("Pause notifications ({})", SettingsStore.pause-until != "" ? SettingsStore.pause-until : @tr("paused")) : @tr("Pause notifications");
@@ -720,6 +744,95 @@ export component ProfileMenu inherits Rectangle {
                             spacing: 6px;
                             Button { variant: ButtonVariant.settings; label: @tr("Save message"); clicked => { SettingsStore.command("status-note", note.text); } }
                             Button { variant: ButtonVariant.settings; label: @tr("Clear message"); clicked => { SettingsStore.command("status-note", ""); } }
+                        }
+                    }
+                    // Teams' "Schedule out of office": automatic replies, a setting of the Outlook
+                    // mailbox (Graph mailboxSettings; changing it needs a permission the sign-in may
+                    // not have, which the editor then says).
+                    oof-row := StatusMenuRow {
+                        label: @tr("Schedule out of office");
+                        icon: @image-url("../icons/calendar.svg");
+                        chevron: true;
+                        open: SettingsStore.oof-open;
+                        clicked => { SettingsStore.oof-open = !SettingsStore.oof-open; }
+                    }
+                    if SettingsStore.oof-open: VerticalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: 4px;
+                        spacing: 6px;
+                        if SettingsStore.oof-blocked: Text {
+                            text: SettingsStore.oof-error;
+                            color: Theme.fg-muted;
+                            font-size: Theme.font-small;
+                            wrap: word-wrap;
+                            accessible-role: text;
+                            accessible-label: @tr("Out of office unavailable");
+                            accessible-value: self.text;
+                        }
+                        if !SettingsStore.oof-blocked: VerticalLayout {
+                            spacing: 6px;
+                            Switch { variant: SwitchVariant.settings;
+                                label: @tr("Turn on automatic replies");
+                                checked: SettingsStore.oof-mode != "off";
+                                toggled(on) => { SettingsStore.oof-mode = on ? "on" : "off"; }
+                            }
+                            if SettingsStore.oof-mode != "off": VerticalLayout {
+                                spacing: 6px;
+                                Switch { variant: SwitchVariant.settings;
+                                    label: @tr("Send replies only during a time period");
+                                    checked: SettingsStore.oof-mode == "scheduled";
+                                    toggled(on) => { SettingsStore.oof-mode = on ? "scheduled" : "on"; }
+                                }
+                                if SettingsStore.oof-mode == "scheduled": VerticalLayout {
+                                    spacing: 6px;
+                                    Field { variant: FieldVariant.settings;
+                                        label: @tr("Start");
+                                        placeholder: "2026-12-24 09:00";
+                                        text: SettingsStore.oof-start;
+                                        edited(t) => { SettingsStore.oof-start = t; }
+                                    }
+                                    Field { variant: FieldVariant.settings;
+                                        label: @tr("End");
+                                        placeholder: "2027-01-02 17:30";
+                                        text: SettingsStore.oof-end;
+                                        edited(t) => { SettingsStore.oof-end = t; }
+                                    }
+                                }
+                                Field { variant: FieldVariant.settings;
+                                    multiline: true;
+                                    label: @tr("Reply to people in my organization");
+                                    text: SettingsStore.oof-internal;
+                                    edited(t) => { SettingsStore.oof-internal = t; }
+                                }
+                                Text { text: @tr("Also reply to people outside my organization"); color: Theme.fg-muted; font-size: Theme.font-small; wrap: word-wrap; }
+                                for a in [{v: "none", l: @tr("No one")}, {v: "contacts", l: @tr("My contacts only")}, {v: "all", l: @tr("Everyone")}]: SRadio {
+                                    group: @tr("Reply outside my organization");
+                                    label: a.l;
+                                    checked: SettingsStore.oof-audience == a.v;
+                                    picked => { SettingsStore.oof-audience = a.v; }
+                                }
+                                if SettingsStore.oof-audience != "none": Field { variant: FieldVariant.settings;
+                                    multiline: true;
+                                    label: @tr("Reply to people outside my organization");
+                                    text: SettingsStore.oof-external;
+                                    edited(t) => { SettingsStore.oof-external = t; }
+                                }
+                            }
+                            if SettingsStore.oof-error != "": Text {
+                                text: SettingsStore.oof-error;
+                                color: Theme.danger-text;
+                                font-size: Theme.font-small;
+                                wrap: word-wrap;
+                                accessible-role: text;
+                                accessible-label: @tr("Out of office error");
+                                accessible-value: self.text;
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Button { variant: ButtonVariant.settings; label: @tr("Save out of office"); primary: true; enabled: !SettingsStore.oof-busy; clicked => { SettingsStore.command("oof-save", ""); } }
+                                Button { variant: ButtonVariant.settings; label: @tr("Cancel"); clicked => { SettingsStore.oof-open = false; } }
+                            }
                         }
                     }
                     // Accounts: one click switches (IronTeams starts again on the account, after

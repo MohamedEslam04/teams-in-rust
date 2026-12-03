@@ -15,6 +15,7 @@
 //! - [`history`]: call history from the `48:calllogs` system thread.
 //! - [`emergency`]: emergency short codes IronTeams refuses to dial.
 //! - [`captions`]: live caption text from the media data channel.
+//! - [`diag`]: short ids, roster changes and pipeline counters for the call's log and stats.
 //! - [`voicemail`]: voicemails, which are Exchange mail read through Graph.
 //!
 //! Protocol sources: rusty-teams `crates/calling` and eisbaw/ost `src/calling` (MIT, code may be
@@ -24,6 +25,7 @@
 
 pub mod audio;
 pub mod captions;
+pub mod diag;
 pub mod emergency;
 pub mod error;
 pub mod history;

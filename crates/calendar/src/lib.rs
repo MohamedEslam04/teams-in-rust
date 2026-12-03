@@ -3,6 +3,7 @@
 //! scheduling, rooms, proposals, calendars, sharing, settings, time zones, export).
 
 mod api;
+mod auto_replies;
 mod calendars;
 mod detail;
 mod event;
@@ -21,6 +22,10 @@ mod tz;
 mod write;
 
 pub use api::{Calendar, EventCache, delta_link_expired, delta_url, view_url};
+pub use auto_replies::{
+    AutoReplies, ExternalAudience, ReplyStatus, auto_replies_body, automatic_replies, html_to_text,
+    parse_auto_replies, set_automatic_replies, text_to_html,
+};
 pub use calendars::{
     CALENDAR_COLORS, CalendarGroup, CalendarInfo, PersonView, calendar_groups, calendar_view,
     calendars, calendars_in_group, create_calendar, create_calendar_body, delete_calendar,
@@ -66,7 +71,7 @@ pub use settings::{
 };
 pub use teams_meet::{
     EventType, MeetNow, join_by_id_url, meet_now, meet_now_body, meeting_chat_thread_id,
-    meeting_options_url, parse_meet_now,
+    meeting_options_url, meeting_ref, parse_meet_now,
 };
 pub use tz::{
     CustomZone, Transition, date_time_zone_ms, iana_name, local_to_utc_ms, parse_custom_zone,

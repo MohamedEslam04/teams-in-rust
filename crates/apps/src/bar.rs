@@ -129,7 +129,13 @@ pub async fn installed_apps(client: &Client) -> Result<InstalledApps> {
         Some(&json!([])),
     )
     .await?;
-    Ok(parse_installed(&v))
+    let installed = parse_installed(&v);
+    tracing::debug!(
+        entitlements = installed.entitlements.len(),
+        definitions = installed.definitions.len(),
+        "apps: loaded installed apps"
+    );
+    Ok(installed)
 }
 
 impl InstalledApps {

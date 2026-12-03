@@ -327,6 +327,7 @@ impl Shared {
             }
             let idle = CallModel {
                 my_name: m.my_name.clone(),
+                caption_prefs: m.caption_prefs.clone(),
                 ..Default::default()
             };
             let mut model = std::mem::replace(&mut *m, idle);
@@ -433,6 +434,12 @@ impl Shared {
                     return;
                 }
                 s.push();
+                // The Call health panel and the unstable-network banner, from the media's
+                // latest sample (taken every 2 s).
+                #[cfg(feature = "calls")]
+                s.ui.call_health(super::health::view(
+                    calling::media::stats::latest().as_ref(),
+                ));
             }
         });
     }

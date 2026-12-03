@@ -727,6 +727,115 @@ fn the_status_editor_says_when_the_message_clears() {
 }
 
 #[test]
+fn the_profile_card_shows_my_out_of_office_and_edits_it() {
+    use crate::backend::settings::{Oof, SettingsCmd};
+    use ::calendar::{AutoReplies, ReplyStatus};
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("oof").with_accounts(), Some(tx), false);
+    let app = &ui.app;
+    app.window().set_size(LogicalSize::new(1200., 2600.));
+    press(app, "Profile menu");
+    while rx.try_recv().is_ok() {}
+    let now = teams_proto::time::now_ms();
+    let handle = UiHandle::new(app.as_weak());
+    // The mailbox says replies run now and end tomorrow: the card says so, with the reply.
+    handle.settings_server(ServerData {
+        oof: Oof::Read(AutoReplies {
+            status: ReplyStatus::Scheduled,
+            start_ms: Some(now - 3_600_000),
+            end_ms: Some(now + 86_400_000),
+            internal_message: "Back soon.".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    assert!(value_of(app, "My out of office").starts_with("Out of office until "));
+    assert_eq!(value_of(app, "My out of office message"), "Back soon.");
+    assert_eq!(store(app).get_oof_mode(), "scheduled");
+    assert_eq!(store(app).get_oof_internal(), "Back soon.");
+    assert_eq!(store(app).get_oof_audience(), "all");
+    // The editor starts from the mailbox; turning the replies off and saving sends the setting.
+    press(app, "Schedule out of office");
+    assert!(store(app).get_oof_open());
+    store(app).set_oof_mode("off".into());
+    press(app, "Save out of office");
+    match rx.try_recv() {
+        Ok(Cmd::Settings(SettingsCmd::SetAutoReplies(r))) => {
+            assert_eq!(r.status, ReplyStatus::Disabled);
+            assert_eq!(r.internal_message, "Back soon.");
+        }
+        other => panic!("expected the setting, got {other:?}"),
+    }
+    assert!(store(app).get_oof_busy());
+    // The answer closes the editor and the card reads the mailbox again.
+    handle.settings_oof_done(Ok(()));
+    assert!(!store(app).get_oof_open());
+    assert!(!store(app).get_oof_busy());
+    handle.settings_server(ServerData {
+        oof: Oof::Read(AutoReplies::default()),
+        ..Default::default()
+    });
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "My out of office")
+            .next()
+            .is_none()
+    );
+    assert_eq!(store(app).get_oof_mode(), "off");
+}
+
+#[test]
+fn a_scheduled_reply_without_times_stays_in_the_editor_with_the_reason() {
+    use crate::backend::settings::SettingsCmd;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("oof-bad").with_accounts(), Some(tx), false);
+    let app = &ui.app;
+    app.window().set_size(LogicalSize::new(1200., 2600.));
+    press(app, "Profile menu");
+    press(app, "Schedule out of office");
+    store(app).set_oof_mode("scheduled".into());
+    press(app, "Save out of office");
+    assert!(
+        value_of(app, "Out of office error").starts_with("Start: "),
+        "the missing start is named"
+    );
+    assert!(store(app).get_oof_open());
+    assert!(!store(app).get_oof_busy());
+    while let Ok(cmd) = rx.try_recv() {
+        assert!(
+            !matches!(cmd, Cmd::Settings(SettingsCmd::SetAutoReplies(_))),
+            "nothing is sent"
+        );
+    }
+    // The engine refusing the write shows why and keeps the editor.
+    UiHandle::new(app.as_weak()).settings_oof_done(Err("Microsoft said no.".into()));
+    assert_eq!(value_of(app, "Out of office error"), "Microsoft said no.");
+    assert!(store(app).get_oof_open());
+}
+
+#[test]
+fn a_mailbox_that_refuses_the_automatic_replies_says_so_instead_of_offering_the_editor() {
+    use crate::backend::settings::Oof;
+    let ui = window_with(Home::new("oof-blocked").with_accounts(), None, false);
+    let app = &ui.app;
+    app.window().set_size(LogicalSize::new(1200., 2600.));
+    press(app, "Profile menu");
+    UiHandle::new(app.as_weak()).settings_server(ServerData {
+        oof: Oof::Unavailable("Set them in Outlook or Teams.".into()),
+        ..Default::default()
+    });
+    press(app, "Schedule out of office");
+    assert_eq!(
+        value_of(app, "Out of office unavailable"),
+        "Set them in Outlook or Teams."
+    );
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Save out of office")
+            .next()
+            .is_none()
+    );
+}
+
+#[test]
 fn the_profile_menu_changes_and_removes_the_photo_and_shows_it() {
     use crate::backend::settings::SettingsCmd;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

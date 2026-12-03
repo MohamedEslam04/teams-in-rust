@@ -169,7 +169,10 @@ impl ksni::Tray for SniTray {
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        let _ = self.events.send(TrayEvent::Open);
+        tracing::debug!("tray: icon clicked");
+        if self.events.send(TrayEvent::Open).is_err() {
+            tracing::warn!("tray: icon clicked but nobody is listening for tray events");
+        }
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
@@ -224,7 +227,13 @@ impl SniTray {
             }
             menu::MenuAction::Quit => TrayEvent::Quit,
         };
-        let _ = self.events.send(event);
+        tracing::debug!(?event, "tray: menu action");
+        if self.events.send(event).is_err() {
+            tracing::warn!(
+                ?event,
+                "tray: menu action but nobody is listening for tray events"
+            );
+        }
     }
 }
 
@@ -248,7 +257,11 @@ impl Inner {
     fn stop(&self) {
         let _ = self.cmds.send(Cmd::Shutdown);
         if let Some(t) = self.thread.lock().ok().and_then(|mut t| t.take()) {
-            let _ = t.join();
+            if t.join().is_err() {
+                tracing::warn!("tray: the tray thread panicked");
+            } else {
+                tracing::info!("tray: stopped");
+            }
         }
     }
 }
@@ -283,6 +296,7 @@ impl Tray {
         let thread = std::thread::Builder::new()
             .name("ironteams-tray".into())
             .spawn(move || worker(opts, cmd_rx, event_tx, ready_tx))
+            .inspect_err(|err| tracing::warn!(%err, "tray: could not start the tray thread"))
             .ok();
         // No StatusNotifierItem here: commands go nowhere and no event ever comes.
         #[cfg(not(target_os = "linux"))]
@@ -294,10 +308,28 @@ impl Tray {
             });
             None
         };
-        let startup = ready_rx.recv().unwrap_or(Startup {
-            tray_error: Some("the tray thread did not start".into()),
-            launcher_ready: false,
+        let startup = ready_rx.recv().unwrap_or_else(|_| {
+            tracing::warn!("tray: the tray thread did not report");
+            Startup {
+                tray_error: Some("the tray thread did not start".into()),
+                launcher_ready: false,
+            }
         });
+        match &startup.tray_error {
+            None => tracing::info!(
+                launcher_ready = startup.launcher_ready,
+                "tray: icon registered"
+            ),
+            // Windows and macOS draw their own icon, so the missing one is not a fault there.
+            Some(reason) if !cfg!(target_os = "linux") => {
+                tracing::info!(%reason, "tray: no StatusNotifier tray on this system");
+            }
+            Some(reason) => tracing::warn!(
+                %reason,
+                launcher_ready = startup.launcher_ready,
+                "tray: no tray icon"
+            ),
+        }
         TrayHandle {
             inner: Arc::new(Inner {
                 cmds: cmd_tx,
@@ -315,6 +347,7 @@ impl TrayHandle {
     /// Set the unread count: the badge on the icon, the title and the tooltip (0 hides the
     /// badge). Also updates the launcher badge unless `sync_launcher_badge` is off.
     pub fn set_unread(&self, count: u32) {
+        tracing::debug!(count, "tray: unread count");
         let _ = self.inner.cmds.send(Cmd::Unread(count));
         if self.inner.sync_launcher {
             self.set_launcher_count(count);
@@ -323,11 +356,13 @@ impl TrayHandle {
 
     /// Set the state of the Mute notifications checkmark (when the app changes it elsewhere).
     pub fn set_muted(&self, muted: bool) {
+        tracing::debug!(muted, "tray: mute checkmark set");
         let _ = self.inner.cmds.send(Cmd::Muted(muted));
     }
 
     /// Set the state of the Focus mode checkmark (when the app changes it elsewhere).
     pub fn set_focus(&self, focus: bool) {
+        tracing::debug!(focus, "tray: focus checkmark set");
         let _ = self.inner.cmds.send(Cmd::Focus(focus));
     }
 
@@ -371,19 +406,26 @@ fn worker(
     events: Sender<TrayEvent>,
     ready: Sender<Startup>,
 ) {
-    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+    let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-    else {
-        let _ = ready.send(Startup {
-            tray_error: Some("could not start the tray runtime".into()),
-            launcher_ready: false,
-        });
-        return;
+    {
+        Ok(rt) => rt,
+        Err(err) => {
+            tracing::warn!(%err, "tray: could not start the tray runtime");
+            let _ = ready.send(Startup {
+                tray_error: Some("could not start the tray runtime".into()),
+                launcher_ready: false,
+            });
+            return;
+        }
     };
     rt.block_on(async move {
         let launcher_uri = opts.launcher_uri.clone();
         let conn = zbus::Connection::session().await;
+        if let Err(err) = &conn {
+            tracing::warn!(%err, "tray: no session bus, no launcher badge");
+        }
         let tray = SniTray {
             unread: 0,
             muted: opts.muted,
@@ -406,26 +448,34 @@ fn worker(
             let conn = conn.as_ref().ok();
             let update = launcher::launcher_update(&launcher_uri, count);
             async move {
-                if let Some(c) = conn {
-                    let _ = update.emit(c).await;
+                if let Some(c) = conn
+                    && let Err(err) = update.emit(c).await
+                {
+                    tracing::warn!(%err, count, "tray: launcher badge update failed");
                 }
             }
         };
         while let Some(cmd) = cmds.recv().await {
             match cmd {
                 Cmd::Unread(n) => {
-                    if let Ok(h) = &handle {
-                        h.update(|t| t.unread = n).await;
+                    if let Ok(h) = &handle
+                        && h.update(|t| t.unread = n).await.is_none()
+                    {
+                        tracing::warn!("tray: unread update dropped, the tray service has stopped");
                     }
                 }
                 Cmd::Muted(m) => {
-                    if let Ok(h) = &handle {
-                        h.update(|t| t.muted = m).await;
+                    if let Ok(h) = &handle
+                        && h.update(|t| t.muted = m).await.is_none()
+                    {
+                        tracing::warn!("tray: mute update dropped, the tray service has stopped");
                     }
                 }
                 Cmd::Focus(f) => {
-                    if let Ok(h) = &handle {
-                        h.update(|t| t.focus = f).await;
+                    if let Ok(h) = &handle
+                        && h.update(|t| t.focus = f).await.is_none()
+                    {
+                        tracing::warn!("tray: focus update dropped, the tray service has stopped");
                     }
                 }
                 Cmd::Launcher(n) => emit(n).await,

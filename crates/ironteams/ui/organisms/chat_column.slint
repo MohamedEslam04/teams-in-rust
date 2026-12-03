@@ -33,6 +33,8 @@ export component ChatColumn inherits Rectangle {
     in property <int> scroll-tick;
     // The split view's pane: a close button, Esc closes it.
     in property <bool> closable: false;
+    // The close button's tooltip.
+    in property <string> close-tip: @tr("Close split view");
     // The split view's pane is the one the keyboard shortcuts go to.
     in property <bool> active: false;
     // The AI access chip: the pop-out window has no store of its own to read, so the owner says
@@ -135,7 +137,7 @@ export component ChatColumn inherits Rectangle {
                 if root.closable: IconButton {
                     y: 14px;
                     icon: @image-url("../icons/close.svg");
-                    tooltip: @tr("Close split view");
+                    tooltip: root.close-tip;
                     clicked => { root.close(); }
                 }
             }

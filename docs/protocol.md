@@ -658,6 +658,19 @@ list options) in the store's key/value table under `lists`. A local move wins ov
 Writing the sections back needs a capture of the web client's mutation requests (DevTools), see
 the plan item.
 
+### Chat list section switches ("Muted" and "Meeting chats")
+| Call | Notes | Live |
+|---|---|---|
+| `GET chatsvc/<region>/v1/users/ME/properties` | `simpleCollabUserSettings` is a JSON **string**: `{"id":"simpleCollabUserSettingsId","hasUserEnabledMutedChatSection":bool,"hasUserEnabledMeetingChatSection":bool,...}`; both flags may be missing | read by rusty-teams live; IronTeams: UNVERIFIED |
+| `PUT chatsvc/<region>/v1/users/ME/properties?name=simpleCollabUserSettings` | body `{"simpleCollabUserSettings":"<the whole object as a string>"}`. Every write reads the bag fresh, sets one flag, keeps every other key (and refuses a value it cannot parse), then reads the bag back. Logged at INFO with the field, value and HTTP outcome | rusty-teams ran it live as a no-op round trip (same shape as Teams, 200, value unchanged); IronTeams: UNVERIFIED |
+
+Code: `crates/teams-proto/src/chat_sections.rs` (wire format adapted from rusty-teams, MIT,
+`chatsvc/src/settings.rs`), the engine side in `crates/ironteams/src/backend/lists.rs`. The Muted
+section holds the muted chats that are in no other section, five rows then "See all"; a muted meeting
+chat goes to Muted while that section is on. A missing flag means Muted off and Meeting chats on here
+(rusty-teams assumes both off; Teams' own default is not verified). The sections' collapse state stays
+on this computer: the `isExpanded` write of the system folders is not captured (see above).
+
 ### Chat item menu and list state (8.2, 8.3)
 - Mute: `PUT chat/v1/users/ME/conversations/<id>/properties?name=alerts` (`teams_proto::actions::set_muted`, from 5.x). The state is read from the aggregator: `chats[].members[].isMuted` of our own member entry (`ChatMeta::muted_by`), channels from `isMuted`. The flag has no end time, so a timed mute ("Mute" submenu: 1 hour, 8 hours, until tomorrow 08:00, 1 week) is a normal mute plus a local end time per chat (`Local.mute_until`); `Engine::lists_expire_mutes` runs the same path as Unmute once the end has passed. The menu shows "Unmute (muted until 14:30)". A chat muted and unmuted in another client keeps no end time once unmuted here; one unmuted elsewhere keeps its saved end time until it passes (the unmute then changes nothing).
 - Hide: `unpinnedTime` property (`set_hidden`); IronTeams also keeps a local "hidden until a newer message".
@@ -716,10 +729,10 @@ Built from the calls and endpoints above. **UNVERIFIED** means no request was se
 | Add an app's tab | `POST …/tabs` `{"displayName", "teamsApp@odata.bind": ".../appCatalogs/teamsApps/<appId>"}` with no `configuration`. Apps come from the user's installed apps (`aggregatedEntitlements`) that work in a team and have tabs. Graph may refuse apps whose tab needs setup | **UNVERIFIED** |
 | Add a tab to a chat ("+" in a chat header) | `POST graph/v1.0/chats/<chat>/tabs` with the same body as a channel tab (website or `teamsApp@odata.bind`), `Client::add_chat_website_tab` / `add_chat_app_tab`. IronTeams does not list a chat's tabs, so it says to open the chat in Teams to use the tab | **UNVERIFIED** (never sent) |
 | Manage apps (chat item menu) | none: no read of the apps installed in one chat is known (`aggregatedEntitlements` is per user). The item says so (`lists::MANAGE_APPS_NOTE`) | **UNVERIFIED**: not available |
-| Out of office (Settings › General) | would be Graph `PATCH /me/mailboxSettings` `automaticRepliesSetting` (needs `MailboxSettings.ReadWrite`, not confirmed for IronTeams's token). Shown greyed out | **UNVERIFIED**: not built |
+| Out of office (profile menu › Schedule out of office, Settings › General › Schedule) | read `GET graph/v1.0/me/mailboxSettings/automaticRepliesSetting`, write `PATCH graph/v1.0/me/mailboxSettings` `{"automaticRepliesSetting": {status: disabled\|alwaysEnabled\|scheduled, externalAudience: none\|contactsOnly\|all, internalReplyMessage, externalReplyMessage (HTML), scheduledStartDateTime, scheduledEndDateTime ({dateTime, timeZone: UTC})}}` (`calendar::auto_replies`). The Graph read of `/me/mailboxSettings` answers for this client (2026-11-19); the write needs `MailboxSettings.ReadWrite`, not confirmed for IronTeams's token: a 401 or 403 shows "Microsoft does not let IronTeams change your automatic replies on this account … Set them in Outlook or Teams" and the editor stays open | read ✅ (the `/me/mailboxSettings` read), write **UNVERIFIED** (never sent to a tenant) |
 | Translation preferences (Settings › General) | a Teams account setting; its write is not known. Shown greyed out | **UNVERIFIED**: not built |
 | Call forwarding status (Calls page) | the same unknown service as Settings › Calls; the Calls page shows "Forwarding: unknown" and opens Settings › Calls | **UNVERIFIED**: not read |
-| Meeting options | no call: the organizer's page `https://teams.microsoft.com/meetingOptions/?organizerId=<Oid>&tenantId=<Tid>&threadId=<thread>&messageId=0&language=en-US`, built from the join URL's thread and `context` (`Tid`, `Oid`), opened in the browser (shape from `docs/research/calendar-meetings.md`) | **UNVERIFIED** (page not opened) |
+| Meeting options | native dialog (`teams_proto::meeting_options`, see "Meeting options" below); the organizer's browser page `https://teams.microsoft.com/meetingOptions/?organizerId=<Oid>&tenantId=<Tid>&threadId=<thread>&messageId=0&language=en-US` (from the join URL's thread and `context`, shape from `docs/research/calendar-meetings.md`) stays the fallback | **UNVERIFIED** (the service is verified live for Rusty Teams, not yet sent by IronTeams; the browser page was not opened) |
 | Meeting notes and Recap | no call: links found in the event body or preview. Notes are a Loop address or a `.loop` file on SharePoint; the recap is a Teams address that names a recap. Where Teams puts them in an event is not documented, so an event without such a link shows no entry | **UNVERIFIED** |
 | Attendance report | not built: Graph `OnlineMeetings` is refused for this client and no web address is documented | skipped |
 | Delete a voicemail | `DELETE graph/v1.0/me/messages/<id>` (the voicemail is a mail item); Mark as unread is the existing `PATCH {"isRead": false}` | **UNVERIFIED** (delete); read PATCH verified |
@@ -749,3 +762,19 @@ If the chat cannot be created the app falls back to the plain add and logs
 `no group chat for the 1:1 call (…); adding the person to the 1:1 call instead`.
 
 Docs synced to commit 09fe5c2 ("feat(IronTeams): chat list sections and menus, channel post cards, cloud attach and adaptive cards (chat 8.1 to 8.8)", 2026-11-19)
+
+## Meeting options (`teams_proto::meeting_options`, feat/meeting-options) 2026-12-03
+
+The native Meeting options dialog (calendar event peek, organizer only; the call window can open it later). The wire format comes from Rusty Teams (MIT, `crates/calling/src/meeting_options.rs`), where it was "read, written and restored live in a Meet now meeting" (its ROADMAP.md line 184). **UNVERIFIED for IronTeams**: nothing of this has been sent by IronTeams to any account yet.
+
+| What | Request | Status |
+|---|---|---|
+| Read | `GET https://teams.microsoft.com/api/mt/<region>//beta/meetings/v1/options/<tenantId>/<organizerId>/<threadId>/0?monarch=true` (note the double slash after the region, as Teams sends it; ids percent-encoded, `<threadId>` is `19:meeting_...@thread.v2`) | **UNVERIFIED** |
+| Write (one option per request) | `POST https://teams.cloud.microsoft/api/mt/<region>/beta/meetings/v1/options/<tenantId>/<organizerId>/<threadId>/0/0?monarch=true`, body `{"options":[{"name":<N>,"type":<T>,"currentValue":<V>,"isRecommended":null}]}`, extra header `x-ms-test-user: False` | **UNVERIFIED** |
+| Headers (both) | `X-Ms-Migration: True`, `x-ms-client-caller: meeting-options-dialog`, `X-MS-Request-Id: <uuid>`, `Authorization: Bearer <Spaces token>` | **UNVERIFIED** |
+
+- `<region>` is the last segment of the middle tier (`regionGtms.middleTier`, for example `emea`); `emea` when it has none. The tenant and organizer are the `Tid` and `Oid` of the join URL's `context`, the thread is its chat thread (`calendar::meeting_ref`).
+- Token: the Spaces audience (`api.spaces.skype.com`, scope `.default`). Rusty asks for `user_impersonation` of the same resource, which `.default` covers, but whether the service takes IronTeams's token is not known. A 401 or 403 (also what a non-organizer gets) is shown as "Teams did not allow ..." with the browser page offered. `client::audience_owns` lets the Spaces token go to the two Teams web hosts only for `/api/mt/` paths that contain `/beta/meetings/v1/options/`.
+- Options (name, type, values): `AutoAdmittedUsers` List (`Everyone`, `EveryoneInSameAndFederatedCompany`, `EveryoneInCompany`, `EveryoneInCompanyExcludingGuests`, `InvitedUsers`, `OrganizerOnly`); `PresenterOption` List (`Everyone`, `EveryoneInCompany`, `OrganizerOnly`); `AllowMeetingChat` List (`Enabled`, `InMeeting`, `Disabled`); `AllowTeamsMeetingReactions` Boolean; `AutoRecordAndTranscribeMode` List (`AutoRecordingAndTranscription` or `Off`; other modes, such as `AutoTranscriptionOnly`, read as off); `AttendeeRestrictions` BitMask string, `DisableAudio` and `DisableVideo` joined by a comma, or `UnRestricted`.
+- A write failed when the answer has `success: false` at the top or on one of its options. After the last write the options are read again and the dialog closes only if every change is there.
+- Credit: Rusty Teams is credited in the README.

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use teams_proto::{Error, Result};
 
 use crate::event::{Event, parse_event};
-use crate::graph::{date_time, email_address, enc, graph, wall_utc};
+use crate::graph::{date_time, email_address, enc, err_kind, graph, short_id, wall_utc};
 use crate::new_event::{NewEvent, Person};
 
 /// The answer to an invitation.
@@ -84,6 +84,19 @@ pub fn target_id(event: &Event, whole_series: bool) -> &str {
     }
 }
 
+/// One info line for a calendar write: what was done, to which event (last 6 characters of the
+/// id), and how it ended. Failures carry the error kind only.
+fn log_write<T>(op: &'static str, id: Option<&str>, started: std::time::Instant, r: &Result<T>) {
+    let id = id.map_or("-", short_id);
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match r {
+        Ok(_) => tracing::info!(op, id, elapsed_ms, "calendar: event write ok"),
+        Err(e) => {
+            tracing::warn!(op, id, err = %err_kind(e), elapsed_ms, "calendar: event write failed")
+        }
+    }
+}
+
 fn path(id: &str, suffix: &str) -> String {
     format!("/me/events/{}{suffix}", enc(id))
 }
@@ -96,29 +109,39 @@ pub async fn create_event(client: &teams_proto::Client, new: &NewEvent) -> Resul
     if new.transaction_id.is_none() {
         new.transaction_id = Some(teams_proto::client::new_epid());
     }
-    let v = graph(
+    let started = std::time::Instant::now();
+    let result = graph(
         client,
         "create event",
         Method::POST,
         "/me/events",
         Some(&new.create_body()),
     )
-    .await?;
-    parse_event(&v).ok_or_else(|| Error::Protocol("create event: no id in the response".into()))
+    .await
+    .and_then(|v| {
+        parse_event(&v).ok_or_else(|| Error::Protocol("create event: no id in the response".into()))
+    });
+    log_write("create", None, started, &result);
+    result
 }
 
 /// Replaces the event's fields. Attendees are replaced as a list, so pass everyone.
 pub async fn update_event(client: &teams_proto::Client, id: &str, new: &NewEvent) -> Result<Event> {
     new.validate()?;
-    let v = graph(
+    let started = std::time::Instant::now();
+    let result = graph(
         client,
         "update event",
         Method::PATCH,
         &path(id, ""),
         Some(&new.update_body()),
     )
-    .await?;
-    parse_event(&v).ok_or_else(|| Error::Protocol("update event: no id in the response".into()))
+    .await
+    .and_then(|v| {
+        parse_event(&v).ok_or_else(|| Error::Protocol("update event: no id in the response".into()))
+    });
+    log_write("update", Some(id), started, &result);
+    result
 }
 
 /// Moves or resizes an event, leaving everything else alone.
@@ -129,15 +152,20 @@ pub async fn move_event(
     end: &str,
     tz: &str,
 ) -> Result<Event> {
-    let v = graph(
+    let started = std::time::Instant::now();
+    let result = graph(
         client,
         "move event",
         Method::PATCH,
         &path(id, ""),
         Some(&move_body(start, end, tz)),
     )
-    .await?;
-    parse_event(&v).ok_or_else(|| Error::Protocol("move event: no id in the response".into()))
+    .await
+    .and_then(|v| {
+        parse_event(&v).ok_or_else(|| Error::Protocol("move event: no id in the response".into()))
+    });
+    log_write("move", Some(id), started, &result);
+    result
 }
 
 /// Answers an invitation. With `send_response` the organizer gets the reply.
@@ -150,35 +178,45 @@ pub async fn respond(
     proposed_new_time: Option<(i64, i64)>,
 ) -> Result<()> {
     let body = respond_body(rsvp, comment, send_response, proposed_new_time)?;
-    graph(
+    let started = std::time::Instant::now();
+    let result = graph(
         client,
         "respond to event",
         Method::POST,
         &path(id, &format!("/{}", rsvp.action())),
         Some(&body),
     )
-    .await?;
-    Ok(())
+    .await
+    .map(|_| ());
+    log_write("respond", Some(id), started, &result);
+    result
 }
 
 /// Cancels a meeting you organize and tells the attendees. Pass the series master's id for the
 /// whole series (see [`target_id`]).
 pub async fn cancel_event(client: &teams_proto::Client, id: &str, comment: &str) -> Result<()> {
-    graph(
+    let started = std::time::Instant::now();
+    let result = graph(
         client,
         "cancel event",
         Method::POST,
         &path(id, "/cancel"),
         Some(&cancel_body(comment)),
     )
-    .await?;
-    Ok(())
+    .await
+    .map(|_| ());
+    log_write("cancel", Some(id), started, &result);
+    result
 }
 
 /// Deletes an event without telling anyone (an appointment, or an invite you decline to keep).
 pub async fn delete_event(client: &teams_proto::Client, id: &str) -> Result<()> {
-    graph(client, "delete event", Method::DELETE, &path(id, ""), None).await?;
-    Ok(())
+    let started = std::time::Instant::now();
+    let result = graph(client, "delete event", Method::DELETE, &path(id, ""), None)
+        .await
+        .map(|_| ());
+    log_write("delete", Some(id), started, &result);
+    result
 }
 
 pub async fn forward_event(
@@ -190,15 +228,18 @@ pub async fn forward_event(
     if recipients.is_empty() {
         return Err(Error::Protocol("forward: no recipients".into()));
     }
-    graph(
+    let started = std::time::Instant::now();
+    let result = graph(
         client,
         "forward event",
         Method::POST,
         &path(id, "/forward"),
         Some(&forward_body(recipients, comment)),
     )
-    .await?;
-    Ok(())
+    .await
+    .map(|_| ());
+    log_write("forward", Some(id), started, &result);
+    result
 }
 
 #[cfg(test)]

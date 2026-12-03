@@ -187,9 +187,9 @@ export component GeneralPage inherits SettingsSections {
     SettingsSection {
         title: @tr("Out of office");
         SettingsButtonRow {
-            description: @tr("Automatic replies with a start, an end and a message are an Outlook mailbox setting. IronTeams cannot read or schedule them yet: set them in Teams or Outlook.");
+            description: @tr("Automatic replies with a start, an end and a message are an Outlook mailbox setting. The editor opens in your profile menu.");
             button-label: @tr("Schedule");
-            button-enabled: false;
+            clicked => { SettingsStore.open-out-of-office(); }
         }
     }
     SettingsSection {
@@ -238,6 +238,18 @@ export component ChatsPage inherits SettingsSections {
             description: @tr("Channels are listed in the Chats section instead of their own.");
             checked: ListStore.combined;
             toggled(on) => { ListStore.command("option", "combined\u{9}" + (on ? "on" : "off")); }
+        }
+        SettingsSwitchRow {
+            label: @tr("Show Muted section");
+            description: @tr("Muted chats move to a Muted section instead of staying among your chats. Saved in your Teams account, so Teams shows the same.");
+            checked: ListStore.muted-section;
+            toggled(on) => { ListStore.command("chat-section", "muted\u{9}" + (on ? "on" : "off")); }
+        }
+        SettingsSwitchRow {
+            label: @tr("Show Meeting chats section");
+            description: @tr("Meeting chats get a section of their own instead of staying among your chats. Saved in your Teams account, so Teams shows the same.");
+            checked: ListStore.meeting-section;
+            toggled(on) => { ListStore.command("chat-section", "meeting\u{9}" + (on ? "on" : "off")); }
         }
         SettingsButtonRow {
             label: @tr("Sections");

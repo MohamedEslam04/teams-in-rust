@@ -108,7 +108,17 @@ async fn rest(client: &Client, site: &MySite, method: Method, url: &str) -> Resu
     if !(200..300).contains(&status) {
         return Err(Error::status("recycle_bin", status, &text));
     }
-    Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+    match serde_json::from_str(&text) {
+        Ok(v) => Ok(v),
+        Err(err) => {
+            // An action (restore, delete) answers with an empty body: only a body that is not
+            // JSON is worth a line.
+            if !text.trim().is_empty() {
+                tracing::warn!(%err, len = text.len(), "onedrive: recycle bin answer is not json");
+            }
+            Ok(Value::Null)
+        }
+    }
 }
 
 /// Items in the first-stage recycle bin, newest deletion first.

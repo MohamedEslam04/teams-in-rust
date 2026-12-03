@@ -11,6 +11,8 @@ export struct CallPerson {
     // the microphone.
     held: bool,
     hand: bool,
+    // Spotlit for everyone by an organizer or presenter.
+    spotlight: bool,
     // Their live reaction floating now (its emoji and name), "" for none.
     reaction: string,
     reaction-name: string,
@@ -134,6 +136,15 @@ export global CallStore {
     // Live captions are on, and their latest lines (oldest first).
     in property <bool> captions;
     in property <[CallCaption]> caption-lines;
+    // The captions' languages (More › Language and speech, `caption_language.rs`): the spoken
+    // languages' names and the meeting's (-1: not known yet), whether we may change it now, the
+    // translation rows ("Don't translate" first) and ours, and the strip's line about them.
+    in property <[string]> spoken-languages;
+    in property <int> spoken-language: -1;
+    in property <bool> can-set-caption-language: true;
+    in property <[string]> caption-translations;
+    in property <int> caption-translation;
+    in property <string> caption-label;
     // Teams' consent notice when recording or transcription starts.
     in property <string> notice;
     in property <string> error;
@@ -173,6 +184,13 @@ export global CallStore {
     in property <bool> other-device;
     // We may let people in from the lobby (Admit, Admit all).
     in property <bool> can-admit;
+    // A meeting's presenter or organizer: mute others, remove, deny, spotlight, lower hands
+    // (the tile menu, the lobby's Deny, the People panel's Mute all and Lower all hands).
+    in property <bool> can-moderate;
+    // A meeting's organizer: also lock it, change roles and end it for everyone.
+    in property <bool> can-organize;
+    // The meeting is locked: nobody new can join.
+    in property <bool> locked;
     in property <[string]> mics;
     in property <int> mic;
     // What the chosen microphone hears while the mic menu is open, 0 to 1 (its level meter).
@@ -229,6 +247,9 @@ export global CallStore {
     // (start|stop), transcription (start|stop), dismiss-notice, resume, end-held,
     // control-request, control-release, control-give (MRI), control-allow, control-deny,
     // admit (MRI), admit-all, person-card (MRI), people-open, people-filter (text), share-invite,
+    // mod-mute (MRI), mod-mute-all, mod-remove (MRI), mod-deny (MRI), mod-spotlight (MRI),
+    // mod-stop-spotlight (MRI), mod-lower-hand (MRI), mod-lower-hands, mod-lock (on|off), mod-end,
+    // mod-presenter (MRI), mod-attendee (MRI),
     // control-take-back, control-key (key text), control-input (move x y | down b | up b |
     // scroll dx dy | key-down text | key-up text). See
     // `backend/call.rs` `CallCmd::parse`.

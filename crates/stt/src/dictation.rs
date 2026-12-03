@@ -325,6 +325,12 @@ fn millis(d: Duration) -> u64 {
 impl Session {
     /// A session that runs parts with `specs[0]`, and with the next spec after a failure.
     pub fn new(specs: Vec<JobSpec>, secs_per_audio_sec: f32, spawn: Spawn) -> Session {
+        tracing::info!(
+            specs = specs.len(),
+            first = ?specs.first().map(|s| s.device),
+            secs_per_audio_sec,
+            "dictation: session started"
+        );
         Session {
             failed: specs.is_empty().then(|| "no helper to run".to_owned()),
             specs,
@@ -504,6 +510,13 @@ impl Session {
     fn finish_part(&mut self, r: Running, outcome: Result<i64, String>) {
         match outcome {
             Ok(speech_ms) => {
+                tracing::debug!(
+                    audio_ms = r.audio_ms,
+                    wall_ms = millis(r.fed.elapsed()),
+                    speech_ms,
+                    segments = r.segments.len(),
+                    "dictation: a part finished"
+                );
                 self.stats.parts.push((r.audio_ms, millis(r.fed.elapsed())));
                 let mut kept = Vec::new();
                 for s in &r.segments {

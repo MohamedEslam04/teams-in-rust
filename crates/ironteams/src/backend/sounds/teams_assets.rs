@@ -364,11 +364,9 @@ pub(crate) fn client() -> Result<reqwest::Client, String> {
 
 /// One GET of `sound`, checked on the way (the reply, then the size as it arrives).
 async fn fetch(client: &reqwest::Client, sound: &Original) -> Result<Vec<u8>, String> {
-    let mut reply = client
-        .get(sound.url())
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    let url = sound.url();
+    let mut rq = teams_proto::reqlog::Req::begin_str(&reqwest::Method::GET, &url, 1);
+    let mut reply = rq.send(client.get(&url)).await.map_err(|e| e.to_string())?;
     let content_type = reply
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -386,6 +384,7 @@ async fn fetch(client: &reqwest::Client, sound: &Original) -> Result<Vec<u8>, St
         }
         body.extend_from_slice(&chunk);
     }
+    rq.done(Some(body.len()));
     Ok(body)
 }
 

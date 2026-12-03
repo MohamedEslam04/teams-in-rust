@@ -304,31 +304,50 @@ pub fn pump(
         // Sends failed in a row: a camera or share whose every frame fails shows nothing on the
         // other side, so it is said at warn (the 1st, 2nd, 4th... time), not only at debug.
         let mut failed = 0u64;
+        // Frames the encoder refused, in a row: logged at the 1st, 2nd, 4th... like the sends.
+        let mut unencoded = 0u64;
+        let role = sender.role();
         loop {
             let frame = tokio::select! {
                 f = frames.recv() => match f { Some(f) => f, None => break },
                 k = keyframes.recv() => {
-                    if k.is_some() { encoder.request_keyframe(); continue; }
+                    if k.is_some() {
+                        let asked = crate::diag::keyframe_asked(role);
+                        if asked.is_power_of_two() {
+                            tracing::info!(?role, asked, "keyframe asked of our video");
+                        }
+                        encoder.request_keyframe();
+                        continue;
+                    }
                     break;
                 }
             };
             let now = std::time::Instant::now();
             let duration = now - last;
             last = now;
+            let (width, height) = (frame.width, frame.height);
             let encoded = match encoder.encode(&frame) {
                 Ok(Some(e)) => e,
                 Ok(None) => continue,
                 Err(e) => {
-                    tracing::warn!(%e, "video frame not encoded");
+                    unencoded += 1;
+                    if unencoded.is_power_of_two() {
+                        tracing::warn!(%e, ?role, unencoded, "video frame not encoded");
+                    }
                     continue;
                 }
             };
+            if unencoded > 0 {
+                tracing::info!(?role, unencoded, "video frames encoded again");
+                unencoded = 0;
+            }
             match sender.send(encoded.data, duration).await {
                 Ok(()) if failed > 0 => {
+                    crate::diag::video_sent(role, width, height);
                     tracing::info!(failed, "video frames sent again");
                     failed = 0;
                 }
-                Ok(()) => {}
+                Ok(()) => crate::diag::video_sent(role, width, height),
                 Err(e) => {
                     failed += 1;
                     if failed.is_power_of_two() {

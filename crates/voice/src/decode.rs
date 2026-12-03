@@ -14,6 +14,21 @@ use symphonia::core::meta::MetadataOptions;
 /// Decodes a whole recording to mono (channels are averaged) at its own sample rate. A packet
 /// that does not decode is skipped, as players do; a file with no audio track is an error.
 pub fn decode(bytes: &[u8]) -> Result<Clip> {
+    let started = std::time::Instant::now();
+    let result = decode_clip(bytes);
+    match &result {
+        Ok(clip) => tracing::debug!(
+            bytes = bytes.len(),
+            clip_ms = clip.duration().as_millis() as u64,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "voice: audio decoded"
+        ),
+        Err(err) => tracing::warn!(%err, bytes = bytes.len(), "voice: audio decode failed"),
+    }
+    result
+}
+
+fn decode_clip(bytes: &[u8]) -> Result<Clip> {
     let source = MediaSourceStream::new(Box::new(Cursor::new(bytes.to_vec())), Default::default());
     let mut format = symphonia::default::get_probe()
         .probe(
@@ -38,12 +53,16 @@ pub fn decode(bytes: &[u8]) -> Result<Clip> {
 
     let (mut mono, mut rate) = (Vec::new(), 0u32);
     let mut interleaved: Vec<f32> = Vec::new();
+    let mut skipped = 0u32;
     loop {
         let packet = match format.next_packet() {
             Ok(Some(packet)) => packet,
             Ok(None) => break,
             // A truncated file still plays what arrived.
-            Err(SymphoniaError::IoError(_)) => break,
+            Err(SymphoniaError::IoError(err)) => {
+                tracing::warn!(%err, "voice: audio is truncated, keeping what was decoded");
+                break;
+            }
             Err(e) => return Err(Error::Decode(e.to_string())),
         };
         if packet.track_id != track_id {
@@ -51,7 +70,10 @@ pub fn decode(bytes: &[u8]) -> Result<Clip> {
         }
         let buffer = match decoder.decode(&packet) {
             Ok(buffer) => buffer,
-            Err(SymphoniaError::DecodeError(_)) => continue,
+            Err(SymphoniaError::DecodeError(_)) => {
+                skipped += 1;
+                continue;
+            }
             Err(e) => return Err(Error::Decode(e.to_string())),
         };
         let channels = buffer.spec().channels().count().max(1);
@@ -59,6 +81,12 @@ pub fn decode(bytes: &[u8]) -> Result<Clip> {
         interleaved.resize(buffer.samples_interleaved(), 0.0);
         buffer.copy_to_slice_interleaved(&mut interleaved);
         mix_down(&interleaved, channels, &mut mono);
+    }
+    if skipped > 0 {
+        tracing::warn!(
+            skipped,
+            "voice: audio packets did not decode and were skipped"
+        );
     }
     if rate == 0 {
         return Err(Error::Decode("no audio decoded".into()));

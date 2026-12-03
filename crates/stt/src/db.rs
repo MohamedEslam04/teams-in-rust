@@ -131,6 +131,10 @@ impl TranscriptDb {
         conn.busy_timeout(Duration::from_secs(5))?;
         let version = user_version(&conn)?;
         if version > SCHEMA_VERSION {
+            tracing::warn!(
+                version,
+                "stt: the transcripts file is from a newer IronTeams, not writing it"
+            );
             return Err(DbError::Newer(version));
         }
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
@@ -147,6 +151,11 @@ impl TranscriptDb {
             }
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             tx.commit()?;
+            tracing::info!(
+                from = version,
+                to = SCHEMA_VERSION,
+                "stt: transcripts file schema updated"
+            );
         }
         Ok(TranscriptDb {
             conn,
@@ -166,6 +175,10 @@ impl TranscriptDb {
         conn.busy_timeout(Duration::from_secs(5))?;
         let version = user_version(&conn)?;
         if version == 0 || version > SCHEMA_VERSION {
+            tracing::debug!(
+                version,
+                "stt: transcripts file has no usable schema for reading"
+            );
             return Ok(None);
         }
         Ok(Some(TranscriptDb { conn, version }))
@@ -284,6 +297,14 @@ impl TranscriptDb {
         }
         drop(insert);
         tx.commit()?;
+        tracing::info!(
+            engine = %t.engine,
+            status = t.status.as_str(),
+            audio_ms = t.audio_ms,
+            wall_ms = t.wall_ms,
+            segments = t.segments.len(),
+            "stt: transcript stored"
+        );
         Ok(())
     }
 

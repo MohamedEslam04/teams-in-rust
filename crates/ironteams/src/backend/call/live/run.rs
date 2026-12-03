@@ -91,6 +91,11 @@ impl Call {
                     Some(Control::Camera(on)) => self.camera_control(on, &camera_tx, &sink).await,
                     Some(Control::Remote(a)) => self.control_action(a, &share_tx, &sink).await,
                     Some(Control::VideoView(view)) => view_changed = self.video.set_view(view),
+                    Some(Control::Moderate(m @ Moderate::EndForAll)) => {
+                        if self.moderate(m, &sink).await {
+                            break None;
+                        }
+                    }
                     Some(c) => {
                         follow(&mut opts, &c);
                         self.control(c, &mut audio, &sink).await
@@ -212,11 +217,14 @@ impl Call {
                         self.controller = c;
                     }
                     let NgcPush::Call { event, .. } = classify(&p.url, &p.body) else { continue };
-                    // A 1:1 call's callbacks are few: each one is logged, so a call the service
-                    // ends right after the answer shows what came before the end.
-                    if !self.meeting {
-                        tracing::info!(event = %event.summary(), "1:1 call: callback");
-                    }
+                    // Every callback is logged (kinds, codes and link names; no URL, SDP or id), so
+                    // a call the service ends shows what came before the end.
+                    tracing::info!(
+                        event = %event.summary(),
+                        meeting = self.meeting,
+                        since_ms = started.elapsed().as_millis() as u64,
+                        "call callback"
+                    );
                     match event {
                         CallEvent::Accepted { answer, links, keep_alive_interval_s, .. } => {
                             self.links.0.extend(links.0);
@@ -280,14 +288,15 @@ impl Call {
                                 "call ended by the service"
                             );
                             // The caller refused our answer (native callers, live 2026-11-25 and
-                            // 2026-11-30): the next repro logs both SDPs, secrets redacted.
-                            if (r.code, r.sub_code) == (406, 4122)
+                            // 2026-11-30) or the service could not parse it (a meeting ring,
+                            // 2026-12-03): the next repro logs both SDPs, secrets redacted.
+                            if answer_refused(r.code, r.sub_code, &r.phrase)
                                 && let Some((offer, answer)) = self.media.answered()
                             {
                                 tracing::info!(
                                     offer = ?calling::media::sdp::redacted(&offer),
                                     answer = ?calling::media::sdp::redacted(&answer),
-                                    "final answer refused: the caller's offer and our answer"
+                                    "answer refused: the offer and our answer"
                                 );
                             }
                             video_refused = fallback::call_refused_video(
@@ -302,6 +311,9 @@ impl Call {
                             roster_changed = self.roster.apply(&delta);
                             if roster_changed {
                                 talk::log_hold(&before, &self.roster, &delta);
+                                if let Some(d) = calling::diag::roster_delta(&before, &self.roster) {
+                                    tracing::info!("roster: {d}");
+                                }
                                 // Who the window can show: a group call that shows fewer people
                                 // than are in it is told apart in the log (counts only).
                                 if before.participants().len() != self.roster.participants().len() {
@@ -321,13 +333,22 @@ impl Call {
                                 roster_changed = self.roster.apply_snapshot(snapshot);
                                 if roster_changed {
                                     talk::log_hold(&before, &self.roster, snapshot);
+                                    if let Some(d) = calling::diag::roster_delta(&before, &self.roster) {
+                                        tracing::info!("roster: {d}");
+                                    }
                                 }
                                 self.bots.roster(snapshot);
                             }
                             if let Some(on) = recording_state(&body) {
+                                tracing::info!(on, "recording state");
                                 sink.send(Event::Recording(on));
                             }
+                            if let Some(on) = meeting_locked(&body) {
+                                sink.send(Event::Locked(on));
+                            }
                             for ev in self.bots.conversation(&body) {
+                                // Recording or transcription switched on or off.
+                                tracing::info!(event = ?ev, "recorder state");
                                 sink.send(ev);
                             }
                             self.step_bots(&sink).await;
@@ -436,6 +457,11 @@ impl Call {
                     );
                 }
                 if let Some(name) = self.video.presenter_changed(&self.roster, &me) {
+                    tracing::info!(
+                        presenting = !name.is_empty(),
+                        can_show = self.video.can_show_share(),
+                        "someone else's share"
+                    );
                     // Nothing can arrive: say so, instead of a stage that waits for good.
                     if !name.is_empty() && !self.video.can_show_share() {
                         tracing::warn!("someone presents, but no sharing line is open to show it");
@@ -520,6 +546,14 @@ impl Call {
             let phase = live_phase(self.link, in_lobby && self.meeting, was_in_call);
             was_in_call |= phase == Phase::Connected;
             if shown != Some(phase) {
+                tracing::info!(
+                    from = ?shown,
+                    to = ?phase,
+                    link = ?self.link,
+                    in_lobby,
+                    since_ms = started.elapsed().as_millis() as u64,
+                    "call phase"
+                );
                 shown = Some(phase);
                 sink.send(match phase {
                     Phase::Lobby => Event::Lobby,
@@ -530,6 +564,13 @@ impl Call {
             }
         };
 
+        tracing::info!(
+            after_s = started.elapsed().as_secs(),
+            left_by_us = ended.is_none() || hang_up,
+            lost,
+            video_refused,
+            "call over"
+        );
         // We leave (Leave, or a finished transfer): the window already shows the end, so nothing
         // more is sent or played while the leave request runs (it can take seconds on a bad
         // network, and the media below stops only after it).

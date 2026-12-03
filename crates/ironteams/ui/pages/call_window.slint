@@ -18,11 +18,15 @@ import { CallFeedback } from "../organisms/call_feedback.slint";
 import { ReactionMenu, ReactionsOverlay } from "../molecules/call_reactions.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Stage, ViewMenu } from "../organisms/call_stage.slint";
-import { TopBar, ShareMenu, Banner, ControlBanner } from "../organisms/call_top_bar.slint";
+import { TopBar, ShareMenu, LeaveMenu, Banner, ControlBanner, CallChat } from "../organisms/call_top_bar.slint";
+import { CallChatStore } from "../stores/call_chat_store.slint";
+import { CallChatToast } from "../molecules/call_chat_toast.slint";
 import { TransferCard } from "../organisms/call_transfer.slint";
 import { CameraMenu } from "../organisms/call_camera_menu.slint";
 import { AudioMenu } from "../organisms/call_audio_menu.slint";
 import { VideoEffectsPanel } from "../organisms/video_effects.slint";
+import { CallHealthPanel, NetworkBanner } from "../organisms/call_health.slint";
+import { CallHealthStore } from "../stores/call_health_store.slint";
 import { Tokens } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
 
@@ -92,6 +96,7 @@ component InCall inherits Rectangle {
             message: "Reconnecting… Your connection was interrupted.";
             tone: Fixed.call-banner-warn;
         }
+        if CallStore.phase == "connected" && CallHealthStore.unstable && !CallHealthStore.dismissed: NetworkBanner { c: root.c; }
         if CallStore.error != "": Banner {
             c: root.c;
             message: CallStore.error;
@@ -112,6 +117,10 @@ component InCall inherits Rectangle {
             if VideoFxStore.open: VideoEffectsPanel { c: root.c; width: 320px; }
             if !VideoFxStore.open && CallStore.panel == "people": PeoplePanel { c: root.c; width: 320px; }
             if !VideoFxStore.open && CallStore.panel == "more": MorePanel { c: root.c; width: 320px; fold: root.fold; }
+            if !VideoFxStore.open && CallStore.panel == "health": CallHealthPanel { c: root.c; width: 320px; }
+            // The call's chat: the app window draws it over this place (it holds the composer's
+            // state), see `CallChatStore`.
+            if !VideoFxStore.open && CallStore.panel == "chat": Rectangle { width: 320px; }
         }
     }
     }
@@ -183,6 +192,14 @@ component InCall inherits Rectangle {
         y: root.height - self.height - 16px;
         z: 20;
     }
+    // A new message in the call's chat while its panel is closed.
+    if CallChatStore.toast-text != "" && CallStore.panel != "chat" && CallStore.phase == "connected": CallChatToast {
+        c: root.c;
+        x: root.width - root.side - self.width - 16px;
+        y: bar.height + 16px;
+        z: 25;
+        open => { CallChat.toggle(true); }
+    }
     // Live reactions rise over the stage; the React menu sends ours.
     ReactionsOverlay {
         x: 0px;
@@ -204,6 +221,13 @@ component InCall inherits Rectangle {
         y: 64px;
         z: 30;
         width: 340px;
+    }
+    // The Leave chevron's menu (End meeting), under the Leave button.
+    if CallStore.menu == "leave": LeaveMenu {
+        c: root.c;
+        x: root.width - self.width - 12px;
+        y: 64px;
+        z: 30;
     }
     // The Share chevron's dropdown (Give control).
     if CallStore.menu == "share": ShareMenu {

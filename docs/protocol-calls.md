@@ -170,11 +170,50 @@ Teams web's More › "Record and transcribe" › Start recording / Start transcr
 
    - Recording file name: `<title>-<YYYYMMDD_HHMMSS>-Meeting Recording`.
    - ost sends `participantSkypeToken: ""` and `spokenLanguage: en-us`. rusty-teams sends the real
-     token and `""`. IronTeams follows rusty-teams.
+     token and `""`. IronTeams sends the real token and the meeting's spoken language when the user
+     chose one (`""` otherwise), see "Caption languages" below.
    - rusty-teams retries a stop that the recorder answers while it "still settles".
 4. **Caption preference.** rusty-teams also sends `PUT updateEndpointMetadata`
    `{participants.from, endpointMetadata {holographicCapabilities: 3, transcriptionPrefs
    {closedCaptions: true|false}}}` with each captions start and stop.
+
+### Caption languages (2026-12-03, UNVERIFIED live)
+
+Read from the Teams web client's own code in its cached bundle (the web host profile's service
+worker cache: `sendCaptionsBotRequestLanguageCommand`, `setSpokenLanguageForActiveCaptions`,
+`requestClosedCaptionSubtitleAsync`, `botRestClientService.sendCommand`, the calling settings
+`spokenLanguages` and `subtitleLanguages`). Facts only, no code copied. Code:
+`calling::signaling::recorder` (`LanguageCommand`, `language_command_body`) and IronTeams's
+`backend/call/caption_language.rs`.
+
+- **The meeting's spoken language** (one for everyone; the bot recognises speech in it):
+  - with the invitation: `botData.spokenLanguage` (lowercase BCP 47, e.g. `ar-sa`);
+  - once the bot runs the captions: `POST <commandUrl>`, the usual command body with
+    `action: setLanguage`, `mode: transcription`, `processingModes: [closedCaptions]` and
+    `actionParameters: {spokenLanguage, type: setLanguage}`;
+  - a recording or transcription start carries it as `actionParameters.spokenLanguage`;
+  - the bot's roster entry names it: `endpointMetadata.spokenLanguage`.
+  - Who may change it (the web client's `canChangeMeetingSpokenLanguage`): anyone while the
+    meeting is not transcribed, else the organizer or whoever started the transcription
+    (`processingModes.realTimeTranscript.userId`). IronTeams applies the rule before sending.
+  - The languages: `ar-ae ar-sa da-dk de-de en-au en-ca en-gb en-in en-nz en-us es-es es-mx fi-fi
+    fil-ph fr-ca fr-fr hi-in is-is it-it ja-jp kk-kz ko-kr ms-my mt-mt nb-no nl-be nl-nl pl-pl
+    pt-br ru-ru sv-se zh-cn zh-hk cs-cz pt-pt tr-tr vi-vn th-th he-il uk-ua el-gr hu-hu ro-ro
+    sk-sk sq-al zh-tw cy-gb de-ch ca-es lt-lt bg-bg lv-lv et-ee hr-hr sl-si id-id sr-rs` (57).
+- **Translated captions** (ours only; the meeting setting `allowTranslatedCaptions`, Teams
+  Premium): the same command, `actionParameters: {applyForAllParticipants: false,
+  subtitleLanguages: [<code>], type: setLanguage}`; an empty list turns it off. The web client
+  sends it once the bot is in the meeting, without waiting for the captions mode. Codes: `ar da
+  de en es fi fr fr-ca hi it ja ko nb nl pl pt pt-pt ru sv zh-Hans zh-Hant cs tr vi th he uk el hu
+  ro sk` (31).
+- The web client also has a per-user spoken language (`actionParameters.userSpokenLanguage`,
+  multilingual meetings); IronTeams does not send it.
+- UNVERIFIED: how the translated text arrives on the data channel. The web client keeps the
+  bot's `endpointMetadata.textTracks[]` (`{lang, source, translations[]}`) and reads a
+  `trackLanguage` on each entry; IronTeams shows whatever caption entries arrive, so a translated
+  entry with the original's utterance id replaces it in place.
+- UNVERIFIED: the shape of a refusal (no Premium, policy): it is shown as the call's error, with
+  a note that translated captions need Teams Premium.
 
 ### State and consent
 
@@ -411,6 +450,7 @@ Where the links come from (live 1:1 dump, names only):
   - Our offer and answer put a docker bridge host (`172.17.0.1`, `172.18.0.1`) on the m-line and `c=`; the native offer names its relay there. IronTeams now writes the relay candidate there (else server reflexive, else host; RFC 8445 §5.1.4). Both sides do ICE, so this is unlikely to be why the callee did not ring.
   - The bursts of TURN `CreatePermission` 403 come in working calls too (2026-11-24, both directions), so they are not the cause.
   - Every 1:1 callback is now logged at info as one line: its kind, status or end code, whether it had an SDP, and its link names. Also logged: the outgoing screen's state changes and why its loop ended, the ring's caller kind and tenants, each side's transport and BUNDLE in the answer, and callbacks that came while answering. A callback that came during the acceptance POST never reaches the adopted call.
+- **A meeting participant's call (ring), live 2026-12-03.** The ring was `multiParty` with `meetingProperties`; the attach answer's offer (`application/sdp-ngc-0.5`, no `a=setup`) had the media server's meeting lines (audio 1, `main-video` 2 and 5-13, sharing 3, data 4), every one `sendrecv`. Answered as a meeting participant, the service ended the call 0.2 s after the acceptance: 410/301000 `SdpParsingFailure`. Our answer's nine receive-only gallery lines stated no `a=x-ssrc-range`; every live line of every SDP the service took from us had one (the join offer's `1-1`, the 1:1 media-server answer's `N-N` on 2026-11-25), and rusty-teams answers a media server's receive-only line with `1-1`. IronTeams now answers such a line `a=x-ssrc-range:1-1`, and an `Sdp…` end logs the offer and our answer (redacted). Not yet verified live. Our camera also lands on the last `main-video` line (13), not the first: webrtc-rs gives the offered lines to the receive-only gallery lines first.
 - **AEC delay.** The stream delay starts at a fixed 40 ms (AEC3 estimates the rest). It is not yet taken from cpal's measured latency.
 - **Disconnected.** One short `Disconnected` → `Connected` blip was seen before leaving.
 
@@ -1149,3 +1189,112 @@ What IronTeams does now:
 Still unknown: whether the service takes the participant acceptance (the live check), whether the
 first roster update lists everyone already in the call, and how to rejoin a group chat's call
 (no join by thread is known for a `huddleGroupCall`).
+
+## The call log and Call health (2026-12-03, UNVERIFIED live)
+
+Every call writes enough to the log file to diagnose it afterwards, and the call window has a
+Call health panel (More > Call health, as in Teams). Nothing in the log names a person: ids are
+their last six characters (`..15b1d8`, `calling::diag::short`); display names, addresses, message
+text, tokens and SDP secrets are never written.
+
+What is logged, at INFO unless noted (search the log for the quoted text):
+
+- **Signaling.** Each conversation-service request: `ngc request` with `op`, `method`, `status`,
+  `latency_ms` (retries included) and `call` (the short chain id); a request lost on the network
+  is `ngc request failed` at WARN. Each callback of a call (meetings too): `call callback` with
+  `CallEvent::summary` (kind, status, end code/subCode/phrase, link names), `meeting` and
+  `since_ms`. The service ending the call: `call ended by the service` (code, sub, phrase).
+- **Call state.** `call phase` (from, to, link, in_lobby, since_ms), `hold`, `mute state` (sent)
+  and `mute state as the service shows it`, `recording state` / `recorder state`, `call over`
+  (after_s, left_by_us, lost, video_refused).
+- **Roster.** `roster: count=3 lobby=0 joined=[..0000a1(organizer)] left=[..000c01]
+  changed=[..0000a2 unmuted+hand down]`: who joined (with role, `lobby` while waiting), who left,
+  and each role, lobby, mute, hand, hold or presenting change.
+- **SDP.** Every negotiation of a media session, either way: `SDP negotiated: we answered their
+  offer` / `they answered our offer` with `n`, each side's lines (`directions`: mid, label,
+  direction, `x-ssrc-range`), codecs (`codecs`) and transport (`transport_summary`: mid, ufrag,
+  setup, candidate kinds; no address). At DEBUG the same negotiation in full, through
+  `media::sdp::redacted`: ice-pwd, ice-ufrag (and a candidate's `ufrag`), the fingerprint's hash
+  and SDES keys are `<redacted>`, every IPv4/IPv6 address is `<ip>`; ports and candidate kinds
+  stay. A 1:1 answer is logged as webrtc-rs made it; the wire answer's directions are in
+  `1:1 call answered`.
+- **ICE and DTLS.** `ice gathering`, `ice state`, `peer connection state` (connected once DTLS is
+  done), each with `since_ms` from the session's start; `ice candidate pair chosen` with the
+  route (`relay -> host over udp (TURN over tcp)`: candidate kinds and transports only) when it is
+  chosen or changes; a restarted session's takeover (`the restarted media session connected`).
+- **Media, every 10 s per session** (`media stats <stream>: ...`, from webrtc-rs `getStats` and our
+  own pipeline; nothing before the first packet):
+  - `audio in: packets= loss=% jitter=ms kbps= underruns= overflows= decode_errors= packet_ms=`
+  - `audio out: packets= loss=% jitter=ms kbps= rtt=` (loss and jitter as the other side's
+    receiver reports give them)
+  - `video in: packets= loss=% kbps= nacks= plis=` and `video out: ... camera=1280x720@30fps
+    share=-`, each only while video moves. Per remote line, the decoder's `remote video stats`
+    (every 5 s), `remote video decoding` (first picture, size changes) and `remote video not
+    decoding` stay as they were.
+  - At the end: `media session summary: duration= packets/lost audio_in= audio_out= video_in=
+    video_out= underruns= overflows= decode_errors= video_sent camera= share=
+    unstable_windows=n/m worst=[at= loss_in= loss_out= rtt= jitter= underruns=]`.
+- **Network warning.** `network unstable for 10s` (WARN) and `network stable again`.
+- **Share and video.** `own screen share` (sending, meeting), `someone else's share` (presenting,
+  can_show), `screen capture started` with its `backend` (`portal+pipewire`), `keyframe asked
+  of our video` (1st, 2nd, 4th...), `video frame not encoded` / `not sent` (1st, 2nd, 4th... in a
+  row), the existing `video subscription …` and `remote video …` lines.
+- **Audio playout** (from the crackle fix): `audio playout: ran dry`, `over its cap`, `last 30s`,
+  `audio playback: packets decode to`, `audio track: packets lost` / `came late or twice`.
+
+The round trip: webrtc-rs 0.21 leaves every RTT in its stats at 0, so the receive probe
+(`media::inbound_probe`) computes it from the RTCP receiver and sender reports the other side
+sends: now - LSR - DLSR (RFC 3550 §6.4.1), our sender report's NTP time being the wall clock.
+Jitter from `getStats` is in RTP clock units and is converted with the codec's clock. Loss of
+what we receive is from our own receiver reports (cumulative lost); loss of what we send is what
+the other side's reports say.
+
+Call health shows the latest 2 s sample (`media::stats::latest()`, read by the call's 1 s timer):
+Network (sent and received bitrate, round-trip time, packet loss received and sent, jitter,
+connection Relay or Direct and UDP/TCP), Audio (codec and payload type, packet length, bitrates,
+playout underruns, packets not decoded) and Video and screen sharing (your camera and screen:
+size and fps; video sent; each incoming line: size, fps, bitrate). Values past the thresholds are
+marked. The banner "Your network is unstable. Others may not hear or see you well." shows while
+connected once loss either way is over 5% or the round trip over 500 ms for 10 s
+(`UNSTABLE_LOSS_PCT`, `UNSTABLE_RTT_MS`, `UNSTABLE_AFTER`), and goes after 10 good seconds;
+Dismiss hides it until the next time.
+
+Live checks still to do: that the media server sends receiver reports with an LSR (else the round
+trip stays `-`), that the loss and jitter numbers match what Teams' own Call health shows in the
+same meeting, and that the banner appears on a throttled network (for example
+`tc qdisc add dev <if> root netem loss 8%`) and goes when the throttle is removed.
+
+## Organizer and presenter controls (built 2026-12-03, UNVERIFIED live in IronTeams)
+
+`calling::signaling::organizer` builds each request; `backend/call/live/moderate.rs` sends it and
+logs `organizer action` at info (action, the person's MRI shortened to its last six characters,
+the HTTP status; never a name). The result shows in the roster that follows, not in the answer:
+nothing in the window changes until the roster (or a conversation update) says so, except the
+lock, which flips on a 2xx (rusty-teams does the same).
+
+Who may: a presenter or an organizer mutes, removes, denies, spotlights and lowers hands; only an
+organizer (a co-organizer counts) locks, changes roles and ends the meeting for everyone. Our role
+is read from the roster as Teams web reads it: `meetingRole` (else `role`), the participant's
+`meetingRoles` list and our endpoint's `endpointMeetingRoles`; an attendee in any of them is an
+attendee (Teams web's own check, read in its code).
+
+| Action | Request | Source |
+|---|---|---|
+| Mute one, Mute all | `POST mute` `{from, scope: "specified", muteParticipants: [{id}], mediaTypes: ["audio"]}`; Mute all lists everyone else in the call (not the lobby, not bots) | rusty-teams, live with guests (`all` answers 202 and mutes nobody); Teams web code builds the same body |
+| Remove, Deny (lobby) | `POST removeParticipant` `{participants: {from, to: [{id, displayName}]}, links: {removeParticipantSuccess, removeParticipantFailure}}` | rusty-teams, live (remove and deny) |
+| Spotlight | `POST publishState` `{from, publishedState: {stateType: "spotlight", level: "user", content: {}, sequenceNumber}, scope: "specified", to: [{id}]}` | rusty-teams, live (on and off) |
+| Stop spotlight, lower someone's hand | `POST removeState` `{from, sequenceNumber, scope: "specified", stateIds: [<their spotlight or raiseHands stateId from the roster>]}` | rusty-teams, live |
+| Lower all hands | `POST removeState` `{from, sequenceNumber, scope: "all", stateType: "raiseHands"}` | rusty-teams, live |
+| Lock, Unlock | `PUT updateMeetingSettings` `{from, meetingSettings: {lockMeeting}, sequenceNumber}`; a conversation update's `meetingCapability.lockMeeting` is read back | rusty-teams, live (a new guest sees "This meeting is locked"); Teams web code: PUT with `lockMeeting` |
+| Make presenter, Make attendee | `POST updateParticipantRole` `{from, scope: "specified", to: [{id, meetingRole}]}` | rusty-teams, live for "make attendee"; "make presenter" UNVERIFIED |
+| End meeting | `DELETE <conversationController>` `{participants: {from}, conversationTransactionEnd: {reason: "noError", code: 0, phrase: "ConversationEndForAllInitiated"}, callTransactionEnd: {code: 0, phrase: "CallEndReasonLocalUserInitiated"}}` | rusty-teams, live; Teams web code deletes the controller with that phrase |
+
+Each operation goes to the conversation's link of its name (Teams web reads `mute`,
+`removeParticipant`, `publishState`, `removeState`, `updateMeetingSettings` and
+`updateParticipantRole` from a joined conversation), else to `<controller>/<name>`. Published-state
+requests share one rising `sequenceNumber` with our own hand.
+
+Not built: "Don't allow attendees to unmute" and the attendee mic/camera switches (they are the
+meeting options service, `meetings/v1/options`, or per-attendee `attendeeAudioRestricted` states);
+reading the lock from the join answer (only conversation updates and our own Lock are read); the
+`removeParticipantFailure` callback is not shown (a refused HTTP request is).

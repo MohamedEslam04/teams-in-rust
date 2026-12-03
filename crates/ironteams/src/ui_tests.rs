@@ -27,6 +27,8 @@ mod call;
 #[cfg(feature = "calls")]
 mod call_direct;
 #[cfg(feature = "calls")]
+mod call_health;
+#[cfg(feature = "calls")]
 mod call_waiting;
 mod catch_up;
 mod channel_shots;

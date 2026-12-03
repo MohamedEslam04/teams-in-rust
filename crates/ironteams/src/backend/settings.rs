@@ -42,6 +42,8 @@ pub use notifications::*;
 mod accounts;
 pub use accounts::*;
 mod engine;
+mod oof;
+pub use oof::*;
 
 pub const DEVICES_FILE: &str = "devices.json";
 pub const FILES_FILE: &str = "files.json";

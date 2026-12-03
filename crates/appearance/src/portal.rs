@@ -204,6 +204,22 @@ pub(crate) async fn read_key(
 
 /// Reads the current color scheme, accent, contrast and animation switch. `Ok(None)` if there is no session bus or no portal.
 pub async fn read() -> Result<Option<PortalSettings>, PortalError> {
+    let read = read_inner().await;
+    match &read {
+        Ok(Some(s)) => tracing::info!(
+            scheme = ?s.color_scheme,
+            accent = s.accent.is_some(),
+            high_contrast = s.high_contrast,
+            animations = ?s.animations_enabled,
+            "appearance: portal settings read"
+        ),
+        Ok(None) => tracing::info!("appearance: no session bus or portal, no desktop settings"),
+        Err(err) => tracing::warn!(%err, "appearance: reading the portal settings failed"),
+    }
+    read
+}
+
+async fn read_inner() -> Result<Option<PortalSettings>, PortalError> {
     let Some(conn) = connect().await? else {
         return Ok(None);
     };
@@ -215,7 +231,12 @@ pub async fn read() -> Result<Option<PortalSettings>, PortalError> {
     let mut out = PortalSettings::default();
     let scheme = read_key(&proxy, NS_APPEARANCE, KEY_COLOR_SCHEME).await;
     match scheme {
-        Ok(Some(v)) => out.color_scheme = parse_color_scheme(&v).unwrap_or_default(),
+        Ok(Some(v)) => {
+            out.color_scheme = parse_color_scheme(&v).unwrap_or_else(|| {
+                tracing::warn!("appearance: the portal color-scheme has an unexpected shape, using no preference");
+                PortalScheme::default()
+            });
+        }
         Ok(None) => {}
         // No portal service on the bus at all.
         Err(e) if is_absent(&e) => return Ok(None),
@@ -225,7 +246,12 @@ pub async fn read() -> Result<Option<PortalSettings>, PortalError> {
         out.accent = parse_accent(&v);
     }
     if let Some(v) = read_key(&proxy, NS_APPEARANCE, KEY_CONTRAST).await? {
-        out.high_contrast = parse_contrast(&v).unwrap_or(false);
+        out.high_contrast = parse_contrast(&v).unwrap_or_else(|| {
+            tracing::warn!(
+                "appearance: the portal contrast has an unexpected shape, using normal contrast"
+            );
+            false
+        });
     }
     if let Some(v) = read_key(&proxy, NS_GNOME_INTERFACE, KEY_ENABLE_ANIMATIONS).await? {
         out.animations_enabled = parse_bool(&v);
@@ -247,8 +273,15 @@ pub async fn watch() -> Result<Option<PortalStream>, PortalError> {
         let change = msg
             .body()
             .deserialize::<(String, String, OwnedValue)>()
+            .inspect_err(|err| {
+                tracing::warn!(%err, "appearance: a portal SettingChanged signal could not be read");
+            })
             .ok()
-            .and_then(|(ns, key, v)| parse_change(&ns, &key, &v));
+            .and_then(|(ns, key, v)| {
+                let change = parse_change(&ns, &key, &v);
+                tracing::debug!(key = %key, used = change.is_some(), "appearance: portal setting changed");
+                change
+            });
         async move { change }
     });
     Ok(Some(Box::pin(stream)))

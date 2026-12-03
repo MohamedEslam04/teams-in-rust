@@ -75,9 +75,22 @@ fn account_arg(args: &[String]) -> Result<String> {
 /// to stdout from here on; messages go to stderr. `args` are the arguments after the program
 /// name; `version` is the app's version, written into the access log.
 pub async fn serve_main(args: &[String], version: &str) -> Result<()> {
-    let label = account_arg(args)?;
-    let paths = Paths::new()?;
+    let started = std::time::Instant::now();
+    tracing::info!(version, "mcp: server starting");
+    let label = account_arg(args).inspect_err(|_| tracing::warn!("mcp: no --account given"))?;
+    let paths =
+        Paths::new().inspect_err(|err| tracing::warn!(%err, "mcp: cannot find the app folders"))?;
+    // Gateway::connect logs why it failed, without the account name.
     let gw = Arc::new(Gateway::connect(&paths, &label, version).await?);
+    match gw.enabled_count() {
+        Some(n) => tracing::info!(
+            conversations = n,
+            "mcp: serving on stdio, AI access is active"
+        ),
+        None => tracing::warn!(
+            "mcp: serving on stdio but the AI access settings cannot be read, every call is refused"
+        ),
+    }
     match gw.enabled_count() {
         Some(n) => eprintln!(
             "ironteams mcp: serving account {label:?} on stdio; AI access is active, {n} conversation(s) enabled; every call is logged in {}",
@@ -90,11 +103,18 @@ pub async fn serve_main(args: &[String], version: &str) -> Result<()> {
     let running = Server::new(gw)
         .serve(rmcp::transport::stdio())
         .await
-        .map_err(|e| anyhow!("starting the MCP session: {e}"))?;
-    running
-        .waiting()
-        .await
-        .map_err(|e| anyhow!("MCP session: {e}"))?;
+        .map_err(|e| {
+            tracing::warn!(err = %e, "mcp: the MCP session could not start");
+            anyhow!("starting the MCP session: {e}")
+        })?;
+    running.waiting().await.map_err(|e| {
+        tracing::warn!(err = %e, "mcp: the MCP session ended with an error");
+        anyhow!("MCP session: {e}")
+    })?;
+    tracing::info!(
+        uptime_s = started.elapsed().as_secs(),
+        "mcp: server stopped, the client closed the session"
+    );
     Ok(())
 }
 
@@ -108,6 +128,7 @@ pub fn setup_main(args: &[String]) -> Result<()> {
         bail!("no account {label:?}; sign in with IronTeams first");
     }
     let exe = std::env::current_exe()
+        .inspect_err(|err| tracing::warn!(%err, "mcp: cannot find the running executable"))
         .ok()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| "ironteams".into());

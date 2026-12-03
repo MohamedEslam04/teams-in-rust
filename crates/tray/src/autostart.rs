@@ -108,6 +108,19 @@ fn remove_if_present(path: &Path) -> io::Result<()> {
 }
 
 pub fn enable_in(config_home: &Path, exec: &str, hidden_flag: Option<&str>) -> io::Result<PathBuf> {
+    let result = write_entry_in(config_home, exec, hidden_flag);
+    match &result {
+        Ok(_) => tracing::info!("autostart: login entry written"),
+        Err(err) => tracing::warn!(%err, "autostart: writing the login entry failed"),
+    }
+    result
+}
+
+fn write_entry_in(
+    config_home: &Path,
+    exec: &str,
+    hidden_flag: Option<&str>,
+) -> io::Result<PathBuf> {
     let path = entry_path_in(config_home);
     let dir = path.parent().expect("entry path has a parent");
     std::fs::create_dir_all(dir)?;
@@ -120,13 +133,24 @@ pub fn enable_in(config_home: &Path, exec: &str, hidden_flag: Option<&str>) -> i
 }
 
 pub fn disable_in(config_home: &Path) -> io::Result<()> {
-    remove_legacy_entry_in(config_home)?;
-    remove_if_present(&entry_path_in(config_home))
+    let result = remove_legacy_entry_in(config_home)
+        .and_then(|()| remove_if_present(&entry_path_in(config_home)));
+    match &result {
+        Ok(()) => tracing::info!("autostart: login entry removed"),
+        Err(err) => tracing::warn!(%err, "autostart: removing the login entry failed"),
+    }
+    result
 }
 
 pub fn is_enabled_in(config_home: &Path) -> bool {
-    let Ok(content) = std::fs::read_to_string(entry_path_in(config_home)) else {
-        return false;
+    let content = match std::fs::read_to_string(entry_path_in(config_home)) {
+        Ok(content) => content,
+        Err(err) => {
+            if err.kind() != io::ErrorKind::NotFound {
+                tracing::warn!(%err, "autostart: cannot read the login entry, treating it as off");
+            }
+            return false;
+        }
     };
     !content
         .lines()
@@ -223,6 +247,19 @@ pub fn launch_agent_enable_in(
     exec: &str,
     hidden_flag: Option<&str>,
 ) -> io::Result<PathBuf> {
+    let result = write_launch_agent_in(home, exec, hidden_flag);
+    match &result {
+        Ok(_) => tracing::info!("autostart: LaunchAgent written"),
+        Err(err) => tracing::warn!(%err, "autostart: writing the LaunchAgent failed"),
+    }
+    result
+}
+
+fn write_launch_agent_in(
+    home: &Path,
+    exec: &str,
+    hidden_flag: Option<&str>,
+) -> io::Result<PathBuf> {
     let path = launch_agent_path_in(home);
     let dir = path.parent().expect("agent path has a parent");
     std::fs::create_dir_all(dir)?;
@@ -234,8 +271,13 @@ pub fn launch_agent_enable_in(
 }
 
 pub fn launch_agent_disable_in(home: &Path) -> io::Result<()> {
-    remove_if_present(&legacy_launch_agent_path_in(home))?;
-    remove_if_present(&launch_agent_path_in(home))
+    let result = remove_if_present(&legacy_launch_agent_path_in(home))
+        .and_then(|()| remove_if_present(&launch_agent_path_in(home)));
+    match &result {
+        Ok(()) => tracing::info!("autostart: LaunchAgent removed"),
+        Err(err) => tracing::warn!(%err, "autostart: removing the LaunchAgent failed"),
+    }
+    result
 }
 
 pub fn launch_agent_enabled_in(home: &Path) -> bool {

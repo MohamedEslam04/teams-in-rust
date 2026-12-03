@@ -1,0 +1,159 @@
+// The Meeting options dialog: who bypasses the lobby, who can present, whether attendees may use
+// their mic and camera, meeting chat, reactions and recording on start. Rust fills
+// `MeetingOptionsStore` (backend/meeting_options.rs); the choices and their wire values are here.
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../tokens/theme.slint";
+import { Tokens } from "../tokens/types.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+import { RadioRow } from "../atoms/radio_row.slint";
+import { Switch, SwitchVariant } from "../atoms/check.slint";
+import { DialogFrame } from "../atoms/dialog_frame.slint";
+import { MeetingOptionsStore } from "../stores/meeting_options_store.slint";
+
+// A group of radio choices under a heading; `field` is what `set` is sent with.
+component OptionGroup inherits VerticalLayout {
+    in property <Tokens> c: Theme.content;
+    in property <string> heading;
+    in property <string> field;
+    in property <string> current;
+    in property <[{value: string, label: string}]> choices;
+    spacing: 2px;
+    Text {
+        text: root.heading;
+        color: root.c.fg-muted;
+        font-size: 12px * Theme.font-scale;
+        font-weight: 700;
+        horizontal-alignment: Theme.start-align;
+    }
+    for choice in root.choices: RadioRow {
+        c: root.c;
+        label: choice.label;
+        selected: root.current == choice.value;
+        enabled: MeetingOptionsStore.editable && !MeetingOptionsStore.saving;
+        picked => { MeetingOptionsStore.command("set", root.field + "\u{9}" + choice.value); }
+    }
+}
+
+export component MeetingOptionsDialog inherits DialogFrame {
+    in property <length> room: 560px;
+    title: @tr("Meeting options");
+    dialog-width: 460px;
+    height: root.room;
+    close => { MeetingOptionsStore.command("close", ""); }
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 10px;
+            alignment: start;
+            if MeetingOptionsStore.loading: Text {
+                text: @tr("Loading the meeting options...");
+                color: Theme.fg-subtle;
+                font-size: 13px * Theme.font-scale;
+                horizontal-alignment: Theme.start-align;
+            }
+            if MeetingOptionsStore.error != "": Rectangle {
+                background: Theme.danger-soft;
+                border-radius: 4px;
+                height: err.preferred-height + 14px;
+                err := Text {
+                    x: 10px;
+                    y: 7px;
+                    width: parent.width - 20px;
+                    text: MeetingOptionsStore.error;
+                    color: Theme.fg-strong;
+                    font-size: 12px * Theme.font-scale;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                    accessible-label: @tr("Error: {}", MeetingOptionsStore.error);
+                }
+            }
+            if MeetingOptionsStore.loaded && !MeetingOptionsStore.editable: Text {
+                text: @tr("Only the organizer can change these options.");
+                color: Theme.fg-subtle;
+                font-size: 12px * Theme.font-scale;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.start-align;
+            }
+            if MeetingOptionsStore.loaded: VerticalLayout {
+                spacing: 12px;
+                OptionGroup {
+                    heading: @tr("Who can bypass the lobby");
+                    field: "bypass";
+                    current: MeetingOptionsStore.bypass;
+                    choices: [
+                        { value: "Everyone", label: @tr("Everyone") },
+                        { value: "EveryoneInSameAndFederatedCompany", label: @tr("People in my org and trusted orgs") },
+                        { value: "EveryoneInCompany", label: @tr("People in my org") },
+                        { value: "EveryoneInCompanyExcludingGuests", label: @tr("People in my org, no guests") },
+                        { value: "InvitedUsers", label: @tr("People I invite") },
+                        { value: "OrganizerOnly", label: @tr("Only me") },
+                    ];
+                }
+                OptionGroup {
+                    heading: @tr("Who can present");
+                    field: "presenters";
+                    current: MeetingOptionsStore.presenters;
+                    choices: [
+                        { value: "Everyone", label: @tr("Everyone") },
+                        { value: "EveryoneInCompany", label: @tr("People in my org") },
+                        { value: "OrganizerOnly", label: @tr("Only me") },
+                    ];
+                }
+                OptionGroup {
+                    heading: @tr("Meeting chat");
+                    field: "chat";
+                    current: MeetingOptionsStore.chat;
+                    choices: [
+                        { value: "Enabled", label: @tr("On") },
+                        { value: "InMeeting", label: @tr("In-meeting only") },
+                        { value: "Disabled", label: @tr("Off") },
+                    ];
+                }
+                VerticalLayout {
+                    spacing: 2px;
+                    Switch {
+                        variant: SwitchVariant.panel;
+                        label: @tr("Allow mic for attendees");
+                        checked: MeetingOptionsStore.attendee-mic;
+                        enabled: MeetingOptionsStore.editable && !MeetingOptionsStore.saving;
+                        toggled(on) => { MeetingOptionsStore.command("set", "mic\u{9}" + (on ? "true" : "false")); }
+                    }
+                    Switch {
+                        variant: SwitchVariant.panel;
+                        label: @tr("Allow camera for attendees");
+                        checked: MeetingOptionsStore.attendee-camera;
+                        enabled: MeetingOptionsStore.editable && !MeetingOptionsStore.saving;
+                        toggled(on) => { MeetingOptionsStore.command("set", "camera\u{9}" + (on ? "true" : "false")); }
+                    }
+                    Switch {
+                        variant: SwitchVariant.panel;
+                        label: @tr("Allow reactions");
+                        checked: MeetingOptionsStore.reactions;
+                        enabled: MeetingOptionsStore.editable && !MeetingOptionsStore.saving;
+                        toggled(on) => { MeetingOptionsStore.command("set", "reactions\u{9}" + (on ? "true" : "false")); }
+                    }
+                    Switch {
+                        variant: SwitchVariant.panel;
+                        label: @tr("Record automatically");
+                        checked: MeetingOptionsStore.record;
+                        enabled: MeetingOptionsStore.editable && !MeetingOptionsStore.saving;
+                        toggled(on) => { MeetingOptionsStore.command("set", "record\u{9}" + (on ? "true" : "false")); }
+                    }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Button { variant: ButtonVariant.dialog; label: @tr("Open in browser"); clicked => { MeetingOptionsStore.command("browser", ""); } }
+        Rectangle { horizontal-stretch: 1; }
+        Button { variant: ButtonVariant.dialog; label: @tr("Cancel"); clicked => { MeetingOptionsStore.command("close", ""); } }
+        if MeetingOptionsStore.editable: Button {
+            variant: ButtonVariant.dialog;
+            label: MeetingOptionsStore.saving ? @tr("Saving...") : @tr("Save");
+            primary: true;
+            enabled: MeetingOptionsStore.can-save;
+            clicked => { MeetingOptionsStore.command("save", ""); }
+        }
+    }
+}

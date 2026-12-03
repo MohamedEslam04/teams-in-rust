@@ -215,6 +215,10 @@ pub async fn mailbox_settings(client: &Client) -> Result<MailboxSettings> {
             &text,
         )?));
     }
+    tracing::info!(
+        status,
+        "calendar: Graph mailbox settings refused, trying Outlook REST"
+    );
     let (status, text) = send_raw(
         client,
         &Audience::Outlook,
@@ -230,6 +234,9 @@ pub async fn mailbox_settings(client: &Client) -> Result<MailboxSettings> {
             &text,
         )?));
     }
+    tracing::warn!(
+        "calendar: mailbox settings unreadable (Graph and Outlook REST), reading work hours from my own schedule"
+    );
     let me = graph(
         client,
         "me",

@@ -107,6 +107,8 @@ pub struct ServerData {
     /// My work location pin as the presence service reports it (`office`, `remote`, a code).
     pub me_work_location: Option<String>,
     pub apps: Vec<AppAsk>,
+    /// My automatic replies (out of office), a mailbox setting read apart from the rest.
+    pub oof: Oof,
     /// What could not be read, one line each.
     pub errors: Vec<String>,
 }
@@ -124,6 +126,9 @@ pub enum SettingsCmd {
     /// Sets my status message; an empty text clears it. Then when it is cleared (UTC text, `None`
     /// for never) and whether it also shows when people message me.
     SetStatusNote(String, Option<String>, bool),
+    /// Saves my automatic replies (out of office) to the mailbox (Graph `mailboxSettings`; the
+    /// write is UNVERIFIED: the sign-in may lack the permission). Then reads the profile menu again.
+    SetAutoReplies(::calendar::AutoReplies),
     /// Opens a file picker and makes the picture my profile photo (Graph; UNVERIFIED).
     ChangePhoto,
     /// Removes my profile photo (Graph beta; UNVERIFIED).

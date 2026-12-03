@@ -13,6 +13,7 @@ pub mod controls;
 pub mod endpoints;
 pub mod lobby;
 pub mod meeting;
+pub mod organizer;
 pub mod recorder;
 pub mod roster;
 pub mod video;
@@ -330,6 +331,7 @@ impl NgcClient {
         let target = endpoints::routed_url(url)?;
         let mut ic3 = self.client.token_for(&Audience::Ic3).await?;
         let message_id = new_id();
+        let started = std::time::Instant::now();
         let mut retried = false;
         let mut refreshed = false;
         let mut resent = false;
@@ -360,6 +362,14 @@ impl NgcClient {
                         tracing::info!(op, error = %why, "connection lost: request sent again");
                         continue;
                     }
+                    tracing::warn!(
+                        op,
+                        %method,
+                        call = %crate::diag::short(&s.chain_id),
+                        latency_ms = started.elapsed().as_millis() as u64,
+                        error = %teams_proto::logsafe::text(&why),
+                        "ngc request failed"
+                    );
                     return Err(teams_proto::Error::from(e).into());
                 }
             };
@@ -397,13 +407,16 @@ impl NgcClient {
             .map(str::to_owned);
         let text = resp.text().await.map_err(teams_proto::Error::from)?;
         self.observe(op, &method, &target, body, status, &text);
-        // The media negotiation's requests are what a live log of hold, resume or a media restart
-        // needs; the rest stay at debug.
-        if op.starts_with("media_") {
-            tracing::info!(op, %method, status, "ngc request");
-        } else {
-            tracing::debug!(op, %method, status, "ngc request");
-        }
+        // Every request of a call, with its status and how long it took (retries included): a
+        // call's few requests are what its log is read from. The call is its chain id, short.
+        tracing::info!(
+            op,
+            %method,
+            status,
+            latency_ms = started.elapsed().as_millis() as u64,
+            call = %crate::diag::short(&s.chain_id),
+            "ngc request"
+        );
         if !(200..300).contains(&status) {
             return Err(status_error(op, status, &text));
         }
