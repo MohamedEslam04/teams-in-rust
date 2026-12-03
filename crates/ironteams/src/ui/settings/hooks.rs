@@ -215,8 +215,13 @@ impl SettingsEnv {
                         .map_err(|e| e.to_string())
                 }),
                 // `main` starts the new process after the full shutdown (`relaunch`).
+                // A window of its own restarts on its account, still in a window of its own.
                 restart: Box::new(|| {
-                    crate::relaunch::request(crate::relaunch::Relaunch::default());
+                    crate::relaunch::request(crate::relaunch::Relaunch {
+                        account: session::window_account().map(str::to_owned),
+                        window: session::window_account().is_some(),
+                        ..crate::relaunch::Relaunch::default()
+                    });
                     let _ = slint::quit_event_loop();
                 }),
                 relaunch: Box::new(|account, open| {
