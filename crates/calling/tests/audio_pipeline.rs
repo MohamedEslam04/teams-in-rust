@@ -103,19 +103,33 @@ async fn wav_to_opus_to_wav_end_to_end() {
     assert!(rms(steady) > 0.2);
 }
 
+/// An empty packet is one the reordering gave up on: the packets lost before one that came are
+/// concealed (the last from its in-band FEC) when it comes, so the playout gets the time they
+/// took and no click; losses at the very end are not played.
 #[tokio::test]
-async fn empty_packet_is_concealed_not_dropped() {
-    let (tx, rx) = mpsc::channel::<OpusPacket>(8);
+async fn lost_packets_are_concealed_before_the_next_one() {
+    let (tx, rx) = mpsc::channel::<OpusPacket>(16);
     let output = tmp("plc.wav");
     let done = spawn_decoder_playback(rx, WavSink::create(&output).unwrap());
     let mut enc = calling::audio::OpusEncoder::new().unwrap();
-    for f in sine(1000.0, 48_000.0, 0.5, FRAME_SAMPLES * 3).chunks(FRAME_SAMPLES) {
-        tx.send(enc.encode(f).unwrap()).await.unwrap();
+    let packets: Vec<OpusPacket> = sine(1000.0, 48_000.0, 0.5, FRAME_SAMPLES * 6)
+        .chunks(FRAME_SAMPLES)
+        .map(|f| enc.encode(f).unwrap())
+        .collect();
+    // 0, 1, 2 come; 3 and 4 are lost; 5 comes; then one more is lost at the end.
+    for p in &packets[..3] {
+        tx.send(p.clone()).await.unwrap();
     }
+    tx.send(Vec::new()).await.unwrap();
+    tx.send(Vec::new()).await.unwrap();
+    tx.send(packets[5].clone()).await.unwrap();
     tx.send(Vec::new()).await.unwrap();
     drop(tx);
     done.await.unwrap().unwrap();
-    assert_eq!(read_wav(&output).1.len(), FRAME_SAMPLES * 4);
+    let samples = read_wav(&output).1;
+    assert_eq!(samples.len(), FRAME_SAMPLES * 6);
+    let concealed = &samples[FRAME_SAMPLES * 3..FRAME_SAMPLES * 5];
+    assert!(rms(concealed) > 0.05, "the tone goes on through the gap");
 }
 
 /// A packet that is not Opus (SRTP authenticated it, so it is no corrupted audio: another payload

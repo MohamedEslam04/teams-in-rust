@@ -139,6 +139,12 @@ pub struct AudioCounts {
     /// The audio one packet decodes to, in ms (20, or 40/60 from a meeting's media server); 0
     /// before the first.
     pub packet_ms: u32,
+    /// Times lost packets were concealed (each a gap of one or a few packets).
+    pub concealments: u64,
+    /// Audio made up for lost packets, in ms.
+    pub concealed_ms: u64,
+    /// Packets dropped for coming after their place was concealed or played past (or twice).
+    pub late_dropped: u64,
 }
 
 struct AudioCounters {
@@ -147,6 +153,9 @@ struct AudioCounters {
     dropped_ms: AtomicU64,
     decode_errors: AtomicU64,
     packet_ms: AtomicU32,
+    concealments: AtomicU64,
+    concealed_ms: AtomicU64,
+    late_dropped: AtomicU64,
 }
 
 static AUDIO: AudioCounters = AudioCounters {
@@ -155,6 +164,9 @@ static AUDIO: AudioCounters = AudioCounters {
     dropped_ms: AtomicU64::new(0),
     decode_errors: AtomicU64::new(0),
     packet_ms: AtomicU32::new(0),
+    concealments: AtomicU64::new(0),
+    concealed_ms: AtomicU64::new(0),
+    late_dropped: AtomicU64::new(0),
 };
 
 /// The playout adds what it went through since it last said.
@@ -174,6 +186,17 @@ pub fn packet_ms(ms: u32) {
     AUDIO.packet_ms.store(ms, Ordering::Relaxed);
 }
 
+/// The decoder made up `ms` of audio for packets that were lost.
+pub fn concealed(ms: u64) {
+    AUDIO.concealments.fetch_add(1, Ordering::Relaxed);
+    AUDIO.concealed_ms.fetch_add(ms, Ordering::Relaxed);
+}
+
+/// An audio packet came too late (or twice) and was dropped.
+pub fn late_dropped() {
+    AUDIO.late_dropped.fetch_add(1, Ordering::Relaxed);
+}
+
 /// The audio counts so far.
 pub fn audio() -> AudioCounts {
     AudioCounts {
@@ -182,6 +205,9 @@ pub fn audio() -> AudioCounts {
         dropped_ms: AUDIO.dropped_ms.load(Ordering::Relaxed),
         decode_errors: AUDIO.decode_errors.load(Ordering::Relaxed),
         packet_ms: AUDIO.packet_ms.load(Ordering::Relaxed),
+        concealments: AUDIO.concealments.load(Ordering::Relaxed),
+        concealed_ms: AUDIO.concealed_ms.load(Ordering::Relaxed),
+        late_dropped: AUDIO.late_dropped.load(Ordering::Relaxed),
     }
 }
 
