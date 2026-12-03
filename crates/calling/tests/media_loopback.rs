@@ -359,6 +359,72 @@ async fn a_share_whose_ssrcs_only_a_wide_range_names_reaches_the_video_packets()
     service.close().await.unwrap();
 }
 
+/// A meeting where someone presents while the audio already plays (live 2026-12-03): the media
+/// servers' SDP names no `a=msid`, so every line's remote track had the same empty id, webrtc-rs
+/// keyed the share's packets to the audio track already open under that id, the share never
+/// showed ("Waiting for the shared screen…") and its H.264 went to the Opus decoder
+/// ("opus_decode: corrupted stream"), cutting everyone's audio. The share must reach the video
+/// packets with the sharing line's mid, and none of it the audio.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_share_that_starts_while_audio_plays_reaches_the_video_not_the_audio() {
+    let with_share = || MediaOptions {
+        video: vec![VideoRole::MainVideo, VideoRole::ApplicationSharing],
+        ..local()
+    };
+    let (ironteams, mut ironteams_events) = MediaSession::with_options(vec![], with_share())
+        .await
+        .unwrap();
+    let (service, mut service_events) = MediaSession::with_options(vec![], with_share())
+        .await
+        .unwrap();
+    let offer = ironteams.create_offer().await.unwrap();
+    let answer = with_wide_video_ranges(&service.accept_offer(&offer).await.unwrap());
+    assert!(!answer.contains("a=msid:"), "{answer}");
+    ironteams.set_answer(&answer).await.unwrap();
+    wait_for(&mut ironteams_events, MediaState::Connected).await;
+    wait_for(&mut service_events, MediaState::Connected).await;
+
+    // The audio track opens first.
+    let heard = pump(&service, &mut ironteams_events, 0x80).await;
+    assert!(
+        heard.len() >= 20,
+        "ironteams heard {} audio packets",
+        heard.len()
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    while ironteams_events.audio.try_recv().is_ok() {}
+
+    let sender = service.video_sender(VideoRole::ApplicationSharing).unwrap();
+    let send = async move {
+        for i in 0..45u8 {
+            let idr = vec![0, 0, 0, 1, 0x65, 0x88, i, i, i, i];
+            sender.send(idr, Duration::from_millis(66)).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(66)).await;
+        }
+    };
+    let recv = async {
+        timeout(Duration::from_secs(3), ironteams_events.video.recv())
+            .await
+            .ok()
+            .flatten()
+    };
+    let (_, got) = tokio::join!(send, recv);
+    let got = got.expect("no packet of the share while the audio was open");
+    let share_mid = ironteams.video_mid(VideoRole::ApplicationSharing).await;
+    assert_eq!(got.mid.as_deref(), share_mid.as_deref());
+    // No audio was sent during the share: anything on the audio queue is the share's H.264.
+    let mut leaked = 0;
+    while ironteams_events.audio.try_recv().is_ok() {
+        leaked += 1;
+    }
+    assert_eq!(
+        leaked, 0,
+        "{leaked} share packets reached the audio decoder"
+    );
+    ironteams.close().await.unwrap();
+    service.close().await.unwrap();
+}
+
 /// Our offer as a G.711-only endpoint (Teams voicemail) sees it once Opus is taken out: PCMU,
 /// PCMA and telephone-event.
 fn without_opus(offer: &str) -> String {
