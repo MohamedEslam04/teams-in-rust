@@ -29,8 +29,9 @@
 //! - each section states `a=label` and its SSRC as `a=x-ssrc-range:N-N` (Teams drops RTP from
 //!   SSRCs outside the advertised range, mautrix-teams `pkg/teamsmedia/sdp.go`);
 //! - every video line of an offer also states `a=x-signaling-fb:* x-message app send:src
-//!   recv:src,vc`, and a receive-only one the range `1-1` (the web client's meeting join and
-//!   mautrix-teams `writeVideoLine`).
+//!   recv:src,vc` (the web client's meeting join and mautrix-teams `writeVideoLine`), and a
+//!   receive-only one, offered or answered, the range `1-1` (an answer without it:
+//!   `SdpParsingFailure`, live 2026-12-03).
 //!
 //! On the way in, candidates are reduced to what webrtc-rs uses: UDP, component 1 (rtcp-mux makes
 //! the RTCP component redundant), without vendor extras such as `MTURNID`.
@@ -1345,13 +1346,16 @@ fn to_teams(
         if let (false, Some(ssrc)) = (has_range, &ssrc) {
             out.push(format!("a=x-ssrc-range:{ssrc}-{ssrc}"));
         }
+        // As the web client and mautrix-teams offer every video line, and rusty-teams answers a
+        // media server's: a line that sends nothing states the placeholder range `1-1`. A meeting
+        // ring's answer whose receive-only gallery lines stated no range was refused (410/301000
+        // `SdpParsingFailure`, live 2026-12-03); a 1:1 answer's lines all send, so it is as before.
+        if m.kind == "video" && !has_range && ssrc.is_none() {
+            out.push(format!("a=x-ssrc-range:{NO_SSRC_RANGE}"));
+        }
         if offer && m.kind == "video" {
-            // As the web client and mautrix-teams offer every video line: a line that sends
-            // nothing states the placeholder range `1-1`, and each declares the signalling
-            // feedback the media controller drives video with (source requests, `vc`).
-            if !has_range && ssrc.is_none() {
-                out.push(format!("a=x-ssrc-range:{NO_SSRC_RANGE}"));
-            }
+            // Each declares the signalling feedback the media controller drives video with
+            // (source requests, `vc`).
             if !section.iter().any(|l| attr(l, "x-signaling-fb").is_some()) {
                 out.push(VIDEO_SIGNALING_FB.to_owned());
             }
