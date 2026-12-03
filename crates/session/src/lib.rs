@@ -2239,10 +2239,10 @@ mod tests {
         let s = stored_session_in(&store, &c).unwrap().unwrap();
         assert_eq!(s.refresh_token, "PERSONAL-RT");
         assert_eq!(s.tenant, "consumers");
-        // And removing it deletes its own entry.
+        // And removing it deletes its own entry (and the plain label, as for every account).
         let home = c.account_by_label("home").unwrap().clone();
         forget_account_tokens(&store, &home).unwrap();
-        assert_eq!(store.keys(), vec!["home".to_string()]);
+        assert!(store.keys().is_empty(), "{:?}", store.keys());
         allow_account_tokens("home");
     }
 

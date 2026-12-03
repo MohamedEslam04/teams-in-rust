@@ -148,3 +148,5 @@ row in the table above from UNVERIFIED to verified with that date.
 ## Results
 
 Not run yet.
+
+Docs synced to commit db689d54 ("feat(ironteams): sign in and run a Teams (free) account", 2026-12-03), for the personal-account work only.
