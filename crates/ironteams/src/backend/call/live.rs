@@ -135,6 +135,14 @@ pub(crate) fn supersede<T>(pending: &mut Option<T>, superseded: &mut Option<T>) 
     }
 }
 
+/// Whether the service ended a call over the answer we gave: a native caller refused it (406/4122
+/// `FinalAnswerError`, live 2026-11-25 and 2026-11-30), or the service could not read it (410/301000
+/// `SdpParsingFailure`, a meeting participant's call answered live 2026-12-03, or another `Sdp…`
+/// phrase). Such an end logs the offer and our answer, secrets redacted.
+pub(crate) fn answer_refused(code: i64, sub_code: i64, phrase: &str) -> bool {
+    matches!((code, sub_code), (406, 4122) | (410, 301000)) || phrase.starts_with("Sdp")
+}
+
 /// What a `call/rejection` refuses: the re-offer their offer superseded first (it went out
 /// earlier), else the pending one. `None`: no re-offer of ours is out, the rejection is the call's.
 pub(crate) fn refused_reoffer<T>(

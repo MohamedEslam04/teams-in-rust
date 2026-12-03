@@ -95,6 +95,18 @@ fn a_media_restart_supersedes_the_pending_resume() {
     assert_eq!(refused_reoffer(&mut superseded, &mut pending), None);
 }
 
+/// The ends that log the offer and our answer: the caller refusing our answer (406/4122) and the
+/// service failing to parse it (410/301000 `SdpParsingFailure`, a meeting ring live 2026-12-03);
+/// an end that says nothing of the SDP logs nothing.
+#[test]
+fn an_answer_the_service_refused_or_could_not_parse_logs_both_sdps() {
+    assert!(answer_refused(406, 4122, "FinalAnswerError"));
+    assert!(answer_refused(410, 301000, "SdpParsingFailure"));
+    assert!(answer_refused(400, 1, "SdpInvalidValue"));
+    assert!(!answer_refused(410, 301005, "MediaConnectivityFailure"));
+    assert!(!answer_refused(0, 0, "CallEndReasonLocalUserInitiated"));
+}
+
 #[test]
 fn a_rejection_without_a_restart_refuses_the_pending_re_offer() {
     let (mut pending, mut superseded) = (Some(Reoffer::Hold(true)), None);
