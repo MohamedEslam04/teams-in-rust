@@ -82,6 +82,24 @@ pub fn ffmpeg_banner(w: &AppWindow, text: String, button: &str) {
     }
 }
 
+/// A notice with an "Undo" button for the undo numbered `token` (`backend::undo`).
+pub fn undo_banner(w: &AppWindow, text: String, token: u64) {
+    match ctl() {
+        Some(shared) => banner(
+            w,
+            &mut shared.borrow_mut(),
+            text,
+            "Undo",
+            BannerAction::Undo(token),
+        ),
+        None => {
+            w.set_banner(s(text));
+            w.set_banner_action(SharedString::new());
+            w.set_banner_info(true);
+        }
+    }
+}
+
 /// The line under the update switches. Fixed sentences: errors only go to the log.
 pub fn update_line(phase: &Phase) -> String {
     match phase {

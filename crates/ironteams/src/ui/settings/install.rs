@@ -137,6 +137,13 @@ pub fn install(
                     let _ = tx.send(Cmd::Voice(crate::backend::VoiceCmd::DownloadFfmpeg));
                 }
             }
+            BannerAction::Undo(token) => {
+                w.set_banner(SharedString::new());
+                w.set_banner_action(SharedString::new());
+                if let Some(tx) = &banner_shared.borrow().tx {
+                    let _ = tx.send(Cmd::Undo(token));
+                }
+            }
         }
     });
 

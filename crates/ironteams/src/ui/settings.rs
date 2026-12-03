@@ -144,6 +144,8 @@ enum BannerAction {
     GoBack(String),
     /// Download ffmpeg (Linux, `backend::ffmpeg_tool`).
     DownloadFfmpeg,
+    /// Undo the delete or hide that the notice with this number offers (`backend::undo`).
+    Undo(u64),
 }
 
 type Shared = Rc<RefCell<Ctl>>;

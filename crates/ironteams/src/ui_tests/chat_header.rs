@@ -236,3 +236,30 @@ fn the_participants_button_is_for_chats_with_members_only() {
     h.select(NOTES);
     assert!(buttons(&h.app, "View and add participants").is_empty());
 }
+
+#[test]
+fn hiding_a_chat_offers_undo_and_undo_brings_it_back() {
+    let h = Harness::new();
+    assert!(listed(&h, BACKEND));
+    h.runner()(Cmd::Lists(ListsCmd::Hide(BACKEND.into())));
+    assert!(h.engine.test_is_hidden(BACKEND));
+    assert!(!listed(&h, BACKEND), "the chat left the list");
+    assert_eq!(h.app.get_banner().as_str(), "Chat hidden");
+
+    // The first undo offered carries number 1 (the button of the notice sends it).
+    h.runner()(Cmd::Undo(1));
+    assert!(!h.engine.test_is_hidden(BACKEND));
+    assert!(listed(&h, BACKEND), "the chat is back in the list");
+}
+
+#[test]
+fn an_undo_that_was_replaced_does_nothing() {
+    let h = Harness::new();
+    h.runner()(Cmd::Lists(ListsCmd::Hide(BACKEND.into())));
+    // Another notice replaced it (number 2), so the first one's button is dead.
+    h.runner()(Cmd::Lists(ListsCmd::Hide(DIRECT.into())));
+    h.runner()(Cmd::Undo(1));
+    assert!(h.engine.test_is_hidden(BACKEND));
+    h.runner()(Cmd::Undo(2));
+    assert!(!h.engine.test_is_hidden(DIRECT));
+}

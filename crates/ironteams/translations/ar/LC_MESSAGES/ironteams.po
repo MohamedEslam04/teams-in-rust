@@ -3252,3 +3252,11 @@ msgstr "التسجيل تلقائيًا"
 
 msgid "Saving..."
 msgstr "جارٍ الحفظ..."
+
+# The notices with an Undo button (backend/undo.rs, ui/organisms/notice_banner.slint).
+
+msgid "Message deleted"
+msgstr "تم حذف الرسالة"
+
+msgid "Chat hidden"
+msgstr "تم إخفاء الدردشة"

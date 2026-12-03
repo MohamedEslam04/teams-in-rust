@@ -729,6 +729,25 @@ impl UiHandle {
         self.transient(text, false);
     }
 
+    /// Shows a notice with an Undo button for 5 seconds. The button sends `Cmd::Undo(token)`
+    /// (`backend::undo`).
+    pub fn undo_toast(&self, text: String, token: u64) {
+        self.run(move |w| {
+            let shown: SharedString = text.into();
+            w.set_banner_browser_help(false);
+            settings::undo_banner(&w, shown.to_string(), token);
+            let weak = w.as_weak();
+            slint::Timer::single_shot(std::time::Duration::from_secs(5), move || {
+                if let Some(w) = weak.upgrade()
+                    && w.get_banner() == shown
+                {
+                    w.set_banner(SharedString::new());
+                    w.set_banner_action(SharedString::new());
+                }
+            });
+        });
+    }
+
     /// Shows a transient notice (not an error) for 8 seconds.
     pub fn info(&self, text: String) {
         self.transient(text, true);

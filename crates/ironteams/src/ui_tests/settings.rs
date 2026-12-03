@@ -3846,3 +3846,20 @@ fn a_sound_file_becomes_the_custom_ringtone() {
     assert_eq!(kept.ringtone, RingtoneChoice::Teams);
     assert!(kept.ringtone_file.is_some());
 }
+
+#[test]
+fn an_undo_notice_has_an_undo_button_that_sends_its_number_and_closes_the_notice() {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("undo-notice"), Some(tx), false);
+    let app = &ui.app;
+    while rx.try_recv().is_ok() {}
+    UiHandle::new(app.as_weak()).undo_toast("Message deleted".into(), 7);
+    assert_eq!(app.get_banner().as_str(), "Message deleted");
+    assert_eq!(app.get_banner_action().as_str(), "Undo");
+    assert!(app.get_banner_info());
+
+    app.invoke_banner_action_clicked();
+    assert!(matches!(rx.try_recv(), Ok(Cmd::Undo(7))));
+    assert_eq!(app.get_banner().as_str(), "", "the notice closes");
+    assert_eq!(app.get_banner_action().as_str(), "");
+}

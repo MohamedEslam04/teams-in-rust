@@ -52,6 +52,7 @@ fn describe(cmd: &Cmd) -> Option<(bool, String)> {
         Cmd::Reply(_) => loud("reply".into()),
         Cmd::Edit(_) => loud("edit message".into()),
         Cmd::Delete(_) => loud("delete message".into()),
+        Cmd::Undo(_) => loud("undo".into()),
         Cmd::OpenThread(_) => loud("open thread".into()),
         Cmd::AttachImage => loud("attach image".into()),
         Cmd::AttachFile => loud("attach file".into()),
@@ -204,6 +205,13 @@ mod tests {
     fn a_chat_is_named_by_a_short_id() {
         let (_, line) = describe(&Cmd::SelectChat("19:abcdef0123456789@thread.v2".into())).unwrap();
         assert_eq!(line, "open chat conv=abcdef01");
+    }
+
+    #[test]
+    fn an_undo_is_logged_without_its_number() {
+        let (quiet, line) = describe(&Cmd::Undo(42)).unwrap();
+        assert!(!quiet);
+        assert_eq!(line, "undo");
     }
 
     #[test]

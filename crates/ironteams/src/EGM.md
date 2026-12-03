@@ -117,6 +117,7 @@ Files:
 - `[spell.rs:Speller::suggest]` pub fn suggest(&self, word: &str) -> Vec<String>; ranked, at most 5
 - `[topbar.rs:RECENT_FILE]` pub const &str = "recent-searches.json"
 - `[ui.rs:UiHandle::banner/info]` pub transient banner (error/notice), text passed through `support::error_text::plain_banner`, cleared after 8 s if unchanged
+- `[ui.rs:UiHandle::undo_toast]` pub fn(&self, text, token: u64): an info banner with an Undo button for 5 s (`settings::undo_banner`, BannerAction::Undo); its click sends `Cmd::Undo(token)` and closes it; `notice_banner.slint` translates "Message deleted", "Chat hidden" and "Undo"
 - `[ui.rs:UiHandle::ffmpeg_banner]` pub fn(&self, text, button): the ffmpeg download offer/progress as an info banner that stays (`settings::ffmpeg_banner`, BannerAction::DownloadFfmpeg); an empty button hides it
 - `[window_state.rs:Observed]` pub struct {size, position: Option<(i32,i32)>, maximized: bool} live window snapshot
 - `[catch_up.rs:target]` pub fn(current:&str, rows:&[Row], step:Step)->Option<String>: chat to open; Next/Previous do not wrap, NextWrap/PreviousWrap do and skip the open chat

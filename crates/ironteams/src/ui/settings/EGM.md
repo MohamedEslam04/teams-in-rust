@@ -80,6 +80,7 @@ Files:
 - `[updates.rs:update_checked]` pub(super) fn(&AppWindow, &mut Ctl, Result<Release,String>); shows status and info banner if newer
 - `[misc.rs:stop_mic]` pub(super) fn(&AppWindow,&mut Ctl); drops timer, resets mic_testing/mic_level
 - `[updates.rs:banner]` pub(super) fn(&AppWindow, &mut Ctl, String, &str, BannerAction); sets info banner and banner_action
+- `[updates.rs:undo_banner]` pub fn(&AppWindow, String, token: u64); info banner with an "Undo" button (BannerAction::Undo(token)); `install.rs` sends `Cmd::Undo(token)` on its click and closes the banner
 - `[updates.rs:ffmpeg_banner]` pub fn(&AppWindow, String, button: &str); info banner with BannerAction::DownloadFfmpeg (no button when Settings is not installed); `install.rs` sends `Cmd::Voice(VoiceCmd::DownloadFfmpeg)` on its click and hides the button
 - `[misc.rs:with_server_note]` pub(super) fn(&Ctl)->Option<(String,NotificationSettings)>; chat_service + notification settings if read
 - `[updates.rs:update_line]` pub fn(&Phase) -> String; fixed status sentences per updater phase
