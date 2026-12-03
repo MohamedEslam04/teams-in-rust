@@ -44,7 +44,7 @@
 
           <h2 id="report">Report a problem</h2>
           <div class="code"><pre><code>ironteams --report-problem</code></pre></div>
-          <p>The same command is in the launcher&rsquo;s right-click menu as <strong>Report a problem</strong>. IronTeams always keeps a log in its data folder (<code>logs/ironteams.log</code>, at most 5 files of 5&nbsp;MB, crashes included), and the report collects it for you. To get more detail, start IronTeams once with <code>IRONTEAMS_LOG=ironteams=debug</code> set, reproduce the problem, then write the report. <code>ironteams-cli diag --log FILE</code> adds another log file.</p>
+          <p>The same command is in the launcher&rsquo;s right-click menu as <strong>Report a problem</strong>. IronTeams always keeps a log in its data folder (<code>logs/ironteams.log</code>, at most 10 files of 10&nbsp;MB with the older ones compressed; crashes, failed or slow requests to Teams, every call&rsquo;s negotiation and media quality every 10 seconds included; IDs are shortened, and no message text, names, tokens or IP addresses are written), and the report collects it for you. To get more detail, start IronTeams once with <code>IRONTEAMS_LOG=ironteams=debug</code> set, reproduce the problem, then write the report. <code>ironteams-cli diag --log FILE</code> adds another log file.</p>
           <p>The <code>.tar.gz</code> goes to your Downloads folder (<code>--out PATH</code> changes that). It holds the IronTeams version, OS and desktop facts, the non-secret config and the logs. Tokens, cookies, e-mail addresses, MRIs, conversation ids, GUIDs (tenant ids included), tenant domains and user names are replaced by placeholders. The keyring and the message cache are never read.</p>
           <div class="note"><p>Read the bundle before you attach it. It is a plain archive on your disk.</p></div>
 
@@ -53,7 +53,7 @@
             <thead><tr><th scope="col">Variable</th><th scope="col">Effect</th></tr></thead>
             <tbody>
               <tr><th scope="row"><code>IRONTEAMS_RENDERER=femtovg</code></th><td>GPU renderer instead of the default software renderer (uses more memory). It beats the choice in Settings &rsaquo; General &rsaquo; Performance.</td></tr>
-              <tr><th scope="row"><code>IRONTEAMS_LOG=ironteams=info,teams_proto=info</code></th><td>More detail in the log (and in the terminal). Tokens are never logged.</td></tr>
+              <tr><th scope="row"><code>IRONTEAMS_LOG=ironteams=info,teams_proto::http=debug</code></th><td>More detail in the log (and in the terminal): every request to Teams, not only the failed and slow ones. Tokens are never logged.</td></tr>
               <tr><th scope="row"><code>IRONTEAMS_DEMO=1</code></th><td>Offline demo with sample data: no account, no network.</td></tr>
               <tr><th scope="row"><code>IRONTEAMS_HOME=&lt;dir&gt;</code></th><td>Keep config, cache and data under <code>&lt;dir&gt;</code>.</td></tr>
               <tr><th scope="row"><code>IRONTEAMS_BROWSER=&lt;path&gt;</code></th><td>An override only: the Chromium-family browser Teams apps open in. You never need it. IronTeams finds Chrome, Edge, Chromium, Brave or Vivaldi itself, and when none is found it asks you in the app to choose one (kept for next time) or to get Chrome. Order: this variable, the browser you chose, then detection.</td></tr>
