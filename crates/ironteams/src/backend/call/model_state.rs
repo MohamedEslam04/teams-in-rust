@@ -181,6 +181,7 @@ impl CallModel {
             #[cfg(any(test, feature = "calls"))]
             Event::Hand(h) => return replace(&mut self.hand, h),
             Event::Locked(on) => return replace(&mut self.locked, on),
+            Event::Breakout(news) => return self.breakout.apply(news, now),
             #[cfg(any(test, feature = "calls"))]
             Event::Reaction { mri, name } => return self.reacted(mri, name, now),
             #[cfg(any(test, feature = "calls"))]
@@ -247,6 +248,7 @@ impl CallModel {
         self.invite_status.clear();
         self.inviting = None;
         self.reactions.clear();
+        self.breakout = breakout::Rooms::default();
     }
 
     /// Shows `text` as the notice when `show`, clears it when `hide` and it is showing.
@@ -694,7 +696,16 @@ impl CallModel {
             caption_language: self.caption_language().to_owned(),
             caption_translation: self.caption_prefs.translation.clone(),
             can_set_caption_language: self.may_change_spoken(),
-            notice: self.notice.clone(),
+            // A breakout move under way counts down in the notice bar.
+            notice: self
+                .breakout
+                .moving_text(now)
+                .unwrap_or_else(|| self.notice.clone()),
+            breakout_room: self.breakout.room.clone(),
+            breakout_left: self.breakout.left(now),
+            can_return: self.phase.active() && self.breakout.can_return,
+            breakout_offer: self.breakout.offer.clone(),
+            breakout_moving: self.breakout.moving.is_some(),
             error: self.error.clone(),
             ended: self.ended.clone(),
             feedback_eligible: self.phase == Phase::Ended

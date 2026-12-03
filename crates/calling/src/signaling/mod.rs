@@ -6,6 +6,7 @@
 //! [`endpoints::routed_url`], which refuses hosts outside Microsoft's calling plane.
 
 pub mod bodies;
+pub mod breakout;
 pub mod call_ops;
 pub mod callbacks;
 pub mod content_sharing;

@@ -585,6 +585,18 @@ msgstr "سينتقل {} وكل ما فيه إلى سلة محذوفات المو
 msgid "{} is controlling your screen"
 msgstr "{} يتحكم في شاشتك"
 
+msgid "{} is open for you"
+msgstr "{} مفتوحة لك"
+
+msgid "Breakout room · {} · {} left"
+msgstr "غرفة جانبية · {} · متبقٍ {}"
+
+msgid "Breakout room · {}"
+msgstr "غرفة جانبية · {}"
+
+msgid "Join {}"
+msgstr "انضم إلى {}"
+
 msgid "{} is presenting"
 msgstr "{} يقدّم العرض"
 

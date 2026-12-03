@@ -71,6 +71,7 @@ mod join;
 pub use join::*;
 mod audio;
 use audio::*;
+mod breakout;
 mod talk;
 use talk::*;
 mod controls;
@@ -241,6 +242,9 @@ pub(super) enum Outcome {
         opts: JoinOptions,
         held: bool,
     },
+    /// A breakout move: this call was left (or its room closed), and the join loop joins the
+    /// room or the main meeting next with `opts` ([`breakout`]).
+    Moved { go: breakout::Go, opts: JoinOptions },
 }
 
 /// One joined call.
@@ -280,6 +284,8 @@ struct Call {
     video: RemoteVideo,
     /// Remote control of a shared screen (on by default; `IRONTEAMS_REMOTE_CONTROL=0` turns it off).
     control: RemoteControl,
+    /// Breakout rooms: our room, the way back, a move counting down ([`breakout::Rooms`]).
+    rooms: breakout::Rooms,
 }
 
 #[cfg(test)]

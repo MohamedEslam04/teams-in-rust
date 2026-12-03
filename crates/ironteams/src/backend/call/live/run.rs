@@ -84,6 +84,7 @@ impl Call {
             // The window shows other people, or the same ones at other sizes (it sends a
             // settled view, already coalesced: `view_plan::ViewSend`).
             let mut view_changed = false;
+            let move_at = self.rooms.deadline();
             tokio::select! {
                 c = ctl.recv() => match c {
                     None | Some(Control::Leave) => break None,
@@ -96,11 +97,22 @@ impl Call {
                             break None;
                         }
                     }
+                    Some(c @ (Control::JoinRoom | Control::ReturnToMain)) => {
+                        if self.rooms.control(&c) {
+                            break None;
+                        }
+                    }
                     Some(c) => {
                         follow(&mut opts, &c);
                         self.control(c, &mut audio, &sink).await
                     }
                 },
+                // A breakout move's countdown is over: we leave, and the join loop joins next.
+                _ = breakout::at(move_at), if move_at.is_some() => {
+                    if self.rooms.fire() {
+                        break None;
+                    }
+                }
                 Some(m) = share_rx.recv() => self.share_msg(m, &share_tx, &sink).await,
                 // Role sizes refused or a resized line stalled: the slots go back to the gallery
                 // size, re-planned below like a view change.
@@ -216,6 +228,10 @@ impl Call {
                     {
                         self.controller = c;
                     }
+                    // A breakout room's (or the main meeting's) invite: a move, not a ring.
+                    if self.rooms.invite(&p.body, &sink) {
+                        continue;
+                    }
                     let NgcPush::Call { event, .. } = classify(&p.url, &p.body) else { continue };
                     // Every callback is logged (kinds, codes and link names; no URL, SDP or id), so
                     // a call the service ends shows what came before the end.
@@ -304,6 +320,8 @@ impl Call {
                                 &r,
                                 started.elapsed(),
                             );
+                            // A closed breakout room takes us back to the main meeting.
+                            self.rooms.ended(r.sub_code);
                             break Some(ending::by_service(self.meeting, &r));
                         }
                         CallEvent::RosterUpdate(delta) => {
@@ -352,6 +370,11 @@ impl Call {
                                 sink.send(ev);
                             }
                             self.step_bots(&sink).await;
+                            self.rooms.conversation(&body, &sink);
+                        }
+                        // Our breakout room opened, closed or changed.
+                        CallEvent::Other { event, body, .. } if event == "localParticipantUpdate" => {
+                            self.rooms.participant_update(&body, &sink);
                         }
                         // Live reactions (verified live 2026-11-21: a Teams web reaction floats
                         // here with its sender's name; see `controls::parse_reactions`).
@@ -612,6 +635,13 @@ impl Call {
             f.abort();
         }
         self.hub.remove_session(self.s.callbacks.session_id());
+        // A breakout move: the join loop joins the room or the main meeting next, with the mic
+        // and camera as they are now.
+        if let Some(go) = self.rooms.go.take() {
+            opts.mic_on = !audio.muted.load(Ordering::Relaxed);
+            opts.camera = camera_on || camera_wanted;
+            return Outcome::Moved { go, opts };
+        }
         match ended {
             None => Outcome::Over,
             Some(_) if video_refused => Outcome::VideoRefused,

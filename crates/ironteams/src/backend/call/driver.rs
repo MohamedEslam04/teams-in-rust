@@ -131,6 +131,16 @@ pub struct CallData {
     pub can_set_caption_language: bool,
     /// Teams' consent notice, shown when recording or transcription starts.
     pub notice: String,
+    /// The breakout room we are in, or empty in the main meeting.
+    pub breakout_room: String,
+    /// The room's time left (`mm:ss`), or empty when it has no timer.
+    pub breakout_left: String,
+    /// "Return to main meeting": the organizer lets us go back ourselves.
+    pub can_return: bool,
+    /// An open breakout room we may join ourselves ("Join room"), or empty.
+    pub breakout_offer: String,
+    /// A breakout move is under way (the notice counts it down; no "Reconnecting" banner).
+    pub breakout_moving: bool,
     pub error: String,
     pub ended: String,
     /// The call lasted long enough to ask how its quality was (the survey itself is sampled by

@@ -191,6 +191,14 @@ export global CallStore {
     in property <bool> can-organize;
     // The meeting is locked: nobody new can join.
     in property <bool> locked;
+    // Breakout rooms (BreakoutBar): the room we are in and its time left ("mm:ss", or empty),
+    // whether we may return to the main meeting, an open room we may join ourselves, and a move
+    // under way (its countdown is the notice).
+    in property <string> breakout-room;
+    in property <string> breakout-left;
+    in property <bool> can-return;
+    in property <string> breakout-offer;
+    in property <bool> breakout-moving;
     in property <[string]> mics;
     in property <int> mic;
     // What the chosen microphone hears while the mic menu is open, 0 to 1 (its level meter).

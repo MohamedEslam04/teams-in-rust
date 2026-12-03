@@ -184,6 +184,13 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     people who are off screen. If the service refuses a size, or a resized picture stays empty,
     the call falls back to 360p for everyone for the rest of the call.
     `IRONTEAMS_VIDEO_SUBSCRIBE=static` keeps the older latest-speaker selection.
+  - Breakout rooms: when the organizer opens the rooms, IronTeams counts down five seconds ("Moving
+    you to Room 1 in 5 s…"), leaves the main meeting and joins your room with the same mic and
+    camera; a bar shows the room's name and time left and "Return to main meeting" when the
+    organizer allows it. When the room closes (or its timer runs out) you are back in the main
+    meeting by yourself; a room you left by choice, or one the organizer does not move you into,
+    shows "Join room". Creating and running rooms as an organizer is not in the app yet (the
+    service's requests are, in `teams_proto::breakout_rooms`). Not yet confirmed live.
   - When the service drops a call (a media, timeout or server failure), the end screen says you
     were disconnected and why instead of "You left"; a dropped meeting rejoins by itself, at most
     twice, showing "Reconnecting…" and keeping your mute, devices, camera and hold. The call keeps
