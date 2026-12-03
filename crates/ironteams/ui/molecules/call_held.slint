@@ -15,7 +15,7 @@ export component HeldBar inherits Rectangle {
     border-radius: root.compact ? 4px : 0px;
     background: root.c.warning-soft;
     accessible-role: groupbox;
-    accessible-label: CallStore.held-name + " · On hold";
+    accessible-label: @tr("{} · On hold", CallStore.held-name);
     HorizontalLayout {
         padding-left: root.compact ? 8px : 14px;
         padding-right: root.compact ? 4px : 8px;
@@ -32,7 +32,7 @@ export component HeldBar inherits Rectangle {
             }
         }
         Text {
-            text: CallStore.held-name + " · On hold";
+            text: @tr("{} · On hold", CallStore.held-name);
             color: root.c.fg;
             font-size: 13px * Theme.font-scale;
             vertical-alignment: center;
@@ -44,8 +44,8 @@ export component HeldBar inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Button { c: root.c; variant: ButtonVariant.solid; base-width: 64px;
-                label: "Resume";
-                accessible-label: "Resume the call on hold";
+                label: @tr("Resume");
+                accessible-label: @tr("Resume the call on hold");
                 primary: true;
                 clicked => { CallStore.command("resume", ""); }
             }
@@ -53,8 +53,8 @@ export component HeldBar inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Button { c: root.c; variant: ButtonVariant.solid; base-width: 64px;
-                label: "End";
-                accessible-label: "End the call on hold";
+                label: @tr("End");
+                accessible-label: @tr("End the call on hold");
                 clicked => { CallStore.command("end-held", ""); }
             }
         }

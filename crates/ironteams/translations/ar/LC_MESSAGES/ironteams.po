@@ -3428,3 +3428,879 @@ msgstr "حاول مرة أخرى"
 msgid "Teams free"
 msgstr "Teams المجاني"
 
+
+# Call screens (area A of docs/ui-audit-2026-12-03.md): the incoming and outgoing call screens,
+# pre-join, the call bar, banners, panels, menus, the ended screen and the quality survey.
+
+msgid "You put the call on hold. Select Resume to continue."
+msgstr "وضعت المكالمة في الانتظار. حدد «استئناف» للمتابعة."
+
+msgid "Reconnecting… Your connection was interrupted."
+msgstr "جارٍ إعادة الاتصال… انقطع اتصالك."
+
+msgid "Dismiss notice"
+msgstr "تجاهل الإشعار"
+
+msgid "Stop sharing"
+msgstr "إيقاف المشاركة"
+
+msgid "Exit full screen"
+msgstr "إنهاء ملء الشاشة"
+
+msgid "You left the meeting."
+msgstr "غادرت الاجتماع."
+
+msgid "You left the call."
+msgstr "غادرت المكالمة."
+
+msgid "The meeting ended."
+msgstr "انتهى الاجتماع."
+
+msgid "The call ended."
+msgstr "انتهت المكالمة."
+
+msgid "You were disconnected from the meeting: the network connection was lost."
+msgstr "انقطع اتصالك بالاجتماع: فُقد الاتصال بالشبكة."
+
+msgid "You were disconnected from the call: the network connection was lost."
+msgstr "انقطع اتصالك بالمكالمة: فُقد الاتصال بالشبكة."
+
+msgid "You were disconnected from the meeting: the network connection was lost. Rejoining didn't work."
+msgstr "انقطع اتصالك بالاجتماع: فُقد الاتصال بالشبكة. تعذّرت إعادة الانضمام."
+
+msgid "Call duration {}"
+msgstr "مدة المكالمة {}"
+
+msgid "Rejoin"
+msgstr "إعادة الانضمام"
+
+msgid "Audio settings"
+msgstr "إعدادات الصوت"
+
+msgid "Speaker volume"
+msgstr "مستوى صوت السماعة"
+
+msgid "More audio settings"
+msgstr "المزيد من إعدادات الصوت"
+
+msgid "Camera settings"
+msgstr "إعدادات الكاميرا"
+
+msgid "Camera menu preview"
+msgstr "معاينة قائمة الكاميرا"
+
+msgid "Starting your camera…"
+msgstr "جارٍ تشغيل الكاميرا…"
+
+msgid "Backgrounds"
+msgstr "الخلفيات"
+
+msgid "None"
+msgstr "بلا"
+
+msgid "Standard blur"
+msgstr "تمويه قياسي"
+
+msgid "Blur strength"
+msgstr "قوة التمويه"
+
+msgid "Strong"
+msgstr "قوي"
+
+msgid "Adjust brightness"
+msgstr "ضبط السطوع"
+
+msgid "More video effects and settings"
+msgstr "المزيد من تأثيرات الفيديو والإعدادات"
+
+msgid "I couldn't hear any sound"
+msgstr "لم أتمكن من سماع أي صوت"
+
+msgid "Other people couldn't hear me"
+msgstr "لم يتمكن الآخرون من سماعي"
+
+msgid "I heard echo or noise"
+msgstr "سمعت صدى أو ضوضاء"
+
+msgid "Volume was low"
+msgstr "كان مستوى الصوت منخفضًا"
+
+msgid "The sound kept cutting out"
+msgstr "كان الصوت ينقطع باستمرار"
+
+msgid "Speech was distorted"
+msgstr "كان الكلام مشوّهًا"
+
+msgid "I couldn't see any video"
+msgstr "لم أتمكن من رؤية أي فيديو"
+
+msgid "Other people couldn't see my video"
+msgstr "لم يتمكن الآخرون من رؤية الفيديو الخاص بي"
+
+msgid "Video was blurry"
+msgstr "كان الفيديو غير واضح"
+
+msgid "Video kept freezing"
+msgstr "كان الفيديو يتجمد باستمرار"
+
+msgid "Video and audio were out of sync"
+msgstr "لم يكن الفيديو والصوت متزامنين"
+
+msgid "I couldn't see any presented content"
+msgstr "لم أتمكن من رؤية أي محتوى معروض"
+
+msgid "The presentation stopped unexpectedly"
+msgstr "توقف العرض التقديمي بشكل غير متوقع"
+
+msgid "The image quality of the presented content was poor"
+msgstr "كانت جودة صورة المحتوى المعروض ضعيفة"
+
+msgid "There was a long delay in the presented content"
+msgstr "كان هناك تأخير طويل في المحتوى المعروض"
+
+msgid "The presenter's content kept freezing"
+msgstr "كان محتوى مقدّم العرض يتجمد باستمرار"
+
+msgid "How was the call quality?"
+msgstr "كيف كانت جودة المكالمة؟"
+
+msgid "Had issues"
+msgstr "واجهت مشكلات"
+
+msgid "Good"
+msgstr "جيدة"
+
+msgid "Audio"
+msgstr "الصوت"
+
+msgid "Video"
+msgstr "الفيديو"
+
+msgid "Screenshare"
+msgstr "مشاركة الشاشة"
+
+msgid "Your answer is kept on this device only. IronTeams doesn't send it to Microsoft."
+msgstr "تُحفظ إجابتك على هذا الجهاز فقط. لا يرسلها IronTeams إلى Microsoft."
+
+msgid "Send feedback"
+msgstr "إرسال الملاحظات"
+
+msgid "Call health"
+msgstr "صحة المكالمة"
+
+msgid "Close Call health"
+msgstr "إغلاق صحة المكالمة"
+
+msgid "Measuring… The numbers show once the call's audio is flowing."
+msgstr "جارٍ القياس… تظهر الأرقام بمجرد بدء تدفق صوت المكالمة."
+
+msgid "Your network is unstable. Others may not hear or see you well."
+msgstr "شبكتك غير مستقرة. قد لا يسمعك الآخرون أو يرونك جيدًا."
+
+msgid "Dismiss the network warning"
+msgstr "تجاهل تحذير الشبكة"
+
+msgid "Calling…"
+msgstr "جارٍ الاتصال…"
+
+msgid "Ringing…"
+msgstr "يرن…"
+
+msgid "Connected"
+msgstr "متصل"
+
+msgid "Cancelled"
+msgstr "تم الإلغاء"
+
+msgid "Call ended"
+msgstr "انتهت المكالمة"
+
+msgid "Connecting…"
+msgstr "جارٍ الاتصال…"
+
+msgid "Incoming call from {}"
+msgstr "مكالمة واردة من {}"
+
+msgid "Incoming call · You're in a call"
+msgstr "مكالمة واردة · أنت في مكالمة"
+
+msgid "Incoming video call"
+msgstr "مكالمة فيديو واردة"
+
+msgid "Hold and accept"
+msgstr "الانتظار والقبول"
+
+msgid "Puts your current call on hold"
+msgstr "يضع مكالمتك الحالية في الانتظار"
+
+msgid "End and accept"
+msgstr "الإنهاء والقبول"
+
+msgid "Ends your current call"
+msgstr "ينهي مكالمتك الحالية"
+
+msgid "Accept with video"
+msgstr "قبول بالفيديو"
+
+msgid "Video isn't available yet: answers with audio"
+msgstr "الفيديو غير متاح بعد: يتم الرد بالصوت"
+
+msgid "Accept with audio"
+msgstr "قبول بالصوت"
+
+msgid "Video isn't available yet: Accept with video answers with audio."
+msgstr "الفيديو غير متاح بعد: «قبول بالفيديو» يرد بالصوت."
+
+msgid "Keypad"
+msgstr "لوحة المفاتيح"
+
+msgid "Each key sends its tone, for a phone menu."
+msgstr "يرسل كل مفتاح نغمته لقائمة هاتفية."
+
+msgid "No keys pressed yet"
+msgstr "لم يتم الضغط على أي مفتاح بعد"
+
+msgid "Keys pressed {}"
+msgstr "المفاتيح المضغوطة {}"
+
+msgid "Hide keypad"
+msgstr "إخفاء لوحة المفاتيح"
+
+msgid "Open {} beside the call"
+msgstr "فتح {} بجانب المكالمة"
+
+msgid "This tab has no page IronTeams can host"
+msgstr "لا تحتوي علامة التبويب هذه على صفحة يمكن لـ IronTeams عرضها"
+
+msgid "Stage"
+msgstr "المنصة"
+
+msgid "Open {} on a stage window"
+msgstr "فتح {} في نافذة المنصة"
+
+msgid "Apps"
+msgstr "التطبيقات"
+
+msgid "Close Apps"
+msgstr "إغلاق التطبيقات"
+
+msgid "Loading the meeting's apps…"
+msgstr "جارٍ تحميل تطبيقات الاجتماع…"
+
+msgid "Show the speaker"
+msgstr "إظهار المتحدث"
+
+msgid "Show more people"
+msgstr "إظهار مزيد من الأشخاص"
+
+msgid "Back to call"
+msgstr "العودة إلى المكالمة"
+
+msgid "Close call"
+msgstr "إغلاق المكالمة"
+
+msgid "Audio call"
+msgstr "مكالمة صوتية"
+
+msgid "Call options"
+msgstr "خيارات المكالمة"
+
+msgid "Video call"
+msgstr "مكالمة فيديو"
+
+msgid "Video isn't available: calls with audio"
+msgstr "الفيديو غير متاح: يتم الاتصال بالصوت"
+
+msgid "Call"
+msgstr "اتصال"
+
+msgid "Outgoing call to {}"
+msgstr "مكالمة صادرة إلى {}"
+
+msgid "In lobby"
+msgstr "في الردهة"
+
+msgid "On hold"
+msgstr "في الانتظار"
+
+msgid "Unmuted"
+msgstr "غير مكتوم"
+
+msgid ", hand raised"
+msgstr "، اليد مرفوعة"
+
+msgid ", organizer"
+msgstr "، المنظِّم"
+
+msgid ", presenter"
+msgstr "، مقدّم"
+
+msgid "{} (You)"
+msgstr "{} (أنت)"
+
+msgid "Organizer"
+msgstr "المنظِّم"
+
+msgid "Presenter"
+msgstr "مقدّم"
+
+msgid "{}'s reaction: {}"
+msgstr "تفاعل {}: {}"
+
+msgid "Deny {}"
+msgstr "رفض {}"
+
+msgid "Deny"
+msgstr "رفض"
+
+msgid "Admit {}"
+msgstr "قبول {}"
+
+msgid "Admit"
+msgstr "قبول"
+
+msgid "Close {}"
+msgstr "إغلاق {}"
+
+msgid "People"
+msgstr "الأشخاص"
+
+msgid "Link copied"
+msgstr "تم نسخ الارتباط"
+
+msgid "Share invite"
+msgstr "مشاركة الدعوة"
+
+msgid "Mute all"
+msgstr "كتم صوت الجميع"
+
+msgid "Lower all hands"
+msgstr "خفض كل الأيدي"
+
+msgid "Mute everyone else in the meeting?"
+msgstr "هل تريد كتم صوت كل الآخرين في الاجتماع؟"
+
+msgid "Don't allow attendees to unmute"
+msgstr "عدم السماح للحضور بإلغاء كتم الصوت"
+
+msgid "Mute everyone"
+msgstr "كتم صوت الجميع"
+
+msgid "Unlock meeting"
+msgstr "إلغاء قفل الاجتماع"
+
+msgid "Lock meeting"
+msgstr "قفل الاجتماع"
+
+msgid "The meeting is locked: nobody else can join."
+msgstr "الاجتماع مقفل: لا يمكن لأي شخص آخر الانضمام."
+
+msgid "Currently in this call ({})"
+msgstr "حاليًا في هذه المكالمة ({})"
+
+msgid "In this meeting ({})"
+msgstr "في هذا الاجتماع ({})"
+
+msgid "Waiting in lobby ({})"
+msgstr "في الردهة ({})"
+
+msgid "Admit all"
+msgstr "قبول الكل"
+
+msgid "Others invited ({})"
+msgstr "مدعوون آخرون ({})"
+
+msgid "People added to the chat ({})"
+msgstr "أشخاص أُضيفوا إلى الدردشة ({})"
+
+msgid "More"
+msgstr "المزيد"
+
+msgid "Lower"
+msgstr "خفض"
+
+msgid "Raise"
+msgstr "رفع"
+
+msgid "View"
+msgstr "العرض"
+
+msgid "Gallery, speaker or focus on content"
+msgstr "المعرض أو المتحدث أو التركيز على المحتوى"
+
+msgid "React"
+msgstr "تفاعل"
+
+msgid "Send a reaction"
+msgstr "إرسال تفاعل"
+
+msgid "Reactions work once you're in the meeting"
+msgstr "تعمل التفاعلات بعد انضمامك إلى الاجتماع"
+
+msgid "Resume"
+msgstr "استئناف"
+
+msgid "Hold"
+msgstr "انتظار"
+
+msgid "Take the call off hold"
+msgstr "استئناف المكالمة من الانتظار"
+
+msgid "Put the call on hold"
+msgstr "وضع المكالمة في الانتظار"
+
+msgid "Transfer"
+msgstr "تحويل"
+
+msgid "Transfer the call to someone else"
+msgstr "تحويل المكالمة إلى شخص آخر"
+
+msgid "Record and transcribe"
+msgstr "التسجيل والنسخ"
+
+msgid "Stop recording"
+msgstr "إيقاف التسجيل"
+
+msgid "Start recording"
+msgstr "بدء التسجيل"
+
+msgid "Stop transcription"
+msgstr "إيقاف النسخ"
+
+msgid "Start transcription"
+msgstr "بدء النسخ"
+
+msgid "Language and speech"
+msgstr "اللغة والكلام"
+
+msgid "Show live captions"
+msgstr "إظهار التسميات التوضيحية المباشرة"
+
+msgid "Spoken language"
+msgstr "اللغة المنطوقة"
+
+msgid "While the meeting is transcribed, only the organizer or whoever started the transcription can change its spoken language."
+msgstr "أثناء نسخ الاجتماع، يمكن للمنظِّم أو لمن بدأ النسخ فقط تغيير لغته المنطوقة."
+
+msgid "Translate captions to"
+msgstr "ترجمة التسميات التوضيحية إلى"
+
+msgid "Meeting apps"
+msgstr "تطبيقات الاجتماع"
+
+msgid "Whiteboard, polls, Q&A, notes and the meeting's other apps"
+msgstr "السبورة البيضاء والاستطلاعات والأسئلة والأجوبة والملاحظات وتطبيقات الاجتماع الأخرى"
+
+msgid "Video effects"
+msgstr "تأثيرات الفيديو"
+
+msgid "Network, audio and video quality of this call"
+msgstr "جودة الشبكة والصوت والفيديو في هذه المكالمة"
+
+msgid "Device settings"
+msgstr "إعدادات الجهاز"
+
+msgid "Echo cancellation, noise suppression and automatic gain are on."
+msgstr "إلغاء الصدى وكتم الضوضاء والتحكم التلقائي في الكسب قيد التشغيل."
+
+msgid "Join as {}"
+msgstr "الانضمام باسم {}"
+
+msgid "Video isn't available yet"
+msgstr "الفيديو غير متاح بعد"
+
+msgid "Mic on"
+msgstr "الميكروفون قيد التشغيل"
+
+msgid "Mic off"
+msgstr "الميكروفون متوقف"
+
+msgid "Computer audio"
+msgstr "صوت الكمبيوتر"
+
+msgid "Phone audio"
+msgstr "صوت الهاتف"
+
+msgid "Phone audio isn't available yet"
+msgstr "صوت الهاتف غير متاح بعد"
+
+msgid "Room audio"
+msgstr "صوت الغرفة"
+
+msgid "Room audio isn't available yet"
+msgstr "صوت الغرفة غير متاح بعد"
+
+msgid "Don't use audio"
+msgstr "عدم استخدام الصوت"
+
+msgid "Choose your video and audio options"
+msgstr "اختر خيارات الفيديو والصوت"
+
+msgid "Join now"
+msgstr "الانضمام الآن"
+
+msgid "Your video"
+msgstr "الفيديو الخاص بك"
+
+msgid "{}'s video"
+msgstr "فيديو {}"
+
+msgid "Pinned"
+msgstr "مثبّت"
+
+msgid "Options for {}"
+msgstr "خيارات {}"
+
+msgid "Mute participant"
+msgstr "كتم صوت المشارك"
+
+msgid "Already muted"
+msgstr "تم كتم الصوت بالفعل"
+
+msgid "Pin for me"
+msgstr "تثبيت لي"
+
+msgid "Stop spotlighting"
+msgstr "إيقاف التسليط"
+
+msgid "Spotlight for everyone"
+msgstr "تسليط الضوء للجميع"
+
+msgid "Lower hand"
+msgstr "خفض اليد"
+
+msgid "Make an attendee"
+msgstr "تعيين كحاضر"
+
+msgid "Make a presenter"
+msgstr "تعيين كمقدّم"
+
+msgid "Click again to remove"
+msgstr "انقر مرة أخرى للإزالة"
+
+msgid "Remove from meeting"
+msgstr "إزالة من الاجتماع"
+
+msgid "Removes {} from the meeting"
+msgstr "يزيل {} من الاجتماع"
+
+msgid "Fit to window"
+msgstr "احتواء في النافذة"
+
+msgid "Pop out"
+msgstr "فتح في نافذة منفصلة"
+
+msgid "Someone"
+msgstr "شخص ما"
+
+msgid "Waiting for the shared screen…"
+msgstr "في انتظار الشاشة المشتركة…"
+
+msgid "Request control"
+msgstr "طلب التحكم"
+
+msgid "Cancel request"
+msgstr "إلغاء الطلب"
+
+msgid "Release control"
+msgstr "تحرير التحكم"
+
+msgid "Previous page"
+msgstr "الصفحة السابقة"
+
+msgid "{}/{}"
+msgstr "{}/{}"
+
+msgid "Next page"
+msgstr "الصفحة التالية"
+
+msgid "Someone in the meeting should let you in soon"
+msgstr "سيسمح لك أحد المشاركين في الاجتماع بالدخول قريبًا"
+
+msgid "You're in the lobby of {}"
+msgstr "أنت في ردهة {}"
+
+msgid "You're the only one here"
+msgstr "أنت الوحيد هنا"
+
+msgid "Pinned: {}"
+msgstr "مثبّت: {}"
+
+msgid "Active speaker: {}"
+msgstr "المتحدث النشط: {}"
+
+msgid "Show previous people"
+msgstr "إظهار الأشخاص السابقين"
+
+msgid "Gallery"
+msgstr "المعرض"
+
+msgid "Focus on content"
+msgstr "التركيز على المحتوى"
+
+msgid "Nobody is sharing"
+msgstr "لا أحد يشارك"
+
+msgid "Filmstrip"
+msgstr "شريط الصور"
+
+msgid "Right"
+msgstr "يمين"
+
+msgid "Filmstrip on the right"
+msgstr "شريط الصور على اليمين"
+
+msgid "Bottom"
+msgstr "أسفل"
+
+msgid "Filmstrip at the bottom"
+msgstr "شريط الصور في الأسفل"
+
+msgid "Hidden"
+msgstr "مخفي"
+
+msgid "Hide the filmstrip"
+msgstr "إخفاء شريط الصور"
+
+msgid "Full screen"
+msgstr "ملء الشاشة"
+
+msgid "Recording"
+msgstr "التسجيل"
+
+msgid "Show the chat with {}"
+msgstr "إظهار الدردشة مع {}"
+
+msgid "This chat isn't available here"
+msgstr "هذه الدردشة غير متاحة هنا"
+
+msgid "Show the meeting chat"
+msgstr "إظهار دردشة الاجتماع"
+
+msgid "This meeting's chat isn't available here"
+msgstr "دردشة هذا الاجتماع غير متاحة هنا"
+
+msgid "Take the call off hold to use the keypad"
+msgstr "استأنف المكالمة لاستخدام لوحة المفاتيح"
+
+msgid "Send keypad tones, for a phone menu"
+msgstr "إرسال نغمات المفاتيح لقائمة هاتفية"
+
+msgid "Turn camera off"
+msgstr "إيقاف تشغيل الكاميرا"
+
+msgid "Turn camera on"
+msgstr "تشغيل الكاميرا"
+
+msgid "Video isn't available in meetings yet"
+msgstr "الفيديو غير متاح في الاجتماعات بعد"
+
+msgid "Video isn't available in this call"
+msgstr "الفيديو غير متاح في هذه المكالمة"
+
+msgid "Camera and video effects"
+msgstr "الكاميرا وتأثيرات الفيديو"
+
+msgid "Camera options"
+msgstr "خيارات الكاميرا"
+
+msgid "Microphone and speaker"
+msgstr "الميكروفون والسماعة"
+
+msgid "Audio devices"
+msgstr "أجهزة الصوت"
+
+msgid "Sharing isn't available in meetings yet"
+msgstr "المشاركة غير متاحة في الاجتماعات بعد"
+
+msgid "Screen sharing isn't available in this call"
+msgstr "مشاركة الشاشة غير متاحة في هذه المكالمة"
+
+msgid "Sharing options"
+msgstr "خيارات المشاركة"
+
+msgid "Leave or end the meeting"
+msgstr "مغادرة الاجتماع أو إنهاؤه"
+
+msgid "Leave options"
+msgstr "خيارات المغادرة"
+
+msgid "End meeting"
+msgstr "إنهاء الاجتماع"
+
+msgid "End the meeting for everyone? Everyone in it will be removed."
+msgstr "هل تريد إنهاء الاجتماع للجميع؟ ستتم إزالة كل المشاركين فيه."
+
+msgid "End meeting for everyone"
+msgstr "إنهاء الاجتماع للجميع"
+
+msgid "Screen"
+msgstr "الشاشة"
+
+msgid "Window"
+msgstr "نافذة"
+
+msgid "Include computer sound"
+msgstr "تضمين صوت الكمبيوتر"
+
+msgid "Not available on this system yet (Linux only)"
+msgstr "غير متاح على هذا النظام بعد (Linux فقط)"
+
+msgid "Optimize for motion and video"
+msgstr "تحسين للحركة والفيديو"
+
+msgid "Take back control"
+msgstr "استعادة التحكم"
+
+msgid "Give control"
+msgstr "منح التحكم"
+
+msgid "Take back"
+msgstr "استعادة"
+
+msgid "Release"
+msgstr "تحرير"
+
+msgid "Allow"
+msgstr "سماح"
+
+msgid "The call is on hold. Pick who takes it."
+msgstr "المكالمة في الانتظار. اختر من يتلقاها."
+
+msgid "Transfer to"
+msgstr "تحويل إلى"
+
+msgid "To: {}"
+msgstr "إلى: {}"
+
+msgid "Change"
+msgstr "تغيير"
+
+msgid "Transfer now"
+msgstr "التحويل الآن"
+
+msgid "Return to main meeting"
+msgstr "العودة إلى الاجتماع الرئيسي"
+
+msgid "Join room"
+msgstr "الانضمام إلى الغرفة"
+
+msgid "Waiting for someone to speak…"
+msgstr "في انتظار أن يتحدث أحد…"
+
+msgid "New message from {}: {}"
+msgstr "رسالة جديدة من {}: {}"
+
+msgid "You're also in this call on another device. Sound is off here."
+msgstr "أنت أيضًا في هذه المكالمة على جهاز آخر. الصوت متوقف هنا."
+
+msgid "You're also in this call on another device."
+msgstr "أنت أيضًا في هذه المكالمة على جهاز آخر."
+
+msgid "Sound is off on this device."
+msgstr "الصوت متوقف على هذا الجهاز."
+
+msgid "Turn on sound"
+msgstr "تشغيل الصوت"
+
+msgid "Turn off sound"
+msgstr "إيقاف الصوت"
+
+msgid "{} · On hold"
+msgstr "{} · في الانتظار"
+
+msgid "Resume the call on hold"
+msgstr "استئناف المكالمة المعلّقة"
+
+msgid "End the call on hold"
+msgstr "إنهاء المكالمة المعلّقة"
+
+msgid "Applause"
+msgstr "تصفيق"
+
+msgid "{} reaction"
+msgstr "تفاعل {}"
+
+msgid "{} reacted {}"
+msgstr "تفاعل {} بـ {}"
+
+msgid "Add new background"
+msgstr "إضافة خلفية جديدة"
+
+msgid "Add new"
+msgstr "إضافة جديد"
+
+msgid "{} section"
+msgstr "قسم {}"
+
+msgid "Video effects and settings"
+msgstr "تأثيرات الفيديو والإعدادات"
+
+msgid "Close video effects"
+msgstr "إغلاق تأثيرات الفيديو"
+
+msgid "Your video preview"
+msgstr "معاينة الفيديو الخاص بك"
+
+msgid "Select Preview to see how you look"
+msgstr "حدد «معاينة» لترى كيف تبدو"
+
+msgid "Background"
+msgstr "الخلفية"
+
+msgid "Remove this background"
+msgstr "إزالة هذه الخلفية"
+
+msgid "Brightens your video in low light."
+msgstr "يزيد سطوع الفيديو في الإضاءة المنخفضة."
+
+msgid "Mirror my video"
+msgstr "عكس الفيديو الخاص بي"
+
+msgid "Only you see your video mirrored. Others see it as it is."
+msgstr "أنت فقط ترى الفيديو معكوسًا. يراه الآخرون كما هو."
+
+msgid "Soft focus"
+msgstr "تركيز ناعم"
+
+msgid "Smooths your appearance a little."
+msgstr "ينعّم مظهرك قليلًا."
+
+msgid "Filters"
+msgstr "عوامل التصفية"
+
+msgid "Original"
+msgstr "الأصلي"
+
+msgid "No filter"
+msgstr "بلا عامل تصفية"
+
+msgid "Warm"
+msgstr "دافئ"
+
+msgid "Cool"
+msgstr "بارد"
+
+msgid "B&W"
+msgstr "أبيض وأسود"
+
+msgid "Black and white"
+msgstr "أبيض وأسود"
+
+msgid "Vivid"
+msgstr "زاهٍ"
+
+msgid "Others won't see your video while you preview."
+msgstr "لن يرى الآخرون الفيديو الخاص بك أثناء المعاينة."
+
+msgid "Apply and turn on video"
+msgstr "تطبيق وتشغيل الفيديو"
+
+msgid "Your camera preview"
+msgstr "معاينة الكاميرا"
+
+msgid "Your camera is off"
+msgstr "الكاميرا متوقفة"
+
+msgid "Your camera turns on when you join"
+msgstr "تعمل الكاميرا عند انضمامك"

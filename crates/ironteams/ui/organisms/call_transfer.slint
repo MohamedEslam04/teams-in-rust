@@ -19,25 +19,25 @@ export component TransferCard inherits Rectangle {
     drop-shadow-blur: 12px;
     drop-shadow-color: Fixed.black-80;
     accessible-role: groupbox;
-    accessible-label: "Transfer";
+    accessible-label: @tr("Transfer");
     card := VerticalLayout {
         padding: 12px;
         spacing: 10px;
         Text {
-            text: "Transfer";
+            text: @tr("Transfer");
             color: root.c.fg;
             font-size: 14px * Theme.font-scale;
             font-weight: 600;
         }
         Text {
-            text: "The call is on hold. Pick who takes it.";
+            text: @tr("The call is on hold. Pick who takes it.");
             color: root.c.fg-subtle;
             font-size: 12px * Theme.font-scale;
             wrap: word-wrap;
         }
         if root.to-id == "": PeopleSearch {
             c: root.c;
-            placeholder: "Transfer to";
+            placeholder: @tr("Transfer to");
             picked(f) => {
                 root.to-id = f.id;
                 root.to-name = f.name;
@@ -46,7 +46,7 @@ export component TransferCard inherits Rectangle {
         if root.to-id != "": HorizontalLayout {
             spacing: 8px;
             Text {
-                text: "To: " + root.to-name;
+                text: @tr("To: {}", root.to-name);
                 color: root.c.fg;
                 font-size: 13px * Theme.font-scale;
                 vertical-alignment: center;
@@ -54,7 +54,7 @@ export component TransferCard inherits Rectangle {
                 horizontal-stretch: 1;
             }
             Button { c: root.c; variant: ButtonVariant.action;
-                label: "Change";
+                label: @tr("Change");
                 clicked => { root.to-id = ""; }
             }
         }
@@ -62,11 +62,11 @@ export component TransferCard inherits Rectangle {
             alignment: end;
             spacing: 8px;
             Button { c: root.c; variant: ButtonVariant.action;
-                label: "Cancel";
+                label: @tr("Cancel");
                 clicked => { CallStore.menu = ""; }
             }
             if root.to-id != "": Button { c: root.c; variant: ButtonVariant.action;
-                label: "Transfer now";
+                label: @tr("Transfer now");
                 primary: true;
                 clicked => {
                     CallStore.command("transfer", root.to-id);

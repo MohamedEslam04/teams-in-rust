@@ -126,7 +126,7 @@ export component CallMini inherits Rectangle {
             MiniButton {
                 c: root.c;
                 icon: CallStore.mini-layout == "gallery" ? @image-url("../icons/people.svg") : @image-url("../icons/grid.svg");
-                label: CallStore.mini-layout == "gallery" ? "Show the speaker" : "Show more people";
+                label: CallStore.mini-layout == "gallery" ? @tr("Show the speaker") : @tr("Show more people");
                 enabled: CallStore.mini-people.length > 1;
                 clicked => {
                     CallStore.mini-layout = CallStore.mini-layout == "gallery" ? "speaker" : "gallery";
@@ -135,7 +135,7 @@ export component CallMini inherits Rectangle {
             MiniButton {
                 c: root.c;
                 icon: @image-url("../icons/expand.svg");
-                label: "Back to call";
+                label: @tr("Back to call");
                 clicked => { CallStore.minimized = false; }
             }
         }
@@ -152,7 +152,7 @@ export component CallMini inherits Rectangle {
             MiniButton {
                 c: root.c;
                 icon: CallStore.camera ? @image-url("../icons/video.svg") : @image-url("../icons/video-off.svg");
-                label: "Camera";
+                label: @tr("Camera");
                 active: CallStore.camera;
                 enabled: CallStore.can-camera || CallStore.camera;
                 clicked => { CallStore.command("camera", ""); }
@@ -160,14 +160,14 @@ export component CallMini inherits Rectangle {
             MiniButton {
                 c: root.c;
                 icon: CallStore.muted ? @image-url("../icons/mic-off.svg") : @image-url("../icons/mic.svg");
-                label: CallStore.muted ? "Unmute" : "Mute";
+                label: CallStore.muted ? @tr("Unmute") : @tr("Mute");
                 active: CallStore.muted;
                 clicked => { CallStore.command("mute", ""); }
             }
             MiniButton {
                 c: root.c;
                 icon: @image-url("../icons/screen-share.svg");
-                label: CallStore.sharing ? "Stop sharing" : "Share";
+                label: CallStore.sharing ? @tr("Stop sharing") : @tr("Share");
                 active: CallStore.sharing;
                 enabled: CallStore.can-share || CallStore.sharing;
                 clicked => { CallStore.command("share", CallStore.share-arg()); }
@@ -175,7 +175,7 @@ export component CallMini inherits Rectangle {
             if CallStore.phase != "ended": MiniButton {
                 c: root.c;
                 icon: @image-url("../icons/call-end.svg");
-                label: "Leave";
+                label: @tr("Leave");
                 danger: true;
                 clicked => { CallStore.command("leave", ""); }
             }
@@ -183,7 +183,7 @@ export component CallMini inherits Rectangle {
             if CallStore.phase == "ended": MiniButton {
                 c: root.c;
                 icon: @image-url("../icons/close.svg");
-                label: "Close call";
+                label: @tr("Close call");
                 clicked => { CallStore.command("close", ""); }
             }
         }

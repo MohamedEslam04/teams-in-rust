@@ -28,7 +28,7 @@ export component AudioMenu inherits Rectangle {
     drop-shadow-blur: 12px;
     drop-shadow-color: root.c.scrim;
     accessible-role: list;
-    accessible-label: "Audio settings";
+    accessible-label: @tr("Audio settings");
     ScrollView {
         width: root.width;
         height: root.height;
@@ -37,7 +37,7 @@ export component AudioMenu inherits Rectangle {
             width: parent.width;
             padding: 12px;
             spacing: 4px;
-            Heading { c: root.c; variant: HeadingVariant.caption; text: "Speaker"; height: 24px; vertical-alignment: center; }
+            Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Speaker"); height: 24px; vertical-alignment: center; }
             for name[i] in CallStore.speakers: RadioRow {
                 c: root.c;
                 label: name;
@@ -58,7 +58,7 @@ export component AudioMenu inherits Rectangle {
                     alignment: center;
                     RangeSlider {
                         c: root.c;
-                        label: "Speaker volume";
+                        label: @tr("Speaker volume");
                         value: SettingsStore.speaker-volume;
                         edited(v) => {
                             SettingsStore.speaker-volume = v;
@@ -69,7 +69,7 @@ export component AudioMenu inherits Rectangle {
                 }
             }
             Rectangle { height: 1px; background: root.c.border; }
-            Heading { c: root.c; variant: HeadingVariant.caption; text: "Microphone"; height: 24px; vertical-alignment: center; }
+            Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Microphone"); height: 24px; vertical-alignment: center; }
             for name[i] in CallStore.mics: RadioRow {
                 c: root.c;
                 label: name;
@@ -103,7 +103,7 @@ export component AudioMenu inherits Rectangle {
             }
             Rectangle { height: 1px; background: root.c.border; }
             Switch { c: root.c; variant: SwitchVariant.panel;
-                label: "Noise suppression";
+                label: @tr("Noise suppression");
                 checked: SettingsStore.noise-suppression;
                 toggled(on) => {
                     // Settings keeps the choice; the call's devices open again to apply it.
@@ -114,7 +114,7 @@ export component AudioMenu inherits Rectangle {
             }
             LinkRow {
                 c: root.c;
-                label: "More audio settings";
+                label: @tr("More audio settings");
                 clicked => {
                     CallStore.menu = "";
                     SettingsStore.show("devices");

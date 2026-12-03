@@ -35,15 +35,15 @@ component AppRow inherits HorizontalLayout {
     Button {
         c: root.c;
         variant: ButtonVariant.action;
-        label: root.app.hosted ? "Open" : "Open in browser";
-        tip: root.app.hosted ? "Open " + root.app.name + " beside the call" : "This tab has no page IronTeams can host";
+        label: root.app.hosted ? @tr("Open") : @tr("Open in browser");
+        tip: root.app.hosted ? @tr("Open {} beside the call", root.app.name) : @tr("This tab has no page IronTeams can host");
         clicked => { AppsStore.command("meeting-app-open", root.app.id); }
     }
     if root.app.hosted: Button {
         c: root.c;
         variant: ButtonVariant.action;
-        label: "Stage";
-        tip: "Open " + root.app.name + " on a stage window";
+        label: @tr("Stage");
+        tip: @tr("Open {} on a stage window", root.app.name);
         clicked => { AppsStore.command("meeting-app-stage", root.app.id); }
     }
 }
@@ -57,7 +57,7 @@ export component MeetingAppsPanel inherits Rectangle {
         HorizontalLayout {
             height: 32px;
             Text {
-                text: "Apps";
+                text: @tr("Apps");
                 color: root.c.fg;
                 font-size: 15px * Theme.font-scale;
                 font-weight: 600;
@@ -67,13 +67,13 @@ export component MeetingAppsPanel inherits Rectangle {
             IconButton {
                 c: root.c;
                 icon: @image-url("../icons/close.svg");
-                tooltip: "Close Apps";
+                tooltip: @tr("Close Apps");
                 size: 28px;
                 clicked => { CallStore.panel = ""; }
             }
         }
         if MeetingAppsStore.loading: Text {
-            text: "Loading the meeting's apps…";
+            text: @tr("Loading the meeting's apps…");
             color: root.c.fg-subtle;
             font-size: 12px * Theme.font-scale;
         }
@@ -97,7 +97,7 @@ export component MeetingAppsPanel inherits Rectangle {
             Button {
                 c: root.c;
                 variant: ButtonVariant.action;
-                label: "Refresh";
+                label: @tr("Refresh");
                 clicked => { AppsStore.command("meeting-apps", CallStore.chat-id); }
             }
         }

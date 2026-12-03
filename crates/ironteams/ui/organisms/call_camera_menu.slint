@@ -31,7 +31,7 @@ export component CameraMenu inherits Rectangle {
     drop-shadow-blur: 12px;
     drop-shadow-color: root.c.scrim;
     accessible-role: list;
-    accessible-label: "Camera settings";
+    accessible-label: @tr("Camera settings");
     ScrollView {
         width: root.width;
         height: root.height;
@@ -51,7 +51,7 @@ export component CameraMenu inherits Rectangle {
                     source: VideoFxStore.preview;
                     image-fit: cover;
                     accessible-role: image;
-                    accessible-label: "Camera menu preview";
+                    accessible-label: @tr("Camera menu preview");
                 }
                 if !VideoFxStore.has-preview && CallStore.has-self-view: Image {
                     width: parent.width;
@@ -59,12 +59,12 @@ export component CameraMenu inherits Rectangle {
                     source: CallStore.self-view;
                     image-fit: cover;
                     accessible-role: image;
-                    accessible-label: "Camera menu preview";
+                    accessible-label: @tr("Camera menu preview");
                 }
                 if !VideoFxStore.has-preview && !CallStore.has-self-view: Text {
                     width: parent.width - 24px;
                     x: 12px;
-                    text: VideoFxStore.preview-status != "" ? VideoFxStore.preview-status : "Starting your camera…";
+                    text: VideoFxStore.preview-status != "" ? VideoFxStore.preview-status : @tr("Starting your camera…");
                     color: root.c.fg-subtle;
                     font-size: 12px * Theme.font-scale;
                     horizontal-alignment: center;
@@ -72,17 +72,17 @@ export component CameraMenu inherits Rectangle {
                     wrap: word-wrap;
                 }
             }
-            Heading { c: root.c; variant: HeadingVariant.caption; text: "Camera"; height: 28px; vertical-alignment: bottom; }
+            Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Camera"); height: 28px; vertical-alignment: bottom; }
             for cam[i] in VideoFxStore.cameras: RadioRow {
                 c: root.c;
                 label: cam;
                 selected: i == VideoFxStore.camera;
                 picked => { CallStore.command("camera-device", "" + i); }
             }
-            Heading { c: root.c; variant: HeadingVariant.caption; text: "Backgrounds"; height: 28px; vertical-alignment: bottom; }
+            Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Backgrounds"); height: 28px; vertical-alignment: bottom; }
             RadioRow {
                 c: root.c;
-                label: "None";
+                label: @tr("None");
                 selected: VideoFxStore.background == "none";
                 picked => { CallStore.command("fx-background", "none"); }
             }
@@ -92,7 +92,7 @@ export component CameraMenu inherits Rectangle {
                     c: root.c;
                     width: parent.width;
                     height: parent.height;
-                    label: "Standard blur";
+                    label: @tr("Standard blur");
                     selected: VideoFxStore.background == "blur" || VideoFxStore.background == "strong-blur";
                     picked => { CallStore.command("fx-background", "blur"); }
                 }
@@ -102,7 +102,7 @@ export component CameraMenu inherits Rectangle {
                     x: parent.width - self.width - 4px;
                     y: (parent.height - self.height) / 2;
                     icon: root.strengths ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
-                    tooltip: "Blur strength";
+                    tooltip: @tr("Blur strength");
                     size: 24px;
                     clicked => { root.strengths = !root.strengths; }
                 }
@@ -111,13 +111,13 @@ export component CameraMenu inherits Rectangle {
                 padding-left: 26px;
                 RadioRow {
                     c: root.c;
-                    label: "Standard";
+                    label: @tr("Standard");
                     selected: VideoFxStore.background == "blur";
                     picked => { CallStore.command("fx-background", "blur"); }
                 }
                 RadioRow {
                     c: root.c;
-                    label: "Strong";
+                    label: @tr("Strong");
                     selected: VideoFxStore.background == "strong-blur";
                     picked => { CallStore.command("fx-background", "strong-blur"); }
                 }
@@ -138,13 +138,13 @@ export component CameraMenu inherits Rectangle {
             }
             Rectangle { height: 1px; background: root.c.border; }
             Switch { c: root.c; variant: SwitchVariant.panel;
-                label: "Adjust brightness";
+                label: @tr("Adjust brightness");
                 checked: VideoFxStore.brighten;
                 toggled => { CallStore.command("fx-brighten", VideoFxStore.brighten ? "off" : "on"); }
             }
             LinkRow {
                 c: root.c;
-                label: "More video effects and settings";
+                label: @tr("More video effects and settings");
                 clicked => {
                     CallStore.menu = "";
                     VideoFxStore.open = true;
