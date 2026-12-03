@@ -23,6 +23,11 @@ credentials, SDES keys, fingerprints and TURN ids are dummies.
   is admitted, in effect a new session: `RTP/AVP` with a fingerprint, the audio mid moves to `1`, and
   each kind has its own ICE credentials (audio, the ten `main-video` lines 2 and 5-13, sharing at
   mid 3 on port 3481, `x-data` at mid 4). Shape from a live ironteams run, every value invented.
+- `teams_meeting_ring_offer.sdp`: the media server's offer that a meeting participant's call to us
+  (a ring with `multiParty` and `meetingProperties`) carries, in the shape of the live 2026-12-03 one
+  whose answer was refused (410/301000 `SdpParsingFailure`): `teams_meeting_full_reoffer.sdp` with
+  every line `sendrecv`, no `a=setup`, and the sharing line on its own SSRC range. Every value
+  invented.
 - `teams_web_video_offer.sdp`: a browser's (Teams web) 1:1 offer with video, the shape a live ironteams
   run answered: audio (mid 0), `main-video` `recvonly` (mid 1), `applicationsharing-video`
   `inactive` (mid 2) and `x-data` (mid 3), all on one bundled transport. Every value invented.
