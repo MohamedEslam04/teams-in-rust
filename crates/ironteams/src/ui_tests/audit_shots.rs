@@ -666,8 +666,8 @@ fn scenes() -> Vec<Scene> {
         scene("main-message-menu", true, |s| {
             open_chat(s.app);
             s.app.set_menu_msg(messages().swap_remove(1));
-            s.app.set_menu_x((s.w as f32 * 0.45).into());
-            s.app.set_menu_y((s.h as f32 * 0.35).into());
+            s.app.set_menu_x(s.w as f32 * 0.45);
+            s.app.set_menu_y(s.h as f32 * 0.35);
             s.app.set_menu_open(true);
         }),
         // ---- Main shell: other pages ----
