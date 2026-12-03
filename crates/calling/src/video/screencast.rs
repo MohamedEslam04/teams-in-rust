@@ -68,6 +68,19 @@ impl Default for CaptureSettings {
     }
 }
 
+impl CaptureSettings {
+    /// "Optimize for motion and video": 540p at 30 frames a second, at the price of softer text.
+    /// It stays inside the sharing line's `max-fs` and `max-mbps` (2040 macroblocks x 30 a second
+    /// against 3600 x 15 now). UNVERIFIED: the web client's own sharing offer says `max-fps=1500`
+    /// (15), the camera line's `max-fps=3000`.
+    pub fn motion() -> Self {
+        CaptureSettings {
+            max_size: (960, 540),
+            fps: 30,
+        }
+    }
+}
+
 /// A running capture. Dropping it stops GStreamer and closes the portal session.
 pub struct ScreenCapture {
     pub frames: mpsc::Receiver<I420Frame>,
@@ -160,11 +173,16 @@ pub(crate) async fn select_sources(
     session: &Session<impl IsScreencastSession>,
     kind: ShareKind,
 ) -> Result<()> {
-    let sources = match kind {
-        ShareKind::Screen => SourceType::MONITOR,
-        ShareKind::Window => SourceType::WINDOW,
-        ShareKind::Any => SourceType::MONITOR | SourceType::WINDOW,
-    };
+    // Best effort: a portal that does not say what it offers is asked for what the user chose.
+    let available = proxy.available_source_types().await.unwrap_or_default();
+    let sources = sources_for(kind, available);
+    if sources_for(kind, SourceType::empty()) != sources {
+        tracing::info!(
+            ?kind,
+            ?available,
+            "the portal does not offer the chosen source"
+        );
+    }
     proxy
         .select_sources(
             session,
@@ -177,6 +195,26 @@ pub(crate) async fn select_sources(
         .await
         .map_err(portal_err)?;
     Ok(())
+}
+
+/// The portal source types to ask for `kind`. When the desktop offers none of them (an X11
+/// session's portal backend may only know screens, or only windows) it is asked for whatever it
+/// does offer, so the dialog still opens; one that names no types gets what was chosen.
+#[cfg(target_os = "linux")]
+fn sources_for(kind: ShareKind, available: SourceType) -> SourceType {
+    let wanted = match kind {
+        ShareKind::Screen => SourceType::MONITOR,
+        ShareKind::Window => SourceType::WINDOW,
+        ShareKind::Any => SourceType::MONITOR | SourceType::WINDOW,
+    };
+    let offered = wanted & available;
+    if !offered.is_empty() {
+        offered
+    } else if !available.is_empty() {
+        available
+    } else {
+        wanted
+    }
 }
 
 /// The size the portal gave `stream`, or [`FALLBACK_SIZE`].
@@ -358,6 +396,50 @@ fn spawn_gstreamer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motion_trades_size_for_frames_within_what_the_sharing_line_allows() {
+        use crate::video::h264::EncoderSettings;
+        let (c, e) = (CaptureSettings::default(), EncoderSettings::screen());
+        assert_eq!((c.max_size, c.fps), ((1280, 720), 15));
+        assert_eq!(e.fps, c.fps as f32);
+        let (c, e) = (CaptureSettings::motion(), EncoderSettings::screen_motion());
+        assert_eq!(c.fps, 30);
+        assert!(c.max_size.0 < 1280 && c.max_size.1 < 720);
+        assert_eq!(
+            e.fps, c.fps as f32,
+            "the encoder runs at the capture's rate"
+        );
+        assert!(e.screen && !e.bt601);
+        assert_eq!(e.keyframe_interval, 2 * c.fps, "a keyframe every 2 s");
+        // `max-mbps=135000` and `max-fs` (the web client's sharing line), in 16x16 macroblocks.
+        let mbs = |(w, h): (u32, u32)| w.div_ceil(16) * h.div_ceil(16);
+        assert!(mbs(c.max_size) * c.fps <= 135_000);
+        assert!(mbs(c.max_size) <= 3600);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_portal_is_asked_for_a_source_it_offers() {
+        let both = SourceType::MONITOR | SourceType::WINDOW;
+        assert_eq!(sources_for(ShareKind::Screen, both), SourceType::MONITOR);
+        assert_eq!(sources_for(ShareKind::Window, both), SourceType::WINDOW);
+        assert_eq!(sources_for(ShareKind::Any, both), both);
+        // Only screens on offer: a window share falls back to them instead of failing.
+        assert_eq!(
+            sources_for(ShareKind::Window, SourceType::MONITOR),
+            SourceType::MONITOR
+        );
+        assert_eq!(
+            sources_for(ShareKind::Any, SourceType::WINDOW),
+            SourceType::WINDOW
+        );
+        // A portal that names no types gets what was chosen.
+        assert_eq!(
+            sources_for(ShareKind::Window, SourceType::empty()),
+            SourceType::WINDOW
+        );
+    }
 
     #[test]
     fn the_portal_pipeline_reads_the_node_through_fd_0() {

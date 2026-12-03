@@ -394,8 +394,12 @@ fn share_asks_the_engine_and_follows_what_it_reports() {
         sharing: false,
     });
     click(&c.button("Share"));
-    // The picker is the desktop's; the button turns only when the engine says it shares.
-    assert!(c.shows("Share"));
+    // The Share picker opens first (Screen or Window); the desktop's own dialog comes after.
+    assert_eq!(cs(&c.h.app).get_menu(), "share-picker");
+    assert!(c.shows("Optimize for motion and video"));
+    click(&c.button("Screen"));
+    assert_eq!(cs(&c.h.app).get_menu(), "", "choosing closes the picker");
+    // The button turns only when the engine says it shares.
     c.fake.emit(Event::Share {
         available: true,
         sharing: true,
@@ -404,8 +408,32 @@ fn share_asks_the_engine_and_follows_what_it_reports() {
     click(&c.button("Stop sharing"));
     assert_eq!(
         c.fake.calls()[1..],
-        ["share on", "share off"].map(String::from)
+        ["share on screen", "share off"].map(String::from)
     );
+}
+
+#[test]
+fn the_share_picker_sends_the_window_and_the_motion_choice_and_remembers_it() {
+    let c = CallHarness::new();
+    c.connected();
+    c.fake.emit(Event::Share {
+        available: true,
+        sharing: false,
+    });
+    click(&c.button("Share"));
+    assert!(!cs(&c.h.app).get_share_motion());
+    click(&c.button("Optimize for motion and video"));
+    assert!(cs(&c.h.app).get_share_motion());
+    assert_eq!(
+        cs(&c.h.app).get_menu(),
+        "share-picker",
+        "a switch keeps it open"
+    );
+    click(&c.button("Window"));
+    assert_eq!(c.fake.calls().last().unwrap(), "share on window motion");
+    // The chord starts with the remembered motion choice and no source chosen.
+    call_chord(&c, &[Key::Control, Key::Shift], "e");
+    assert_eq!(c.fake.calls().last().unwrap(), "share on any motion");
 }
 
 #[test]

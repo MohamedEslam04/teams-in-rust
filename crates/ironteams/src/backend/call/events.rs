@@ -83,8 +83,9 @@ pub enum Control {
         mic: Option<String>,
         speaker: Option<String>,
     },
-    /// Start (the desktop's ScreenCast picker opens) or stop sharing the screen.
-    Share(bool),
+    /// Start (the desktop's ScreenCast picker opens, `Some` with what the Share picker chose) or
+    /// stop (`None`) sharing the screen.
+    Share(Option<ShareOptions>),
     /// Live captions on or off.
     Captions(bool),
     /// The meeting's spoken language for the captions (a `caption_language::SPOKEN` code, empty

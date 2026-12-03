@@ -178,6 +178,12 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     while you control a shared screen. In a call, Ctrl+Shift+M mutes, Ctrl+Shift+O turns the
     camera on or off, Ctrl+Shift+K raises or lowers your hand, Ctrl+Shift+E starts or stops
     sharing and Ctrl+Shift+H or Ctrl+Shift+B leaves (listed under "During a call" in Shortcuts).
+  - The Share button opens a picker, as Teams' share tray does: Screen or Window (the desktop's own
+    dialog then lists them; a desktop that offers only one kind gets that one) and "Optimize for
+    motion and video", which sends 540p at 30 frames a second instead of the sharp 720p at 15 (the
+    choice is kept while the call window is open; the 30 frames are not yet confirmed against the
+    media server). While you present, the call window has a red frame and the "You're sharing your
+    screen" bar with Stop presenting; a frame around the desktop itself is not built.
   - Remote video is drawn sharper (area-averaged downscale, up to 1280 pixels wide) and asks for a
     new keyframe after packet loss. In a meeting, the video IronTeams asks for follows each tile's
     role: 720p for the stage, 360p for the gallery, 180p for the filmstrip, and nothing for

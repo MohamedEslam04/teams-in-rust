@@ -158,7 +158,9 @@ impl CallHandle for FakeHandle {
             Control::RaiseHand => "hand up".into(),
             Control::LowerHand => "hand down".into(),
             Control::React(name) => format!("react {name}"),
-            Control::Share(on) => format!("share {}", if *on { "on" } else { "off" }),
+            Control::Share(None) => "share off".into(),
+            Control::Share(Some(o)) if *o == ShareOptions::default() => "share on".into(),
+            Control::Share(Some(o)) => format!("share on {}", o.words()),
             Control::Camera(on) => format!("camera {}", if *on { "on" } else { "off" }),
             Control::Devices { mic, speaker } => format!(
                 "devices {} {}",

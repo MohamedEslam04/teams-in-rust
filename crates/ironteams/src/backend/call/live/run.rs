@@ -87,7 +87,7 @@ impl Call {
             tokio::select! {
                 c = ctl.recv() => match c {
                     None | Some(Control::Leave) => break None,
-                    Some(Control::Share(on)) => self.share_control(on, &share_tx, &sink).await,
+                    Some(Control::Share(options)) => self.share_control(options, &share_tx, &sink).await,
                     Some(Control::Camera(on)) => self.camera_control(on, &camera_tx, &sink).await,
                     Some(Control::Remote(a)) => self.control_action(a, &share_tx, &sink).await,
                     Some(Control::VideoView(view)) => view_changed = self.video.set_view(view),

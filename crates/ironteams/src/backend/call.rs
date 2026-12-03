@@ -54,6 +54,8 @@ mod meeting_roster;
 pub use meeting_roster::*;
 mod events;
 pub use events::*;
+mod share_options;
+pub use share_options::*;
 mod driver;
 pub use driver::*;
 mod model;
