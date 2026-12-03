@@ -19,7 +19,7 @@ export component CallHealthPanel inherits Rectangle {
         HorizontalLayout {
             height: 32px;
             Text {
-                text: "Call health";
+                text: @tr("Call health");
                 color: root.c.fg;
                 font-size: 15px * Theme.font-scale;
                 font-weight: 600;
@@ -30,13 +30,13 @@ export component CallHealthPanel inherits Rectangle {
             IconButton {
                 c: root.c;
                 icon: @image-url("../icons/close.svg");
-                tooltip: "Close Call health";
+                tooltip: @tr("Close Call health");
                 size: 28px;
                 clicked => { CallStore.panel = ""; }
             }
         }
         if CallHealthStore.waiting: Text {
-            text: "Measuring… The numbers show once the call's audio is flowing.";
+            text: @tr("Measuring… The numbers show once the call's audio is flowing.");
             color: root.c.fg-subtle;
             font-size: 12px * Theme.font-scale;
             wrap: word-wrap;
@@ -51,20 +51,27 @@ export component CallHealthPanel inherits Rectangle {
                 for row in CallHealthStore.rows: HorizontalLayout {
                     padding-top: row.heading ? 10px : 0px;
                     spacing: 8px;
+                    // Both wrap: a long value ("1280x720 at 15 fps (limited by bandwidth)") used
+                    // to push its label down to "…" and run out of the panel.
                     Text {
                         text: row.label;
                         color: row.heading ? root.c.fg-strong : root.c.fg-muted;
                         font-size: (row.heading ? 13px : 12px) * Theme.font-scale;
                         font-weight: row.heading ? 600 : 400;
+                        horizontal-alignment: Theme.start-align;
+                        wrap: word-wrap;
+                        min-width: 96px;
                         horizontal-stretch: 1;
-                        overflow: elide;
                     }
-                    Text {
+                    if row.value != "": Text {
                         text: row.value;
                         color: row.warn ? root.c.danger-text : root.c.fg;
                         font-size: 12px * Theme.font-scale;
                         font-weight: row.warn ? 600 : 400;
-                        horizontal-alignment: right;
+                        horizontal-alignment: Theme.rtl ? left : right;
+                        wrap: word-wrap;
+                        max-width: 170px;
+                        horizontal-stretch: 0;
                     }
                 }
             }
@@ -77,32 +84,41 @@ export component CallHealthPanel inherits Rectangle {
 // the network turns unstable again.
 export component NetworkBanner inherits Rectangle {
     in property <Tokens> c: Theme.call;
-    height: 36px;
+    height: max(40px, row.preferred-height);
     background: Fixed.call-banner-warn;
     accessible-role: text;
     accessible-label: msg.text;
-    HorizontalLayout {
+    row := HorizontalLayout {
+        padding-top: 7px;
+        padding-bottom: 7px;
         padding-left: 14px;
         padding-right: 8px;
-        spacing: 6px;
+        spacing: 8px;
         msg := Text {
-            text: "Your network is unstable. Others may not hear or see you well.";
+            text: @tr("Your network is unstable. Others may not hear or see you well.");
             color: Fixed.white;
             font-size: 13px * Theme.font-scale;
             vertical-alignment: center;
+            horizontal-alignment: Theme.start-align;
+            wrap: word-wrap;
             overflow: elide;
+            max-height: 2 * 18px * Theme.font-scale;
             horizontal-stretch: 1;
         }
-        Button { c: root.c; variant: ButtonVariant.action;
-            label: "Call health";
-            y: 1px;
-            clicked => { CallStore.panel = "health"; }
+        VerticalLayout {
+            alignment: center;
+            Button { c: root.c; variant: ButtonVariant.solid;
+                label: @tr("Call health");
+                clicked => { CallStore.panel = "health"; }
+            }
         }
-        Button { c: root.c; variant: ButtonVariant.action;
-            label: "Dismiss";
-            accessible-label: "Dismiss the network warning";
-            y: 1px;
-            clicked => { CallHealthStore.dismissed = true; }
+        VerticalLayout {
+            alignment: center;
+            Button { c: root.c; variant: ButtonVariant.solid;
+                label: @tr("Dismiss");
+                accessible-label: @tr("Dismiss the network warning");
+                clicked => { CallHealthStore.dismissed = true; }
+            }
         }
     }
 }

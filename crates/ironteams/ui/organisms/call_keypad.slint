@@ -21,26 +21,29 @@ export component KeypadCard inherits Rectangle {
     drop-shadow-blur: 12px;
     drop-shadow-color: Fixed.black-80;
     accessible-role: groupbox;
-    accessible-label: "Keypad";
+    accessible-label: @tr("Keypad");
     card := VerticalLayout {
         padding: 12px;
         spacing: 10px;
         Text {
-            text: "Keypad";
+            text: @tr("Keypad");
             color: root.c.fg;
             font-size: 14px * Theme.font-scale;
             font-weight: 600;
+            horizontal-alignment: Theme.start-align;
         }
         Text {
-            text: root.typed == "" ? "Each key sends its tone, for a phone menu." : root.typed;
+            text: root.typed == "" ? @tr("Each key sends its tone, for a phone menu.") : root.typed;
             color: root.typed == "" ? root.c.fg-subtle : root.c.fg;
             font-size: root.typed == "" ? 12px * Theme.font-scale : 18px * Theme.font-scale;
             horizontal-alignment: center;
-            overflow: elide;
+            // As wide as the keys: the hint wraps instead of ending in "…".
+            width: keys.preferred-width;
+            wrap: word-wrap;
             accessible-role: text;
-            accessible-label: root.typed == "" ? "No keys pressed yet" : "Keys pressed " + root.typed;
+            accessible-label: root.typed == "" ? @tr("No keys pressed yet") : @tr("Keys pressed {}", root.typed);
         }
-        DialKeys {
+        keys := DialKeys {
             c: root.c;
             pressed(k) => {
                 root.typed = root.typed + k;
@@ -50,7 +53,7 @@ export component KeypadCard inherits Rectangle {
         HorizontalLayout {
             alignment: end;
             Button { c: root.c; variant: ButtonVariant.action;
-                label: "Hide keypad";
+                label: @tr("Hide keypad");
                 clicked => { CallStore.menu = ""; }
             }
         }
