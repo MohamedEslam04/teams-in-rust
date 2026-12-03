@@ -14,13 +14,16 @@ page has run.
 
 ## Adding one
 
-Settings › Accounts › Add an account: type a short name, then **Add a Teams (free) account**, then
-restart. A user with no account yet can also pick it on the login screen: the code screen has a
+Settings › Accounts › Add an account (or **Add account** in the menu under your picture): pick
+**Personal account (Teams free)**. The sign-in runs right there (the browser opens, the page shows
+progress and Cancel), and the account is named from who signed in; no name to type. Then
+**Switch now**, or switch later from the account list or the picture menu (a "Teams free" badge marks it).
+A user with no account yet can also pick it on the login screen: the code screen has a
 "Use a personal account (Teams free)" link, and a personal account refused by the work sign-in
 (AADSTS500200) gets a "Sign in with a Teams (free) account" button; either adds a `personal` account
 next to any work one and signs in to it. The account gets the tenant segment `consumers`, its own keyring entry
 (`<label>@consumers`) and its own message cache (`cache-<label>-consumers.sqlite`). It has no
-organizations. The account list shows it as "Teams (free)" until its name is known.
+organizations. The account lists mark it with a "Teams free" badge.
 
 ## Sign-in
 
@@ -117,9 +120,9 @@ service and fails at once without being sent.
 Run with your own personal Microsoft account. Sign in once; if Microsoft sends an "unusual
 sign-in" email, stop and note it here. Do not script or repeat the sign-in.
 
-1. Install the CI build of this branch. Settings › Accounts: name `home`, **Add a Teams (free)
-   account**, then Restart.
-2. The login screen says to sign in in the browser, and the Microsoft page opens. Sign in with the
+1. Install the CI build of this branch. Settings › Accounts › **Personal account (Teams free)**,
+   then **Switch now** once it is added.
+2. The Microsoft page opens in the browser (the Accounts page shows the progress). Sign in with the
    personal account. Expected: the tab says "Signed in. You can close this tab", IronTeams goes on
    to the chat list.
    - If the browser shows an error page about the redirect address (AADSTS50011), the loopback

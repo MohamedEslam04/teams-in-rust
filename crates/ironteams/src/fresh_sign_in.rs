@@ -210,14 +210,24 @@ async fn device_code(ui: &UiHandle, cfg: &session::Config) -> anyhow::Result<Cli
 }
 
 async fn browser(ui: &UiHandle, cfg: &session::Config) -> anyhow::Result<Client> {
+    let client = browser_client(cfg, || ui.login_browser()).await?;
+    ui.login_checking();
+    Ok(client)
+}
+
+/// The browser sign-in without the login screen: `opening` runs just before the window opens
+/// (the login screen, or "Add account" in Settings, says so).
+pub async fn browser_client(
+    cfg: &session::Config,
+    opening: impl FnOnce(),
+) -> anyhow::Result<Client> {
     let sign_in = BrowserSignIn::new(&cfg.tenant)?;
     let profile = session::Paths::new()?.data_dir.join(PROFILE_DIR);
-    ui.login_browser();
+    opening();
     let redirected = capture(&sign_in, &profile).await;
     forget_profile(&profile).await;
     let redirected = redirected?;
     tracing::info!("sign-in: the browser came back, redeeming the code");
-    ui.login_checking();
     Ok(Client::sign_in_browser(&sign_in, &cfg.epid, &redirected).await?)
 }
 

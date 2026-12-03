@@ -2,6 +2,7 @@
 // A release build on Windows is a GUI program: no console window next to it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod add_account;
 #[cfg(test)]
 mod architecture_tests;
 mod backend;

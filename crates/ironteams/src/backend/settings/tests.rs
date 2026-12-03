@@ -1017,17 +1017,17 @@ fn grants_from_the_first_settings_build_are_still_read_once() {
 }
 
 #[test]
-fn a_personal_account_row_says_teams_free() {
+fn a_personal_account_row_is_marked_teams_free() {
     let mut cfg = session::Config::default();
     cfg.normalize();
     cfg.add_personal_account("home").unwrap();
     let rows = account_rows(&cfg, &appearance::ThemesFile::default());
-    let upn_of = |label: &str| rows.iter().find(|r| r.label == label).unwrap().upn.clone();
-    assert_eq!(upn_of("home"), "Teams (free)");
-    assert_eq!(
-        upn_of(&cfg.accounts[0].label),
-        "",
-        "a work account without a name"
+    let row = |label: &str| rows.iter().find(|r| r.label == label).unwrap().clone();
+    assert!(row("home").personal);
+    assert_eq!(row("home").upn, "", "no sign-in name yet");
+    assert!(
+        !row(&cfg.accounts[0].label).personal,
+        "a work account is not marked"
     );
 }
 
