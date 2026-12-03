@@ -6,11 +6,11 @@ Audio and camera devices for the IronTeams settings UI and calls: audio input an
 ## Interface
 - `Error {Audio(String), Camera(String)}` and `Result<T>` [lib.rs].
 - `AudioDevice {id, name, is_default, channels, sample_rates}` (on Linux with a sound server the id is `pulse:<node name>` and the name is the server's description; otherwise the cpal id), `Camera {path, name, driver, bus, formats}`, `CameraFormat {fourcc, sizes}` (serde) [lib.rs].
-- Ungated re-exports: `LevelMeter, MicLevel, Remix, sine_tone` (from `dsp`) and `DevicePrefs` (from `prefs`) [lib.rs].
+- Ungated re-exports: `LevelMeter, MicLevel, Remix, sine_tone` (from `dsp`) and `DevicePrefs`, `NoiseLevel` (from `prefs`) [lib.rs].
 - Feature `audio`: `audio_inputs`, `audio_outputs`, `test_sound(output)`, `pick_audio_device(wanted: Option<&str>, input: bool) -> Result<cpal::Device>`, `open_input_stream(input, make_callback) -> DeviceStream`, `open_output_stream(output, make_fill) -> DeviceStream` (`DeviceStream` has pub `sample_rate: u32` and `channels: u16`), `mic_level(input) -> MicLevelStream` (`recv_timeout`, `latest`), `loopback(input, output, duration)` [audio.rs].
 - Feature `cameras`: `cameras() -> Result<Vec<Camera>>` (V4L2 on Linux; on other OSes an empty list); `Camera.name` goes through `clean_name`, which trims and cuts a driver-repeated `<product>: <product>` to the first part, for both the V4L2 probe and the sysfs fallback [cameras.rs:clean_name, lib.rs].
 - `dsp`: `MicLevel {rms, peak}` (`rms_dbfs`), `sine_tone`, `LevelMeter::{new, push}`, `Remix::{new, convert}` [dsp.rs].
-- `prefs`: `DevicePrefs {microphone, speaker, camera, noise_suppression, echo_cancellation, speaker_volume}` with `find_microphone`, `find_speaker`, `find_camera`; `speaker_volume: u8` is 0 to 100 and defaults to 100 [prefs.rs].
+- `prefs`: `DevicePrefs {microphone, speaker, camera, noise_suppression, noise_level, echo_cancellation, speaker_volume}` with `find_microphone`, `find_speaker`, `find_camera`; `speaker_volume: u8` is 0 to 100 and defaults to 100; `NoiseLevel {Low, Auto, High}` (serde lowercase, `slug`, `from_slug`; default `Auto`), Teams' levels besides Off, which is `noise_suppression` false [prefs.rs].
 
 ## Invariants
 - Device matching: exact id or name first, then the first case-insensitive substring match; audio keys are `[id, name]`, camera keys `[bus, path, name]` [lib.rs:find_by_name, prefs.rs].

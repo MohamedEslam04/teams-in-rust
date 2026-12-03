@@ -38,6 +38,7 @@ Files:
 - `[push.rs:push_local]` pub(super) fn(&AppWindow, &Ctl); pushes every local preference into SettingsStore, then push_devices/push_perms
 - `[install.rs:install_system]` pub fn(&AppWindow, UnboundedSender<Cmd>); called from main, warns and leaves Settings empty if no env
 - `[push.rs:push_devices]` pub(super) fn(&AppWindow, &Ctl); mics/speakers/cameras/status from c.lists
+- `[command.rs:"noise-level"]` auto | high | low | off: off sets `devices.noise_suppression` false and keeps the level; the others set it true and `devices.noise_level`; saves, then push_local, which sets SettingsStore noise-level ("off" while noise_suppression is false, else the level's slug). The call menu's noise switch (`noise-suppression`) turns it on again at the saved level
 - `[install.rs:install]` pub fn(&AppWindow, Option<UnboundedSender<Cmd>>, SettingsEnv); loads prefs, builds Ctl, registers callbacks (tests use custom env)
 - `[push.rs:push_perms]` pub(super) fn(&AppWindow, &Ctl); app permission rows from server asks + local grants
 - `[install.rs:show_focus]` pub fn(&AppWindow, until_ms: Option<i64>); sets focus_on/focus_end_kind/focus_end_time on SettingsStore

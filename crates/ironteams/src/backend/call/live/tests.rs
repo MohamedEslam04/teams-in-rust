@@ -576,8 +576,18 @@ fn the_device_switches_shape_the_mic_processing() {
         processing_from(&off, None),
         ProcessingOptions {
             echo_cancellation: false,
-            noise_suppression: false
+            noise_suppression: false,
+            ..ProcessingOptions::default()
         }
+    );
+    // The level picked in Settings reaches the suppressor.
+    let high = devices::DevicePrefs {
+        noise_level: devices::NoiseLevel::High,
+        ..Default::default()
+    };
+    assert_eq!(
+        processing_from(&high, None).noise_level,
+        calling::audio::NoiseLevel::High
     );
 }
 
@@ -594,6 +604,7 @@ async fn the_mic_chain_runs_through_the_echo_canceller() {
     let off = ProcessingOptions {
         echo_cancellation: false,
         noise_suppression: false,
+        ..ProcessingOptions::default()
     };
     let (mut raw, none) = mic_chain(ToneSource::endless(440.0), off);
     assert!(none.is_none());

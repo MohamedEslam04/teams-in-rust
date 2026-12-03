@@ -1107,11 +1107,15 @@ export component DevicesPage inherits SettingsSections {
     }
     SettingsSection {
         title: @tr("Call audio");
-        SettingsSwitchRow {
+        SettingsChoiceRow {
             label: @tr("Noise suppression");
-            description: @tr("Removes background noise, like typing or a fan, from your microphone in calls.");
-            checked: SettingsStore.noise-suppression;
-            toggled(on) => { SettingsStore.command("noise-suppression", on ? "1" : "0"); }
+            description: SettingsStore.noise-level == "high" ? @tr("High: removes every background sound that is not speech.")
+                : SettingsStore.noise-level == "low" ? @tr("Low: removes steady noise, like a fan. Use it for music.")
+                : SettingsStore.noise-level == "off" ? @tr("Off: others hear everything your microphone picks up.")
+                : @tr("Auto: removes background noise, like typing or a fan, from your microphone in calls.");
+            options: [{v: "auto", l: @tr("Auto")}, {v: "high", l: @tr("High")}, {v: "low", l: @tr("Low")}, {v: "off", l: @tr("Off")}];
+            value: SettingsStore.noise-level;
+            picked(v) => { SettingsStore.noise-level = v; SettingsStore.command("noise-level", v); }
         }
         SettingsSwitchRow {
             label: @tr("Echo cancellation");

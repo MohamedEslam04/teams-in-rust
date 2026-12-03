@@ -41,7 +41,7 @@ pub fn cameras() -> Result<Vec<Camera>> {
     Ok(Vec::new())
 }
 pub use dsp::{LevelMeter, MicLevel, Remix, sine_tone};
-pub use prefs::DevicePrefs;
+pub use prefs::{DevicePrefs, NoiseLevel};
 
 use serde::{Deserialize, Serialize};
 

@@ -26,6 +26,11 @@ pub(super) fn processing_from(
     ProcessingOptions {
         echo_cancellation: prefs.echo_cancellation && aec_wanted_by(no_aec),
         noise_suppression: prefs.noise_suppression,
+        noise_level: match prefs.noise_level {
+            devices::NoiseLevel::Low => calling::audio::NoiseLevel::Low,
+            devices::NoiseLevel::Auto => calling::audio::NoiseLevel::Auto,
+            devices::NoiseLevel::High => calling::audio::NoiseLevel::High,
+        },
     }
 }
 

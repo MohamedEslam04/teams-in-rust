@@ -145,7 +145,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
 - **Calls and meetings:** a native call window with pre-join, meeting controls and the roster,
   1:1 incoming and outgoing call screens (`calls` feature, on by default; `crates/calling`).
   The microphone gets echo cancellation and noise suppression that also removes keyboard and
-  mouse clicks; the camera sends 720p and lowers its quality when the machine falls behind;
+  mouse clicks, at Teams' levels (Settings › Devices: Auto, High, Low or Off; Low leaves out
+  the click remover, High suppresses hardest); the camera sends 720p and lowers its quality when the machine falls behind;
   background blur and pictures in the Video effects panel. The People panel has a search box, a
   Share invite button (copies the join link), and sections for who is in the meeting, who was
   invited but has not joined (Declined or No response) and who is only in the meeting chat;

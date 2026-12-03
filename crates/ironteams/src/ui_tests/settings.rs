@@ -2253,19 +2253,30 @@ fn call_audio_switches_start_on_and_save_with_the_device_prefs() {
     let ui = window(home);
     let app = &ui.app;
     open_page(app, "devices");
-    assert!(checked(app, "Noise suppression"));
+    assert!(checked(app, "Noise suppression: Auto"));
     assert!(checked(app, "Echo cancellation"));
-    press(app, "Noise suppression");
-    assert!(!checked(app, "Noise suppression"));
+    // Teams' levels: High saves the level, Off turns suppression off and keeps the level.
+    press(app, "Noise suppression: High");
+    let saved = Local::load(&dir);
+    assert!(saved.devices.noise_suppression);
+    assert_eq!(saved.devices.noise_level, devices::NoiseLevel::High);
+    press(app, "Noise suppression: Off");
+    assert!(checked(app, "Noise suppression: Off"));
     let saved = Local::load(&dir);
     assert!(!saved.devices.noise_suppression);
+    assert_eq!(saved.devices.noise_level, devices::NoiseLevel::High);
     assert!(saved.devices.echo_cancellation);
     press(app, "Echo cancellation");
     assert!(!Local::load(&dir).devices.echo_cancellation);
+    // The call menu's switch turns it back on at the saved level.
+    store(app).invoke_command("noise-suppression".into(), "1".into());
+    assert_eq!(store(app).get_noise_level(), "high");
+    press(app, "Noise suppression: Off");
 
     // A new window over the same home shows the saved switches.
     let again = window(Home(ui.home.0.clone()));
     assert!(!store(&again.app).get_noise_suppression());
+    assert_eq!(store(&again.app).get_noise_level(), "off");
     assert!(!store(&again.app).get_echo_cancellation());
     std::mem::forget(again.home); // `ui.home` removes the directory
 }

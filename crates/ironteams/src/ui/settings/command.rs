@@ -439,6 +439,18 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             push_local(w, &c);
             saved(w, r);
         }
+        // Teams' levels: `off` is the switch off, the others turn it on at that level.
+        "noise-level" => {
+            let mut c = shared.borrow_mut();
+            let d = &mut c.local.devices;
+            d.noise_suppression = arg != "off";
+            if let Some(level) = devices::NoiseLevel::from_slug(arg) {
+                d.noise_level = level;
+            }
+            let r = c.local.save_devices();
+            push_local(w, &c);
+            saved(w, r);
+        }
         "noise-suppression" | "echo-cancellation" => {
             let mut c = shared.borrow_mut();
             if name == "noise-suppression" {

@@ -34,7 +34,9 @@ mod source;
 mod volume;
 
 #[cfg(feature = "aec")]
-pub use aec::{AudioProcessor, EchoCancelled, EchoReference, ProcessingOptions, echo_cancelled};
+pub use aec::{
+    AudioProcessor, EchoCancelled, EchoReference, NoiseLevel, ProcessingOptions, echo_cancelled,
+};
 pub use codec::{MAX_CONCEALED_SAMPLES, OPUS_SILENCE, OpusDecoder, OpusEncoder};
 #[cfg(feature = "devices")]
 pub use device::{Capture, DeviceInfo, Playback, list_input_devices, list_output_devices};
