@@ -189,8 +189,8 @@ ids), tenant domains and home-directory user names were replaced with placeholde
 <email> and <guid>. Redaction is automatic and cannot catch everything, so skim the logs.\n\
 \n\
 IronTeams keeps its own log in the data folder (logs/ironteams.log, at most 10 files of 10 MB, the\n\
-older ones gzipped; the report holds the newest part of each) and this report collects it\n\
-automatically. To get more detail in it, start ironteams with\n\
+older ones gzipped; the report holds the newest part of each) and this report\n\
+collects it automatically. To get more detail in it, start ironteams with\n\
 IRONTEAMS_LOG=ironteams=debug,teams_proto::http=debug set, reproduce the problem, then write the report.\n\
 Another log can be added with: ironteams-cli diag --log FILE\n";
 
