@@ -9,6 +9,9 @@ import { Field, FieldVariant } from "../atoms/field.slint";
 import { Check, CheckVariant } from "../atoms/check.slint";
 import { MenuItem, MenuItemVariant, MenuFrame, MenuFrameVariant } from "../atoms/menu.slint";
 import { Scrim, ScrimVariant } from "../atoms/scrim.slint";
+import { PersonPicker } from "../molecules/person_picker.slint";
+import { DateTimeField } from "../molecules/date_time_field.slint";
+import { PersonPickStore, DatePick } from "../stores/pick_store.slint";
 
 // The New ▾ menu. Types that need Graph VirtualEvent.* open in the web (marked ↗).
 export component NewMenu inherits MenuFrame { variant: MenuFrameVariant.card;
@@ -174,8 +177,50 @@ export component AddCalendarMenu inherits MenuFrame { variant: MenuFrameVariant.
 export component PromptDialog inherits Scrim {
     variant: ScrimVariant.dim;
     dismissed => { CalStore.modal = ""; }
+    // "Add from directory" picks a person, Forward picks people, Propose a new time picks a day
+    // and times; every other prompt has one or two labelled boxes.
+    property <bool> picks-person: CalStore.prompt-kind == "add-person";
+    property <bool> picks-people: CalStore.prompt-kind == "forward";
+    property <bool> picks-time: CalStore.prompt-kind == "propose";
+    property <bool> plain-boxes: !root.picks-person && !root.picks-people && !root.picks-time;
+    property <string> new-day: DatePick.today();
+    property <string> new-start;
+    property <string> new-end;
+    // Checks what can be checked here, then sends the prompt (the dialog stays open until the
+    // engine answers: a refusal shows under the boxes).
+    function confirm() {
+        if root.picks-person {
+            if PersonPickStore.entries(CalStore.prompt-text1).length == 0 {
+                CalStore.prompt-error = @tr("Pick a person from the list.");
+                return;
+            }
+            CalStore.command(CalStore.prompt-kind, PersonPickStore.entries(CalStore.prompt-text1)[0].email + "||0");
+            return;
+        }
+        if root.picks-people && PersonPickStore.entries(CalStore.prompt-text1).length == 0 {
+            CalStore.prompt-error = @tr("Pick at least one person.");
+            return;
+        }
+        if root.picks-time {
+            if root.new-day == "" || root.new-start == "" {
+                CalStore.prompt-error = @tr("Pick the new day and start time.");
+                return;
+            }
+            if root.new-end == "" {
+                CalStore.prompt-error = @tr("Pick the new end time.");
+                return;
+            }
+            if DatePick.parse-time(root.new-end) <= DatePick.parse-time(root.new-start) {
+                CalStore.prompt-error = @tr("The new end must be after the new start.");
+                return;
+            }
+            CalStore.prompt-text1 = root.new-day + " " + root.new-start;
+            CalStore.prompt-text2 = root.new-end;
+        }
+        CalStore.command(CalStore.prompt-kind, CalStore.prompt-text1 + "|" + CalStore.prompt-text2 + "|" + (CalStore.prompt-check ? "1" : "0"));
+    }
     MenuFrame { variant: MenuFrameVariant.card;
-        width: 440px;
+        width: min(440px, parent.width - 32px);
         height: body.preferred-height + 32px;
         x: (parent.width - self.width) / 2;
         y: max(24px, (parent.height - self.height) / 3);
@@ -188,21 +233,62 @@ export component PromptDialog inherits Scrim {
             width: parent.width - 32px;
             spacing: 10px;
             alignment: start;
-            Text { text: CalStore.prompt-title; color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; wrap: word-wrap; }
-            if CalStore.prompt-message != "": Text { text: CalStore.prompt-message; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
-            if CalStore.prompt-label1 != "": Field { variant: FieldVariant.bare; placeholder: CalStore.prompt-label1; text <=> CalStore.prompt-text1; accepted => { CalStore.command(CalStore.prompt-kind, CalStore.prompt-text1 + "|" + CalStore.prompt-text2 + "|" + (CalStore.prompt-check ? "1" : "0")); } }
-            if CalStore.prompt-label2 != "": Field { variant: FieldVariant.bare; placeholder: CalStore.prompt-label2; text <=> CalStore.prompt-text2; }
+            Text { text: CalStore.prompt-title; color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; wrap: word-wrap; horizontal-alignment: Theme.start-align; }
+            if CalStore.prompt-message != "": Text { text: CalStore.prompt-message; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; horizontal-alignment: Theme.start-align; }
+            if root.picks-person: PersonPicker {
+                box: "cal-add-person";
+                label: CalStore.prompt-label1;
+                multiple: false;
+                allow-typed: true;
+                value <=> CalStore.prompt-text1;
+                changed(v) => { CalStore.prompt-error = ""; }
+            }
+            if root.picks-people: PersonPicker {
+                box: "cal-forward";
+                label: @tr("To");
+                value <=> CalStore.prompt-text1;
+                changed(v) => { CalStore.prompt-error = ""; }
+            }
+            if root.picks-time: DateTimeField {
+                label: @tr("New start");
+                date <=> root.new-day;
+                time <=> root.new-start;
+                min-date: DatePick.today();
+                changed(d, t) => { CalStore.prompt-error = ""; }
+            }
+            if root.picks-time: DateTimeField {
+                label: @tr("New end");
+                show-date: false;
+                time <=> root.new-end;
+                changed(d, t) => { CalStore.prompt-error = ""; }
+            }
+            if CalStore.prompt-label1 != "" && root.plain-boxes: VerticalLayout {
+                spacing: 3px;
+                Text { text: CalStore.prompt-label1; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
+                Field { variant: FieldVariant.bare; placeholder: CalStore.prompt-label1; text <=> CalStore.prompt-text1; edited(t) => { CalStore.prompt-error = ""; } accepted => { root.confirm(); } }
+            }
+            if CalStore.prompt-label2 != "" && (root.plain-boxes || root.picks-people): VerticalLayout {
+                spacing: 3px;
+                Text { text: CalStore.prompt-label2; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
+                Field { variant: FieldVariant.bare; placeholder: CalStore.prompt-label2; text <=> CalStore.prompt-text2; edited(t) => { CalStore.prompt-error = ""; } accepted => { root.confirm(); } }
+            }
             if CalStore.prompt-check-label != "": Check { variant: CheckVariant.toolbar; label: CalStore.prompt-check-label; checked <=> CalStore.prompt-check; }
-            if CalStore.prompt-error != "": Text { text: CalStore.prompt-error; color: Theme.danger-text; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+            if CalStore.prompt-error != "": Text { text: CalStore.prompt-error; color: Theme.danger-text; font-size: 13px * Theme.font-scale; wrap: word-wrap; horizontal-alignment: Theme.start-align; accessible-role: text; }
             HorizontalLayout {
                 spacing: 8px;
-                alignment: end;
-                FlexButton { variant: ButtonVariant.toolbar; label: "Not now"; clicked => { CalStore.modal = ""; } }
-                FlexButton { variant: ButtonVariant.toolbar;
+                alignment: Theme.rtl ? LayoutAlignment.start : LayoutAlignment.end;
+                if Theme.rtl: FlexButton { variant: ButtonVariant.toolbar;
                     label: CalStore.prompt-confirm;
                     primary: true;
                     danger: CalStore.prompt-kind == "delete" || CalStore.prompt-kind == "cancel";
-                    clicked => { CalStore.command(CalStore.prompt-kind, CalStore.prompt-text1 + "|" + CalStore.prompt-text2 + "|" + (CalStore.prompt-check ? "1" : "0")); }
+                    clicked => { root.confirm(); }
+                }
+                FlexButton { variant: ButtonVariant.toolbar; label: @tr("Not now"); clicked => { CalStore.modal = ""; } }
+                if !Theme.rtl: FlexButton { variant: ButtonVariant.toolbar;
+                    label: CalStore.prompt-confirm;
+                    primary: true;
+                    danger: CalStore.prompt-kind == "delete" || CalStore.prompt-kind == "cancel";
+                    clicked => { root.confirm(); }
                 }
             }
         }
@@ -281,9 +367,9 @@ export component SettingsDialog inherits Scrim {
             HorizontalLayout {
                 spacing: 8px;
                 alignment: start;
-                Field { variant: FieldVariant.bare; width: 90px; placeholder: "09:00"; text <=> root.work-start; }
-                Text { text: "to"; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
-                Field { variant: FieldVariant.bare; width: 90px; placeholder: "17:00"; text <=> root.work-end; }
+                DateTimeField { a11y-label: @tr("Work hours start"); show-date: false; time <=> root.work-start; }
+                Text { text: @tr("to"); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; height: 32px; vertical-alignment: center; }
+                DateTimeField { a11y-label: @tr("Work hours end"); show-date: false; time <=> root.work-end; }
             }
             Check { variant: CheckVariant.toolbar; label: "Show weekends in the week and month views"; checked <=> root.weekends; }
             Check { variant: CheckVariant.toolbar; label: "Show week numbers"; checked <=> root.week-numbers; }
@@ -328,6 +414,7 @@ export component CalendarShareDialog inherits Scrim {
     variant: ScrimVariant.dim;
     property <string> email;
     property <string> role: "read";
+    property <string> share-error;
     dismissed => { CalStore.modal = ""; }
     MenuFrame { variant: MenuFrameVariant.card;
         width: 560px;
@@ -374,8 +461,14 @@ export component CalendarShareDialog inherits Scrim {
                     }
                 }
             }
-            Text { text: "Share with"; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; }
-            Field { variant: FieldVariant.bare; placeholder: "name@company.com"; text <=> root.email; }
+            PersonPicker {
+                box: "cal-share";
+                label: @tr("Share with");
+                multiple: false;
+                value <=> root.email;
+                error: root.share-error;
+                changed(v) => { root.share-error = ""; }
+            }
             HorizontalLayout {
                 spacing: 4px;
                 alignment: start;
@@ -385,7 +478,18 @@ export component CalendarShareDialog inherits Scrim {
                     clicked => { root.role = k; }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                FlexButton { variant: ButtonVariant.toolbar; label: "Share"; primary: true; clicked => { CalStore.command("share-add", root.email + "|" + root.role); root.email = ""; } }
+                FlexButton { variant: ButtonVariant.toolbar;
+                    label: @tr("Share");
+                    primary: true;
+                    clicked => {
+                        if PersonPickStore.entries(root.email).length == 0 {
+                            root.share-error = @tr("Pick a person from the list first.");
+                            return;
+                        }
+                        CalStore.command("share-add", PersonPickStore.entries(root.email)[0].email + "|" + root.role);
+                        root.email = "";
+                    }
+                }
             }
         }
     }

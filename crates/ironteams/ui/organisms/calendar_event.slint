@@ -46,7 +46,7 @@ component EventActions inherits VerticalLayout {
             FlexButton { variant: ButtonVariant.toolbar; label: "Accept"; primary: CalStore.peek.response == "accepted"; active: CalStore.peek.response == "accepted"; clicked => { CalStore.command("rsvp", "accept|" + (root.send ? "1" : "0") + "|" + root.comment); } }
             FlexButton { variant: ButtonVariant.toolbar; label: "Tentative"; active: CalStore.peek.response == "tentative"; clicked => { CalStore.command("rsvp", "tentative|" + (root.send ? "1" : "0") + "|" + root.comment); } }
             FlexButton { variant: ButtonVariant.toolbar; label: "Decline"; danger: true; active: CalStore.peek.response == "declined"; clicked => { CalStore.command("rsvp", "decline|" + (root.send ? "1" : "0") + "|" + root.comment); } }
-            FlexButton { variant: ButtonVariant.toolbar; label: "Propose new time"; clicked => { CalStore.ask("propose", "Propose a new time", "Suggest another time to " + CalStore.peek.organizer + ".", "New start, like 2026-12-18 14:00", "New end time, like 15:00", "Decline the meeting instead of tentative", "Send proposal"); } }
+            FlexButton { variant: ButtonVariant.toolbar; label: "Propose new time"; clicked => { CalStore.ask("propose", @tr("Propose a new time"), @tr("Suggest another time to {}.", CalStore.peek.organizer), @tr("New start"), @tr("New end"), @tr("Decline the meeting instead of tentative"), @tr("Send proposal")); } }
         }
     }
 
@@ -83,7 +83,7 @@ component EventActions inherits VerticalLayout {
             if CalStore.peek.can-edit: MenuItem { variant: MenuItemVariant.calendar; label: CalStore.peek.recurring ? "Edit this occurrence" : "Edit"; clicked => { CalStore.peek-menu = ""; CalStore.command("edit", ""); } }
             if CalStore.peek.can-edit && CalStore.peek.recurring: MenuItem { variant: MenuItemVariant.calendar; label: "Edit series"; clicked => { CalStore.peek-menu = ""; CalStore.command("edit-series", ""); } }
             MenuItem { variant: MenuItemVariant.calendar; label: "Duplicate"; clicked => { CalStore.peek-menu = ""; CalStore.command("duplicate", ""); } }
-            MenuItem { variant: MenuItemVariant.calendar; label: "Forward"; clicked => { CalStore.ask("forward", "Forward", "Send this event to people who are not invited yet. Separate addresses with commas.", "To", "Message (optional)", "", "Forward"); } }
+            MenuItem { variant: MenuItemVariant.calendar; label: "Forward"; clicked => { CalStore.ask("forward", @tr("Forward"), @tr("Send this event to people who are not invited yet."), @tr("To"), @tr("Message (optional)"), "", @tr("Forward")); } }
             MenuItem { variant: MenuItemVariant.calendar; label: "Export as .ics"; clicked => { CalStore.peek-menu = ""; CalStore.command("export-event", ""); } }
             if CalStore.peek.notes-url != "": MenuItem { variant: MenuItemVariant.calendar; label: "Meeting notes"; hint: "↗"; clicked => { CalStore.peek-menu = ""; CalStore.command("meeting-link", "notes"); } }
             if CalStore.peek.recap-url != "": MenuItem { variant: MenuItemVariant.calendar; label: "Recap"; hint: "↗"; clicked => { CalStore.peek-menu = ""; CalStore.command("meeting-link", "recap"); } }
