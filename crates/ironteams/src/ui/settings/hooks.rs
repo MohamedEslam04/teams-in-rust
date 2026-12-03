@@ -52,8 +52,9 @@ pub struct Hooks {
     /// Quits this process; `main` then starts IronTeams again (`relaunch`).
     pub restart: Box<dyn Fn()>,
     /// The account switch: quits this process, and `main` starts IronTeams again on the
-    /// account `label[@tenant]` (already written to the config).
-    pub relaunch: Box<dyn Fn(String)>,
+    /// account `label[@tenant]` (already written to the config), opening the Teams link given
+    /// with it (a notification of that account was clicked).
+    pub relaunch: Box<dyn Fn(String, Option<String>)>,
     /// Runs after the tokens were removed: the app closes.
     pub signed_out: Box<dyn Fn()>,
     pub report_problem: Arc<dyn Fn() -> Result<String, String> + Send + Sync>,
@@ -160,10 +161,11 @@ impl SettingsEnv {
                     crate::relaunch::request(crate::relaunch::Relaunch::default());
                     let _ = slint::quit_event_loop();
                 }),
-                relaunch: Box::new(|account| {
+                relaunch: Box::new(|account, open| {
                     crate::relaunch::request(crate::relaunch::Relaunch {
                         hidden: false,
                         account: Some(account),
+                        open,
                     });
                     let _ = slint::quit_event_loop();
                 }),

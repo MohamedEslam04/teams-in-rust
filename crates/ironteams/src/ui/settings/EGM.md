@@ -9,7 +9,7 @@ Files:
 - `install.rs`: Wires Settings into the AppWindow: loads Local prefs, builds the shared Ctl, registers SettingsStore.on_command, banner/activity callbacks, update checks and portal watcher; also show_focus, focus_slug, bit helpers.
 - `misc.rs`: Helpers for command handlers: notice/saved, Teams write (write_or_plan/dry_run), request_load throttle, background device listing, mic test timer, sound file picker, account cache removal, license/report/sign-out completions.
 - `push.rs`: Pushes local prefs, portal theme, server (Teams) data, profile, accounts and devices into the Slint Theme/SettingsStore globals; portal read/watch; UiHandle settings_* notices.
-- `switch.rs`: The account/organisation switch: loss check through the engine (`Cmd::InFlight`), the confirmation, the config write and the relaunch hook.
+- `switch.rs`: The account/organisation switch: loss check through the engine (`Cmd::InFlight`), the confirmation, the config write and the relaunch hook. A click on a notification of another account or organization (`backend::other_accounts`) runs the same switch with the message's Teams link (`UiHandle::switch_and_open`).
 - `updates.rs`: Update-check (About page notice) and self-update flow: check, download thread, the top bar update chip (download percent, "Update failed"), banners, restart-to-update, apply on quit.
 
 ## Interface
@@ -51,8 +51,10 @@ Files:
 - `[misc.rs:SoundFor]` pub(super) enum { Message, Ringtone }
 - `[push.rs:push_profile]` pub(super) fn(&AppWindow, &Ctl); name/email/status/presence/work location/initials
 - `[misc.rs:choose_sound_file]` pub(super) fn(&Shared,&AppWindow,SoundFor); picker, validates with sounds::check_file, saves Custom choice
-- `[push.rs:push_accounts]` pub(super) fn(&AppWindow, &Ctl); accounts (SAccount with `unread` from `Account.last_unread` and `initials`; Unknown-kind accounts left out by `account_rows`) and orgs lists, or error status if config unreadable; also run by the "profile" command so the menu's Accounts section is fresh
+- `[push.rs:push_accounts]` pub(super) fn(&AppWindow, &Ctl); accounts (SAccount with `unread`: a listener's live count from `Ctl.others` (`other_accounts::account_unread`), else `Account.last_unread`; and `initials`; Unknown-kind accounts left out by `account_rows`), orgs (SOrg `unread` from `other_accounts::org_unread`, 0 without a listener) and `others-unread` (`other_accounts::total`, the dot on my photo in the top bar), or error status if config unreadable; also run by the "profile" command so the menu's Accounts section is fresh
 - `[switch.rs:start]` pub(super) fn(&Shared, &AppWindow, label: Option<&str>, tenant: Option<&str>); "switch-account" (label) and "switch-org" (tenant in the active account). Ignored while a switch is pending or when the choice is already active; an unlisted/Unknown-kind label sets accounts_status. Sets switch_busy, then sends `Cmd::InFlight` (no tx: goes on at once) and starts a 2 s single-shot timer (`ANSWER_WITHIN`) after which nothing counts as in flight
+- `[push.rs:UiHandle::other_unread]` pub fn(&self, Vec<other_accounts::Badge>); stores the live counts in `Ctl.others` and runs push_accounts
+- `[switch.rs:UiHandle::switch_and_open]` pub fn(&self, label: Option<String>, tenant: Option<String>, link: String); raises the window (not in tests), then `start_open` with the link: everything `start` does, and `go` hands the link to `hooks.relaunch(account, Some(link))`
 - `[switch.rs:UiHandle::switch_in_flight]` pub fn(&self, InFlight); the engine's answer. First answer only: empty goes on, otherwise switch_confirm_lines (`InFlight::lines`) + switch_confirm_open and the profile menu closes
 - `[switch.rs:confirm|cancel]` "switch-confirm" goes on only while the confirmation is up; "switch-cancel" drops the pending switch and clears busy, the dialog and its lines (config untouched)
 - `[misc.rs:notice]` pub(super) fn(&AppWindow, impl Into<SharedString>); sets SettingsStore.notice
@@ -132,7 +134,7 @@ Files:
 - `[push.rs:read_portal]` Builds a tokio current-thread runtime and does an xdg desktop portal (D-Bus) read
 - `[hooks.rs:SettingsEnv::system test_notification]` Spawns a thread showing a desktop card (desktop_cards client) or notify_rust notification
 - `[push.rs:watch_portal]` Spawns thread 'ironteams-portal' with its own runtime subscribing to portal D-Bus change stream
-- `[hooks.rs:SettingsEnv::system restart|relaunch]` restart calls `relaunch::request(Relaunch::default())`, relaunch calls `relaunch::request(Relaunch { hidden: false, account: Some(label[@tenant]) })`; both quit the Slint event loop and spawn nothing themselves: `main` starts the new process after the full shutdown (`relaunch::run_if_requested`). signed_out and quit only quit the event loop
+- `[hooks.rs:SettingsEnv::system restart|relaunch]` restart calls `relaunch::request(Relaunch::default())`, relaunch (`Fn(account, open)`) calls `relaunch::request(Relaunch { hidden: false, account: Some(label[@tenant]), open })`; both quit the Slint event loop and spawn nothing themselves: `main` starts the new process after the full shutdown (`relaunch::run_if_requested`). signed_out and quit only quit the event loop
 - `[push.rs:look_changed]` Writes Theme and SettingsStore Slint globals (UI state) of the main window and the popout and sets the process-global mention colour with crate::markdown::set_mention_color; a changed mention colour sends SettingsCmd::Redraw so the engine draws the loaded rows again (its message memo version includes the mention colour)
 - `[hooks.rs:SettingsEnv::system open_url]` Opens URLs via crate::external::open; [command.rs:"view-account"] opens myaccount.microsoft.com
 - `[push.rs:apply_general]` Sets global state: appearance::formats, language, tray keep_running, link previews

@@ -155,7 +155,19 @@ export component AppTopBar inherits Rectangle {
         MoreButton { y: 9px; }
         Avatar { initials: root.me-initials; img: SettingsStore.me-photo; has-img: SettingsStore.me-has-photo; presence: SettingsStore.me-presence; size: 30px; y: 9px;
             // A rest shows our own card, as in Teams; a click opens the profile menu.
-            me-photo := PersonHover { person: PeopleStore.me; click-opens: false; activated => { if !root.profile-closed-by-press { SettingsStore.open-profile(); } root.profile-closed-by-press = false; } accessible-role: button; accessible-label: @tr("Profile menu"); accessible-action-default => { SettingsStore.open-profile(); } }
+            me-photo := PersonHover { person: PeopleStore.me; click-opens: false; activated => { if !root.profile-closed-by-press { SettingsStore.open-profile(); } root.profile-closed-by-press = false; } accessible-role: button; accessible-label: @tr("Profile menu"); accessible-value: SettingsStore.others-unread > 0 ? @tr("{} unread in other accounts", SettingsStore.others-unread) : ""; accessible-action-default => { SettingsStore.open-profile(); } }
+            // Unread chats in another account or organization (backend/other_accounts.rs), as
+            // Teams marks the photo.
+            if SettingsStore.others-unread > 0: Rectangle {
+                x: parent.width - self.width + 1px;
+                y: -1px;
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: Theme.unread-badge;
+                border-width: 1.5px;
+                border-color: Theme.topbar;
+            }
         }
     }
 }

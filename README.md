@@ -46,6 +46,16 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   the next start (people without a photo are not asked again). Starting IronTeams a second
   time raises the running window instead of opening another one. `--account label[@tenant]` starts
   on a given account or organization (see [Command line](#command-line)).
+- **Other accounts and organizations:** while you work in one, IronTeams keeps an eye on your other
+  signed-in accounts and on your account's other organizations (guest organizations, or your home
+  one while you work as a guest), up to four of them. The profile menu shows each one's unread chats
+  live, and a red dot on your photo says there is something there. A new message in one of their
+  chats, or a channel message that @mentions you, pops a desktop notification named after the
+  account or organization; clicking it switches there (with the usual question when a call or an
+  upload would be cut short) and opens the message. A muted chat, that account's own Do not disturb,
+  the tray's Mute, quiet hours and Focus mode keep it quiet. Each one is a light poll of its chat
+  list once a minute in the same IronTeams (no second window or session), so a notification can be
+  up to a minute late; an account that needs to sign in again is left alone until you switch to it.
 - **Chat:**
   - 1:1, group, meeting and self-notes chats, with custom sections (each sortable by recent activity, A to Z or unread first), a Muted section and a Meeting chats section (switches in Settings › Chats, saved in your Teams account so Teams shows the same), filters and list options
   - a group chat's avatar shows its members' photos as Teams does: the other members by name, A to Z, one, two halves or a half and two quarters, initials for a member without a photo (chat list, header, split pane and pop-out)
@@ -607,7 +617,7 @@ panel's other backgrounds are drawn by IronTeams itself.
 ## Credits
 
 - Protocol knowledge from [purple-teams](https://github.com/EionRobb/purple-teams) by Eion Robb (GPL-3.0).
-- Protocol knowledge, and some adapted code, from [rusty-teams](https://github.com/danieldaeschle/rusty-teams) by Daniel Däschle (MIT). The MIT notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Protocol knowledge, and some adapted code, from [rusty-teams](https://github.com/danieldaeschle/rusty-teams) by Daniel Däschle (MIT). The MIT notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Notifications from organizations that are not open follow its ADR 0017 (guest orgs, switch by restart).
 - Color emoji: [Twemoji](https://github.com/mozilla/twemoji-colr) (CC-BY 4.0). See `crates/ironteams/ui/fonts/README.md`.
 
 ## License
