@@ -322,7 +322,8 @@ pub(super) fn general_prefs() -> appearance::general::GeneralPrefs {
 impl Engine {
     /// Sends `text` as a message to `target` (a chat, or a channel thread) without opening it:
     /// the answer of a notification's reply box or of a card. It waits in the outbox while the
-    /// connection is down, like any message.
+    /// connection is down, like any message. Only the Linux reply listener (`banner_reply`) calls it.
+    #[cfg(target_os = "linux")]
     pub(super) async fn quick_reply(
         self: &Arc<Self>,
         target: &str,

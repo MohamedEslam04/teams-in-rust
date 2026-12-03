@@ -51,13 +51,27 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           # Keep what compiled even when a test fails. Only the default branch saves (the weekly
-          # run does), so branch runs restore dev's cache and these large caches stay few.
+          # run does), so branch runs restore dev's cache and these large caches stay few; a
+          # `ci/platforms-*` branch saves too, so a rerun after a fix skips the hour-long macOS build.
           cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/dev' }}
-      - name: Tests
-        timeout-minutes: 60
-        run: cargo test --workspace --locked --no-fail-fast
+          save-if: ${{ github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/ci/platforms-') }}
+      # nextest runs each test in its own process and kills one that runs past the limit in
+      # .config/nextest.toml (profile ci), naming it in the log: a hang costs 3 minutes, not the
+      # step's whole limit. A cold macOS build alone takes over an hour, so it has its own step.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Build the tests
+        timeout-minutes: 100
+        run: cargo test --workspace --locked --no-run
+      - name: Run the tests
+        timeout-minutes: 30
+        run: cargo nextest run --workspace --locked --profile ci
+      # nextest does not run doctests.
+      - name: Doctests
+        timeout-minutes: 15
+        run: cargo test --workspace --locked --doc --no-fail-fast
       # The MCP server's tests: the `server` feature is off in the workspace run above.
       - name: MCP tests
         timeout-minutes: 30
-        run: cargo test -p mcp --features server --locked --no-fail-fast
+        run: cargo nextest run -p mcp --features server --locked --profile ci
