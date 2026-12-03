@@ -1424,3 +1424,63 @@ fn a_missing_browser_offers_to_choose_one_or_get_chrome() {
     assert!(!a.h.app.get_banner_browser_help());
     assert!(!a.has_label("Get Chrome"));
 }
+
+/// The call window's More › Meeting apps: the meeting chat's tabs (demo: Whiteboard, Notes,
+/// Polls) in an Apps panel; Open puts one in a web host window beside the call (TeamsJS
+/// `sidePanel`), Stage on a stage window (`meetingStage`), and a tab without a page opens in the
+/// browser. Offline, the windows are only recorded.
+#[test]
+fn the_call_more_panel_opens_the_meetings_apps_beside_the_call_or_on_the_stage() {
+    let a = AppsHarness::open();
+    let cs = a.h.app.global::<crate::CallStore>();
+    cs.set_phase("connected".into());
+    cs.set_kind("meeting".into());
+    cs.set_chat_id("19:meeting_demo1@thread.v2".into());
+    cs.set_panel("more".into());
+    a.click("Meeting apps");
+    assert_eq!(cs.get_panel(), "apps");
+    assert!(
+        a.log
+            .borrow()
+            .contains(&"meeting-apps 19:meeting_demo1@thread.v2".to_owned())
+    );
+    let rows = a.h.app.global::<crate::MeetingAppsStore>().get_apps();
+    assert_eq!(rows.row_count(), 3);
+    assert!(a.has_label("Whiteboard"));
+    assert!(a.has_label("Meeting notes"), "the app under its tab's name");
+
+    let click = |label: &str, tip: &str| {
+        a.find(label)
+            .into_iter()
+            .find(|e| {
+                e.accessible_description()
+                    .is_some_and(|d| d.as_str() == tip)
+            })
+            .unwrap_or_else(|| panic!("no {label:?} button for {tip:?}"))
+            .mock_single_click(PointerEventButton::Left);
+    };
+    click("Open", "Open Whiteboard beside the call");
+    click("Stage", "Open Whiteboard on a stage window");
+    let opened = a.h.engine.apps_opened();
+    assert!(
+        opened.iter().any(|u| u.starts_with(
+            "web-host:sidePanel:https://whiteboard.example.invalid/meeting?board=board-1&m="
+        )),
+        "{opened:?}"
+    );
+    assert!(
+        opened
+            .iter()
+            .any(|u| u.starts_with("web-host:meetingStage:https://whiteboard.example.invalid/")),
+        "{opened:?}"
+    );
+    click("Open in browser", "This tab has no page IronTeams can host");
+    assert!(
+        a.h.engine
+            .apps_opened()
+            .contains(&"https://example.invalid/polls".to_owned())
+    );
+
+    a.click("Close Apps");
+    assert_eq!(cs.get_panel(), "");
+}

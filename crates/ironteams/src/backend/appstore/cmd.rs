@@ -45,6 +45,13 @@ pub enum AppsCmd {
     StoreSettings,
     /// `<app id>|<permission>|on` or `…|off`.
     Grant(String, String, bool),
+    // -- the call window's Apps panel (`meeting_apps.rs`) --
+    /// Reads the meeting chat's tabs (the argument is the meeting thread).
+    MeetingApps(String),
+    /// Opens a meeting tab beside the call (TeamsJS `sidePanel`).
+    MeetingAppOpen(String),
+    /// Opens a meeting tab on a stage window (TeamsJS `meetingStage`).
+    MeetingAppStage(String),
     // -- no browser found (the notice over the conversation) --
     /// "Choose browser…": a file picker; the choice is kept for Teams apps and recordings.
     BrowserChoose,
@@ -159,6 +166,9 @@ impl AppsCmd {
                 let (app, perm, on) = (p.next()?, p.next()?, p.next()?);
                 AppsCmd::Grant(app.into(), perm.into(), on == "on")
             }
+            "meeting-apps" => AppsCmd::MeetingApps(s()),
+            "meeting-app-open" => AppsCmd::MeetingAppOpen(s()),
+            "meeting-app-stage" => AppsCmd::MeetingAppStage(s()),
             "browser-choose" => AppsCmd::BrowserChoose,
             "browser-get" => AppsCmd::BrowserGet,
             "tasks-enter" => AppsCmd::TasksEnter,
@@ -232,6 +242,18 @@ mod tests {
         assert_eq!(
             AppsCmd::parse("form-submit", "a\nb"),
             Some(AppsCmd::FormSubmit("a\nb".into()))
+        );
+        assert_eq!(
+            AppsCmd::parse("meeting-apps", "19:meeting_x@thread.v2"),
+            Some(AppsCmd::MeetingApps("19:meeting_x@thread.v2".into()))
+        );
+        assert_eq!(
+            AppsCmd::parse("meeting-app-open", "tab-1"),
+            Some(AppsCmd::MeetingAppOpen("tab-1".into()))
+        );
+        assert_eq!(
+            AppsCmd::parse("meeting-app-stage", "tab-1"),
+            Some(AppsCmd::MeetingAppStage("tab-1".into()))
         );
         assert_eq!(
             AppsCmd::parse("task-toggle", "t1"),

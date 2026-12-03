@@ -11,6 +11,7 @@ Files:
 - `fixtures.rs`: Synthetic demo-mode JSON answers (app catalog, entitlements, Store home/search, To Do, Planner, flows, OneNote, Lists, recaps, meeting chat) in the service wire shape; nothing from a real tenant.
 - `flows.rs`: Power Automate Workflows screen: Flows state, FlowsData view builder, engine load/select of flows and run history, confirm-then-run and turn on/off writes.
 - `form.rs`: The single confirm/input dialog of the app screens: Pending action enum, Form state, open/choice/link/submit/cancel handlers that dispatch to each feature's do_* action.
+- `meeting_apps.rs`: The call window's Apps panel (More › Meeting apps): reads the meeting chat's tabs (Graph `chats/{thread}/tabs`) and their apps' definitions, and opens a tab in a web host window beside the call (TeamsJS `sidePanel`) or on a stage window (`meetingStage`), with the meeting in the shim's context; a side panel's `meeting.shareAppContentToStage` opens the page on a local stage window only.
 - `live.rs`: #[ignore]d live read-only checks of the app screens against the real signed-in account (test-only module; counts printed only).
 - `notes.rs`: OneNote (notebooks/sections/pages, New page) and SharePoint Lists (sites/lists/columns/items, New/Edit item) state, UI data projection and Engine load/write flows.
 - `player.rs`: Plays meeting recordings in a single web-host player window after a Graph access check, with calm failure banners (a missing browser shows the notice of `browser_help.rs`); records player:<url> in demo/tests.
@@ -88,6 +89,12 @@ Files:
 - `[shop.rs:Engine::shop_search]` pub(super) async fn(String)->Result: search page; empty query goes home; stale results dropped via nav
 - `[tasks.rs:Engine::tasks_mode]` pub(super) fn(mode: &str); board = (mode == "board")
 - `[webhost_open.rs:grants_from_text]` pub(super) fn(Option<&str>) -> Grants; missing/malformed text grants nothing
+- `[webhost_open.rs:target_in]` pub(super) fn(def, entity_id, template, title, &Who, &Grants, Option<MeetingContext>) -> Option<WebTarget>; `target` with the meeting in the context (fills `{meetingId}`, `{chatId}`)
+- `[webhost_open.rs:Engine::host_options]` pub(super) fn(&self, &WebTarget) -> webhost::Result<WebOptions>; title, shim, 1200x800, saved browser, app-token callback (`Client::app_token` after the shim's checks)
+- `[meeting_apps.rs:MeetingAppsView]` pub(crate) struct {loading, note, apps: Vec<MeetingAppItem>}; `MeetingAppItem {id, name, app, hosted}`; filled by `UiHandle::meeting_apps` (ui/meeting_apps.rs)
+- `[meeting_apps.rs:plan_meeting_tab]` pub(super) fn(&ChannelTab, &AppDefinition, thread, FrameContext, &Who, &Grants) -> Option<WebTarget>; None without an https contentUrl; entity id = the tab's `configuration.entityId` (else its id); only `SidePanel` may share to the stage
+- `[meeting_apps.rs:stage_target]` pub(super) fn(&WebTarget, url) -> WebTarget; the side panel's app and meeting on a `MeetingStage` window that cannot share again
+- `[meeting_apps.rs:Engine::meeting_apps_load / meeting_app_open]` the `meeting-apps <thread>`, `meeting-app-open <tab>` and `meeting-app-stage <tab>` commands
 - `[mod.rs:Engine::apps_fetch_images]` pub(super) fn(self: &Arc<Self>); downloads queued image urls in background tasks
 - `[fixtures.rs:org_apps]` pub fn() -> Vec<Value>; Graph teamsApp items (Contoso Intranet)
 - `[notes.rs:Engine::notes_open_web]` pub(super) fn(&Arc<Self>)->Result, opens page (else notebook) web_url via apps_open_link
@@ -100,6 +107,9 @@ Files:
 - `[recaps.rs:Recaps.seq]` bumped on every recaps_show and recaps_home; async results (chat, notes, transcript) are applied only if seq still matches, so late answers for another recap are dropped
 - `[shop.rs:Shop::nav]` bumped on every page change (home/results/category/app/manage/settings); async loaders compare to their captured turn and drop stale results (shop_search, shop_app, shop_settings)
 - `[tasks.rs:Tasks::nav]` `my`, `plan:<id>` or `todo:<id>`; todo_list()/plan() parse by prefix; can_add true only for todo or plan
+- `[meeting_apps.rs:MeetingApps.seq]` bumped by every read; tabs and definitions are kept only if seq still matches
+- `[meeting_apps.rs:meeting_app_open]` a tab without an https page opens its `open_url` in the browser; an app the service did not describe opens with a bare definition (no SSO, no valid domains, no grants)
+- `[webhost_open.rs:target]` shim.first_party = def.is_microsoft (`isMicrosoftOwned`), which lets `webhost::first_party` serve the app's https SSO resources
 - `[webhost_open.rs:target]` template must start with https:// and the expanded URL must still be https with a parseable origin, else None (placeholders cannot change scheme/host)
 - `[mod.rs:Apps::image]` only https:// URLs are fetched (download adds credentials for Microsoft hosts); entry None means loading or failed and is inserted before the download so it is requested once
 - `[form.rs:Engine::form_submit]` Ok(()) from a do_* handler closes the dialog; a failing request returns Ok after showing a banner (dialog closes), only user-fixable problems return Err
@@ -140,6 +150,8 @@ Files:
 - `[shop.rs:shop_home/shop_search/shop_category/shop_app/shop_manage/shop_settings]` ui.open_view('store') switches the UI view
 - `[tasks.rs:Engine::tasks_enter]` self.ui.open_view("planner")
 - `[webhost_open.rs:Engine::apps_open_task]` spawns a tokio task running run_host_window with on_submit; pushes to self.apps.opened
+- `[meeting_apps.rs:Engine::meeting_apps_load]` Graph `chats/{thread}/tabs?$expand=teamsApp` (fixtures offline) and the app service's batched definitions for unknown app ids; pushes MeetingAppsView
+- `[meeting_apps.rs:Engine::meeting_window]` pushes `web-host:<frame>:<url>` to self.apps.opened, then (online) spawns run_meeting_window: a 420x860 side panel window with a HostCallback, or a 1280x800 stage window
 - `[mod.rs:apps_open_link]` opens URL in the system browser via crate::external::open (skipped offline)
 - `[flows.rs:Engine::flows_refresh]` network via src_flow_environments/src_flows (Power Automate); tracing info/warn logs
 - `[notes.rs:Engine::lists_enter]` SharePoint network reads src_sites, src_site_lists, src_columns/src_items (tokio::join!); push via ui.apps_lists

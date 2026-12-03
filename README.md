@@ -182,7 +182,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   share dialog, recycle bin and a native PDF and Office preview.
 - **Apps:** the app bar, the Store, Planner and To Do, Workflows, OneNote and Lists (read-only),
   a Viva Engage community feed (post, reply and like; the writes are unverified live), and app tabs in a web host window that only gets
-  the camera, microphone, location, notifications and links you allowed the app.
+  the camera, microphone, location, notifications and links you allowed the app. Microsoft's
+  own apps (Whiteboard, Forms, Approvals, Loop) get the sign-in tokens Teams gives them, and an
+  app's own sign-in page opens in a window of its own (not yet tried live).
 - **Calls and meetings:** a native call window with pre-join, meeting controls and the roster,
   1:1 incoming and outgoing call screens (`calls` feature, on by default; `crates/calling`).
   The microphone gets echo cancellation and noise suppression that also removes keyboard and
@@ -210,6 +212,14 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     (click it to open the chat). The panel's box brings back the chat's stored draft, takes an
     inline picture and dictated words at its cursor, and a drag across its messages selects them
     for Ctrl+C. Not yet confirmed live.
+  - Meeting apps: More › Meeting apps lists the meeting's apps (its tabs: Whiteboard, Polls and
+    Forms, Q&A, Notes and Loop, other installed apps). Open shows one in a narrow web host window
+    beside the call, Stage in a large one; TeamsJS tells the app it runs in the meeting's side
+    panel or stage, with the meeting's id. Microsoft's own apps get their sign-in tokens
+    (Whiteboard's, Graph, SharePoint, never the Teams, Outlook or sign-in services' own), and
+    an app's sign-in page opens in a window of its own. An app that shares itself to the stage
+    opens on your stage window only: the meeting's stage is not shared yet. A tab without a page
+    opens in the browser. Not yet tried live.
   - Live captions: More › Language and speech › Spoken language sets the meeting's spoken
     language (one for everyone; while the meeting is transcribed only the organizer or whoever
     started the transcription may change it, as in Teams) and Translate captions to asks for

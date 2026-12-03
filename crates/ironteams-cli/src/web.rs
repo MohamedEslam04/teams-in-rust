@@ -85,6 +85,7 @@ pub async fn run(paths: &Paths, args: &[String]) -> Result<()> {
             valid_domains: a.valid_domains.clone(),
             // A dev window: no device permissions, like an app the user granted nothing.
             granted: Vec::new(),
+            ..webhost::ShimConfig::default()
         });
         let client = match signed_in(paths).await {
             Ok(c) => Some(c),

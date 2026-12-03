@@ -29,6 +29,7 @@ import { CameraMenu } from "../organisms/call_camera_menu.slint";
 import { AudioMenu } from "../organisms/call_audio_menu.slint";
 import { VideoEffectsPanel } from "../organisms/video_effects.slint";
 import { CallHealthPanel, NetworkBanner } from "../organisms/call_health.slint";
+import { MeetingAppsPanel } from "../organisms/call_meeting_apps.slint";
 import { CallHealthStore } from "../stores/call_health_store.slint";
 import { Tokens } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
@@ -145,6 +146,7 @@ component InCall inherits Rectangle {
             if !VideoFxStore.open && CallStore.panel == "people": PeoplePanel { c: root.c; width: 320px; }
             if !VideoFxStore.open && CallStore.panel == "more": MorePanel { c: root.c; width: 320px; fold: root.fold; }
             if !VideoFxStore.open && CallStore.panel == "health": CallHealthPanel { c: root.c; width: 320px; }
+            if !VideoFxStore.open && CallStore.panel == "apps": MeetingAppsPanel { c: root.c; width: 320px; }
             // The call's chat: the app window draws it over this place (it holds the composer's
             // state), see `CallChatStore`.
             if !VideoFxStore.open && CallStore.panel == "chat": Rectangle { width: 320px; }
