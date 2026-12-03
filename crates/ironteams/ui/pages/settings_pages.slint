@@ -187,9 +187,9 @@ export component GeneralPage inherits SettingsSections {
     SettingsSection {
         title: @tr("Out of office");
         SettingsButtonRow {
-            description: @tr("Automatic replies with a start, an end and a message are an Outlook mailbox setting. IronTeams cannot read or schedule them yet: set them in Teams or Outlook.");
+            description: @tr("Automatic replies with a start, an end and a message are an Outlook mailbox setting. The editor opens in your profile menu.");
             button-label: @tr("Schedule");
-            button-enabled: false;
+            clicked => { SettingsStore.open-out-of-office(); }
         }
     }
     SettingsSection {

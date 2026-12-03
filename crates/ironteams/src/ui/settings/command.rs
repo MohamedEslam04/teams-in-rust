@@ -869,6 +869,30 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             }
             push_accounts(w, &c);
         }
+        // --- Profile menu: out of office, the automatic replies of my mailbox ---
+        "oof-save" => {
+            let c = shared.borrow();
+            let Some(tx) = &c.tx else {
+                g.set_oof_error(s("Not signed in, so your automatic replies can't change."));
+                return;
+            };
+            let form = OofForm {
+                mode: g.get_oof_mode().to_string(),
+                internal: g.get_oof_internal().to_string(),
+                external: g.get_oof_external().to_string(),
+                audience: g.get_oof_audience().to_string(),
+                start: g.get_oof_start().to_string(),
+                end: g.get_oof_end().to_string(),
+            };
+            match form.replies(appearance::formats::time_zone()) {
+                Ok(replies) => {
+                    g.set_oof_error(s(""));
+                    g.set_oof_busy(true);
+                    let _ = tx.send(Cmd::Settings(SettingsCmd::SetAutoReplies(replies)));
+                }
+                Err(why) => g.set_oof_error(s(why)),
+            }
+        }
         // --- Profile menu: my status and work location (sent to Teams) ---
         "status" | "work-location" | "status-note" | "photo-change" | "photo-remove" => {
             let c = shared.borrow();

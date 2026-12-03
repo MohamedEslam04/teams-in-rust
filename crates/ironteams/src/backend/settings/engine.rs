@@ -55,6 +55,14 @@ impl Engine {
                 }
                 self.settings_reload(true).await;
             }
+            SettingsCmd::SetAutoReplies(replies) => {
+                let turn = self.settings_writes.lock().await;
+                let r = self.set_auto_replies(&replies).await;
+                drop(turn);
+                // Before the read: the editor closes, so the read fills it from the mailbox.
+                self.ui.settings_oof_done(r);
+                self.settings_reload(false).await;
+            }
             SettingsCmd::ChangePhoto => self.change_photo().await,
             SettingsCmd::RemovePhoto => self.remove_photo().await,
             SettingsCmd::SetOpenChatAt(at) => {
@@ -125,6 +133,22 @@ impl Engine {
         Ok(())
     }
 
+    /// The network part of saving my automatic replies; the error is in words for the editor.
+    async fn set_auto_replies(
+        self: &Arc<Self>,
+        replies: &::calendar::AutoReplies,
+    ) -> Result<(), String> {
+        if self.offline.load(Ordering::Relaxed) {
+            return Err("Not available offline.".into());
+        }
+        ::calendar::set_automatic_replies(&self.client, replies)
+            .await
+            .map_err(|e| {
+                tracing::warn!(%e, "settings: could not save the automatic replies");
+                oof_error_text(&e, true)
+            })
+    }
+
     /// The network part of "Refresh license and restart". Never runs offline (demo mode has no
     /// credentials, and the tests have no engine).
     pub(super) async fn refresh_license(self: &Arc<Self>) -> anyhow::Result<()> {
@@ -182,7 +206,7 @@ impl Engine {
             return d;
         }
         let me = vec![self.me.clone()];
-        let (props, blocked, priority, tenants, profile, presence, installed) = tokio::join!(
+        let (props, blocked, priority, tenants, profile, presence, installed, oof) = tokio::join!(
             us::properties(c),
             us::contacts(c, ContactList::Blocked),
             us::contacts(c, ContactList::Priority),
@@ -190,6 +214,7 @@ impl Engine {
             c.profiles(&me),
             c.get_presence(&me),
             app_store::installed_apps(c),
+            ::calendar::automatic_replies(c),
         );
         let mut err = |what: &str, e: &dyn std::fmt::Display| {
             tracing::warn!(%e, "settings: could not read {what}");
@@ -262,6 +287,14 @@ impl Engine {
             }
             Err(e) => err("your apps", &e),
         }
+        // Apart from the other reads: a mailbox that refuses them is no error of the page.
+        d.oof = match oof {
+            Ok(replies) => Oof::Read(replies),
+            Err(e) => {
+                tracing::info!(%e, "settings: automatic replies not read");
+                Oof::Unavailable(oof_error_text(&e, false))
+            }
+        };
         if let Some(p) = d.privacy.as_mut() {
             p.blocked = d.blocked.iter().map(|(m, _)| m.clone()).collect();
         }

@@ -250,6 +250,18 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   keeps up with changes made elsewhere while you are away; tray icon
   with unread badge, close to tray, autostart, window state, desktop
   notifications, a local redacted problem report (`ironteams-cli diag`).
+- **Out of office:** the profile menu has Schedule out of office (also Settings › General): automatic
+  replies on or off, an optional start and end, the reply for people in your organization and the one
+  for people outside it, and who outside gets it (no one, your contacts, everyone). While replies run,
+  the profile menu says "Out of office until ..." and shows the reply. It is the Outlook mailbox
+  setting, so a sign-in without the mailbox settings permission is told to set it in Outlook or Teams
+- **Teams links:** IronTeams registers as the handler of `msteams:` links on Linux (the "Open in app"
+  buttons of Teams web pages, Outlook, mail), and `ironteams <link>` takes any Teams link. A meeting
+  link opens the pre-join screen, chat, channel, team and message links open that chat, channel or
+  message (a `users=` chat link opens the chat with those people, or New chat when there is none), a
+  call link opens the chat with the person, and apps, tabs and files open in the browser. A running
+  IronTeams receives the link and raises its window. https Teams links in a browser still open in
+  the browser: a desktop file cannot claim only some hosts
 - **Live:** real-time updates over Teams' push channel, automatic reconnect and catch-up.
 
 
@@ -440,6 +452,7 @@ under the old keyring name is moved to the new one when it is first read, so you
 | `--hidden` | Start in the tray without showing the window |
 | `--reset-theme` | Put the theme back to the default (IronTeams Light and Dark following the system), drop the active account's own theme, the call theme and the fonts, then start as usual. Custom themes stay |
 | `--report-problem` | Write the local problem report (see below) |
+| `<link>` | A `msteams:` or `https://teams.microsoft.com/...` link (also `teams.cloud.microsoft`, `teams.live.com`) to open in IronTeams; `xdg-open` passes `msteams:` links this way |
 
 Switching accounts and Settings › Restart use these flags to start IronTeams again. A second launch
 of the same data folder (`IRONTEAMS_HOME` or the default) hands over to the running instance and

@@ -453,13 +453,13 @@ mod tests {
     #[test]
     fn the_instance_is_released_before_the_spawn_so_the_new_process_takes_it() {
         let dir = temp_dir("lock");
-        let Acquired::Primary(held) = instance::acquire(&dir, Duration::ZERO).unwrap() else {
+        let Acquired::Primary(held) = instance::acquire(&dir, Duration::ZERO, None).unwrap() else {
             panic!("the first launch is primary");
         };
         let took_it = RefCell::new(None);
         run_with(Some(&dir), Some(held), Some(req(false, None)), |_| {
             *took_it.borrow_mut() = Some(matches!(
-                instance::acquire(&dir, Duration::ZERO),
+                instance::acquire(&dir, Duration::ZERO, None),
                 Ok(Acquired::Primary(_))
             ));
             Ok(())

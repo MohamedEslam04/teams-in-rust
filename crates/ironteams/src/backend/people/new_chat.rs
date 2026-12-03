@@ -117,6 +117,35 @@ impl Engine {
         Ok(id)
     }
 
+    /// A Teams link's chat with `people` (`msteams:/l/chat/0/0?users=...`): the chat that exists
+    /// with them (the 1:1, the notes, a group of exactly them), else New chat opens with them and
+    /// the link's `topic` already filled in. Nothing is created until the first message is sent.
+    pub(in super::super) async fn open_chat_with_people(
+        self: &Arc<Self>,
+        people: Vec<Person>,
+        topic: &str,
+    ) -> anyhow::Result<()> {
+        let others: Vec<String> = people.iter().map(|p| p.mri.clone()).collect();
+        if matches!(
+            plan(&self.me, &others, &self.groups()),
+            Plan::CreateGroup(_)
+        ) {
+            {
+                let mut p = self.people.lock().unwrap();
+                p.new_chat = NewChat {
+                    to: people.into_iter().filter(|x| x.mri != self.me).collect(),
+                    results: Vec::new(),
+                    group_name: topic.to_owned(),
+                };
+                p.box_entries.remove(mentions::NEW_CHAT_BOX);
+                p.new_chat_seq += 1;
+            }
+            self.push_new_chat(true);
+            return Ok(());
+        }
+        self.open_with(&others, "", false).await.map(drop)
+    }
+
     /// Creates a group chat with `members` (MRIs, without us) and gives it a row in the chat
     /// list (not opened): its id and title (the topic, else the first four names).
     async fn create_group(

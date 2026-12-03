@@ -56,9 +56,28 @@ pub fn ensure(app_id: &str) {
     };
     let hidden = is_temporary(&exe, &temp_dirs());
     match ensure_in(app_id, &dirs, &exe, hidden) {
-        Ok(outcome) => tracing::info!(?outcome, "desktop entry for the portal"),
+        Ok(outcome) => {
+            tracing::info!(?outcome, "desktop entry for the portal");
+            if matches!(outcome, Outcome::Written | Outcome::Rewritten) {
+                refresh_mime_cache(dirs.data_home.join("applications"));
+            }
+        }
         Err(e) => tracing::info!(error = %e, "could not write the desktop entry"),
     }
+}
+
+/// Lists the entry's `MimeType=` (the `msteams:` links) in the folder's `mimeinfo.cache`, where
+/// GLib-based launchers look for the handlers of a scheme. Best effort, off the start's path: the
+/// tool may be missing, and KDE reads the entry without it.
+fn refresh_mime_cache(applications: PathBuf) {
+    std::thread::spawn(move || {
+        let _ = std::process::Command::new("update-desktop-database")
+            .arg(applications)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    });
 }
 
 /// Directories whose files do not outlive a reboot or a cleanup.
@@ -150,13 +169,17 @@ fn write_atomic(path: &Path, content: &str) -> io::Result<()> {
 }
 
 /// The packaged desktop file with `Exec=` pointing at `exe` and the marker added; `hidden` keeps
-/// it out of the menu.
+/// it out of the menu and, being a build that is about to disappear, out of the `msteams:` link
+/// handlers.
 fn render(exe: &Path, hidden: bool) -> String {
     let exe = quote_exec(&exe.to_string_lossy());
     let mut out = String::new();
     for line in DESKTOP.lines() {
+        if hidden && line.starts_with("MimeType=") {
+            continue;
+        }
         out.push_str(&match line {
-            "Exec=ironteams" => format!("Exec={exe}"),
+            "Exec=ironteams %u" => format!("Exec={exe} %u"),
             "Exec=ironteams --report-problem" => format!("Exec={exe} --report-problem"),
             other => other.to_string(),
         });
@@ -222,7 +245,8 @@ mod tests {
         assert_eq!(outcome, Outcome::Written);
         let text = std::fs::read_to_string(user_entry(home.path())).unwrap();
         assert!(text.contains("\nX-IronTeams-Generated=true\n"));
-        assert!(text.contains("\nExec=/opt/ironteams/ironteams\n"));
+        assert!(text.contains("\nExec=/opt/ironteams/ironteams %u\n"));
+        assert!(text.contains("\nMimeType=x-scheme-handler/msteams;\n"));
         assert!(text.contains("\nExec=/opt/ironteams/ironteams --report-problem\n"));
         assert!(text.contains(&format!("\nIcon={ID}\n")));
         let icon = home
@@ -273,7 +297,7 @@ mod tests {
         let outcome = ensure_in(ID, &d, Path::new("/new/ironteams"), false).unwrap();
         assert_eq!(outcome, Outcome::Rewritten);
         let text = std::fs::read_to_string(user_entry(home.path())).unwrap();
-        assert!(text.contains("\nExec=/new/ironteams\n"));
+        assert!(text.contains("\nExec=/new/ironteams %u\n"));
         assert!(!text.contains("/old/"));
         let again = ensure_in(ID, &d, Path::new("/new/ironteams"), false).unwrap();
         assert_eq!(again, Outcome::UpToDate);
@@ -308,7 +332,7 @@ mod tests {
         assert_eq!(quote_exec("/a b\\c"), "\"/a b\\\\\\\\c\"");
         assert_eq!(quote_exec("/100%"), "/100%%");
         let text = render(Path::new("/home/me/My Apps/ironteams"), false);
-        assert!(text.contains("\nExec=\"/home/me/My Apps/ironteams\"\n"));
+        assert!(text.contains("\nExec=\"/home/me/My Apps/ironteams\" %u\n"));
         assert!(text.contains("\nExec=\"/home/me/My Apps/ironteams\" --report-problem\n"));
     }
 
@@ -322,13 +346,16 @@ mod tests {
         ensure_in(ID, &d, test_build, is_temporary(test_build, &tmp)).unwrap();
         let text = std::fs::read_to_string(user_entry(home.path())).unwrap();
         assert!(text.contains("\nNoDisplay=true\n"));
+        // A build in /tmp is no handler for the links people click.
+        assert!(!text.contains("MimeType"), "{text}");
         let installed = Path::new("/home/me/.local/bin/ironteams");
         assert!(!is_temporary(installed, &tmp));
         let outcome = ensure_in(ID, &d, installed, is_temporary(installed, &tmp)).unwrap();
         assert_eq!(outcome, Outcome::Rewritten);
         let text = std::fs::read_to_string(user_entry(home.path())).unwrap();
         assert!(!text.contains("NoDisplay"));
-        assert!(text.contains("\nExec=/home/me/.local/bin/ironteams\n"));
+        assert!(text.contains("\nExec=/home/me/.local/bin/ironteams %u\n"));
+        assert!(text.contains("x-scheme-handler/msteams"));
     }
 
     #[test]
