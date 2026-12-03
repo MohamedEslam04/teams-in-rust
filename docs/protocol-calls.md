@@ -746,7 +746,11 @@ What IronTeams does (`calling::signaling::{roster, video}`, `calling::media`,
 - A join that offers video lines is laid out as the web client's (camera mid 1, gallery 2-10,
   sharing mid 11; `IRONTEAMS_MEETING_VIDEO_LAYOUT=sharing-second` puts the sharing line at mid 2,
   IronTeams's first layout), every video line states `a=x-signaling-fb:* x-message app send:src
-  recv:src,vc` and an `a=x-ssrc-range` (`1-1` when it sends nothing). The join declares
+  recv:src,vc` and an `a=x-ssrc-range` (`1-1` when it sends nothing). Our answer to a media
+  server's offer (one whose video lines state `a=x-signaling-fb`: a restart, a re-offer, a
+  multi-party ring) states the same feedback on each live video line, the sharing line included,
+  as rusty-teams answers (live there); a browser's 1:1 offer states none and its answer is
+  unchanged. UNVERIFIED live in IronTeams. The join declares
   `callModalities: ["Audio"]` and no `mediaDescriptions`: a join that declared only `Audio` kept
   audio up but had every video line answered with port 0, and a join that declared the lines
   (`ScreenViewer`, `mediaDescriptions` naming every video mid 1-11 `recvonly`, `requestId` 1,
