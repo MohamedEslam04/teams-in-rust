@@ -60,7 +60,7 @@ component ChatItem inherits Rectangle {
     property <bool> in-view: root.absolute-position.y + root.height > root.view-top && root.absolute-position.y < root.limit;
     // The open menu's height when it opens upwards (0 when it opens downwards).
     property <length> menu-up: 0px;
-    property <bool> in-section: root.data.section != "favorites" && root.data.section != "chats" && root.data.section != "meetings" && root.data.section != "channels";
+    property <bool> in-section: root.data.section != "favorites" && root.data.section != "chats" && root.data.section != "meetings" && root.data.section != "muted" && root.data.section != "channels";
     // The height of the menu's main view, to tell whether it fits below the row: six rows for
     // every item, three more for a channel (four when private), five for a chat, plus Remove from
     // section, Leave (a group chat) and Notify when available (a 1:1 chat); 32 px rows, the
@@ -382,7 +382,9 @@ export component Sidebar inherits Rectangle {
 
     property <bool> communities-open: true;
     // Where the Meetings section's rows start in `chats-main`.
-    property <int> meetings-start: root.chats-main.length - ListStore.meetings-count;
+    // The Muted section's rows end the list, the Meetings section's rows are just before them.
+    property <int> meetings-start: root.chats-main.length - ListStore.muted-count - ListStore.meetings-count;
+    property <int> muted-start: root.chats-main.length - ListStore.muted-count;
     // The filter row's chevron shows the less used filters (Communities).
     property <bool> more-filters: root.filter == "communities";
     // The list menu's "Customize view" shows its options.
@@ -535,7 +537,7 @@ export component Sidebar inherits Rectangle {
                         }
                         if root.filter != "communities": SortHeader { c: root.c; label: @tr("Chats"); target: "chats"; sort: ListStore.chats-sort; expanded <=> ListStore.chats-open; }
                         if ListStore.chats-open: Reveal { for c in root.chats-main: VerticalLayout {
-                            if c.section != "meetings": ChatItem {
+                            if c.section != "meetings" && c.section != "muted": ChatItem {
                                 c: root.c;
                                 data: c;
                                 selected: c.id == root.current-id;
@@ -571,6 +573,31 @@ export component Sidebar inherits Rectangle {
                             c: root.c;
                             label: ListStore.meetings-all ? @tr("Show less") : @tr("See all ({})", ListStore.meetings-count);
                             clicked => { ListStore.meetings-all = !ListStore.meetings-all; }
+                        }
+                        // Muted chats, collapsed by default: the newest five, then "See all".
+                        if ListStore.muted-count > 0: SectionHead {
+                            c: root.c;
+                            section: { id: "muted", name: @tr("Muted"), expanded: ListStore.muted-open, unread: 0, local: false };
+                            sortable: false;
+                            toggle => { Motion.toggled = true; ListStore.muted-open = !ListStore.muted-open; }
+                        }
+                        if ListStore.muted-count > 0 && ListStore.muted-open: Reveal { for c[i] in root.chats-main: VerticalLayout {
+                            if c.section == "muted" && (ListStore.muted-all || i < root.muted-start + 5): ChatItem {
+                                c: root.c;
+                                data: c;
+                                selected: c.id == root.current-id;
+                                limit: root.absolute-position.y + root.height;
+                                view-top: root.absolute-position.y;
+                                clicked => { root.select-chat(c.id); }
+                                toggle-favorite => { root.toggle-favorite(c.id); }
+                                mark-unread => { root.mark-unread(c.id); }
+                                leave => { root.leave-chat(c.id); }
+                            }
+                        } }
+                        if ListStore.muted-open && ListStore.muted-count > 5: MoreRow {
+                            c: root.c;
+                            label: ListStore.muted-all ? @tr("Show less") : @tr("See all ({})", ListStore.muted-count);
+                            clicked => { ListStore.muted-all = !ListStore.muted-all; }
                         }
                         if !ListStore.combined && root.filter != "communities": SortHeader { c: root.c; label: @tr("Teams and channels"); target: "channels"; sort: ListStore.channels-sort; expanded <=> ListStore.channels-open; }
                         if ListStore.channels-open && !ListStore.combined: Reveal { for c in root.chats-channels: ChatItem {
@@ -780,6 +807,8 @@ export component Sidebar inherits Rectangle {
                 if root.customize-open: OptionRow { c: Theme.content; label: @tr("Show message previews"); checked: ListStore.show-previews; clicked => { ListStore.command("option", "previews\u{9}" + (ListStore.show-previews ? "off" : "on")); } }
                 if root.customize-open: OptionRow { c: Theme.content; label: @tr("Show time stamps"); checked: ListStore.show-times; clicked => { ListStore.command("option", "times\u{9}" + (ListStore.show-times ? "off" : "on")); } }
                 if root.customize-open: OptionRow { c: Theme.content; label: @tr("Chats and channels together"); checked: ListStore.combined; clicked => { ListStore.command("option", "combined\u{9}" + (ListStore.combined ? "off" : "on")); } }
+                if root.customize-open: OptionRow { c: Theme.content; label: @tr("Show Muted section"); checked: ListStore.muted-section; clicked => { ListStore.command("chat-section", "muted\u{9}" + (ListStore.muted-section ? "off" : "on")); } }
+                if root.customize-open: OptionRow { c: Theme.content; label: @tr("Show Meeting chats section"); checked: ListStore.meeting-section; clicked => { ListStore.command("chat-section", "meeting\u{9}" + (ListStore.meeting-section ? "off" : "on")); } }
                 Rectangle { height: 1px; background: Theme.content.border; }
                 MenuItem { c: Theme.content; variant: MenuItemVariant.parity; label: @tr("Your teams and channels"); clicked => { list-menu.close(); root.manage-teams(); } }
                 MenuItem { c: Theme.content; variant: MenuItemVariant.parity;

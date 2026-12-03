@@ -1879,6 +1879,18 @@ msgstr "إظهار الطوابع الزمنية"
 msgid "Chats and channels together"
 msgstr "الدردشات والقنوات معًا"
 
+msgid "Show Muted section"
+msgstr "إظهار قسم المكتومة"
+
+msgid "Muted chats move to a Muted section instead of staying among your chats. Saved in your Teams account, so Teams shows the same."
+msgstr "تنتقل الدردشات المكتومة إلى قسم المكتومة بدل أن تبقى بين دردشاتك. يُحفظ في حساب Teams، فيظهر نفسه في Teams."
+
+msgid "Show Meeting chats section"
+msgstr "إظهار قسم دردشات الاجتماعات"
+
+msgid "Meeting chats get a section of their own instead of staying among your chats. Saved in your Teams account, so Teams shows the same."
+msgstr "تحصل دردشات الاجتماعات على قسم خاص بها بدل أن تبقى بين دردشاتك. يُحفظ في حساب Teams، فيظهر نفسه في Teams."
+
 msgid "Quick views"
 msgstr "عروض سريعة"
 

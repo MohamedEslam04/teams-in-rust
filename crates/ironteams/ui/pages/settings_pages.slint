@@ -239,6 +239,18 @@ export component ChatsPage inherits SettingsSections {
             checked: ListStore.combined;
             toggled(on) => { ListStore.command("option", "combined\u{9}" + (on ? "on" : "off")); }
         }
+        SettingsSwitchRow {
+            label: @tr("Show Muted section");
+            description: @tr("Muted chats move to a Muted section instead of staying among your chats. Saved in your Teams account, so Teams shows the same.");
+            checked: ListStore.muted-section;
+            toggled(on) => { ListStore.command("chat-section", "muted\u{9}" + (on ? "on" : "off")); }
+        }
+        SettingsSwitchRow {
+            label: @tr("Show Meeting chats section");
+            description: @tr("Meeting chats get a section of their own instead of staying among your chats. Saved in your Teams account, so Teams shows the same.");
+            checked: ListStore.meeting-section;
+            toggled(on) => { ListStore.command("chat-section", "meeting\u{9}" + (on ? "on" : "off")); }
+        }
         SettingsButtonRow {
             label: @tr("Sections");
             description: @tr("Group chats in a section of your own in the chat list.");

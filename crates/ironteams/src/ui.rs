@@ -1044,13 +1044,15 @@ impl UiHandle {
     }
 
     /// The fixed sections' rows. `main` ends with the rows of the Meetings section (`section`
-    /// "meetings"), which the list draws under its own header.
+    /// "meetings") and then those of the Muted section (`section` "muted"), which the list draws
+    /// under their own headers.
     pub fn chats(&self, fav: Vec<ChatData>, main: Vec<ChatData>, chans: Vec<ChatData>) {
         self.run(move |w| {
             let meetings: Vec<_> = main.iter().filter(|c| c.section == "meetings").collect();
             let list = w.global::<crate::ListStore>();
             list.set_meetings_count(meetings.len() as i32);
             list.set_meetings_unread(meetings.iter().filter(|c| c.unread).count() as i32);
+            list.set_muted_count(main.iter().filter(|c| c.section == "muted").count() as i32);
             // Patched, not replaced (`model_sync`): every presence change or avatar built every
             // row again, which dropped the hover under the pointer and flickered.
             patch_chats(

@@ -38,7 +38,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   time raises the running window instead of opening another one. `--account label[@tenant]` starts
   on a given account or organization (see [Command line](#command-line)).
 - **Chat:**
-  - 1:1, group, meeting and self-notes chats, with custom sections (each sortable by recent activity, A to Z or unread first), filters and list options
+  - 1:1, group, meeting and self-notes chats, with custom sections (each sortable by recent activity, A to Z or unread first), a Muted section and a Meeting chats section (switches in Settings › Chats, saved in your Teams account so Teams shows the same), filters and list options
   - a group chat's avatar shows its members' photos as Teams does: the other members by name, A to Z, one, two halves or a half and two quarters, initials for a member without a photo (chat list, header, split pane and pop-out)
   - rich text both ways: a formatting toolbar (bold to tables, colors and code blocks) and Teams' shortcuts
   - @mentions, reply quotes, forward, pin, save, mark unread, mark as important, drafts and an offline outbox;
@@ -217,7 +217,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   with Clear media for the active account only); accessibility; updates (always on).
 - **Make it yours:**
   - Settings › Chats: a Chat list section with the list's view options (message previews, time
-    stamps, chats and channels together, New section; with previews off, rows are one line) and Quick
+    stamps, chats and channels together, Show Muted section and Show Meeting chats section, which Teams
+    keeps in your account, New section; with previews off, rows are one line) and Quick
     reactions, six slots for the message hover bar that you can replace or add to (Reset to default
     brings back like, heart, laugh and surprised)
   - Settings › General › Start: open Activity, Chat (the default), Teams, Calendar or where you left off

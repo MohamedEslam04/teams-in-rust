@@ -9,6 +9,7 @@ use crate::backend::ListsCmd;
 use crate::lists_sort::SortBy;
 use serde_json::json;
 use store::{ConvKind, ConversationRow};
+use teams_proto::chat_sections::ChatSection;
 use teams_proto::sections::{Folder, FolderItem, FolderKind, Folders};
 
 const STANDUP: &str = "19:standup@thread.v2";
@@ -1158,6 +1159,120 @@ fn meeting_chats_gather_in_a_collapsed_meetings_section_that_shows_five_then_all
     click(&find_label(&h.app, "Collapse all sections")[0]);
     assert_eq!(*log.borrow(), vec!["collapse-all "]);
     assert!(!ls(&h.app).get_meetings_open());
+}
+
+/// The meetings harness with seven muted group chats, "Quiet 0" the newest.
+fn muted_harness() -> Harness {
+    let h = meetings_harness();
+    let ids: Vec<String> = (0..7).map(|n| format!("19:quiet_{n}@thread.v2")).collect();
+    h.engine.test_store(|st| {
+        for (n, id) in ids.iter().enumerate() {
+            st.upsert_conversation(&ConversationRow {
+                id: id.clone(),
+                kind: ConvKind::Group,
+                title: format!("Quiet {n}"),
+                team_id: None,
+                team_name: None,
+                last_activity_ms: teams_proto::time::now_ms() - (n as i64 + 1) * 1_000,
+                last_preview: "shh".into(),
+                unread: false,
+                favorite: false,
+                read_horizon_ms: 0,
+            })
+            .unwrap();
+        }
+    });
+    for id in ids {
+        h.runner()(Cmd::Lists(ListsCmd::Mute(id)));
+    }
+    h.runner()(Cmd::SetFilter("all".into()));
+    h
+}
+
+fn muted_rows(app: &AppWindow) -> Vec<String> {
+    app.get_chats_main()
+        .iter()
+        .filter(|c| c.section == "muted")
+        .map(|c| c.title.to_string())
+        .collect()
+}
+
+#[test]
+fn muted_chats_gather_in_a_muted_section_once_it_is_on_that_shows_five_then_all() {
+    let h = muted_harness();
+    // Off until the account turns it on: the muted chats stay among the chats, with their bell.
+    assert!(!ls(&h.app).get_muted_section());
+    assert_eq!(ls(&h.app).get_muted_count(), 0);
+    assert!(find_label(&h.app, "Muted, collapsed").is_empty());
+    assert!(h.chats().iter().any(|c| c.title == "Quiet 0" && c.muted));
+
+    h.runner()(Cmd::Lists(ListsCmd::ChatSection(ChatSection::Muted, true)));
+    assert!(ls(&h.app).get_muted_section());
+    assert_eq!(ls(&h.app).get_muted_count(), 7);
+    // Newest first, after the Meetings rows at the end of the main list.
+    assert_eq!(
+        muted_rows(&h.app),
+        [
+            "Quiet 0", "Quiet 1", "Quiet 2", "Quiet 3", "Quiet 4", "Quiet 5", "Quiet 6"
+        ]
+    );
+    let main: Vec<_> = h.app.get_chats_main().iter().collect();
+    let first = main.iter().position(|c| c.section == "muted").unwrap();
+    assert!(main[first..].iter().all(|c| c.section == "muted"));
+    assert!(main[..first].iter().all(|c| !c.muted));
+
+    // Collapsed by default, then the newest five and "See all".
+    assert_eq!(find_label(&h.app, "Muted, collapsed").len(), 1);
+    assert!(find_label(&h.app, "Quiet 0").is_empty());
+    click(&find_label(&h.app, "Muted, collapsed")[0]);
+    assert!(ls(&h.app).get_muted_open());
+    assert_eq!(find_label(&h.app, "Quiet 0").len(), 1);
+    assert_eq!(find_label(&h.app, "Quiet 4").len(), 1);
+    assert!(find_label(&h.app, "Quiet 5").is_empty());
+    click(&find_label(&h.app, "See all (7)")[0]);
+    assert_eq!(find_label(&h.app, "Quiet 6").len(), 1);
+    click(&find_label(&h.app, "Show less")[0]);
+    assert!(find_label(&h.app, "Quiet 6").is_empty());
+
+    // Turned off again: they are back among the chats.
+    h.runner()(Cmd::Lists(ListsCmd::ChatSection(ChatSection::Muted, false)));
+    assert!(!ls(&h.app).get_muted_section());
+    assert_eq!(ls(&h.app).get_muted_count(), 0);
+    assert!(muted_rows(&h.app).is_empty());
+    assert!(find_label(&h.app, "Muted, collapsed").is_empty());
+}
+
+#[test]
+fn the_meeting_chats_section_follows_its_switch_and_a_muted_meeting_chat_goes_to_muted() {
+    let h = muted_harness();
+    h.runner()(Cmd::Lists(ListsCmd::Mute("19:meeting_0@thread.v2".into())));
+    h.runner()(Cmd::Lists(ListsCmd::ChatSection(ChatSection::Muted, true)));
+    assert_eq!(ls(&h.app).get_muted_count(), 8);
+    assert_eq!(ls(&h.app).get_meetings_count(), 6);
+    assert!(muted_rows(&h.app).contains(&"Design sync".to_string()));
+
+    h.runner()(Cmd::Lists(ListsCmd::ChatSection(
+        ChatSection::Meeting,
+        false,
+    )));
+    assert!(!ls(&h.app).get_meeting_section());
+    assert_eq!(ls(&h.app).get_meetings_count(), 0);
+    assert!(meeting_rows(&h.app).is_empty());
+    assert!(find_label(&h.app, "Meetings, collapsed").is_empty());
+    // The meeting chats are plain chats now (the one nobody wrote in stays out of the list).
+    let sections = |kind: &str| -> Vec<String> {
+        h.chats()
+            .into_iter()
+            .filter(|c| c.kind == kind)
+            .map(|c| c.section.to_string())
+            .collect()
+    };
+    assert!(
+        sections("meeting")
+            .iter()
+            .all(|s| s == "chats" || s == "muted")
+    );
+    assert_eq!(ls(&h.app).get_muted_count(), 8);
 }
 
 #[test]
