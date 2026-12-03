@@ -224,6 +224,8 @@ export global CallStore {
     // Pin a person for ourselves ("" unpins): `ui/call.rs` sets `pinned` and reorders
     // `speaker-people`.
     callback pin(string);
+    // "Pop out" on a shared screen: the content opens in a window of its own (src/ui/share_window.rs).
+    callback pop-out-content();
     // A 1:1 call we put on hold.
     in property <bool> held;
     // The people search's results for the invite box or the transfer dialog.

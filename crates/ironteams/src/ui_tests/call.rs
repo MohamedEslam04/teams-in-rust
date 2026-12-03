@@ -645,6 +645,109 @@ fn our_own_reaction_echoed_back_floats_once() {
     assert!(c.shows("Me's reaction: Surprised"), "on our tile");
 }
 
+/// Someone presents and their picture arrives: the call is on the content stage.
+fn someone_presents(c: &CallHarness) {
+    c.connected();
+    c.fake.emit(Event::Roster(vec![
+        Person {
+            name: "Ada Lovelace".into(),
+            ..Default::default()
+        },
+        Person {
+            name: "Me".into(),
+            me: true,
+            ..Default::default()
+        },
+    ]));
+    c.fake.emit(Event::Presenter("Ada Lovelace".into()));
+    cs(&c.h.app).set_has_content(true);
+}
+
+#[test]
+fn a_received_share_zooms_with_the_buttons_and_fits_again() {
+    let c = CallHarness::new();
+    someone_presents(&c);
+    let percent = || c.button("Fit to window").accessible_description();
+    assert_eq!(percent().as_deref(), Some("100%"));
+    assert_eq!(c.button("Zoom out").accessible_enabled(), Some(false));
+    assert_eq!(c.button("Fit to window").accessible_enabled(), Some(false));
+    click(&c.button("Zoom in"));
+    assert_eq!(percent().as_deref(), Some("125%"));
+    click(&c.button("Zoom in"));
+    assert_eq!(percent().as_deref(), Some("156%"));
+    assert_eq!(c.button("Zoom out").accessible_enabled(), Some(true));
+    click(&c.button("Zoom out"));
+    assert_eq!(percent().as_deref(), Some("125%"));
+    click(&c.button("Fit to window"));
+    assert_eq!(percent().as_deref(), Some("100%"));
+    assert_eq!(c.button("Fit to window").accessible_enabled(), Some(false));
+}
+
+#[test]
+fn ctrl_wheel_zooms_a_received_share_and_the_plain_wheel_does_not() {
+    let c = CallHarness::new();
+    someone_presents(&c);
+    let tools = rect(&c.button("Zoom in"));
+    // Over the picture, a good way under the tools.
+    let at = LogicalPosition::new(tools.0 - 200., tools.1 + 150.);
+    let wheel = |dy: f32| {
+        c.h.app
+            .window()
+            .dispatch_event(WindowEvent::PointerMoved { position: at });
+        c.h.app
+            .window()
+            .dispatch_event(WindowEvent::PointerScrolled {
+                position: at,
+                delta_x: 0.,
+                delta_y: dy,
+            });
+    };
+    let percent = || c.button("Fit to window").accessible_description();
+    wheel(120.);
+    assert_eq!(
+        percent().as_deref(),
+        Some("100%"),
+        "a plain wheel is not a zoom"
+    );
+    key(&c.h.app, Key::Control, true);
+    wheel(120.);
+    key(&c.h.app, Key::Control, false);
+    assert_ne!(percent().as_deref(), Some("100%"), "Ctrl+wheel zooms in");
+}
+
+#[test]
+fn a_received_share_pops_out_into_its_own_window_and_closes_with_the_share() {
+    let c = CallHarness::new();
+    someone_presents(&c);
+    assert!(!crate::ui::share_window::is_open());
+    click(&c.button("Pop out"));
+    assert!(crate::ui::share_window::is_open());
+    cs(&c.h.app).set_has_content(false);
+    c.fake.emit(Event::Presenter(String::new()));
+    assert!(!crate::ui::share_window::is_open(), "the share ended");
+}
+
+#[test]
+fn while_we_control_a_received_share_it_stays_fitted_with_no_zoom_tools() {
+    let c = CallHarness::new();
+    someone_presents(&c);
+    click(&c.button("Zoom in"));
+    assert_eq!(
+        c.button("Fit to window")
+            .accessible_description()
+            .as_deref(),
+        Some("125%")
+    );
+    c.fake.emit(Event::Control {
+        mode: "controlling",
+        name: "Ada Lovelace".into(),
+    });
+    assert!(
+        !c.shows("Zoom in"),
+        "the pointer and wheel go to the presenter"
+    );
+}
+
 #[test]
 fn a_narrow_window_reacts_from_the_more_panel() {
     use super::responsive::{WIDTHS, assert_fits, resize};

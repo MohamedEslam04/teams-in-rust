@@ -184,6 +184,11 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     choice is kept while the call window is open; the 30 frames are not yet confirmed against the
     media server). While you present, the call window has a red frame and the "You're sharing your
     screen" bar with Stop presenting; a frame around the desktop itself is not built.
+  - A shared screen can be zoomed and panned: Ctrl+wheel or the + and - buttons zoom (up to 4x
+    around the pointer or the middle), a drag or the wheel moves the picture while zoomed, and the
+    percentage button fits it to the window again. "Pop out" opens the shared screen in a window of
+    its own (with the same tools); it closes when the share ends. While you control the shared
+    screen it stays fitted and the tools are hidden, as your pointer and wheel go to the presenter.
   - Remote video is drawn sharper (area-averaged downscale, up to 1280 pixels wide) and asks for a
     new keyframe after packet loss. In a meeting, the video IronTeams asks for follows each tile's
     role: 720p for the stage, 360p for the gallery, 180p for the filmstrip, and nothing for

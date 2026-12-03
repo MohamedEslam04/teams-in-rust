@@ -11,6 +11,7 @@ Source: <https://github.com/danieldaeschle/rusty-teams>
 Adapted code (search the source for "rusty-teams" for every place, including the endpoint facts
 and wire shapes that were read from it):
 
+- `crates/ironteams/src/ui/share_view.rs`: the zoom and pan of a received screen share, from `crates/app-call-model/src/share_view.rs`.
 - `crates/calling/src/captions.rs`: `Depacketizer`, from `crates/calling/src/data_channel.rs`.
 - `crates/calling/src/signaling/roster.rs`: `Roster::apply` and `apply_snapshot`.
 - `crates/calling/src/signaling/bodies.rs`: `keep_alive_period`.

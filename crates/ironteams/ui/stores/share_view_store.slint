@@ -1,0 +1,18 @@
+// How a received screen share is zoomed and panned (`ZoomImage`, organisms/call_stage.slint). The
+// picture is drawn `zoom` times its stage's size, moved by (x, y) (zero or negative). The
+// component keeps the view; Rust (src/ui/share_view.rs) works out the next one, in the call
+// window and in the pop-out window alike (each window has its own copy of this global).
+export struct ShareView {
+    zoom: float,
+    x: length,
+    y: length,
+}
+
+export global ShareViewApi {
+    // Ctrl+wheel: the scrolled pixels (positive: zoom in), the pointer in the stage, the stage size.
+    pure callback wheel(ShareView, float, length, length, length, length) -> ShareView;
+    // The zoom buttons: 1 in, -1 out, around the middle of the stage (its size follows).
+    pure callback step(ShareView, float, length, length) -> ShareView;
+    // A drag, or the wheel while zoomed: how far to move, then the stage size.
+    pure callback pan(ShareView, length, length, length, length) -> ShareView;
+}
