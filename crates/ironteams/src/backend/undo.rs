@@ -18,7 +18,7 @@ const ACCEPT_FOR: Duration = Duration::from_secs(8);
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Undo {
     /// A message deleted in `conv` (the conversation as the delete addressed it), as it was.
-    Delete { conv: String, row: MessageRow },
+    Delete { conv: String, row: Box<MessageRow> },
     /// A chat hidden from the list.
     Hide { conv: String },
 }

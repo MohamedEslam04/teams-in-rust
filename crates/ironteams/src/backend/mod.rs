@@ -1115,7 +1115,13 @@ impl Engine {
                     self.store.lock().unwrap().delete_message_local(&id)?;
                     self.mark(|d| d.messages = true);
                     if let Some(row) = row {
-                        self.offer_undo(undo::Undo::Delete { conv, row }, "Message deleted");
+                        self.offer_undo(
+                            undo::Undo::Delete {
+                                conv,
+                                row: Box::new(row),
+                            },
+                            "Message deleted",
+                        );
                     }
                 }
             }
