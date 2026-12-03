@@ -159,7 +159,10 @@ fn tidy(list: Vec<AudioDevice>) -> Vec<AudioDevice> {
 
 /// The last listing seen per direction (`[input, output]`): its device count and default
 /// device name. A listing that differs from it is logged at info, an identical one at debug.
-static LAST_LISTING: Mutex<[Option<(usize, Option<String>)>; 2]> = Mutex::new([None, None]);
+static LAST_LISTING: Mutex<[Option<Listing>; 2]> = Mutex::new([None, None]);
+
+/// How many devices a listing held and which one was the default.
+type Listing = (usize, Option<String>);
 
 /// Log the outcome of a listing; at info when it differs from the previous one.
 fn note_listing(input: bool, devices: &[AudioDevice], elapsed: Duration) {
