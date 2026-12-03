@@ -1,0 +1,21 @@
+// The Call health panel and the unstable-network banner, filled once a second during a call by
+// `src/ui/call_health.rs` from the media's latest sample (`backend/call/health.rs`).
+
+// One line of the panel: a section heading (`heading`, no value) or a label and its value;
+// `warn` marks a value past the unstable thresholds (loss over 5%, a round trip over 500 ms).
+export struct CallHealthRow {
+    label: string,
+    value: string,
+    heading: bool,
+    warn: bool,
+}
+
+export global CallHealthStore {
+    // The network has been unstable for 10 s or more: the call window shows the banner.
+    in property <bool> unstable;
+    // Nothing was measured yet: the panel says so instead of rows.
+    in property <bool> waiting: true;
+    in property <[CallHealthRow]> rows;
+    // The banner was dismissed; it comes back the next time the network turns unstable.
+    in-out property <bool> dismissed;
+}

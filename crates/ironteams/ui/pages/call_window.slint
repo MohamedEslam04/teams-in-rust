@@ -23,6 +23,8 @@ import { TransferCard } from "../organisms/call_transfer.slint";
 import { CameraMenu } from "../organisms/call_camera_menu.slint";
 import { AudioMenu } from "../organisms/call_audio_menu.slint";
 import { VideoEffectsPanel } from "../organisms/video_effects.slint";
+import { CallHealthPanel, NetworkBanner } from "../organisms/call_health.slint";
+import { CallHealthStore } from "../stores/call_health_store.slint";
 import { Tokens } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
 
@@ -92,6 +94,7 @@ component InCall inherits Rectangle {
             message: "Reconnecting… Your connection was interrupted.";
             tone: Fixed.call-banner-warn;
         }
+        if CallStore.phase == "connected" && CallHealthStore.unstable && !CallHealthStore.dismissed: NetworkBanner { c: root.c; }
         if CallStore.error != "": Banner {
             c: root.c;
             message: CallStore.error;
@@ -112,6 +115,7 @@ component InCall inherits Rectangle {
             if VideoFxStore.open: VideoEffectsPanel { c: root.c; width: 320px; }
             if !VideoFxStore.open && CallStore.panel == "people": PeoplePanel { c: root.c; width: 320px; }
             if !VideoFxStore.open && CallStore.panel == "more": MorePanel { c: root.c; width: 320px; fold: root.fold; }
+            if !VideoFxStore.open && CallStore.panel == "health": CallHealthPanel { c: root.c; width: 320px; }
         }
     }
     }

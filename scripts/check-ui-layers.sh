@@ -31,7 +31,7 @@ nav_set=(organisms/app_rail.slint organisms/apps_rail.slint organisms/sidebar.sl
 # The call screen: every component reachable from CallWindow, CallMini, CallIncoming and
 # CallOutgoing that is not an atom or a molecule.
 call_set=(pages/call_window.slint organisms/call_audio_menu.slint organisms/call_camera_menu.slint
-    organisms/call_feedback.slint organisms/call_incoming.slint organisms/call_mini.slint
+    organisms/call_feedback.slint organisms/call_health.slint organisms/call_incoming.slint organisms/call_mini.slint
     organisms/call_outgoing.slint organisms/call_people.slint organisms/call_prejoin.slint
     organisms/call_stage.slint organisms/call_top_bar.slint organisms/call_transfer.slint
     organisms/video_effects.slint organisms/video_preview.slint)

@@ -34,6 +34,8 @@ pub(crate) mod ending;
 #[cfg(feature = "calls")]
 pub(crate) mod fallback;
 #[cfg(feature = "calls")]
+pub(crate) mod health;
+#[cfg(feature = "calls")]
 pub(crate) mod live;
 #[cfg(feature = "calls")]
 pub(crate) mod remote_control;

@@ -450,6 +450,15 @@ export component MorePanel inherits Rectangle {
                         clicked => { VideoFxStore.open = true; }
                     }
                 }
+                Heading { c: root.c; variant: HeadingVariant.caption; text: "Call health"; }
+                HorizontalLayout {
+                    alignment: start;
+                    Button { c: root.c; variant: ButtonVariant.action;
+                        label: "Call health";
+                        tip: "Network, audio and video quality of this call";
+                        clicked => { CallStore.panel = "health"; }
+                    }
+                }
                 Heading { c: root.c; variant: HeadingVariant.caption; text: "Device settings"; }
                 DeviceSettings { c: root.c; prefix: "more"; }
                 Text {
