@@ -228,11 +228,18 @@ impl Call {
                     {
                         self.controller = c;
                     }
-                    // A breakout room's (or the main meeting's) invite: a move, not a ring.
-                    if self.rooms.invite(&p.body, &sink) {
+                    let pushed = classify(&p.url, &p.body);
+                    // A breakout room's (or the main meeting's) invite, a `replaces` call: a move,
+                    // not a ring. Only such a push is read for one, not the call's own callbacks.
+                    let replaces = match &pushed {
+                        NgcPush::Call { event: CallEvent::Other { event, .. }, .. } => event == "replacement",
+                        NgcPush::Call { .. } => false,
+                        _ => true,
+                    };
+                    if replaces && self.rooms.invite(&p.body, &sink) {
                         continue;
                     }
-                    let NgcPush::Call { event, .. } = classify(&p.url, &p.body) else { continue };
+                    let NgcPush::Call { event, .. } = pushed else { continue };
                     // Every callback is logged (kinds, codes and link names; no URL, SDP or id), so
                     // a call the service ends shows what came before the end.
                     tracing::info!(
