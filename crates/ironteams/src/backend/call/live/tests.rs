@@ -966,6 +966,24 @@ fn a_meeting_s_restarted_session_keeps_the_gallery_slots_the_offer_has_room_for(
     );
 }
 
+/// A multi-party ring answered as a meeting participant gets no more gallery slots than its offer
+/// has `main-video` lines beyond the camera's, as a media restart: a spare slot would take the
+/// sharing line. A ring without an offer (it comes with the attach) keeps the join's.
+#[test]
+fn a_participant_answer_keeps_the_gallery_slots_the_ring_offer_has_room_for() {
+    let slots = remote_video::wanted_slots();
+    assert_eq!(participant_media_options(None), media_options(true, true));
+    let full = restart_offer(10);
+    assert_eq!(
+        participant_media_options(Some(&full)),
+        media_options(true, true)
+    );
+    assert_eq!(
+        participant_media_options(Some(&restart_offer(4))).receive_slots,
+        slots.min(3)
+    );
+}
+
 #[test]
 fn a_rejoin_keeps_the_devices_and_sound_the_call_switched_to() {
     let mut opts = JoinOptions {

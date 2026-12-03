@@ -32,6 +32,7 @@ One WebRTC peer per call, built on webrtc-rs. `MediaSession` speaks Opus audio, 
 - An answer goes out in the offer's NGC version: a native caller's `sdp-ngc-0.5` offer is answered `sdp-ngc-0.5`, `sdp-ngc-1.0` and anything else `sdp-ngc-1.0` [sdp.rs:SdpBlob::ngc_answer].
 - ICE is not trickled: offers and answers wait up to 10 s for gathering, then continue with the candidates found [mod.rs:GATHER_TIMEOUT, set_local].
 - H.264 codecs are registered only when video roles or receive slots exist; the line order is audio, then video, with the ApplicationSharing line after the receive slots under `VideoLayout::WebClient` [mod.rs:with_options].
+- `accept_offer` on a session with gallery slots whose camera line is not placed yet puts the camera on the offer's first `main-video` line (the camera reads as receive-only while the offer is applied, then sends again), unless that line is offered `recvonly` [mod.rs:accept_offer, unplaced_camera].
 - An offer whose audio mid or ICE ufrag differs from the remote description in force is a restart; `accept_offer` rejects it with `Error::Media` [mod.rs:offer_restarts, accept_offer].
 - The first offer uses `to_teams_offer`; once an answer has been applied, `to_teams_reoffer` keeps the negotiated section order [mod.rs:create_offer].
 - `MediaState::Closed` is emitted at most once [mod.rs:StateTx::send].

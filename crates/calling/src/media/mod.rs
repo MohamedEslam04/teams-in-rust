@@ -648,10 +648,24 @@ impl MediaSession {
             offer, &roles, true, self.data,
         )?)
         .map_err(media_err("parse offer"))?;
-        self.pc
-            .set_remote_description(desc)
-            .await
-            .map_err(media_err("set offer"))?;
+        // webrtc-rs gives an offered line to a receive-only line of ours first: the gallery slots
+        // would take the first `main-video` lines and the camera the last. The web client and
+        // rusty-teams (libwebrtc) send the camera on the first, so while the offer places the
+        // lines the camera (made before the slots) reads as receive-only, and sends again before
+        // the answer.
+        let camera = self.unplaced_camera(offer).await;
+        if let Some(t) = &camera {
+            t.set_direction(RTCRtpTransceiverDirection::Recvonly)
+                .await
+                .map_err(media_err("camera first"))?;
+        }
+        let placed = self.pc.set_remote_description(desc).await;
+        if let Some(t) = &camera {
+            t.set_direction(RTCRtpTransceiverDirection::Sendrecv)
+                .await
+                .map_err(media_err("camera sends"))?;
+        }
+        placed.map_err(media_err("set offer"))?;
         let answer = self
             .pc
             .create_answer(None)
@@ -664,6 +678,26 @@ impl MediaSession {
         // As webrtc-rs answered: a 1:1 call's lines are rewritten after (`sdp::direct_answer`).
         self.log_negotiation("we answered their offer", offer, &answer);
         Ok(answer)
+    }
+
+    /// The camera's line while no negotiation has placed it, in a session with gallery slots,
+    /// when `offer`'s first `main-video` line is one it could take receive-only (not `recvonly`:
+    /// such a line only a sending line of ours can take).
+    async fn unplaced_camera(&self, offer: &str) -> Option<Arc<dyn RtpTransceiver>> {
+        if self.slots.is_empty()
+            || sdp::live_role_direction(offer, VideoRole::MainVideo).is_none_or(|d| d == "recvonly")
+        {
+            return None;
+        }
+        for t in self.pc.get_transceivers().await {
+            let Ok(Some(sender)) = t.sender().await else {
+                continue;
+            };
+            if sender.track().stream_id().await == VideoRole::MainVideo.label() {
+                return matches!(t.mid().await, Ok(None)).then_some(t);
+            }
+        }
+        None
     }
 
     /// A handle for sending on the data channel, when the session has one.

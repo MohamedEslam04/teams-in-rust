@@ -969,7 +969,10 @@ impl Engine {
         let how = answer_as(multi_party, m.video_allowed());
         tracing::info!(multi_party, answer_as = ?how, "answering a ring");
         let options = match how {
-            AnswerAs::Participant => call::live::participant_media_options(),
+            AnswerAs::Participant => {
+                let offer = inv.offer.as_ref().and_then(|b| b.decode().ok());
+                call::live::participant_media_options(offer.as_deref())
+            }
             AnswerAs::Direct => call::share::media_options(),
         };
         let (media, media_events) = MediaSession::with_options(ice, options).await?;

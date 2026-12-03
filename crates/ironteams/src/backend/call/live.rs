@@ -196,9 +196,14 @@ async fn next_state(next: &mut Option<NextMedia>) -> Option<MediaState> {
 /// The media of a multi-party call's ring answered as a meeting participant
 /// ([`calling::incoming::AnswerAs::Participant`]): a meeting join's lines (the gallery, camera,
 /// sharing and data lines), so the answer to the media server's offer keeps them as a meeting's
-/// media restart keeps them ([`restart_options`]).
-pub fn participant_media_options() -> MediaOptions {
-    media_options(true, true)
+/// media restart keeps them ([`restart_options`]): with the ring's `offer`, no more gallery slots
+/// than it has `main-video` lines beyond the camera's (a spare slot would take the sharing line).
+/// A ring whose offer comes with the attach answer gets the join's slots.
+pub fn participant_media_options(offer: Option<&str>) -> MediaOptions {
+    match offer {
+        Some(offer) => restart_options(true, true, offer),
+        None => media_options(true, true),
+    }
 }
 
 /// What the ended screen of a group call says when the media servers refused our declared video

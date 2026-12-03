@@ -727,9 +727,16 @@ What IronTeams does (`calling::signaling::{roster, video}`, `calling::media`,
   sections of the answer. A media restart (lobby admission: a full new offer) is answered on a
   fresh session built as the join's (`talk::media_options`), with the slots capped at the offer's
   `main-video` lines beyond the camera's: webrtc-rs gives each offered line to a line of ours not
-  placed yet, a receive-only one first, in order, so on the admission offer the slots take mids
-  2 and 5-12, the camera 13 and the sharing line stays 3 (`calling` test
-  `a_fresh_meeting_session_places_its_gallery_lines_on_the_restart_offer`). Until 2026-11-25 the
+  placed yet, a receive-only one first, in order, so a spare slot would take the sharing line.
+  The camera takes the offer's first `main-video` line, as the web client and rusty-teams
+  (libwebrtc) place it: `MediaSession::accept_offer` has the not yet placed camera read as
+  receive-only while the offer places the lines (it was made before the slots) and sending again
+  before the answer, unless that first line is offered `recvonly`. On the admission offer the
+  camera takes mid 2, the slots 5-13 and the sharing line stays 3 (`calling` test
+  `a_fresh_meeting_session_places_its_gallery_lines_on_the_restart_offer`; until 2026-12-03 the
+  slots took 2 and 5-12 and the camera 13). A multi-party ring answered as a meeting participant
+  caps its slots the same way when the ring carries the offer (`participant_media_options`); an
+  offer that only comes with the attach answer gets the join's nine. Until 2026-11-25 the
   fresh session had no slots: `remote video lines slots=0 share=false`, nothing subscribed. Its
   lines' stream ids are read from that offer once it takes over, and every subscription is sent
   again. A re-offer on the same session keeps the stream ids it leaves out. UNVERIFIED: that the
