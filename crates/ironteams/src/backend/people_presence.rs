@@ -296,6 +296,8 @@ impl Engine {
             d.messages = true;
             d.header = true;
         });
+        // The dots of the participants list.
+        self.presence_in_members(mri);
         self.availability_changed(mri, previous.as_deref(), availability);
     }
 }

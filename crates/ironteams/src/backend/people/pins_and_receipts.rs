@@ -506,12 +506,62 @@ impl Engine {
         !local_off && self.people.lock().unwrap().receipts_server.unwrap_or(true)
     }
 
-    pub(super) fn set_receipts(&self, on: bool) {
-        let _ = self
+    /// The read receipts switch of the composer menu. The marks follow at once; the account's own
+    /// `readReceiptsEnabled` (which also decides whether others see that we read) is written to
+    /// Teams, and the switch goes back with a banner when Teams refuses. Offline the switch stays
+    /// local, as before. The write is the one Settings > Privacy sends (`privacy_flag_request`).
+    pub(super) async fn set_receipts(self: &Arc<Self>, on: bool) {
+        let before = self
             .store
             .lock()
             .unwrap()
-            .set_kv(RECEIPTS_KEY, if on { "on" } else { "off" });
+            .get_kv(RECEIPTS_KEY)
+            .ok()
+            .flatten();
+        self.keep_receipts(if on { "on" } else { "off" });
+        if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let req = teams_proto::user_settings::privacy_flag_request(
+            &self.client.chat_service().await,
+            teams_proto::user_settings::PrivacyFlag::ReadReceipts,
+            on,
+        );
+        // One settings write at a time, in the order made (Settings does the same).
+        let sent = {
+            let _turn = self.settings_writes.lock().await;
+            self.client.send_planned(&req).await
+        };
+        match sent {
+            Ok(_) => {
+                tracing::info!(op = "read receipts", on, "written");
+                // Read back what Teams keeps; the marks follow it.
+                if let Ok(server) = self.client.read_receipts_enabled().await {
+                    self.note_receipts_server(server);
+                    if server != on {
+                        tracing::warn!(on, server, "read receipts read-back differs");
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::warn!(op = "read receipts", on, %e, "refused");
+                self.keep_receipts(before.as_deref().unwrap_or("on"));
+                self.ui
+                    .banner(format!("Couldn't change read receipts: {e}"));
+            }
+        }
+    }
+
+    /// Keeps the local switch (`on` or `off`) and draws the marks again.
+    fn keep_receipts(&self, value: &str) {
+        let _ = self.store.lock().unwrap().set_kv(RECEIPTS_KEY, value);
+        self.ui.receipts_on(self.receipts_enabled());
+        self.mark(|d| d.messages = true);
+    }
+
+    /// The account's `readReceiptsEnabled`, as Teams (or Settings) just showed it.
+    pub(in super::super) fn note_receipts_server(&self, on: bool) {
+        self.people.lock().unwrap().receipts_server = Some(on);
         self.ui.receipts_on(self.receipts_enabled());
         self.mark(|d| d.messages = true);
     }

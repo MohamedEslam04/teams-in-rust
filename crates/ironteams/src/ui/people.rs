@@ -116,6 +116,11 @@ impl UiHandle {
         });
     }
 
+    /// Whether the open group chat has a picture of its own ("Remove photo" shows).
+    pub fn group_photo(&self, has: bool) {
+        self.store(move |s| s.set_group_photo(has));
+    }
+
     pub fn leave_confirm(&self, chat: String) {
         self.store(move |s| s.set_leave_confirm(chat.into()));
     }

@@ -620,6 +620,10 @@ impl Engine {
     /// refresh). The photos come from the avatar cache at the list size, looked up as a 1:1 row's
     /// are: one that is not there yet is loaded once, and its arrival draws the views again.
     fn group_tiles(self: &Arc<Self>, conv_id: &str) -> Vec<TileData> {
+        // A picture of its own fills the circle (`people::group_edit`).
+        if let Some(tiles) = self.group_photo_tiles(conv_id) {
+            return tiles;
+        }
         let Some(members) = self.members_known(conv_id) else {
             return Vec::new();
         };

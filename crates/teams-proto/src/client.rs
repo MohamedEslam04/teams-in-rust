@@ -53,6 +53,8 @@ struct State {
     presence: String,
     /// `regionGtms.mcpService`, when the skypetoken answer has it.
     mcp_service: Option<String>,
+    /// `regionGtms.groupsServiceV2`, when the skypetoken answer has it (the group photo).
+    groups_service: Option<String>,
     /// The geography the `regionGtms` hosts name (`SkypeToken::geo`).
     geo: Option<String>,
     region: Option<String>,
@@ -360,6 +362,7 @@ impl Client {
             middle_tier: String::new(),
             presence: String::new(),
             mcp_service: None,
+            groups_service: None,
             geo: None,
             region: None,
             cache: TokenCache::default(),
@@ -382,6 +385,7 @@ impl Client {
             middle_tier: "https://offline.invalid".into(),
             presence: "https://offline.invalid".into(),
             mcp_service: None,
+            groups_service: None,
             geo: None,
             region: None,
             cache: TokenCache::default(),
@@ -477,6 +481,7 @@ impl Client {
         st.middle_tier = sky.middle_tier;
         st.presence = sky.presence;
         st.mcp_service = sky.mcp_service;
+        st.groups_service = sky.groups_service;
         st.geo = sky.geo;
         st.region = sky.region;
         tracing::info!(chat_service = %st.chat_service, region = ?st.region, ttl_s = min_s, "tokens refreshed");
@@ -699,6 +704,12 @@ impl Client {
     /// [`crate::recaps::mcps_base`]).
     pub async fn mcp_service(&self) -> String {
         mcps_of(&*self.state.lock().await)
+    }
+
+    /// The groups service (`regionGtms.groupsServiceV2`) that holds a group chat's picture, when
+    /// the skypetoken answer names it.
+    pub async fn groups_service(&self) -> Option<String> {
+        self.state.lock().await.groups_service.clone()
     }
 
     /// Presence service base URL (with `/v1`) for this user's region.
@@ -1260,6 +1271,7 @@ mod tests {
             middle_tier: String::new(),
             presence: String::new(),
             mcp_service: None,
+            groups_service: None,
             geo: None,
             region: None,
         }

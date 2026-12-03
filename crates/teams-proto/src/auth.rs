@@ -66,6 +66,9 @@ pub struct SkypeToken {
     /// Meeting content service base URL (`regionGtms.mcpService`), e.g.
     /// `https://teams.microsoft.com/api/mcps/eu`. Absent from some answers.
     pub mcp_service: Option<String>,
+    /// The groups service base URL (`regionGtms.groupsServiceV2`) that holds a group chat's
+    /// picture. Absent from some answers.
+    pub groups_service: Option<String>,
     /// The service geography (`emea`, `amer`, `apac`) named by the `regionGtms` hosts that carry
     /// one (see [`geo_of`]), for guessing the meeting content service when it is not named.
     pub geo: Option<String>,
@@ -437,6 +440,7 @@ pub fn parse_authz(body: &str) -> Result<SkypeToken> {
     // The middle tier's partition is not where the meetings live (an EMEA tenant can have an
     // `amer` middle tier), so the meeting content service comes from its own key.
     let mcp_service = url_of(gtms.and_then(|g| g.get("mcpService"))).map(trim);
+    let groups_service = url_of(gtms.and_then(|g| g.get("groupsServiceV2"))).map(trim);
     if let Some(Value::Object(g)) = gtms {
         // Key names only: the values are this account's hosts.
         let keys: Vec<&str> = g.keys().map(String::as_str).collect();
@@ -449,6 +453,7 @@ pub fn parse_authz(body: &str) -> Result<SkypeToken> {
         middle_tier,
         presence,
         mcp_service,
+        groups_service,
         geo: geo_of(gtms),
         region,
     })
@@ -898,6 +903,28 @@ mod tests {
         let t = parse_authz(r#"{"tokens":{"skypeToken":"S","expiresIn":100}}"#).unwrap();
         assert_eq!(t.mcp_service, None);
         assert_eq!(t.geo, None);
+    }
+
+    /// The group photo service has its own key, a string or the consumer answer's object.
+    #[test]
+    fn authz_reads_the_groups_service() {
+        let t = parse_authz(
+            r#"{"tokens":{"skypeToken":"S","expiresIn":100},
+                "regionGtms":{"groupsServiceV2":"https://groups.example/api/"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            t.groups_service.as_deref(),
+            Some("https://groups.example/api")
+        );
+        let t = parse_authz(
+            r#"{"tokens":{"skypeToken":"S","expiresIn":100},
+                "regionGtms":{"groupsServiceV2":{"endpointUrl":"https://g.example"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(t.groups_service.as_deref(), Some("https://g.example"));
+        let t = parse_authz(r#"{"tokens":{"skypeToken":"S","expiresIn":100}}"#).unwrap();
+        assert_eq!(t.groups_service, None);
     }
 
     /// Without `mcpService`, the geography comes from the hosts that name one, not from the

@@ -223,7 +223,10 @@ impl Engine {
         match props {
             Ok(p) => {
                 d.notifications = Some(NotificationSettings::from_properties(&p));
-                d.privacy = Some(us::parse_privacy(&p));
+                let privacy = us::parse_privacy(&p);
+                // The chat's read receipts follow what the account says.
+                self.note_receipts_server(privacy.read_receipts);
+                d.privacy = Some(privacy);
             }
             Err(e) => err("your Teams settings", &e),
         }
