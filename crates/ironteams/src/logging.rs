@@ -16,6 +16,7 @@ use tracing_subscriber::prelude::*;
 /// every duplicate SRTP packet and stray STUN reply a relayed call has (20 000 lines in one
 /// evening, none of them actionable), so those two targets only log errors.
 const DEFAULT_FILTER: &str = "ironteams=info,ironteams::ongoing_call::capture=warn,calling=info,teams_proto=warn,\
+store=info,onedrive=info,calendar=info,devices=info,voice=info,mcp=info,appearance=info,stt=info,tray=info,webhost=info,session=info,apps=info,preview=info,render=info,diag=info,\
 rtc::peer_connection::handler=error,rtc_ice::agent::agent_selector=error,warn";
 const FILE_NAME: &str = "ironteams.log";
 /// 5 files of up to 5 MiB: `ironteams.log` and `ironteams.log.1` ... `.4`, the oldest deleted.

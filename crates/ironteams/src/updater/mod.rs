@@ -169,8 +169,14 @@ impl Core {
     /// Applies what a background step reported.
     pub fn event(&mut self, e: Event) {
         match e {
-            Event::Checked(Ok(Some(_))) => self.phase = Phase::Downloading(0),
-            Event::Checked(Ok(None)) => self.phase = Phase::UpToDate,
+            Event::Checked(Ok(Some(found))) => {
+                tracing::info!(version = %found.version, downgrade = found.downgrade, "update: found, downloading");
+                self.phase = Phase::Downloading(0);
+            }
+            Event::Checked(Ok(None)) => {
+                tracing::info!("update: up to date");
+                self.phase = Phase::UpToDate;
+            }
             Event::Checked(Err(err)) => {
                 tracing::warn!(error = %err, "update check failed");
                 self.phase = Phase::Failed;
@@ -181,6 +187,7 @@ impl Core {
                 }
             }
             Event::Downloaded(found, Ok(())) => {
+                tracing::info!(version = %found.version, "update: downloaded, ready to apply");
                 self.phase = Phase::Ready(found.version.clone());
                 self.ready = Some(found);
             }
@@ -207,6 +214,7 @@ impl Core {
             return None;
         }
         let found = self.ready.clone()?;
+        tracing::info!(version = %found.version, "update: handing over to the updater");
         self.applying = true;
         Some(found)
     }
