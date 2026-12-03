@@ -4767,3 +4767,32 @@ msgstr "مسار التنقل {}"
 msgid "Current folder"
 msgstr "المجلد الحالي"
 
+# Weekday initials of the small calendars (the context tells the two T and the two S apart).
+msgctxt "Monday initial"
+msgid "M"
+msgstr "ن"
+
+msgctxt "Tuesday initial"
+msgid "T"
+msgstr "ث"
+
+msgctxt "Wednesday initial"
+msgid "W"
+msgstr "ر"
+
+msgctxt "Thursday initial"
+msgid "T"
+msgstr "خ"
+
+msgctxt "Friday initial"
+msgid "F"
+msgstr "ج"
+
+msgctxt "Saturday initial"
+msgid "S"
+msgstr "س"
+
+msgctxt "Sunday initial"
+msgid "S"
+msgstr "ح"
+
