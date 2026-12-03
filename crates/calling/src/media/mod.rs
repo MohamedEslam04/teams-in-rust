@@ -1159,6 +1159,7 @@ impl PeerConnectionEventHandler for Handler {
         tokio::spawn(async move {
             let mut from_g711: Option<FromG711> = None;
             let mut foreign = 0u64;
+            let mut arrivals = Arrivals::default();
             while let Some(event) = track.poll().await {
                 match event {
                     TrackRemoteEvent::OnRtpPacket(packet) if !packet.payload.is_empty() => {
@@ -1177,6 +1178,7 @@ impl PeerConnectionEventHandler for Handler {
                             }
                             continue;
                         }
+                        arrivals.see(packet.header.ssrc, packet.header.sequence_number);
                         let heard = heard_sources(&packet.header.csrc, packet.header.ssrc);
                         speakers.send_if_modified(|now| {
                             let changed = *now != heard;
@@ -1211,6 +1213,92 @@ impl PeerConnectionEventHandler for Handler {
                 }
             }
         });
+    }
+}
+
+/// How an incoming RTP packet's sequence number follows the one before it of the same source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SeqStep {
+    Next,
+    /// This many packets in between never came (yet).
+    Lost(u16),
+    /// Behind the newest one, or the same again: it came late, or twice.
+    Late,
+    /// Too far ahead to be loss: the source started over.
+    Jump,
+}
+
+/// Further ahead than this counts as a source that started over, not as loss: 20 s of 20 ms
+/// packets.
+const MAX_GAP: u16 = 1000;
+
+fn seq_step(last: u16, seq: u16) -> SeqStep {
+    match seq.wrapping_sub(last) {
+        1 => SeqStep::Next,
+        0 | 0x8000.. => SeqStep::Late,
+        ahead if ahead <= MAX_GAP => SeqStep::Lost(ahead - 1),
+        _ => SeqStep::Jump,
+    }
+}
+
+/// Watches the sequence numbers of an audio track's packets, which are decoded in the order they
+/// arrive with nothing concealed: logs packets lost and late (each a click in the playout) at
+/// 1, 2, 4, 8..., and a switch to another source (two interleaved on one decoder would garble
+/// it).
+#[derive(Debug, Default)]
+struct Arrivals {
+    /// The source and newest sequence number seen.
+    last: Option<(u32, u16)>,
+    lost: u64,
+    late: u64,
+    switches: u64,
+}
+
+impl Arrivals {
+    fn see(&mut self, ssrc: u32, seq: u16) -> Option<SeqStep> {
+        let step = match self.last {
+            Some((source, last)) if source == ssrc => seq_step(last, seq),
+            Some(_) => {
+                self.switches += 1;
+                if self.switches.is_power_of_two() {
+                    tracing::info!(
+                        ssrc,
+                        switches = self.switches,
+                        "audio track: packets of another source"
+                    );
+                }
+                self.last = Some((ssrc, seq));
+                return None;
+            }
+            None => {
+                self.last = Some((ssrc, seq));
+                return None;
+            }
+        };
+        match step {
+            SeqStep::Lost(n) => {
+                let before = self.lost;
+                self.lost += u64::from(n);
+                if before == 0 || self.lost.ilog2() > before.ilog2() {
+                    tracing::warn!(ssrc, lost = self.lost, "audio track: packets lost");
+                }
+            }
+            SeqStep::Late => {
+                self.late += 1;
+                if self.late.is_power_of_two() {
+                    tracing::warn!(
+                        ssrc,
+                        late = self.late,
+                        "audio track: a packet came late or twice"
+                    );
+                }
+                // The newest stays the newest.
+                return Some(step);
+            }
+            SeqStep::Next | SeqStep::Jump => {}
+        }
+        self.last = Some((ssrc, seq));
+        Some(step)
     }
 }
 
@@ -1309,6 +1397,27 @@ async fn forward_video(
 mod tests {
     use super::*;
     use crate::audio::OPUS_SILENCE;
+
+    #[test]
+    fn an_audio_tracks_sequence_shows_loss_lateness_and_switches() {
+        assert_eq!(seq_step(10, 11), SeqStep::Next);
+        assert_eq!(seq_step(65_535, 0), SeqStep::Next, "wraps");
+        assert_eq!(seq_step(10, 13), SeqStep::Lost(2));
+        assert_eq!(seq_step(10, 9), SeqStep::Late);
+        assert_eq!(seq_step(10, 10), SeqStep::Late);
+        assert_eq!(seq_step(10, 5_000), SeqStep::Jump);
+        let mut a = Arrivals::default();
+        assert_eq!(a.see(7, 100), None);
+        assert_eq!(a.see(7, 103), Some(SeqStep::Lost(2)));
+        assert_eq!(a.see(7, 102), Some(SeqStep::Late));
+        assert_eq!(
+            a.see(7, 104),
+            Some(SeqStep::Next),
+            "a late one keeps the newest"
+        );
+        assert_eq!(a.see(9, 1), None);
+        assert_eq!((a.lost, a.late, a.switches), (2, 1, 1));
+    }
 
     fn opus_sender() -> AudioSender {
         let formats = Formats::default();
