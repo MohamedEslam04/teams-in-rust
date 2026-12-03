@@ -391,15 +391,21 @@ export component VideoEffectsPanel inherits Rectangle {
                 font-size: 12px * Theme.font-scale;
                 wrap: word-wrap;
             }
-            // Stacked, full width: side by side they ran out of the 320px panel.
-            VerticalLayout {
+            // One row that fits the 320px panel (it ran out of it): a little less padding, and the
+            // two share the width. Stacking them took the room the backgrounds need.
+            HorizontalLayout {
                 spacing: 8px;
                 FlexButton { c: root.c; variant: ButtonVariant.action;
+                    pad: 10px;
+                    base-width: 72px;
+                    horizontal-stretch: 1;
                     label: @tr("Preview");
                     enabled: !root.camera-on;
                     clicked => { CallStore.command("video-preview", "on"); }
                 }
                 FlexButton { c: root.c; variant: ButtonVariant.action;
+                    pad: 10px;
+                    horizontal-stretch: 2;
                     label: @tr("Apply and turn on video");
                     primary: true;
                     clicked => {
