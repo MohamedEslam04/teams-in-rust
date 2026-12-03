@@ -173,6 +173,45 @@ fn the_payload_types_of_the_video_and_data_lines_are_named_for_the_audio_to_drop
 }
 
 #[test]
+fn each_line_declared_from_its_range_names_its_own_track() {
+    // webrtc-rs keys a remote track by its track id, read from `a=msid`, which media servers
+    // never send: with one empty id for every line, a share that started while the audio played
+    // went to the audio track (live 2026-12-03).
+    let roles = [VideoRole::MainVideo, VideoRole::ApplicationSharing];
+    let browser = from_teams_with(DIRECT_SERVER_ANSWER, &roles, false).unwrap();
+    let kept = sections(&browser);
+    let tracks: Vec<&str> = kept
+        .iter()
+        .map(|s| {
+            let msid = value(s, "msid").unwrap_or_else(|| panic!("no a=msid in {s:?}"));
+            let (_, track) = msid.split_once(' ').expect("a=msid:<stream> <track>");
+            track
+        })
+        .collect();
+    assert_eq!(tracks, ["teams-1102", "teams-89004", "teams-89104"]);
+    // `a=msid` comes before the `a=ssrc` webrtc-rs reads it for.
+    for s in &kept {
+        let msid = s.iter().position(|l| l.starts_with("a=msid:")).unwrap();
+        let ssrc = s.iter().position(|l| l.starts_with("a=ssrc:")).unwrap();
+        assert!(msid < ssrc, "{s:?}");
+    }
+    // A line that names its own track keeps it.
+    let own = DIRECT_SERVER_ANSWER.replacen(
+        "a=x-ssrc-range:1102-1102",
+        "a=x-ssrc-range:1102-1102\na=msid:theirs their-audio",
+        1,
+    );
+    let browser = from_teams_with(&own, &roles, false).unwrap();
+    let audio = &sections(&browser)[0];
+    assert_eq!(
+        value(audio, "msid"),
+        Some("theirs their-audio"),
+        "{audio:?}"
+    );
+    assert_eq!(audio.iter().filter(|l| l.starts_with("a=msid:")).count(), 1);
+}
+
+#[test]
 fn the_placeholder_range_of_a_line_that_sends_nothing_declares_no_ssrc() {
     let quiet = DIRECT_SERVER_ANSWER.replace("89104-89203", "1-1");
     let browser = from_teams_with(&quiet, SHARE, false).unwrap();
