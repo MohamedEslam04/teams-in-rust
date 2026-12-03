@@ -4,8 +4,8 @@
 
 use calling::media::sdp::{
     answer_direction, direct_answer, directions, from_teams, from_teams_with, live_role_direction,
-    mid_of_role, non_audio_payload_types, source_stream_ids, to_teams_answer_with, to_teams_offer, to_teams_reoffer,
-    with_role_direction,
+    mid_of_role, non_audio_payload_types, source_stream_ids, to_teams_answer_with, to_teams_offer,
+    to_teams_reoffer, with_role_direction,
 };
 use calling::video::VideoRole;
 
