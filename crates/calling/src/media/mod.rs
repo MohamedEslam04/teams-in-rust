@@ -181,6 +181,8 @@ pub struct MediaSession {
     answered: Mutex<Option<(String, String)>>,
     /// The audio formats that negotiation settled on.
     formats: Formats,
+    /// The payload types of the video and data lines ([`sdp::non_audio_payload_types`]).
+    not_audio: NotAudio,
     /// Our audio line's sender, and the codec its track states (see [`Self::set_formats`]).
     audio_rtp_sender: Arc<dyn RtpSender>,
     audio_track_codec: Mutex<AudioCodec>,
@@ -190,6 +192,10 @@ pub struct MediaSession {
 /// session, its [`AudioSender`] and the tasks reading the other side's audio. Empty until the
 /// first negotiation.
 type Formats = Arc<Mutex<Vec<AudioFormat>>>;
+
+/// The payload types of the SDP in force that are no audio, shared with the tasks reading the
+/// other side's audio: a packet of one of them that reaches the audio track is dropped.
+type NotAudio = Arc<Mutex<Vec<u8>>>;
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
@@ -337,6 +343,7 @@ impl MediaSession {
         let (data_tx, data_rx) = mpsc::channel(DATA_QUEUE);
         let (video_tx, video_rx) = mpsc::channel(VIDEO_QUEUE);
         let formats = Formats::default();
+        let not_audio = NotAudio::default();
         let pc_cell: Arc<OnceLock<Weak<dyn PeerConnection>>> = Arc::new(OnceLock::new());
         let handler = Handler {
             pc: Arc::clone(&pc_cell),
@@ -347,6 +354,7 @@ impl MediaSession {
             speakers: Arc::new(speakers_tx),
             data: options.data_channel.then(|| data_tx.clone()),
             formats: Arc::clone(&formats),
+            not_audio: Arc::clone(&not_audio),
         };
         let pc = PeerConnectionBuilder::new()
             .with_configuration(configuration)
@@ -435,6 +443,7 @@ impl MediaSession {
                 negotiated: Mutex::new(None),
                 answered: Mutex::new(None),
                 formats,
+                not_audio,
                 audio_rtp_sender,
                 audio_track_codec: Mutex::new(AudioCodec::Opus),
             },
@@ -510,6 +519,7 @@ impl MediaSession {
         };
         tracing::info!(codec = ?chosen.codec, payload_type = chosen.payload_type, "audio codec");
         *lock(&self.formats) = formats;
+        *lock(&self.not_audio) = sdp::non_audio_payload_types(sdp);
         // webrtc-rs binds the sender's RTCP (sender reports) to the negotiated codec that matches
         // the codec its track states: with G.711 alone, an Opus track would get none. Only the
         // track's description changes (before the transport starts, on a first negotiation);
@@ -1085,6 +1095,8 @@ struct Handler {
     data: Option<mpsc::Sender<Vec<u8>>>,
     /// What the incoming audio is, by payload type.
     formats: Formats,
+    /// Payload types that are no audio, dropped on the audio track.
+    not_audio: NotAudio,
 }
 
 #[async_trait::async_trait]
@@ -1143,11 +1155,28 @@ impl PeerConnectionEventHandler for Handler {
         let audio = self.audio.clone();
         let speakers = Arc::clone(&self.speakers);
         let formats = Arc::clone(&self.formats);
+        let not_audio = Arc::clone(&self.not_audio);
         tokio::spawn(async move {
             let mut from_g711: Option<FromG711> = None;
+            let mut foreign = 0u64;
             while let Some(event) = track.poll().await {
                 match event {
                     TrackRemoteEvent::OnRtpPacket(packet) if !packet.payload.is_empty() => {
+                        let payload_type = packet.header.payload_type;
+                        // Video that webrtc-rs delivered to the audio track (live 2026-12-03:
+                        // a share's H.264): not decoded, and not taken for a speaker.
+                        if lock(&not_audio).contains(&payload_type) {
+                            foreign += 1;
+                            if foreign.is_power_of_two() {
+                                tracing::warn!(
+                                    payload_type,
+                                    ssrc = packet.header.ssrc,
+                                    dropped = foreign,
+                                    "audio track: dropping packets of a video or data payload type"
+                                );
+                            }
+                            continue;
+                        }
                         let heard = heard_sources(&packet.header.csrc, packet.header.ssrc);
                         speakers.send_if_modified(|now| {
                             let changed = *now != heard;
@@ -1156,7 +1185,7 @@ impl PeerConnectionEventHandler for Handler {
                             }
                             changed
                         });
-                        let codec = incoming_codec(&lock(&formats), packet.header.payload_type);
+                        let codec = incoming_codec(&lock(&formats), payload_type);
                         let packets = match codec {
                             Some(AudioCodec::Opus) => vec![packet.payload.to_vec()],
                             Some(law) => match to_opus(&mut from_g711, law, &packet.payload) {
