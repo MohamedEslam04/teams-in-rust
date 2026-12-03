@@ -39,7 +39,63 @@ const MAX_HOSTS: usize = 64;
 /// [`Req::send`] and read the body with [`Req::text`] or [`Req::bytes`], which write the line.
 /// A request that is dropped some other way (an early return on a status, a cancelled future)
 /// still writes its line, with what is known.
+///
+/// `send`, `text` and `bytes` return boxed futures for the same reason.
 pub struct Req {
+    s: Box<State>,
+}
+
+type Boxed<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+impl Req {
+    /// A request to `url`; `attempt` counts from 1 (the resend after a 401 or a dropped
+    /// connection is 2).
+    pub fn begin(method: &reqwest::Method, url: &Url, attempt: u32) -> Req {
+        Req {
+            s: Box::new(State::begin(method, url, attempt)),
+        }
+    }
+
+    /// [`Req::begin`] for a URL that is a string; one that does not parse is logged as `?`.
+    pub fn begin_str(method: &reqwest::Method, url: &str, attempt: u32) -> Req {
+        Req {
+            s: Box::new(State::begin_str(method, url, attempt)),
+        }
+    }
+
+    /// `host path`, for a log line of the caller's own.
+    pub fn label(&self) -> String {
+        self.s.label()
+    }
+
+    /// Sends the request. A failure is logged here, at `warn`, with its kind (`timeout`,
+    /// `connect`, ...) and the cause without the URL, and returned.
+    pub fn send(
+        &mut self,
+        request: reqwest::RequestBuilder,
+    ) -> Boxed<'_, Result<reqwest::Response, reqwest::Error>> {
+        Box::pin(self.s.send(request))
+    }
+
+    /// Reads the body as text and writes the line (with the body size).
+    pub fn text(self, resp: reqwest::Response) -> Boxed<'static, Result<String, reqwest::Error>> {
+        Box::pin(State::text(*self.s, resp))
+    }
+
+    /// Reads the body and writes the line (with the body size).
+    pub fn bytes(self, resp: reqwest::Response) -> Boxed<'static, Result<Vec<u8>, reqwest::Error>> {
+        Box::pin(State::bytes(*self.s, resp))
+    }
+
+    /// Writes the line for an answer whose body is not read (or is read by the caller).
+    pub fn done(&mut self, size: Option<usize>) {
+        self.s.done(size);
+    }
+}
+
+/// The state of a [`Req`], boxed so that a caller's future holds a pointer, not these fields (the
+/// futures of the request functions are awaited from deep in the engine; they are big enough).
+struct State {
     method: String,
     host: String,
     path: String,
@@ -51,17 +107,17 @@ pub struct Req {
     logged: bool,
 }
 
-impl Req {
+impl State {
     /// A request to `url`; `attempt` counts from 1 (the resend after a 401 or a dropped
     /// connection is 2).
-    pub fn begin(method: &reqwest::Method, url: &Url, attempt: u32) -> Req {
+    fn begin(method: &reqwest::Method, url: &Url, attempt: u32) -> State {
         let host = url.host_str().unwrap_or("?");
         let path = if logsafe::is_service_host(host) {
             logsafe::path(url.path())
         } else {
             "/<external>".to_owned()
         };
-        Req {
+        State {
             method: method.as_str().to_owned(),
             host: logsafe::host(host),
             path,
@@ -75,10 +131,10 @@ impl Req {
     }
 
     /// [`Req::begin`] for a URL that is a string; one that does not parse is logged as `?`.
-    pub fn begin_str(method: &reqwest::Method, url: &str, attempt: u32) -> Req {
+    fn begin_str(method: &reqwest::Method, url: &str, attempt: u32) -> State {
         match Url::parse(url) {
-            Ok(url) => Req::begin(method, &url, attempt),
-            Err(_) => Req {
+            Ok(url) => State::begin(method, &url, attempt),
+            Err(_) => State {
                 method: method.as_str().to_owned(),
                 host: "?".to_owned(),
                 path: "?".to_owned(),
@@ -93,13 +149,13 @@ impl Req {
     }
 
     /// `host path`, for a log line of the caller's own.
-    pub fn label(&self) -> String {
+    fn label(&self) -> String {
         format!("{} {}", self.host, self.path)
     }
 
     /// Sends the request. A failure is logged here, at `warn`, with its kind (`timeout`,
     /// `connect`, ...) and the cause without the URL, and returned.
-    pub async fn send(
+    async fn send(
         &mut self,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response, reqwest::Error> {
@@ -120,7 +176,7 @@ impl Req {
     }
 
     /// Reads the body as text and writes the line (with the body size).
-    pub async fn text(mut self, resp: reqwest::Response) -> Result<String, reqwest::Error> {
+    async fn text(mut self, resp: reqwest::Response) -> Result<String, reqwest::Error> {
         match resp.text().await {
             Ok(text) => {
                 self.done(Some(text.len()));
@@ -134,7 +190,7 @@ impl Req {
     }
 
     /// Reads the body and writes the line (with the body size).
-    pub async fn bytes(mut self, resp: reqwest::Response) -> Result<Vec<u8>, reqwest::Error> {
+    async fn bytes(mut self, resp: reqwest::Response) -> Result<Vec<u8>, reqwest::Error> {
         match resp.bytes().await {
             Ok(bytes) => {
                 self.done(Some(bytes.len()));
@@ -148,7 +204,7 @@ impl Req {
     }
 
     /// Writes the line for an answer whose body is not read (or is read by the caller).
-    pub fn done(&mut self, size: Option<usize>) {
+    fn done(&mut self, size: Option<usize>) {
         self.emit(Outcome::Answered, size);
     }
 
@@ -194,7 +250,7 @@ impl Req {
     }
 }
 
-impl Drop for Req {
+impl Drop for State {
     fn drop(&mut self) {
         if self.logged {
             return;
