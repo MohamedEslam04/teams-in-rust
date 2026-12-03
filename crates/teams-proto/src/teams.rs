@@ -59,7 +59,12 @@ impl ChannelKind {
     }
 
     fn from_value(ch: &Value) -> Self {
-        if flag(ch, "isShared") {
+        if flag(ch, "isShared")
+            || ch
+                .get("membershipType")
+                .and_then(Value::as_str)
+                .is_some_and(|m| m.eq_ignore_ascii_case("shared"))
+        {
             return ChannelKind::Shared;
         }
         match ch.get("channelType") {
@@ -2087,6 +2092,26 @@ mod tests {
             {"teamId": "g-1", "userId": "u1", "userMri": "8:orgid:u1"}]});
         assert_eq!(parse_join_requests(&flat)[0].team_id, "g-1");
         assert!(parse_join_requests(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_shared_channel_is_read_by_flag_name_or_number() {
+        let teams = parse_teams(&json!({"teams": [{
+            "id": "19:host@thread.tacv2", "displayName": "Host", "memberRoleString": "User",
+            "channels": [
+                {"id": "19:s1@thread.tacv2", "displayName": "Shared one", "isShared": true,
+                 "isMember": true, "channelType": 0},
+                {"id": "19:s2@thread.tacv2", "displayName": "Shared two", "channelType": "shared"},
+                {"id": "19:s3@thread.tacv2", "displayName": "Shared three", "channelType": 2},
+                {"id": "19:s4@thread.tacv2", "displayName": "Shared four",
+                 "membershipType": "shared"}
+            ]
+        }]}));
+        let kinds: Vec<_> = teams[0].channels.iter().map(|c| c.kind).collect();
+        assert_eq!(kinds, [ChannelKind::Shared; 4]);
+        // A host team from another organisation has no group of ours: the id stays empty and the
+        // calls that need it say so instead of sending an empty id.
+        assert_eq!(teams[0].group_id, "");
     }
 
     #[test]

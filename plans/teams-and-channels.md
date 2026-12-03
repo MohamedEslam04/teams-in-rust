@@ -51,6 +51,10 @@ channels (posts, replies, files, cards) is in `plans/chat.md` phase 8. This file
     - "Show for everyone automatically".
   - **How.** `POST /teams/{id}/channels` with `membershipType` and `members` (granted).
   - **Evidence.** `ui_tests::teams::new_channel_dialog_sends_name_description_layout_and_default`, `private_channel_asks_for_the_roster_and_picks_people`; live check in the sandbox team: `cargo test -p kelma live_teams -- --ignored` with `KELMA_SANDBOX_FILE`: a standard channel in the threaded layout and a private channel were created and removed. A shared channel is UI and unit tested only.
+- [ ] UNVERIFIED LIVE: **T2.1b Shared channels (read path).** Impact 2, effort 1.
+  - **What.** A shared channel in your own team, and the host team of a channel shared with you from another organization, show in the sidebar and the Teams page like any channel; the page marks the kind.
+  - **Done (2026-12-03, fixtures only).** `teams::tests::a_shared_channel_is_read_by_flag_name_or_number` (`isShared`, `channelType` as a name or the number 2, `membershipType`; a host team has no group id), `csa::tests::shared_channels_and_a_host_team_from_another_organization_are_listed` (the sidebar's snapshot keeps both), `manage::tests::a_team_from_another_organization_cannot_be_managed_here` (no group of ours: members, settings, archive and delete say "manage it from there" instead of sending an empty group id).
+  - **Not verified.** The real CSA shape of a cross-tenant shared channel (the fixtures are what the web client's code reads), reading and posting in one (the chat service may need the host tenant's token), and creating a shared channel live (second tenant).
 - [x] **T2.2 Edit, delete, restore and archive channels; moderation.** Impact 3, effort 3.
   - **What.**
     - Edit name and description.

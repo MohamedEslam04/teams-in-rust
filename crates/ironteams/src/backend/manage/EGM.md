@@ -43,6 +43,7 @@ Files:
 - `[data.rs:RequestData]` pub struct: group, team_name, mri, name; one person waiting to join a team we own (`TeamsData.owner_requests`)
 - `[mod.rs:Engine::manage_requests]` async; "requests" command: `find_join_requests` for the groups of the teams we own, names resolved through `manage_names`, rows kept in `State.owner_requests`
 - `[mod.rs:explain]` private fn(&anyhow::Error, cmd) -> String; a 403 becomes a sentence about who may ("Only a team owner can do that.", organization policy for create and join); any other error keeps its text
+- `[mod.rs:State::team_ref]` private fn(&self, thread_id) -> Result<TeamRef>; refuses a team with no group id of ours (the host team of a shared channel from another organization) with "that team belongs to another organization; manage it from there"
 - `[mod.rs:WRITES]` private const list of the commands whose success is logged at INFO (`teams command done`, command name only)
 - `[data.rs:PersonData]` pub struct: mri, name, detail, role: &'static str, me, picked
 - `[data.rs:TagData]` pub struct: id, name, description, count, mine, selected

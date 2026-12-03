@@ -393,10 +393,16 @@ impl State {
     }
 
     fn team_ref(&self, thread_id: &str) -> anyhow::Result<TeamRef> {
-        self.page
+        let team = self
+            .page
             .team(thread_id)
-            .map(TeamEntry::team_ref)
-            .ok_or_else(|| anyhow::anyhow!("that team is not in your list any more"))
+            .ok_or_else(|| anyhow::anyhow!("that team is not in your list any more"))?;
+        // A team from another organization (the host of a shared channel) has no group of ours:
+        // its members and settings are managed there.
+        if team.group_id.is_empty() {
+            anyhow::bail!("that team belongs to another organization; manage it from there");
+        }
+        Ok(team.team_ref())
     }
 
     fn channel_ref(&self, channel_id: &str) -> anyhow::Result<ChannelRef> {
@@ -1658,6 +1664,33 @@ mod tests {
         assert_eq!(c.args, ["t", "Name", "", "private"]);
         assert!(TeamsCmd::parse("open", "").unwrap().args.is_empty());
         assert!(TeamsCmd::parse("nope", "").is_none());
+    }
+
+    #[test]
+    fn a_team_from_another_organization_cannot_be_managed_here() {
+        let mut s = State::default();
+        let team = |id: &str, group: &str| TeamEntry {
+            id: id.into(),
+            group_id: group.into(),
+            name: "Host".into(),
+            description: String::new(),
+            access: Access::Private,
+            is_org_wide: false,
+            is_shown: true,
+            is_collapsed: false,
+            is_archived: false,
+            is_deleted: false,
+            role: Role::Member,
+            member_count: 1,
+            owner_count: 1,
+            email: String::new(),
+            channels: vec![],
+        };
+        s.page.entries = vec![team("t-ours", "g-1"), team("t-host", "")];
+        assert_eq!(s.team_ref("t-ours").unwrap().group_id, "g-1");
+        let err = s.team_ref("t-host").unwrap_err().to_string();
+        assert!(err.contains("another organization"), "{err}");
+        assert!(s.team_ref("t-none").is_err());
     }
 
     #[test]
