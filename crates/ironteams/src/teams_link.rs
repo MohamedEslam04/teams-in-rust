@@ -309,6 +309,58 @@ pub fn user_mri(user: &str) -> Option<String> {
     is_guid.then(|| format!("8:orgid:{}", user.to_ascii_lowercase()))
 }
 
+/// The phone number of a `tel:` link (`tel:+20-100-123-4567;phone-context=x`): its digits with a
+/// leading `+` kept, the visual separators and the parameters left out. `None` when the link is
+/// not `tel:` or holds fewer than 3 or more than 15 digits.
+pub fn tel_number(url: &str) -> Option<String> {
+    let rest = strip_scheme(url, "tel:")?;
+    let number = decode(rest.split(';').next().unwrap_or(""), false);
+    let mut out = String::new();
+    for (i, c) in number.trim().chars().enumerate() {
+        match c {
+            '+' if i == 0 => out.push(c),
+            '0'..='9' => out.push(c),
+            ' ' | '.' | '-' | '(' | ')' => {}
+            _ => return None,
+        }
+    }
+    (3..=15)
+        .contains(&out.chars().filter(char::is_ascii_digit).count())
+        .then_some(out)
+}
+
+/// The address of a `sip:` or `sips:` link (`sip:ann@example.com;transport=tls`): `user@host`
+/// without the parameters. `None` when it is not one or has no user and host.
+pub fn sip_address(url: &str) -> Option<String> {
+    let rest = strip_scheme(url, "sip:").or_else(|| strip_scheme(url, "sips:"))?;
+    let address = decode(rest.split([';', '?']).next().unwrap_or(""), false);
+    let (user, host) = address.trim().split_once('@')?;
+    let sane = |s: &str| !s.is_empty() && !s.chars().any(|c| c.is_whitespace() || c.is_control());
+    (sane(user) && sane(host) && !host.contains('@')).then(|| format!("{user}@{host}"))
+}
+
+/// A Teams call link to one person's address (`/l/call/0/0?users=...`), which the router
+/// ([`parse`]) reads as a call to them: IronTeams opens their chat, where Call is one press away.
+pub fn call_link_for(address: &str) -> String {
+    let mut users = String::new();
+    for b in address.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            users.push(b as char);
+        } else {
+            users.push_str(&format!("%{b:02X}"));
+        }
+    }
+    format!("https://{DEFAULT_HOST}/l/call/0/0?users={users}")
+}
+
+/// What follows `scheme` (`tel:`, compared without case) at the start of `url`.
+fn strip_scheme<'a>(url: &'a str, scheme: &str) -> Option<&'a str> {
+    let url = url.trim();
+    let head = url.get(..scheme.len())?;
+    head.eq_ignore_ascii_case(scheme)
+        .then(|| &url[scheme.len()..])
+}
+
 /// A chat or channel id: `19:...@thread.v2`, `19:...@unq.gbl.spaces`, `48:notes`.
 fn is_thread(id: &str) -> bool {
     (id.starts_with("19:") || id.starts_with("48:")) && id.len() > 3
@@ -374,6 +426,63 @@ fn hex(b: u8) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tel_link_gives_its_number_without_separators_or_parameters() {
+        assert_eq!(
+            tel_number("tel:+20-100-123-4567").as_deref(),
+            Some("+201001234567")
+        );
+        assert_eq!(
+            tel_number("TEL:+1%20(555)%20010-0000;phone-context=x").as_deref(),
+            Some("+15550100000")
+        );
+        assert_eq!(
+            tel_number("tel:0100 123 4567").as_deref(),
+            Some("01001234567")
+        );
+        assert_eq!(tel_number("tel:12"), None, "too short");
+        assert_eq!(tel_number("tel:1234567890123456"), None, "too long");
+        assert_eq!(tel_number("tel:555-CALL-NOW"), None, "letters");
+        assert_eq!(tel_number("tel:"), None);
+        assert_eq!(tel_number("https://example.com/tel:5550100"), None);
+        assert_eq!(tel_number("mailto:a@b.c"), None);
+    }
+
+    #[test]
+    fn a_sip_link_gives_the_address() {
+        assert_eq!(
+            sip_address("sip:ann@example.com").as_deref(),
+            Some("ann@example.com")
+        );
+        assert_eq!(
+            sip_address("SIPS:ann%40example.com;transport=tls").as_deref(),
+            Some("ann@example.com")
+        );
+        assert_eq!(
+            sip_address("sip:ann@example.com?subject=hi").as_deref(),
+            Some("ann@example.com")
+        );
+        assert_eq!(sip_address("sip:ann"), None, "no host");
+        assert_eq!(sip_address("sip:@example.com"), None, "no user");
+        assert_eq!(sip_address("sip:"), None);
+        assert_eq!(sip_address("tel:+2010012"), None);
+    }
+
+    #[test]
+    fn a_call_link_for_an_address_reads_back_as_a_call_to_that_address() {
+        for address in ["ann@example.com", "ann+tag@example.com"] {
+            let link = call_link_for(address);
+            assert_eq!(
+                parse(&link),
+                Some(TeamsLink::Call {
+                    users: vec![address.to_owned()],
+                    video: false
+                }),
+                "{link}"
+            );
+        }
+    }
 
     const CHAT: &str = "19:abc123def456@thread.v2";
 

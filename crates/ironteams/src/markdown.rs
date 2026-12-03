@@ -142,15 +142,23 @@ fn link_target(url: &str) -> String {
         .replace(SLINT_PLACEHOLDER, "%EE%95%81")
 }
 
-/// Links a bubble opens: the web, mail, and the app's own `kelma-media:` play link
+/// Links a bubble opens: the web, mail, phone numbers and SIP addresses (`tel:` and `sip:`, which
+/// `backend::open_url` copies and opens as a chat), and the app's own `kelma-media:` play link
 /// (`teams_proto::cards` writes it for a voice message or a video, and playing it only fetches
 /// from Teams' media servers). Any other scheme a message carries (`javascript:`, `file:`, the
 /// app's `kelma-file:`) stays text.
 fn openable(url: &str) -> bool {
     let url = url.trim_start().to_ascii_lowercase();
-    ["http://", "https://", "mailto:", "kelma-media:"]
-        .iter()
-        .any(|scheme| url.starts_with(scheme))
+    [
+        "http://",
+        "https://",
+        "mailto:",
+        "tel:",
+        "sip:",
+        "kelma-media:",
+    ]
+    .iter()
+    .any(|scheme| url.starts_with(scheme))
 }
 
 /// `text` as an inline code span: fenced with one backtick more than its longest run of them,
@@ -1862,11 +1870,12 @@ mod tests {
     }
 
     #[test]
-    fn only_web_mail_and_the_apps_own_play_links_are_links() {
+    fn only_web_mail_phone_sip_and_the_apps_own_play_links_are_links() {
         let x = r(concat!(
             r#"<p><a href="javascript:alert(1)">js</a> <a href="kelma-file:exe:https://e.example/x.exe">file</a> "#,
             r#"<a href="file:///etc/passwd">local</a> <a href="mailto:a@b.c">mail</a> "#,
-            r#"<a href="https://x.example/a&amp;b">web</a></p>"#,
+            r#"<a href="https://x.example/a&amp;b">web</a> <a href="tel:+20100">phone</a> "#,
+            r#"<a href="sip:ann@x.example">sip</a></p>"#,
             r#"<p><a href="kelma-media:https://us-api.asm.skype.com/v1/objects/0-x/views/audio">▶ Play</a></p>"#
         ));
         all_parse(&x);
@@ -1875,6 +1884,12 @@ mod tests {
         }
         assert!(
             x.markdown.contains("[mail](mailto:a@b.c)"),
+            "{}",
+            x.markdown
+        );
+        assert!(x.markdown.contains("[phone](tel:+20100)"), "{}", x.markdown);
+        assert!(
+            x.markdown.contains("[sip](sip:ann@x.example)"),
             "{}",
             x.markdown
         );

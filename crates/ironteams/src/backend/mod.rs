@@ -68,6 +68,7 @@ mod msg_memo;
 mod my_presence;
 mod notify_available;
 mod ongoing_call;
+mod open_url;
 mod outbox;
 pub(crate) mod outsider;
 mod page_fetch;
@@ -1119,18 +1120,7 @@ impl Engine {
                 }
             }
             Cmd::Undo(token) => self.undo_cmd(token).await?,
-            Cmd::OpenUrl(url) => {
-                if let Some(media) = url.strip_prefix("kelma-media:") {
-                    self.play_media(media).await?;
-                } else if let Some(chip) = url.strip_prefix("kelma-file:") {
-                    self.open_file_chip(chip).await;
-                } else if url.starts_with("https://")
-                    || url.starts_with("http://")
-                    || url.starts_with("mailto:")
-                {
-                    let _ = crate::external::open(&url);
-                }
-            }
+            Cmd::OpenUrl(url) => self.open_url(&url).await?,
             // Boxed: a link to a message reaches `handle` again through the thread it opens.
             Cmd::OpenLink(raw) => Box::pin(self.open_link(&raw)).await?,
             Cmd::OpenThread(root) => {

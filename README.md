@@ -290,6 +290,11 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   call link opens the chat with the person, and apps, tabs and files open in the browser. A running
   IronTeams receives the link and raises its window. https Teams links in a browser still open in
   the browser: a desktop file cannot claim only some hosts
+  A Teams link clicked inside a message takes the same route (a chat, channel or message link
+  opens in IronTeams, a meeting link the pre-join screen, apps and files the browser). A `mailto:`
+  link opens the mail client, a `tel:` link says IronTeams cannot call phone numbers yet and copies
+  the number, and a `sip:` link opens the chat with that person (Call is one press away). Nothing is
+  registered with the system for `tel:`, `sip:` or `mailto:`
 - **Live:** real-time updates over Teams' push channel, automatic reconnect and catch-up.
 
 
