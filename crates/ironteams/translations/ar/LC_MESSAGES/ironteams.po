@@ -1427,8 +1427,38 @@ msgstr "اسم IANA مثل Africa/Cairo. اتركه فارغًا لاتباع ا
 msgid "Translation"
 msgstr "الترجمة"
 
-msgid "Translation preferences are a Teams account setting. IronTeams cannot change them yet."
-msgstr "تفضيلات الترجمة هي إعداد في حساب Teams. لا يستطيع IronTeams تغييرها بعد."
+msgid "These are your Teams account's translation settings, so a change here also applies in Teams. Translate a message from its … menu."
+msgstr "هذه إعدادات الترجمة في حساب Teams الخاص بك، لذلك يسري أي تغيير هنا في Teams أيضًا. ترجم الرسالة من قائمة … الخاصة بها."
+
+msgid "Your Teams translation settings were not read, so nothing can be changed."
+msgstr "لم تتم قراءة إعدادات الترجمة في Teams، لذلك لا يمكن تغيير أي شيء."
+
+msgid "Translate messages into"
+msgstr "ترجمة الرسائل إلى"
+
+msgid "The Teams language"
+msgstr "لغة Teams"
+
+msgid "When a message is in another language"
+msgstr "عندما تكون الرسالة بلغة أخرى"
+
+msgid "Ask me before translating"
+msgstr "اسألني قبل الترجمة"
+
+msgid "Translate it for me"
+msgstr "ترجمها لي"
+
+msgid "Never offer translation"
+msgstr "لا تعرض الترجمة أبدًا"
+
+msgid "Never translate messages in these languages"
+msgstr "عدم ترجمة الرسائل بهذه اللغات أبدًا"
+
+msgid "Messages in the languages you add here are not offered for translation."
+msgstr "الرسائل باللغات التي تضيفها هنا لا تُعرض عليك للترجمة."
+
+msgid "Add a language…"
+msgstr "إضافة لغة…"
 
 msgid "System"
 msgstr "النظام"

@@ -423,6 +423,27 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             };
             write_or_plan(w, &mut c, req);
         }
+        // --- Translation (Teams: the account's language settings) ---
+        "translate-target"
+        | "translate-mode"
+        | "translate-never-add"
+        | "translate-never-remove" => {
+            let mut c = shared.borrow_mut();
+            let Some(req) = c
+                .server
+                .as_ref()
+                .and_then(|d| Some((d, d.translation.as_ref()?)))
+                .and_then(|(d, t)| st::translation_write(&d.middle_tier, t, name, arg))
+            else {
+                notice(
+                    w,
+                    "Your Teams translation settings were not read, so nothing can be changed.",
+                );
+                push_server(w, &c);
+                return;
+            };
+            write_or_plan(w, &mut c, req);
+        }
         // --- Devices (local) ---
         "speaker" | "mic" | "camera" => {
             let mut c = shared.borrow_mut();

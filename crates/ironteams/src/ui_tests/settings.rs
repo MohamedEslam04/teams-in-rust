@@ -3863,3 +3863,73 @@ fn an_undo_notice_has_an_undo_button_that_sends_its_number_and_closes_the_notice
     assert_eq!(app.get_banner().as_str(), "", "the notice closes");
     assert_eq!(app.get_banner_action().as_str(), "");
 }
+
+#[test]
+fn the_translation_settings_show_what_teams_has_and_a_change_goes_out_as_a_patch() {
+    use crate::backend::settings::{SettingsCmd, Translation};
+    use teams_proto::translate::{Language, parse_settings};
+    let lang = |code: &str, name: &str| Language {
+        code: code.into(),
+        name: name.into(),
+    };
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = window_with(Home::new("translation"), Some(tx), false);
+    let app = &ui.app;
+    tall_window(app);
+    open_page(app, "general");
+    assert!(
+        !store(app).get_translate_ready(),
+        "nothing to change before Teams has answered"
+    );
+
+    UiHandle::new(app.as_weak()).settings_server(ServerData {
+        middle_tier: "https://mt.example".into(),
+        translation: Some(Translation {
+            settings: parse_settings(&serde_json::json!({
+                "defaultDisplayLanguage": {"locale": "en-US"},
+                "defaultTranslationLanguage": {"locale": "ar-EG"},
+                "translationPreferences": {"translationBehavior": "Yes"},
+                "authoringLanguages": [{"locale": "en-US"}, {"locale": "de-DE"}],
+            })),
+            languages: vec![
+                lang("ar", "Arabic"),
+                lang("en", "English"),
+                lang("de", "German"),
+            ],
+        }),
+        ..Default::default()
+    });
+    tall_window(app);
+    let g = store(app);
+    assert!(g.get_translate_ready());
+    assert_eq!(g.get_translate_target().as_str(), "Arabic");
+    assert_eq!(g.get_translate_mode().as_str(), "auto");
+    assert_eq!(g.get_translate_never().row_count(), 2);
+    while rx.try_recv().is_ok() {}
+
+    press(
+        app,
+        "When a message is in another language: Never offer translation",
+    );
+    let Ok(Cmd::Settings(SettingsCmd::Apply(req))) = rx.try_recv() else {
+        panic!("the choice was not sent to Teams");
+    };
+    assert_eq!(req.method, reqwest::Method::PATCH);
+    assert_eq!(
+        req.url,
+        "https://mt.example/beta/users/languageAccountSettings"
+    );
+    assert_eq!(
+        req.body.unwrap()["translationPreferences"]["translationBehavior"],
+        "No"
+    );
+
+    press(app, "Remove German");
+    let Ok(Cmd::Settings(SettingsCmd::Apply(req))) = rx.try_recv() else {
+        panic!("the removal was not sent to Teams");
+    };
+    assert_eq!(
+        req.body.unwrap(),
+        serde_json::json!({"authoringLanguages": [{"locale": "en-US"}]})
+    );
+}

@@ -231,6 +231,14 @@ export global SettingsStore {
     in-out property <[SPerson]> blocked;
     in-out property <[SPerson]> priority;
     in-out property <string> privacy-status;
+    // Translation (the account's languageAccountSettings): `translate-ready` once Teams answered;
+    // the language messages are translated into (a name, "" for the Teams language); ask | auto |
+    // never; the translator's languages by name; the languages never translated (mri = code).
+    in-out property <bool> translate-ready: false;
+    in-out property <string> translate-target;
+    in-out property <string> translate-mode: "ask";
+    in-out property <[string]> translate-languages;
+    in-out property <[SPerson]> translate-never;
 
     // --- Devices (X1.4) ---
     in-out property <[SDevice]> mics;

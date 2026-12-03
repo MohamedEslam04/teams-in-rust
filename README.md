@@ -54,7 +54,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     longer covers the newest message; the in-app message card shows the whole message (up to 4000
     characters) in a box you can scroll with the wheel, also on the desktop card on Wayland, and
     the wheel over a short card scrolls the list behind it
-  - image grid and viewer, link previews, translation, voice messages and videos; a forwarded
+  - image grid and viewer, link previews, translation (Settings › General › Translation changes the
+    account's translation settings, so Teams follows: the language messages are translated into,
+    ask / translate it for me / never offer, and the languages that are never translated), voice
+    messages and videos; a forwarded
     picture or GIF shows as a picture, and so does an image attached as a OneDrive or SharePoint
     file (png, jpg, gif, webp or bmp, up to 10 MB): the picture shows above its file card, and
     if it cannot be fetched the file card stays alone

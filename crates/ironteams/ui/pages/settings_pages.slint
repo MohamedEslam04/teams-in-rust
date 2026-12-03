@@ -143,24 +143,35 @@ export component GeneralPage inherits SettingsSections {
     // What IronTeams cannot do yet is greyed out, below the settings that work.
     SettingsSection {
         title: @tr("Translation");
-        description: @tr("Translation preferences are a Teams account setting. IronTeams cannot change them yet, so these show Teams' choices greyed out. Translate in a message's … menu.");
-        SettingsChoiceRow {
+        description: @tr("These are your Teams account's translation settings, so a change here also applies in Teams. Translate a message from its … menu.");
+        if !SettingsStore.translate-ready: SettingsBlock {
+            SettingsNote { text: @tr("Your Teams translation settings were not read, so nothing can be changed."); }
+        }
+        if SettingsStore.translate-ready: FontChoiceRow {
             label: @tr("Translate messages into");
-            options: [{v: "app", l: @tr("The app language")}];
-            value: "app";
-            enabled: false;
-            picked(v) => { }
+            none-label: @tr("The Teams language");
+            families: SettingsStore.translate-languages;
+            value: SettingsStore.translate-target;
+            picked(v) => { SettingsStore.translate-target = v; SettingsStore.command("translate-target", v); }
         }
-        SettingsSwitchRow {
-            label: @tr("Ask me before translating");
-            enabled: false;
-            checked: true;
+        if SettingsStore.translate-ready: SettingsChoiceRow {
+            label: @tr("When a message is in another language");
+            options: [{v: "ask", l: @tr("Ask me before translating")}, {v: "auto", l: @tr("Translate it for me")}, {v: "never", l: @tr("Never offer translation")}];
+            value: SettingsStore.translate-mode;
+            picked(v) => { SettingsStore.translate-mode = v; SettingsStore.command("translate-mode", v); }
         }
-        SettingsSwitchRow {
+        if SettingsStore.translate-ready: FontChoiceRow {
             label: @tr("Never translate messages in these languages");
-            description: @tr("Adding languages needs the same Teams setting.");
-            enabled: false;
-            checked: false;
+            description: @tr("Messages in the languages you add here are not offered for translation.");
+            none-label: @tr("Add a language…");
+            families: SettingsStore.translate-languages;
+            value: "";
+            picked(v) => { if (v != "") { SettingsStore.command("translate-never-add", v); } }
+        }
+        for p in SettingsStore.translate-never: SPersonRow {
+            name: p.name;
+            action: @tr("Remove");
+            act => { SettingsStore.command("translate-never-remove", p.mri); }
         }
     }
     SettingsSection {
