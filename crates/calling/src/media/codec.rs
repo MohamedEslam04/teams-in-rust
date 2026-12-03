@@ -194,6 +194,19 @@ impl RtpClock {
     pub fn skip(&mut self, codec: AudioCodec) {
         self.timestamp = self.timestamp.wrapping_add(codec.frame_samples());
     }
+
+    /// The timestamp the next frame would carry.
+    pub fn timestamp(&self) -> u32 {
+        self.timestamp
+    }
+
+    /// The sequence number of a packet that carries no new frame (a telephone-event packet,
+    /// [`super::dtmf`]): the sequence moves on, the timestamp does not.
+    pub fn next_sequence(&mut self) -> u16 {
+        let now = self.sequence;
+        self.sequence = self.sequence.wrapping_add(1);
+        now
+    }
 }
 
 fn opus_err(what: &str) -> impl FnOnce(opus::Error) -> Error + '_ {

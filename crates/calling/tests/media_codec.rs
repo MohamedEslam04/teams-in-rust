@@ -169,16 +169,17 @@ fn a_declined_audio_line_has_no_format() {
 
 #[test]
 fn g711_is_hidden_from_webrtc_where_opus_is_offered() {
-    // So Opus calls answer exactly as before G.711 was registered: Opus only.
+    // So Opus calls answer with Opus as before G.711 was registered. telephone-event stays: the
+    // keypad's tones need it negotiated, or webrtc-rs drops their packets.
     let out = from_teams(WEB_OFFER).unwrap();
     assert_eq!(
         audio_m_line(&out),
-        "m=audio 50000 UDP/TLS/RTP/SAVPF 111 9 13"
+        "m=audio 50000 UDP/TLS/RTP/SAVPF 111 9 13 110 126"
     );
     let l = lines(&out);
     assert!(!l.iter().any(|x| x.starts_with("a=rtpmap:0 ")), "{out}");
     assert!(!l.iter().any(|x| x.starts_with("a=rtpmap:8 ")), "{out}");
-    assert!(!l.iter().any(|x| x.contains("telephone-event")), "{out}");
+    assert!(l.contains(&"a=rtpmap:126 telephone-event/8000"), "{out}");
     assert!(l.contains(&"a=rtpmap:111 opus/48000/2"));
     assert!(l.contains(&"a=fmtp:111 minptime=10;useinbandfec=1"));
 }

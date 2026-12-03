@@ -107,9 +107,12 @@ const SCTP_FORMAT: &str = "webrtc-datachannel";
 const SCTP_PORT: &str = "5000";
 const SCTP_MAX_MESSAGE_SIZE: &str = "262144";
 const DATA_PAYLOADS: &str = "127 126";
-/// What webrtc-rs is not shown on an audio line that offers Opus: G.711 and DTMF were registered
-/// for the endpoints that take nothing else, and an Opus call answers and sends as before them.
-const SHADOWED_BY_OPUS: [&str; 3] = ["PCMU", "PCMA", "telephone-event"];
+/// What webrtc-rs is not shown on an audio line that offers Opus: G.711 was registered for the
+/// endpoints that take nothing else, and an Opus call answers and sends as before it.
+/// telephone-event stays visible: webrtc-rs's sender drops every packet of a payload type its
+/// line did not negotiate, so the keypad's tones ([`super::dtmf`]) need it negotiated next to
+/// Opus too, as a browser answers it.
+const SHADOWED_BY_OPUS: [&str; 2] = ["PCMU", "PCMA"];
 const DATA_LINES: [&str; 4] = [
     "a=x-data-protocol:sctp",
     "a=rtpmap:127 x-data/90000",
