@@ -1212,7 +1212,7 @@ What is logged, at INFO unless noted (search the log for the quoted text):
   and each role, lobby, mute, hand, hold or presenting change.
 - **SDP.** Every negotiation of a media session, either way: `SDP negotiated: we answered their
   offer` / `they answered our offer` with `n`, each side's lines (`directions`: mid, label,
-  direction, `x-ssrc-range`), codecs (`codecs`) and transport (`transport_summary`: mid, ufrag,
+  direction, `x-ssrc-range`), codecs (`codecs`) and transport (`transport_summary`: mid, a short hash of the ufrag (`ufrag #47f459`: an ICE restart shows as another hash, the ufrag itself is not logged),
   setup, candidate kinds; no address). At DEBUG the same negotiation in full, through
   `media::sdp::redacted`: ice-pwd, ice-ufrag (and a candidate's `ufrag`), the fingerprint's hash
   and SDES keys are `<redacted>`, every IPv4/IPv6 address is `<ip>`; ports and candidate kinds

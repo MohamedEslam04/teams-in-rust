@@ -892,10 +892,11 @@ pub fn directions(sdp: &str) -> String {
 }
 
 /// The transport of an SDP's audio section, for the live log of a renegotiation:
-/// `mid <mid> ufrag <ufrag> setup <role> candidates [<type> <transport>, ...]` (`-` when missing),
-/// then ` ice-lite` when the SDP says so.
-/// Enough to tell a restart (new mid or ufrag), who is the DTLS client (`setup`), and which
-/// paths ICE had to try; no password, no address.
+/// `mid <mid> ufrag #<hash> setup <role> candidates [<type> <transport>, ...]` (`-` when
+/// missing), then ` ice-lite` when the SDP says so.
+/// Enough to tell a restart (new mid or ufrag hash), who is the DTLS client (`setup`), and which
+/// paths ICE had to try; no password, no address, and not the ufrag itself (the log goes into
+/// problem reports): [`short_hash`] of it, the same for the same ufrag.
 pub fn transport_summary(sdp: &str) -> String {
     let parsed = Parsed::new(sdp);
     let Some(audio) = parsed
@@ -912,6 +913,10 @@ pub fn transport_summary(sdp: &str) -> String {
             .find_map(|l| attr(l, name))
             .unwrap_or("-")
             .to_owned()
+    };
+    let ufrag = match value("ice-ufrag").as_str() {
+        "-" => "-".to_owned(),
+        u => format!("#{}", short_hash(u)),
     };
     let candidates: Vec<String> = audio
         .iter()
@@ -930,12 +935,20 @@ pub fn transport_summary(sdp: &str) -> String {
         ""
     };
     format!(
-        "mid {} ufrag {} setup {} candidates [{}]{lite}",
+        "mid {} ufrag {ufrag} setup {} candidates [{}]{lite}",
         value("mid"),
-        value("ice-ufrag"),
         value("setup"),
         candidates.join(", ")
     )
+}
+
+/// The first 6 hex digits of the FNV-1a hash of `text`: stable across runs and versions (unlike
+/// `DefaultHasher`), so the same ufrag is the same in every line and an ICE restart still shows.
+fn short_hash(text: &str) -> String {
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")[..6].to_owned()
 }
 
 /// `sdp` for the log file, which goes into problem reports: its secrets and addresses replaced.
