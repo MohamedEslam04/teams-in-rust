@@ -13,10 +13,6 @@ use tokio::sync::mpsc;
 
 /// Frames queued between the capture callback and the consumer: one second.
 const CAPTURE_DEPTH: usize = 50;
-/// Playback starts once this many 20 ms frames are queued.
-const PLAYOUT_PREFILL_FRAMES: usize = 3;
-/// Above this many queued frames the oldest audio is dropped.
-const PLAYOUT_MAX_FRAMES: usize = 10;
 /// How long the microphone may deliver nothing, or the speaker ask for nothing while it is given
 /// audio, before its stream counts as stopped (and silence stands in for the microphone).
 const STALL: Duration = Duration::from_secs(1);
@@ -407,8 +403,7 @@ impl Output {
             config.channels
         );
         let frame_len = config.sample_rate as usize / 50 * usize::from(config.channels);
-        *lock(&self.buffer) =
-            JitterBuffer::new(frame_len, PLAYOUT_PREFILL_FRAMES, PLAYOUT_MAX_FRAMES);
+        *lock(&self.buffer) = JitterBuffer::for_playout(frame_len);
         let conv = OutputConverter::new(config.sample_rate, config.channels);
         let tap = self
             .tap
