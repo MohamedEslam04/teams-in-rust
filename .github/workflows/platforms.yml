@@ -1,0 +1,63 @@
+# The workspace tests on Windows and macOS, on their own and on a schedule. Nobody runs IronTeams
+# on those systems during development (calls, camera, screen share, tray and notifications are
+# written and compiled there, and only used by people who install a release), so this is the
+# regular check that the code still compiles and its tests pass on them. Linux is left out: ci.yml
+# covers it on every push.
+#
+# Tests only, no clippy (as ci.yml's `platforms` job: formatting and clippy run once, on Linux).
+# The job is named `platforms` and its env matches ci.yml's, so it restores the cache that job saves
+# on dev (cache-warm.yml). A test that needs a display or an audio or camera device is marked
+# `#[ignore = "<reason>"]`, not removed; `cargo test -- --ignored` runs them on a machine that has one.
+name: Platforms
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly, Monday 03:30 UTC (the nightly cache warm-up runs at 02:30).
+    - cron: '30 3 * * 1'
+  # A manual run only starts once the workflow is on the default branch, so a branch named
+  # `ci/platforms-*` that changes this file or the crates runs it too (as packaging.yml does).
+  push:
+    branches: ['ci/platforms-*']
+
+concurrency:
+  group: platforms-${{ github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # As ci.yml: one build from a clean tree, no incremental data or debug info to cache.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  platforms:
+    name: tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    # A cold build of the workspace takes over an hour on a macOS runner.
+    timeout-minutes: 120
+    steps:
+      # Fixtures and include_str! files must keep LF line endings on Windows.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Keep what compiled even when a test fails. Only the default branch saves (the weekly
+          # run does), so branch runs restore dev's cache and these large caches stay few.
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
+      - name: Tests
+        timeout-minutes: 60
+        run: cargo test --workspace --locked --no-fail-fast
+      # The MCP server's tests: the `server` feature is off in the workspace run above.
+      - name: MCP tests
+        timeout-minutes: 30
+        run: cargo test -p mcp --features server --locked --no-fail-fast
