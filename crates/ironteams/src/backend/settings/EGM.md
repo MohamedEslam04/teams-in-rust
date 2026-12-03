@@ -11,6 +11,7 @@ Files:
 - `look.rs`: Theme palettes (dark/light/high-contrast) holding the full token set, accent mixing, Look resolution (content, nav and call regions, h24) from local prefs + portal, font-scale stepping, slug converters.
 - `notifications.rs`: Global remembered notification settings/priority people, incoming message kind classification, banner decision (mute/pause/delivery/preview), work-location pin helpers.
 - `prefs.rs`: Files/Calls prefs, link-previews flag, atomic JSON read/write, Local struct loading and saving every local preference file.
+- `translation.rs`: The Translation section of Settings: `Translation {settings, languages}` (read by `Engine::read_translation` into `ServerData.translation`; `settings_reload` also hands the settings to `set_translate_settings` so message rows follow), `translation_rows` (target by name, `ask`/`auto`/`never`, the translator's languages, the never-translate list as `(code, name)`) and `translation_write(middle_tier, t, command, arg)` for the page's commands `translate-target`, `translate-mode`, `translate-never-add`, `translate-never-remove`, each a PATCH of `languageAccountSettings` that the UI sends as `SettingsCmd::Apply`.
 - `rows.rs`: Pure builders of settings-page rows (toggles, notify, privacy, sound, meeting chat) from prefs/Teams settings, plus dry-run builders that clone settings, apply one change and return a PlannedRequest without sending.
 
 ## Interface

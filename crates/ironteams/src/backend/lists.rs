@@ -1304,11 +1304,14 @@ impl Engine {
             .hidden
             .insert(conv.to_string(), at);
         self.lists_save();
-        let open_here = self.view.lock().unwrap().current.as_deref() == Some(conv);
         self.mark(|d| d.chats = true);
-        if open_here {
-            self.banner("Chat hidden. It comes back with its next message.");
-        }
+        // "Chat hidden" with an Undo; the chat comes back with its next message anyway.
+        self.offer_undo(
+            super::undo::Undo::Hide {
+                conv: conv.to_string(),
+            },
+            "Chat hidden",
+        );
         if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
             return Ok(());
         }
@@ -1317,6 +1320,20 @@ impl Engine {
             tracing::warn!(%err, "hiding the chat in Teams failed");
         }
         Ok(())
+    }
+
+    /// Undo of "Hide chat": the chat is in the list again, here and (best effort) in Teams, where
+    /// both times that hiding wrote are cleared.
+    pub(super) async fn show_chat_again(self: &Arc<Self>, conv: &str) {
+        self.lists.lock().unwrap().local.hidden.remove(conv);
+        self.lists_save();
+        self.mark(|d| d.chats = true);
+        if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        if let Err(err) = self.client.set_hidden(conv, false).await {
+            tracing::warn!(%err, "showing the chat in Teams again failed");
+        }
     }
 
     /// "Remove chat history" (chat header, "More chat options"): Teams clears the history up to

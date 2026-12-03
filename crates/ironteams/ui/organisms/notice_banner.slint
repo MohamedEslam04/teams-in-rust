@@ -16,6 +16,9 @@ export component NoticeBanner inherits Rectangle {
     in property <length> area-width;
     // The action is at least 100px wide, wider for a longer label ("Download ffmpeg (about 41 MB)").
     property <length> action-width: max(100px, action-measure.preferred-width + 16px);
+    // The notices with an Undo button are English words from the engine; these show their translation.
+    property <string> shown-text: root.banner == "Message deleted" ? @tr("Message deleted") : root.banner == "Chat hidden" ? @tr("Chat hidden") : root.banner;
+    property <string> shown-action: root.banner-action == "Undo" ? @tr("Undo") : root.banner-action;
     x: (root.area-width - self.width) / 2;
     y: 70px;
     width: min(root.area-width - 40px, banner-text.preferred-width + 60px + (root.browser-help ? 230px : root.banner-action != "" ? root.action-width + 10px : 0px));
@@ -28,13 +31,13 @@ export component NoticeBanner inherits Rectangle {
         padding-left: 14px;
         padding-right: 6px;
         spacing: 8px;
-        banner-text := Text { text: root.browser-help ? @tr("Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer.") : root.banner; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+        banner-text := Text { text: root.browser-help ? @tr("Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer.") : root.shown-text; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
         if root.banner-action != "": Rectangle {
             width: root.action-width;
             accessible-role: button;
-            accessible-label: root.banner-action;
+            accessible-label: root.shown-action;
             accessible-action-default => { root.banner-action-clicked(); }
-            Text { text: root.banner-action; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+            Text { text: root.shown-action; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
             TouchArea { mouse-cursor: pointer; clicked => { root.banner-action-clicked(); } }
         }
         if root.browser-help: Rectangle {
@@ -56,5 +59,5 @@ export component NoticeBanner inherits Rectangle {
         IconButton { icon: @image-url("../icons/close.svg"); size: 24px; y: 6px; clicked => { root.dismiss-banner(); } }
     }
     // Measures the action's label; never drawn.
-    action-measure := Text { text: root.banner-action; font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
+    action-measure := Text { text: root.shown-action; font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
 }

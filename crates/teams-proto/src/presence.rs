@@ -81,6 +81,10 @@ pub struct Presence {
     pub activity: String,
     /// Out of office, from the calendar.
     pub ooo: bool,
+    /// Their out-of-office message as the presence shows it (`calendarData.outOfOfficeNote`),
+    /// as plain text; `None` when there is none or the service does not send it. UNVERIFIED
+    /// live: the field name is from the Teams web client.
+    pub ooo_note: Option<String>,
     pub note: Option<StatusNote>,
     /// Work location when shared, as reported.
     pub work_location: Option<String>,
@@ -92,6 +96,27 @@ fn unescape(s: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&amp;", "&")
+}
+
+/// Text without its HTML tags, entities unescaped, spaces collapsed.
+fn plain(s: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => {
+                in_tag = false;
+                out.push(' ');
+            }
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    unescape(&out)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn escape(s: &str) -> String {
@@ -149,6 +174,11 @@ pub fn parse_presence(v: &Value) -> Vec<Presence> {
                             .and_then(|p| p.pointer("/calendarData/isOutOfOffice"))
                             .and_then(Value::as_bool)
                             .unwrap_or(false),
+                        ooo_note: p
+                            .and_then(|p| p.pointer("/calendarData/outOfOfficeNote/message"))
+                            .and_then(Value::as_str)
+                            .map(plain)
+                            .filter(|m| !m.is_empty()),
                         note,
                         work_location,
                     })
@@ -354,7 +384,8 @@ mod tests {
             {"mri": "8:orgid:a", "status": 200, "presence": {
                 "availability": "Busy", "activity": "InACall",
                 "note": {"message": "Heads down &amp; focused<pinnednote></pinnednote>", "expiry": "2030-01-01T10:00:00.000Z"},
-                "calendarData": {"isOutOfOffice": true},
+                "calendarData": {"isOutOfOffice": true,
+                    "outOfOfficeNote": {"message": "<p>Back on <b>Monday</b> &amp; reachable on mobile</p>"}},
                 "workLocation": {"location": "remote", "locationSource": "user"}}},
             {"mri": "8:orgid:b", "presence": {"availability": "Offline", "activity": "OffWork",
                 "note": {"message": "", "expiry": "9999-12-31T23:59:59.999Z"}}},
@@ -368,6 +399,10 @@ mod tests {
         assert_eq!(p[0].availability, "Busy");
         assert_eq!(p[0].activity, "InACall");
         assert!(p[0].ooo);
+        assert_eq!(
+            p[0].ooo_note.as_deref(),
+            Some("Back on Monday & reachable on mobile")
+        );
         let note = p[0].note.as_ref().unwrap();
         assert_eq!(note.text, "Heads down & focused");
         assert!(note.show_when_messaged);
@@ -375,6 +410,7 @@ mod tests {
         assert_eq!(p[0].work_location.as_deref(), Some("remote"));
         assert_eq!(p[1].note, None);
         assert!(!p[1].ooo);
+        assert_eq!(p[1].ooo_note, None);
         let lunch = p[2].note.as_ref().unwrap();
         assert!(!lunch.show_when_messaged);
         assert_eq!(lunch.expiry, None);

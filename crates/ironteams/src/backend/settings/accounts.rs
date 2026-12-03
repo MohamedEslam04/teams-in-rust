@@ -109,6 +109,9 @@ pub struct ServerData {
     pub apps: Vec<AppAsk>,
     /// My automatic replies (out of office), a mailbox setting read apart from the rest.
     pub oof: Oof,
+    /// The translation settings and the languages the translator lists (`translation.rs`); `None`
+    /// when they could not be read.
+    pub translation: Option<Translation>,
     /// What could not be read, one line each.
     pub errors: Vec<String>,
 }

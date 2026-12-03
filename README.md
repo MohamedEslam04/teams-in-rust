@@ -61,6 +61,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   - a group chat's avatar shows its members' photos as Teams does: the other members by name, A to Z, one, two halves or a half and two quarters, initials for a member without a photo (chat list, header, split pane and pop-out)
   - rich text both ways: a formatting toolbar (bold to tables, colors and code blocks) and Teams' shortcuts
   - @mentions, reply quotes, forward, pin, save, mark unread, mark as important, drafts and an offline outbox;
+    deleting a message or hiding a chat shows a notice with Undo for 5 seconds (a deleted message is
+    only soft-deleted, so Undo brings it back for everyone; showing a hidden chat again also clears
+    the history time that hiding wrote);
     editing a message changes only your own text and keeps its forwarded or quoted part
   - new chats and group management (rename, add people with Teams' history choice - none, the past N days or all -, remove people, leave, a group photo; each change shows at once and goes back with a banner if Teams refuses; the participants list shows presence dots), profile cards, read receipts (the composer's switch also sets your account's setting; in a group, every older message
     of yours that someone read shows an eye mark with the reader count, and a click lists the
@@ -70,7 +73,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     longer covers the newest message; the in-app message card shows the whole message (up to 4000
     characters) in a box you can scroll with the wheel, also on the desktop card on Wayland, and
     the wheel over a short card scrolls the list behind it
-  - image grid and viewer, link previews, translation, voice messages and videos; a forwarded
+  - image grid and viewer, link previews, translation (Settings › General › Translation changes the
+    account's translation settings, so Teams follows: the language messages are translated into,
+    ask / translate it for me / never offer, and the languages that are never translated), voice
+    messages and videos; a forwarded
     picture or GIF shows as a picture, and so does an image attached as a OneDrive or SharePoint
     file (png, jpg, gif, webp or bmp, up to 10 MB): the picture shows above its file card, and
     if it cannot be fetched the file card stays alone
@@ -189,7 +195,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     as Teams does: a meeting's chat, a group call's group chat or a 1:1 call's 1:1 chat, with
     its messages and the same message box as the chat view. While the panel is closed the
     button counts the messages others sent and the newest shows for a few seconds as a toast
-    (click it to open the chat). Not yet confirmed live.
+    (click it to open the chat). The panel's box brings back the chat's stored draft, takes an
+    inline picture and dictated words at its cursor, and a drag across its messages selects them
+    for Ctrl+C. Not yet confirmed live.
   - Live captions: More › Language and speech › Spoken language sets the meeting's spoken
     language (one for everyone; while the meeting is transcribed only the organizer or whoever
     started the transcription may change it, as in Teams) and Translate captions to asks for
@@ -300,6 +308,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   for people outside it, and who outside gets it (no one, your contacts, everyone). While replies run,
   the profile menu says "Out of office until ..." and shows the reply. It is the Outlook mailbox
   setting, so a sign-in without the mailbox settings permission is told to set it in Outlook or Teams
+  (someone else's out of office shows as a strip above the message box of your 1:1 chat with them,
+  "<Name> is out of office", with the message they left when the presence service sends it)
 - **Teams links:** IronTeams registers as the handler of `msteams:` links on Linux (the "Open in app"
   buttons of Teams web pages, Outlook, mail), and `ironteams <link>` takes any Teams link. A meeting
   link opens the pre-join screen, chat, channel, team and message links open that chat, channel or
@@ -307,6 +317,11 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   call link opens the chat with the person, and apps, tabs and files open in the browser. A running
   IronTeams receives the link and raises its window. https Teams links in a browser still open in
   the browser: a desktop file cannot claim only some hosts
+  A Teams link clicked inside a message takes the same route (a chat, channel or message link
+  opens in IronTeams, a meeting link the pre-join screen, apps and files the browser). A `mailto:`
+  link opens the mail client, a `tel:` link says IronTeams cannot call phone numbers yet and copies
+  the number, and a `sip:` link opens the chat with that person (Call is one press away). Nothing is
+  registered with the system for `tel:`, `sip:` or `mailto:`
 - **Live:** real-time updates over Teams' push channel, automatic reconnect and catch-up.
 
 

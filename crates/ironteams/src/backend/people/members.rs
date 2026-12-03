@@ -372,6 +372,7 @@ impl Engine {
             Ok(found) => {
                 if let Some(p) = found.into_iter().next() {
                     self.apply_presence(&mri, &p.availability, &p.activity);
+                    self.apply_oof(&mri, p.ooo.then(|| p.ooo_note.clone().unwrap_or_default()));
                     card.presence_label =
                         super::super::people_presence::status_label(&p.availability, &p.activity)
                             .into();

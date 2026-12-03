@@ -101,13 +101,13 @@ fn a_disabled_switch_row_ignores_clicks_and_keys() {
     let app = &ui.app;
     open_page(app, "general");
     tall(app, 1200.);
-    let row = control(app, "Ask me before translating");
+    let row = control(app, "New meeting controls");
     assert_eq!(row.accessible_enabled(), Some(false));
-    assert!(checked(app, "Ask me before translating"));
+    assert!(checked(app, "New meeting controls"));
     let (l, t, r, b) = rect(&row);
     click_at(app, LogicalPosition::new((l + r) / 2., (t + b) / 2.));
     row.invoke_accessible_default_action();
-    assert!(checked(app, "Ask me before translating"), "still on");
+    assert!(checked(app, "New meeting controls"), "still on");
 }
 
 #[test]

@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::backend::{ListsCmd, PeopleCmd};
+use crate::data::HeaderData;
 use crate::{ChatHeaderStore, ListStore, PeopleStore};
 use i_slint_backend_testing::AccessibleRole;
 
@@ -235,4 +236,96 @@ fn the_participants_button_is_for_chats_with_members_only() {
     let h = Harness::new();
     h.select(NOTES);
     assert!(buttons(&h.app, "View and add participants").is_empty());
+}
+
+#[test]
+fn hiding_a_chat_offers_undo_and_undo_brings_it_back() {
+    let h = Harness::new();
+    h.engine.render_dirty();
+    assert!(listed(&h, BACKEND));
+    h.runner()(Cmd::Lists(ListsCmd::Hide(BACKEND.into())));
+    assert!(h.engine.test_is_hidden(BACKEND));
+    assert!(!listed(&h, BACKEND), "the chat left the list");
+    assert_eq!(h.app.get_banner().as_str(), "Chat hidden");
+
+    // The first undo offered carries number 1 (the button of the notice sends it).
+    h.runner()(Cmd::Undo(1));
+    assert!(!h.engine.test_is_hidden(BACKEND));
+    assert!(listed(&h, BACKEND), "the chat is back in the list");
+}
+
+#[test]
+fn an_undo_that_was_replaced_does_nothing() {
+    let h = Harness::new();
+    h.runner()(Cmd::Lists(ListsCmd::Hide(BACKEND.into())));
+    // Another notice replaced it (number 2), so the first one's button is dead.
+    h.runner()(Cmd::Lists(ListsCmd::Hide(DIRECT.into())));
+    h.runner()(Cmd::Undo(1));
+    assert!(h.engine.test_is_hidden(BACKEND));
+    h.runner()(Cmd::Undo(2));
+    assert!(!h.engine.test_is_hidden(DIRECT));
+}
+
+const OOF_PERSON: &str = "8:orgid:00000000-0000-0000-0000-0000000000f7";
+const OOF_CHAT: &str =
+    "19:00000000-0000-0000-0000-000000000001_00000000-0000-0000-0000-0000000000f7@unq.gbl.spaces";
+
+/// The "<Name> is out of office" strip above the composer (not the caption text inside it).
+fn oof_notice(app: &AppWindow, name: &str) -> Vec<ElementHandle> {
+    ElementHandle::find_by_accessible_label(app, &format!("{name} is out of office"))
+        .filter(|e| e.accessible_role() == Some(AccessibleRole::Groupbox))
+        .collect()
+}
+
+#[test]
+fn a_one_on_one_chat_says_above_the_composer_when_the_other_person_is_out_of_office() {
+    let store = Store::open_in_memory().unwrap();
+    demo::seed(&store, teams_proto::time::now_ms()).unwrap();
+    store
+        .upsert_conversation(&store::ConversationRow {
+            id: OOF_CHAT.into(),
+            kind: store::ConvKind::OneOnOne,
+            title: "Layla Omar".into(),
+            team_id: None,
+            team_name: None,
+            last_activity_ms: teams_proto::time::now_ms() - 60_000,
+            last_preview: "See you".into(),
+            unread: false,
+            favorite: false,
+            read_horizon_ms: 0,
+        })
+        .unwrap();
+    let h = Harness::with_store(store);
+    h.select(OOF_CHAT);
+    assert!(
+        oof_notice(&h.app, "Layla Omar").is_empty(),
+        "present people have none"
+    );
+
+    h.engine
+        .test_set_oof(OOF_PERSON, Some("Back on Monday".into()));
+    h.engine.render_dirty();
+    assert_eq!(oof_notice(&h.app, "Layla Omar").len(), 1);
+    assert_eq!(h.app.get_current_oof_note(), "Back on Monday");
+
+    h.engine.test_set_oof(OOF_PERSON, None);
+    h.engine.render_dirty();
+    assert!(
+        oof_notice(&h.app, "Layla Omar").is_empty(),
+        "back in the office"
+    );
+}
+
+#[test]
+fn a_chat_that_is_not_one_on_one_never_shows_the_out_of_office_strip() {
+    let h = Harness::new();
+    h.select(BACKEND);
+    UiHandle::new(h.app.as_weak()).header(HeaderData {
+        id: BACKEND.into(),
+        title: "Backend".into(),
+        kind: "group".into(),
+        oof: true,
+        ..Default::default()
+    });
+    assert!(oof_notice(&h.app, "Backend").is_empty());
 }

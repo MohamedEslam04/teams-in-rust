@@ -577,6 +577,23 @@ pub(super) fn push_server(w: &AppWindow, c: &Ctl) {
     };
     g.set_blocked(people(d.map(|d| d.blocked.as_slice()).unwrap_or(&[])));
     g.set_priority(people(d.map(|d| d.priority.as_slice()).unwrap_or(&[])));
+    let tr = d
+        .and_then(|d| d.translation.as_ref())
+        .map(st::translation_rows);
+    g.set_translate_ready(tr.is_some());
+    let tr = tr.unwrap_or_default();
+    g.set_translate_target(s(tr.target));
+    g.set_translate_mode(s(if tr.mode.is_empty() { "ask" } else { tr.mode }));
+    g.set_translate_languages(model(tr.languages.into_iter().map(s).collect()));
+    g.set_translate_never(model(
+        tr.never
+            .into_iter()
+            .map(|(code, name)| SPerson {
+                mri: code.into(),
+                name: name.into(),
+            })
+            .collect(),
+    ));
     g.set_privacy_status(s(
         if p.is_none() || d.is_some_and(|d| !d.errors.is_empty()) {
             status

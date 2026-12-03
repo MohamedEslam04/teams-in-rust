@@ -1035,12 +1035,19 @@ impl Engine {
                 _ => title,
             },
         );
+        let oof = if person.is_empty() {
+            None
+        } else {
+            super::people_presence::oof_of(&person)
+        };
         HeaderData {
             presence: if person.is_empty() {
                 String::new()
             } else {
                 super::people_presence::want(&person)
             },
+            oof: oof.is_some(),
+            oof_note: oof.unwrap_or_default(),
             person,
             initials: ini,
             color: color_for(id),

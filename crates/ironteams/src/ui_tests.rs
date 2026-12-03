@@ -24,6 +24,7 @@ mod appstore;
 mod cache;
 mod cache_first;
 mod call;
+mod call_chat_box;
 #[cfg(feature = "calls")]
 mod call_direct;
 #[cfg(feature = "calls")]

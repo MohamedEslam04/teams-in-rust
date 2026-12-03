@@ -103,7 +103,35 @@ impl Engine {
             remember_notification_settings(data.notifications.clone());
             remember_priority_people(data.priority.iter().map(|(m, _)| m.clone()).collect());
         }
+        // The Translate links of the messages follow what was just read or written.
+        if let Some(t) = &data.translation {
+            self.set_translate_settings(t.settings.clone());
+        }
         self.ui.settings_server(data);
+    }
+
+    /// The translation settings and the translator's languages. A refusal leaves the section
+    /// without them (the language list alone failing leaves it with the settings).
+    async fn read_translation(self: &Arc<Self>) -> Option<Translation> {
+        let c = &self.client;
+        let (settings, languages) = tokio::join!(
+            teams_proto::translate::settings(c),
+            teams_proto::translate::languages(c, "en"),
+        );
+        let settings = settings
+            .inspect_err(
+                |e| tracing::warn!(%e, "settings: could not read the translation settings"),
+            )
+            .ok()?;
+        let languages = languages
+            .inspect_err(
+                |e| tracing::warn!(%e, "settings: could not read the translator languages"),
+            )
+            .unwrap_or_default();
+        Some(Translation {
+            settings,
+            languages,
+        })
     }
 
     /// The network part of the status and work location commands.
@@ -206,7 +234,7 @@ impl Engine {
             return d;
         }
         let me = vec![self.me.clone()];
-        let (props, blocked, priority, tenants, profile, presence, installed, oof) = tokio::join!(
+        let (props, blocked, priority, tenants, profile, presence, installed, oof, translation) = tokio::join!(
             us::properties(c),
             us::contacts(c, ContactList::Blocked),
             us::contacts(c, ContactList::Priority),
@@ -215,6 +243,7 @@ impl Engine {
             c.get_presence(&me),
             app_store::installed_apps(c),
             ::calendar::automatic_replies(c),
+            self.read_translation(),
         );
         let mut err = |what: &str, e: &dyn std::fmt::Display| {
             tracing::warn!(%e, "settings: could not read {what}");
@@ -298,6 +327,7 @@ impl Engine {
                 Oof::Unavailable(oof_error_text(&e, false))
             }
         };
+        d.translation = translation;
         if let Some(p) = d.privacy.as_mut() {
             p.blocked = d.blocked.iter().map(|(m, _)| m.clone()).collect();
         }

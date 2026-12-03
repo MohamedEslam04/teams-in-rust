@@ -17,6 +17,9 @@ struct Cache {
     known: HashMap<String, String>,
     /// What each person is doing (`InACall`, …), as last seen; a missing entry means nothing.
     activities: HashMap<String, String>,
+    /// The people who are out of office, as last seen, with the message they left (`""` for
+    /// none).
+    oof: HashMap<String, String>,
     wanted: HashSet<String>,
     /// Wanted since the last lookup: looked up without waiting for the next round.
     fresh: HashSet<String>,
@@ -78,6 +81,20 @@ pub fn known(mri: &str) -> String {
 /// The person's activity as last seen (`""` when unknown or none).
 pub fn known_activity(mri: &str) -> String {
     with(|c| c.activities.get(mri).cloned().unwrap_or_default())
+}
+
+/// Whether the person is out of office as last seen: `Some` with the message they left (`""` when
+/// there is none), `None` when they are not or it is unknown.
+pub fn oof_of(mri: &str) -> Option<String> {
+    with(|c| c.oof.get(mri).cloned())
+}
+
+/// Records whether the person is out of office (see [`oof_of`]); true when that changed.
+pub fn record_oof(mri: &str, oof: Option<String>) -> bool {
+    with(|c| match oof {
+        Some(message) => c.oof.insert(mri.to_string(), message.clone()) != Some(message),
+        None => c.oof.remove(mri).is_some(),
+    })
 }
 
 /// Records an availability and activity; true when either changed. A push that carries no
@@ -258,6 +275,7 @@ impl Engine {
                     Ok(found) => {
                         for p in found {
                             e.apply_presence(&p.mri, &p.availability, &p.activity);
+                            e.apply_oof(&p.mri, p.ooo.then(|| p.ooo_note.unwrap_or_default()));
                         }
                     }
                     Err(err) => tracing::debug!(%err, "people presence not read"),
@@ -274,6 +292,14 @@ impl Engine {
     /// A presence push from trouter.
     pub(super) fn on_presence(self: &Arc<Self>, mri: &str, availability: &str, activity: &str) {
         self.apply_presence(mri, availability, activity);
+    }
+
+    /// Records whether the person is out of office; a change redraws the header, whose notice
+    /// shows it (`HeaderData::oof`).
+    pub(super) fn apply_oof(self: &Arc<Self>, mri: &str, oof: Option<String>) {
+        if record_oof(mri, oof) {
+            self.mark(|d| d.header = true);
+        }
     }
 
     /// Records an availability and activity; a change redraws the dots that show it.
@@ -307,6 +333,11 @@ impl Engine {
     /// Records an availability as if it had been read (no network in tests).
     pub(crate) fn test_set_presence(self: &Arc<Self>, mri: &str, availability: &str) {
         self.apply_presence(mri, availability, "");
+    }
+
+    /// Records an out-of-office state as if it had been read (no network in tests).
+    pub(crate) fn test_set_oof(self: &Arc<Self>, mri: &str, oof: Option<String>) {
+        self.apply_oof(mri, oof);
     }
 }
 
@@ -399,6 +430,23 @@ mod tests {
         assert_eq!(forced_activity("Away"), "Away");
         assert_eq!(forced_activity("Offline"), "OffWork");
         assert_eq!(forced_activity("Busy"), "");
+    }
+
+    #[test]
+    fn an_out_of_office_person_is_remembered_with_their_message_and_changes_reported() {
+        let m = "8:orgid:pp-test-oof";
+        assert_eq!(oof_of(m), None);
+        assert!(
+            record_oof(m, Some(String::new())),
+            "out of office, no message"
+        );
+        assert!(!record_oof(m, Some(String::new())));
+        assert_eq!(oof_of(m), Some(String::new()));
+        assert!(record_oof(m, Some("Back Monday".into())));
+        assert_eq!(oof_of(m).as_deref(), Some("Back Monday"));
+        assert!(record_oof(m, None), "back in the office");
+        assert!(!record_oof(m, None));
+        assert_eq!(oof_of(m), None);
     }
 
     #[test]

@@ -205,6 +205,13 @@ mod tests {
             });
         }
 
+        /// A link clicked in a message.
+        fn click(&self, url: &str) {
+            self.rt.block_on(async {
+                self.e.clone().handle(Cmd::OpenUrl(url.into())).await;
+            });
+        }
+
         fn current(&self) -> Option<String> {
             self.e.view.lock().unwrap().current.clone()
         }
@@ -216,6 +223,67 @@ mod tests {
         assert_eq!(h.current(), None);
         h.link("msteams:/l/channel/19%3Aalerts%40thread.tacv2/Alerts?groupId=g&tenantId=t");
         assert_eq!(h.current().as_deref(), Some(CHANNEL));
+    }
+
+    /// Whether the desktop was asked to open something that contains `part` (the record is
+    /// shared with the other tests, so each asks about its own text).
+    fn opened_anything_with(part: &str) -> bool {
+        crate::external::suppressed_targets()
+            .iter()
+            .any(|t| t.contains(part))
+    }
+
+    #[test]
+    fn a_teams_link_clicked_in_a_message_opens_in_the_app_not_the_browser() {
+        let h = Harness::new();
+        h.click(
+            "https://teams.microsoft.com/l/channel/19%3Aalerts%40thread.tacv2/Alerts?groupId=dl2-g",
+        );
+        assert_eq!(h.current().as_deref(), Some(CHANNEL));
+        assert!(!opened_anything_with("groupId=dl2-g"), "not in the browser");
+    }
+
+    #[test]
+    fn another_link_clicked_in_a_message_still_opens_the_browser() {
+        let h = Harness::new();
+        h.click("https://example.invalid/dl-2-docs");
+        h.click("https://example.invalid/l/chat/19%3Aalerts%40thread.tacv2/0");
+        assert!(opened_anything_with("https://example.invalid/dl-2-docs"));
+        assert!(opened_anything_with(
+            "https://example.invalid/l/chat/19%3Aalerts%40thread.tacv2/0"
+        ));
+        assert_eq!(h.current(), None, "not a Teams host: no chat opened");
+    }
+
+    #[test]
+    fn a_mail_link_goes_to_the_mail_client() {
+        let h = Harness::new();
+        h.click("mailto:ann@example.invalid?subject=dl-3");
+        assert!(opened_anything_with(
+            "mailto:ann@example.invalid?subject=dl-3"
+        ));
+    }
+
+    #[test]
+    fn a_phone_link_cannot_call_so_it_says_so_and_opens_nothing() {
+        let h = Harness::new();
+        h.click("tel:+20-100-123-4567");
+        assert_eq!(
+            h._app.get_banner(),
+            "IronTeams can't call phone numbers yet. Copied +201001234567."
+        );
+        assert!(!opened_anything_with("201001234567"));
+        assert_eq!(h.current(), None);
+    }
+
+    #[test]
+    fn a_link_that_is_not_a_number_or_an_address_does_nothing() {
+        let h = Harness::new();
+        h.click("tel:nope-dl3");
+        h.click("sip:nobody-dl3");
+        h.click("javascript:alert(1)//dl3");
+        assert_eq!(h._app.get_banner(), "");
+        assert!(!opened_anything_with("dl3"));
     }
 
     #[test]

@@ -412,36 +412,56 @@ impl Client {
         .await
     }
 
-    /// Hides a chat until its next message, or shows it again.
+    /// Hides a chat until its next message, or shows it again. Showing it clears both times that
+    /// hiding wrote, so the chat is not left with a history cut-off (see [`hidden_writes`]).
     pub async fn set_hidden(&self, conversation_id: &str, hidden: bool) -> Result<()> {
-        if hidden {
-            let now = now_ms();
-            self.put_conv_prop(
-                conversation_id,
-                "unpinnedTime",
-                json!({"unpinnedTime": now}),
-            )
-            .await?;
-            self.put_conv_prop(
-                conversation_id,
+        for (name, body) in hidden_writes(hidden, now_ms()) {
+            self.put_conv_prop(conversation_id, name, body).await?;
+        }
+        Ok(())
+    }
+}
+
+/// The two conversation properties Teams' chat "Hide" writes, in order: `unpinnedTime` (a number)
+/// and `historyHiddenTime` (text). Showing the chat again writes both as null. Shape from
+/// rusty-teams (`chatsvc/conversations.rs`).
+pub fn hidden_writes(hidden: bool, now: i64) -> [(&'static str, Value); 2] {
+    if hidden {
+        [
+            ("unpinnedTime", json!({"unpinnedTime": now})),
+            (
                 "historyHiddenTime",
                 json!({"historyHiddenTime": now.to_string()}),
-            )
-            .await
-        } else {
-            self.put_conv_prop(
-                conversation_id,
-                "unpinnedTime",
-                json!({"unpinnedTime": null}),
-            )
-            .await
-        }
+            ),
+        ]
+    } else {
+        [
+            ("unpinnedTime", json!({"unpinnedTime": null})),
+            ("historyHiddenTime", json!({"historyHiddenTime": null})),
+        ]
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hiding_writes_both_times_and_showing_clears_both() {
+        let hide = hidden_writes(true, 42);
+        assert_eq!(hide[0], ("unpinnedTime", json!({"unpinnedTime": 42})));
+        assert_eq!(
+            hide[1],
+            ("historyHiddenTime", json!({"historyHiddenTime": "42"}))
+        );
+        let show = hidden_writes(false, 42);
+        assert_eq!(show[0], ("unpinnedTime", json!({"unpinnedTime": null})));
+        assert_eq!(
+            show[1],
+            ("historyHiddenTime", json!({"historyHiddenTime": null})),
+            "the history cut-off must go too"
+        );
+    }
 
     #[test]
     fn outlook_draft_is_html_without_recipients() {
