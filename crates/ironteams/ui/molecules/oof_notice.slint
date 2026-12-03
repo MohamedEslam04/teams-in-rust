@@ -5,12 +5,12 @@ import { Tokens } from "../tokens/types.slint";
 
 export component OofNotice inherits Rectangle {
     in property <Tokens> c: Theme.content;
-    in property <string> name;
+    in property <string> who;
     in property <string> note;
     height: col.preferred-height;
     background: root.c.panel;
     accessible-role: groupbox;
-    accessible-label: @tr("{} is out of office", root.name);
+    accessible-label: @tr("{} is out of office", root.who);
     accessible-description: root.note;
     col := VerticalLayout {
         padding-left: 20px;
@@ -18,7 +18,7 @@ export component OofNotice inherits Rectangle {
         padding-top: 8px;
         padding-bottom: 8px;
         spacing: 2px;
-        Text { text: @tr("{} is out of office", root.name); color: root.c.fg; font-size: 12px * Theme.font-scale; font-weight: 600; overflow: elide; horizontal-alignment: Theme.start-align; }
+        Text { text: @tr("{} is out of office", root.who); color: root.c.fg; font-size: 12px * Theme.font-scale; font-weight: 600; overflow: elide; horizontal-alignment: Theme.start-align; }
         if root.note != "": Text { text: root.note; color: root.c.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
     }
 }
