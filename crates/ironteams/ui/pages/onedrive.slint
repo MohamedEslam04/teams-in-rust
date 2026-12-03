@@ -52,7 +52,7 @@ export component OneDriveView inherits Rectangle {
     function ask-link() {
         root.menu = "";
         DriveStore.prompt-kind = "new-link";
-        DriveStore.prompt-title = "New link";
+        DriveStore.prompt-title = @tr("New link");
         DriveStore.prompt-text = "";
         DriveStore.prompt-text2 = "https://";
         DriveStore.dialog = "prompt";
@@ -95,16 +95,16 @@ export component OneDriveView inherits Rectangle {
                 alignment: start;
                 Rectangle {
                     height: 40px;
-                    if !root.narrow: Text { x: 6px; text: "OneDrive"; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                    if !root.narrow: Text { x: 6px; text: @tr("OneDrive"); color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
                 }
                 for n in [
-                    {key: "home", label: "Home", icon: @image-url("../icons/home.svg")},
-                    {key: "files", label: "My files", icon: @image-url("../icons/folder.svg")},
-                    {key: "shared", label: "Shared", icon: @image-url("../icons/users.svg")},
-                    {key: "shared-by", label: "Shared by you", icon: @image-url("../icons/share.svg")},
-                    {key: "favorites", label: "Favorites", icon: @image-url("../icons/star.svg")},
-                    {key: "libraries", label: "Libraries", icon: @image-url("../icons/library.svg")},
-                    {key: "bin", label: "Recycle bin", icon: @image-url("../icons/trash.svg")}
+                    {key: "home", label: @tr("Home"), icon: @image-url("../icons/home.svg")},
+                    {key: "files", label: @tr("My files"), icon: @image-url("../icons/folder.svg")},
+                    {key: "shared", label: @tr("Shared"), icon: @image-url("../icons/users.svg")},
+                    {key: "shared-by", label: @tr("Shared by you"), icon: @image-url("../icons/share.svg")},
+                    {key: "favorites", label: @tr("Favorites"), icon: @image-url("../icons/star.svg")},
+                    {key: "libraries", label: @tr("Libraries"), icon: @image-url("../icons/library.svg")},
+                    {key: "bin", label: @tr("Recycle bin"), icon: @image-url("../icons/trash.svg")}
                 ]: NavEntry {
                     compact: root.narrow;
                     label: n.label;
@@ -114,12 +114,12 @@ export component OneDriveView inherits Rectangle {
                 }
                 Rectangle {
                     height: 34px;
-                    if !root.narrow: Text { x: 14px; y: 12px; text: "Browse files by"; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; font-weight: 700; }
+                    if !root.narrow: Text { x: 14px; y: 12px; text: @tr("Browse files by"); color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; font-weight: 700; }
                 }
                 for n in [
-                    {key: "people", label: "People", icon: @image-url("../icons/people.svg")},
-                    {key: "meetings", label: "Meetings", icon: @image-url("../icons/video.svg")},
-                    {key: "media", label: "Media", icon: @image-url("../icons/image.svg")}
+                    {key: "people", label: @tr("People"), icon: @image-url("../icons/people.svg")},
+                    {key: "meetings", label: @tr("Meetings"), icon: @image-url("../icons/video.svg")},
+                    {key: "media", label: @tr("Media"), icon: @image-url("../icons/image.svg")}
                 ]: NavEntry {
                     compact: root.narrow;
                     label: n.label;
@@ -129,7 +129,7 @@ export component OneDriveView inherits Rectangle {
                 }
                 if DriveStore.quick.length > 0: Rectangle {
                     height: 34px;
-                    if !root.narrow: Text { x: 14px; y: 12px; text: "Quick access"; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; font-weight: 700; }
+                    if !root.narrow: Text { x: 14px; y: 12px; text: @tr("Quick access"); color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; font-weight: 700; }
                 }
                 for q in DriveStore.quick: NavEntry {
                     compact: root.narrow;
@@ -141,7 +141,7 @@ export component OneDriveView inherits Rectangle {
                 Rectangle { height: 12px; }
                 NavEntry {
                     compact: root.narrow;
-                    label: "Sync";
+                    label: @tr("Sync");
                     icon: @image-url("../icons/sync.svg");
                     clicked => { DriveStore.command("sync", ""); }
                 }
@@ -161,14 +161,14 @@ export component OneDriveView inherits Rectangle {
                         min-width: 0px;
                         Breadcrumbs { y: 11px; height: 30px; }
                     }
-                    IconButton { y: 10px; icon: @image-url("../icons/list.svg"); tooltip: "List view"; active: !DriveStore.grid; clicked => { DriveStore.command("view", "list"); } }
-                    IconButton { y: 10px; icon: @image-url("../icons/grid.svg"); tooltip: "Grid view"; active: DriveStore.grid; clicked => { DriveStore.command("view", "grid"); } }
-                    IconButton { y: 10px; icon: @image-url("../icons/sync.svg"); tooltip: "Refresh"; clicked => { DriveStore.command("refresh", ""); } }
+                    IconButton { y: 10px; icon: @image-url("../icons/list.svg"); tooltip: @tr("List view"); active: !DriveStore.grid; clicked => { DriveStore.command("view", "list"); } }
+                    IconButton { y: 10px; icon: @image-url("../icons/grid.svg"); tooltip: @tr("Grid view"); active: DriveStore.grid; clicked => { DriveStore.command("view", "grid"); } }
+                    IconButton { y: 10px; icon: @image-url("../icons/sync.svg"); tooltip: @tr("Refresh"); clicked => { DriveStore.command("refresh", ""); } }
                     SearchBox { clip-placeholder: true;
                         width: root.narrow ? 200px : 260px;
                         y: 10px;
-                        placeholder: "Search OneDrive and SharePoint";
-                        label: "Search files";
+                        placeholder: @tr("Search OneDrive and SharePoint");
+                        label: @tr("Search files");
                         text <=> DriveStore.search;
                         accepted(t) => { DriveStore.command("search", t); }
                     }
@@ -186,7 +186,7 @@ export component OneDriveView inherits Rectangle {
                     spacing: 2px;
                     if !root.some: new-btn := Button { variant: ButtonVariant.command;
                         y: 6px;
-                        label: "New";
+                        label: @tr("New");
                         icon: @image-url("../icons/plus.svg");
                         chevron: true;
                         primary: true;
@@ -195,7 +195,7 @@ export component OneDriveView inherits Rectangle {
                     }
                     if !root.some: upload-btn := Button { variant: ButtonVariant.command;
                         y: 6px;
-                        label: "Upload";
+                        label: @tr("Upload");
                         icon: @image-url("../icons/upload.svg");
                         chevron: true;
                         enabled: !root.bin;
@@ -203,66 +203,66 @@ export component OneDriveView inherits Rectangle {
                     }
                     if root.some && !root.bin: open-btn := Button { variant: ButtonVariant.command;
                         y: 6px;
-                        label: "Open";
+                        label: @tr("Open");
                         icon: @image-url("../icons/open.svg");
                         chevron: true;
                         enabled: root.one;
                         clicked => { root.open-menu("open", self.absolute-position.x, self.absolute-position.y + self.height, false); }
                     }
-                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: "Share"; icon: @image-url("../icons/share.svg"); enabled: root.one; clicked => { root.run("share"); } }
-                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: "Copy link"; icon: @image-url("../icons/link.svg"); enabled: root.one; clicked => { root.run("copy-link"); } }
+                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: @tr("Share"); icon: @image-url("../icons/share.svg"); enabled: root.one; clicked => { root.run("share"); } }
+                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: @tr("Copy link"); icon: @image-url("../icons/link.svg"); enabled: root.one; clicked => { root.run("copy-link"); } }
                     if root.some && !root.bin: Button { variant: ButtonVariant.command;
                         y: 6px;
-                        label: DriveStore.sel-all-favorite ? "Unfavorite" : "Favorite";
+                        label: DriveStore.sel-all-favorite ? @tr("Unfavorite") : @tr("Favorite");
                         icon: @image-url("../icons/star.svg");
                         clicked => { DriveStore.command("favorite", ""); }
                     }
-                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: "Rename"; icon: @image-url("../icons/rename.svg"); enabled: root.one; clicked => { root.ask-name("rename", "Rename", DriveStore.sel-name); } }
-                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: "Move to"; icon: @image-url("../icons/move.svg"); clicked => { root.run("move-to"); } }
-                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: "Copy to"; icon: @image-url("../icons/copy.svg"); clicked => { root.run("copy-to"); } }
-                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: "Download"; icon: @image-url("../icons/download.svg"); clicked => { root.run("download"); } }
-                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: "Delete"; icon: @image-url("../icons/trash.svg"); danger: true; clicked => { root.run("delete"); } }
+                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: @tr("Rename"); icon: @image-url("../icons/rename.svg"); enabled: root.one; clicked => { root.ask-name("rename", @tr("Rename"), DriveStore.sel-name); } }
+                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: @tr("Move to"); icon: @image-url("../icons/move.svg"); clicked => { root.run("move-to"); } }
+                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: @tr("Copy to"); icon: @image-url("../icons/copy.svg"); clicked => { root.run("copy-to"); } }
+                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: @tr("Download"); icon: @image-url("../icons/download.svg"); clicked => { root.run("download"); } }
+                    if root.some && !root.bin: Button { variant: ButtonVariant.command; y: 6px; label: @tr("Delete"); icon: @image-url("../icons/trash.svg"); danger: true; clicked => { root.run("delete"); } }
                     if root.some && !root.bin: more-btn := Button { variant: ButtonVariant.command;
                         y: 6px;
-                        label: "More";
+                        label: @tr("More");
                         icon: @image-url("../icons/more.svg");
                         clicked => { root.open-menu("more", self.absolute-position.x, self.absolute-position.y + self.height, false); }
                     }
-                    if root.some && root.bin: Button { variant: ButtonVariant.command; y: 6px; label: "Restore"; icon: @image-url("../icons/restore.svg"); clicked => { root.run("restore"); } }
+                    if root.some && root.bin: Button { variant: ButtonVariant.command; y: 6px; label: @tr("Restore"); icon: @image-url("../icons/restore.svg"); clicked => { root.run("restore"); } }
                     if root.some && root.bin: Button { variant: ButtonVariant.command;
                         y: 6px;
-                        label: "Delete forever";
+                        label: @tr("Delete forever");
                         icon: @image-url("../icons/trash.svg");
                         danger: true;
                         clicked => { DriveStore.dialog = "confirm"; }
                     }
                     if root.some: Text {
-                        text: DriveStore.sel-count + " selected";
+                        text: @tr("{} selected", DriveStore.sel-count);
                         color: Theme.fg-muted;
                         font-size: 12px * Theme.font-scale;
                         vertical-alignment: center;
                         accessible-role: text;
-                        accessible-label: DriveStore.sel-count + " selected";
+                        accessible-label: @tr("{} selected", DriveStore.sel-count);
                     }
-                    if root.some: IconButton { y: 6px; icon: @image-url("../icons/close.svg"); tooltip: "Clear selection"; clicked => { root.run("clear-selection"); } }
+                    if root.some: IconButton { y: 6px; icon: @image-url("../icons/close.svg"); tooltip: @tr("Clear selection"); clicked => { root.run("clear-selection"); } }
                     Rectangle { horizontal-stretch: 1; }
                     if !root.some: sort-btn := Button { variant: ButtonVariant.command;
                         y: 6px;
-                        label: "Sort";
+                        label: @tr("Sort");
                         icon: @image-url("../icons/sort.svg");
                         chevron: true;
                         clicked => { root.open-menu("sort", self.absolute-position.x, self.absolute-position.y + self.height, false); }
                     }
                     if !root.some: group-btn := Button { variant: ButtonVariant.command;
                         y: 6px;
-                        label: "Group by";
+                        label: @tr("Group by");
                         icon: @image-url("../icons/list.svg");
                         chevron: true;
                         clicked => { root.open-menu("group", self.absolute-position.x, self.absolute-position.y + self.height, false); }
                     }
                     if !root.some && !DriveStore.grid: cols-btn := Button { variant: ButtonVariant.command;
                         y: 6px;
-                        label: "Columns";
+                        label: @tr("Columns");
                         icon: @image-url("../icons/columns.svg");
                         chevron: true;
                         clicked => { root.open-menu("columns", self.absolute-position.x, self.absolute-position.y + self.height, false); }
@@ -280,7 +280,7 @@ export component OneDriveView inherits Rectangle {
                     spacing: 6px;
                     if DriveStore.section == "home" || DriveStore.section == "shared" || DriveStore.section == "shared-by" || DriveStore.section == "search": HorizontalLayout {
                         spacing: 6px;
-                        for t in [{key: "all", label: "All"}, {key: "word", label: "Word"}, {key: "excel", label: "Excel"}, {key: "powerpoint", label: "PowerPoint"}, {key: "pdf", label: "PDF"}, {key: "more", label: "More"}]: Pill {
+                        for t in [{key: "all", label: @tr("All")}, {key: "word", label: @tr("Word")}, {key: "excel", label: @tr("Excel")}, {key: "powerpoint", label: @tr("PowerPoint")}, {key: "pdf", label: @tr("PDF")}, {key: "more", label: @tr("More")}]: Pill {
                             y: 9px;
                             label: t.label;
                             active: DriveStore.type-filter == t.key;
@@ -291,8 +291,8 @@ export component OneDriveView inherits Rectangle {
                     SearchBox { clip-placeholder: true;
                         width: root.narrow ? 160px : 260px;
                         y: 6px;
-                        placeholder: "Filter by name or person";
-                        label: "Filter by name or person";
+                        placeholder: @tr("Filter by name or person");
+                        label: @tr("Filter by name or person");
                         text <=> DriveStore.filter;
                         edited(t) => { DriveStore.command("filter", t); }
                     }
@@ -304,8 +304,8 @@ export component OneDriveView inherits Rectangle {
                 min-width: 0px;
                 clip: true;
                 accessible-role: groupbox;
-                accessible-label: "For you";
-                Text { x: 16px; y: 2px; text: "For you"; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; }
+                accessible-label: @tr("For you");
+                Text { x: 16px; y: 2px; text: @tr("For you"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; }
                 Flickable {
                     y: 22px;
                     height: parent.height - 22px;
@@ -331,33 +331,33 @@ export component OneDriveView inherits Rectangle {
                         horizontal-stretch: 1;
                         min-width: 80px;
                         accessible-role: button;
-                        accessible-label: "Sort by Name";
-                        Text { x: 0px; width: parent.width; text: "Name" + (DriveStore.sort == "name" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: left; }
+                        accessible-label: @tr("Sort by Name");
+                        Text { x: 0px; width: parent.width; text: @tr("Name") + (DriveStore.sort == "name" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: left; }
                         TouchArea { mouse-cursor: pointer; clicked => { DriveStore.command("sort", "name"); } }
                     }
                     if DriveStore.col-modified: Rectangle {
                         width: DriveLook.col-modified;
                         accessible-role: button;
-                        accessible-label: "Sort by Modified";
-                        Text { x: 0px; width: parent.width; text: (DriveStore.section == "bin" ? "Deleted" : (DriveStore.section == "shared-by" ? "Shared" : "Modified")) + (DriveStore.sort == "modified" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: left; }
+                        accessible-label: @tr("Sort by Modified");
+                        Text { x: 0px; width: parent.width; text: (DriveStore.section == "bin" ? @tr("Deleted") : (DriveStore.section == "shared-by" ? @tr("Shared") : @tr("Modified"))) + (DriveStore.sort == "modified" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: left; }
                         TouchArea { mouse-cursor: pointer; clicked => { DriveStore.command("sort", "modified"); } }
                     }
                     if DriveStore.col-modified-by: Rectangle {
                         width: DriveLook.col-modified-by;
                         accessible-role: button;
-                        accessible-label: "Sort by Modified by";
-                        Text { x: 0px; width: parent.width; text: (DriveStore.section == "bin" ? "Deleted by" : "Modified by") + (DriveStore.sort == "modified-by" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: left; }
+                        accessible-label: @tr("Sort by Modified by");
+                        Text { x: 0px; width: parent.width; text: (DriveStore.section == "bin" ? @tr("Deleted by") : @tr("Modified by")) + (DriveStore.sort == "modified-by" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: left; }
                         TouchArea { mouse-cursor: pointer; clicked => { DriveStore.command("sort", "modified-by"); } }
                     }
                     if DriveStore.col-size: Rectangle {
                         width: DriveLook.col-size;
                         accessible-role: button;
-                        accessible-label: "Sort by Size";
-                        Text { x: 0px; width: parent.width; text: "Size" + (DriveStore.sort == "size" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: left; }
+                        accessible-label: @tr("Sort by Size");
+                        Text { x: 0px; width: parent.width; text: @tr("Size") + (DriveStore.sort == "size" ? (DriveStore.ascending ? " ↑" : " ↓") : ""); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: left; }
                         TouchArea { mouse-cursor: pointer; clicked => { DriveStore.command("sort", "size"); } }
                     }
-                    if DriveStore.col-location: Text { text: "Location"; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; width: DriveLook.col-location; vertical-alignment: center; horizontal-alignment: left; }
-                    if DriveStore.col-activity: Text { text: "Activity"; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; width: DriveLook.col-activity; vertical-alignment: center; horizontal-alignment: left; }
+                    if DriveStore.col-location: Text { text: @tr("Location"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; width: DriveLook.col-location; vertical-alignment: center; horizontal-alignment: left; }
+                    if DriveStore.col-activity: Text { text: @tr("Activity"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; font-weight: 600; width: DriveLook.col-activity; vertical-alignment: center; horizontal-alignment: left; }
                 }
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
             }
@@ -394,9 +394,9 @@ export component OneDriveView inherits Rectangle {
                         favorite => { DriveStore.command("favorite", r.id); }
                     }
                 }
-                if DriveStore.loading && DriveStore.rows.length == 0: SkeletonList { y: 8px; count: 9; avatar: 28px; row-height: 44px; label: "Loading..."; }
+                if DriveStore.loading && DriveStore.rows.length == 0: SkeletonList { y: 8px; count: 9; avatar: 28px; row-height: 44px; label: @tr("Loading..."); }
                 if !DriveStore.loading && DriveStore.rows.length == 0: Text {
-                    text: DriveStore.filter != "" ? "No files match the filter" : (root.bin ? "The recycle bin is empty" : "Nothing here yet");
+                    text: DriveStore.filter != "" ? @tr("No files match the filter") : (root.bin ? @tr("The recycle bin is empty") : @tr("Nothing here yet"));
                     color: Theme.fg-subtle;
                     font-size: 14px * Theme.font-scale;
                     horizontal-alignment: center;
@@ -412,22 +412,22 @@ export component OneDriveView inherits Rectangle {
                     padding-right: 16px;
                     spacing: 12px;
                     Text {
-                        text: DriveStore.status != "" ? DriveStore.status : DriveStore.item-count + " item" + (DriveStore.item-count == 1 ? "" : "s");
+                        text: DriveStore.status != "" ? DriveStore.status : (DriveStore.item-count == 1 ? @tr("1 item") : @tr("{} items", DriveStore.item-count));
                         color: DriveStore.status != "" ? Theme.warning : Theme.fg-muted;
                         font-size: 12px * Theme.font-scale;
                         vertical-alignment: center;
                         overflow: elide;
                         accessible-role: text;
-                        accessible-label: "Status " + self.text;
+                        accessible-label: @tr("Status {}", self.text);
                         horizontal-stretch: 1;
                     }
                     if DriveStore.more: Text {
-                        text: "Load more";
+                        text: @tr("Load more");
                         color: Theme.accent;
                         font-size: 12px * Theme.font-scale;
                         vertical-alignment: center;
                         accessible-role: button;
-                        accessible-label: "Load more";
+                        accessible-label: @tr("Load more");
                         TouchArea { mouse-cursor: pointer; clicked => { DriveStore.command("load-more", ""); } }
                     }
                 }
@@ -452,49 +452,49 @@ export component OneDriveView inherits Rectangle {
             TouchArea { }
             items := VerticalLayout {
                 padding: 6px;
-                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: "Folder"; icon: @image-url("../icons/folder.svg"); clicked => { root.ask-name("new-folder", "New folder", "Untitled folder"); } }
-                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: "Word document"; icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "word"); root.menu = ""; } }
-                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: "Excel workbook"; icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "excel"); root.menu = ""; } }
-                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: "PowerPoint presentation"; icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "powerpoint"); root.menu = ""; } }
-                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: "Visio drawing"; icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "visio"); root.menu = ""; } }
-                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: "OneNote notebook"; icon: @image-url("../icons/file.svg"); clicked => { root.ask-name("new-notebook", "New OneNote notebook", "Untitled notebook"); } }
-                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: "Forms survey"; icon: @image-url("../icons/link.svg"); clicked => { root.run("new-forms"); } }
-                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: "Link"; icon: @image-url("../icons/link.svg"); clicked => { root.ask-link(); } }
-                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: "Markdown document"; icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "markdown"); root.menu = ""; } }
-                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: "Text document"; icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "text"); root.menu = ""; } }
-                if root.menu == "upload": MenuItem { variant: MenuItemVariant.drive; label: "Files upload"; icon: @image-url("../icons/upload.svg"); clicked => { root.run("upload-files"); } }
-                if root.menu == "upload": MenuItem { variant: MenuItemVariant.drive; label: "Folder upload"; icon: @image-url("../icons/folder.svg"); clicked => { root.run("upload-folder"); } }
-                if root.menu == "open" || (root.menu == "more" && root.menu-full): MenuItem { variant: MenuItemVariant.drive; label: "Open in IronTeams"; icon: @image-url("../icons/open.svg"); clicked => { root.run("open-ironteams"); } }
-                if root.menu == "open" || (root.menu == "more" && root.menu-full): MenuItem { variant: MenuItemVariant.drive; label: "Open in browser"; icon: @image-url("../icons/link.svg"); clicked => { root.run("open-browser"); } }
-                if root.menu == "open" || (root.menu == "more" && root.menu-full): MenuItem { variant: MenuItemVariant.drive; label: "Open in desktop app"; icon: @image-url("../icons/file.svg"); clicked => { root.run("open-desktop"); } }
-                if root.menu == "open" || root.menu == "more": MenuItem { variant: MenuItemVariant.drive; label: "Open location"; icon: @image-url("../icons/folder.svg"); clicked => { root.run("open-location"); } }
-                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: "Share"; icon: @image-url("../icons/share.svg"); clicked => { root.run("share"); } }
-                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: "Copy link"; icon: @image-url("../icons/link.svg"); clicked => { root.run("copy-link"); } }
-                if root.menu == "more" && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: "Add shortcut"; icon: @image-url("../icons/shortcut.svg"); clicked => { root.run("shortcut"); } }
-                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: "Rename"; icon: @image-url("../icons/rename.svg"); enabled: root.one; clicked => { root.ask-name("rename", "Rename", DriveStore.sel-name); } }
-                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: "Move to"; icon: @image-url("../icons/move.svg"); clicked => { root.run("move-to"); } }
-                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: "Copy to"; icon: @image-url("../icons/copy.svg"); clicked => { root.run("copy-to"); } }
-                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: "Download"; icon: @image-url("../icons/download.svg"); clicked => { root.run("download"); } }
-                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: "Delete"; icon: @image-url("../icons/trash.svg"); danger: true; clicked => { root.run("delete"); } }
-                if root.menu == "more": MenuItem { variant: MenuItemVariant.drive; label: "Version history"; icon: @image-url("../icons/history.svg"); enabled: root.one; clicked => { root.run("versions"); } }
-                if root.menu == "more": MenuItem { variant: MenuItemVariant.drive; label: "Details"; icon: @image-url("../icons/info.svg"); enabled: root.one; clicked => { root.run("details"); } }
-                if root.menu == "sort": VerticalLayout { for k in [{key: "name", label: "Name"}, {key: "modified", label: "Modified"}, {key: "modified-by", label: "Modified by"}, {key: "size", label: "Size"}]: MenuItem { variant: MenuItemVariant.drive;
-                    label: "Sort by " + k.label + (DriveStore.sort == k.key ? (DriveStore.ascending ? " (ascending)" : " (descending)") : "");
+                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: @tr("Folder"); icon: @image-url("../icons/folder.svg"); clicked => { root.ask-name("new-folder", @tr("New folder"), @tr("Untitled folder")); } }
+                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: @tr("Word document"); icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "word"); root.menu = ""; } }
+                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: @tr("Excel workbook"); icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "excel"); root.menu = ""; } }
+                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: @tr("PowerPoint presentation"); icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "powerpoint"); root.menu = ""; } }
+                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: @tr("Visio drawing"); icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "visio"); root.menu = ""; } }
+                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: @tr("OneNote notebook"); icon: @image-url("../icons/file.svg"); clicked => { root.ask-name("new-notebook", @tr("New OneNote notebook"), @tr("Untitled notebook")); } }
+                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: @tr("Forms survey"); icon: @image-url("../icons/link.svg"); clicked => { root.run("new-forms"); } }
+                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: @tr("Link"); icon: @image-url("../icons/link.svg"); clicked => { root.ask-link(); } }
+                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: @tr("Markdown document"); icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "markdown"); root.menu = ""; } }
+                if root.menu == "new": MenuItem { variant: MenuItemVariant.drive; label: @tr("Text document"); icon: @image-url("../icons/file.svg"); clicked => { DriveStore.command("new-doc", "text"); root.menu = ""; } }
+                if root.menu == "upload": MenuItem { variant: MenuItemVariant.drive; label: @tr("Files upload"); icon: @image-url("../icons/upload.svg"); clicked => { root.run("upload-files"); } }
+                if root.menu == "upload": MenuItem { variant: MenuItemVariant.drive; label: @tr("Folder upload"); icon: @image-url("../icons/folder.svg"); clicked => { root.run("upload-folder"); } }
+                if root.menu == "open" || (root.menu == "more" && root.menu-full): MenuItem { variant: MenuItemVariant.drive; label: @tr("Open in IronTeams"); icon: @image-url("../icons/open.svg"); clicked => { root.run("open-ironteams"); } }
+                if root.menu == "open" || (root.menu == "more" && root.menu-full): MenuItem { variant: MenuItemVariant.drive; label: @tr("Open in browser"); icon: @image-url("../icons/link.svg"); clicked => { root.run("open-browser"); } }
+                if root.menu == "open" || (root.menu == "more" && root.menu-full): MenuItem { variant: MenuItemVariant.drive; label: @tr("Open in desktop app"); icon: @image-url("../icons/file.svg"); clicked => { root.run("open-desktop"); } }
+                if root.menu == "open" || root.menu == "more": MenuItem { variant: MenuItemVariant.drive; label: @tr("Open location"); icon: @image-url("../icons/folder.svg"); clicked => { root.run("open-location"); } }
+                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: @tr("Share"); icon: @image-url("../icons/share.svg"); clicked => { root.run("share"); } }
+                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: @tr("Copy link"); icon: @image-url("../icons/link.svg"); clicked => { root.run("copy-link"); } }
+                if root.menu == "more" && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: @tr("Add shortcut"); icon: @image-url("../icons/shortcut.svg"); clicked => { root.run("shortcut"); } }
+                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: @tr("Rename"); icon: @image-url("../icons/rename.svg"); enabled: root.one; clicked => { root.ask-name("rename", @tr("Rename"), DriveStore.sel-name); } }
+                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: @tr("Move to"); icon: @image-url("../icons/move.svg"); clicked => { root.run("move-to"); } }
+                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: @tr("Copy to"); icon: @image-url("../icons/copy.svg"); clicked => { root.run("copy-to"); } }
+                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: @tr("Download"); icon: @image-url("../icons/download.svg"); clicked => { root.run("download"); } }
+                if root.menu == "more" && root.menu-full && !root.bin: MenuItem { variant: MenuItemVariant.drive; label: @tr("Delete"); icon: @image-url("../icons/trash.svg"); danger: true; clicked => { root.run("delete"); } }
+                if root.menu == "more": MenuItem { variant: MenuItemVariant.drive; label: @tr("Version history"); icon: @image-url("../icons/history.svg"); enabled: root.one; clicked => { root.run("versions"); } }
+                if root.menu == "more": MenuItem { variant: MenuItemVariant.drive; label: @tr("Details"); icon: @image-url("../icons/info.svg"); enabled: root.one; clicked => { root.run("details"); } }
+                if root.menu == "sort": VerticalLayout { for k in [{key: "name", label: @tr("Name")}, {key: "modified", label: @tr("Modified")}, {key: "modified-by", label: @tr("Modified by")}, {key: "size", label: @tr("Size")}]: MenuItem { variant: MenuItemVariant.drive;
+                    label: DriveStore.sort == k.key ? (DriveStore.ascending ? @tr("Sort by {} (ascending)", k.label) : @tr("Sort by {} (descending)", k.label)) : @tr("Sort by {}", k.label);
                     icon: @image-url("../icons/sort.svg");
                     checked: DriveStore.sort == k.key;
                     clicked => { DriveStore.command("sort", k.key); root.menu = ""; }
                 } }
-                if root.menu == "group": VerticalLayout { for k in [{key: "none", label: "None"}, {key: "name", label: "Name"}, {key: "modified", label: "Modified"}, {key: "modified-by", label: "Modified by"}, {key: "size", label: "Size"}]: MenuItem { variant: MenuItemVariant.drive;
-                    label: "Group by " + k.label;
+                if root.menu == "group": VerticalLayout { for k in [{key: "none", label: @tr("None")}, {key: "name", label: @tr("Name")}, {key: "modified", label: @tr("Modified")}, {key: "modified-by", label: @tr("Modified by")}, {key: "size", label: @tr("Size")}]: MenuItem { variant: MenuItemVariant.drive;
+                    label: @tr("Group by {}", k.label);
                     icon: @image-url("../icons/list.svg");
                     checked: DriveStore.group == k.key;
                     clicked => { DriveStore.command("group", k.key); root.menu = ""; }
                 } }
-                if root.menu == "columns": MenuItem { variant: MenuItemVariant.drive; label: "Modified"; icon: @image-url("../icons/columns.svg"); checked: DriveStore.col-modified; clicked => { DriveStore.command("column", "modified"); } }
-                if root.menu == "columns": MenuItem { variant: MenuItemVariant.drive; label: "Modified by"; icon: @image-url("../icons/columns.svg"); checked: DriveStore.col-modified-by; clicked => { DriveStore.command("column", "modified-by"); } }
-                if root.menu == "columns": MenuItem { variant: MenuItemVariant.drive; label: "Size"; icon: @image-url("../icons/columns.svg"); checked: DriveStore.col-size; clicked => { DriveStore.command("column", "size"); } }
-                if root.menu == "columns": MenuItem { variant: MenuItemVariant.drive; label: "Location"; icon: @image-url("../icons/columns.svg"); checked: DriveStore.col-location; clicked => { DriveStore.command("column", "location"); } }
-                if root.menu == "columns": MenuItem { variant: MenuItemVariant.drive; label: "Activity"; icon: @image-url("../icons/columns.svg"); checked: DriveStore.col-activity; clicked => { DriveStore.command("column", "activity"); } }
+                if root.menu == "columns": MenuItem { variant: MenuItemVariant.drive; label: @tr("Modified"); icon: @image-url("../icons/columns.svg"); checked: DriveStore.col-modified; clicked => { DriveStore.command("column", "modified"); } }
+                if root.menu == "columns": MenuItem { variant: MenuItemVariant.drive; label: @tr("Modified by"); icon: @image-url("../icons/columns.svg"); checked: DriveStore.col-modified-by; clicked => { DriveStore.command("column", "modified-by"); } }
+                if root.menu == "columns": MenuItem { variant: MenuItemVariant.drive; label: @tr("Size"); icon: @image-url("../icons/columns.svg"); checked: DriveStore.col-size; clicked => { DriveStore.command("column", "size"); } }
+                if root.menu == "columns": MenuItem { variant: MenuItemVariant.drive; label: @tr("Location"); icon: @image-url("../icons/columns.svg"); checked: DriveStore.col-location; clicked => { DriveStore.command("column", "location"); } }
+                if root.menu == "columns": MenuItem { variant: MenuItemVariant.drive; label: @tr("Activity"); icon: @image-url("../icons/columns.svg"); checked: DriveStore.col-activity; clicked => { DriveStore.command("column", "activity"); } }
             }
         }
     }
@@ -583,19 +583,19 @@ export component OneDriveView inherits Rectangle {
             }
         }
         if DriveStore.dialog == "confirm": DialogFrame {
-            title: "Delete forever?";
+            title: @tr("Delete forever?");
             x: (parent.width - self.width) / 2;
             y: max(8px, (parent.height - self.height) / 2 - 60px);
             height: 150px;
             close => { root.close-dialog(); }
-            Text { text: "This removes " + DriveStore.sel-count + " item" + (DriveStore.sel-count == 1 ? "" : "s") + " for good. You cannot get them back."; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+            Text { text: DriveStore.sel-count == 1 ? @tr("This removes 1 item for good. You cannot get it back.") : @tr("This removes {} items for good. You cannot get them back.", DriveStore.sel-count); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
             HorizontalLayout {
                 height: 34px;
                 spacing: 8px;
                 alignment: end;
-                Button { variant: ButtonVariant.flat; label: "Cancel"; clicked => { root.close-dialog(); } }
+                Button { variant: ButtonVariant.flat; label: @tr("Cancel"); clicked => { root.close-dialog(); } }
                 Button { variant: ButtonVariant.flat;
-                    label: "Yes, delete forever";
+                    label: @tr("Yes, delete forever");
                     danger: true;
                     clicked => {
                         DriveStore.dialog = "";
@@ -613,7 +613,7 @@ export component OneDriveView inherits Rectangle {
             crumbs: DriveStore.picker-crumbs;
             loading: DriveStore.picker-loading;
             can-choose: DriveStore.picker-can-choose;
-            choose-label: DriveStore.picker-folders-only ? "Choose this folder" : "Select";
+            choose-label: DriveStore.picker-folders-only ? @tr("Choose this folder") : @tr("Select");
             open(id) => { DriveStore.command("pick-open", id); }
             crumb(i) => { DriveStore.command("pick-crumb", "" + i); }
             pick(id) => { DriveStore.command("pick-select", id); }
@@ -626,7 +626,7 @@ export component OneDriveView inherits Rectangle {
             close => { root.close-dialog(); }
         }
         if DriveStore.dialog == "versions": DialogFrame {
-            title: "Version history: " + DriveStore.versions-name;
+            title: @tr("Version history: {}", DriveStore.versions-name);
             dialog-width: 520px;
             x: (parent.width - self.width) / 2;
             y: max(8px, (parent.height - self.height) / 2 - 40px);
@@ -639,21 +639,21 @@ export component OneDriveView inherits Rectangle {
                     for v in DriveStore.versions: Rectangle {
                         height: 44px;
                         accessible-role: list-item;
-                        accessible-label: "Version " + v.id;
-                        accessible-description: v.when + ", " + v.by + ", " + v.size;
+                        accessible-label: @tr("Version {}", v.id);
+                        accessible-description: @tr("{}, {}, {}", v.when, v.by, v.size);
                         HorizontalLayout {
                             padding-left: 6px;
                             spacing: 10px;
                             VerticalLayout {
                                 alignment: center;
                                 horizontal-stretch: 1;
-                                Text { text: v.when + (v.current ? " (current)" : ""); color: Theme.fg; font-size: 13px * Theme.font-scale; }
+                                Text { text: v.current ? @tr("{} (current)", v.when) : v.when; color: Theme.fg; font-size: 13px * Theme.font-scale; }
                                 Text { text: v.by + " · " + v.size; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; }
                             }
-                            if !v.current: Button { variant: ButtonVariant.flat; y: 5px; label: "Restore " + v.id; clicked => { DriveStore.command("version-restore", v.id); DriveStore.dialog = ""; } }
+                            if !v.current: Button { variant: ButtonVariant.flat; y: 5px; label: @tr("Restore {}", v.id); clicked => { DriveStore.command("version-restore", v.id); DriveStore.dialog = ""; } }
                         }
                     }
-                    if DriveStore.versions.length == 0: Text { text: "No earlier versions."; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
+                    if DriveStore.versions.length == 0: Text { text: @tr("No earlier versions."); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
                 }
             }
         }
@@ -680,7 +680,7 @@ export component OneDriveView inherits Rectangle {
             HorizontalLayout {
                 height: 34px;
                 alignment: end;
-                Button { variant: ButtonVariant.flat; label: "Close"; clicked => { root.close-dialog(); } }
+                Button { variant: ButtonVariant.flat; label: @tr("Close"); clicked => { root.close-dialog(); } }
             }
         }
         if DriveStore.dialog == "preview": DialogFrame {
@@ -715,7 +715,7 @@ export component OneDriveView inherits Rectangle {
                         font-family: Theme.font-code;
                         wrap: word-wrap;
                         accessible-role: text;
-                        accessible-label: "File content";
+                        accessible-label: @tr("File content");
                     }
                 }
                 if DriveStore.preview-kind == "markdown": Flickable {
@@ -730,7 +730,7 @@ export component OneDriveView inherits Rectangle {
                         link-color: Theme.accent;
                         selectable: true;
                         accessible-role: text;
-                        accessible-label: "File content";
+                        accessible-label: @tr("File content");
                     }
                 }
             }
@@ -739,18 +739,18 @@ export component OneDriveView inherits Rectangle {
                 spacing: 8px;
                 alignment: end;
                 if DriveStore.preview-kind == "pages": Text {
-                    text: "Page " + DriveStore.preview-page + " of " + DriveStore.preview-pages;
+                    text: @tr("Page {} of {}", DriveStore.preview-page, DriveStore.preview-pages);
                     color: Theme.fg-muted;
                     font-size: 13px * Theme.font-scale;
                     vertical-alignment: center;
                     accessible-role: text;
-                    accessible-label: "Page " + DriveStore.preview-page + " of " + DriveStore.preview-pages;
+                    accessible-label: @tr("Page {} of {}", DriveStore.preview-page, DriveStore.preview-pages);
                 }
-                if DriveStore.preview-kind == "pages": Button { variant: ButtonVariant.flat; label: "Previous page"; enabled: DriveStore.preview-page > 1; clicked => { DriveStore.command("preview-page", "prev"); } }
-                if DriveStore.preview-kind == "pages": Button { variant: ButtonVariant.flat; label: "Next page"; enabled: DriveStore.preview-page < DriveStore.preview-pages; clicked => { DriveStore.command("preview-page", "next"); } }
-                Button { variant: ButtonVariant.flat; label: "Open in browser"; clicked => { DriveStore.command("open-browser", ""); } }
-                Button { variant: ButtonVariant.flat; label: "Download"; clicked => { DriveStore.command("download", ""); } }
-                Button { variant: ButtonVariant.flat; label: "Close"; primary: true; clicked => { root.close-dialog(); } }
+                if DriveStore.preview-kind == "pages": Button { variant: ButtonVariant.flat; label: @tr("Previous page"); enabled: DriveStore.preview-page > 1; clicked => { DriveStore.command("preview-page", "prev"); } }
+                if DriveStore.preview-kind == "pages": Button { variant: ButtonVariant.flat; label: @tr("Next page"); enabled: DriveStore.preview-page < DriveStore.preview-pages; clicked => { DriveStore.command("preview-page", "next"); } }
+                Button { variant: ButtonVariant.flat; label: @tr("Open in browser"); clicked => { DriveStore.command("open-browser", ""); } }
+                Button { variant: ButtonVariant.flat; label: @tr("Download"); clicked => { DriveStore.command("download", ""); } }
+                Button { variant: ButtonVariant.flat; label: @tr("Close"); primary: true; clicked => { root.close-dialog(); } }
             }
         }
     }
