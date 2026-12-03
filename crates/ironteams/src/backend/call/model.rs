@@ -39,6 +39,8 @@ pub struct CallModel {
     pub control_name: String,
     pub recording: bool,
     pub transcribing: bool,
+    /// The meeting is locked: nobody new can join ([`Event::Locked`]).
+    pub locked: bool,
     /// Live captions are on (asked for, and not refused).
     pub captions: bool,
     /// The latest captions, oldest first.

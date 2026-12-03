@@ -204,11 +204,77 @@ export component TopBar inherits Rectangle {
                 clicked => { CallStore.menu = CallStore.menu == "share" ? "" : "share"; }
             }
         }
-        Button { c: root.c; variant: ButtonVariant.call;
-            icon: @image-url("../icons/call-end.svg");
+        HorizontalLayout {
+            Button { c: root.c; variant: ButtonVariant.call;
+                icon: @image-url("../icons/call-end.svg");
+                label: "Leave";
+                danger: true;
+                clicked => { CallStore.command("leave", ""); }
+            }
+            // An organizer may also end the meeting for everyone (the Leave menu).
+            if CallStore.can-organize: Button { c: root.c; variant: ButtonVariant.call;
+                width: 22px;
+                icon: @image-url("../icons/chevron-down.svg");
+                label: "";
+                danger: true;
+                tip: "Leave or end the meeting";
+                active: CallStore.menu == "leave";
+                accessible-label: "Leave options";
+                clicked => { CallStore.menu = CallStore.menu == "leave" ? "" : "leave"; }
+            }
+        }
+    }
+}
+
+// The Leave chevron's menu, an organizer's: Leave, or End meeting, which asks once more before
+// it ends the meeting for everyone.
+export component LeaveMenu inherits Rectangle {
+    in property <Tokens> c: Theme.call;
+    property <bool> confirm: false;
+    width: 260px;
+    height: card.preferred-height;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: root.c.border;
+    background: root.c.surface;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: Fixed.black-80;
+    accessible-role: list;
+    accessible-label: "Leave options";
+    card := VerticalLayout {
+        padding: 6px;
+        spacing: 2px;
+        if !root.confirm: MenuItem { c: root.c; variant: MenuItemVariant.share;
             label: "Leave";
+            clicked => {
+                CallStore.menu = "";
+                CallStore.command("leave", "");
+            }
+        }
+        if !root.confirm: MenuItem { c: root.c; variant: MenuItemVariant.share;
+            label: "End meeting";
             danger: true;
-            clicked => { CallStore.command("leave", ""); }
+            clicked => { root.confirm = true; }
+        }
+        if root.confirm: Text {
+            text: "End the meeting for everyone? Everyone in it will be removed.";
+            color: root.c.fg;
+            font-size: 12px * Theme.font-scale;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+        if root.confirm: MenuItem { c: root.c; variant: MenuItemVariant.share;
+            label: "End meeting for everyone";
+            danger: true;
+            clicked => {
+                CallStore.menu = "";
+                CallStore.command("mod-end", "");
+            }
+        }
+        if root.confirm: MenuItem { c: root.c; variant: MenuItemVariant.share;
+            label: "Cancel";
+            clicked => { CallStore.menu = ""; }
         }
     }
 }

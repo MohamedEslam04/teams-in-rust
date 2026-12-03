@@ -144,6 +144,9 @@ fn set(w: &AppWindow, d: CallData, photos: HashMap<String, Pixels>) {
     s.set_sound_off(d.sound_off);
     s.set_other_device(d.other_device);
     s.set_can_admit(d.can_admit);
+    s.set_can_moderate(d.can_moderate);
+    s.set_can_organize(d.can_organize);
+    s.set_locked(d.locked);
     let images = photo_images(&photos);
     // Every tile and People row shows its person's live reaction.
     let live = live_reactions(&d.reactions);
@@ -349,6 +352,7 @@ fn call_person(p: Person, images: &HashMap<String, Image>, video: bool) -> CallP
         muted: p.muted,
         held: p.held,
         hand: p.hand,
+        spotlight: p.spotlight,
         reaction: SharedString::new(),
         reaction_name: SharedString::new(),
         lobby: p.lobby,

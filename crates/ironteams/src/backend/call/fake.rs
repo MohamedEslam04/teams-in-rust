@@ -177,6 +177,10 @@ impl CallHandle for FakeHandle {
             Control::Transfer { mri, .. } => format!("transfer {mri}"),
             Control::Admit { mri, .. } => format!("admit {mri}"),
             Control::AdmitAll => "admit all".into(),
+            Control::Moderate(a) => match a.target() {
+                Some(mri) => format!("{} {mri}", a.action()),
+                None => a.action().into(),
+            },
             Control::Remote(a) => format!("control {a:?}"),
             Control::Leave => "leave".into(),
         };
@@ -193,8 +197,14 @@ impl CallHandle for FakeHandle {
                 _ => {}
             }
         }
-        if c == Control::Leave {
-            self.sink.send(Event::Ended(YOU_LEFT_MEETING.into()));
+        match c {
+            Control::Leave => self.sink.send(Event::Ended(YOU_LEFT_MEETING.into())),
+            // The service would say so in a conversation update, and end the call for everyone.
+            Control::Moderate(Moderate::Lock(on)) => self.sink.send(Event::Locked(on)),
+            Control::Moderate(Moderate::EndForAll) => {
+                self.sink.send(Event::Ended(YOU_ENDED_MEETING.into()))
+            }
+            _ => {}
         }
     }
 }

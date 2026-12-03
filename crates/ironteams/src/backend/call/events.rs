@@ -25,6 +25,9 @@ pub enum Event {
     /// Our hand (raised elsewhere, or lowered by an organizer).
     #[cfg(any(test, feature = "calls"))]
     Hand(bool),
+    /// The meeting is locked (nobody new can join) or not: after our Lock or Unlock, or as a
+    /// conversation update says.
+    Locked(bool),
     /// Someone's live reaction (a wire name of [`REACTIONS`]).
     #[cfg(any(test, feature = "calls"))]
     Reaction {
@@ -109,6 +112,8 @@ pub enum Control {
     },
     /// Let everyone in the lobby in.
     AdmitAll,
+    /// An organizer or presenter control ([`Moderate`]).
+    Moderate(Moderate),
     /// Turn the camera on (the Camera portal may ask) or off.
     Camera(bool),
     /// Remote control of a shared screen (on by default; `IRONTEAMS_REMOTE_CONTROL=0` turns it off).

@@ -269,8 +269,10 @@ component TileMenuRow inherits Rectangle {
 }
 
 // What a tile's "…" button opens, as Teams: Mute participant, Pin for me (Unpin while pinned),
-// Spotlight for everyone. Mute and Spotlight stay disabled: the calling crate has no request for
-// them yet (see `signaling/controls.rs`). Our own tile only offers Pin. No Report: no API.
+// Spotlight for everyone (Stop spotlighting), Lower hand, Make a presenter / attendee and Remove
+// from meeting. Only a presenter or organizer sees the controls (an organizer also the roles);
+// everyone else, and our own tile, only Pin. Remove asks to be clicked again. No Report: no API.
+// The stage sizes it from the same conditions (`menu-rows`).
 component TileMenu inherits Rectangle {
     in property <Tokens> c: Theme.call;
     in property <CallPerson> p;
@@ -279,11 +281,19 @@ component TileMenu inherits Rectangle {
     property <bool> keys: false;
     property <bool> pinned: root.p.id != "" && CallStore.pinned == root.p.id;
     property <bool> can-pin: root.pinned || root.p.id != "";
+    property <bool> moderate: CallStore.can-moderate && !root.p.me && root.p.id != "";
+    property <bool> organize: root.moderate && CallStore.can-organize && root.p.role != "organizer";
+    // Remove was clicked once: the next click removes.
+    property <bool> confirm-remove: false;
     function pin() {
         if root.can-pin {
             CallStore.pin(root.pinned ? "" : root.p.id);
             root.close();
         }
+    }
+    function send(name: string) {
+        CallStore.command(name, root.p.id);
+        root.close();
     }
     border-radius: 8px;
     border-width: 1px;
@@ -312,12 +322,13 @@ component TileMenu inherits Rectangle {
         }
         VerticalLayout {
             padding: 4px;
-            if !root.p.me: TileMenuRow {
+            if root.moderate: TileMenuRow {
                 c: root.c;
                 icon: @image-url("../icons/mic-off.svg");
                 label: @tr("Mute participant");
-                why: @tr("Not available yet");
-                enabled: false;
+                why: root.p.muted ? @tr("Already muted") : "";
+                enabled: !root.p.muted;
+                activated => { root.send("mod-mute"); }
             }
             TileMenuRow {
                 c: root.c;
@@ -327,12 +338,36 @@ component TileMenu inherits Rectangle {
                 ring: root.keys && scope.has-focus;
                 activated => { root.pin(); }
             }
-            if !root.p.me: TileMenuRow {
+            if root.moderate: TileMenuRow {
                 c: root.c;
                 icon: @image-url("../icons/star.svg");
-                label: @tr("Spotlight for everyone");
-                why: @tr("Not available yet");
-                enabled: false;
+                label: root.p.spotlight ? @tr("Stop spotlighting") : @tr("Spotlight for everyone");
+                activated => { root.send(root.p.spotlight ? "mod-stop-spotlight" : "mod-spotlight"); }
+            }
+            if root.moderate && root.p.hand: TileMenuRow {
+                c: root.c;
+                icon: @image-url("../icons/hand.svg");
+                label: @tr("Lower hand");
+                activated => { root.send("mod-lower-hand"); }
+            }
+            if root.organize: TileMenuRow {
+                c: root.c;
+                icon: @image-url("../icons/people.svg");
+                label: root.p.role == "presenter" ? @tr("Make an attendee") : @tr("Make a presenter");
+                activated => { root.send(root.p.role == "presenter" ? "mod-attendee" : "mod-presenter"); }
+            }
+            if root.moderate: TileMenuRow {
+                c: root.c;
+                icon: @image-url("../icons/trash.svg");
+                label: root.confirm-remove ? @tr("Click again to remove") : @tr("Remove from meeting");
+                why: root.confirm-remove ? @tr("Removes {} from the meeting", root.p.name) : "";
+                activated => {
+                    if root.confirm-remove {
+                        root.send("mod-remove");
+                    } else {
+                        root.confirm-remove = true;
+                    }
+                }
             }
         }
     }
@@ -675,8 +710,13 @@ export component Stage inherits Rectangle {
     property <length> anchor-x;
     property <length> anchor-y;
     property <length> menu-w: 240px;
-    // Rows of 36px (TileMenuRow) in 4px of padding.
-    property <length> menu-h: (root.menu-p.me ? 1 : 3) * 36px + 8px;
+    // Rows of 36px (TileMenuRow) in 4px of padding: Pin, and for a presenter or organizer Mute,
+    // Spotlight and Remove, Lower hand while the hand is up, and an organizer's role change (as
+    // `TileMenu` shows them).
+    property <bool> menu-mod: CallStore.can-moderate && !root.menu-p.me && root.menu-p.id != "";
+    property <int> menu-rows: 1 + (root.menu-mod ? 3 : 0) + (root.menu-mod && root.menu-p.hand ? 1 : 0)
+        + (root.menu-mod && CallStore.can-organize && root.menu-p.role != "organizer" ? 1 : 0);
+    property <length> menu-h: root.menu-rows * 36px + 8px;
     property <length> menu-x: max(8px, min(root.anchor-x, root.width - root.menu-w - 8px));
     property <length> menu-y: root.anchor-y + 28px + root.menu-h > root.height - 8px
         ? max(8px, root.anchor-y - root.menu-h - 4px)

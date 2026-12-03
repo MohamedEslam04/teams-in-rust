@@ -167,6 +167,7 @@ pub(super) fn people(
             muted: p.muted(),
             held: p.held && p.mri != me,
             hand: p.hand.is_some(),
+            spotlight: p.spotlight.is_some(),
             lobby: p.presence == Presence::Lobby,
             me: p.mri == me,
             elsewhere: p.devices() > 1,

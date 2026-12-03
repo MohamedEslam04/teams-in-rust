@@ -79,6 +79,15 @@ component PersonRow inherits Rectangle {
             tint: root.c.accent;
             y: 12px;
         }
+        // A presenter or organizer may turn a person in the lobby away.
+        if root.p.lobby && CallStore.can-moderate: VerticalLayout {
+            alignment: center;
+            Button { c: root.c; variant: ButtonVariant.toolbar;
+                accessible-label: "Deny " + CallStore.tagged-name(root.p);
+                label: "Deny";
+                clicked => { CallStore.command("mod-deny", root.p.id); }
+            }
+        }
         if root.p.lobby && CallStore.can-admit: VerticalLayout {
             alignment: center;
             Button { c: root.c; variant: ButtonVariant.solid;
@@ -233,7 +242,8 @@ export component PeopleSearch inherits VerticalLayout {
 }
 
 // Teams' Participants panel: one search box (it filters the sections below it and finds people
-// to invite), Share invite, and the sections: who is in the meeting (and the lobby), who else was
+// to invite), Share invite, a presenter's or organizer's Mute all and Lower all hands (and an
+// organizer's Lock), and the sections: who is in the meeting (and the lobby), who else was
 // invited, and who is only in the meeting chat. Each section folds under its header.
 export component PeoplePanel inherits Rectangle {
     in property <Tokens> c: Theme.call;
@@ -278,6 +288,34 @@ export component PeoplePanel inherits Rectangle {
                 root.copied = true;
                 CallStore.command("share-invite", "");
             }
+        }
+        if CallStore.can-moderate: HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            Button { c: root.c; variant: ButtonVariant.toolbar;
+                label: "Mute all";
+                clicked => { CallStore.command("mod-mute-all", ""); }
+            }
+            Button { c: root.c; variant: ButtonVariant.toolbar;
+                label: "Lower all hands";
+                clicked => { CallStore.command("mod-lower-hands", ""); }
+            }
+        }
+        // On a row of its own: the panel is too narrow for three buttons.
+        if CallStore.can-organize: HorizontalLayout {
+            alignment: start;
+            Button { c: root.c; variant: ButtonVariant.toolbar;
+                label: CallStore.locked ? "Unlock meeting" : "Lock meeting";
+                clicked => { CallStore.command("mod-lock", CallStore.locked ? "off" : "on"); }
+            }
+        }
+        if CallStore.locked: Text {
+            text: "The meeting is locked: nobody else can join.";
+            color: root.c.fg-subtle;
+            font-size: 12px * Theme.font-scale;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-label: self.text;
         }
         ScrollView {
             content-width: self.width;

@@ -127,6 +127,10 @@ impl Call {
                     .collect();
                 self.admit(&waiting, sink).await;
             }
+            // End meeting is the run loop's: the call is over once it went.
+            Control::Moderate(m) => {
+                self.moderate(m, sink).await;
+            }
             Control::Transfer { mri, name } => match self.ngc.transfer(s, links, &mri).await {
                 Ok(()) => self.transferring = Some(name),
                 Err(e) => {

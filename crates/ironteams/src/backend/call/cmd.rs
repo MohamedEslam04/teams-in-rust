@@ -65,6 +65,8 @@ pub enum CallCmd {
     Admit(String),
     /// The People panel's "Admit all".
     AdmitAll,
+    /// An organizer or presenter control (`mod-*`: [`Moderate::parse`]).
+    Moderate(Moderate),
     /// The People panel opened.
     PeopleOpen,
     /// The People panel's search box changed: its sections show the names that contain the text.
@@ -90,6 +92,9 @@ impl CallCmd {
     pub fn parse(name: &str, arg: &str) -> Option<CallCmd> {
         if name.starts_with("fx-") {
             return video_fx::FxCmd::parse(name, arg).map(CallCmd::Fx);
+        }
+        if name.starts_with("mod-") {
+            return Moderate::parse(name, arg).map(CallCmd::Moderate);
         }
         Some(match name {
             "join-chat" if is_meeting_chat(arg) => CallCmd::JoinChat(arg.into()),
