@@ -183,23 +183,30 @@ pub struct Account {
     pub extra: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
-/// The kind of an [`Account`]. Only work accounts exist today; a later build adds more (for
-/// example `"personal"`). A build that does not know a kind reads it as [`AccountKind::Unknown`]:
-/// the account is skipped (not listed, never started, never removed or rewritten) and its kind is
-/// written back as it was.
+/// The kind of an [`Account`]: work (the default) or personal. A build that does not know a kind
+/// reads it as [`AccountKind::Unknown`]: the account is skipped (not listed, never started, never
+/// removed or rewritten) and its kind is written back as it was.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum AccountKind {
     /// An Entra work or school account (also a guest in another organization).
     #[default]
     Work,
+    /// A personal Microsoft account (Teams free). Its tenant is
+    /// [`teams_proto::personal::TENANT`]; it has no organizations.
+    Personal,
     /// A kind this build does not understand, with the value found in the file.
     Unknown(String),
 }
 
 impl AccountKind {
-    /// True for [`AccountKind::Work`], the only kind this build can use.
+    /// True for [`AccountKind::Work`].
     pub fn is_work(&self) -> bool {
         matches!(self, AccountKind::Work)
+    }
+
+    /// True for [`AccountKind::Personal`].
+    pub fn is_personal(&self) -> bool {
+        matches!(self, AccountKind::Personal)
     }
 }
 
@@ -207,6 +214,7 @@ impl Serialize for AccountKind {
     fn serialize<S: serde::Serializer>(&self, ser: S) -> std::result::Result<S::Ok, S::Error> {
         match self {
             AccountKind::Work => ser.serialize_str("work"),
+            AccountKind::Personal => ser.serialize_str("personal"),
             AccountKind::Unknown(raw) => ser.serialize_str(raw),
         }
     }
@@ -218,6 +226,7 @@ impl<'de> Deserialize<'de> for AccountKind {
         Ok(match serde_json::Value::deserialize(de)? {
             serde_json::Value::Null => AccountKind::Work,
             serde_json::Value::String(s) if s == "work" => AccountKind::Work,
+            serde_json::Value::String(s) if s == "personal" => AccountKind::Personal,
             serde_json::Value::String(s) => AccountKind::Unknown(s),
             other => AccountKind::Unknown(other.to_string()),
         })
@@ -225,9 +234,14 @@ impl<'de> Deserialize<'de> for AccountKind {
 }
 
 impl Account {
-    /// True when this build can sign in to the account (its kind is [`AccountKind::Work`]).
+    /// True when this build can sign in to the account: a work or a personal one.
     pub fn is_usable(&self) -> bool {
-        self.kind.is_work()
+        matches!(self.kind, AccountKind::Work | AccountKind::Personal)
+    }
+
+    /// True for a personal (Teams free) account.
+    pub fn is_personal(&self) -> bool {
+        self.kind.is_personal()
     }
 
     fn fresh(label: &str) -> Account {
@@ -382,6 +396,13 @@ impl Config {
                 extra: Default::default(),
             });
         }
+        // A build from before personal accounts drops the kind when it saves the file; the
+        // tenant segment it keeps still says the account is personal.
+        for a in &mut self.accounts {
+            if a.kind.is_work() && teams_proto::personal::is_personal_tenant(&a.tenant) {
+                a.kind = AccountKind::Personal;
+            }
+        }
         // This build cannot run an account of another kind: start on the most recently used
         // one it can (or a fresh signed-out one). The other entry stays in the list untouched.
         if self.active_account().is_some_and(|a| !a.is_usable()) {
@@ -449,8 +470,27 @@ impl Config {
         self.account_by_label(&self.account)
     }
 
+    /// True when the active account is a personal (Teams free) one.
+    pub fn is_personal(&self) -> bool {
+        self.active_account().map_or_else(
+            || teams_proto::personal::is_personal_tenant(&self.tenant),
+            Account::is_personal,
+        )
+    }
+
     /// Adds a signed-out account with its own endpoint id. It does not become active.
     pub fn add_account(&mut self, label: &str) -> Result<&Account> {
+        self.push_account(label, AccountKind::Work)
+    }
+
+    /// [`Config::add_account`] for a personal Microsoft account (Teams free): its tenant is
+    /// [`teams_proto::personal::TENANT`], so its sign-in, its keyring entry (`label@consumers`) and
+    /// its cache file are its own.
+    pub fn add_personal_account(&mut self, label: &str) -> Result<&Account> {
+        self.push_account(label, AccountKind::Personal)
+    }
+
+    fn push_account(&mut self, label: &str, kind: AccountKind) -> Result<&Account> {
         self.sync_active();
         if !valid_label(label) {
             return Err(Error::Account(format!(
@@ -460,8 +500,14 @@ impl Config {
         if self.account_by_label(label).is_some() {
             return Err(Error::Account(format!("account {label:?} already exists")));
         }
-        self.accounts.push(Account::fresh(label));
-        tracing::info!(acct = %short(label), accounts = self.accounts.len(), "session: account added");
+        let mut account = Account::fresh(label);
+        if kind.is_personal() {
+            account.tenant = teams_proto::personal::TENANT.into();
+        }
+        let personal = kind.is_personal();
+        account.kind = kind;
+        self.accounts.push(account);
+        tracing::info!(acct = %short(label), accounts = self.accounts.len(), personal, "session: account added");
         Ok(self.accounts.last().expect("just pushed"))
     }
 
@@ -539,6 +585,11 @@ impl Config {
         if tenant.is_empty() {
             return Err(Error::Account("empty tenant".into()));
         }
+        if self.is_personal() {
+            return Err(Error::Account(
+                "a personal account has no organizations".into(),
+            ));
+        }
         self.sync_active();
         self.tenant = tenant.into();
         self.sync_active();
@@ -553,6 +604,9 @@ impl Config {
     /// Remembers the organizations of the active account and its home tenant.
     pub fn set_orgs(&mut self, orgs: Vec<OrgRef>) {
         self.sync_active();
+        if self.is_personal() {
+            return;
+        }
         let label = self.account.clone();
         if let Some(a) = self.accounts.iter_mut().find(|a| a.label == label) {
             if let Some(h) = orgs.iter().find(|o| o.is_home) {
@@ -1087,7 +1141,9 @@ pub fn stored_session_in(
     let own = token_key(&c.account, &c.tenant, home);
     let token = match store.get(&own)? {
         Some(t) => Some(t),
-        None if own != c.account => {
+        // A personal account never starts from another entry: the plain label is a work
+        // account's home token (or nothing), and it must not reach the Teams free services.
+        None if own != c.account && !teams_proto::personal::is_personal_tenant(&c.tenant) => {
             tracing::debug!(
                 acct = %short(&c.account),
                 "session: no token for this organization yet, starting from the home token"
@@ -1878,17 +1934,17 @@ mod tests {
 
     #[test]
     fn an_unknown_kind_and_unknown_fields_are_written_back_unchanged() {
-        let mut raw = acct("pers", Some("personal"), Some(7));
+        let mut raw = acct("pers", Some("future"), Some(7));
         raw["last_unread"] = 3.into();
         raw["future_field"] = serde_json::json!({"a": [1, 2], "b": null});
         let a: Account = serde_json::from_value(raw.clone()).unwrap();
-        assert_eq!(a.kind, AccountKind::Unknown("personal".into()));
+        assert_eq!(a.kind, AccountKind::Unknown("future".into()));
         assert!(!a.is_usable());
         assert_eq!(a.last_unread, Some(3));
         assert_eq!(a.extra.len(), 1);
 
         let back = serde_json::to_value(&a).unwrap();
-        assert_eq!(back["kind"], "personal");
+        assert_eq!(back["kind"], "future");
         assert_eq!(back["future_field"], raw["future_field"]);
         assert_eq!(back["last_unread"], 3);
         // And it reads the same again.
@@ -1928,7 +1984,7 @@ mod tests {
             "work",
             vec![
                 acct("work", None, Some(1)),
-                acct("pers", Some("personal"), Some(9)),
+                acct("pers", Some("future"), Some(9)),
                 acct("other", Some("work"), None),
             ],
         );
@@ -1948,7 +2004,7 @@ mod tests {
             "self_mri": "8:orgid:pers",
             "accounts": [
                 acct("old", None, Some(1)),
-                acct("pers", Some("personal"), Some(100)),
+                acct("pers", Some("future"), Some(100)),
                 acct("recent", None, Some(50)),
             ],
         });
@@ -1976,7 +2032,7 @@ mod tests {
             .iter()
             .find(|a| a["label"] == "pers")
             .expect("not removed");
-        assert_eq!(pers["kind"], "personal");
+        assert_eq!(pers["kind"], "future");
         assert_eq!(pers["future_field"], "keep me");
         assert_eq!(pers["tenant"], "t-pers");
         assert_eq!(pers["epid"], "ep-pers");
@@ -1988,8 +2044,8 @@ mod tests {
         let c = config_with(
             "default",
             vec![
-                acct("default", Some("personal"), Some(1)),
-                acct("pers2", Some("personal"), Some(2)),
+                acct("default", Some("future"), Some(1)),
+                acct("pers2", Some("future"), Some(2)),
             ],
         );
         assert_eq!(c.account, "default-2", "a free label, not the unknown one");
@@ -1997,7 +2053,7 @@ mod tests {
         assert!(c.active_account().unwrap().is_usable());
         assert_eq!(
             c.account_by_label("default").unwrap().kind,
-            AccountKind::Unknown("personal".into())
+            AccountKind::Unknown("future".into())
         );
     }
 
@@ -2007,7 +2063,7 @@ mod tests {
             "work",
             vec![
                 acct("work", None, Some(1)),
-                acct("pers", Some("personal"), None),
+                acct("pers", Some("future"), None),
             ],
         );
         let before = c.clone();
@@ -2034,7 +2090,7 @@ mod tests {
             "work",
             vec![
                 acct("work", None, Some(1)),
-                acct("pers", Some("personal"), None),
+                acct("pers", Some("future"), None),
             ],
         );
         assert!(c.remove_account("pers").is_err());
@@ -2054,7 +2110,7 @@ mod tests {
             "work",
             vec![
                 acct("work", None, Some(1)),
-                acct("pers", Some("personal"), Some(999)),
+                acct("pers", Some("future"), Some(999)),
                 acct("b", None, Some(5)),
             ],
         );
@@ -2104,13 +2160,90 @@ mod tests {
     fn last_unread_is_not_written_for_an_unknown_account() {
         let mut c = config_with(
             "work",
-            vec![
-                acct("work", None, None),
-                acct("pers", Some("personal"), None),
-            ],
+            vec![acct("work", None, None), acct("pers", Some("future"), None)],
         );
         assert!(c.set_last_unread("pers", 4).is_err());
         assert_eq!(c.account_by_label("pers").unwrap().last_unread, None);
+    }
+
+    // ---- personal (Teams free) accounts ----
+
+    #[test]
+    fn a_personal_account_round_trips_and_is_usable() {
+        let mut raw = acct("home", Some("personal"), Some(3));
+        raw["tenant"] = "consumers".into();
+        let a: Account = serde_json::from_value(raw).unwrap();
+        assert_eq!(a.kind, AccountKind::Personal);
+        assert!(a.is_usable() && a.is_personal());
+        let back = serde_json::to_value(&a).unwrap();
+        assert_eq!(back["kind"], "personal");
+        assert_eq!(serde_json::from_value::<Account>(back).unwrap(), a);
+    }
+
+    #[test]
+    fn an_account_an_older_build_saved_without_its_kind_is_personal_by_its_tenant() {
+        let mut raw = acct("home", None, Some(3));
+        raw["tenant"] = "consumers".into();
+        let c = config_with("work", vec![acct("work", None, Some(1)), raw]);
+        let home = c.account_by_label("home").unwrap();
+        assert_eq!(home.kind, AccountKind::Personal);
+        // A work account keeps its kind.
+        assert_eq!(c.account_by_label("work").unwrap().kind, AccountKind::Work);
+    }
+
+    #[test]
+    fn adding_a_personal_account_gives_it_the_consumers_tenant_and_its_own_files() {
+        let mut c = config_with("work", vec![acct("work", None, Some(1))]);
+        let a = c.add_personal_account("home").unwrap();
+        assert_eq!(a.kind, AccountKind::Personal);
+        assert_eq!(a.tenant, "consumers");
+        assert!(
+            c.add_personal_account("home").is_err(),
+            "the label is taken"
+        );
+        assert!(c.add_personal_account("bad label").is_err());
+        assert!(!c.is_personal(), "adding does not switch");
+        c.switch_account("home").unwrap();
+        assert!(c.is_personal());
+        assert_eq!(c.tenant, "consumers");
+        assert_eq!(c.active_token_key(), "home@consumers");
+        assert_eq!(c.db_file_name(), "cache-home-consumers.sqlite");
+        // No organizations: a switch is refused and an org list is ignored.
+        assert!(c.switch_tenant("guest-1").is_err());
+        c.set_orgs(vec![OrgRef {
+            tenant_id: "x".into(),
+            name: "X".into(),
+            is_home: true,
+        }]);
+        assert!(c.active_account().unwrap().orgs.is_empty());
+        assert_eq!(c.tenant, "consumers");
+        // The work account is as it was.
+        c.switch_account("work").unwrap();
+        assert!(!c.is_personal());
+        assert_eq!(c.active_token_key(), "work");
+        assert_eq!(c.db_file_name(), "cache-work.sqlite");
+    }
+
+    #[test]
+    fn a_personal_account_never_starts_from_a_work_token() {
+        let store = MemoryStore::default();
+        let mut c = config_with("work", vec![acct("work", None, Some(1))]);
+        c.add_personal_account("home").unwrap();
+        // A work token under the plain label "home" (a work account of that name removed long
+        // ago, say) is not used for the personal account.
+        store.set("home", "WORK-RT").unwrap();
+        c.switch_account("home").unwrap();
+        assert!(stored_session_in(&store, &c).unwrap().is_none());
+        // Its own token is.
+        store.set("home@consumers", "PERSONAL-RT").unwrap();
+        let s = stored_session_in(&store, &c).unwrap().unwrap();
+        assert_eq!(s.refresh_token, "PERSONAL-RT");
+        assert_eq!(s.tenant, "consumers");
+        // And removing it deletes its own entry.
+        let home = c.account_by_label("home").unwrap().clone();
+        forget_account_tokens(&store, &home).unwrap();
+        assert_eq!(store.keys(), vec!["home".to_string()]);
+        allow_account_tokens("home");
     }
 
     #[test]
