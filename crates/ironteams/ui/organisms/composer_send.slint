@@ -252,7 +252,7 @@ export component SchedulePicker inherits Rectangle {
     property <length> chip-w: (root.width - 28px - 6px) / 2;
     property <length> cell-w: (root.width - 28px) / 7;
     property <[PickCell]> cells: SendStore.month-cells(SendStore.cal-month);
-    property <[string]> heads: [@tr("M"), @tr("T"), @tr("W"), @tr("T"), @tr("F"), @tr("S"), @tr("S")];
+    property <[string]> heads: [@tr("weekday initial, Monday" => "M"), @tr("weekday initial, Tuesday" => "T"), @tr("weekday initial, Wednesday" => "W"), @tr("weekday initial, Thursday" => "T"), @tr("weekday initial, Friday" => "F"), @tr("weekday initial, Saturday" => "S"), @tr("weekday initial, Sunday" => "S")];
     width: 320px;
     height: 322px;
     background: Theme.surface;
