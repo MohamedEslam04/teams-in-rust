@@ -5320,3 +5320,23 @@ msgstr "حاول مرة أخرى"
 msgid "Teams free"
 msgstr "Teams المجاني"
 
+
+# Forward dialog (area C).
+
+msgid "Add recipients"
+msgstr "إضافة مستلمين"
+
+msgid "Search chats and channels"
+msgstr "البحث في الدردشات والقنوات"
+
+msgid "Type a few letters of a chat, a person or a channel."
+msgstr "اكتب بعض أحرف اسم دردشة أو شخص أو قناة."
+
+msgid "No chat or channel has that name."
+msgstr "لا توجد دردشة أو قناة بهذا الاسم."
+
+msgid "{} messages"
+msgstr "{} رسائل"
+
+msgid "Forward message"
+msgstr "إعادة توجيه الرسالة"
