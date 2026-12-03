@@ -174,12 +174,14 @@ fn g711_is_hidden_from_webrtc_where_opus_is_offered() {
     let out = from_teams(WEB_OFFER).unwrap();
     assert_eq!(
         audio_m_line(&out),
-        "m=audio 50000 UDP/TLS/RTP/SAVPF 111 9 13 110 126"
+        "m=audio 50000 UDP/TLS/RTP/SAVPF 111 9 13 126"
     );
     let l = lines(&out);
     assert!(!l.iter().any(|x| x.starts_with("a=rtpmap:0 ")), "{out}");
     assert!(!l.iter().any(|x| x.starts_with("a=rtpmap:8 ")), "{out}");
     assert!(l.contains(&"a=rtpmap:126 telephone-event/8000"), "{out}");
+    // Only the 8000 one: the 48000 one would be answered with the same payload type twice.
+    assert!(!l.iter().any(|x| x.starts_with("a=rtpmap:110 ")), "{out}");
     assert!(l.contains(&"a=rtpmap:111 opus/48000/2"));
     assert!(l.contains(&"a=fmtp:111 minptime=10;useinbandfec=1"));
 }
