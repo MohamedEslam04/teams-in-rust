@@ -195,7 +195,22 @@ component PendingTab inherits Rectangle {
         padding: 16px;
         spacing: 8px;
         alignment: start;
-        if TeamsStore.requests.length == 0: Text { text: "You have no pending join requests."; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
+        if TeamsStore.requests.length == 0 && TeamsStore.owner-requests.length == 0: Text { text: "You have no pending join requests."; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
+        for r in TeamsStore.owner-requests: Rectangle {
+            height: 56px;
+            border-radius: 6px;
+            background: Theme.surface;
+            accessible-role: list-item;
+            accessible-label: r.name + " wants to join " + r.team;
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 12px;
+                Text { text: r.name; color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; accessible-role: none; }
+                Text { text: "wants to join " + r.team; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; accessible-role: none; }
+                Button { variant: ButtonVariant.dialog; label: "Accept"; primary: true; y: 8px; clicked => { TeamsStore.command("request-answer", TeamsActions.j3(r.group, r.mri, "accept")); } }
+                Button { variant: ButtonVariant.dialog; label: "Decline"; y: 8px; clicked => { TeamsStore.command("request-answer", TeamsActions.j3(r.group, r.mri, "reject")); } }
+            }
+        }
         for d in TeamsStore.requests: Rectangle {
             height: 56px;
             border-radius: 6px;
@@ -325,6 +340,7 @@ export component TeamsPage inherits Rectangle {
         TeamsStore.tab = t;
         if t == "discover" { TeamsStore.command("discover", ""); }
         if t == "communities" { TeamsStore.command("communities", ""); }
+        if t == "invites" { TeamsStore.command("requests", ""); }
     }
     VerticalLayout {
         Rectangle {

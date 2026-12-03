@@ -119,7 +119,7 @@ export { DirectCallStore } from "organisms/call_incoming.slint";
 export { CallsPageStore, CallHistoryItem, CallPersonItem, VoicemailItem } from "pages/calls_page.slint";
 export { VideoFxStore, FxChoice } from "stores/video_fx_store.slint";
 export { CallHealthStore, CallHealthRow } from "stores/call_health_store.slint";
-export { TeamsStore, TeamsActions, TChannel, TTeam, TDiscover, TPerson, TTag, TDeleted, TSetting, TStat, TCommunity, TPost } from "stores/teams_store.slint";
+export { TeamsStore, TeamsActions, TChannel, TTeam, TDiscover, TPerson, TRequest, TTag, TDeleted, TSetting, TStat, TCommunity, TPost } from "stores/teams_store.slint";
 export { CalStore, CalForm, CalDay, CalBlock, CalAllDay, CalMonthItem, CalMonthCell, CalMiniCell, CalFilterOpt, CalCalendarRow, CalSavedView, CalSettingsData, CalPerm, CalPeek, CalAttendeeRow, CalAttachmentRow, CalProposalRow, CalZone, CalDetail, CalSchedRow, CalSuggest, CalRoomList, CalRoom } from "pages/calendar.slint";
 export { DriveStore, DriveRow, DriveCard, DriveNav, SharePerson, SharePerm, DriveVersion } from "stores/drive_store.slint";
 export { ComposerApps, CaCommand, CaResult, CaCard } from "organisms/composer_apps.slint";
@@ -473,6 +473,8 @@ export component AppWindow inherits Window {
     callback discard-send(string);
     // The chat header's "Schedule a meeting": opens the calendar's new-event form with the chat's members.
     callback schedule-meeting(string);
+    // A channel header's "Meet now": starts a meeting and posts its link in the channel (the channel id).
+    callback channel-meet-now(string);
     // Meet now from anywhere: the calendar's prompt, with an optional meeting title.
     function meet-now(title: string) {
         root.view = "calendar";
@@ -869,6 +871,7 @@ export component AppWindow inherits Window {
                                     header-glyph: root.header-glyph;
                                     mark-chat-unread(a0) => { root.mark-chat-unread(a0); }
                                     meet-now(a0) => { root.meet-now(a0); }
+                                    channel-meet-now(a0) => { root.channel-meet-now(a0); }
                                     pane-list <=> root.pane-list;
                                     rename-text <=> root.rename-text;
                                     renaming <=> root.renaming;

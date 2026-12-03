@@ -131,6 +131,16 @@ impl Client {
         Ok(items.iter().filter_map(|i| str_of(i, "id")).collect())
     }
 
+    /// The mailbox address of a Microsoft 365 group (a team's group), which a channel meeting
+    /// invites so the meeting shows in the channel. Needs `Group.Read.All` (granted).
+    pub async fn group_mail(&self, group_id: &str) -> Result<String> {
+        let url = graph_url(&["groups", group_id], "$select=mail");
+        let v = self
+            .json_as("group mail", &Audience::Graph, Method::GET, &url, None)
+            .await?;
+        str_of(&v, "mail").ok_or_else(|| Error::Protocol("the team has no mailbox address".into()))
+    }
+
     /// GETs a Graph collection and follows `@odata.nextLink` for at most `max_pages` pages.
     /// Returns every `value` item. Never writes.
     pub async fn graph_values(

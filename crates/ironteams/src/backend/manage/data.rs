@@ -13,6 +13,15 @@ pub struct DiscoverData {
     pub requested: bool,
 }
 
+/// A person waiting to join a team we own.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RequestData {
+    pub group: String,
+    pub team_name: String,
+    pub mri: String,
+    pub name: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PersonData {
     pub mri: String,
@@ -112,6 +121,8 @@ pub struct TeamsData {
     pub notice: String,
     pub discover: Vec<DiscoverData>,
     pub requests: Vec<DiscoverData>,
+    /// People waiting to join the teams we own.
+    pub owner_requests: Vec<RequestData>,
     pub join_info: String,
     pub communities: Vec<CommunityData>,
     pub community_name: String,

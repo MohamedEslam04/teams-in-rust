@@ -865,9 +865,9 @@ pub async fn run(client: &Client, args: &[String]) -> Result<()> {
                     .set_archival(&team.thread_id, true, v == "archive")
                     .await?;
             } else if v == "archive" {
-                client.archive_team(&team.thread_id).await?;
+                client.archive_team(&team).await?;
             } else {
-                client.unarchive_team(&team.thread_id).await?;
+                client.unarchive_team(&team).await?;
             }
             println!("{v}d");
         }

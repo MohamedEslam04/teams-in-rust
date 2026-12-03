@@ -135,7 +135,7 @@ pub use lists::ListsCmd;
 pub use lists::MANAGE_APPS_NOTE;
 pub use manage::{
     CommunityData, DeletedData, DialogData, DiscoverData, PersonData as TeamsPersonData, PostData,
-    SettingData, TagData, TeamRowData, TeamsCmd, TeamsData,
+    RequestData, SettingData, TagData, TeamRowData, TeamsCmd, TeamsData,
 };
 pub use mcp_access::McpAccessCmd;
 pub(crate) use mcp_access::{purge_ai_access, set_migrated};

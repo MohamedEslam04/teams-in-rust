@@ -210,6 +210,8 @@ pub enum CalCmd {
     },
     /// The chat header's "Schedule a meeting": the chat's id and title.
     ScheduleFromChat(String, String),
+    /// A channel header's "Meet now": the channel id.
+    MeetNowInChannel(String),
 }
 
 /// A dialog's `text1|text2|check` argument.
