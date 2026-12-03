@@ -177,6 +177,12 @@ export component AppWindow inherits Window {
     in property <string> login-report;
     // The organization refused the device code: "Sign in with the browser" is the main button.
     in property <bool> login-browser-first;
+    // The work sign-in refused a personal Microsoft account: "Sign in with a Teams (free)
+    // account" is the main button.
+    in property <bool> login-personal-account;
+    // "Use a personal account (Teams free)" on the code screen; hidden while an account that
+    // already runs signs in again.
+    in property <bool> login-personal-link: true;
     // The sign-in splash is still on screen (it fades out over the main UI).
     out property <bool> splash-shown: splash.shown;
     in property <string> me-initials;
@@ -429,6 +435,9 @@ export component AppWindow inherits Window {
     callback copy-login-report();
     // "Sign in with the browser" on the code or the error screen.
     callback sign-in-browser();
+    // "Use a personal account (Teams free)" on the code screen, "Sign in with a Teams (free)
+    // account" on the error screen.
+    callback sign-in-personal();
     callback select-chat(string);
     callback select-channel(string, string);
     callback toggle-team(int);
@@ -676,11 +685,14 @@ export component AppWindow inherits Window {
         error: root.login-error;
         report: root.login-report;
         browser-first: root.login-browser-first;
+        personal-account: root.login-personal-account;
+        personal-link: root.login-personal-link;
         copy-code => { root.copy-code(); }
         copy-report => { root.copy-login-report(); }
         open-url(u) => { root.open-url(u); }
         retry => { root.retry-login(); }
         sign-in-browser => { root.sign-in-browser(); }
+        sign-in-personal => { root.sign-in-personal(); }
     }
 
     if root.login-state == "ready": win-keys := AppKeys {

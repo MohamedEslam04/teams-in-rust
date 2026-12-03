@@ -86,6 +86,74 @@ pub fn forget_pick() {
     PICKED.store(false, Ordering::SeqCst);
 }
 
+/// The user's "Sign in with a Teams (free) account" (the sign-in screen's link or the error
+/// button of a personal account refused by the work sign-in), until `main::sign_in` takes it.
+static PERSONAL_PICKED: AtomicBool = AtomicBool::new(false);
+/// Wakes a device-code sign-in or the error screen when a personal account is picked.
+static PERSONAL_PICKED_NOW: Notify = Notify::const_new();
+
+/// "Use a personal account (Teams free)". Called on the UI thread.
+pub fn pick_personal() {
+    tracing::info!("sign-in: a personal account was picked");
+    PERSONAL_PICKED.store(true, Ordering::SeqCst);
+    PERSONAL_PICKED_NOW.notify_waiters();
+}
+
+/// A sign-in that stopped because the user picked a personal account while the work sign-in was
+/// waiting; the next start takes the pick (`take_personal_pick`).
+#[derive(Debug)]
+pub struct PersonalPicked;
+
+impl std::fmt::Display for PersonalPicked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a personal account was picked")
+    }
+}
+
+impl std::error::Error for PersonalPicked {}
+
+/// Takes the personal pick: true once per pick.
+pub fn take_personal_pick() -> bool {
+    PERSONAL_PICKED.swap(false, Ordering::SeqCst)
+}
+
+/// Drops a personal pick made before the error screen showed (like [`forget_pick`]).
+pub fn forget_personal_pick() {
+    PERSONAL_PICKED.store(false, Ordering::SeqCst);
+}
+
+/// Resolves once a personal account is picked (at once when it already was).
+pub async fn personal_picked() {
+    let notified = PERSONAL_PICKED_NOW.notified();
+    tokio::pin!(notified);
+    notified.as_mut().enable();
+    if PERSONAL_PICKED.load(Ordering::SeqCst) {
+        return;
+    }
+    notified.await;
+}
+
+/// Makes a personal (Teams free) account the active one: the one the config already has, else a
+/// new `personal` one next to the others. A work account without a session stays in the list.
+pub fn use_personal_account(cfg: &mut session::Config) -> session::Result<()> {
+    if let Some(label) = cfg
+        .usable_accounts()
+        .find(|a| a.is_personal())
+        .map(|a| a.label.clone())
+    {
+        return cfg.switch_account(&label);
+    }
+    let mut label = "personal".to_string();
+    let mut n = 1;
+    while cfg.account_by_label(&label).is_some() {
+        n += 1;
+        label = format!("personal-{n}");
+    }
+    cfg.add_personal_account(&label)?;
+    session::allow_account_tokens(&label);
+    cfg.switch_account(&label)
+}
+
 /// Resolves once the browser is picked (at once when it already was).
 pub async fn browser_picked() {
     let notified = PICKED_NOW.notified();
@@ -221,6 +289,34 @@ mod tests {
         let f = e.downcast_ref::<Failed>().expect("a Failed");
         assert_eq!(f.method, Method::Browser);
         assert!(f.err.downcast_ref::<teams_proto::Error>().is_some());
+    }
+
+    #[test]
+    fn a_personal_pick_adds_the_account_beside_a_work_one_and_reuses_it_after() {
+        let mut cfg = session::Config::default();
+        let work = cfg.account.clone();
+        assert!(!cfg.is_personal());
+        use_personal_account(&mut cfg).unwrap();
+        assert!(cfg.is_personal());
+        assert_eq!(cfg.account, "personal");
+        assert!(
+            cfg.account_by_label(&work).is_some(),
+            "the work account stays"
+        );
+        // Picking again (the user went back and chose it twice) adds nothing.
+        cfg.switch_account(&work).unwrap();
+        use_personal_account(&mut cfg).unwrap();
+        assert_eq!(cfg.account, "personal");
+        assert_eq!(cfg.accounts.iter().filter(|a| a.is_personal()).count(), 1);
+    }
+
+    #[test]
+    fn a_taken_label_gets_a_number() {
+        let mut cfg = session::Config::default();
+        cfg.add_account("personal").unwrap();
+        use_personal_account(&mut cfg).unwrap();
+        assert_eq!(cfg.account, "personal-2");
+        assert!(cfg.is_personal());
     }
 
     /// A pick made before anything waits is not lost, and `run` takes it.

@@ -3351,3 +3351,14 @@ msgstr "لوحة الاتصال"
 
 msgid "Hide dial pad"
 msgstr "إخفاء لوحة الاتصال"
+
+# Sign-in screen: a personal Microsoft account (Teams free).
+
+msgid "Use a personal account (Teams free)"
+msgstr "استخدام حساب شخصي (Teams المجاني)"
+
+msgid "Sign in with a Teams (free) account"
+msgstr "تسجيل الدخول بحساب Teams (المجاني)"
+
+msgid "This is a personal Microsoft account. Sign in to Teams (free) instead."
+msgstr "هذا حساب Microsoft شخصي. سجّل الدخول إلى Teams (المجاني) بدلًا من ذلك."

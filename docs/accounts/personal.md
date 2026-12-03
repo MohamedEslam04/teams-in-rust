@@ -15,7 +15,10 @@ page has run.
 ## Adding one
 
 Settings › Accounts › Add an account: type a short name, then **Add a Teams (free) account**, then
-restart. The account gets the tenant segment `consumers`, its own keyring entry
+restart. A user with no account yet can also pick it on the login screen: the code screen has a
+"Use a personal account (Teams free)" link, and a personal account refused by the work sign-in
+(AADSTS500200) gets a "Sign in with a Teams (free) account" button; either adds a `personal` account
+next to any work one and signs in to it. The account gets the tenant segment `consumers`, its own keyring entry
 (`<label>@consumers`) and its own message cache (`cache-<label>-consumers.sqlite`). It has no
 organizations. The account list shows it as "Teams (free)" until its name is known.
 
