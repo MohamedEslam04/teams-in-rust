@@ -159,6 +159,56 @@ pub fn resolve_look(
     high_contrast: bool,
     now_min: u16,
 ) -> ResolvedLook {
+    let look = resolve_look_inner(appearance, themes, account, portal, high_contrast, now_min);
+    note_look(&look, high_contrast);
+    look
+}
+
+/// What the last resolved look was (theme id, call theme id, kind, schedule, high contrast), so
+/// a look that differs is logged at info and a repeat at debug.
+type LookKey = (String, Option<String>, ResolvedTheme, bool, bool);
+static LAST_LOOK: std::sync::Mutex<Option<LookKey>> = std::sync::Mutex::new(None);
+
+fn note_look(look: &ResolvedLook, high_contrast: bool) {
+    let key: LookKey = (
+        look.theme_id.clone(),
+        look.call_theme_id.clone(),
+        look.kind,
+        look.schedule,
+        high_contrast,
+    );
+    let changed = match LAST_LOOK.lock() {
+        Ok(mut last) => {
+            let changed = last.as_ref() != Some(&key);
+            *last = Some(key);
+            changed
+        }
+        Err(_) => true,
+    };
+    let theme = look.theme_id.as_str();
+    if changed {
+        tracing::info!(
+            theme,
+            kind = ?look.kind,
+            call_theme = ?look.call_theme_id,
+            schedule = look.schedule,
+            high_contrast,
+            fallbacks = look.fallbacks.len(),
+            "appearance: look resolved (new or changed)"
+        );
+    } else {
+        tracing::debug!(theme, kind = ?look.kind, "appearance: look resolved");
+    }
+}
+
+fn resolve_look_inner(
+    appearance: &AppearancePrefs,
+    themes: &ThemesFile,
+    account: Option<&str>,
+    portal: Option<&PortalSettings>,
+    high_contrast: bool,
+    now_min: u16,
+) -> ResolvedLook {
     let mut fallbacks = Vec::new();
     let app_choice = themes
         .choice

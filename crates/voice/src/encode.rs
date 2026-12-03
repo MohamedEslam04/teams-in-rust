@@ -29,12 +29,30 @@ const OUTPUT_RATE: &str = "44100";
 /// Encode `clip` as AAC-LC mono in an MP4 container. Linux needs `ffmpeg`:
 /// [`Error::EncoderMissing`] when it cannot be found (the app then offers to download it).
 pub fn encode_m4a(clip: &Clip) -> Result<Vec<u8>> {
+    let started = std::time::Instant::now();
+    let result = encode_dispatch(clip);
+    let clip_ms = clip.duration().as_millis() as u64;
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    match &result {
+        Ok(encoded) => tracing::info!(
+            clip_ms,
+            bytes = encoded.len(),
+            elapsed_ms,
+            "voice: clip encoded"
+        ),
+        Err(err) => tracing::warn!(%err, clip_ms, elapsed_ms, "voice: clip encoding failed"),
+    }
+    result
+}
+
+/// The encoder choice of [`encode_m4a`]: the system encoder where there is one, else ffmpeg.
+fn encode_dispatch(clip: &Clip) -> Result<Vec<u8>> {
     #[cfg(any(windows, target_os = "macos"))]
     if compat::var_os(FFMPEG_ENV).is_none() {
         match encode_native(clip) {
             Ok(bytes) => return Ok(bytes),
             Err(e) if ffmpeg_runs() => {
-                eprintln!("ironteams voice: the system AAC encoder failed ({e}); trying ffmpeg");
+                tracing::warn!(err = %e, "voice: the system AAC encoder failed, trying ffmpeg");
             }
             Err(e) => return Err(e),
         }
@@ -73,7 +91,9 @@ static DOWNLOADED: OnceLock<PathBuf> = OnceLock::new();
 /// Tells [`ffmpeg_program`] where a downloaded ffmpeg goes (it need not be there yet). Only the
 /// first call counts.
 pub fn set_downloaded_ffmpeg(path: PathBuf) {
-    let _ = DOWNLOADED.set(path);
+    if DOWNLOADED.set(path).is_err() {
+        tracing::debug!("voice: downloaded ffmpeg path already set, keeping the first");
+    }
 }
 
 /// The ffmpeg to run: `IRONTEAMS_FFMPEG`, else one shipped next to the executable (`ffmpeg.exe` beside
@@ -86,6 +106,7 @@ pub fn ffmpeg_program() -> std::ffi::OsString {
         "ffmpeg"
     };
     let beside = std::env::current_exe()
+        .inspect_err(|err| tracing::warn!(%err, "voice: cannot locate the executable to look for ffmpeg beside it"))
         .ok()
         .and_then(|exe| Some(exe.parent()?.join(name)))
         .filter(|p| p.is_file());
@@ -110,12 +131,21 @@ fn choose_program(
 pub fn ffmpeg_runs() -> bool {
     let mut command = Command::new(ffmpeg_program());
     no_console(&mut command);
-    command
+    match command
         .arg("-version")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .is_ok_and(|s| s.success())
+    {
+        Ok(status) => {
+            tracing::debug!(ok = status.success(), %status, "voice: ffmpeg probe");
+            status.success()
+        }
+        Err(err) => {
+            tracing::debug!(%err, "voice: ffmpeg probe could not run it");
+            false
+        }
+    }
 }
 
 /// No console window flashing up for a child process on Windows.
@@ -161,6 +191,9 @@ fn encode_with(program: &OsStr, clip: &Clip) -> Result<Vec<u8>> {
         .map_err(|e| Error::Encode(format!("wait for ffmpeg: {e}")))?;
     // A write error just means ffmpeg quit early; its exit status and messages say why.
     let fed = feeder.join();
+    if !matches!(fed, Ok(Ok(()))) {
+        tracing::debug!("voice: ffmpeg stopped reading its input early");
+    }
     if !result.status.success() {
         let message = String::from_utf8_lossy(&result.stderr);
         return Err(Error::Encode(format!(
@@ -252,7 +285,11 @@ impl TempFile {
 
 impl Drop for TempFile {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        if let Err(err) = std::fs::remove_file(&self.0)
+            && err.kind() != ErrorKind::NotFound
+        {
+            tracing::warn!(%err, "voice: cannot remove the temporary encoded file");
+        }
     }
 }
 

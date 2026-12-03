@@ -265,9 +265,11 @@ pub fn handle(cfg: &ShimConfig, raw: &str, origin: &str) -> Handled {
         return Handled::default();
     }
     let Ok(msg) = serde_json::from_str::<Value>(raw) else {
+        tracing::debug!("webhost: a teams-js message was not valid JSON");
         return Handled::default();
     };
     let (Some(id), Some(func)) = (msg["id"].as_i64(), msg["func"].as_str()) else {
+        tracing::debug!("webhost: a teams-js message had no id or function name");
         return Handled::default();
     };
     let to = ReplyTo {

@@ -62,9 +62,33 @@ pub async fn office_to_pdf(
         return Err(Error::Unsupported(ext));
     }
     let url = pdf_url(drive_id, item_id);
+    let started = std::time::Instant::now();
+    tracing::info!(ext = %ext, "preview: converting to pdf");
     match graph_raw(client, "convert to pdf", Method::GET, &url, RawBody::None).await {
-        Ok(r) => Ok(r.body),
-        Err(e) => Err(conversion_error(e, &ext)),
+        Ok(r) => {
+            tracing::info!(
+                ext = %ext,
+                bytes = r.body.len(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "preview: conversion to pdf ok"
+            );
+            Ok(r.body)
+        }
+        Err(e) => {
+            // The status only: an answer body can name the file.
+            let status = match &e {
+                teams_proto::Error::Status { status, .. } => *status,
+                _ => 0,
+            };
+            tracing::warn!(
+                ext = %ext,
+                status,
+                unsupported = onedrive::api::is_status(&e, 406),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "preview: conversion to pdf failed"
+            );
+            Err(conversion_error(e, &ext))
+        }
     }
 }
 

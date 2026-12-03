@@ -201,12 +201,18 @@ pub fn read_transcript(path: &Path, object_id: &str) -> Option<Stored> {
     });
     read.unwrap_or_else(|e| {
         eprintln!("ironteams mcp: could not read the transcripts file: {e}");
+        tracing::warn!(err = %e, "mcp: could not read the transcripts file");
         None
     })
 }
 
 fn svc<T>(r: teams_proto::Result<T>) -> BResult<T> {
-    r.map_err(|e| service_error(&e))
+    r.map_err(|e| {
+        let kind = service_error(&e);
+        // Only the kind: the raw error can name a conversation or carry a response body.
+        tracing::warn!(?kind, "mcp: Teams request failed");
+        kind
+    })
 }
 
 #[async_trait]
@@ -334,12 +340,12 @@ impl Backend for Live {
         };
         let id = object_id.to_string();
         // SQLite blocks; the read is small, but it must not hold a runtime thread.
-        Ok(
-            tokio::task::spawn_blocking(move || read_transcript(&path, &id))
-                .await
-                .ok()
-                .flatten(),
-        )
+        let stored = tokio::task::spawn_blocking(move || read_transcript(&path, &id))
+            .await
+            .inspect_err(|err| tracing::warn!(%err, "mcp: the transcript read task failed"))
+            .ok()
+            .flatten();
+        Ok(stored)
     }
 
     async fn voice_teams_transcript(&self, audio_url: &str) -> BResult<Option<Vec<Cue>>> {
@@ -412,6 +418,7 @@ impl Permit {
 pub struct Call {
     tool: &'static str,
     policy: Arc<Policy>,
+    started: std::time::Instant,
 }
 
 /// What a caller of `read_attachment` asks to open.
@@ -649,15 +656,29 @@ impl Gateway {
         label: &str,
         server_version: &str,
     ) -> anyhow::Result<Gateway> {
-        let mut cfg = paths.load_config()?;
-        cfg.switch_account(label)?;
-        let sess = session::stored_session(&cfg)?.with_context(|| {
+        let started = std::time::Instant::now();
+        let mut cfg = paths
+            .load_config()
+            .inspect_err(|err| tracing::warn!(%err, "mcp: cannot load the app config"))?;
+        cfg.switch_account(label).inspect_err(|_| {
+            tracing::warn!("mcp: the account to serve is not in the app config");
+        })?;
+        let stored = session::stored_session(&cfg)
+            .inspect_err(|err| tracing::warn!(%err, "mcp: cannot read the saved session"))?;
+        if stored.is_none() {
+            tracing::warn!("mcp: the account to serve is not signed in");
+        }
+        let sess = stored.with_context(|| {
             format!("account {label:?} is not signed in; sign in with IronTeams first")
         })?;
-        let client = Arc::new(Client::resume(sess).await?);
+        let client = Arc::new(Client::resume(sess).await.inspect_err(|e| {
+            tracing::warn!(kind = ?service_error(e), "mcp: signing in with the saved session failed");
+        })?);
         let self_mri = match cfg.self_mri.clone() {
             Some(m) => m,
-            None => client.self_mri().await?,
+            None => client.self_mri().await.inspect_err(|e| {
+                tracing::warn!(kind = ?service_error(e), "mcp: reading the own user id failed");
+            })?,
         };
         let scope = ScopeId::from_identity(label, &cfg.tenant, &self_mri)
             .with_context(|| format!("account {label:?} has no organization user id"))?;
@@ -678,7 +699,14 @@ impl Gateway {
         .with_legacy_notice(had_legacy_entry);
         // Read the account's conversation list once at start. A failure is not fatal: the
         // footer count is read again on first use.
-        let _ = gw.refresh_index(true).await;
+        if let Err(err) = gw.refresh_index(true).await {
+            tracing::warn!(%err, "mcp: the first conversation list could not be read");
+        }
+        tracing::info!(
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            legacy_entry = had_legacy_entry,
+            "mcp: gateway connected"
+        );
         Ok(gw)
     }
 
@@ -727,6 +755,34 @@ impl Gateway {
         generation: u64,
         ids: &[String],
     ) -> Result<(), String> {
+        self.log_timed(tool, decision, generation, ids, None)
+    }
+
+    /// [`Gateway::log`] with the call's duration when it is known (a list call ends with it).
+    /// The tracing line names the tool, the decision and how many conversations: never an id, an
+    /// argument or a result.
+    fn log_timed(
+        &self,
+        tool: &str,
+        decision: Decision,
+        generation: u64,
+        ids: &[String],
+        elapsed_ms: Option<u64>,
+    ) -> Result<(), String> {
+        let outcome = if decision.is_allowed() {
+            "ok"
+        } else {
+            "denied"
+        };
+        tracing::info!(
+            tool,
+            outcome,
+            decision = decision.audit_name(),
+            conversations = ids.len(),
+            generation,
+            elapsed_ms,
+            "mcp: tool call"
+        );
         self.audit
             .record_access(now_ms(), tool, decision, generation, ids)
             .map_err(|e| {
@@ -734,6 +790,7 @@ impl Gateway {
                     "ironteams mcp: could not write {}: {e}",
                     self.audit.path().display()
                 );
+                tracing::warn!(err = %e, tool, "mcp: could not write the access log, call refused");
                 REFUSAL_LOG.to_string()
             })
     }
@@ -867,13 +924,24 @@ impl Gateway {
             self.log(tool, decision, policy.generation, &[])?;
             return Err(text.to_string());
         }
-        Ok(Call { tool, policy })
+        Ok(Call {
+            tool,
+            policy,
+            started: std::time::Instant::now(),
+        })
     }
 
     /// Ends a call: writes its access line with the conversations whose content it returned.
     /// An error means the line could not be written, and the content must not be returned.
     pub fn finish(&self, call: Call, ids: &[String]) -> Result<(), String> {
-        self.log(call.tool, Decision::Allowed, call.policy.generation, ids)
+        let elapsed_ms = call.started.elapsed().as_millis() as u64;
+        self.log_timed(
+            call.tool,
+            Decision::Allowed,
+            call.policy.generation,
+            ids,
+            Some(elapsed_ms),
+        )
     }
 
     /// The permit for one conversation inside a call, from the call's snapshot. `None` when it
@@ -975,6 +1043,12 @@ impl Gateway {
         outcome: &str,
     ) -> Result<(), String> {
         let message: String = message_id.chars().take(512).collect();
+        tracing::info!(
+            kind = kind.audit_name(),
+            size,
+            outcome,
+            "mcp: attachment call"
+        );
         self.audit
             .record_attachment(now_ms(), kind.audit_name(), size, chat, &message, outcome)
             .map_err(|e| {
@@ -982,6 +1056,7 @@ impl Gateway {
                     "ironteams mcp: could not write {}: {e}",
                     self.audit.path().display()
                 );
+                tracing::warn!(err = %e, "mcp: could not write the attachment access log, call refused");
                 REFUSAL_LOG.to_string()
             })
     }
@@ -1610,7 +1685,13 @@ impl Gateway {
                 Ok(())
             }
             Err(e) => {
-                if self.index.lock().await.fetched_ms.is_some() {
+                let kept = self.index.lock().await.fetched_ms.is_some();
+                tracing::warn!(
+                    kind = ?e,
+                    kept_old_list = kept,
+                    "mcp: the conversation list could not be refreshed"
+                );
+                if kept {
                     Ok(())
                 } else {
                     Err(e.text().to_string())

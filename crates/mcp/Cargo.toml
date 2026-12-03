@@ -27,6 +27,7 @@ sha2 = "0.10.9"
 stt = { version = "0.0.0", path = "../stt", default-features = false, features = ["db"], optional = true }
 teams-proto = { version = "0.0.0", path = "../teams-proto" }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"], optional = true }
+tracing = "0.1.44"
 
 [dev-dependencies]
 tempfile = "3.27.0"

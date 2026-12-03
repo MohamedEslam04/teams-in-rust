@@ -1,6 +1,20 @@
 use super::*;
 use appearance::themes::{self, Switch, ThemeChoice};
 
+/// The user's trail: the settings command by name (never its argument, which can be a name or
+/// text), and the page for "open" and "page". Typing and sliders log at DEBUG only.
+fn log_action(name: &str, arg: &str) {
+    match name {
+        "open" | "page" => {
+            tracing::info!(target: "ironteams::user", page = arg, "user: settings {name}")
+        }
+        "query" | "speaker-volume-live" | "theme-time" => {
+            tracing::debug!(target: "ironteams::user", "user: settings {name}")
+        }
+        _ => tracing::info!(target: "ironteams::user", "user: settings {name}"),
+    }
+}
+
 /// One command from the page. Runs on the UI thread.
 pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
     if super::themes::command(shared, w, name, arg) {
@@ -8,6 +22,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
     }
     let g = w.global::<SettingsStore>();
     let parts: Vec<&str> = arg.split('\u{1f}').collect();
+    log_action(name, arg);
     match name {
         "open" | "page" => {
             notice(w, "");

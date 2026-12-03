@@ -12,6 +12,7 @@ compat = { version = "0.0.0", path = "../compat" }
 devices = { version = "0.0.0", path = "../devices" }
 symphonia = { version = "0.6.1", default-features = false, features = ["aac", "isomp4", "mp3", "id3v2"] }
 thiserror = "2.0.21"
+tracing = "0.1.44"
 
 # The system AAC encoder (`native_aac`): Media Foundation, loaded at run time.
 [target.'cfg(windows)'.dependencies]

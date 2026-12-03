@@ -75,14 +75,37 @@ impl Calendar {
     /// Every event that overlaps `[start_ms, end_ms)`, recurring series expanded into
     /// occurrences, following `@odata.nextLink`. Read-only.
     pub async fn view(client: &Client, start_ms: i64, end_ms: i64) -> Result<Vec<Event>> {
+        let started = std::time::Instant::now();
+        let result = Self::view_pages(client, start_ms, end_ms).await;
+        match &result {
+            Ok((events, pages)) => tracing::info!(
+                count = events.len(),
+                pages = *pages,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "calendar: fetched view"
+            ),
+            Err(e) => tracing::warn!(
+                err = %crate::graph::err_kind(e),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "calendar: fetching view failed"
+            ),
+        }
+        result.map(|(events, _)| events)
+    }
+
+    async fn view_pages(
+        client: &Client,
+        start_ms: i64,
+        end_ms: i64,
+    ) -> Result<(Vec<Event>, usize)> {
         let mut url = view_url(start_ms, end_ms);
         let mut events = Vec::new();
-        for _ in 0..MAX_PAGES {
+        for page_no in 1..=MAX_PAGES {
             let page = get(client, "calendar view", &url).await?;
             events.extend(parse_events(&page));
             match next_link(&page) {
                 Some(next) => url = next,
-                None => return Ok(events),
+                None => return Ok((events, page_no)),
             }
         }
         Err(Error::Protocol(format!(
@@ -101,6 +124,33 @@ impl Calendar {
     /// new delta link to pass next time. A stale link makes Graph answer 410; start over with
     /// `None` then.
     pub async fn delta(
+        client: &Client,
+        start_ms: i64,
+        end_ms: i64,
+        delta_link_in: Option<&str>,
+    ) -> Result<(Vec<EventChange>, String)> {
+        let started = std::time::Instant::now();
+        let resumed = delta_link_in.is_some();
+        let result = Self::delta_pages(client, start_ms, end_ms, delta_link_in).await;
+        match &result {
+            Ok((changes, _)) => tracing::info!(
+                resumed,
+                changes = changes.len(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "calendar: delta sync done"
+            ),
+            Err(e) => tracing::warn!(
+                resumed,
+                expired = delta_link_expired(e),
+                err = %crate::graph::err_kind(e),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "calendar: delta sync failed"
+            ),
+        }
+        result
+    }
+
+    async fn delta_pages(
         client: &Client,
         start_ms: i64,
         end_ms: i64,

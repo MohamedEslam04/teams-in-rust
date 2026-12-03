@@ -83,7 +83,12 @@ fn yes_no(b: bool) -> &'static str {
 
 /// The last `n` lines of the access log, each ending in a newline, or a note that there are none.
 fn tail(data_dir: &Path, n: usize) -> String {
-    let bytes = std::fs::read(data_dir.join(AUDIT_FILE)).unwrap_or_default();
+    let bytes = std::fs::read(data_dir.join(AUDIT_FILE)).unwrap_or_else(|e| {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!(err = %e, "mcp: cannot read the access log for the diagnostic bundle");
+        }
+        Vec::new()
+    });
     let text = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = text.lines().collect();
     let shown = &lines[lines.len().saturating_sub(n)..];

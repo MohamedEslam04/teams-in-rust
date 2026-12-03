@@ -47,6 +47,10 @@ All items below are re-exported from `[src/lib.rs]` unless noted.
 - Randomness: `create_event` generates a UUID v4 `transactionId` when none is set. Clock: `mailbox_settings` reads `teams_proto::time::now_ms()` for its `getSchedule` fallback window.
 - No disk or environment access; all other functions (parsers, body builders, `tz`, `range`, `layout`, `filter`, `ics`) are pure.
 
+## Logging
+- `tracing`, messages prefixed `calendar:`. INFO: view fetched (`count`, `pages`, `elapsed_ms`), delta sync done (`changes`), event writes (`op`, short `id`), free/busy and mailbox-settings fallbacks. WARN: failed fetch/sync/write, events with unreadable times or without an id, bad attachment content, unreadable series master.
+- Privacy: no subjects, names, addresses or attendee data; event ids are shortened to the last 6 characters; errors are logged as the call and HTTP status only (`graph::err_kind`).
+
 ## Verification
 - Run: `cargo test -p calendar`
 

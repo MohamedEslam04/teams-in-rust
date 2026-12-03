@@ -147,12 +147,20 @@ fn spawn(spec: &JobSpec) -> Result<(Job, ChildStdin), RunError> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
     let mut child = cmd.spawn().map_err(spawn_error)?;
+    tracing::info!(
+        device = ?spec.device,
+        threads = spec.threads,
+        beam = ?spec.beam_size,
+        "stt: helper started"
+    );
+    let started = Instant::now();
     lower_priority(&child);
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let (Some(stdin), Some(stdout)) = (stdin, stdout) else {
         let _ = child.kill();
         let _ = child.wait();
+        tracing::warn!("stt: the helper's pipes were not opened");
         return Err(RunError::Protocol(
             "the helper's pipes were not opened".into(),
         ));
@@ -168,6 +176,17 @@ fn spawn(spec: &JobSpec) -> Result<(Job, ChildStdin), RunError> {
             open
         });
         let code = reap(&reader_child);
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        if code == Some(0) {
+            tracing::info!(elapsed_ms, "stt: helper exited normally");
+        } else {
+            // A cancelled job or an unused spare is killed, so its code is a signal or none.
+            tracing::info!(
+                ?code,
+                elapsed_ms,
+                "stt: helper ended with a non-zero code or a kill"
+            );
+        }
         if open {
             let _ = tx.send(Event::Exited(code));
         }
@@ -203,6 +222,7 @@ impl Drop for Job {
 pub fn version(helper: &Path) -> Result<String, RunError> {
     let (code, out) = capture(helper, &["--version"], VERSION_TIMEOUT)?;
     if code != Some(0) {
+        tracing::warn!(?code, "stt: helper --version failed");
         return Err(RunError::Protocol(format!(
             "--version exited with {code:?}"
         )));
@@ -214,7 +234,12 @@ pub fn version(helper: &Path) -> Result<String, RunError> {
 /// GPU runtime is missing), is an error.
 pub fn list_devices(helper: &Path) -> Result<Vec<GpuInfo>, RunError> {
     let (code, out) = capture(helper, &["--list-devices"], DEVICES_TIMEOUT)?;
-    devices_from(&out, code)
+    let listed = devices_from(&out, code);
+    match &listed {
+        Ok(devices) => tracing::info!(count = devices.len(), "stt: GPUs listed by the helper"),
+        Err(err) => tracing::warn!(%err, "stt: listing GPUs failed"),
+    }
+    listed
 }
 
 /// Threads for a job: two thirds of the logical cores, at most 8 and at least 1; halved (at least
@@ -270,8 +295,10 @@ fn command(helper: &Path) -> Command {
 
 fn spawn_error(e: std::io::Error) -> RunError {
     if e.kind() == std::io::ErrorKind::NotFound {
+        tracing::warn!("stt: the helper program was not found");
         RunError::NotFound
     } else {
+        tracing::warn!(err = %e, "stt: the helper could not be started");
         RunError::Io(e)
     }
 }
@@ -301,15 +328,21 @@ fn write_pcm(mut stdin: ChildStdin, pcm: &[f32]) {
             bytes.extend_from_slice(&s.to_le_bytes());
         }
         if stdin.write_all(&bytes).is_err() {
+            tracing::debug!("stt: the helper closed its input early");
             return;
         }
     }
-    let _ = stdin.flush();
+    if let Err(err) = stdin.flush() {
+        tracing::debug!(%err, "stt: flushing the helper's input failed");
+    }
 }
 
 fn kill(child: &Mutex<Child>) {
-    if let Ok(mut c) = child.lock() {
-        let _ = c.kill();
+    if let Ok(mut c) = child.lock()
+        && let Err(err) = c.kill()
+    {
+        // Normal when the helper had already exited.
+        tracing::debug!(%err, "stt: killing the helper failed");
     }
 }
 
@@ -323,7 +356,10 @@ fn reap(child: &Mutex<Child>) -> Option<i32> {
         match status {
             Ok(Some(s)) => return s.code(),
             Ok(None) => thread::sleep(Duration::from_millis(5)),
-            Err(_) => return None,
+            Err(err) => {
+                tracing::warn!(%err, "stt: waiting for the helper failed");
+                return None;
+            }
         }
     }
 }
@@ -337,7 +373,11 @@ fn pump(r: impl Read, mut emit: impl FnMut(Event) -> bool) {
     loop {
         line.clear();
         match r.read_until(b'\n', &mut line) {
-            Ok(0) | Err(_) => return,
+            Ok(0) => return,
+            Err(err) => {
+                tracing::warn!(%err, "stt: reading the helper's output failed");
+                return;
+            }
             Ok(_) => {}
         }
         let Some(Wire::Event(e)) = parse_line(&String::from_utf8_lossy(&line)) else {
@@ -380,6 +420,10 @@ fn capture(
             None if Instant::now() >= limit => {
                 let _ = child.kill();
                 let _ = child.wait();
+                tracing::warn!(
+                    timeout_s = timeout.as_secs(),
+                    "stt: the helper did not answer in time"
+                );
                 return Err(RunError::Protocol(format!(
                     "no answer within {} s",
                     timeout.as_secs()
@@ -388,7 +432,10 @@ fn capture(
             None => thread::sleep(Duration::from_millis(10)),
         }
     };
-    let out = reader.join().unwrap_or_default();
+    let out = reader.join().unwrap_or_else(|_| {
+        tracing::warn!("stt: the thread reading the helper's output panicked");
+        Vec::new()
+    });
     Ok((status.code(), String::from_utf8_lossy(&out).into_owned()))
 }
 

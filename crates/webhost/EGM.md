@@ -38,9 +38,13 @@ Web host for IronTeams: launches a Chromium-family browser in `--app` mode, driv
 - Network: local WebSocket to `ws://127.0.0.1:{port}{path}`; the browser itself loads the target URL [cdp.rs:Cdp::connect].
 - Reads env vars `IRONTEAMS_BROWSER` (through `compat::var_os`, so the legacy `KELMA_BROWSER` also works), `PATH` (and platform install-dir vars) [browser.rs:find_browser].
 - CDP calls beyond the add-script/navigate sequence: `Target.setDiscoverTargets`, `Target.getTargets` (polled every 50 ms) and `Target.attachToTarget` at connect; `Page.enable`, `Runtime.addBinding`, `Runtime.enable`, `Browser.resetPermissions` and `Browser.grantPermissions` in `prepare`; `Page.bringToFront` after `navigate`; `Browser.close` (2 s timeout) in `close` [window.rs:connect, prepare, navigate, close].
-- Spawns tokio tasks (`watch_child`, `run_events`, per-binding-call tasks); logs via `tracing` (`warn`, `info`, `debug`) [window.rs].
+- Spawns tokio tasks (`watch_child`, `run_events`, per-binding-call tasks); logs via `tracing` (see Logging) [window.rs, cdp.rs, browser.rs].
 - `shim.rs` is otherwise pure (logging and a uuid for `HostContext::default` only); page-side, `shim.js` monkey-patches `getUserMedia`, geolocation, `Notification`, MIDI APIs [shim.js].
 - Doc-only note: `tests/live.rs` holds live tests and is excluded from this contract.
+
+## Logging
+- `tracing`, messages prefixed `webhost:`. INFO: a window opening (browser executable name, shim on or off), connected over DevTools (elapsed), the window open, the browser process ending, the window stopping, each app token request outcome (`ok` or `failed`, elapsed), the existing refused teams-js calls. DEBUG: bridge calls (ok or not), a DevTools command that failed (method and CDP message), signalling a gone process group, browser resolution. WARN: no browser found, profile in use, browser could not start, DevTools connection or send errors, preparing the page failed, a browser that had to be killed, a bridge call or token request with no handler.
+- Privacy: origins and browser executable names only; never a URL with a query, a token, a page payload or a profile path.
 
 ## Verification
 - Run: `cargo test -p webhost`

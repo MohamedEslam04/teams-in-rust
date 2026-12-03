@@ -73,6 +73,16 @@ pub enum Gate {
 /// 10%, which the app puts in `needed_disk`); "not available" when no helper is published;
 /// otherwise "supported".
 pub fn stage1(f: &MachineFacts) -> Gate {
+    let gate = stage1_gate(f);
+    if gate == Gate::Supported {
+        tracing::debug!("stt: this machine is supported");
+    } else {
+        tracing::info!(?gate, "stt: this machine cannot run speech-to-text now");
+    }
+    gate
+}
+
+fn stage1_gate(f: &MachineFacts) -> Gate {
     if !f.missing_instructions.is_empty() {
         return Gate::NotSupported(Reason::Instructions(f.missing_instructions.clone()));
     }
@@ -132,9 +142,15 @@ pub fn stage2(trials: &[Trial]) -> Option<Choice> {
             .filter(|t| t.audio_ms > 0 && (t.audio_ms > SHORT_MAX_MS) == long)
             .min_by_key(|t| (t.wall_ms, t.device != Device::Cpu))
     };
-    let long = fastest(true)?;
+    let Some(long) = fastest(true) else {
+        tracing::warn!(
+            trials = trials.len(),
+            "stt: speed test has no long trial, no choice made"
+        );
+        return None;
+    };
     let short = fastest(false).unwrap_or(long);
-    Some(Choice {
+    let choice = Choice {
         helper_version: pins::HELPER_VERSION.to_owned(),
         model_sha256: pins::MODEL.sha256.to_owned(),
         short: Pick {
@@ -148,7 +164,14 @@ pub fn stage2(trials: &[Trial]) -> Option<Choice> {
         secs_per_30s: (long.wall_ms as f64 / long.audio_ms as f64 * 30.0) as f32,
         gpu_failures: 0,
         gpu_off: false,
-    })
+    };
+    tracing::info!(
+        short = ?choice.short,
+        long = ?choice.long,
+        secs_per_30s = choice.secs_per_30s,
+        "stt: speed test decided the engine"
+    );
+    Some(choice)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,16 +196,49 @@ pub fn band(secs_per_30s: f32) -> Band {
 /// The stored choice in `dir` (the models folder). `None` when the file is missing or unreadable,
 /// or was made for another helper version or model: the test then runs again.
 pub fn load_choice(dir: &Path) -> Option<Choice> {
-    let text = std::fs::read_to_string(dir.join(CHOICE_FILE)).ok()?;
-    let choice: Choice = serde_json::from_str(&text).ok()?;
-    (choice.helper_version == pins::HELPER_VERSION && choice.model_sha256 == pins::MODEL.sha256)
-        .then_some(choice)
+    let text = match std::fs::read_to_string(dir.join(CHOICE_FILE)) {
+        Ok(text) => text,
+        Err(err) => {
+            if err.kind() == io::ErrorKind::NotFound {
+                tracing::debug!("stt: no stored speed choice yet");
+            } else {
+                tracing::warn!(%err, "stt: cannot read the stored speed choice");
+            }
+            return None;
+        }
+    };
+    let choice: Choice = match serde_json::from_str(&text) {
+        Ok(choice) => choice,
+        Err(err) => {
+            tracing::warn!(%err, "stt: the stored speed choice is corrupt, the test runs again");
+            return None;
+        }
+    };
+    if choice.helper_version == pins::HELPER_VERSION && choice.model_sha256 == pins::MODEL.sha256 {
+        tracing::debug!(
+            short = ?choice.short,
+            long = ?choice.long,
+            gpu_off = choice.gpu_off,
+            "stt: stored speed choice loaded"
+        );
+        Some(choice)
+    } else {
+        tracing::info!(
+            "stt: the stored speed choice is for another helper or model, the test runs again"
+        );
+        None
+    }
 }
 
 /// Writes `choice.json` to a temporary file, then renames it over the old one.
 pub fn save_choice(dir: &Path, c: &Choice) -> io::Result<()> {
     let json = serde_json::to_vec_pretty(c).map_err(io::Error::other)?;
     let tmp = dir.join(format!("{CHOICE_FILE}.tmp"));
-    std::fs::write(&tmp, json)?;
-    std::fs::rename(&tmp, dir.join(CHOICE_FILE))
+    let saved =
+        std::fs::write(&tmp, json).and_then(|()| std::fs::rename(&tmp, dir.join(CHOICE_FILE)));
+    match &saved {
+        Ok(()) => tracing::debug!("stt: speed choice saved"),
+        Err(err) => tracing::warn!(%err, "stt: saving the speed choice failed"),
+    }
+    saved
 }

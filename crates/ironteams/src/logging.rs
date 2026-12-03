@@ -22,10 +22,12 @@ use tracing_subscriber::prelude::*;
 /// raw conversation properties of `ongoing_call::capture` are a development aid and stay off.
 /// `teams_proto` at info shows its summary of the HTTP traffic (one line per host every 5 minutes)
 /// and the sign-in and trouter lines; each request is a debug line, unless it failed or was slow
-/// (`teams_proto::http`, see `reqlog`), which is a warning. The WebRTC stack's packet handlers
+/// (`teams_proto::http`, see `reqlog`), which is a warning. The other crates log at info (store,
+/// OneDrive, calendar, devices and the rest). The WebRTC stack's packet handlers
 /// warn about every duplicate SRTP packet and stray STUN reply a relayed call has (20 000 lines
 /// in one evening, none of them actionable), so those two targets only log errors.
 const DEFAULT_FILTER: &str = "ironteams=info,ironteams::ongoing_call::capture=warn,calling=info,teams_proto=info,\
+store=info,onedrive=info,calendar=info,devices=info,voice=info,mcp=info,appearance=info,stt=info,tray=info,webhost=info,session=info,apps=info,preview=info,render=info,diag=info,\
 rtc::peer_connection::handler=error,rtc_ice::agent::agent_selector=error,warn";
 const FILE_NAME: &str = "ironteams.log";
 /// 10 files of up to 10 MiB, 100 MiB at most: `ironteams.log` and the gzipped `ironteams.log.1.gz`

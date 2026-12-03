@@ -94,6 +94,7 @@ mod stickers;
 pub(crate) mod storyline;
 mod sync;
 mod team_photo;
+mod trail;
 pub(crate) mod typing;
 mod unread;
 pub(crate) mod util;
@@ -910,6 +911,7 @@ impl Engine {
     /// The call commands take their own lane, in order, and each store's commands take the
     /// store's lane (`in_order`).
     pub fn dispatch(self: &Arc<Self>, cmd: Cmd) {
+        trail::log(&cmd);
         match cmd {
             Cmd::DraftEdited(text) => self.draft_edited(text),
             Cmd::NoteEdited(text) => self.note_edited(text),

@@ -38,8 +38,12 @@ IronTeams session persistence: refresh tokens in the system keyring (Secret Serv
 - Env: `IRONTEAMS_HOME` via `compat::var` overrides config, data and cache dirs; otherwise `ProjectDirs("ironteams")` and `compat::migrate_legacy_dirs()` runs on each `Paths::new()` [lib.rs:Paths::new].
 - Global state: `CONFIG_LOCK` and `REVOKED` mutexes (poisoning recovered); `MemoryStore` unwraps its mutex [lib.rs].
 - Random endpoint ids (`teams_proto::client::new_epid`) and clock reads (`switch_account`) [lib.rs].
-- Logging: only one `tracing::warn!` when the ElevenLabs key cannot be read (the error, never the value) [lib.rs:stt_key]. No direct network (`persist_in` reads the client's current session) [lib.rs:persist_in].
+- Logging: see Logging below [lib.rs]. No direct network (`persist_in` reads the client's current session) [lib.rs:persist_in].
 - The example `keyring_selftest` writes, reads and deletes a dummy secret for account `selftest` and prints `keyring OK` [examples/keyring_selftest.rs].
+
+## Logging
+- `tracing`, messages prefixed `session:`. INFO: account added, switched or removed from the config (the last 6 characters of the label, via the private `short`), organization switched, an account's tokens removed, no saved sign-in, a sign-in moved from the old keyring service, a default `config.json` created. DEBUG: config saved, refresh token saved or skipped, window state fallbacks. WARN: `config.json` unreadable or unparsable (error category and position only, since the message can quote a value), a failed config or window state save, every keyring read, write or delete failure, a split keyring token with a missing part, the ElevenLabs key read failure (the error, never the value).
+- Privacy: never a token, a key, a name, an email or the full account label; keyring entry names are not logged.
 
 ## Verification
 - Run: `cargo test -p session`

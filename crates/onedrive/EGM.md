@@ -36,6 +36,10 @@ Library crate (package `onedrive`, `publish = false`) giving IronTeams access to
 - Disk: `upload_folder` reads a local directory tree into memory (`std::fs::read_dir`, `std::fs::read`); nothing else touches the disk; no environment reads.
 - Process-global: `copy_to` calls `teams_proto::client::install_crypto_provider()`; time use is limited to the 1 s poll sleep.
 
+## Logging
+- `tracing`, messages prefixed `onedrive:`. INFO: upload, folder upload, copy and download start/end with `bytes` or counts and `elapsed_ms`; followed-sites 403 fallback. WARN: failed transfers, recycle-bin answer that is not JSON, empty blank-document package, insights list unavailable. DEBUG: per-file folder upload, skipped teams and channels in the recordings crawl.
+- Privacy: no file or folder names, ids or URLs; errors are logged as the call and HTTP status only (`api::err_kind`).
+
 ## Verification
 - Run: `cargo test -p onedrive`
 
