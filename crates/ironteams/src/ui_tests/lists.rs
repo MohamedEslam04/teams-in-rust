@@ -1158,7 +1158,20 @@ fn meeting_chats_gather_in_a_collapsed_meetings_section_that_shows_five_then_all
         .expect("list menu button");
     click(&more);
     click(&find_label(&h.app, "Collapse all sections")[0]);
-    assert_eq!(*log.borrow(), vec!["collapse-all "]);
+    slint::platform::update_timers_and_animations();
+    // The fixed sections that closed report it, for Teams to keep (in no set order).
+    let mut sent = log.borrow().clone();
+    assert_eq!(sent.remove(0), "collapse-all ");
+    sent.sort();
+    assert_eq!(
+        sent,
+        [
+            "fixed-open channels | off",
+            "fixed-open chats | off",
+            "fixed-open favorites | off",
+            "fixed-open meetings | off"
+        ]
+    );
     assert!(!ls(&h.app).get_meetings_open());
 }
 
