@@ -23,6 +23,10 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
     let g = w.global::<SettingsStore>();
     let parts: Vec<&str> = arg.split('\u{1f}').collect();
     log_action(name, arg);
+    // A new action makes an old refusal under a box stale.
+    if !matches!(name, "query" | "speaker-volume-live" | "mic-level") {
+        field_error(w, "", "");
+    }
     match name {
         "open" | "page" => {
             notice(w, "");
@@ -384,7 +388,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                     match expiry::expiry_iso(choice, custom) {
                         Ok(t) => t,
                         Err(why) => {
-                            notice(w, why);
+                            field_error(w, "pause-until", why);
                             push_server(w, &c);
                             return;
                         }
@@ -971,7 +975,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                     match until {
                         Ok(until) => SettingsCmd::SetStatus(arg.to_string(), until),
                         Err(why) => {
-                            notice(w, why);
+                            field_error(w, "status-until", why);
                             return;
                         }
                     }

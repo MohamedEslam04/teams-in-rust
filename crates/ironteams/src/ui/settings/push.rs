@@ -775,6 +775,12 @@ impl UiHandle {
         self.run(move |w| notice(&w, text));
     }
 
+    /// A refusal from the engine for one box of Settings (`key`, such as `cs-also`): shown under
+    /// that box.
+    pub fn settings_field_error(&self, key: String, text: String) {
+        self.run(move |w| field_error(&w, &key, text));
+    }
+
     /// My profile photo (`None`: none), for the top bar and the profile menu.
     pub fn settings_photo(&self, photo: Option<crate::data::Pixels>) {
         self.run(move |w| {

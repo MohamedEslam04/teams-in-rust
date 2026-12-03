@@ -18,6 +18,8 @@ import { Switch, SwitchVariant } from "../atoms/check.slint";
 import { CountBadge } from "../atoms/chip.slint";
 import { EmojiPanel } from "../organisms/composer_popups.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { DateTimeField } from "../molecules/date_time_field.slint";
+import { DatePick } from "../stores/pick_store.slint";
 import { ImportThemeLayer, RenameThemeLayer, ThemeEditorLayer, ThemeTileMenuLayer } from "../organisms/theme_editor.slint";
 
 export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted } from "../stores/settings_store.slint";
@@ -786,17 +788,20 @@ export component ProfileMenu inherits Rectangle {
                                 }
                                 if SettingsStore.oof-mode == "scheduled": VerticalLayout {
                                     spacing: 6px;
-                                    Field { variant: FieldVariant.settings;
+                                    DateTimeField {
                                         label: @tr("Start");
-                                        placeholder: "2026-12-24 09:00";
-                                        text: SettingsStore.oof-start;
-                                        edited(t) => { SettingsStore.oof-start = t; }
+                                        a11y-label: @tr("Out of office start");
+                                        date: DatePick.date-of(SettingsStore.oof-start);
+                                        time: DatePick.time-of(SettingsStore.oof-start);
+                                        changed(d, t) => { SettingsStore.oof-start = d + " " + t; }
                                     }
-                                    Field { variant: FieldVariant.settings;
+                                    DateTimeField {
                                         label: @tr("End");
-                                        placeholder: "2027-01-02 17:30";
-                                        text: SettingsStore.oof-end;
-                                        edited(t) => { SettingsStore.oof-end = t; }
+                                        a11y-label: @tr("Out of office end");
+                                        date: DatePick.date-of(SettingsStore.oof-end);
+                                        time: DatePick.time-of(SettingsStore.oof-end);
+                                        min-date: DatePick.date-of(SettingsStore.oof-start);
+                                        changed(d, t) => { SettingsStore.oof-end = d + " " + t; }
                                     }
                                 }
                                 Field { variant: FieldVariant.settings;
@@ -965,11 +970,24 @@ export component ProfileMenu inherits Rectangle {
                 checked: SettingsStore.status-duration == d.v;
                 picked => { SettingsStore.status-duration = d.v; }
             }
-            if SettingsStore.status-duration == "custom": Field { variant: FieldVariant.settings;
-                label: @tr("Reset at");
-                placeholder: "2026-12-31 17:30";
-                text: SettingsStore.status-custom;
-                edited(t) => { SettingsStore.status-custom = t; }
+            if SettingsStore.status-duration == "custom": VerticalLayout {
+                spacing: 4px;
+                status-day := DateTimeField {
+                    label: @tr("Reset at");
+                    a11y-label: @tr("Reset status on");
+                    show-time: false;
+                    steppers: false;
+                    date: DatePick.date-of(SettingsStore.status-custom) != "" ? DatePick.date-of(SettingsStore.status-custom) : DatePick.today();
+                    min-date: DatePick.today();
+                    changed(d, t) => { SettingsStore.status-custom = d + " " + status-time.time; }
+                }
+                status-time := DateTimeField {
+                    a11y-label: @tr("Reset status at");
+                    show-date: false;
+                    time: DatePick.time-of(SettingsStore.status-custom);
+                    error: SettingsStore.field-error-key == "status-until" ? SettingsStore.field-error : "";
+                    changed(d, t) => { SettingsStore.status-custom = status-day.date + " " + t; }
+                }
             }
         }
         if root.flyout == "pause": FlyPanel {

@@ -139,29 +139,101 @@ fn forwarding_my_calls_plans_the_redirection_write_and_shows_teams_again() {
     assert!(store(app).get_notice().contains("Dry run"));
 }
 
+/// Focuses a picker's box (as a click does), types `text` and presses Enter.
+fn type_and_enter(app: &AppWindow, label: &str, text: &str) {
+    let field = control(app, label);
+    click(&field);
+    field.set_accessible_value(text);
+    enter(app);
+}
+
+/// The directory answers a picker's search with these people (as the engine does).
+fn suggest(app: &AppWindow, pick_box: &str, query: &str, people: &[(&str, &str)]) {
+    let s = app.global::<crate::PersonPickStore>();
+    s.set_box(pick_box.into());
+    s.set_query(query.into());
+    s.set_searching(false);
+    s.set_results(ModelRc::new(VecModel::from(
+        people
+            .iter()
+            .map(|(id, name)| crate::PickPerson {
+                id: (*id).into(),
+                name: (*name).into(),
+                detail: "Engineering".into(),
+                initials: crate::data::initials(name).into(),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>(),
+    )));
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+}
+
+fn shown(app: &AppWindow, text: &str) -> bool {
+    ElementHandle::find_by_accessible_label(app, text)
+        .next()
+        .is_some()
+}
+
 #[test]
-fn a_number_for_also_ring_is_planned_and_a_name_waits_for_the_engine() {
+fn a_number_for_also_ring_is_planned_and_a_name_has_to_be_picked() {
     let ui = page("call-rules-also");
     let app = &ui.app;
     press(app, "Also ring: A person or number");
-    // Picking "a person" sends nothing yet: the box for who appears.
+    // Picking "a person" sends nothing yet: the people picker appears.
     assert!(store(app).get_dry_runs().row_count() == 0);
-    let field = "Also ring this person or number: name, email or phone number";
-    type_into(app, field, "+20 100 123 4567");
-    press(app, "Set Also ring this person or number");
+    let field = "Also ring this person or number";
+    type_and_enter(app, field, "+20 100 123 4567");
     let run = newest(app);
     assert!(run.contains(r#""target":"+201001234567""#), "{run}");
     assert!(run.contains(r#""forwardingType":"Simultaneous""#), "{run}");
 
+    // A typed name is not a person: nothing is sent, and the box says to pick from the list.
+    let before = store(app).get_dry_runs().row_count();
     press(app, "Also ring: A person or number");
-    type_into(app, field, "Ada");
-    press(app, "Set Also ring this person or number");
-    assert!(
-        store(app).get_notice().contains("looks people up"),
-        "{}",
-        store(app).get_notice()
+    type_and_enter(app, field, "Ada");
+    assert_eq!(store(app).get_dry_runs().row_count(), before);
+    assert!(shown(
+        app,
+        "Pick a person from the list, or type a whole email address or phone number."
+    ));
+}
+
+#[test]
+fn a_person_picked_from_the_suggestions_is_sent_by_id() {
+    let ui = page("call-rules-pick");
+    let app = &ui.app;
+    press(app, "Also ring: A person or number");
+    let field = control(app, "Also ring this person or number");
+    click(&field);
+    field.set_accessible_value("Ad");
+    // Two people match: neither is taken until one is picked.
+    suggest(
+        app,
+        "cs-also",
+        "Ad",
+        &[
+            ("8:orgid:adam", "Adam Smith"),
+            ("8:orgid:ada", "Ada Lovelace"),
+        ],
     );
-    assert_eq!(store(app).get_cs_also(), "none");
+    assert_eq!(store(app).get_dry_runs().row_count(), 0);
+    control(app, "Ada Lovelace, Engineering").invoke_accessible_default_action();
+    let run = newest(app);
+    assert!(run.contains("8:orgid:ada"), "{run}");
+    assert!(!run.contains("8:orgid:adam"), "{run}");
+}
+
+#[test]
+fn an_ambiguous_name_the_engine_refuses_shows_under_its_box() {
+    let ui = page("call-rules-ambiguous");
+    let app = &ui.app;
+    press(app, "Also ring: A person or number");
+    let why = "Several people match “Ada”. Pick the person from the list.";
+    UiHandle::new(app.as_weak()).settings_field_error("cs-also".into(), why.into());
+    assert!(shown(app, why), "the refusal is under the box");
+    assert!(!store(app).get_notice().contains("Several"));
 }
 
 #[test]
@@ -190,12 +262,16 @@ fn the_call_group_and_delegates_plan_their_writes() {
     assert!(run.contains("/callredirectionsettings"), "{run}");
     assert!(run.contains(r#""targets":["+15551234567"]"#), "{run}");
 
-    type_into(
+    let field = control(app, "Add to the call group");
+    click(&field);
+    field.set_accessible_value("Carl");
+    suggest(
         app,
-        "Add to the call group: name, email or phone number",
-        "8:orgid:carl",
+        "cs-group-add",
+        "Carl",
+        &[("8:orgid:carl", "Carl Sagan")],
     );
-    press(app, "Add Add to the call group");
+    control(app, "Carl Sagan, Engineering").invoke_accessible_default_action();
     assert!(newest(app).contains("8:orgid:carl"));
 
     press(app, "Bob Builder: Change my call settings");
@@ -229,11 +305,7 @@ fn the_voicemail_greeting_and_language_plan_the_voicemail_write() {
     );
     assert!(run.contains(r#""vmAudioLang":"ar-EG""#), "{run}");
 
-    type_into(
-        app,
-        "Greeting: what callers hear",
-        "Hello, leave a message.",
-    );
+    type_into(app, "What callers hear", "Hello, leave a message.");
     press(app, "Save Greeting");
     assert!(newest(app).contains("Hello, leave a message."));
 

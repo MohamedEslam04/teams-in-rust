@@ -1020,19 +1020,33 @@ fn pausing_notifications_takes_a_duration_instead_of_a_plain_switch() {
         "8:00 in the morning"
     );
 
-    // Custom: a box and a button; a time in the past is refused.
+    // Custom: a day from the calendar (today to start with) and a time; nothing is typed in a
+    // format. A time that is not a time is refused under the field and nothing is sent.
     press(app, "Pause notifications: Custom");
-    control(app, "Pause until").set_accessible_value("2000-01-01 10:00");
     let before = store(app).get_dry_runs().row_count();
+    let time = control(app, "Pause until: time");
+    click(&time);
+    time.set_accessible_value("late");
     press(app, "Pause notifications until then");
     assert_eq!(store(app).get_dry_runs().row_count(), before);
-    assert!(store(app).get_notice().contains("future"));
-    control(app, "Pause until").set_accessible_value("2099-12-31 17:30");
-    press(app, "Pause notifications until then");
     assert!(
-        newest().contains("2099-12-3") || newest().contains("2100-01-01"),
-        "{}",
-        newest()
+        ElementHandle::find_by_accessible_label(app, "Not a time. Try 9:30 AM or 21:30.")
+            .next()
+            .is_some(),
+        "the field says why"
+    );
+    // The last minute of today is in the future (unless the test runs at that very minute).
+    time.set_accessible_value("23:59");
+    press(app, "Pause notifications until then");
+    let until = pause_time(&newest());
+    assert!(until > now, "{}", newest());
+    // A refusal of the engine shows under the field, not at the page's bottom.
+    UiHandle::new(app.as_weak())
+        .settings_field_error("pause-until".into(), "Pick a time in the future.".into());
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Pick a time in the future.")
+            .next()
+            .is_some()
     );
 
     // Off ends the pause: the request has no pause time.

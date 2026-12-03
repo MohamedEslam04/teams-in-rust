@@ -19,6 +19,9 @@ import { Field, FieldVariant } from "../atoms/field.slint";
 import { Fixed } from "../tokens/fixed.slint";
 import { IconButton } from "../atoms/widgets.slint";
 import { DirectCallStore } from "../organisms/call_incoming.slint";
+import { PersonPicker } from "../molecules/person_picker.slint";
+import { DateTimeField } from "../molecules/date_time_field.slint";
+import { DatePick } from "../stores/pick_store.slint";
 
 // The Teams changes that were only planned, so the user sees exactly what was not sent.
 component DryRuns inherits SettingsSection {
@@ -55,6 +58,50 @@ component PageNote inherits HorizontalLayout {
     SettingsNote { text: root.text; }
 }
 
+// The time zone of General: a search by city (no zone names to type), the matches to pick from,
+// and "Follow the system" to go back.
+component ZonePicker inherits SettingsBlock {
+    property <string> query;
+    property <string> now-label: SettingsStore.time-zone != "" ? SettingsStore.zone-label(SettingsStore.time-zone) : "";
+    Text {
+        text: @tr("Time zone");
+        color: Theme.fg;
+        font-size: Theme.font-body;
+        horizontal-alignment: Theme.start-align;
+    }
+    SettingsNote {
+        text: SettingsStore.time-zone == "" ? @tr("Following this computer ({}). Chat times, the calendar, OneDrive and Store dates use it.", SettingsStore.zone-label(SettingsStore.system-time-zone) != "" ? SettingsStore.zone-label(SettingsStore.system-time-zone) : SettingsStore.system-time-zone)
+            : @tr("Now: {}. Chat times, the calendar, OneDrive and Store dates use it.", root.now-label != "" ? root.now-label : SettingsStore.time-zone);
+    }
+    HorizontalLayout {
+        spacing: Space.s;
+        alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+        zone-box := Field {
+            variant: FieldVariant.bare;
+            min-width: 160px;
+            preferred-width: 300px;
+            placeholder: @tr("Search for a city, like Cairo");
+            edited(t) => { root.query = t; }
+        }
+        if SettingsStore.time-zone != "": Button {
+            variant: ButtonVariant.settings;
+            label: @tr("Follow this computer");
+            clicked => { SettingsStore.command("time-zone", ""); }
+        }
+    }
+    if root.query != "" && SettingsStore.zone-matches(root.query).length == 0: SettingsNote { text: @tr("No time zone has that name. Try a big city near you."); }
+    for z in SettingsStore.zone-matches(root.query): SRadio {
+        group: @tr("Time zone");
+        label: z.l;
+        checked: SettingsStore.time-zone == z.v;
+        picked => {
+            SettingsStore.command("time-zone", z.v);
+            root.query = "";
+            zone-box.text = "";
+        }
+    }
+}
+
 export component GeneralPage inherits SettingsSections {
     SettingsSection {
         title: @tr("Language and region");
@@ -79,16 +126,7 @@ export component GeneralPage inherits SettingsSections {
             value: SettingsStore.time-format;
             picked(v) => { SettingsStore.time-format = v; SettingsStore.command("time-format", v); }
         }
-        SettingsBlock {
-            Field {
-                variant: FieldVariant.settings;
-                label: @tr("Time zone");
-                placeholder: @tr("System: {}", SettingsStore.system-time-zone);
-                text: SettingsStore.time-zone;
-                committed(t) => { SettingsStore.command("time-zone", t); }
-            }
-            SettingsNote { text: @tr("An IANA name such as Africa/Cairo. Leave it empty to follow the system. Chat times, the calendar, OneDrive and Store dates use it. A name that is not a time zone is ignored and the system zone is used."); }
-        }
+        ZonePicker { }
     }
     SettingsSection {
         title: @tr("Start");
@@ -727,13 +765,24 @@ export component NotificationsPage inherits SettingsSections {
             }
         }
         if SettingsStore.pause-custom-open: SettingsBlock {
-            pause-at := Field { variant: FieldVariant.settings; label: @tr("Pause until"); placeholder: "2026-12-31 17:30"; }
+            pause-at := DateTimeField {
+                label: @tr("Pause until");
+                date: DatePick.today();
+                time: DatePick.time-label(17 * 60);
+                min-date: DatePick.today();
+                error: SettingsStore.field-error-key == "pause-until" ? SettingsStore.field-error : "";
+            }
             HorizontalLayout {
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
                 Button {
                     variant: ButtonVariant.settings;
                     label: @tr("Pause notifications until then");
-                    clicked => { SettingsStore.command("pause", SettingsStore.j2("custom", pause-at.text)); }
+                    clicked => {
+                        pause-at.commit();
+                        if pause-at.complete {
+                            SettingsStore.command("pause", SettingsStore.j2("custom", pause-at.date + " " + pause-at.time));
+                        }
+                    }
                 }
             }
         }
@@ -784,8 +833,8 @@ export component NotificationsPage inherits SettingsSections {
             HorizontalLayout {
                 spacing: Space.m;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
-                Field { variant: FieldVariant.settings; label: @tr("From"); text: SettingsStore.quiet-start; width: 120px; committed(t) => { SettingsStore.command("quiet-start", t); } }
-                Field { variant: FieldVariant.settings; label: @tr("To"); text: SettingsStore.quiet-end; width: 120px; committed(t) => { SettingsStore.command("quiet-end", t); } }
+                DateTimeField { label: @tr("From"); a11y-label: @tr("Quiet hours from"); show-date: false; time: SettingsStore.quiet-start; changed(d, t) => { SettingsStore.command("quiet-start", t); } }
+                DateTimeField { label: @tr("To"); a11y-label: @tr("Quiet hours to"); show-date: false; time: SettingsStore.quiet-end; changed(d, t) => { SettingsStore.command("quiet-end", t); } }
             }
         }
     }
@@ -973,8 +1022,8 @@ export component AppearancePage inherits SettingsSections {
             HorizontalLayout {
                 spacing: Space.m;
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
-                Field { variant: FieldVariant.settings; label: @tr("Light from"); text: SettingsStore.theme-light-from; width: 120px; committed(t) => { SettingsStore.command("theme-time", SettingsStore.j2("light", t)); } }
-                Field { variant: FieldVariant.settings; label: @tr("Dark from"); text: SettingsStore.theme-dark-from; width: 120px; committed(t) => { SettingsStore.command("theme-time", SettingsStore.j2("dark", t)); } }
+                DateTimeField { label: @tr("Light from"); show-date: false; time: SettingsStore.theme-light-from; changed(d, t) => { SettingsStore.command("theme-time", SettingsStore.j2("light", t)); } }
+                DateTimeField { label: @tr("Dark from"); show-date: false; time: SettingsStore.theme-dark-from; changed(d, t) => { SettingsStore.command("theme-time", SettingsStore.j2("dark", t)); } }
             }
         }
         SettingsRow {
@@ -1299,15 +1348,13 @@ export component DevicesPage inherits SettingsSections {
     if SettingsStore.devices-status != "": PageNote { text: SettingsStore.devices-status; }
 }
 
-// A person (a name or an email) or a phone number for a call rule, or a text such as a greeting:
-// a box and a button on the row. Enter or the button sets it. The box is read out as
-// "<label>: <hint>", the button as "<button> <label>".
+// A text for a call setting, such as a greeting: a box and a Save button on the row. Enter or
+// the button saves it. The box is read out by its hint ("What callers hear"), the button as
+// "<button> <label>".
 component CallTargetRow inherits SettingsRow {
     in property <string> text;
-    in property <string> hint: @tr("name, email or phone number");
-    in property <string> button: @tr("Set");
-    // Empty the box once set (an Add row).
-    in property <bool> clear-after: false;
+    in property <string> hint;
+    in property <string> button: @tr("Save");
     callback set(string);
     stacked: true;
     HorizontalLayout {
@@ -1316,13 +1363,14 @@ component CallTargetRow inherits SettingsRow {
         box := Field {
             variant: FieldVariant.bare;
             min-width: 120px;
-            preferred-width: 300px;
-            placeholder: root.label + ": " + root.hint;
+            preferred-width: 320px;
+            horizontal-stretch: 1;
+            max-width: 420px;
+            placeholder: root.hint;
             text: root.text;
             accepted(t) => {
                 if root.enabled {
                     root.set(t);
-                    if root.clear-after { box.text = ""; }
                 }
             }
         }
@@ -1331,10 +1379,35 @@ component CallTargetRow inherits SettingsRow {
             label: root.button;
             enabled: root.enabled;
             accessible-label: root.button + " " + root.label;
-            clicked => {
-                root.set(box.text);
-                if root.clear-after { box.text = ""; }
-            }
+            clicked => { root.set(box.text); }
+        }
+    }
+}
+
+// Who a call rule names: a person picked from the directory's suggestions (never the first of
+// several matches), or a typed phone number (`phone`). A pick is sent at once and the box empties;
+// what Teams has now is the row's description, and a refusal shows under the box (`box` is the
+// key the engine names it by, `SettingsStore.field-error-key`).
+component CallPersonRow inherits SettingsRow {
+    in property <string> box;
+    in property <string> current;
+    in property <bool> phone: true;
+    callback set(string);
+    stacked: true;
+    description: root.current != "" ? @tr("Now: {}", root.current) : "";
+    picker := PersonPicker {
+        box: root.box;
+        a11y-label: root.label;
+        multiple: false;
+        key: "id";
+        phone: root.phone;
+        enabled: root.enabled;
+        max-width: 420px;
+        error: SettingsStore.field-error-key == root.box ? SettingsStore.field-error : "";
+        picked(p) => {
+            SettingsStore.field-error-key = "";
+            root.set(p.id != "" ? p.id : p.email);
+            picker.value = "";
         }
     }
 }
@@ -1394,9 +1467,10 @@ export component CallsSettingsPage inherits SettingsSections {
                 if (v != "person") { SettingsStore.command("call-rule", SettingsStore.j2("forward", v)); }
             }
         }
-        if SettingsStore.cs-mode == "forward" && SettingsStore.cs-forward == "person": CallTargetRow {
+        if SettingsStore.cs-mode == "forward" && SettingsStore.cs-forward == "person": CallPersonRow {
+            box: "cs-forward";
             label: @tr("Forward calls to");
-            text: SettingsStore.cs-forward-who;
+            current: SettingsStore.cs-forward-who;
             enabled: SettingsStore.cs-state == "ready";
             set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("forward", "person", t)); }
         }
@@ -1410,9 +1484,10 @@ export component CallsSettingsPage inherits SettingsSections {
                 if (v != "person") { SettingsStore.command("call-rule", SettingsStore.j2("also", v)); }
             }
         }
-        if SettingsStore.cs-mode == "ring" && SettingsStore.cs-also == "person": CallTargetRow {
+        if SettingsStore.cs-mode == "ring" && SettingsStore.cs-also == "person": CallPersonRow {
+            box: "cs-also";
             label: @tr("Also ring this person or number");
-            text: SettingsStore.cs-also-who;
+            current: SettingsStore.cs-also-who;
             enabled: SettingsStore.cs-state == "ready";
             set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("also", "person", t)); }
         }
@@ -1437,9 +1512,10 @@ export component CallsSettingsPage inherits SettingsSections {
                 if (v != "person") { SettingsStore.command("call-rule", SettingsStore.j2("unanswered", v)); }
             }
         }
-        if SettingsStore.cs-unanswered-applies && SettingsStore.cs-unanswered == "person": CallTargetRow {
+        if SettingsStore.cs-unanswered-applies && SettingsStore.cs-unanswered == "person": CallPersonRow {
+            box: "cs-unanswered";
             label: @tr("Send unanswered calls to");
-            text: SettingsStore.cs-unanswered-who;
+            current: SettingsStore.cs-unanswered-who;
             enabled: SettingsStore.cs-state == "ready";
             set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("unanswered", "person", t)); }
         }
@@ -1475,10 +1551,9 @@ export component CallsSettingsPage inherits SettingsSections {
                 SettingsStore.command("call-rule", SettingsStore.j2("group-order", v));
             }
         }
-        CallTargetRow {
+        CallPersonRow {
+            box: "cs-group-add";
             label: @tr("Add to the call group");
-            button: @tr("Add");
-            clear-after: true;
             enabled: SettingsStore.cs-state == "ready";
             set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("group-add", "", t)); }
         }
@@ -1492,11 +1567,10 @@ export component CallsSettingsPage inherits SettingsSections {
         if SettingsStore.cs-delegators != "": SettingsBlock {
             SettingsNote { text: SettingsStore.cs-delegators; }
         }
-        CallTargetRow {
+        CallPersonRow {
+            box: "cs-delegate-add";
             label: @tr("Add a delegate");
-            hint: @tr("name or email");
-            button: @tr("Add");
-            clear-after: true;
+            phone: false;
             enabled: SettingsStore.cs-state == "ready";
             set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("delegate-add", "", t)); }
         }
@@ -1528,7 +1602,7 @@ export component CallsSettingsPage inherits SettingsSections {
                 SettingsStore.command("call-rule", SettingsStore.j2("vm-rule", v));
             }
         }
-        SettingsChoiceRow {
+        if SettingsStore.cs-vm-langs.length > 0: SettingsChoiceRow {
             label: @tr("Greeting language");
             options: SettingsStore.cs-vm-langs;
             value: SettingsStore.cs-vm-lang;
@@ -1541,7 +1615,7 @@ export component CallsSettingsPage inherits SettingsSections {
         CallTargetRow {
             label: @tr("Greeting");
             description: @tr("Teams reads this text to callers in the greeting language. Empty: the default greeting.");
-            hint: @tr("what callers hear");
+            hint: @tr("What callers hear");
             text: SettingsStore.cs-vm-greeting;
             button: @tr("Save");
             enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm;
@@ -1576,7 +1650,7 @@ export component CallsSettingsPage inherits SettingsSections {
         }
         CallTargetRow {
             label: @tr("Out-of-office greeting");
-            hint: @tr("what callers hear while you are away");
+            hint: @tr("What callers hear while you are away");
             text: SettingsStore.cs-vm-oof-greeting;
             button: @tr("Save");
             enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm;
