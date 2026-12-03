@@ -5,6 +5,28 @@ import { Button, ButtonVariant } from "../atoms/button.slint";
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
 import { Tokens } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { CallChatStore } from "../stores/call_chat_store.slint";
+import { ComposeStore } from "../stores/compose_store.slint";
+import { CountBadge } from "../atoms/chip.slint";
+import { MediaStore } from "media.slint";
+
+// The call's chat beside the stage opens or closes (the Chat button, a new message's toast).
+export global CallChat {
+    public function toggle(open: bool) {
+        if open {
+            CallStore.panel = "chat";
+            CallChatStore.unread = 0;
+            CallChatStore.toast-name = "";
+            CallChatStore.toast-text = "";
+            MediaStore.command("call-chat", CallStore.chat-id);
+        } else {
+            CallStore.panel = "";
+            // The panel's box was the one in use: the open chat's is again.
+            if ComposeStore.in-use == "call" { ComposeStore.in-use = "main"; }
+            MediaStore.command("call-chat-close", "");
+        }
+    }
+}
 
 export component TopBar inherits Rectangle {
     in property <Tokens> c: Theme.call;
@@ -57,14 +79,30 @@ export component TopBar inherits Rectangle {
             overflow: elide;
             horizontal-stretch: 1;
         }
-        Button { c: root.c; variant: ButtonVariant.call;
-            icon: @image-url("../icons/chat.svg");
-            label: "Chat";
-            enabled: CallStore.chat-id != "";
-            tip: CallStore.kind == "direct"
-                ? (CallStore.chat-id != "" ? "Open the chat with " + CallStore.title : "This chat isn't available here")
-                : (CallStore.chat-id != "" ? "Open the meeting chat" : "This meeting's chat isn't available here");
-            clicked => { root.open-chat(); }
+        // The chat opens beside the stage, as in Teams; the badge counts what came while it was
+        // closed.
+        Rectangle {
+            width: chat-button.width;
+            height: chat-button.height;
+            chat-button := Button { c: root.c; variant: ButtonVariant.call;
+                x: 0px;
+                y: 0px;
+                icon: @image-url("../icons/chat.svg");
+                label: "Chat";
+                checkable: true;
+                active: CallStore.panel == "chat";
+                enabled: CallStore.chat-id != "";
+                tip: CallStore.kind == "direct"
+                    ? (CallStore.chat-id != "" ? "Show the chat with " + CallStore.title : "This chat isn't available here")
+                    : (CallStore.chat-id != "" ? "Show the meeting chat" : "This meeting's chat isn't available here");
+                clicked => { CallChat.toggle(CallStore.panel != "chat"); }
+            }
+            if CallChatStore.unread > 0 && CallStore.panel != "chat": CountBadge {
+                c: root.c;
+                x: parent.width - self.width - 4px;
+                y: 2px;
+                count: CallChatStore.unread;
+            }
         }
         if !root.fold: Button { c: root.c; variant: ButtonVariant.call;
             icon: @image-url("../icons/people.svg");

@@ -20,6 +20,7 @@ use teams_proto::model::FileRef;
 use teams_proto::translate::{self, MessageRef, Scope, Settings, Status, Trigger};
 use teams_proto::urlpreview::{self, LinkPreview};
 
+mod call_chat;
 mod extras;
 use extras::Second;
 
@@ -82,6 +83,10 @@ pub enum MediaCmd {
     Split(String),
     /// The split pane was closed.
     SplitClose,
+    /// The call window's Chat button: the call's chat beside the stage (`call_chat.rs`).
+    CallChat(String),
+    /// The call's chat panel was closed.
+    CallChatClose,
 }
 
 impl MediaCmd {
@@ -122,7 +127,7 @@ impl MediaCmd {
             "report" => MediaCmd::Report(arg.to_string()),
             "popout" => MediaCmd::PopOut(arg.to_string()),
             // The split pane sends the same way as the pop-out window: chat, importance, text.
-            "popout-send" | "split-send" => {
+            "popout-send" | "split-send" | "call-chat-send" => {
                 let mut parts = arg.splitn(3, '\u{1f}');
                 MediaCmd::PopOutSend {
                     conv: parts.next()?.to_string(),
@@ -133,6 +138,8 @@ impl MediaCmd {
             "popout-close" => MediaCmd::PopOutClose,
             "split" => MediaCmd::Split(arg.to_string()),
             "split-close" => MediaCmd::SplitClose,
+            "call-chat" => MediaCmd::CallChat(arg.to_string()),
+            "call-chat-close" => MediaCmd::CallChatClose,
             _ => return None,
         })
     }
@@ -190,6 +197,8 @@ impl Default for State {
             gate: Arc::default(),
             popout: None,
             split: None,
+            call_chat: None,
+            call_badge: call_chat::UnreadBadge::default(),
         }
     }
 }
@@ -223,6 +232,10 @@ pub(super) struct State {
     popout: Option<String>,
     /// The chat shown in the main window's split pane, if one is open (see `extras`).
     split: Option<String>,
+    /// The chat shown in the call window's panel, if it is open (see `call_chat`).
+    call_chat: Option<String>,
+    /// The call window's Chat button badge while the panel is closed.
+    call_badge: call_chat::UnreadBadge,
 }
 
 /// What a message row shows about translation.
@@ -416,6 +429,8 @@ impl Engine {
             MediaCmd::PopOutClose => self.second_close(Second::PopOut),
             MediaCmd::Split(conv) => self.second_open(&conv, Second::Split).await?,
             MediaCmd::SplitClose => self.second_close(Second::Split),
+            MediaCmd::CallChat(conv) => self.call_chat_open(&conv).await?,
+            MediaCmd::CallChatClose => self.call_chat_close(),
         }
         Ok(())
     }

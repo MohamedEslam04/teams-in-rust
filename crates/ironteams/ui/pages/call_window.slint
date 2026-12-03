@@ -18,7 +18,9 @@ import { CallFeedback } from "../organisms/call_feedback.slint";
 import { ReactionMenu, ReactionsOverlay } from "../molecules/call_reactions.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Stage, ViewMenu } from "../organisms/call_stage.slint";
-import { TopBar, ShareMenu, LeaveMenu, Banner, ControlBanner } from "../organisms/call_top_bar.slint";
+import { TopBar, ShareMenu, LeaveMenu, Banner, ControlBanner, CallChat } from "../organisms/call_top_bar.slint";
+import { CallChatStore } from "../stores/call_chat_store.slint";
+import { CallChatToast } from "../molecules/call_chat_toast.slint";
 import { TransferCard } from "../organisms/call_transfer.slint";
 import { CameraMenu } from "../organisms/call_camera_menu.slint";
 import { AudioMenu } from "../organisms/call_audio_menu.slint";
@@ -112,6 +114,9 @@ component InCall inherits Rectangle {
             if VideoFxStore.open: VideoEffectsPanel { c: root.c; width: 320px; }
             if !VideoFxStore.open && CallStore.panel == "people": PeoplePanel { c: root.c; width: 320px; }
             if !VideoFxStore.open && CallStore.panel == "more": MorePanel { c: root.c; width: 320px; fold: root.fold; }
+            // The call's chat: the app window draws it over this place (it holds the composer's
+            // state), see `CallChatStore`.
+            if !VideoFxStore.open && CallStore.panel == "chat": Rectangle { width: 320px; }
         }
     }
     }
@@ -182,6 +187,14 @@ component InCall inherits Rectangle {
         width: root.width - 32px - root.side;
         y: root.height - self.height - 16px;
         z: 20;
+    }
+    // A new message in the call's chat while its panel is closed.
+    if CallChatStore.toast-text != "" && CallStore.panel != "chat" && CallStore.phase == "connected": CallChatToast {
+        c: root.c;
+        x: root.width - root.side - self.width - 16px;
+        y: bar.height + 16px;
+        z: 25;
+        open => { CallChat.toggle(true); }
     }
     // Live reactions rise over the stage; the React menu sends ours.
     ReactionsOverlay {

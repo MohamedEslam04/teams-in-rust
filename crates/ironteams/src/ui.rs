@@ -56,6 +56,7 @@ mod remind;
 pub(crate) mod row_fingerprint;
 pub(crate) mod settings;
 mod split;
+mod call_chat;
 mod teams;
 pub(crate) mod topbar;
 mod voice;

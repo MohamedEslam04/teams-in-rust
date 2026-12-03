@@ -1674,6 +1674,57 @@ fn live_captions_show_the_speaker_and_the_text_at_the_bottom() {
     assert_eq!(c.fake.calls().last().unwrap(), "captions off");
 }
 
+#[test]
+fn the_captions_languages_are_picked_in_more_and_named_on_the_strip() {
+    let c = CallHarness::new();
+    c.connected();
+    click(&c.button("More"));
+    click(&c.with_role("Show live captions", AccessibleRole::Switch));
+    let calls = c.fake.calls();
+    // The bot hears the languages first: none chosen, so the meeting's own goes with its
+    // invitation.
+    assert_eq!(calls[calls.len() - 2], "caption language  (invite)");
+    assert_eq!(calls.last().unwrap(), "captions on");
+    // The bot says which language the meeting runs in.
+    c.fake.emit(Event::CaptionLanguage("ar-sa".into()));
+    assert!(c.shows("Spoken language: Arabic (Saudi Arabia)"));
+    c.with_role("Translate captions to", AccessibleRole::Combobox)
+        .invoke_accessible_default_action();
+    c.with_role("French", AccessibleRole::ListItem)
+        .invoke_accessible_default_action();
+    assert_eq!(c.fake.calls().last().unwrap(), "caption translation fr");
+    assert!(c.shows("Spoken language: Arabic (Saudi Arabia) · Translated to French"));
+    c.with_role("Spoken language", AccessibleRole::Combobox)
+        .invoke_accessible_default_action();
+    c.with_role("German (Germany)", AccessibleRole::ListItem)
+        .invoke_accessible_default_action();
+    assert_eq!(c.fake.calls().last().unwrap(), "caption language de-de");
+}
+
+#[test]
+fn the_chat_button_opens_the_calls_chat_beside_the_stage_and_counts_what_came() {
+    let c = CallHarness::new();
+    c.connected();
+    let chat = || {
+        c.all("Chat")
+            .into_iter()
+            .find(|e| {
+                e.accessible_description()
+                    .is_some_and(|d| d.contains("meeting chat"))
+            })
+            .expect("the call's Chat button")
+    };
+    let store = c.h.app.global::<crate::CallChatStore>();
+    store.set_unread(3);
+    assert!(c.shows("3 unread"), "the badge");
+    click(&chat());
+    assert_eq!(cs(&c.h.app).get_panel(), "chat");
+    assert_eq!(store.get_unread(), 0, "read once open");
+    assert!(!c.shows("3 unread"));
+    click(&chat());
+    assert_eq!(cs(&c.h.app).get_panel(), "");
+}
+
 const DM: &str =
     "19:00000000-0000-0000-0000-000000000001_00000000-0000-0000-0000-000000000002@unq.gbl.spaces";
 const BO: &str = "8:orgid:00000000-0000-0000-0000-000000000003";

@@ -208,6 +208,7 @@ impl Engine {
         if d.messages {
             self.render_popout();
             self.render_split();
+            self.render_call_chat();
         }
         // A second chat's header follows its photo and its person's presence too.
         if d.header || d.chats || d.messages {

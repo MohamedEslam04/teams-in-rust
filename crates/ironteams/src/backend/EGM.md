@@ -111,7 +111,7 @@ Files:
 - `[mcp_access.rs:purge_ai_access]` pub(crate) fn(&session::Paths, label:&str): deletes the account's scopes from mcp-access.json; failures are logged, never fatal
 - `[mcp_access.rs:set_migrated]` pub(crate) fn(Vec<String>): main stores the labels `mcp::migrate_legacy_allowlist` moved; `Engine::start_local` shows one notice for them
 - `[lists.rs:MANAGE_APPS_NOTE]` pub const &str: banner text for 'Manage apps' (feature unavailable)
-- `[media.rs:MediaCmd]` pub enum: OpenImage{msg,url}, OpenPhoto, ImageStep, ImageClose, ImageSave, ImageCopy, ImageAction{action,msg,url}, CopyText(String), Translate, ShowOriginal, FileCard{action,url}, CopyLink, ShareToOutlook, Report, PopOut, PopOutSend{conv,text} (also the split pane's send), PopOutClose, Split, SplitClose
+- `[media.rs:MediaCmd]` pub enum: OpenImage{msg,url}, OpenPhoto, ImageStep, ImageClose, ImageSave, ImageCopy, ImageAction{action,msg,url}, CopyText(String), Translate, ShowOriginal, FileCard{action,url}, CopyLink, ShareToOutlook, Report, PopOut, PopOutSend{conv,text} (also the split pane's and the call chat panel's send), PopOutClose, Split, SplitClose, CallChat(conv), CallChatClose
 - `[mentions.rs:Entry]` pub(super) struct {mri: String, name: String, kind: MentionKind}: a person/team/channel/everyone picked in the composer
 - `[outsider.rs:Outsider]` pub(crate) enum { External, Guest } (Debug, Clone, Copy, PartialEq, Eq)
 - `[photo.rs:Engine::start_my_photo]` pub(super) fn(self: &Arc<Self>): spawns a one-off read of my avatar via client.avatar (skipped offline)
@@ -163,7 +163,7 @@ Files:
 - `[composer_apps.rs:Engine::composer_apps_cmd]` pub(super) async fn(self:&Arc<Self>, ComposerAppsCmd)->anyhow::Result<()> dispatcher for the picker
 - `[engage.rs:PostData]` pub struct post row (id,sender,initials,time,text,likes,replies,attachments,url,reply)
 - `[lists.rs:ListsCmd]` pub enum: list UI commands (NewSection, RenameSection, DeleteSection, ToggleSection, CollapseAll, Move, RemoveFromSection, Mute, MuteFor(chat, 1h|8h|tomorrow|week), Unmute, CopyLink, Hide, RemoveHistory, ManageApps, NotifyWhenAvailable(person, on), Option, Channel*)
-- `[media.rs:MediaCmd::parse]` pub fn parse(name:&str,arg:&str)->Option<MediaCmd>; 'image' splits on '|', 'image-do' splits into 3 parts on U+001F, 'text-copy' takes the whole arg, 'file'/'popout-send'/'split-send' split once on U+001F ('split-send' is PopOutSend), image-step parses i32
+- `[media.rs:MediaCmd::parse]` pub fn parse(name:&str,arg:&str)->Option<MediaCmd>; 'image' splits on '|', 'image-do' splits into 3 parts on U+001F, 'text-copy' takes the whole arg, 'file'/'popout-send'/'split-send'/'call-chat-send' split once on U+001F ('split-send' and 'call-chat-send' are PopOutSend), image-step parses i32
 - `[mentions.rs:Prepared]` pub(super) struct {text: String, mentions: Vec<Mention>}: draft with OPEN n CLOSE placeholders plus mentions in text order
 - `[outsider.rs:Outsider::label]` pub fn label(self) -> &'static str  ("External"|"Guest")
 - `[photo.rs:Engine::change_photo]` pub(super) async fn(self: &Arc<Self>): rfd file picker (jpg/jpeg/png), check_photo, client.set_my_photo, then keep_my_avatar; reports via ui.settings_notice
