@@ -1,7 +1,7 @@
 //! UI-thread side of the Viva Engage feed: fills the `EngageStore` global.
 
 use super::{UiHandle, img, model, rgb};
-use crate::backend::engage::{EngageData, PostData};
+use crate::backend::engage::{EngageData, PostData, Undo};
 use crate::backend::storyline::StorylineData;
 use crate::{AppWindow, EPost, EngageStore, StorylineStore};
 use slint::ComponentHandle;
@@ -22,6 +22,8 @@ fn post(p: PostData) -> EPost {
         attachments: int(p.attachments),
         url: p.url.into(),
         reply: p.reply,
+        liked: p.liked,
+        pending: p.pending,
     }
 }
 
@@ -33,12 +35,34 @@ fn set(w: &AppWindow, d: EngageData) {
     s.set_more(d.more);
     s.set_loading(d.loading);
     s.set_error(d.error.into());
+    s.set_notice(d.notice.into());
 }
 
 impl UiHandle {
     /// Replaces everything the Engage feed shows.
     pub fn engage_store(&self, d: EngageData) {
         self.run(move |w| set(&w, d));
+    }
+
+    /// Puts the text of a post or reply Engage refused back in its box, unless the user is
+    /// already typing something else there.
+    pub fn engage_restore(&self, undo: Undo) {
+        self.run(move |w| {
+            let s = w.global::<EngageStore>();
+            match undo {
+                Undo::Post(text) => {
+                    if s.get_draft().is_empty() {
+                        s.set_draft(text.into());
+                    }
+                }
+                Undo::Reply(id, text) => {
+                    if s.get_reply_text().is_empty() {
+                        s.set_reply_to(id.to_string().into());
+                        s.set_reply_text(text.into());
+                    }
+                }
+            }
+        });
     }
 
     /// Replaces everything the Storyline tab shows. An unknown count is -1 (drawn as "–").

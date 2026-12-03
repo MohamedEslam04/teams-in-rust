@@ -1,5 +1,6 @@
 //! Apps: the app bar on the rail, the "View more apps" flyout, the Store, and the built-in app
-//! screens (Planner and To Do, Workflows, OneNote, Lists, Meeting Recaps).
+//! screens (Planner and To Do, Workflows, OneNote, Lists, Meeting Recaps), and the Loop window
+//! that live Loop components open in (`loop_view.rs`).
 //!
 //! Reads go to the live services through `crates/apps` and `teams_proto`; in demo mode they come
 //! from `fixtures`. Changes (add, remove or update an app, pin, tasks, flows, pages, list items)
@@ -15,6 +16,7 @@ mod flows;
 mod form;
 #[cfg(test)]
 mod live;
+mod loop_view;
 mod notes;
 mod player;
 mod recaps;
@@ -63,6 +65,8 @@ pub struct Apps {
     opened: Vec<String>,
     /// The recording player window while it is open (see `player.rs`).
     player: Option<Arc<webhost::WebWindow>>,
+    /// The Loop window while it is open (see `loop_view.rs`).
+    loop_window: Option<Arc<webhost::WebWindow>>,
     /// The submit callback of the last task module opened in tests.
     #[cfg(test)]
     task_submit: Option<webhost_open::TaskSubmit>,

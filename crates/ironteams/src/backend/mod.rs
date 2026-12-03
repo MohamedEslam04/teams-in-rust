@@ -1112,6 +1112,8 @@ impl Engine {
                     self.play_media(media).await?;
                 } else if let Some(chip) = url.strip_prefix("kelma-file:") {
                     self.open_file_chip(chip).await;
+                } else if let Some(component) = url.strip_prefix("kelma-loop:") {
+                    self.open_loop(component);
                 } else if url.starts_with("https://")
                     || url.starts_with("http://")
                     || url.starts_with("mailto:")

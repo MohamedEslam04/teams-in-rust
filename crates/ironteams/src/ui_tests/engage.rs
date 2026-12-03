@@ -1,8 +1,8 @@
 //! The Viva Engage feed (plan S3.2) driven through the real window. The real engine runs behind
 //! it with a scripted feed (`engage::Fake`), so no request leaves the process: every
 //! `EngageStore.command` goes through `EngageCmd::parse` and the engine, and what the window
-//! shows is read back from the rendered elements. The feed is read only: the tests also check
-//! that the post, reply and like controls cannot be used.
+//! shows is read back from the rendered elements. Posting, replying and liking go through the
+//! same path to the scripted feed, which records each write and answers it (or refuses it).
 
 use super::*;
 use crate::backend::EngageCmd;
@@ -54,11 +54,22 @@ struct EngageHarness {
 impl EngageHarness {
     /// A window whose chat list has the community, with the feed scripted as `pages`.
     fn new(pages: Vec<Result<Vec<EngagePost>, String>>) -> Self {
+        Self::with_writes(pages, vec![], vec![])
+    }
+
+    /// As [`EngageHarness::new`], with the answers to posts and replies (`writes`) and to likes.
+    fn with_writes(
+        pages: Vec<Result<Vec<EngagePost>, String>>,
+        writes: Vec<Result<Vec<EngagePost>, String>>,
+        likes: Vec<Result<(), String>>,
+    ) -> Self {
         let h = Harness::new();
         h.engine.engage_script(Fake {
             communities: vec![community()],
             pages: pages.into(),
-            requests: vec![],
+            writes: writes.into(),
+            likes: likes.into(),
+            ..Fake::default()
         });
         let log = Log::default();
         let (l, run) = (log.clone(), h.runner());
@@ -258,26 +269,131 @@ fn an_empty_community_and_a_loading_one_say_so() {
 }
 
 #[test]
-fn posting_replying_and_liking_are_disabled_and_send_nothing() {
-    let e = EngageHarness::new(vec![Ok(vec![
-        post(2, "Sara Example", "one"),
-        post(1, "Omar Example", "two"),
-    ])]);
+fn a_post_goes_to_the_open_community_and_shows_at_the_top() {
+    let mut mine = post(50, "Me Example", "Hello all");
+    mine.sender_id = 1;
+    let e = EngageHarness::with_writes(
+        vec![Ok(vec![post(2, "Sara Example", "one")])],
+        vec![Ok(vec![mine])],
+        vec![],
+    );
     e.open();
-    assert!(has_text(e.app(), "Posting is not available yet"));
-    for label in ["Like", "Reply", "Post"] {
-        let found = buttons(e.app(), label);
-        let expected = if label == "Post" { 1 } else { 2 };
-        assert_eq!(found.len(), expected, "{label}");
-        for b in &found {
-            assert_eq!(b.accessible_enabled(), Some(false), "{label} is disabled");
-            click(b);
-            b.invoke_accessible_default_action();
-        }
-    }
-    // Nothing was sent: only the open, and the feed was read once.
-    assert_eq!(*e.log.borrow(), vec![format!("open {COMMUNITY}")]);
-    assert_eq!(e.h.engine.engage_requests().len(), 1);
+    let post_button = buttons(e.app(), "Post");
+    assert_eq!(post_button.len(), 1);
+    assert_eq!(
+        post_button[0].accessible_enabled(),
+        Some(false),
+        "nothing typed yet"
+    );
+    es(e.app()).set_draft("Hello all".into());
+    assert_eq!(post_button[0].accessible_enabled(), Some(true));
+    click(&post_button[0]);
+    assert_eq!(e.log.borrow().last().unwrap(), "post Hello all");
+    assert_eq!(
+        e.h.engine.engage_sent(),
+        [format!("post {COMMUNITY} Hello all")]
+    );
+    assert_eq!(posts_shown(e.app()), ["50", "2"], "the new post is on top");
+    assert_eq!(es(e.app()).get_draft(), "", "the box is emptied");
+    assert!(!es(e.app()).get_posts().iter().any(|p| p.pending));
+    assert_eq!(es(e.app()).get_notice(), "");
+}
+
+#[test]
+fn a_refused_post_is_taken_back_and_its_text_returns_to_the_box() {
+    let e = EngageHarness::with_writes(
+        vec![Ok(vec![post(2, "Sara Example", "one")])],
+        vec![Err("403 Forbidden".into())],
+        vec![],
+    );
+    e.open();
+    es(e.app()).set_draft("Hello all".into());
+    click(&buttons(e.app(), "Post")[0]);
+    assert_eq!(posts_shown(e.app()), ["2"], "the post is gone again");
+    assert_eq!(es(e.app()).get_notice(), "Couldn't post: 403 Forbidden");
+    assert!(has_text(e.app(), "Notice: Couldn't post: 403 Forbidden"));
+    assert_eq!(es(e.app()).get_draft(), "Hello all", "the text is back");
+}
+
+#[test]
+fn like_flips_at_once_and_a_refused_unlike_flips_back() {
+    let e = EngageHarness::with_writes(
+        vec![Ok(vec![post(2, "Sara Example", "one")])],
+        vec![],
+        vec![Ok(()), Err("429".into())],
+    );
+    e.open();
+    let like = || buttons(e.app(), "Like").remove(0);
+    assert_eq!(like().accessible_enabled(), Some(true));
+    click(&like());
+    assert_eq!(e.log.borrow().last().unwrap(), "like 2");
+    assert!(has_text(e.app(), "1 like"));
+    assert_eq!(like().accessible_checked(), Some(true));
+    click(&like());
+    assert_eq!(e.h.engine.engage_sent(), ["like 2", "unlike 2"]);
+    assert!(
+        has_text(e.app(), "1 like"),
+        "the refused unlike is taken back"
+    );
+    assert_eq!(like().accessible_checked(), Some(true));
+    assert_eq!(es(e.app()).get_notice(), "Couldn't change the like: 429");
+}
+
+#[test]
+fn reply_opens_a_box_under_the_post_and_the_reply_is_counted() {
+    let e = EngageHarness::with_writes(
+        vec![Ok(vec![
+            post(2, "Sara Example", "one"),
+            post(1, "Omar Example", "two"),
+        ])],
+        vec![Ok(vec![fake_post(60, 2, Some(2), "Thanks")])],
+        vec![],
+    );
+    e.open();
+    assert!(
+        ElementHandle::find_by_accessible_label(e.app(), "Write a reply")
+            .next()
+            .is_none()
+    );
+    click(&buttons(e.app(), "Reply")[0]);
+    assert_eq!(es(e.app()).get_reply_to(), "2");
+    assert!(
+        ElementHandle::find_by_accessible_label(e.app(), "Write a reply")
+            .next()
+            .is_some(),
+        "the reply box is open under the post"
+    );
+    let send = buttons(e.app(), "Send reply");
+    assert_eq!(send[0].accessible_enabled(), Some(false));
+    es(e.app()).set_reply_text("Thanks".into());
+    click(&buttons(e.app(), "Send reply")[0]);
+    assert_eq!(e.log.borrow().last().unwrap(), "reply 2\u{1f}Thanks");
+    assert_eq!(e.h.engine.engage_sent(), ["reply 2 Thanks"]);
+    assert_eq!(
+        posts_shown(e.app()),
+        ["2", "1"],
+        "a reply is counted, not listed"
+    );
+    assert!(has_text(e.app(), "1 reply"));
+    assert_eq!(es(e.app()).get_reply_to(), "", "the box closes");
+    assert_eq!(es(e.app()).get_reply_text(), "");
+}
+
+#[test]
+fn a_refused_reply_is_uncounted_and_its_text_returns() {
+    let e = EngageHarness::with_writes(
+        vec![Ok(vec![post(2, "Sara Example", "one")])],
+        vec![Err("offline".into())],
+        vec![],
+    );
+    e.open();
+    click(&buttons(e.app(), "Reply")[0]);
+    es(e.app()).set_reply_text("Thanks".into());
+    click(&buttons(e.app(), "Send reply")[0]);
+    assert!(has_text(e.app(), "0 replies"));
+    assert_eq!(es(e.app()).get_notice(), "Couldn't send the reply: offline");
+    assert_eq!(es(e.app()).get_reply_to(), "2");
+    assert_eq!(es(e.app()).get_reply_text(), "Thanks");
 }
 
 #[test]

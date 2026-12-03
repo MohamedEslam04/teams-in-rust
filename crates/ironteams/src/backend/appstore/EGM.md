@@ -14,6 +14,7 @@ Files:
 - `live.rs`: #[ignore]d live read-only checks of the app screens against the real signed-in account (test-only module; counts printed only).
 - `notes.rs`: OneNote (notebooks/sections/pages, New page) and SharePoint Lists (sites/lists/columns/items, New/Edit item) state, UI data projection and Engine load/write flows.
 - `player.rs`: Plays meeting recordings in a single web-host player window after a Graph access check, with calm failure banners (a missing browser shows the notice of `browser_help.rs`); records player:<url> in demo/tests.
+- `loop_view.rs`: Opens a message's Loop component live and editable in a single web-host Loop window (760x640, signed in through the web host profile; another component navigates the open window). `loop_page(url)` accepts only https Loop links (`render::is_loop_link`) on Microsoft's Loop hosts (`*.sharepoint.com`, `loop.cloud.microsoft`, `*.loop.cloud.microsoft`, `loop.microsoft.com`), no userinfo, and adds `web=1` to a `.loop`/`.fluid` file link; anything else goes to the browser (`external::open`). `Engine::open_loop` (pub(crate), from `Cmd::OpenUrl("kelma-loop:<url>")`) records `loop:<url>` in `Apps::opened` and opens nothing offline, in demo mode or in tests; failures show `loop_open_failure` lines (no browser: `browser_help`).
 - `recaps.rs`: Meeting Recaps app: builds the 30-day online-meeting list from calendar events, reads a meeting chat for recordings/shared files/transcript, holds the Recaps state and drives it through Engine methods (enter, refresh, open, chat tab, part/tab switch, watch, share, notes, file).
 - `shop.rs`: The Store pages (home, search, category, app page, manage, settings): `Shop` state, `StoreData` view building, install/remove/update confirm dialogs and their sends, share/link opening, and device-permission grants persisted to app-grants.json.
 - `source.rs`: `src_*` data-source layer on Engine: live app/Graph/Planner/OneNote/Lists/Workflows/Recaps reads and writes, or fixture answers and a logged `sent` list when offline (demo/tests).
@@ -22,7 +23,7 @@ Files:
 - `webhost_open.rs`: Routes app personal tabs and composer task modules to the web host (https only), builds ShimConfig from the manifest and grants, and launches the host window (with the saved browser; `NoBrowser` shows the notice of `browser_help.rs`, and a tab also opens in the default browser).
 
 ## Interface
-- `[mod.rs:Apps]` pub struct, #[derive(Default)]; app-part of Engine state (installed, policy, flyout, active, images, defs, shop, tasks, flows, notes, lists, recaps, form, sent, grants, opened, player)
+- `[mod.rs:Apps]` pub struct, #[derive(Default)]; app-part of Engine state (installed, policy, flyout, active, images, defs, shop, tasks, flows, notes, lists, recaps, form, sent, grants, opened, player, loop_window)
 - `[fixtures.rs:PLANNER]` pub const &str = "com.microsoft.teamspace.tab.planner"
 - `[notes.rs:Notes]` pub struct (Default), OneNote view state held in Apps.notes; fields private
 - `[recaps.rs:Meeting]` pub(super) struct {key,title,canceled,start_ms,end_ms,organizer,thread_id,recurring,group}; start_ms 0 = no calendar event

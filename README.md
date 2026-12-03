@@ -55,6 +55,10 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     picture or GIF shows as a picture, and so does an image attached as a OneDrive or SharePoint
     file (png, jpg, gif, webp or bmp, up to 10 MB): the picture shows above its file card, and
     if it cannot be fetched the file card stays alone
+  - Loop components: a Loop card opens the live component in a small IronTeams window where it
+    can be edited (signed in through the web host profile; "Open in browser" stays on the card).
+    The composer's Loop paragraph (table, bulleted list, checklist, task list, voting table) is
+    still sent as a formatted message: creating a live component needs Microsoft's Loop runtime
   - the text and every attached image go out as one message: paste (Ctrl+V), drop or attach an image
     while you type and it appears in the text at the cursor, on a line of its own with an X
     (Backspace or Delete on it removes it), and the message is sent in that order. A picture
@@ -140,7 +144,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
 - **OneDrive:** browse, For you, Shared, People, Media and Meetings views, create and upload,
   share dialog, recycle bin and a native PDF and Office preview.
 - **Apps:** the app bar, the Store, Planner and To Do, Workflows, OneNote and Lists (read-only),
-  a Viva Engage community feed (read-only), and app tabs in a web host window that only gets
+  a Viva Engage community feed (post, reply and like; the writes are unverified live), and app tabs in a web host window that only gets
   the camera, microphone, location, notifications and links you allowed the app.
 - **Calls and meetings:** a native call window with pre-join, meeting controls and the roster,
   1:1 incoming and outgoing call screens (`calls` feature, on by default; `crates/calling`).
