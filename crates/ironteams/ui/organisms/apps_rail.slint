@@ -144,7 +144,7 @@ export component RailApps inherits Rectangle {
         }
         RailEntry {
             c: root.c;
-            label: "Store";
+            label: @tr("Store");
             glyph: @image-url("../icons/store.svg");
             active: root.view == "store";
             clicked => {
@@ -160,8 +160,8 @@ export component RailApps inherits Rectangle {
         }
         RailEntry {
             c: root.c;
-            label: "More";
-            a11y-label: "More apps";
+            label: @tr("More");
+            a11y-label: @tr("More apps");
             glyph: @image-url("../icons/more.svg");
             active: AppsStore.flyout-open;
             clicked => {

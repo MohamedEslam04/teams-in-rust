@@ -18,11 +18,17 @@ export component NoticeBanner inherits Rectangle {
     property <length> action-width: max(100px, action-measure.preferred-width + 16px);
     // The notices with an Undo button are English words from the engine; these show their translation.
     property <string> shown-text: root.banner == "Message deleted" ? @tr("Message deleted") : root.banner == "Chat hidden" ? @tr("Chat hidden") : root.banner;
+    property <string> shown-banner: root.browser-help ? @tr("Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer.") : root.shown-text;
     property <string> shown-action: root.banner-action == "Undo" ? @tr("Undo") : root.banner-action;
+    // The room the action, the buttons and the close button take next to the text.
+    property <length> extras-width: 60px + (root.browser-help ? 230px : root.banner-action != "" ? root.action-width + 10px : 0px);
+    // A notice too long for one line wraps to two (then elides) instead of being cut after a few
+    // words in a narrow window.
+    property <bool> two-lines: text-measure.preferred-width + root.extras-width > root.area-width - 40px;
     x: (root.area-width - self.width) / 2;
     y: 70px;
-    width: min(root.area-width - 40px, banner-text.preferred-width + 60px + (root.browser-help ? 230px : root.banner-action != "" ? root.action-width + 10px : 0px));
-    height: 36px;
+    width: min(root.area-width - 40px, text-measure.preferred-width + root.extras-width);
+    height: root.two-lines ? 52px : 36px;
     border-radius: 6px;
     background: root.banner-info ? Theme.info-soft : Theme.danger-soft;
     border-width: 1px;
@@ -31,7 +37,16 @@ export component NoticeBanner inherits Rectangle {
         padding-left: 14px;
         padding-right: 6px;
         spacing: 8px;
-        banner-text := Text { text: root.browser-help ? @tr("Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer.") : root.shown-text; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+        banner-text := Text {
+            text: root.shown-banner;
+            color: Theme.fg-strong;
+            font-size: 12px * Theme.font-scale;
+            vertical-alignment: center;
+            horizontal-alignment: Theme.start-align;
+            horizontal-stretch: 1;
+            wrap: root.two-lines ? TextWrap.word-wrap : TextWrap.no-wrap;
+            overflow: elide;
+        }
         if root.banner-action != "": Rectangle {
             width: root.action-width;
             accessible-role: button;
@@ -56,8 +71,13 @@ export component NoticeBanner inherits Rectangle {
             Text { text: @tr("Get Chrome"); color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
             TouchArea { mouse-cursor: pointer; clicked => { root.get-browser(); } }
         }
-        IconButton { icon: @image-url("../icons/close.svg"); size: 24px; y: 6px; clicked => { root.dismiss-banner(); } }
+        VerticalLayout {
+            alignment: center;
+            IconButton { icon: @image-url("../icons/close.svg"); size: 24px; clicked => { root.dismiss-banner(); } }
+        }
     }
+    // Measures the text on one line; never drawn.
+    text-measure := Text { text: root.shown-banner; font-size: 12px * Theme.font-scale; visible: false; }
     // Measures the action's label; never drawn.
     action-measure := Text { text: root.shown-action; font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
 }

@@ -368,13 +368,32 @@ export component Composer inherits Rectangle {
                     padding-left: 14px;
                     padding-right: 14px;
                     height: 34px;
-                    TextInput {
-                        text <=> root.post-subject;
-                        color: Theme.fg;
-                        font-size: 15px * Theme.font-scale;
-                        font-weight: 700;
-                        single-line: true;
-                        vertical-alignment: center;
+                    // The post's subject: optional, so the empty box says so (it had no label).
+                    Rectangle {
+                        if root.post-subject == "": Text {
+                            width: 100%;
+                            height: 100%;
+                            text: @tr("Add a subject (optional)");
+                            color: Theme.fg-subtle;
+                            font-size: 15px * Theme.font-scale;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                            horizontal-alignment: Theme.start-align;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
+                        TextInput {
+                            width: 100%;
+                            height: 100%;
+                            text <=> root.post-subject;
+                            color: Theme.fg;
+                            font-size: 15px * Theme.font-scale;
+                            font-weight: 700;
+                            single-line: true;
+                            vertical-alignment: center;
+                            horizontal-alignment: Theme.start-align;
+                            accessible-label: @tr("Subject");
+                        }
                     }
                 }
                 // "Record video clip" (the "…" menu) and the Loop paragraph sit above the text.
