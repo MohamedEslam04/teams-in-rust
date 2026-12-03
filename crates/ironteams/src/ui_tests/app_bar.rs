@@ -91,6 +91,41 @@ fn nothing_saved_shows_the_default_bar_and_chat_has_no_show_box() {
     );
 }
 
+/// A personal (Teams free) account: no Teams entry (Teams free has no channels), and the pages
+/// IronTeams has not built for it yet say "coming soon" instead of opening.
+#[test]
+fn a_personal_account_hides_teams_and_its_unbuilt_pages_say_coming_soon() {
+    let ui = window(Home::new("bar-personal"));
+    let app = &ui.app;
+    let soon = |label: &str| {
+        settle();
+        ElementHandle::find_by_accessible_label(app, label)
+            .next()
+            .is_some()
+    };
+    app.global::<crate::AccountStore>().set_personal(true);
+    assert_eq!(rail_labels(app, &FIXED), ["Activity", "Chat", "Calendar"]);
+    assert!(
+        on_rail(app, "Calls").is_some(),
+        "Calls stays, as coming soon"
+    );
+    for (view, label) in [
+        ("calendar", "Calendar is coming soon for Teams (free)"),
+        ("activity", "Activity is coming soon for Teams (free)"),
+        ("onedrive", "OneDrive is coming soon for Teams (free)"),
+    ] {
+        app.set_view(view.into());
+        assert!(soon(label), "{view}");
+    }
+    app.set_view("chat".into());
+    assert!(!soon("Calendar is coming soon for Teams (free)"));
+    // A work account has all of them.
+    app.global::<crate::AccountStore>().set_personal(false);
+    assert_eq!(rail_labels(app, &FIXED), FIXED);
+    app.set_view("calendar".into());
+    assert!(!soon("Calendar is coming soon for Teams (free)"));
+}
+
 #[test]
 fn settings_moves_an_entry_and_hides_another_and_the_rail_follows() {
     let home = Home::new("bar-settings");

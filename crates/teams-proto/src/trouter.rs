@@ -328,8 +328,12 @@ pub fn activity_event(active: bool) -> Value {
 }
 
 /// Runs the trouter connection forever, reconnecting with backoff. Events go to `tx`; the task
-/// ends when the receiver is dropped.
+/// ends when the receiver is dropped. A personal (Teams free) account has no known trouter yet,
+/// so it polls instead ([`poll`]).
 pub async fn run(client: Client, tx: mpsc::UnboundedSender<TrouterEvent>) {
+    if client.is_personal() {
+        return poll(client, tx, POLL_EVERY).await;
+    }
     let mut backoff = 1u64;
     let mut link = Link::new("trouter");
     loop {
@@ -349,6 +353,57 @@ pub async fn run(client: Client, tx: mpsc::UnboundedSender<TrouterEvent>) {
         link.retry(Duration::from_secs(backoff));
         tokio::time::sleep(Duration::from_secs(backoff)).await;
         backoff = (backoff * 2).min(60);
+    }
+}
+
+/// How often a personal account polls the chat service.
+pub const POLL_EVERY: Duration = Duration::from_secs(20);
+
+/// What one poll changes: whether the chat service answered `ok` and whether it answered last
+/// time (`connected`) give the event to report and the new state. A first answer says
+/// [`TrouterEvent::Connected`], every later one [`TrouterEvent::Resync`] (the app reads the chat
+/// list and the open chat again), and the first failure after an answer
+/// [`TrouterEvent::Disconnected`].
+pub fn poll_step(
+    connected: bool,
+    ok: std::result::Result<(), String>,
+) -> (bool, Option<TrouterEvent>) {
+    match (ok, connected) {
+        (Ok(()), false) => (true, Some(TrouterEvent::Connected)),
+        (Ok(()), true) => (true, Some(TrouterEvent::Resync)),
+        (Err(reason), true) => (false, Some(TrouterEvent::Disconnected(reason))),
+        (Err(_), false) => (false, None),
+    }
+}
+
+/// The real-time stand-in of a personal account until its push channel is known: asks the chat
+/// service for the user's properties every `every` (a cheap read) and reports the result as
+/// [`poll_step`] says. New messages then come from the resync the app does on
+/// [`TrouterEvent::Resync`], up to `every` late; typing and incoming calls do not come at all.
+/// Ends when the receiver is dropped.
+pub async fn poll(client: Client, tx: mpsc::UnboundedSender<TrouterEvent>, every: Duration) {
+    tracing::info!(
+        every_s = every.as_secs(),
+        "personal account: polling the chat service"
+    );
+    let mut connected = false;
+    loop {
+        let ok = client
+            .self_mri()
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string());
+        if let Err(reason) = &ok {
+            tracing::debug!(reason = %crate::logsafe::text(reason), "personal poll failed");
+        }
+        let (now, ev) = poll_step(connected, ok);
+        connected = now;
+        if let Some(ev) = ev
+            && tx.send(ev).is_err()
+        {
+            return;
+        }
+        tokio::time::sleep(every).await;
     }
 }
 
@@ -506,6 +561,21 @@ async fn connect_once(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_personal_poll_connects_resyncs_and_disconnects() {
+        assert_eq!(
+            poll_step(false, Ok(())),
+            (true, Some(TrouterEvent::Connected))
+        );
+        assert_eq!(poll_step(true, Ok(())), (true, Some(TrouterEvent::Resync)));
+        assert_eq!(
+            poll_step(true, Err("offline".into())),
+            (false, Some(TrouterEvent::Disconnected("offline".into())))
+        );
+        // Still failing: nothing new to say.
+        assert_eq!(poll_step(false, Err("offline".into())), (false, None));
+    }
     use std::io::Write;
 
     #[test]

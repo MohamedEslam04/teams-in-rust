@@ -132,7 +132,7 @@ async fn app_main(
             &mut cmds,
             true,
             || engine.refresh_session(),
-            |cfg| async move { fresh_sign_in::run(ui_ref, &cfg).await },
+            |cfg| async move { sign_in_fresh(ui_ref, &cfg).await },
         )
         .await;
         if !refreshed {
@@ -311,6 +311,8 @@ where
 async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
     let paths = session::Paths::new()?;
     let mut cfg = paths.load_config()?;
+    // What the app bar shows and hides follows the account's kind (Teams free lacks channels).
+    ui.account_kind(cfg.is_personal());
     // "Sign in with the browser" on the error screen asks for a new sign-in, not the stored one.
     let stored = if fresh_sign_in::is_picked() {
         None
@@ -346,13 +348,13 @@ async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
                         | offline_start::OnRefreshError::Fail => return Err(e.into()),
                         offline_start::OnRefreshError::SignIn => {
                             tracing::warn!(err = %e, "stored session rejected, signing in again");
-                            fresh_sign_in::run(ui, &cfg).await?
+                            sign_in_fresh(ui, &cfg).await?
                         }
                     }
                 }
             }
         }
-        None => fresh_sign_in::run(ui, &cfg).await?,
+        None => sign_in_fresh(ui, &cfg).await?,
     };
     session::persist(&cfg, &client).await?;
     let me = match cfg.self_mri.clone() {
@@ -408,6 +410,31 @@ fn saved_engine(
 fn show_sign_in_failure(ui: &UiHandle, err: &anyhow::Error) {
     let shown = sign_in_failure::describe(err);
     ui.login_error(shown.message, shown.report, shown.browser_first);
+}
+
+/// A sign-in from scratch for the account in `cfg`: the browser sign-in for a personal (Teams free)
+/// account, which has no device code, and the device code for a work one.
+async fn sign_in_fresh(ui: &UiHandle, cfg: &session::Config) -> anyhow::Result<Client> {
+    if cfg.is_personal() {
+        personal_sign_in(ui, cfg).await
+    } else {
+        fresh_sign_in::run(ui, cfg).await
+    }
+}
+
+/// The personal-account sign-in: the Microsoft sign-in page opens in the browser, which comes
+/// back to IronTeams on a loopback address. The login screen says so and can open the page again.
+async fn personal_sign_in(ui: &UiHandle, cfg: &session::Config) -> anyhow::Result<Client> {
+    let ui2 = ui.clone();
+    let client = Client::sign_in_personal(&cfg.epid, move |url| {
+        if let Err(err) = external::open(url) {
+            tracing::warn!(%err, "personal sign-in: the browser did not open");
+        }
+        ui2.login_personal_browser(url.to_string());
+    })
+    .await?;
+    ui.login_checking();
+    Ok(client)
 }
 
 /// IronTeams's desktop-file id (the Flatpak's app id), which is also its Wayland app id and X11 window

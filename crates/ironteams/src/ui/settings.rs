@@ -16,7 +16,7 @@
 //! larger-text, a11y, rail-move, rail-show, rail-auto, notify, pause, test-notification, privacy, unblock, priority-remove,
 //! speaker, mic, camera, noise-level (auto/high/low/off), noise-suppression, echo-cancellation, all-devices, test-sound, mic-test,
 //! call-feedback, push-to-talk, ringtone, ringtone-preview, ringtone-file, message-sound, message-sound-preview,
-//! message-sound-file, urgent-sound, urgent-sound-preview, teams-sounds, open-files, perm, switch-account, switch-org, switch-confirm, switch-cancel, add-account, remove-account,
+//! message-sound-file, urgent-sound, urgent-sound-preview, teams-sounds, open-files, perm, switch-account, switch-org, switch-confirm, switch-cancel, add-account, add-personal-account, remove-account,
 //! refresh-license, restart, sign-out, view-account, report-problem, check-now,
 //! release-notes, status, work-location, status-note, notification-style, banner-photo, banner-actions, notify-sound,
 //! meeting-chat, check-spelling, dictation, quiet-on, quiet-day, quiet-start, quiet-end, focus,

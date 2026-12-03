@@ -393,7 +393,7 @@ export component AccountsPage inherits SettingsSections {
     }
     SettingsSection {
         title: @tr("Add an account");
-        description: @tr("Pick a short name (letters, digits, - _ .), then restart IronTeams: it shows a code to sign in with, on this computer, for the new account. The accounts stay separate.");
+        description: @tr("Pick a short name (letters, digits, - _ .), then restart IronTeams: it shows a code to sign in with, on this computer, for the new account. A personal Microsoft account (Teams free) signs in in the browser instead. The accounts stay separate.");
         SettingsBlock {
             new-account := Field {
                 variant: FieldVariant.settings;
@@ -402,10 +402,16 @@ export component AccountsPage inherits SettingsSections {
             }
             HorizontalLayout {
                 alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+                spacing: Space.s;
                 Button {
                     variant: ButtonVariant.settings;
                     label: @tr("Add account");
                     clicked => { SettingsStore.command("add-account", new-account.text); }
+                }
+                Button {
+                    variant: ButtonVariant.settings;
+                    label: @tr("Add a Teams (free) account");
+                    clicked => { SettingsStore.command("add-personal-account", new-account.text); }
                 }
             }
         }

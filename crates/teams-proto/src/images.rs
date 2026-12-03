@@ -22,7 +22,6 @@ use crate::ams::is_ams_url;
 use crate::broker::Audience;
 use crate::client::{Client, RawBody};
 use crate::error::{Error, Result};
-use crate::http::headers_for;
 use crate::model::FileRef;
 
 /// Largest full-size image we download.
@@ -558,7 +557,7 @@ async fn fetch_ams(client: &Client, url: &str) -> Result<FetchedImage> {
     let parsed = Url::parse(url).map_err(|e| Error::Protocol(format!("bad url: {e}")))?;
     let tokens = client.tokens().await;
     let mut req = client.http().get(parsed.clone());
-    for (k, v) in headers_for(&parsed, &tokens, client.epid()) {
+    for (k, v) in client.headers_for(&parsed, &tokens) {
         req = req.header(k, v);
     }
     req = req

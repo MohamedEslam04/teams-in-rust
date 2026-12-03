@@ -188,7 +188,7 @@ pub fn aadsts_code(text: &str) -> Option<u32> {
 /// The error for a token service answer that carries `error`. The message keeps the error name and
 /// the first line of the description (the rest is trace and correlation ids). A policy block gets
 /// its own variant; the AADSTS code is logged, nothing else of the answer is.
-fn auth_failure(err: &str, v: &Value) -> Error {
+pub(crate) fn auth_failure(err: &str, v: &Value) -> Error {
     let desc = s(v.get("error_description")).unwrap_or_default();
     let first_line = desc.lines().next().unwrap_or_default().to_string();
     let detail = format!("{err}: {first_line}");

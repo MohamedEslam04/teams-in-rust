@@ -16,6 +16,7 @@ use store::{MessageRow, Store};
 use teams_proto::Client;
 use teams_proto::delivery::Importance;
 
+mod account_gate;
 mod actions;
 mod activity;
 pub(crate) mod appstore;
@@ -863,28 +864,62 @@ impl Engine {
     }
 
     fn start_online(self: &Arc<Self>) {
-        self.start_people();
-        self.start_apps();
-        self.start_manage();
-        self.calls.start();
-        #[cfg(feature = "calls")]
-        self.start_calls();
-        self.start_notify_prefs();
-        self.start_cache_upkeep();
+        use account_gate::Subsystem as S;
+        let personal = self.client.is_personal();
+        let on = |s| account_gate::starts(personal, s);
+        if personal {
+            tracing::info!("personal account: starting the chat subsystems only");
+        }
+        if on(S::People) {
+            self.start_people();
+        }
+        if on(S::Apps) {
+            self.start_apps();
+        }
+        if on(S::Manage) {
+            self.start_manage();
+        }
+        if on(S::Calls) {
+            self.calls.start();
+            #[cfg(feature = "calls")]
+            self.start_calls();
+        }
+        if on(S::NotifyPrefs) {
+            self.start_notify_prefs();
+        }
+        if on(S::CacheUpkeep) {
+            self.start_cache_upkeep();
+        }
         // Teams' original sounds: what is missing is downloaded in the background.
         sounds::fetch_teams_sounds();
-        self.start_my_photo();
-        self.start_my_presence();
-        self.start_people_presence();
-        self.start_reminders();
-        self.start_mute_expiry();
-        self.start_ongoing_calls();
+        if on(S::MyPhoto) {
+            self.start_my_photo();
+        }
+        if on(S::MyPresence) {
+            self.start_my_presence();
+        }
+        if on(S::PeoplePresence) {
+            self.start_people_presence();
+        }
+        if on(S::Reminders) {
+            self.start_reminders();
+        }
+        if on(S::MuteExpiry) {
+            self.start_mute_expiry();
+        }
+        if on(S::OngoingCalls) {
+            self.start_ongoing_calls();
+        }
         // The accounts and organizations that are not open: their unread counts and
         // notifications.
         self.start_other_accounts();
-        let e = self.clone();
-        tokio::spawn(async move { e.live_loop().await });
-        self.start_calendar();
+        if on(S::Live) {
+            let e = self.clone();
+            tokio::spawn(async move { e.live_loop().await });
+        }
+        if on(S::Calendar) {
+            self.start_calendar();
+        }
         let e = self.clone();
         tokio::spawn(async move {
             let mut day = local_day();
@@ -907,12 +942,14 @@ impl Engine {
                 }
             }
         });
-        let e = self.clone();
-        tokio::spawn(async move {
-            if let Err(err) = e.activity_refresh().await {
-                tracing::warn!(%err, "activity feed load failed");
-            }
-        });
+        if on(S::Activity) {
+            let e = self.clone();
+            tokio::spawn(async move {
+                if let Err(err) = e.activity_refresh().await {
+                    tracing::warn!(%err, "activity feed load failed");
+                }
+            });
+        }
         let e = self.clone();
         tokio::spawn(async move {
             // Messages left in the outbox by the last run go out first.
