@@ -22,6 +22,7 @@
 //! to [`MediaEvents::data`], still in Teams' framing ([`crate::captions::Depacketizer`]).
 
 pub mod codec;
+pub mod dtmf;
 pub mod inbound_probe;
 pub mod sdp;
 pub mod stats;
@@ -79,6 +80,8 @@ const AUDIO_QUEUE: usize = 250;
 const DATA_QUEUE: usize = 256;
 /// Incoming video packets waiting for the decoder: about a second of 640x360.
 const VIDEO_QUEUE: usize = 512;
+/// Incoming keypad keys nobody read yet.
+const DTMF_QUEUE: usize = 64;
 /// How often at most a remote video track is asked for a keyframe (PLI) while its decoder wants
 /// one.
 const KEYFRAME_ASK: Duration = Duration::from_secs(2);
@@ -160,6 +163,9 @@ pub struct MediaEvents {
     /// Every RTP packet of the other side's video tracks (see [`crate::video::receive`]).
     /// Dropped, not queued without bound, when nobody reads them.
     pub video: mpsc::Receiver<VideoPacket>,
+    /// Each keypad key the other side sent as a telephone-event ([`dtmf`]), once it ended.
+    /// Dropped when nobody reads them.
+    pub dtmf: mpsc::Receiver<dtmf::DtmfKey>,
 }
 
 /// One call's media peer.
@@ -236,6 +242,8 @@ pub struct AudioSender {
     /// The audio line's sender, whose negotiated parameters say whether the audio level may go
     /// out; `None` in tests, which send no level.
     rtp_sender: Option<Arc<dyn RtpSender>>,
+    /// The telephone-event format negotiated, for the keypad's tones ([`Self::send_dtmf`]).
+    dtmf: dtmf::Negotiated,
 }
 
 /// Our outgoing audio stream: its RTP clock, the Opus-to-G.711 transcoder once G.711 is
@@ -247,6 +255,8 @@ struct Outgoing {
     meter: Option<LevelMeter>,
     talkspurt: bool,
     failed: u64,
+    /// Keypad tones waiting or going out in place of the voice ([`dtmf::DtmfSender`]).
+    keys: dtmf::DtmfSender,
 }
 
 /// Sends encoded video (Annex-B H.264 access units) on the session's line for one [`VideoRole`].
@@ -352,6 +362,8 @@ impl MediaSession {
         let (video_tx, video_rx) = mpsc::channel(VIDEO_QUEUE);
         let formats = Formats::default();
         let not_audio = NotAudio::default();
+        let dtmf_format = dtmf::Negotiated::default();
+        let (dtmf_tx, dtmf_rx) = mpsc::channel(DTMF_QUEUE);
         let pc_cell: Arc<OnceLock<Weak<dyn PeerConnection>>> = Arc::new(OnceLock::new());
         let handler = Handler {
             pc: Arc::clone(&pc_cell),
@@ -363,6 +375,8 @@ impl MediaSession {
             data: options.data_channel.then(|| data_tx.clone()),
             formats: Arc::clone(&formats),
             not_audio: Arc::clone(&not_audio),
+            dtmf_format: Arc::clone(&dtmf_format),
+            dtmf: dtmf_tx,
             born: Instant::now(),
         };
         let pc = PeerConnectionBuilder::new()
@@ -416,6 +430,7 @@ impl MediaSession {
             ssrc,
             Arc::clone(&formats),
             Some(Arc::clone(&audio_rtp_sender)),
+            dtmf_format,
         );
         // The web client's join puts the sharing line after the gallery (see `VideoLayout`).
         let sharing_last = options.receive_slots > 0 && options.layout == VideoLayout::WebClient;
@@ -480,6 +495,7 @@ impl MediaSession {
                 speakers: speakers_rx,
                 data: data_rx,
                 video: video_rx,
+                dtmf: dtmf_rx,
             },
         ))
     }
@@ -555,6 +571,9 @@ impl MediaSession {
         tracing::info!(codec = ?chosen.codec, payload_type = chosen.payload_type, "audio codec");
         *lock(&self.formats) = formats;
         *lock(&self.not_audio) = sdp::non_audio_payload_types(sdp);
+        let keypad = dtmf::negotiated(sdp);
+        tracing::info!(payload_type = ?keypad.map(|f| f.payload_type), "telephone-event");
+        *lock(&self.sender.dtmf) = keypad;
         // webrtc-rs binds the sender's RTCP (sender reports) to the negotiated codec that matches
         // the codec its track states: with G.711 alone, an Opus track would get none. Only the
         // track's description changes (before the transport starts, on a first negotiation);
@@ -747,6 +766,11 @@ impl MediaSession {
         self.video.iter().find(|v| v.role == role).cloned()
     }
 
+    /// Queues keypad tones; see [`AudioSender::send_dtmf`].
+    pub fn send_dtmf(&self, keys: &str) -> Result<()> {
+        self.sender.send_dtmf(keys)
+    }
+
     /// Sends one 20 ms Opus packet; see [`AudioSender::send`].
     pub async fn send_audio(&self, packet: OpusPacket) -> Result<()> {
         self.sender.send(packet).await
@@ -861,6 +885,7 @@ impl AudioSender {
         ssrc: u32,
         formats: Formats,
         rtp_sender: Option<Arc<dyn RtpSender>>,
+        dtmf: dtmf::Negotiated,
     ) -> Self {
         Self {
             track,
@@ -872,9 +897,55 @@ impl AudioSender {
                 meter: None,
                 talkspurt: true,
                 failed: 0,
+                keys: dtmf::DtmfSender::default(),
             })),
             rtp_sender,
+            dtmf,
         }
+    }
+
+    /// Queues keypad tones (`0`-`9`, `*`, `#`, `A`-`D`): each goes out as RFC 4733
+    /// telephone-events in place of 200 ms of voice, 100 ms apart ([`dtmf`]), carried by the
+    /// packets [`Self::send`] is given every 20 ms (so not while the call is on hold). An error
+    /// when the other side took no telephone-event or a character is no key; nothing is queued
+    /// then.
+    pub fn send_dtmf(&self, keys: &str) -> Result<()> {
+        if lock(&self.dtmf).is_none() {
+            return Err(Error::Media(
+                "the other side takes no keypad tones (telephone-event)".into(),
+            ));
+        }
+        lock(&self.outgoing).keys.push(keys)?;
+        tracing::info!(keys = keys.chars().count(), "keypad tones queued");
+        Ok(())
+    }
+
+    /// The telephone-event packets that go out instead of this frame's voice while a keypad
+    /// tone plays, in a payload type the line's sender `accepted` (when known); `None` when the
+    /// voice goes out. Tones the line cannot carry are dropped.
+    fn dtmf_packets(&self, accepted: Option<&[u8]>) -> Option<Vec<rtp::Packet>> {
+        let format = *lock(&self.dtmf);
+        let voice = sendable(&lock(&self.formats), accepted)?;
+        let mut out = lock(&self.outgoing);
+        if out.keys.idle() {
+            return None;
+        }
+        let Some(format) = format.filter(|f| accepted.is_none_or(|a| a.contains(&f.payload_type)))
+        else {
+            tracing::warn!("keypad tones dropped: the audio line takes no telephone-event");
+            out.keys.clear();
+            return None;
+        };
+        let Outgoing {
+            clock,
+            keys,
+            talkspurt,
+            ..
+        } = &mut *out;
+        let packets = keys.frame(clock, voice.codec, format, self.ssrc)?;
+        // The voice after the tone starts a talkspurt again.
+        *talkspurt = true;
+        Some(packets)
     }
 
     /// Sends one Opus packet as one 20 ms frame, transcoded when G.711 was negotiated, with its
@@ -903,6 +974,15 @@ impl AudioSender {
                 .map(|c| c.payload_type)
                 .collect()
         });
+        if let Some(tones) = self.dtmf_packets(accepted.as_deref()) {
+            for rtp in tones {
+                self.track
+                    .write_rtp_with_extensions(rtp, &[])
+                    .await
+                    .map_err(media_err("send keypad tone"))?;
+            }
+            return Ok(());
+        }
         let Some((mut rtp, level)) = self.packetize(packet, accepted.as_deref())? else {
             return Ok(());
         };
@@ -1170,6 +1250,10 @@ struct Handler {
     formats: Formats,
     /// Payload types that are no audio, dropped on the audio track.
     not_audio: NotAudio,
+    /// The telephone-event format: its packets are keypad keys, not audio.
+    dtmf_format: dtmf::Negotiated,
+    /// Where the other side's keypad keys go.
+    dtmf: mpsc::Sender<dtmf::DtmfKey>,
     /// When the session was built: its ICE and connection states are logged with the time
     /// since.
     born: Instant,
@@ -1242,8 +1326,10 @@ impl PeerConnectionEventHandler for Handler {
         let speakers = Arc::clone(&self.speakers);
         let formats = Arc::clone(&self.formats);
         let not_audio = Arc::clone(&self.not_audio);
+        let (dtmf_format, keys) = (Arc::clone(&self.dtmf_format), self.dtmf.clone());
         tokio::spawn(async move {
             let mut from_g711: Option<FromG711> = None;
+            let mut keypad = dtmf::DtmfReceiver::default();
             let mut foreign = 0u64;
             let mut arrivals = Arrivals::default();
             // Puts packets back in sequence order and says which never came, for the decoder
@@ -1282,6 +1368,18 @@ impl PeerConnectionEventHandler for Handler {
                                     dropped = foreign,
                                     "audio track: dropping packets of a video or data payload type"
                                 );
+                            }
+                            continue;
+                        }
+                        // A keypad key, not audio: the Opus decoder would take it for a frame.
+                        let te = (*lock(&dtmf_format)).filter(|f| f.payload_type == payload_type);
+                        if let Some(te) = te {
+                            let h = &packet.header;
+                            if let Some(key) =
+                                keypad.packet(h.ssrc, h.timestamp, &packet.payload, te.clock_rate)
+                            {
+                                tracing::info!("keypad key received");
+                                let _ = keys.try_send(key);
                             }
                             continue;
                         }
@@ -1567,7 +1665,13 @@ mod tests {
             codec: AudioCodec::Opus,
             payload_type: codec::OPUS_PAYLOAD_TYPE,
         });
-        AudioSender::new(audio_track(7, AudioCodec::Opus), 7, formats, None)
+        AudioSender::new(
+            audio_track(7, AudioCodec::Opus),
+            7,
+            formats,
+            None,
+            Default::default(),
+        )
     }
 
     /// A meeting's media server answered our audio line without the audio-level extension, and
@@ -1653,7 +1757,13 @@ mod tests {
                 payload_type: 0,
             },
         ]);
-        let sender = AudioSender::new(audio_track(7, AudioCodec::Opus), 7, formats, None);
+        let sender = AudioSender::new(
+            audio_track(7, AudioCodec::Opus),
+            7,
+            formats,
+            None,
+            Default::default(),
+        );
         let payload_type = |accepted: Option<&[u8]>| {
             sender
                 .packetize(OPUS_SILENCE.to_vec(), accepted)
@@ -1673,6 +1783,68 @@ mod tests {
                 .packetize(OPUS_SILENCE.to_vec(), Some(&[8u8][..]))
                 .is_err()
         );
+    }
+
+    /// Keypad tones take the place of the voice frames and keep the stream's sequence: voice,
+    /// the tone's events at the negotiated payload type, then voice again, marked as a new
+    /// talkspurt. A line that took no telephone-event refuses them.
+    #[test]
+    fn keypad_tones_replace_the_voice_and_keep_the_stream_s_sequence() {
+        let sender = opus_sender();
+        assert!(
+            sender.send_dtmf("1").is_err(),
+            "no telephone-event negotiated"
+        );
+        *lock(&sender.dtmf) = Some(dtmf::DtmfFormat {
+            payload_type: 101,
+            clock_rate: 8_000,
+        });
+        assert!(sender.send_dtmf("1x").is_err(), "not a key");
+        let (voice, _) = sender
+            .packetize(OPUS_SILENCE.to_vec(), None)
+            .unwrap()
+            .unwrap();
+        sender.send_dtmf("9").unwrap();
+        let mut tones = Vec::new();
+        for _ in 0..10 {
+            tones.extend(sender.dtmf_packets(Some(&[111u8, 101][..])).unwrap());
+        }
+        assert!(
+            sender.dtmf_packets(None).is_none(),
+            "the gap's voice goes out"
+        );
+        let (after, _) = sender
+            .packetize(OPUS_SILENCE.to_vec(), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(tones.len(), 12);
+        assert!(tones.iter().all(|p| p.header.payload_type == 101));
+        assert_eq!(
+            tones[0].header.sequence_number,
+            voice.header.sequence_number.wrapping_add(1)
+        );
+        assert_eq!(
+            after.header.sequence_number,
+            voice.header.sequence_number.wrapping_add(13)
+        );
+        assert_eq!(
+            tones[0].header.timestamp,
+            voice.header.timestamp.wrapping_add(960)
+        );
+        assert_eq!(
+            after.header.timestamp,
+            voice.header.timestamp.wrapping_add(11 * 960)
+        );
+        assert!(
+            after.header.marker,
+            "the voice after a tone starts a talkspurt"
+        );
+        let end = dtmf::TelephoneEvent::parse(&tones[11].payload).unwrap();
+        assert_eq!((end.event, end.end, end.duration), (9, true, 1600));
+        // A line whose sender took no telephone-event drops the tones, the voice goes on.
+        sender.send_dtmf("1").unwrap();
+        assert!(sender.dtmf_packets(Some(&[111u8][..])).is_none());
+        assert!(lock(&sender.outgoing).keys.idle());
     }
 
     #[test]

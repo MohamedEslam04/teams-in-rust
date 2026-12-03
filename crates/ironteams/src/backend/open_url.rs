@@ -5,8 +5,8 @@
 //!   opens in IronTeams; a Teams link with no screen here (apps, files) the router sends to the
 //!   browser;
 //! - any other `http(s)` link and `mailto:` open in the desktop's browser and mail client;
-//! - `tel:` cannot be called from IronTeams (no phone calls), so the number is copied and the
-//!   notice says so;
+//! - `tel:` opens the Calls page with the number in its box and the dial pad open (`dial::open_tel`);
+//!   where IronTeams cannot call numbers the number is copied and the notice says why;
 //! - `sip:` is a person's address: it is read as a call link to them, which opens their chat
 //!   (Call is one press away; a link never rings anyone by itself);
 //! - the app's own `kelma-media:` and `kelma-file:` links play a voice message or a video, and open
@@ -72,16 +72,6 @@ pub(super) fn kind(url: &str) -> Kind<'_> {
     Kind::Ignored
 }
 
-/// The notice for a phone number IronTeams cannot call; `copied` says the number is on the
-/// clipboard.
-pub(super) fn phone_notice(number: &str, copied: bool) -> String {
-    if copied {
-        format!("IronTeams can't call phone numbers yet. Copied {number}.")
-    } else {
-        format!("IronTeams can't call phone numbers yet. The number is {number}.")
-    }
-}
-
 impl Engine {
     pub(super) async fn open_url(self: &Arc<Self>, url: &str) -> anyhow::Result<()> {
         match kind(url) {
@@ -93,14 +83,7 @@ impl Engine {
             Kind::Web | Kind::Mail => {
                 let _ = crate::external::open(url);
             }
-            Kind::Phone(number) => {
-                tracing::info!("link: a phone number, copied (no phone calls here)");
-                let copied = crate::external::suppressed()
-                    || arboard::Clipboard::new()
-                        .and_then(|mut c| c.set_text(number.clone()))
-                        .is_ok();
-                self.ui.banner(phone_notice(&number, copied));
-            }
+            Kind::Phone(_) => self.open_tel(url),
             Kind::Sip(address) => {
                 tracing::info!("link: a sip address, opening the person's chat");
                 Box::pin(self.open_link(&teams_link::call_link_for(&address))).await?;
@@ -162,14 +145,5 @@ mod tests {
     fn the_apps_own_links_keep_their_payload() {
         assert_eq!(kind("kelma-media:https://x/y"), Kind::Media("https://x/y"));
         assert_eq!(kind("kelma-file:exe:z"), Kind::File("exe:z"));
-    }
-
-    #[test]
-    fn the_phone_notice_says_whether_the_number_was_copied() {
-        assert_eq!(
-            phone_notice("+20100", true),
-            "IronTeams can't call phone numbers yet. Copied +20100."
-        );
-        assert!(phone_notice("+20100", false).ends_with("The number is +20100."));
     }
 }

@@ -134,6 +134,15 @@ export component TopBar inherits Rectangle {
                 }
             }
         }
+        // A 1:1 call's Keypad: keypad tones for a phone menu (Teams' "Dial pad").
+        if CallStore.kind == "direct" && !root.fold: Button { c: root.c; variant: ButtonVariant.call;
+            icon: @image-url("../icons/dialpad.svg");
+            label: "Keypad";
+            active: CallStore.menu == "keypad";
+            enabled: CallStore.phase == "connected" && !CallStore.held;
+            tip: CallStore.held ? "Take the call off hold to use the keypad" : "Send keypad tones, for a phone menu";
+            clicked => { CallStore.menu = CallStore.menu == "keypad" ? "" : "keypad"; }
+        }
         if !root.fold: Button { c: root.c; variant: ButtonVariant.call;
             icon: @image-url("../icons/hand.svg");
             label: CallStore.hand ? "Lower" : "Raise";

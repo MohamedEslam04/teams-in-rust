@@ -119,6 +119,15 @@ impl Call {
                 audio.held.store(on, Ordering::Relaxed);
             }
             Control::Sound(off) => calling::audio::set_output_off(off),
+            // The keys are not logged: they can be a PIN.
+            Control::Dtmf(keys) => {
+                if let Err(e) = self.media.send_dtmf(&keys) {
+                    tracing::warn!(%e, "keypad tones not sent");
+                    sink.send(Event::Error(
+                        "Couldn't send the keypad tones: this call doesn't take them.".into(),
+                    ));
+                }
+            }
             Control::AddPerson { mri, name, thread } => {
                 if let Err(e) = self
                     .ngc

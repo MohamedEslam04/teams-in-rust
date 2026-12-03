@@ -44,6 +44,7 @@ mod clip_capture;
 mod cloud_stt;
 pub(crate) mod composer_apps;
 mod deep_link;
+mod dial;
 mod dictation;
 mod dirty_stats;
 mod drafts;

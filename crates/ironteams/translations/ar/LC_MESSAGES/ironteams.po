@@ -3334,3 +3334,9 @@ msgstr "اضغط مع الاستمرار على Ctrl+Space للتحدث"
 
 msgid "While you're muted in a call, hold Ctrl+Space to unmute; let go to mute again."
 msgstr "أثناء كتم صوتك في مكالمة، اضغط مع الاستمرار على Ctrl+Space لإلغاء الكتم، واتركه ليُكتم الصوت مجددًا."
+
+msgid "Dial pad"
+msgstr "لوحة الاتصال"
+
+msgid "Hide dial pad"
+msgstr "إخفاء لوحة الاتصال"

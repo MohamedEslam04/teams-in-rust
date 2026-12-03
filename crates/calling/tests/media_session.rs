@@ -69,8 +69,9 @@ async fn answers_a_native_teams_p2p_offer() {
     assert!(audio.contains(" RTP/SAVP "), "{audio}");
     // Opus is 102 in a desktop client's offer (111 is SIREN there): the answer follows it.
     assert_eq!(audio.split(' ').nth(3), Some("102"), "{answer}");
-    // Opus only, as before G.711 was registered: the offer's PCMU/PCMA are not answered.
-    assert_eq!(audio.splitn(4, ' ').nth(3), Some("102"), "{answer}");
+    // Opus and the keypad's telephone-event (as a browser answers): the offer's PCMU/PCMA are
+    // not answered.
+    assert_eq!(audio.splitn(4, ' ').nth(3), Some("102 101"), "{answer}");
     assert_eq!(
         session.audio_format(),
         Some(AudioFormat {
@@ -133,7 +134,8 @@ async fn answers_a_teams_web_offer() {
     let l = section_lines(&answer);
     let audio = l.iter().find(|x| x.starts_with("m=audio ")).unwrap();
     assert_eq!(audio.split(' ').nth(3), Some("111"), "{answer}");
-    assert_eq!(audio.splitn(4, ' ').nth(3), Some("111"), "{answer}");
+    // Opus and telephone-event/8000 once (the offer's 48000 one is not answered).
+    assert_eq!(audio.splitn(4, ' ').nth(3), Some("111 126"), "{answer}");
     assert!(l.contains(&"a=label:main-audio"));
     session.close().await.unwrap();
 }
@@ -219,7 +221,8 @@ async fn answers_the_full_meeting_offer_on_a_fresh_session() {
     let m: Vec<&str> = l.iter().copied().filter(|x| x.starts_with("m=")).collect();
     assert_eq!(m.len(), 13, "{answer}");
     assert!(
-        m[0].starts_with("m=audio ") && m[0].ends_with(" RTP/SAVP 111"),
+        // Opus and the keypad's telephone-event, both offered by the conference.
+        m[0].starts_with("m=audio ") && m[0].ends_with(" RTP/SAVP 111 101"),
         "{answer}"
     );
     assert!(!m[0].starts_with("m=audio 0 "));

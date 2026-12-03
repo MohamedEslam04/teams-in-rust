@@ -1,0 +1,67 @@
+// A phone keypad as Teams' dial pad shows it: 1 to 9, *, 0 and #, with the letters under the
+// digits. The call window's Keypad sends each key as a keypad tone; the Calls page's dial pad
+// types it into the number.
+import { Theme } from "../tokens/theme.slint";
+import { Tokens } from "../tokens/types.slint";
+
+component DialKey inherits Rectangle {
+    in property <Tokens> c;
+    in property <string> key;
+    in property <string> letters;
+    callback pressed(string);
+    width: 64px;
+    height: 46px;
+    border-radius: Theme.radius;
+    background: touch.pressed ? root.c.selected : touch.has-hover ? root.c.surface-hover : root.c.surface;
+    accessible-role: button;
+    accessible-label: "Key " + root.key;
+    accessible-action-default => { root.pressed(root.key); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.pressed(root.key); }
+    }
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: root.key;
+            color: root.c.fg;
+            font-size: 18px * Theme.font-scale;
+            horizontal-alignment: center;
+            accessible-role: none;
+        }
+        Text {
+            text: root.letters;
+            color: root.c.fg-subtle;
+            font-size: 9px * Theme.font-scale;
+            horizontal-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+// Twelve keys in four rows; `pressed` names the key ("0"-"9", "*", "#").
+export component DialKeys inherits GridLayout {
+    in property <Tokens> c: Theme.content;
+    callback pressed(string);
+    spacing: 8px;
+    Row {
+        DialKey { c: root.c; key: "1"; letters: ""; pressed(k) => { root.pressed(k); } }
+        DialKey { c: root.c; key: "2"; letters: "ABC"; pressed(k) => { root.pressed(k); } }
+        DialKey { c: root.c; key: "3"; letters: "DEF"; pressed(k) => { root.pressed(k); } }
+    }
+    Row {
+        DialKey { c: root.c; key: "4"; letters: "GHI"; pressed(k) => { root.pressed(k); } }
+        DialKey { c: root.c; key: "5"; letters: "JKL"; pressed(k) => { root.pressed(k); } }
+        DialKey { c: root.c; key: "6"; letters: "MNO"; pressed(k) => { root.pressed(k); } }
+    }
+    Row {
+        DialKey { c: root.c; key: "7"; letters: "PQRS"; pressed(k) => { root.pressed(k); } }
+        DialKey { c: root.c; key: "8"; letters: "TUV"; pressed(k) => { root.pressed(k); } }
+        DialKey { c: root.c; key: "9"; letters: "WXYZ"; pressed(k) => { root.pressed(k); } }
+    }
+    Row {
+        DialKey { c: root.c; key: "*"; letters: ""; pressed(k) => { root.pressed(k); } }
+        DialKey { c: root.c; key: "0"; letters: "+"; pressed(k) => { root.pressed(k); } }
+        DialKey { c: root.c; key: "#"; letters: ""; pressed(k) => { root.pressed(k); } }
+    }
+}

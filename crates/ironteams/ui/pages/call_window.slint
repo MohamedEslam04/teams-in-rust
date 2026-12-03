@@ -24,6 +24,7 @@ import { TopBar, ShareMenu, SharePicker, LeaveMenu, Banner, ControlBanner, CallC
 import { CallChatStore } from "../stores/call_chat_store.slint";
 import { CallChatToast } from "../molecules/call_chat_toast.slint";
 import { TransferCard } from "../organisms/call_transfer.slint";
+import { KeypadCard } from "../organisms/call_keypad.slint";
 import { CameraMenu } from "../organisms/call_camera_menu.slint";
 import { AudioMenu } from "../organisms/call_audio_menu.slint";
 import { VideoEffectsPanel } from "../organisms/video_effects.slint";
@@ -247,6 +248,13 @@ component InCall inherits Rectangle {
         y: 64px;
         z: 30;
         width: 340px;
+    }
+    // The Keypad (keypad tones for a phone menu), under the top bar.
+    if CallStore.menu == "keypad" && CallStore.phase == "connected": KeypadCard {
+        c: root.c;
+        x: root.width - self.width - 12px;
+        y: 64px;
+        z: 30;
     }
     // The Leave chevron's menu (End meeting), under the Leave button.
     if CallStore.menu == "leave": LeaveMenu {

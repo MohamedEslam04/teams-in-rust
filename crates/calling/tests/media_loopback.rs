@@ -86,6 +86,61 @@ async fn loopback_carries_opus_both_ways() {
     callee.close().await.unwrap();
 }
 
+/// The keypad (an IVR's menu): keys go out as RFC 4733 telephone-events on the audio stream, in
+/// place of the voice frames of each 200 ms tone. Both sides negotiate telephone-event next to
+/// Opus; the other side reads each key once, held 200 ms, and none of the events reaches its
+/// audio decoder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn keypad_tones_cross_as_telephone_events_and_not_as_audio() {
+    let (caller, mut caller_events) = MediaSession::with_options(vec![], local()).await.unwrap();
+    let (callee, mut callee_events) = MediaSession::with_options(vec![], local()).await.unwrap();
+
+    let offer = caller.create_offer().await.unwrap();
+    let answer = callee.accept_offer(&offer).await.unwrap();
+    assert!(
+        answer.contains("a=rtpmap:101 telephone-event/8000"),
+        "{answer}"
+    );
+    caller.set_answer(&answer).await.unwrap();
+    wait_for(&mut caller_events, MediaState::Connected).await;
+    wait_for(&mut callee_events, MediaState::Connected).await;
+
+    caller.send_dtmf("1#").unwrap();
+    // The tones ride the frames the caller sends every 20 ms: 10 frames a tone, 5 between.
+    let sender = caller.audio_sender();
+    let send = async move {
+        for i in 0..60u8 {
+            sender.send(packet(i)).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let mut keys = Vec::new();
+    let recv = async {
+        while keys.len() < 2 {
+            match timeout(Duration::from_secs(5), callee_events.dtmf.recv()).await {
+                Ok(Some(k)) => keys.push(k),
+                _ => break,
+            }
+        }
+    };
+    tokio::join!(send, recv);
+    let pressed: String = keys.iter().map(|k| k.key).collect();
+    assert_eq!(pressed, "1#");
+    assert!(keys.iter().all(|k| k.duration_ms == 200), "{keys:?}");
+    // Only the voice frames reached the decoder: the fake packets, never a 4-byte event.
+    let mut voice = 0;
+    while let Ok(p) = callee_events.audio.try_recv() {
+        assert_eq!((p.len(), p[0]), (8, 0xfc), "an event reached the decoder");
+        voice += 1;
+    }
+    assert!(voice > 0 && voice < 60, "{voice} voice frames");
+    // A key that is not on the keypad is refused before anything is queued.
+    assert!(caller.send_dtmf("12x").is_err());
+
+    caller.close().await.unwrap();
+    callee.close().await.unwrap();
+}
+
 /// A native Teams client offers no `a=setup` (RFC 4145: the offerer is then `active`). The callee
 /// answers `passive` and must really be the DTLS server: an answer that said `passive` while
 /// webrtc-rs stayed the client would leave both sides waiting for a ClientHello.

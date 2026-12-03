@@ -1,0 +1,58 @@
+// The call window's Keypad: each key goes out as a keypad tone (DTMF) for a phone menu (an
+// IVR, a voicemail, an auto attendant), and the keys pressed so far show above the keys, as in
+// Teams' dial pad during a call. Commands: dtmf <key>.
+import { Theme } from "../tokens/theme.slint";
+import { CallStore } from "../stores/call_store.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+import { DialKeys } from "../molecules/dial_keys.slint";
+import { Tokens } from "../tokens/types.slint";
+import { Fixed } from "../tokens/fixed.slint";
+
+export component KeypadCard inherits Rectangle {
+    in property <Tokens> c: Theme.call;
+    // The keys pressed since the keypad opened.
+    property <string> typed;
+    width: card.preferred-width;
+    height: card.preferred-height;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: root.c.border;
+    background: root.c.surface;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: Fixed.black-80;
+    accessible-role: groupbox;
+    accessible-label: "Keypad";
+    card := VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        Text {
+            text: "Keypad";
+            color: root.c.fg;
+            font-size: 14px * Theme.font-scale;
+            font-weight: 600;
+        }
+        Text {
+            text: root.typed == "" ? "Each key sends its tone, for a phone menu." : root.typed;
+            color: root.typed == "" ? root.c.fg-subtle : root.c.fg;
+            font-size: root.typed == "" ? 12px * Theme.font-scale : 18px * Theme.font-scale;
+            horizontal-alignment: center;
+            overflow: elide;
+            accessible-role: text;
+            accessible-label: root.typed == "" ? "No keys pressed yet" : "Keys pressed " + root.typed;
+        }
+        DialKeys {
+            c: root.c;
+            pressed(k) => {
+                root.typed = root.typed + k;
+                CallStore.command("dtmf", k);
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            Button { c: root.c; variant: ButtonVariant.action;
+                label: "Hide keypad";
+                clicked => { CallStore.menu = ""; }
+            }
+        }
+    }
+}
