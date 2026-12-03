@@ -184,7 +184,11 @@ fn jitter_buffer_waits_for_prefill_then_plays() {
     assert!(out.iter().all(|&s| s == 0), "still prefilling: silence");
     jb.push(&[5i16; FRAME_SAMPLES]);
     jb.pop_into(&mut out);
-    assert!(out.iter().all(|&s| s == 5), "prefill reached: audio");
+    // After a 2.5 ms fade in.
+    assert!(
+        out[FRAME_SAMPLES / 8..].iter().all(|&s| s == 5),
+        "prefill reached: audio"
+    );
 }
 
 #[test]
@@ -193,11 +197,12 @@ fn jitter_buffer_underrun_gives_silence_then_reprefills() {
     jb.push(&[5i16; FRAME_SAMPLES * 2]);
     let mut out = vec![0i16; FRAME_SAMPLES];
     jb.pop_into(&mut out);
-    assert!(out.iter().all(|&s| s == 5));
-    // A callback of two frames finds one: it plays it and pads the rest.
+    assert!(out[FRAME_SAMPLES / 8..].iter().all(|&s| s == 5));
+    // A callback of two frames finds one: it plays it (fading out its last 2.5 ms) and pads the
+    // rest.
     let mut out = vec![0i16; FRAME_SAMPLES * 2];
     jb.pop_into(&mut out);
-    assert!(out[..FRAME_SAMPLES].iter().all(|&s| s == 5));
+    assert!(out[..FRAME_SAMPLES * 7 / 8].iter().all(|&s| s == 5));
     assert!(
         out[FRAME_SAMPLES..].iter().all(|&s| s == 0),
         "underrun pads with silence"
@@ -220,6 +225,9 @@ fn jitter_buffer_drops_oldest_when_over_cap() {
     jb.push(&[3i16; FRAME_SAMPLES]);
     let mut out = vec![0i16; FRAME_SAMPLES];
     jb.pop_into(&mut out);
-    assert!(out.iter().all(|&s| s == 2), "oldest frame dropped");
+    assert!(
+        out[FRAME_SAMPLES / 8..].iter().all(|&s| s == 2),
+        "oldest frame dropped"
+    );
     assert_eq!(jb.dropped_samples(), FRAME_SAMPLES);
 }
