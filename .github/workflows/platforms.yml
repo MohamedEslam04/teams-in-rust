@@ -41,8 +41,8 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # The GUI crate (192k lines of Rust, 44k of Slint) alone took over 95 minutes to build its tests
-    # on macos-latest (3 cores, 7 GB) and over 100 on a cold cache; Windows needs about 55.
+    # The GUI crate (192k lines of Rust, 44k of Slint) takes about 110 minutes to build its tests on
+    # macos-latest (3 cores, 7 GB); Windows needs about 55 for the whole workspace.
     timeout-minutes: 240
     defaults:
       run:
@@ -65,15 +65,12 @@ jobs:
         if: runner.os == 'macOS'
         timeout-minutes: 60
         run: cargo test --workspace --exclude ironteams --locked --no-fail-fast
-      # The build has its own step so the log says which one stalled. A memory log every 5
-      # minutes shows whether the GUI crate's rustc is swapping.
+      # The build has its own step so the log says which one stalled. The GUI crate's test build is
+      # one rustc that runs alone for most of it: about 110 minutes on macos-latest (release-add.yml's
+      # `check` job took 1h50), 20 on Windows.
       - name: Build the tests
         timeout-minutes: 180
-        run: |
-          (while true; do date -u; ps -axo rss,etime,comm | sort -rn | head -4; sleep 300; done) &
-          mon=$!
-          trap 'kill $mon 2>/dev/null || true' EXIT
-          cargo test --workspace --locked --no-run
+        run: cargo test --workspace --locked --no-run
       - name: Run the tests
         timeout-minutes: 30
         run: cargo test --workspace --locked --no-fail-fast
