@@ -1,0 +1,1370 @@
+//! Pictures of every screen the fake data can reach, for the UI audit (docs/ui-audit-2026-12-03.md):
+//! the real window drawn by Slint's software renderer and saved as PNG files. Run by
+//! .github/workflows/ui-shots.yml (the `audit-shots` artifact). By hand:
+//! `IRONTEAMS_SHOTS_DIR=/tmp/shots cargo test -p ironteams --bin ironteams -- --ignored --exact ui_tests::audit_shots::all_screens_to_png`.
+//!
+//! Each scene is drawn at 900x600, 1280x800 and 1920x1080 in English, and the main and call
+//! scenes again at 1280x800 in Arabic (right to left). Files: `<area>-<scene>-<w>x<h>[-ar].png`,
+//! area `login`, `main`, `dlg` (dialogs, menus, pages other than chat) or `call`. The names, titles
+//! and emails are long on purpose (40+ characters, Arabic too), to show where text is cut.
+//!
+//! A scene that panics (a label that changed, a missing element) is written to `failures.txt` and
+//! the others go on: the run is for pictures, not a check.
+
+use super::settings::{Home, env};
+use super::settings_shots::{ShotPlatform, settle, shoot};
+use super::theme_shots::{color, message};
+use super::*;
+use crate::backend::{Ctx, DEFAULT_PREFS, build};
+use crate::ui::settings::install;
+use crate::{
+    ActivityRow, AppCard, AppsStore, CalStore, CallAbsent, CallCaption, CallChatStore, CallFound,
+    CallHealthRow, CallHealthStore, CallHistoryItem, CallPerson, CallStore, CallsPageStore,
+    ChannelRow, ChannelStore, ChatHeaderStore, ChatRow, DirectCallStore, DriveRow, DriveStore,
+    MeetingAppRow, MeetingAppsStore, MeetingOptionsStore, MessageToastStore, PaletteStore,
+    PeopleStore, PersonItem, PostItem, SettingsStore, TeamRow, ToastCard, TopBarStore,
+    VideoFxStore,
+};
+use serde_json::json;
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::{Image, PhysicalSize, Rgb8Pixel};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+const SIZES: [(u32, u32); 3] = [(900, 600), (1280, 800), (1920, 1080)];
+const HOUR: i64 = 3_600_000;
+
+// Long on purpose: names, titles and emails that must elide or wrap, never overflow.
+const LONG_NAME: &str = "Alexandria Konstantinopoulou-Vandersteenhoven (Contractor)";
+const LONG_EMAIL: &str =
+    "alexandria.konstantinopoulou-vandersteenhoven@contoso-engineering.onmicrosoft.com";
+const LONG_GROUP: &str = "Quarterly Infrastructure Migration Working Group - EMEA and APAC";
+const LONG_MEETING: &str =
+    "Weekly cross-team sync on the payments platform migration, rollback plan and on-call handover";
+const AR_NAME: &str = "محمد عبد الرحمن إسماعيل الشربيني من فريق الهندسة";
+const AR_GROUP: &str = "مجموعة عمل ترحيل البنية التحتية الفصلية لفرق الشرق الأوسط";
+const LONG_PREVIEW: &str = "Ahmed: can you please review the cache invalidation PR before the release branch is cut tonight, it blocks three other teams";
+
+/// What a scene's setup gets: the window, its size and whether the scene runs in Arabic.
+struct S<'a> {
+    app: &'a AppWindow,
+    win: &'a MinimalSoftwareWindow,
+    w: u32,
+    h: u32,
+    ar: bool,
+}
+
+/// Draws without keeping the picture: Slint makes what an `if` or a timer adds when it first
+/// draws it.
+fn warm(win: &MinimalSoftwareWindow, w: u32, h: u32) {
+    win.set_size(PhysicalSize::new(w, h));
+    let mut buf = vec![Rgb8Pixel::default(); (w * h) as usize];
+    win.request_redraw();
+    win.draw_if_needed(|r| {
+        r.render(&mut buf, w as usize);
+    });
+}
+
+fn warm_settle(s: &S) {
+    warm(s.win, s.w, s.h);
+    settle();
+    warm(s.win, s.w, s.h);
+}
+
+fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(v))
+}
+
+fn strings(v: &[&str]) -> ModelRc<SharedString> {
+    model(v.iter().map(|s| SharedString::from(*s)).collect())
+}
+
+fn initials(name: &str) -> SharedString {
+    crate::data::initials(name).into()
+}
+
+fn chat(id: &str, title: &str, kind: &str, preview: &str, time: &str) -> ChatRow {
+    ChatRow {
+        id: id.into(),
+        title: title.into(),
+        preview: preview.into(),
+        time: time.into(),
+        initials: initials(title),
+        color: color(title),
+        section: "chats".into(),
+        kind: kind.into(),
+        group: kind == "group",
+        rtl_title: title.chars().any(|c| ('\u{600}'..='\u{6ff}').contains(&c)),
+        rtl_preview: preview
+            .chars()
+            .any(|c| ('\u{600}'..='\u{6ff}').contains(&c)),
+        ..Default::default()
+    }
+}
+
+fn chats() -> Vec<ChatRow> {
+    vec![
+        ChatRow {
+            unread: true,
+            mention: true,
+            ..chat("c1", LONG_GROUP, "group", LONG_PREVIEW, "09:40")
+        },
+        ChatRow {
+            presence: "Available".into(),
+            ..chat(
+                "c2",
+                LONG_NAME,
+                "chat",
+                "Great, thanks! See you at the demo tomorrow morning.",
+                "Tue",
+            )
+        },
+        ChatRow {
+            unread: true,
+            ..chat(
+                "c3",
+                AR_NAME,
+                "chat",
+                "تمام، هبعتلك الملف بعد الاجتماع على طول",
+                "Mon",
+            )
+        },
+        chat(
+            "c4",
+            AR_GROUP,
+            "group",
+            "منى: التصميمات الجديدة اترفعت على الدرايف",
+            "Mar 7",
+        ),
+        ChatRow {
+            draft: true,
+            ..chat(
+                "c5",
+                LONG_MEETING,
+                "meeting",
+                "Draft: I will share the slides after",
+                "Mar 6",
+            )
+        },
+        ChatRow {
+            muted: true,
+            ..chat("c6", "Sara Hassan", "chat", "You: ok", "Mar 5")
+        },
+        chat(
+            "c7",
+            "Omar Khaled",
+            "chat",
+            "You: see you at the demo",
+            "Mar 4",
+        ),
+        chat(
+            "c8",
+            "Design Crit",
+            "group",
+            "Mona: new mockups are up",
+            "Mar 3",
+        ),
+    ]
+}
+
+fn messages() -> Vec<Msg> {
+    let mention = r#"<p>Hi <span itemscope itemtype="http://schema.skype.com/Mention" itemid="0">Mohamed Eslam</span>, can you review the cache PR today?</p>"#;
+    let long_link = "<p>The plan: <a href=\"https://contoso.sharepoint.com/sites/engineering/Shared%20Documents/Infrastructure/Migration/2026-Q4/rollback-plan-and-on-call-handover-final-v7.docx\">https://contoso.sharepoint.com/sites/engineering/Shared%20Documents/Infrastructure/Migration/2026-Q4/rollback-plan-and-on-call-handover-final-v7.docx</a></p>";
+    let mut v = vec![
+        Msg {
+            day: "Wednesday, March 12".into(),
+            ..message(
+                "m1",
+                LONG_NAME,
+                false,
+                "09:15",
+                "<p>Morning all, the build is green again.</p>",
+            )
+        },
+        Msg {
+            mentions_me: true,
+            ..message("m2", "Ahmed Ali", false, "09:40", mention)
+        },
+        message(
+            "m3",
+            AR_NAME,
+            false,
+            "09:41",
+            "<p>صباح الخير، الملف جاهز للمراجعة ومحتاج موافقة قبل الساعة خمسة</p>",
+        ),
+        Msg {
+            reactions: model(vec![crate::ReactionItem {
+                key: "like".into(),
+                emoji: "👍".into(),
+                name: "Like".into(),
+                count: 2,
+                mine: true,
+                names: "You, Sara Hassan".into(),
+                people: ModelRc::default(),
+            }]),
+            ..message(
+                "m4",
+                "Me",
+                true,
+                "09:42",
+                "<p>On it, thanks for the ping.</p>",
+            )
+        },
+        message("m5", "Sara Hassan", false, "09:52", long_link),
+        message(
+            "m6",
+            "Me",
+            true,
+            "09:53",
+            "<p>Supercalifragilisticexpialidocious_identifier_without_any_spaces_that_must_wrap_somewhere_in_the_bubble_or_be_cut_cleanly</p>",
+        ),
+    ];
+    v[2].rtl = true;
+    v
+}
+
+fn open_chat(app: &AppWindow) {
+    app.set_view("chat".into());
+    app.set_synced(true);
+    app.set_connected(true);
+    app.set_chats_main(model(chats()));
+    app.set_current_id("c1".into());
+    app.set_current_title(LONG_GROUP.into());
+    app.set_current_initials("QI".into());
+    app.set_current_color(color(LONG_GROUP));
+    app.set_current_kind("group".into());
+    app.set_messages(model(messages()));
+}
+
+fn person(name: &str) -> PersonItem {
+    PersonItem {
+        id: name.into(),
+        name: name.into(),
+        subtitle: LONG_EMAIL.into(),
+        initials: initials(name),
+        color: color(name),
+        kind: "person".into(),
+        presence: "Available".into(),
+        ..Default::default()
+    }
+}
+
+fn people_items() -> Vec<PersonItem> {
+    vec![
+        person(LONG_NAME),
+        person(AR_NAME),
+        person("Sara Hassan"),
+        person("Omar Khaled"),
+        person("Mona Said"),
+    ]
+}
+
+fn post(id: &str, sender: &str, time: &str, html: &str) -> PostItem {
+    PostItem {
+        post: message(id, sender, false, time, html),
+        ..Default::default()
+    }
+}
+
+fn open_teams(app: &AppWindow) {
+    app.set_view("teams".into());
+    app.set_synced(true);
+    app.set_connected(true);
+    let ch = |id: &str, name: &str, unread: bool, private: bool| ChannelRow {
+        id: id.into(),
+        name: name.into(),
+        unread,
+        hidden: false,
+        private,
+    };
+    let team = |id: &str, name: &str, expanded: bool, channels: Vec<ChannelRow>| TeamRow {
+        id: id.into(),
+        name: name.into(),
+        initials: initials(name),
+        color: color(name),
+        avatar: Image::default(),
+        has_avatar: false,
+        expanded,
+        channels: model(channels),
+        ..Default::default()
+    };
+    app.set_teams(model(vec![
+        team(
+            "t1",
+            "Contoso Engineering Platform and Developer Experience Guild",
+            true,
+            vec![
+                ch("g1", "General", false, false),
+                ch(
+                    "g2",
+                    "incident-response-and-postmortems-for-the-payments-platform",
+                    true,
+                    true,
+                ),
+                ch("g3", "Announcements", false, false),
+                ch("g4", "قناة النقاشات العامة للفريق", true, false),
+            ],
+        ),
+        team("t2", AR_GROUP, false, vec![]),
+        team("t3", "Design Crit", false, vec![]),
+    ]));
+    let channel = "g2";
+    app.set_current_id(channel.into());
+    app.set_current_title(
+        "Contoso Engineering Platform and Developer Experience Guild › incident-response-and-postmortems-for-the-payments-platform".into(),
+    );
+    app.set_current_initials("CE".into());
+    app.set_current_color(color("Contoso"));
+    app.set_current_kind("channel".into());
+    app.set_current_is_channel(true);
+    let cs = app.global::<ChannelStore>();
+    let mut posts = vec![
+        PostItem {
+            day: "Tuesday, March 11".into(),
+            ..post(
+                "p1",
+                LONG_NAME,
+                "16:20",
+                "<p>Postmortem draft for the outage of March 10 is ready for review. Please add your timeline entries before Friday.</p>",
+            )
+        },
+        post(
+            "p2",
+            AR_NAME,
+            "09:05",
+            "<p>تم تحديث خطة الرجوع للنسخة السابقة، برجاء المراجعة</p>",
+        ),
+        post("p3", "Omar Khaled", "09:40", "<p>Short one.</p>"),
+    ];
+    posts[1].post.rtl = true;
+    cs.set_posts(model(posts));
+    cs.set_author_filter("".into());
+    cs.set_author_filter_name("".into());
+    cs.set_active(true);
+    cs.set_thread_id("".into());
+}
+
+fn calendar(app: &AppWindow, view: ::calendar::View) {
+    let day = ::calendar::Date::new(2026, 11, 18);
+    let at = |h: &str| json!({"dateTime": format!("2026-11-18T{h}:00.0000000"), "timeZone": "UTC"});
+    let ev = |id: &str, from: &str, to: &str| json!({"id": id, "subject": id, "start": at(from), "end": at(to)});
+    let events = ::calendar::parse_events(&json!({ "value": [
+        ev("Stand-up", "09:00", "09:15"),
+        ev(LONG_MEETING, "10:00", "10:30"),
+        ev("Overlapping review of the quarterly roadmap", "10:00", "11:00"),
+        ev("اجتماع مراجعة خطة الربع القادم مع فريق المنتج", "12:30", "13:30"),
+        ev("Sprint review", "15:00", "16:00"),
+    ]}));
+    let refs: Vec<&::calendar::Event> = events.iter().collect();
+    let data = build(
+        &refs,
+        &Ctx {
+            date: day,
+            view,
+            scale: 30,
+            now_ms: day.midnight_ms() + 11 * HOUR,
+            first_day: ::calendar::Weekday::Monday,
+            mini_anchor: day,
+            off: &|_| 0,
+            prefs: &DEFAULT_PREFS,
+        },
+    );
+    UiHandle::new(app.as_weak()).calendar(data);
+    app.set_view("calendar".into());
+}
+
+fn call_person(name: &str) -> CallPerson {
+    CallPerson {
+        id: name.into(),
+        name: name.into(),
+        initials: initials(name),
+        listed: true,
+        role: "attendee".into(),
+        ..Default::default()
+    }
+}
+
+fn meeting_people() -> Vec<CallPerson> {
+    vec![
+        CallPerson {
+            me: true,
+            role: "organizer".into(),
+            ..call_person("Mohamed Eslam")
+        },
+        CallPerson {
+            speaking: true,
+            badge: "External".into(),
+            ..call_person(LONG_NAME)
+        },
+        CallPerson {
+            muted: true,
+            ..call_person(AR_NAME)
+        },
+        CallPerson {
+            hand: true,
+            ..call_person("Sara Hassan")
+        },
+        call_person("Omar Khaled"),
+        CallPerson {
+            role: "presenter".into(),
+            ..call_person("Bo Ström")
+        },
+        call_person("Ada Lovelace"),
+        CallPerson {
+            reaction: "❤️".into(),
+            reaction_name: "Heart".into(),
+            ..call_person("Mona Said")
+        },
+        CallPerson {
+            lobby: true,
+            badge: "Guest".into(),
+            ..call_person("Guest user with a very long display name from outside")
+        },
+    ]
+}
+
+fn meeting(app: &AppWindow) {
+    let people = meeting_people();
+    let in_call: Vec<CallPerson> = people.iter().filter(|p| !p.lobby).cloned().collect();
+    let s = app.global::<CallStore>();
+    s.set_kind("meeting".into());
+    s.set_title(LONG_MEETING.into());
+    s.set_my_name("Mohamed Eslam".into());
+    s.set_my_initials("ME".into());
+    s.set_timer("1:12:34".into());
+    s.set_chat_id("c5".into());
+    s.set_can_share(true);
+    s.set_camera_available(true);
+    s.set_can_camera(true);
+    s.set_in_call(in_call.len() as i32);
+    s.set_in_lobby(1);
+    s.set_speaker_people(model(in_call));
+    s.set_people(model(people));
+    s.set_invited(model(vec![CallAbsent {
+        id: "x1".into(),
+        name: "Invited person with a really long name that does not fit".into(),
+        initials: "IP".into(),
+        status: "No response".into(),
+        listed: true,
+        ..Default::default()
+    }]));
+    s.set_chat_people(model(vec![CallAbsent {
+        id: "x2".into(),
+        name: AR_NAME.into(),
+        initials: "مع".into(),
+        listed: true,
+        ..Default::default()
+    }]));
+    s.set_can_admit(true);
+    s.set_can_moderate(true);
+    s.set_can_organize(true);
+    s.set_hands_up(true);
+    s.set_can_share_invite(true);
+    s.set_recording(true);
+    s.set_transcribing(true);
+    s.set_mics(strings(&[
+        "Default - Built-in Audio Analog Stereo (Family 17h/19h HD Audio Controller)",
+        "Jabra Evolve2 85 Hands-Free headset microphone",
+    ]));
+    s.set_speakers(strings(&[
+        "Default - Built-in Audio Analog Stereo (Family 17h/19h HD Audio Controller)",
+        "HDMI / DisplayPort 2 Output (Navi 21/23 HDMI/DP Audio Controller)",
+    ]));
+    s.set_view_mode("gallery".into());
+    s.set_phase("connected".into());
+}
+
+fn direct_call(app: &AppWindow) {
+    let s = app.global::<CallStore>();
+    s.set_kind("direct".into());
+    s.set_title(LONG_NAME.into());
+    s.set_my_name("Mohamed Eslam".into());
+    s.set_my_initials("ME".into());
+    s.set_timer("04:12".into());
+    s.set_chat_id("c2".into());
+    s.set_can_share(true);
+    s.set_camera_available(true);
+    s.set_can_camera(true);
+    let people = vec![
+        CallPerson {
+            me: true,
+            ..call_person("Mohamed Eslam")
+        },
+        CallPerson {
+            speaking: true,
+            ..call_person(LONG_NAME)
+        },
+    ];
+    s.set_in_call(2);
+    s.set_speaker_people(model(people.clone()));
+    s.set_people(model(people));
+    s.set_phase("connected".into());
+}
+
+/// Back to the chat view with nothing open over it.
+fn reset(app: &AppWindow) {
+    let s = app.global::<CallStore>();
+    s.set_menu("".into());
+    s.set_panel("".into());
+    s.set_minimized(false);
+    s.set_fullscreen(false);
+    s.set_feedback_open(false);
+    s.set_captions(false);
+    s.set_sharing(false);
+    s.set_has_content(false);
+    s.set_presenter("".into());
+    s.set_error("".into());
+    s.set_notice("".into());
+    s.set_ended("".into());
+    s.set_held(false);
+    s.set_held_name("".into());
+    s.set_sound_off(false);
+    s.set_other_device(false);
+    s.set_breakout_room("".into());
+    s.set_breakout_offer("".into());
+    s.set_breakout_left("".into());
+    s.set_control_mode("".into());
+    s.set_recording(false);
+    s.set_transcribing(false);
+    s.set_view_mode("gallery".into());
+    s.set_phase("".into());
+    app.global::<VideoFxStore>().set_open(false);
+    app.global::<CallChatStore>().set_open(false);
+    let hs = app.global::<CallHealthStore>();
+    hs.set_unstable(false);
+    let d = app.global::<DirectCallStore>();
+    d.set_incoming_open(false);
+    d.set_incoming_shown(true);
+    d.set_incoming_waiting(false);
+    d.set_outgoing_open(false);
+    let p = app.global::<PeopleStore>();
+    p.set_card_open(false);
+    p.set_profile_open(false);
+    p.set_new_chat_open(false);
+    p.set_participants_open(false);
+    p.set_leave_confirm("".into());
+    app.global::<ChatHeaderStore>()
+        .set_remove_history("".into());
+    let st = app.global::<SettingsStore>();
+    if st.get_open() {
+        st.invoke_close();
+    }
+    st.set_profile_open(false);
+    app.global::<TopBarStore>().set_more_open(false);
+    app.global::<PaletteStore>().set_open(false);
+    app.global::<MeetingOptionsStore>().set_open(false);
+    app.global::<MessageToastStore>()
+        .set_toasts(ModelRc::default());
+    app.global::<CalStore>().invoke_close_all();
+    app.set_menu_open(false);
+    app.set_forward_open(false);
+    app.set_shortcuts_open(false);
+    app.set_banner("".into());
+    app.set_reply_author("".into());
+    app.set_reply_preview("".into());
+    app.set_draft("".into());
+    app.set_login_state("ready".into());
+    app.set_current_is_channel(false);
+    app.set_view("chat".into());
+    settle();
+}
+
+fn click(app: &AppWindow, label: &str, button: PointerEventButton) {
+    ElementHandle::find_by_accessible_label(app, label)
+        .find(|e| e.size().height > 0.)
+        .unwrap_or_else(|| panic!("no element labelled {label:?}"))
+        .mock_single_click(button);
+}
+
+type Setup = Box<dyn Fn(&S)>;
+
+/// A scene: its file name, whether it is drawn again in Arabic, and how it is set up.
+struct Scene {
+    name: String,
+    ar: bool,
+    setup: Setup,
+}
+
+fn scene(name: &str, ar: bool, setup: impl Fn(&S) + 'static) -> Scene {
+    Scene {
+        name: name.into(),
+        ar,
+        setup: Box::new(setup),
+    }
+}
+
+fn scenes() -> Vec<Scene> {
+    let mut v = vec![
+        // ---- Sign-in ----
+        scene("login-checking", true, |s| {
+            s.app.set_login_state("checking".into())
+        }),
+        scene("login-code", true, |s| {
+            s.app.set_user_code("ABCD-EFGH".into());
+            s.app.set_verify_url(
+                "https://microsoft.com/devicelogin?client=ironteams-desktop-long-query".into(),
+            );
+            s.app.set_login_state("code".into());
+        }),
+        scene("login-browser", true, |s| {
+            s.app.set_login_state("browser".into())
+        }),
+        scene("login-personal-browser", false, |s| {
+            s.app.set_login_state("personal-browser".into())
+        }),
+        scene("login-error", true, |s| {
+            s.app.set_login_error("AADSTS50076: Due to a configuration change made by your administrator, or because you moved to a new location, you must use multi-factor authentication to access '5e3ce6c0-2b1f-4285-8d4b-75ee78787346'. Trace ID: 0b3c1a52-8f3e-4b0a-9c1d-2e4f5a6b7c8d Correlation ID: 1f2e3d4c-5b6a-7980-1a2b-3c4d5e6f7a8b Timestamp: 2026-12-03 09:41:12Z".into());
+            s.app.set_login_report(
+                "ironteams 0.2.4 linux x86_64\nstep: token exchange\nhttp 400 invalid_grant\n"
+                    .into(),
+            );
+            s.app.set_login_state("error".into());
+        }),
+        // ---- Main shell: chat ----
+        scene("main-chat", true, |s| open_chat(s.app)),
+        scene("main-chat-composer-reply", true, |s| {
+            open_chat(s.app);
+            s.app.set_reply_author(LONG_NAME.into());
+            s.app.set_reply_preview(LONG_PREVIEW.into());
+            s.app.set_draft("A long draft that keeps going to show how the composer grows when the text is longer than one line of the box, with an Arabic part: هذا نص تجريبي طويل".into());
+        }),
+        scene("main-chat-banner", true, |s| {
+            open_chat(s.app);
+            s.app.set_banner("You're offline. Messages you send will go out when IronTeams can reach Microsoft Teams again; some chats may be out of date.".into());
+            s.app.set_banner_action("Retry".into());
+        }),
+        scene("main-chat-none-open", true, |s| {
+            open_chat(s.app);
+            s.app.set_current_id("".into());
+        }),
+        scene("main-chat-1to1-long", true, |s| {
+            open_chat(s.app);
+            s.app.set_current_id("c2".into());
+            s.app.set_current_title(LONG_NAME.into());
+            s.app.set_current_kind("chat".into());
+            s.app.set_current_person(LONG_NAME.into());
+            s.app.set_current_presence("Available".into());
+        }),
+        scene("main-message-menu", true, |s| {
+            open_chat(s.app);
+            s.app.set_menu_msg(messages().swap_remove(1));
+            s.app.set_menu_x((s.w as f32 * 0.45).into());
+            s.app.set_menu_y((s.h as f32 * 0.35).into());
+            s.app.set_menu_open(true);
+        }),
+        scene("main-chat-item-menu", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            let row = ElementHandle::find_by_element_type_name(s.app, "ChatItem")
+                .find(|e| e.size().height > 0.)
+                .expect("a chat row");
+            row.mock_single_click(PointerEventButton::Right);
+        }),
+        scene("main-chat-header-menu", true, |s| {
+            open_chat(s.app);
+            warm_settle(s);
+            click(s.app, "More chat options", PointerEventButton::Left);
+        }),
+        // ---- Main shell: other pages ----
+        scene("main-teams", true, |s| open_teams(s.app)),
+        scene("main-activity", true, |s| {
+            let row =
+                |id: &str, title: &str, badge: &str, preview: &str, loc: &str, unread: bool| {
+                    ActivityRow {
+                        id: id.into(),
+                        title: title.into(),
+                        initials: initials(title),
+                        color: color(title),
+                        badge: badge.into(),
+                        unread,
+                        preview: preview.into(),
+                        time: "09:41".into(),
+                        location: loc.into(),
+                        rtl_preview: preview
+                            .chars()
+                            .any(|c| ('\u{600}'..='\u{6ff}').contains(&c)),
+                        ..Default::default()
+                    }
+                };
+            s.app.set_activity_items(model(vec![
+                row("a1", LONG_NAME, "@", LONG_PREVIEW, "Contoso Engineering Platform and Developer Experience Guild › incident-response", true),
+                row("a2", AR_NAME, "↩", "رد على رسالتك: تمام هنراجعها بكرة الصبح", "In chat with محمد عبد الرحمن", true),
+                row("a3", "Sara Hassan", "👍", "Liked your message", "In chat with Sara Hassan", false),
+                ActivityRow {
+                    call_mri: "8:orgid:1".into(),
+                    ..row("a4", "Omar Khaled", "📞", "Missed call", "", false)
+                },
+            ]));
+            s.app.set_activity_selected("a1".into());
+            s.app.set_activity_preview_id("a1".into());
+            s.app.set_activity_preview_title(LONG_GROUP.into());
+            s.app.set_activity_preview_location(
+                "Contoso Engineering › incident-response-and-postmortems".into(),
+            );
+            s.app.set_activity_preview(model(messages()));
+            s.app.set_view("activity".into());
+        }),
+        scene("main-calendar-day", true, |s| {
+            calendar(s.app, ::calendar::View::Day(1))
+        }),
+        scene("main-calendar-week", true, |s| {
+            calendar(s.app, ::calendar::View::WorkWeek)
+        }),
+        scene("main-calendar-month", false, |s| {
+            calendar(s.app, ::calendar::View::Month)
+        }),
+        scene("main-calls", true, |s| {
+            let cp = s.app.global::<CallsPageStore>();
+            let h = |id: &str, name: &str, dir: &str, outcome: &str, missed: bool, group: bool| {
+                CallHistoryItem {
+                    id: id.into(),
+                    mri: id.into(),
+                    name: name.into(),
+                    initials: initials(name),
+                    color: color(name),
+                    direction: dir.into(),
+                    outcome: outcome.into(),
+                    missed,
+                    when: "Yesterday 18:42".into(),
+                    duration: "1h 12m 3s".into(),
+                    group,
+                    ..Default::default()
+                }
+            };
+            cp.set_available(true);
+            cp.set_history(model(vec![
+                h("h1", LONG_NAME, "incoming", "Missed", true, false),
+                h("h2", AR_NAME, "outgoing", "Answered", false, false),
+                h("h3", LONG_GROUP, "incoming", "Answered", false, true),
+                h("h4", "Sara Hassan", "outgoing", "No answer", false, false),
+            ]));
+            s.app.set_view("calls".into());
+        }),
+        scene("main-onedrive", true, |s| {
+            let d = s.app.global::<DriveStore>();
+            let row = |i: i32, name: &str, kind: &str, folder: bool| DriveRow {
+                id: format!("d{i}").into(),
+                name: name.into(),
+                kind: kind.into(),
+                modified: "March 12, 2026 09:41".into(),
+                modified_by: LONG_NAME.into(),
+                size: if folder {
+                    "12 items".into()
+                } else {
+                    "1.2 MB".into()
+                },
+                location: "My files › Infrastructure › Migration".into(),
+                is_folder: folder,
+                index: i,
+                ..Default::default()
+            };
+            d.set_section("files".into());
+            d.set_title("My files".into());
+            d.set_crumbs(strings(&[
+                "My files",
+                "Infrastructure and platform engineering",
+                "Migration 2026 Q4",
+                "Rollback plans",
+            ]));
+            d.set_rows(model(vec![
+                row(
+                    0,
+                    "Infrastructure migration archive for the 2026 fiscal year",
+                    "folder",
+                    true,
+                ),
+                row(
+                    1,
+                    "rollback-plan-and-on-call-handover-final-v7-reviewed-by-legal.docx",
+                    "word",
+                    false,
+                ),
+                row(2, "خطة الترحيل النهائية للربع الرابع.xlsx", "excel", false),
+                row(3, "notes.md", "markdown", false),
+            ]));
+            d.set_item_count(4);
+            s.app.set_view("onedrive".into());
+        }),
+        scene("main-apps-store", true, |s| {
+            let a = s.app.global::<AppsStore>();
+            let card = |id: &str, name: &str, dev: &str, blurb: &str| AppCard {
+                id: id.into(),
+                name: name.into(),
+                developer: dev.into(),
+                blurb: blurb.into(),
+                meta: "Personal app, Chat, Meeting".into(),
+                letter: name.chars().next().unwrap().to_string().into(),
+                color: color(name),
+                ..Default::default()
+            };
+            let cards = vec![
+                card(
+                    "a1",
+                    "Polly - Polls, Surveys and Quizzes for Teams Meetings",
+                    "Polly Technologies Incorporated International",
+                    "Engage your team with polls, surveys and quizzes right in chats, channels and meetings, with results in real time.",
+                ),
+                card("a2", "Planner", "Microsoft Corporation", "Tasks"),
+                card(
+                    "a3",
+                    "تطبيق إدارة المهام والمشاريع للفرق",
+                    "شركة البرمجيات العربية",
+                    "نظّم مهام فريقك وتابع التقدم من داخل المحادثات والقنوات.",
+                ),
+                card("a4", "Jira Cloud", "Atlassian", "Create and track issues"),
+            ];
+            a.set_popular(model(cards.clone()));
+            a.set_org_apps(model(cards.clone()));
+            a.set_cards(model(cards));
+            a.set_store_page("home".into());
+            s.app.set_view("store".into());
+        }),
+        // ---- Dialogs, menus, popovers ----
+        scene("dlg-profile-menu", true, |s| {
+            open_chat(s.app);
+            let st = s.app.global::<SettingsStore>();
+            st.set_me_name(LONG_NAME.into());
+            st.set_me_email(LONG_EMAIL.into());
+            st.set_me_initials("AK".into());
+            st.set_me_status(
+                "Working from the Alexandria office until the migration is done, ping me on Teams"
+                    .into(),
+            );
+            st.invoke_open_profile();
+        }),
+        scene("dlg-more-menu", true, |s| {
+            open_chat(s.app);
+            s.app.global::<TopBarStore>().set_more_open(true);
+        }),
+        scene("dlg-new-chat", true, |s| {
+            open_chat(s.app);
+            let p = s.app.global::<PeopleStore>();
+            p.set_new_chat_to(model(vec![person(LONG_NAME), person(AR_NAME)]));
+            p.set_new_chat_results(model(people_items()));
+            p.set_new_chat_open(true);
+        }),
+        scene("dlg-profile-card", true, |s| {
+            open_chat(s.app);
+            let p = s.app.global::<PeopleStore>();
+            p.set_card(person(LONG_NAME));
+            p.set_card_email(LONG_EMAIL.into());
+            p.set_card_job_title(
+                "Principal Site Reliability Engineer, Payments Platform Infrastructure".into(),
+            );
+            p.set_card_department("Engineering - Platform and Developer Experience".into());
+            p.set_card_location("Alexandria, Egypt (Building 4, Floor 12, Desk 1207)".into());
+            p.set_card_presence("Available".into());
+            p.set_card_presence_label("Available".into());
+            p.set_card_note("Out until Monday. For anything urgent about the migration, contact the on-call engineer in #incident-response.".into());
+            p.set_card_phone("+20 100 123 4567".into());
+            p.set_anchor_x(320.);
+            p.set_anchor_y(160.);
+            p.set_anchor_w(32.);
+            p.set_anchor_h(32.);
+            p.set_card_by_hover(false);
+            p.set_card_open(true);
+        }),
+        scene("dlg-profile-modal", true, |s| {
+            open_chat(s.app);
+            let p = s.app.global::<PeopleStore>();
+            p.set_card(person(LONG_NAME));
+            p.set_card_email(LONG_EMAIL.into());
+            p.set_card_job_title(
+                "Principal Site Reliability Engineer, Payments Platform Infrastructure".into(),
+            );
+            p.set_card_department("Engineering - Platform and Developer Experience".into());
+            p.set_card_location("Alexandria, Egypt (Building 4, Floor 12, Desk 1207)".into());
+            p.set_card_manager_person(person(AR_NAME));
+            p.set_card_reports(model(people_items()));
+            p.set_card_reports_count(5);
+            p.set_profile_open(true);
+        }),
+        scene("dlg-participants", true, |s| {
+            open_chat(s.app);
+            let p = s.app.global::<PeopleStore>();
+            p.set_members(model(people_items()));
+            p.set_participants_open(true);
+        }),
+        scene("dlg-meeting-options", true, |s| {
+            open_chat(s.app);
+            let m = s.app.global::<MeetingOptionsStore>();
+            m.set_loaded(true);
+            m.set_editable(true);
+            m.set_can_save(true);
+            m.set_bypass("EveryoneInSameAndFederatedCompany".into());
+            m.set_presenters("Everyone".into());
+            m.set_chat("InMeeting".into());
+            m.set_attendee_mic(true);
+            m.set_attendee_camera(true);
+            m.set_reactions(true);
+            m.set_open(true);
+        }),
+        scene("dlg-shortcuts", true, |s| {
+            open_chat(s.app);
+            s.app.set_shortcuts_open(true);
+        }),
+        scene("dlg-palette", true, |s| {
+            open_chat(s.app);
+            s.app.global::<PaletteStore>().set_open(true);
+        }),
+        scene("dlg-forward", true, |s| {
+            open_chat(s.app);
+            s.app.set_forward_preview_author(LONG_NAME.into());
+            s.app.set_forward_preview_text(LONG_PREVIEW.into());
+            s.app.set_forward_open(true);
+        }),
+        scene("dlg-leave-chat", true, |s| {
+            open_chat(s.app);
+            s.app.global::<PeopleStore>().set_leave_confirm("c1".into());
+        }),
+        scene("dlg-remove-history", true, |s| {
+            open_chat(s.app);
+            s.app
+                .global::<ChatHeaderStore>()
+                .set_remove_history("c1".into());
+        }),
+        scene("dlg-meet-now", true, |s| {
+            calendar(s.app, ::calendar::View::Day(1));
+            s.app.global::<CalStore>().invoke_ask(
+                "meet-now".into(),
+                "Meet now".into(),
+                "Starts a Teams meeting right away and gives you the link.".into(),
+                "Meeting title (optional)".into(),
+                LONG_MEETING.into(),
+                "".into(),
+                "Start meeting".into(),
+            );
+        }),
+        scene("dlg-message-toasts", true, |s| {
+            open_chat(s.app);
+            let t = |id: i32, kind: &str, title: &str, sender: &str, text: &str| ToastCard {
+                id,
+                kind: kind.into(),
+                conversation: "c1".into(),
+                target: "c1".into(),
+                message: "m1".into(),
+                title: title.into(),
+                sender: sender.into(),
+                text: text.into(),
+                initials: initials(title),
+                color: color(title),
+                can_reply: true,
+                can_mute: true,
+                rtl_text: text.chars().any(|c| ('\u{600}'..='\u{6ff}').contains(&c)),
+                ..Default::default()
+            };
+            s.app.global::<MessageToastStore>().set_toasts(model(vec![
+                t(1, "message", LONG_GROUP, "Ahmed Ali:", LONG_PREVIEW),
+                t(
+                    2,
+                    "message",
+                    AR_NAME,
+                    "",
+                    "تمام، هبعتلك الملف بعد الاجتماع على طول",
+                ),
+            ]));
+        }),
+        // ---- Calls ----
+        scene("call-incoming-1to1", true, |s| {
+            open_chat(s.app);
+            let d = s.app.global::<DirectCallStore>();
+            d.set_incoming_name(LONG_NAME.into());
+            d.set_incoming_initials("AK".into());
+            d.set_incoming_video(true);
+            d.set_incoming_status("".into());
+            d.set_incoming_open(true);
+        }),
+        scene("call-incoming-1to1-arabic-name", true, |s| {
+            open_chat(s.app);
+            let d = s.app.global::<DirectCallStore>();
+            d.set_incoming_name(AR_NAME.into());
+            d.set_incoming_initials("مع".into());
+            d.set_incoming_video(false);
+            d.set_incoming_status("Connecting…".into());
+            d.set_incoming_open(true);
+        }),
+        scene("call-incoming-waiting", true, |s| {
+            open_chat(s.app);
+            direct_call(s.app);
+            let d = s.app.global::<DirectCallStore>();
+            d.set_incoming_name(LONG_NAME.into());
+            d.set_incoming_initials("AK".into());
+            d.set_incoming_waiting(true);
+            d.set_incoming_open(true);
+        }),
+        scene("call-incoming-group", true, |s| {
+            open_chat(s.app);
+            let d = s.app.global::<DirectCallStore>();
+            d.set_incoming_name(LONG_GROUP.into());
+            d.set_incoming_initials("QI".into());
+            d.set_incoming_video(false);
+            d.set_incoming_open(true);
+        }),
+        scene("call-incoming-card", true, |s| {
+            open_chat(s.app);
+            s.app
+                .global::<MessageToastStore>()
+                .set_toasts(model(vec![ToastCard {
+                    id: 1,
+                    kind: "call".into(),
+                    conversation: "c1".into(),
+                    title: LONG_GROUP.into(),
+                    sender: "".into(),
+                    text: "Incoming group call".into(),
+                    initials: "QI".into(),
+                    color: color(LONG_GROUP),
+                    ..Default::default()
+                }]));
+        }),
+        scene("call-outgoing-ringing", true, |s| {
+            open_chat(s.app);
+            let d = s.app.global::<DirectCallStore>();
+            d.set_outgoing_name(LONG_NAME.into());
+            d.set_outgoing_initials("AK".into());
+            d.set_outgoing_status("Ringing…".into());
+            d.set_outgoing_over(false);
+            d.set_outgoing_open(true);
+        }),
+        scene("call-outgoing-arabic-over", true, |s| {
+            open_chat(s.app);
+            let d = s.app.global::<DirectCallStore>();
+            d.set_outgoing_name(AR_NAME.into());
+            d.set_outgoing_initials("مع".into());
+            d.set_outgoing_status("No answer".into());
+            d.set_outgoing_over(true);
+            d.set_outgoing_open(true);
+        }),
+        scene("call-prejoin", true, |s| {
+            meeting(s.app);
+            s.app.global::<CallStore>().set_phase("prejoin".into());
+        }),
+        scene("call-lobby", true, |s| {
+            meeting(s.app);
+            s.app.global::<CallStore>().set_phase("lobby".into());
+        }),
+        scene("call-connecting", false, |s| {
+            meeting(s.app);
+            s.app.global::<CallStore>().set_phase("connecting".into());
+        }),
+        scene("call-1to1", true, |s| direct_call(s.app)),
+        scene("call-meeting-gallery", true, |s| meeting(s.app)),
+        scene("call-meeting-speaker", true, |s| {
+            meeting(s.app);
+            s.app.global::<CallStore>().set_view_mode("speaker".into());
+        }),
+        scene("call-meeting-people", true, |s| {
+            meeting(s.app);
+            s.app.global::<CallStore>().set_panel("people".into());
+        }),
+        scene("call-meeting-more", true, |s| {
+            meeting(s.app);
+            s.app.global::<CallStore>().set_panel("more".into());
+        }),
+        scene("call-share-stage", true, |s| {
+            meeting(s.app);
+            let c = s.app.global::<CallStore>();
+            c.set_presenter(LONG_NAME.into());
+            c.set_has_content(true);
+            c.set_view_mode("content".into());
+        }),
+        scene("call-we-share", true, |s| {
+            meeting(s.app);
+            s.app.global::<CallStore>().set_sharing(true);
+        }),
+        scene("call-health", true, |s| {
+            meeting(s.app);
+            let h = s.app.global::<CallHealthStore>();
+            let r = |label: &str, value: &str, heading: bool, warn: bool| CallHealthRow {
+                label: label.into(),
+                value: value.into(),
+                heading,
+                warn,
+            };
+            h.set_waiting(false);
+            h.set_unstable(true);
+            h.set_rows(model(vec![
+                r("Network", "", true, false),
+                r("Round-trip time", "412 ms", false, true),
+                r(
+                    "Packet loss (received, last 10 seconds)",
+                    "7.4 %",
+                    false,
+                    true,
+                ),
+                r("Audio", "", true, false),
+                r("Codec", "opus/48000/2 (in-band FEC, DTX on)", false, false),
+                r("Jitter", "38 ms", false, false),
+                r("Video", "", true, false),
+                r(
+                    "Resolution received",
+                    "1280x720 at 15 fps (limited by bandwidth)",
+                    false,
+                    true,
+                ),
+            ]));
+            s.app.global::<CallStore>().set_panel("health".into());
+        }),
+        scene("call-captions", true, |s| {
+            meeting(s.app);
+            let c = s.app.global::<CallStore>();
+            c.set_caption_lines(model(vec![
+                CallCaption {
+                    speaker: LONG_NAME.into(),
+                    text: "So the plan is to move the payment workers to the new queue on Tuesday, keep the legacy retry table for one more week, and only then drop it once we have confirmed nothing reads from it anymore.".into(),
+                },
+                CallCaption {
+                    speaker: AR_NAME.into(),
+                    text: "تمام، بس محتاجين نتأكد إن خطة الرجوع جاهزة قبل كده".into(),
+                },
+            ]));
+            c.set_caption_label(
+                "Spoken: English (United States) · Translating to: Arabic (Egypt)".into(),
+            );
+            c.set_captions(true);
+        }),
+        scene("call-meeting-chat", true, |s| {
+            meeting(s.app);
+            let cc = s.app.global::<CallChatStore>();
+            cc.set_conv_id("c5".into());
+            cc.set_title(LONG_MEETING.into());
+            cc.set_kind("meeting".into());
+            cc.set_messages(model(messages()));
+            cc.set_open(true);
+            s.app.global::<CallStore>().set_panel("chat".into());
+        }),
+        scene("call-chat-toast", false, |s| {
+            meeting(s.app);
+            let cc = s.app.global::<CallChatStore>();
+            cc.set_toast_name(LONG_NAME.into());
+            cc.set_toast_text(LONG_PREVIEW.into());
+        }),
+        scene("call-keypad", true, |s| {
+            direct_call(s.app);
+            s.app.global::<CallStore>().set_menu("keypad".into());
+        }),
+        scene("call-transfer", true, |s| {
+            direct_call(s.app);
+            let c = s.app.global::<CallStore>();
+            c.set_found(model(vec![
+                CallFound {
+                    id: "f1".into(),
+                    name: LONG_NAME.into(),
+                    subtitle: LONG_EMAIL.into(),
+                    initials: "AK".into(),
+                },
+                CallFound {
+                    id: "f2".into(),
+                    name: AR_NAME.into(),
+                    subtitle: "مهندس برمجيات أول".into(),
+                    initials: "مع".into(),
+                },
+            ]));
+            c.set_menu("transfer".into());
+        }),
+        scene("call-breakout", true, |s| {
+            meeting(s.app);
+            let c = s.app.global::<CallStore>();
+            c.set_breakout_room("Room 3 - Database migration and rollback planning (EMEA)".into());
+            c.set_breakout_left("04:59".into());
+            c.set_can_return(true);
+        }),
+        scene("call-breakout-offer", false, |s| {
+            meeting(s.app);
+            s.app
+                .global::<CallStore>()
+                .set_breakout_offer("Room 7 - Payments platform on-call handover and retro".into());
+        }),
+        scene("call-meeting-apps", true, |s| {
+            meeting(s.app);
+            let r = |id: &str, name: &str, app: &str, hosted: bool| MeetingAppRow {
+                id: id.into(),
+                name: name.into(),
+                app: app.into(),
+                hosted,
+            };
+            s.app.global::<MeetingAppsStore>().set_apps(model(vec![
+                r("w", "Whiteboard", "", true),
+                r(
+                    "p",
+                    "Polls for the quarterly planning and retrospective session",
+                    "Microsoft Forms",
+                    true,
+                ),
+                r("n", "ملاحظات الاجتماع", "Loop", false),
+            ]));
+            s.app.global::<CallStore>().set_panel("apps".into());
+        }),
+        scene("call-video-effects", false, |s| {
+            meeting(s.app);
+            s.app.global::<VideoFxStore>().set_open(true);
+        }),
+        scene("call-banners", true, |s| {
+            meeting(s.app);
+            let c = s.app.global::<CallStore>();
+            c.set_notice("This meeting is being recorded and transcribed. By attending, you agree to be included in the recording and transcript; see the organizer's privacy policy for details.".into());
+            c.set_error("The microphone 'Jabra Evolve2 85 Hands-Free headset microphone' stopped working. Pick another one in the audio menu.".into());
+            c.set_held_name(LONG_NAME.into());
+            c.set_other_device(true);
+            c.set_control_mode("incoming".into());
+            c.set_control_name(LONG_NAME.into());
+        }),
+        scene("call-reconnecting", false, |s| {
+            meeting(s.app);
+            s.app.global::<CallStore>().set_phase("reconnecting".into());
+        }),
+        scene("call-held-1to1", false, |s| {
+            direct_call(s.app);
+            s.app.global::<CallStore>().set_held(true);
+        }),
+        scene("call-ended", true, |s| {
+            meeting(s.app);
+            let c = s.app.global::<CallStore>();
+            c.set_ended(
+                "The organizer ended the meeting for everyone. You can rejoin if it starts again."
+                    .into(),
+            );
+            c.set_can_rejoin(true);
+            c.set_phase("ended".into());
+        }),
+        scene("call-feedback", true, |s| {
+            meeting(s.app);
+            let c = s.app.global::<CallStore>();
+            c.set_ended("You left the meeting".into());
+            c.set_phase("ended".into());
+            c.set_feedback_open(true);
+        }),
+        scene("call-mini", true, |s| {
+            open_chat(s.app);
+            meeting(s.app);
+            let c = s.app.global::<CallStore>();
+            let people = meeting_people();
+            c.set_mini_people(model(people.into_iter().take(4).collect()));
+            c.set_mini_more(4);
+            c.set_minimized(true);
+        }),
+        scene("call-fullscreen", false, |s| {
+            meeting(s.app);
+            s.app.global::<CallStore>().set_fullscreen(true);
+        }),
+    ];
+    // The call bar's dropdowns and cards, each opened on a meeting.
+    for menu in [
+        "devices",
+        "view",
+        "react",
+        "leave",
+        "camera",
+        "share-picker",
+        "share",
+    ] {
+        v.push(scene(&format!("call-menu-{menu}"), true, move |s| {
+            meeting(s.app);
+            s.app.global::<CallStore>().set_menu(menu.into());
+        }));
+    }
+    // Settings, every page.
+    for page in [
+        "general",
+        "chats",
+        "accounts",
+        "privacy",
+        "notifications",
+        "appearance",
+        "accessibility",
+        "shortcuts",
+        "devices",
+        "calls",
+        "files",
+        "storage",
+        "speech",
+        "permissions",
+        "about",
+    ] {
+        v.push(scene(
+            &format!("dlg-settings-{page}"),
+            page == "general" || page == "calls",
+            move |s| {
+                s.app.global::<SettingsStore>().invoke_show(page.into());
+            },
+        ));
+    }
+    v
+}
+
+#[test]
+#[ignore = "writes PNGs; run by .github/workflows/ui-shots.yml"]
+fn all_screens_to_png() {
+    let dir = std::path::PathBuf::from(
+        std::env::var_os("IRONTEAMS_SHOTS_DIR").expect("set IRONTEAMS_SHOTS_DIR to a directory"),
+    );
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(
+        !PLATFORM_SET.replace(true),
+        "draw the pictures on a thread of their own"
+    );
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(ShotPlatform(window.clone()))).unwrap();
+    window.set_size(PhysicalSize::new(1280, 800));
+
+    let home = Home::new("audit-shots");
+    let log = Log::default();
+    let tokens = Arc::new(session::MemoryStore::default());
+    let app = AppWindow::new().unwrap();
+    crate::ui::install_local(&app);
+    crate::composer::wire(&app);
+    app.set_login_state("ready".into());
+    app.set_me_initials("ME".into());
+    install(&app, None, env(&home, &log, tokens));
+    app.show().unwrap();
+    let lang = |tag: &str| {
+        crate::language::apply(&appearance::GeneralPrefs {
+            language: Some(tag.into()),
+            ..Default::default()
+        })
+    };
+    app.global::<SettingsStore>()
+        .invoke_command("theme".into(), "dark".into());
+
+    let mut failures = Vec::new();
+    let mut count = 0;
+    let scenes = scenes();
+    for ar in [false, true] {
+        lang(if ar { "ar" } else { "en" });
+        for sc in scenes.iter().filter(|sc| !ar || sc.ar) {
+            let sizes: &[(u32, u32)] = if ar { &[(1280, 800)] } else { &SIZES };
+            for &(w, h) in sizes {
+                let file = format!("{}-{w}x{h}{}.png", sc.name, if ar { "-ar" } else { "" });
+                let r = catch_unwind(AssertUnwindSafe(|| {
+                    reset(&app);
+                    warm(&window, w, h);
+                    let s = S {
+                        app: &app,
+                        win: &window,
+                        w,
+                        h,
+                        ar,
+                    };
+                    let _ = s.ar;
+                    (sc.setup)(&s);
+                    warm_settle(&s);
+                    shoot(&window, w, h, false, &dir.join(&file));
+                }));
+                match r {
+                    Ok(()) => count += 1,
+                    Err(e) => {
+                        let why = e
+                            .downcast_ref::<String>()
+                            .cloned()
+                            .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                            .unwrap_or_default();
+                        eprintln!("FAILED {file}: {why}");
+                        failures.push(format!("{file}: {why}"));
+                    }
+                }
+            }
+        }
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| reset(&app)));
+    std::fs::write(dir.join("failures.txt"), failures.join("\n")).unwrap();
+    eprintln!("{count} pictures, {} failures", failures.len());
+    assert!(count > 0, "no picture was drawn");
+}
