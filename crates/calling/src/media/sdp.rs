@@ -395,6 +395,12 @@ pub fn from_teams_with_data(
         // audio it dropped every packet of the other side's audio, and of a share or camera on a
         // video line. Teams declares the SSRCs as a range instead.
         if let Some(ssrc) = range_ssrc(section).filter(|_| m.port != "0") {
+            // webrtc-rs keys each remote track by the track id of `a=msid`, which media servers
+            // never send: with the same empty id on every line, a share that started while the
+            // audio played went to the audio track (live 2026-12-03). Each line gets its own.
+            if !section.iter().any(|l| attr(l, "msid").is_some()) {
+                out.push(format!("a=msid:teams-{ssrc} teams-{ssrc}"));
+            }
             out.push(format!("a=ssrc:{ssrc} cname:{ssrc}"));
         }
     }
