@@ -10,6 +10,10 @@
 //! 4. The config is written (`switch_account`, `switch_tenant`) under the config lock, then the
 //!    `relaunch` hook asks `main` to start IronTeams on `label[@tenant]` and quits the loop. A
 //!    config error is shown and nothing quits.
+//!
+//! A click on a notification of another account or organization (`backend::other_accounts`)
+//! makes the same switch through [`UiHandle::switch_and_open`], with the Teams link of the
+//! message for the new process to open.
 
 use super::*;
 use crate::backend::InFlight;
@@ -22,6 +26,8 @@ pub(super) struct Pending {
     label: String,
     /// The organization to work in, for a pick from the organization list.
     tenant: Option<String>,
+    /// The Teams link the new process opens (a notification was clicked).
+    open: Option<String>,
     /// The confirmation is up (the engine has answered).
     confirming: bool,
     /// Gives up on the engine's answer after [`ANSWER_WITHIN`] (kept alive here).
@@ -30,6 +36,17 @@ pub(super) struct Pending {
 
 /// "switch-account" (`label`) and "switch-org" (`tenant`, in the active account).
 pub(super) fn start(shared: &Shared, w: &AppWindow, label: Option<&str>, tenant: Option<&str>) {
+    start_open(shared, w, label, tenant, None);
+}
+
+/// [`start`], with a Teams link for the new process to open.
+fn start_open(
+    shared: &Shared,
+    w: &AppWindow,
+    label: Option<&str>,
+    tenant: Option<&str>,
+    open: Option<String>,
+) {
     let g = w.global::<SettingsStore>();
     let mut c = shared.borrow_mut();
     if c.switching.is_some() {
@@ -66,6 +83,7 @@ pub(super) fn start(shared: &Shared, w: &AppWindow, label: Option<&str>, tenant:
         c.switching = Some(Pending {
             label,
             tenant,
+            open,
             confirming: false,
             _timeout: None,
         });
@@ -84,6 +102,7 @@ pub(super) fn start(shared: &Shared, w: &AppWindow, label: Option<&str>, tenant:
     c.switching = Some(Pending {
         label,
         tenant,
+        open,
         confirming: false,
         _timeout: Some(timer),
     });
@@ -149,7 +168,7 @@ fn go(shared: &Shared, w: &AppWindow) {
     let Some(p) = c.switching.as_ref() else {
         return;
     };
-    let (label, tenant) = (p.label.clone(), p.tenant.clone());
+    let (label, tenant, open) = (p.label.clone(), p.tenant.clone(), p.open.clone());
     // Read, change and save under the config lock: the running engine saves its own
     // preferences into the same file and must not overwrite the switch.
     let r = c.env.paths.update_config(|cfg| {
@@ -169,7 +188,7 @@ fn go(shared: &Shared, w: &AppWindow) {
             }
             .to_string();
             g.set_profile_open(false);
-            (c.env.hooks.relaunch)(account);
+            (c.env.hooks.relaunch)(account, open);
         }
         Err(e) => {
             drop(c);
@@ -187,5 +206,18 @@ impl UiHandle {
     /// The engine's answer to `Cmd::InFlight`, for the account switch waiting on it.
     pub fn switch_in_flight(&self, f: InFlight) {
         self.run(move |w| answered(&w, f));
+    }
+
+    /// A click on the notification of another account (`label`) or of another organization of
+    /// this one (`tenant`): the window comes forward (a confirmation may need it) and the
+    /// account menu's switch runs, then the new process opens `link`.
+    pub fn switch_and_open(&self, label: Option<String>, tenant: Option<String>, link: String) {
+        self.run(move |w| {
+            #[cfg(not(test))]
+            crate::tray_wiring::show_and_raise(&w);
+            let Some(shared) = ctl() else { return };
+            tracing::info!(org = tenant.is_some(), "switch: from a notification");
+            start_open(&shared, &w, label.as_deref(), tenant.as_deref(), Some(link));
+        });
     }
 }

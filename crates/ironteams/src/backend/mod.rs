@@ -68,6 +68,7 @@ mod msg_memo;
 mod my_presence;
 mod notify_available;
 mod ongoing_call;
+pub(crate) mod other_accounts;
 mod outbox;
 pub(crate) mod outsider;
 mod page_fetch;
@@ -869,6 +870,9 @@ impl Engine {
         self.start_reminders();
         self.start_mute_expiry();
         self.start_ongoing_calls();
+        // The accounts and organizations that are not open: their unread counts and
+        // notifications.
+        self.start_other_accounts();
         let e = self.clone();
         tokio::spawn(async move { e.live_loop().await });
         self.start_calendar();

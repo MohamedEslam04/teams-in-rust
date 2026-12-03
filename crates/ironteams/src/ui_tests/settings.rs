@@ -101,7 +101,10 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
                 Ok(())
             }),
             restart: Box::new(rec(log, "restart")),
-            relaunch: Box::new(move |a| l4.borrow_mut().push(format!("relaunch {a}"))),
+            relaunch: Box::new(move |a: String, open: Option<String>| {
+                let open = open.map(|l| format!(" open {l}")).unwrap_or_default();
+                l4.borrow_mut().push(format!("relaunch {a}{open}"))
+            }),
             signed_out: Box::new(rec(log, "signed-out")),
             report_problem: Arc::new(|| Ok("/tmp/report.tar.gz".into())),
             enumerate: Arc::new(|| DeviceLists {
@@ -1998,6 +2001,68 @@ fn the_profile_menu_lists_the_accounts_with_their_saved_unread_counts() {
     press(app, "Switch to second");
     assert_eq!(paths.load_config().unwrap().account, "second");
     assert_eq!(*ui.log.borrow(), ["relaunch second"]);
+}
+
+#[test]
+fn live_counts_of_other_accounts_and_orgs_show_and_a_notification_click_switches() {
+    use crate::backend::other_accounts::Badge;
+    let home = Home::new("other-accounts").with_accounts();
+    let paths = home.paths();
+    paths
+        .update_config(|c| {
+            c.set_last_unread("second", 5)?;
+            c.set_orgs(vec![
+                session::OrgRef {
+                    tenant_id: "home-tenant".into(),
+                    name: "Example Org".into(),
+                    is_home: true,
+                },
+                session::OrgRef {
+                    tenant_id: "guest-tenant".into(),
+                    name: "Guest Org".into(),
+                    is_home: false,
+                },
+            ]);
+            Ok(())
+        })
+        .unwrap();
+    let ui = window(home);
+    let app = &ui.app;
+    let h = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(app));
+    h.other_unread(vec![
+        Badge {
+            label: "second".into(),
+            org: None,
+            unread: 2,
+        },
+        Badge {
+            label: "default".into(),
+            org: Some("guest-tenant".into()),
+            unread: 4,
+        },
+    ]);
+    assert_eq!(store(app).get_others_unread(), 6, "the dot on my photo");
+    press(app, "Profile menu");
+    assert_eq!(value_of(app, "Switch to second"), "2 unread", "live wins");
+    assert_eq!(
+        value_of(app, "Switch to organisation Guest Org"),
+        "4 unread"
+    );
+    assert_eq!(value_of(app, "Switch to organisation Example Org"), "");
+    // The listeners stopped: the count saved at the last quit again, no dot.
+    h.other_unread(vec![]);
+    assert_eq!(value_of(app, "Switch to second"), "5 unread");
+    assert_eq!(value_of(app, "Switch to organisation Guest Org"), "");
+    assert_eq!(store(app).get_others_unread(), 0);
+    // A click on a notification of the guest organization: the switch, and the new process gets
+    // the message's link.
+    let link = "msteams:/l/message/19:a@thread.v2/123";
+    h.switch_and_open(None, Some("guest-tenant".into()), link.into());
+    assert_eq!(paths.load_config().unwrap().tenant, "guest-tenant");
+    assert_eq!(
+        *ui.log.borrow(),
+        [format!("relaunch default@guest-tenant open {link}")]
+    );
 }
 
 #[test]

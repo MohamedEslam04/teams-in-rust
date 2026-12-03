@@ -123,6 +123,9 @@ struct Ctl {
     status_before: Option<(String, String, String)>,
     /// The account switch being decided (`switch`).
     switching: Option<switch::Pending>,
+    /// The live unread counts of the other accounts and organizations
+    /// (`backend::other_accounts`), shown over the counts saved in the config.
+    others: Vec<crate::backend::other_accounts::Badge>,
     /// The last look applied to the windows (`look_changed`), `None` before the first.
     last_look: Option<Look>,
     /// The active account's label (`session::Config.account`): its own theme wins over the app

@@ -13,7 +13,7 @@ export struct SNotify { key: string, label: string, group: string, value: string
 export struct SPerson { mri: string, name: string }
 // `unread`: the unread total the account had when it last ran (0 when unknown).
 export struct SAccount { label: string, name: string, upn: string, active: bool, unread: int, initials: string, theme: string }
-export struct SOrg { tenant: string, name: string, home: bool, active: bool }
+export struct SOrg { tenant: string, name: string, home: bool, active: bool, unread: int }
 export struct SDevice { id: string, name: string }
 export struct SAppPerm { app: string, name: string, perms: [SToggle] }
 // A "Find in Settings" hit: the setting's label and the page that holds it.
@@ -314,6 +314,9 @@ export global SettingsStore {
     in-out property <[SAccount]> accounts;
     in-out property <[SOrg]> orgs;
     in-out property <string> accounts-status;
+    // Unread chats in the other accounts and organizations, all together (live counts only,
+    // backend/other_accounts.rs): a dot on my photo in the top bar while above 0.
+    in-out property <int> others-unread: 0;
     in-out property <bool> restart-needed: false;
     // The account switch (ui/settings/switch.rs): the confirmation listing what it would cut
     // short, and "Switching…" while it is decided or IronTeams is restarting.

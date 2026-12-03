@@ -871,6 +871,7 @@ export component ProfileMenu inherits Rectangle {
                             for o in SettingsStore.orgs: AccountMenuRow {
                                 indent: true;
                                 name: o.name;
+                                unread: o.active ? 0 : o.unread;
                                 active: o.active;
                                 enabled: !SettingsStore.switch-busy;
                                 accessible-label: @tr("Switch to organisation {}", o.name);
