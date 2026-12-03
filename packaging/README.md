@@ -132,6 +132,23 @@ podman run --rm -v /data/ironteams-src.git:/src.git:ro,Z -v $PWD/packaging/aur:/
 It takes about 30 minutes and several GB of memory (limit cargo with `CARGO_BUILD_JOBS` if the OOM killer steps in). The container's `makepkg` also confirms `.SRCINFO`
 (`makepkg --printsrcinfo | diff - .SRCINFO`, after undoing the `sed`).
 
+## Signing (open: needs certificates)
+
+The Windows and macOS builds ship unsigned. `release-add.yml` (and `release.yml`) already have the
+signing steps; they only run when these repository secrets exist, and warn when they do not. No
+certificate has been bought yet, so nothing is signed and nobody has installed the unsigned
+artifacts on real hardware either (`.github/workflows/platforms.yml` runs the tests there, not the
+installed app).
+
+| System | What is missing | Secrets the workflow reads |
+|---|---|---|
+| Windows | An Authenticode code-signing certificate (an EV certificate or Azure Trusted Signing removes the SmartScreen warning at once; an OV certificate builds reputation slowly). | `WINDOWS_CERT_PFX` (base64 .pfx), `WINDOWS_CERT_PASSWORD` |
+| macOS | An Apple Developer Program membership ($99/year): a Developer ID Application and a Developer ID Installer certificate, and an app-specific password for notarization. | `APPLE_CERT_P12`, `APPLE_CERT_PASSWORD`, `APPLE_APP_IDENTITY`, `APPLE_INSTALLER_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` |
+
+Until then Windows SmartScreen warns on the first install, and macOS gets an ad-hoc signature only
+(Apple Silicon refuses unsigned code) so Gatekeeper asks before the first install. Follow-up: get the
+certificates, add the secrets, publish a beta and install it on a real Windows and a real Mac.
+
 ## CI
 
 `.github/workflows/packaging.yml` builds the RPM (Fedora container), the Flatpak (Flathub's
@@ -151,6 +168,10 @@ git push origin --delete ci/packaging-test
 
 The throwaway commit matters: the `paths` filter only sees files changed by commits that are new to
 the repository, so pushing a branch whose commits are all on GitHub already starts nothing.
+
+`.github/workflows/platforms.yml` runs `cargo test --workspace` on Windows and macOS every Monday and
+on demand (Actions tab). A manual run needs the workflow on the default branch; before that, push a
+branch named `ci/platforms-<anything>`, which starts it too.
 
 ## Verification status
 
