@@ -2,10 +2,16 @@
 //! filters and list options (8.3) and the channel menu (8.5).
 //!
 //! Sections of the account are read from Teams (`conversationFolders`) and shown in Teams' order.
-//! The Teams web client writes them through calls whose bodies IronTeams could not capture (see
-//! `docs/protocol.md`, "Chat list sections"), so what the user changes here stays on this
-//! computer: sections made in IronTeams, where each item sits, which chats are hidden and the list
-//! options. A move made here wins over what Teams has until it is removed.
+//! What the user changes in them is written back (`teams_proto::sections::FolderOp`): a new,
+//! renamed or deleted section, an item put in or taken out of a section or Favorites, and which
+//! sections are open (the fixed ones too: Favorites, Chats, Meetings, Muted, Teams and channels).
+//! The list changes at once and the write follows; when the account refuses, the change is taken
+//! back and the error is shown. Writes go one at a time in the order they were made
+//! (`State::folder_turn`). The wire format is ported from rusty-teams and UNVERIFIED live, see
+//! `docs/protocol.md`, "Chat list sections". Offline (the demo) the same changes stay on this
+//! computer, as do the sections made here before the writes existed (`Local::sections`, sent to
+//! Teams by "Send to Teams" in the settings) and the rest of the local state: where an item
+//! sits when the user moved it before, which chats are hidden and the list options.
 //!
 //! The "Muted" and "Meeting chats" sections are switched on and off in the account
 //! (`teams_proto::chat_sections`): muted chats and meeting chats get a section of their own while
@@ -26,7 +32,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use store::ConvKind;
 use teams_proto::chat_sections::{self, ChatSection, ChatSectionSettings};
-use teams_proto::sections::{FolderKind, Folders};
+use teams_proto::sections::{FolderKind, FolderOp, Folders};
 use teams_proto::teams::{ChannelKind, ChannelNotify, ChannelRef, NotifyLevel, TeamEntry};
 use teams_proto::time::now_ms;
 
@@ -85,6 +91,11 @@ pub enum ListsCmd {
     Option(String, bool),
     /// Turns the "Muted" or "Meeting chats" section on or off, here and in Teams.
     ChatSection(ChatSection, bool),
+    /// One of the fixed sections (`favorites`, `chats`, `meetings`, `muted`, `channels`) was
+    /// opened or closed in the list: Teams keeps it with the section.
+    FixedOpen(String, bool),
+    /// Sends the sections made here, before sections were written to Teams, to Teams.
+    PushLocalSections,
     /// "Sort by" of a section: `favorites`, `chats`, `channels` or a section id.
     Sort(String, SortBy),
     ChannelMenu(String),
@@ -122,6 +133,8 @@ impl ListsCmd {
             "notify-available-off" => ListsCmd::NotifyWhenAvailable(a, false),
             "option" => ListsCmd::Option(a, b == "on"),
             "chat-section" => ListsCmd::ChatSection(ChatSection::from_slug(&a)?, b == "on"),
+            "fixed-open" => ListsCmd::FixedOpen(a, b == "on"),
+            "push-local-sections" => ListsCmd::PushLocalSections,
             "sort" => ListsCmd::Sort(a, SortBy::parse(&b)?),
             "channel-menu" => ListsCmd::ChannelMenu(a),
             "channel-show" => ListsCmd::ChannelShow(a),
@@ -317,6 +330,147 @@ pub(super) struct State {
     switch_writes: u32,
     channels: HashMap<String, ChannelInfo>,
     last_refresh_ms: i64,
+    /// The Favorites section's id, as Teams has it.
+    fav_id: Option<String>,
+    /// The fixed sections as Teams has them: key of `FIXED_SECTIONS` -> (folder id, open).
+    fixed: HashMap<&'static str, (String, bool)>,
+    /// Section writes in flight or waiting. While there are any, a read of the sections is not
+    /// shown: it may be from before them.
+    folder_writes: u32,
+    /// Section writes go one at a time in the order made: the hierarchy version they carry is
+    /// that of the read before them.
+    folder_turn: Arc<tokio::sync::Mutex<()>>,
+    /// Counts the changes made to the sections here; a rollback that finds it moved on does not
+    /// undo (it would undo the later changes too) and reads the account again instead.
+    epoch: u64,
+    /// A write failed while others were waiting: the sections are read again once all are done.
+    reread: bool,
+    /// The "Teams did not save that a section is open or closed" notice was shown in this run.
+    expand_warned: bool,
+}
+
+/// The fixed sections of the list and the Teams folder each one is: (key, `folderType`).
+const FIXED_SECTIONS: [(&str, &str); 5] = [
+    ("favorites", "Favorites"),
+    ("chats", "RecentChats"),
+    ("meetings", "MeetingChats"),
+    ("muted", "MutedChats"),
+    ("channels", "TeamsAndChannels"),
+];
+
+/// The parts of the list state a change to the sections touches, to put back when Teams refuses it.
+struct Snapshot {
+    server: Vec<ServerSection>,
+    server_favs: HashSet<String>,
+    assign: HashMap<String, String>,
+    expanded: HashMap<String, bool>,
+    sort: HashMap<String, SortBy>,
+    epoch: u64,
+}
+
+/// A change to the sections being made: what takes it back, and its place in the queue of writes.
+struct Change {
+    snap: Snapshot,
+    turn: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// What `push_local` did: the local sections sent with what Teams has afterwards, or the ones sent
+/// before it failed with the error.
+type PushResult = Result<(Vec<String>, Folders), (Vec<String>, teams_proto::Error)>;
+
+/// Start of the id a new section has in the list until Teams gives it a real one.
+const PENDING: &str = "pending-";
+
+impl State {
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            server: self.server.clone(),
+            server_favs: self.server_favs.clone(),
+            assign: self.local.assign.clone(),
+            expanded: self.local.expanded.clone(),
+            sort: self.local.sort.clone(),
+            epoch: self.epoch,
+        }
+    }
+
+    /// Puts a snapshot back, unless another change was made since.
+    fn restore(&mut self, snap: Snapshot) -> bool {
+        if self.epoch != snap.epoch {
+            return false;
+        }
+        self.server = snap.server;
+        self.server_favs = snap.server_favs;
+        self.local.assign = snap.assign;
+        self.local.expanded = snap.expanded;
+        self.local.sort = snap.sort;
+        true
+    }
+
+    /// Takes an item out of every section of the account, Favorites included, and forgets where
+    /// the user moved it on this computer: what the account says is shown.
+    fn take_out(&mut self, conv: &str) {
+        for s in &mut self.server {
+            s.items.retain(|i| i != conv);
+        }
+        self.server_favs.remove(conv);
+        self.local.assign.remove(conv);
+    }
+
+    /// Puts an item in a section of the account (`FAVORITES` or a section id).
+    fn put_in(&mut self, conv: &str, to: &str) {
+        self.take_out(conv);
+        if to == FAVORITES {
+            self.server_favs.insert(conv.to_string());
+        } else if let Some(s) = self.server.iter_mut().find(|s| s.id == to) {
+            s.items.push(conv.to_string());
+        }
+    }
+
+    /// A section the account does not have yet, holding `conv` when given.
+    fn add_section(&mut self, id: &str, name: &str, conv: Option<&str>) {
+        if let Some(c) = conv {
+            self.take_out(c);
+        }
+        self.server.push(ServerSection {
+            id: id.to_string(),
+            name: name.to_string(),
+            expanded: true,
+            items: conv.map(str::to_owned).into_iter().collect(),
+        });
+    }
+
+    /// Takes a section away: its items go back to the chat list.
+    fn remove_section(&mut self, id: &str) {
+        self.server.retain(|s| s.id != id);
+        self.local.assign.retain(|_, s| s != id);
+        self.local.expanded.remove(id);
+        self.local.sort.remove(id);
+    }
+
+    /// Whether a section is open as the list draws it: the user's choice made here, else Teams'.
+    fn section_open(&self, id: &str) -> bool {
+        self.local
+            .expanded
+            .get(id)
+            .copied()
+            .or_else(|| self.server.iter().find(|s| s.id == id).map(|s| s.expanded))
+            .unwrap_or(true)
+    }
+
+    /// What the account has for the fixed sections, from a read of the sections.
+    fn fixed_from(f: &Folders) -> HashMap<&'static str, (String, bool)> {
+        FIXED_SECTIONS
+            .iter()
+            .filter_map(|(key, ty)| {
+                let folder = if *ty == "Favorites" {
+                    f.favorites()
+                } else {
+                    f.system(ty)
+                }?;
+                Some((*key, (folder.id.clone(), folder.expanded)))
+            })
+            .collect()
+    }
 }
 
 /// Where an item sits in the list.
@@ -510,6 +664,14 @@ fn level_name(l: NotifyLevel) -> &'static str {
         NotifyLevel::BannerAndFeed => "all",
         NotifyLevel::Feed => "feed",
         NotifyLevel::Off => "off",
+    }
+}
+
+fn plural_sections(n: usize) -> String {
+    if n == 1 {
+        "1 section".to_string()
+    } else {
+        format!("{n} sections")
     }
 }
 
@@ -716,7 +878,10 @@ impl Engine {
         mut by_section: HashMap<String, Vec<ChatData>>,
         activity: &HashMap<String, i64>,
     ) {
+        // Sections of the account can be renamed and deleted here when changes reach Teams.
+        let editable = self.writes_to_teams();
         let st = self.lists.lock().unwrap();
+        let local_count = st.local.sections.len() as i32;
         let mut sections = Vec::new();
         let mut choices = vec![ChoiceData {
             id: FAVORITES.into(),
@@ -725,7 +890,7 @@ impl Engine {
         let rows: Vec<(String, String, bool, bool)> = st
             .server
             .iter()
-            .map(|s| (s.id.clone(), s.name.clone(), s.expanded, false))
+            .map(|s| (s.id.clone(), s.name.clone(), s.expanded, editable))
             .chain(
                 st.local
                     .sections
@@ -767,6 +932,7 @@ impl Engine {
         }
         drop(st);
         self.ui.sections(sections, choices);
+        self.ui.local_sections(local_count);
     }
 
     /// Reads the mute flags of the chats the aggregator listed.
@@ -795,7 +961,13 @@ impl Engine {
             st.last_refresh_ms = now;
         }
         match self.client.conversation_folders().await {
-            Ok(f) => self.lists_apply_folders(&f),
+            Ok(f) => {
+                // Not while a write is on its way: this read may be from before it, and the
+                // write's own answer shows its result.
+                if self.lists.lock().unwrap().folder_writes == 0 {
+                    self.lists_apply_folders(&f);
+                }
+            }
             Err(err) => tracing::warn!(%err, "reading the chat list sections failed"),
         }
         match self.client.teams_and_channels().await {
@@ -835,8 +1007,21 @@ impl Engine {
             .favorites()
             .map(|x| x.items.iter().map(|i| i.conversation_id.clone()).collect())
             .unwrap_or_default();
+        st.fav_id = f.favorites().map(|x| x.id.clone());
+        let fixed = State::fixed_from(f);
+        // The fixed sections whose open state in Teams is new to the list: shown, after they are
+        // known, so the list's own echo of it (`FixedOpen`) finds nothing to write.
+        let shown: Vec<(&'static str, bool)> = fixed
+            .iter()
+            .filter(|(key, (_, open))| st.fixed.get(*key).map(|(_, was)| was) != Some(open))
+            .map(|(key, (_, open))| (*key, *open))
+            .collect();
+        st.fixed = fixed;
         let json = server_to_json(&st.server, &st.server_favs).to_string();
         drop(st);
+        for (key, open) in shown {
+            self.ui.fixed_section_open(key, open);
+        }
         if let Err(err) = self.store.lock().unwrap().set_kv(KV_SERVER, &json) {
             tracing::warn!(%err, "saving the chat list sections failed");
         }
@@ -993,13 +1178,13 @@ impl Engine {
     pub(super) async fn lists_cmd(self: &Arc<Self>, cmd: ListsCmd) -> anyhow::Result<()> {
         self.lists_load();
         match cmd {
-            ListsCmd::NewSection { move_chat, name } => self.new_section(move_chat, &name),
-            ListsCmd::RenameSection(id, name) => self.rename_section(&id, &name),
-            ListsCmd::DeleteSection(id) => self.delete_section(&id),
-            ListsCmd::ToggleSection(id) => self.toggle_section(&id),
-            ListsCmd::CollapseAll => self.collapse_all(),
-            ListsCmd::Move(conv, to) => self.move_item(&conv, &to),
-            ListsCmd::RemoveFromSection(conv) => self.move_item(&conv, ""),
+            ListsCmd::NewSection { move_chat, name } => self.new_section(move_chat, &name).await,
+            ListsCmd::RenameSection(id, name) => self.rename_section(&id, &name).await,
+            ListsCmd::DeleteSection(id) => self.delete_section(&id).await,
+            ListsCmd::ToggleSection(id) => self.toggle_section(&id).await,
+            ListsCmd::CollapseAll => self.collapse_all().await,
+            ListsCmd::Move(conv, to) => self.move_item(&conv, &to).await,
+            ListsCmd::RemoveFromSection(conv) => self.move_item(&conv, "").await,
             ListsCmd::Mute(conv) => self.set_mute(&conv, true, None).await,
             ListsCmd::MuteFor(conv, kind) => {
                 let now = now_ms();
@@ -1024,6 +1209,8 @@ impl Engine {
             ListsCmd::NotifyWhenAvailable(person, on) => self.set_watching(&person, on),
             ListsCmd::Option(name, on) => self.set_option(&name, on),
             ListsCmd::ChatSection(section, on) => self.set_chat_section(section, on).await,
+            ListsCmd::FixedOpen(key, open) => self.set_fixed_open(&key, open).await,
+            ListsCmd::PushLocalSections => self.push_local_sections().await,
             ListsCmd::Sort(id, by) => self.set_sort(&id, by),
             ListsCmd::ChannelMenu(id) => self.channel_menu(&id).await,
             ListsCmd::ChannelShow(id) => self.set_channel_shown(&id, true).await,
@@ -1072,7 +1259,127 @@ impl Engine {
             .collect()
     }
 
-    fn new_section(&self, move_chat: Option<String>, name: &str) -> anyhow::Result<()> {
+    /// Whether changes to the sections are written to Teams (not in the demo).
+    fn writes_to_teams(&self) -> bool {
+        !self.offline.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// A section made here before sections were written to Teams (`Local::sections`).
+    fn is_local_section(&self, id: &str) -> bool {
+        self.lists
+            .lock()
+            .unwrap()
+            .local
+            .sections
+            .iter()
+            .any(|(i, _)| i == id)
+    }
+
+    /// A section Teams has not answered for yet: nothing can be done to it until it does.
+    fn still_being_created(&self, id: &str) -> bool {
+        if !id.starts_with(PENDING) {
+            return false;
+        }
+        self.banner("That section is still being created. Try again in a moment.");
+        true
+    }
+
+    /// Starts a change to the sections of the account: `apply` changes the list now, and the
+    /// result is `Change`, which holds what is needed to take it back and the turn in the queue of
+    /// writes. The caller takes its turn, writes, then calls `finish_change`.
+    fn begin_change(&self, apply: impl FnOnce(&mut State)) -> Change {
+        let mut st = self.lists.lock().unwrap();
+        let mut snap = st.snapshot();
+        apply(&mut st);
+        st.epoch += 1;
+        snap.epoch = st.epoch;
+        st.folder_writes += 1;
+        let turn = st.folder_turn.clone();
+        drop(st);
+        self.lists_save();
+        self.dirty_lists();
+        Change { snap, turn }
+    }
+
+    /// Ends a change to the sections with the answer of the write. When Teams took it, its
+    /// sections are shown once no other write is waiting. When it did not, the list goes back to
+    /// what it was, or, if another change was made meanwhile, to what Teams has once the queue is
+    /// empty. The error is the reason, in words for a banner.
+    async fn finish_change(
+        self: &Arc<Self>,
+        change: Change,
+        wrote: teams_proto::error::Result<Folders>,
+    ) -> Result<(), String> {
+        let mut st = self.lists.lock().unwrap();
+        st.folder_writes -= 1;
+        let idle = st.folder_writes == 0;
+        match wrote {
+            Ok(f) => {
+                if idle {
+                    st.reread = false;
+                }
+                drop(st);
+                if idle {
+                    self.lists_apply_folders(&f);
+                    self.dirty_lists();
+                }
+                Ok(())
+            }
+            Err(err) => {
+                if !st.restore(change.snap) {
+                    st.reread = true;
+                }
+                let reread = idle && std::mem::take(&mut st.reread);
+                drop(st);
+                self.lists_save();
+                self.dirty_lists();
+                if reread {
+                    self.lists.lock().unwrap().last_refresh_ms = 0;
+                    self.lists_refresh().await;
+                }
+                Err(match &err {
+                    teams_proto::error::Error::Status { status, .. } => format!("HTTP {status}"),
+                    other => other.to_string(),
+                })
+            }
+        }
+    }
+
+    /// One write of `op` in its turn, then `finish_change`.
+    async fn write_change(self: &Arc<Self>, change: Change, op: FolderOp) -> Result<(), String> {
+        let wrote = {
+            let _turn = change.turn.clone().lock_owned().await;
+            self.client.write_folders(&op).await
+        };
+        self.finish_change(change, wrote).await
+    }
+
+    /// The error of a refused change, for the banner.
+    fn refused(what: &str, why: String) -> anyhow::Error {
+        anyhow::anyhow!("Teams did not take {what}: {why}")
+    }
+
+    /// The star of a chat, which is local (`conversation.favorite`).
+    fn set_star(&self, conv: &str, on: bool) -> anyhow::Result<()> {
+        self.store.lock().unwrap().set_favorite(conv, on)?;
+        Ok(())
+    }
+
+    fn star_of(&self, conv: &str) -> bool {
+        self.store
+            .lock()
+            .unwrap()
+            .conversation(conv)
+            .ok()
+            .flatten()
+            .is_some_and(|c| c.favorite)
+    }
+
+    async fn new_section(
+        self: &Arc<Self>,
+        move_chat: Option<String>,
+        name: &str,
+    ) -> anyhow::Result<()> {
         let Some(name) = clean_name(name) else {
             self.banner("Give the section a name of up to 64 characters");
             return Ok(());
@@ -1086,97 +1393,321 @@ impl Engine {
             self.banner("A section with that name already exists");
             return Ok(());
         }
-        let id = format!("local-{}", now_ms());
-        {
-            let mut st = self.lists.lock().unwrap();
-            st.local.sections.push((id.clone(), name));
+        if !self.writes_to_teams() {
+            let id = format!("local-{}", now_ms());
+            self.lists
+                .lock()
+                .unwrap()
+                .local
+                .sections
+                .push((id.clone(), name));
+            if let Some(conv) = move_chat {
+                self.move_local(&conv, &id)?;
+            } else {
+                self.lists_save();
+                self.dirty_lists();
+            }
+            return Ok(());
         }
-        if let Some(conv) = move_chat {
-            self.move_item(&conv, &id)?;
-        } else {
-            self.lists_save();
-            self.dirty_lists();
+        // Shown at once under a stand-in id; Teams' answer replaces it with the real one.
+        let tmp = format!("{PENDING}{}", now_ms());
+        let was_star = move_chat.as_deref().map(|c| self.star_of(c));
+        let change = self.begin_change(|st| st.add_section(&tmp, &name, move_chat.as_deref()));
+        if let Some(conv) = &move_chat {
+            self.set_star(conv, false)?;
         }
-        Ok(())
+        let wrote = {
+            let _turn = change.turn.clone().lock_owned().await;
+            self.create_section(&name, move_chat.as_deref()).await
+        };
+        match self.finish_change(change, wrote).await {
+            Ok(()) => Ok(()),
+            Err(why) => {
+                if let (Some(conv), Some(true)) = (&move_chat, was_star) {
+                    self.set_star(conv, true)?;
+                    self.dirty_lists();
+                }
+                Err(Self::refused("the new section", why))
+            }
+        }
     }
 
-    fn rename_section(&self, id: &str, name: &str) -> anyhow::Result<()> {
+    /// Creates the section in Teams and puts the chat in it, when there is one.
+    async fn create_section(
+        &self,
+        name: &str,
+        conv: Option<&str>,
+    ) -> teams_proto::error::Result<Folders> {
+        let f = self
+            .client
+            .write_folders(&FolderOp::Create {
+                name: name.to_string(),
+            })
+            .await?;
+        let Some(conv) = conv else {
+            return Ok(f);
+        };
+        // The new one is the last section of that name (names are checked to be new).
+        let id = f
+            .user_sections()
+            .filter(|s| s.name.eq_ignore_ascii_case(name))
+            .last()
+            .map(|s| s.id.clone())
+            .ok_or_else(|| {
+                teams_proto::error::Error::Protocol("the new section is not in the answer".into())
+            })?;
+        self.client
+            .write_folders(&FolderOp::Place {
+                conversation_id: conv.to_string(),
+                folder_id: id,
+            })
+            .await
+    }
+
+    async fn rename_section(self: &Arc<Self>, id: &str, name: &str) -> anyhow::Result<()> {
         let Some(name) = clean_name(name) else {
             self.banner("Give the section a name of up to 64 characters");
             return Ok(());
         };
-        {
-            let mut st = self.lists.lock().unwrap();
-            let Some(s) = st.local.sections.iter_mut().find(|(i, _)| i == id) else {
-                drop(st);
-                self.banner("Sections made in Teams are renamed in Teams");
-                return Ok(());
-            };
-            s.1 = name;
-        }
-        self.lists_save();
-        self.dirty_lists();
-        Ok(())
-    }
-
-    fn delete_section(&self, id: &str) -> anyhow::Result<()> {
-        {
-            let mut st = self.lists.lock().unwrap();
-            let before = st.local.sections.len();
-            st.local.sections.retain(|(i, _)| i != id);
-            if st.local.sections.len() == before {
-                drop(st);
-                self.banner("Sections made in Teams are deleted in Teams");
-                return Ok(());
+        if self.is_local_section(id) {
+            {
+                let mut st = self.lists.lock().unwrap();
+                if let Some(s) = st.local.sections.iter_mut().find(|(i, _)| i == id) {
+                    s.1 = name;
+                }
             }
-            // Its items go back to Chats and channels.
-            st.local.assign.retain(|_, s| s != id);
-            st.local.expanded.remove(id);
-            st.local.sort.remove(id);
+            self.lists_save();
+            self.dirty_lists();
+            return Ok(());
         }
-        self.lists_save();
-        self.dirty_lists();
+        if !self.writes_to_teams() {
+            self.banner("Sections made in Teams are renamed in Teams");
+            return Ok(());
+        }
+        if self.still_being_created(id) {
+            return Ok(());
+        }
+        let change = self.begin_change(|st| {
+            if let Some(s) = st.server.iter_mut().find(|s| s.id == id) {
+                s.name = name.clone();
+            }
+        });
+        let op = FolderOp::Rename {
+            id: id.to_string(),
+            name,
+        };
+        self.write_change(change, op)
+            .await
+            .map_err(|why| Self::refused("the new name of the section", why))
+    }
+
+    async fn delete_section(self: &Arc<Self>, id: &str) -> anyhow::Result<()> {
+        if self.is_local_section(id) {
+            {
+                let mut st = self.lists.lock().unwrap();
+                st.local.sections.retain(|(i, _)| i != id);
+                // Its items go back to Chats and channels.
+                st.local.assign.retain(|_, s| s != id);
+                st.local.expanded.remove(id);
+                st.local.sort.remove(id);
+            }
+            self.lists_save();
+            self.dirty_lists();
+            return Ok(());
+        }
+        if !self.writes_to_teams() {
+            self.banner("Sections made in Teams are deleted in Teams");
+            return Ok(());
+        }
+        if self.still_being_created(id) {
+            return Ok(());
+        }
+        let change = self.begin_change(|st| st.remove_section(id));
+        let op = FolderOp::Delete { id: id.to_string() };
+        self.write_change(change, op)
+            .await
+            .map_err(|why| Self::refused("the deleted section", why))
+    }
+
+    async fn toggle_section(self: &Arc<Self>, id: &str) -> anyhow::Result<()> {
+        if self.is_local_section(id) || !self.writes_to_teams() {
+            {
+                let mut st = self.lists.lock().unwrap();
+                let open = st.section_open(id);
+                st.local.expanded.insert(id.to_string(), !open);
+            }
+            self.lists_save();
+            self.mark(|d| d.chats = true);
+            return Ok(());
+        }
+        if self.still_being_created(id) {
+            return Ok(());
+        }
+        let open = self.lists.lock().unwrap().section_open(id);
+        self.set_section_open(id, !open).await
+    }
+
+    /// Opens or closes a section of the account. Teams keeps it with the section; when Teams does
+    /// not take it the section stays as the user set it, here, and the notice says so once.
+    async fn set_section_open(self: &Arc<Self>, id: &str, open: bool) -> anyhow::Result<()> {
+        let change = self.begin_change(|st| {
+            // The user's choice made here is over; Teams' flag is the one.
+            st.local.expanded.remove(id);
+            if let Some(s) = st.server.iter_mut().find(|s| s.id == id) {
+                s.expanded = open;
+            }
+        });
+        let op = FolderOp::SetExpanded {
+            id: id.to_string(),
+            expanded: open,
+        };
+        match self.write_change(change, op).await {
+            Ok(()) => Ok(()),
+            Err(why) => {
+                self.lists
+                    .lock()
+                    .unwrap()
+                    .local
+                    .expanded
+                    .insert(id.to_string(), open);
+                self.lists_save();
+                self.mark(|d| d.chats = true);
+                self.expand_refused(why)
+            }
+        }
+    }
+
+    /// Teams did not take an open or closed section. Said once per run: the section stays as set
+    /// here, so it is not worth a notice at every click.
+    fn expand_refused(&self, why: String) -> anyhow::Result<()> {
+        tracing::warn!(%why, "Teams did not take that a section is open or closed");
+        let first = !std::mem::replace(&mut self.lists.lock().unwrap().expand_warned, true);
+        if first {
+            return Err(anyhow::anyhow!(
+                "Teams did not save that a section is open or closed ({why}). It stays as you set it here."
+            ));
+        }
         Ok(())
     }
 
-    fn toggle_section(&self, id: &str) -> anyhow::Result<()> {
-        {
-            let mut st = self.lists.lock().unwrap();
-            let server_open = st
-                .server
-                .iter()
-                .find(|s| s.id == id)
-                .is_none_or(|s| s.expanded);
-            let open = st.local.expanded.get(id).copied().unwrap_or(server_open);
-            st.local.expanded.insert(id.to_string(), !open);
+    /// A fixed section of the list (Favorites, Chats, Meetings, Muted, Teams and channels) was
+    /// opened or closed in the list. The list shows it already; Teams keeps it with the folder.
+    async fn set_fixed_open(self: &Arc<Self>, key: &str, open: bool) -> anyhow::Result<()> {
+        if !self.writes_to_teams() {
+            return Ok(());
         }
-        self.lists_save();
-        self.mark(|d| d.chats = true);
-        Ok(())
+        let Some(&(name, _)) = FIXED_SECTIONS.iter().find(|(k, _)| *k == key) else {
+            return Ok(());
+        };
+        let (id, known) = match self.lists.lock().unwrap().fixed.get(name) {
+            Some((id, known)) => (id.clone(), *known),
+            // Not read from Teams yet: the list's own state is all there is.
+            None => return Ok(()),
+        };
+        // What the list was told by a read of Teams comes back here as a change: nothing to write.
+        if known == open {
+            return Ok(());
+        }
+        let change = self.begin_change(|st| {
+            if let Some(f) = st.fixed.get_mut(name) {
+                f.1 = open;
+            }
+        });
+        let op = FolderOp::SetExpanded { id, expanded: open };
+        match self.write_change(change, op).await {
+            Ok(()) => Ok(()),
+            Err(why) => {
+                if let Some(f) = self.lists.lock().unwrap().fixed.get_mut(name) {
+                    f.1 = known;
+                }
+                self.expand_refused(why)
+            }
+        }
     }
 
     /// "Collapse all sections" (Alt+Q).
-    fn collapse_all(&self) -> anyhow::Result<()> {
-        {
+    async fn collapse_all(self: &Arc<Self>) -> anyhow::Result<()> {
+        let to_write: Vec<String> = {
             let mut st = self.lists.lock().unwrap();
-            let ids: Vec<String> = st
-                .server
-                .iter()
-                .map(|s| s.id.clone())
-                .chain(st.local.sections.iter().map(|(i, _)| i.clone()))
-                .collect();
-            for id in ids {
+            let local_ids: Vec<String> = st.local.sections.iter().map(|(i, _)| i.clone()).collect();
+            for id in local_ids {
                 st.local.expanded.insert(id, false);
             }
-        }
+            if self.writes_to_teams() {
+                st.server
+                    .iter()
+                    .filter(|s| !s.id.starts_with(PENDING) && st.section_open(&s.id))
+                    .map(|s| s.id.clone())
+                    .collect()
+            } else {
+                let ids: Vec<String> = st.server.iter().map(|s| s.id.clone()).collect();
+                for id in ids {
+                    st.local.expanded.insert(id, false);
+                }
+                Vec::new()
+            }
+        };
+        // The fixed sections follow the list's own state: each reports its change as `FixedOpen`.
         self.ui.fixed_sections_open(false);
         self.lists_save();
         self.mark(|d| d.chats = true);
+        for id in to_write {
+            self.set_section_open(&id, false).await?;
+        }
         Ok(())
     }
 
     /// Moves an item: `to` is `favorites`, a section id, or `""` for "Remove from section".
-    fn move_item(&self, conv: &str, to: &str) -> anyhow::Result<()> {
+    async fn move_item(self: &Arc<Self>, conv: &str, to: &str) -> anyhow::Result<()> {
+        if !self.writes_to_teams() || (!to.is_empty() && self.is_local_section(to)) {
+            return self.move_local(conv, to);
+        }
+        if self.still_being_created(to) {
+            return Ok(());
+        }
+        let op = if to.is_empty() {
+            FolderOp::Unplace {
+                conversation_id: conv.to_string(),
+            }
+        } else {
+            let folder_id = if to == FAVORITES {
+                match self.lists.lock().unwrap().fav_id.clone() {
+                    Some(id) => id,
+                    None => {
+                        self.banner("Your Favorites are not loaded from Teams yet");
+                        return Ok(());
+                    }
+                }
+            } else {
+                to.to_string()
+            };
+            FolderOp::Place {
+                conversation_id: conv.to_string(),
+                folder_id,
+            }
+        };
+        let was_star = self.star_of(conv);
+        let change = self.begin_change(|st| {
+            if to.is_empty() {
+                st.take_out(conv);
+            } else {
+                st.put_in(conv, to);
+            }
+        });
+        // The star is the local Favorites flag; it follows the move.
+        self.set_star(conv, to == FAVORITES)?;
+        match self.write_change(change, op).await {
+            Ok(()) => Ok(()),
+            Err(why) => {
+                self.set_star(conv, was_star)?;
+                self.dirty_lists();
+                Err(Self::refused("the move", why))
+            }
+        }
+    }
+
+    /// A move kept on this computer: in the demo, and into a section made here.
+    fn move_local(&self, conv: &str, to: &str) -> anyhow::Result<()> {
         {
             let st = self.store.lock().unwrap();
             // The star is the local Favorites flag; it follows the move.
@@ -1189,6 +1720,122 @@ impl Engine {
         self.lists_save();
         self.dirty_lists();
         Ok(())
+    }
+
+    /// The star of a chat in the list: Favorites in Teams. Teams has the chat in Favorites or not.
+    pub(super) async fn toggle_favorite(self: &Arc<Self>, conv: &str) -> anyhow::Result<()> {
+        self.lists_load();
+        let fav = self.star_of(conv) || self.lists.lock().unwrap().server_favs.contains(conv);
+        if !self.writes_to_teams() {
+            self.set_star(conv, !fav)?;
+            self.lists_clear_assign(conv);
+            self.mark(|d| d.chats = true);
+            return Ok(());
+        }
+        self.move_item(conv, if fav { "" } else { FAVORITES }).await
+    }
+
+    /// "Send to Teams": the sections made here before sections were written to Teams are made in
+    /// Teams, with their chats, and then dropped here. A section Teams already has by that name
+    /// takes the chats instead. What fails stays here and is tried again by the next press.
+    async fn push_local_sections(self: &Arc<Self>) -> anyhow::Result<()> {
+        if !self.writes_to_teams() {
+            return Ok(());
+        }
+        let (sections, assign) = {
+            let st = self.lists.lock().unwrap();
+            (st.local.sections.clone(), st.local.assign.clone())
+        };
+        if sections.is_empty() {
+            return Ok(());
+        }
+        let change = self.begin_change(|_| {});
+        let wrote = {
+            let _turn = change.turn.clone().lock_owned().await;
+            self.push_local(&sections, &assign).await
+        };
+        let done = match &wrote {
+            Ok((done, _)) => done.clone(),
+            Err((done, _)) => done.clone(),
+        };
+        let wrote = wrote.map(|(_, f)| f).map_err(|(_, e)| e);
+        let r = self.finish_change(change, wrote).await;
+        // What was sent is no longer local.
+        {
+            let mut st = self.lists.lock().unwrap();
+            st.local.sections.retain(|(i, _)| !done.contains(i));
+            st.local.assign.retain(|_, s| !done.contains(s));
+            st.local.expanded.retain(|i, _| !done.contains(i));
+            st.local.sort.retain(|i, _| !done.contains(i));
+        }
+        self.lists_save();
+        self.dirty_lists();
+        match r {
+            Ok(()) => {
+                self.banner(&format!("Sent {} to Teams", plural_sections(done.len())));
+                Ok(())
+            }
+            Err(why) => Err(Self::refused("the sections made here", why)),
+        }
+    }
+
+    /// Makes each local section in Teams and puts its chats in it. Returns the ids that are done
+    /// with what Teams has afterwards, or the ids done so far with the error.
+    async fn push_local(
+        &self,
+        sections: &[(String, String)],
+        assign: &HashMap<String, String>,
+    ) -> PushResult {
+        let mut done = Vec::new();
+        let mut last = Folders::default();
+        for (local_id, name) in sections {
+            let step = async {
+                let mut f = self.client.conversation_folders().await?;
+                let found = |f: &Folders| {
+                    f.user_sections()
+                        .find(|s| s.name.eq_ignore_ascii_case(name))
+                        .map(|s| s.id.clone())
+                };
+                let id = match found(&f) {
+                    Some(id) => id,
+                    None => {
+                        f = self
+                            .client
+                            .write_folders(&FolderOp::Create { name: name.clone() })
+                            .await?;
+                        found(&f).ok_or_else(|| {
+                            teams_proto::error::Error::Protocol(
+                                "the new section is not in the answer".into(),
+                            )
+                        })?
+                    }
+                };
+                let mut chats: Vec<&String> = assign
+                    .iter()
+                    .filter(|(_, s)| *s == local_id)
+                    .map(|(c, _)| c)
+                    .collect();
+                chats.sort();
+                for conv in chats {
+                    f = self
+                        .client
+                        .write_folders(&FolderOp::Place {
+                            conversation_id: conv.clone(),
+                            folder_id: id.clone(),
+                        })
+                        .await?;
+                }
+                Ok::<_, teams_proto::error::Error>(f)
+            };
+            match step.await {
+                Ok(f) => {
+                    last = f;
+                    done.push(local_id.clone());
+                }
+                Err(e) => return Err((done, e)),
+            }
+        }
+        Ok((done, last))
     }
 
     /// The star toggled: a move made here would hide the change, so it is dropped.
@@ -1683,6 +2330,127 @@ mod tests {
 
     fn only_meeting(s: ChatSection) -> bool {
         s == ChatSection::Meeting
+    }
+
+    fn state_with(sections: &[(&str, &[&str])], favs: &[&str]) -> State {
+        let mut st = State::default();
+        st.server = sections
+            .iter()
+            .map(|(id, items)| ServerSection {
+                id: (*id).into(),
+                name: format!("name-{id}"),
+                expanded: true,
+                items: items.iter().map(|i| (*i).to_string()).collect(),
+            })
+            .collect();
+        st.server_favs = favs.iter().map(|f| (*f).to_string()).collect();
+        st
+    }
+
+    #[test]
+    fn an_item_is_in_one_section_at_a_time() {
+        let mut st = state_with(&[("a", &["x", "y"]), ("b", &[])], &["f"]);
+        st.local.assign.insert("x".into(), "local-1".into());
+        st.put_in("x", "b");
+        assert_eq!(st.server[0].items, ["y"]);
+        assert_eq!(st.server[1].items, ["x"]);
+        assert!(
+            !st.local.assign.contains_key("x"),
+            "what Teams says is shown, not an older move made here"
+        );
+        st.put_in("x", FAVORITES);
+        assert!(st.server[1].items.is_empty());
+        assert!(st.server_favs.contains("x") && st.server_favs.contains("f"));
+        st.take_out("f");
+        assert!(!st.server_favs.contains("f"));
+    }
+
+    #[test]
+    fn a_new_section_takes_the_chat_out_of_where_it_was_and_a_removed_one_drops_its_state() {
+        let mut st = state_with(&[("a", &["x"])], &[]);
+        st.add_section("pending-1", "Later", Some("x"));
+        assert!(st.server[0].items.is_empty());
+        assert_eq!(st.server[1].items, ["x"]);
+        st.local.sort.insert("pending-1".into(), SortBy::Alpha);
+        st.local.expanded.insert("pending-1".into(), false);
+        st.local.assign.insert("z".into(), "pending-1".into());
+        st.remove_section("pending-1");
+        assert_eq!(st.server.len(), 1);
+        assert!(st.local.sort.is_empty() && st.local.expanded.is_empty());
+        assert!(st.local.assign.is_empty());
+    }
+
+    #[test]
+    fn a_refused_change_is_undone_unless_another_was_made_since() {
+        let mut st = state_with(&[("a", &["x"]), ("b", &[])], &[]);
+        let mut snap = st.snapshot();
+        st.put_in("x", "b");
+        st.epoch += 1;
+        snap.epoch = st.epoch;
+        assert!(st.restore(snap), "nothing else changed: put back");
+        assert_eq!(st.server[0].items, ["x"]);
+
+        let mut first = st.snapshot();
+        st.put_in("x", "b");
+        st.epoch += 1;
+        first.epoch = st.epoch;
+        // A second change while the first is still being written.
+        st.add_section("pending-2", "N", None);
+        st.epoch += 1;
+        assert!(!st.restore(first), "a rollback would undo the second too");
+        assert_eq!(st.server.len(), 3);
+    }
+
+    #[test]
+    fn a_section_is_open_by_what_the_user_set_here_then_what_teams_has() {
+        let mut st = state_with(&[("a", &[])], &[]);
+        assert!(st.section_open("a"));
+        st.server[0].expanded = false;
+        assert!(!st.section_open("a"));
+        st.local.expanded.insert("a".into(), true);
+        assert!(st.section_open("a"));
+        assert!(st.section_open("unknown"));
+    }
+
+    #[test]
+    fn the_fixed_sections_are_found_by_their_teams_folder_type() {
+        use teams_proto::sections::parse_folders;
+        let f = parse_folders(&json!({
+            "folderHierarchyVersion": 1,
+            "conversationFolders": [
+                {"id": "fav", "folderType": "Favorites", "isExpanded": false},
+                {"id": "rc", "folderType": "RecentChats", "isExpanded": true},
+                {"id": "mu", "folderType": "MutedChats", "isExpanded": false},
+                {"id": "u", "name": "Mine", "folderType": "UserCreated"}
+            ]
+        }));
+        let fixed = State::fixed_from(&f);
+        assert_eq!(fixed.get("favorites"), Some(&("fav".to_string(), false)));
+        assert_eq!(fixed.get("chats"), Some(&("rc".to_string(), true)));
+        assert_eq!(fixed.get("muted"), Some(&("mu".to_string(), false)));
+        assert!(fixed.get("meetings").is_none() && fixed.get("channels").is_none());
+    }
+
+    #[test]
+    fn the_new_commands_parse() {
+        assert_eq!(
+            ListsCmd::parse("fixed-open", "muted\ton"),
+            Some(ListsCmd::FixedOpen("muted".into(), true))
+        );
+        assert_eq!(
+            ListsCmd::parse("fixed-open", "chats\toff"),
+            Some(ListsCmd::FixedOpen("chats".into(), false))
+        );
+        assert_eq!(
+            ListsCmd::parse("push-local-sections", ""),
+            Some(ListsCmd::PushLocalSections)
+        );
+    }
+
+    #[test]
+    fn a_section_count_reads_in_words() {
+        assert_eq!(plural_sections(1), "1 section");
+        assert_eq!(plural_sections(3), "3 sections");
     }
 
     #[test]

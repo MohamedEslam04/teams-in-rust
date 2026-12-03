@@ -78,6 +78,7 @@ fn folders(list: Vec<(&str, &str, Vec<&str>)>) -> Folders {
                     .collect(),
             })
             .collect(),
+        ..Folders::default()
     }
 }
 
@@ -1159,6 +1160,47 @@ fn meeting_chats_gather_in_a_collapsed_meetings_section_that_shows_five_then_all
     click(&find_label(&h.app, "Collapse all sections")[0]);
     assert_eq!(*log.borrow(), vec!["collapse-all "]);
     assert!(!ls(&h.app).get_meetings_open());
+}
+
+/// Opening or closing a fixed section is reported, so the engine can write it to Teams; Teams'
+/// own state arriving in the list is reported too and finds nothing to write (the engine compares).
+#[test]
+fn opening_and_closing_a_fixed_section_is_reported_for_teams_to_keep() {
+    let h = meetings_harness();
+    let log = wire(&h);
+    click(&find_label(&h.app, "Meetings, collapsed")[0]);
+    // Change handlers run with the timers.
+    slint::platform::update_timers_and_animations();
+    assert_eq!(*log.borrow(), vec!["fixed-open meetings | on"]);
+    click(&find_label(&h.app, "Meetings, expanded")[0]);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(
+        *log.borrow(),
+        vec!["fixed-open meetings | on", "fixed-open meetings | off"]
+    );
+    assert_eq!(
+        ListsCmd::parse("fixed-open", "meetings\toff"),
+        Some(ListsCmd::FixedOpen("meetings".into(), false))
+    );
+}
+
+/// Sections made here before sections were written to Teams can be sent to Teams from the
+/// settings; the row is there only while there are some. (In the demo nothing is sent.)
+#[test]
+fn settings_offers_to_send_sections_made_here_to_teams_only_while_there_are_some() {
+    let h = harness();
+    let log = wire(&h);
+    let settings = h.app.global::<crate::SettingsStore>();
+    settings.set_open(true);
+    settings.set_page("chats".into());
+    assert!(find_label(&h.app, "Send to Teams").is_empty());
+    h.runner()(Cmd::Lists(ListsCmd::NewSection {
+        move_chat: None,
+        name: "Ops".into(),
+    }));
+    assert_eq!(ls(&h.app).get_local_sections(), 1);
+    settings_control(&h.app, "Send to Teams").invoke_accessible_default_action();
+    assert_eq!(*log.borrow(), vec!["push-local-sections "]);
 }
 
 /// The meetings harness with seven muted group chats, "Quiet 0" the newest.

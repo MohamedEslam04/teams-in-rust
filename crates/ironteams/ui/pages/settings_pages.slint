@@ -257,6 +257,12 @@ export component ChatsPage inherits SettingsSections {
             button-label: @tr("New section");
             clicked => { ListStore.open-new-section(); }
         }
+        if ListStore.local-sections > 0: SettingsButtonRow {
+            label: @tr("Sections only on this computer");
+            description: @tr("Sections made here before IronTeams could write them to Teams. Send them to Teams so Teams shows them too.");
+            button-label: @tr("Send to Teams");
+            clicked => { ListStore.command("push-local-sections", ""); }
+        }
     }
     SettingsSection {
         title: @tr("Opening a chat");

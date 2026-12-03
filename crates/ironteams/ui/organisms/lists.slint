@@ -59,6 +59,8 @@ export global ListStore {
     // The account's switches for the two sections (Teams' "Chat list" settings), also shown in
     // Settings > Chats and the list's "... > Customize view" menu.
     in property <bool> muted-section: false;
+    // Sections made here before sections were written to Teams, not sent yet.
+    in property <int> local-sections: 0;
     in property <bool> meeting-section: true;
     // The name dialog: "" | new-section | rename-section. `dialog-target` is the chat to move into
     // the new section, or the section being renamed.

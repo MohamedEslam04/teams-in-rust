@@ -385,6 +385,19 @@ export component Sidebar inherits Rectangle {
     // The Muted section's rows end the list, the Meetings section's rows are just before them.
     property <int> meetings-start: root.chats-main.length - ListStore.muted-count - ListStore.meetings-count;
     property <int> muted-start: root.chats-main.length - ListStore.muted-count;
+    // Teams keeps which fixed sections are open with the sections: a change here (a click on a
+    // header, Collapse all, or Teams' own state arriving) is reported, and the engine writes it
+    // only when it differs from what Teams has.
+    property <bool> favorites-open: ListStore.favorites-open;
+    property <bool> chats-open: ListStore.chats-open;
+    property <bool> meetings-open: ListStore.meetings-open;
+    property <bool> muted-open: ListStore.muted-open;
+    property <bool> channels-open: ListStore.channels-open;
+    changed favorites-open => { ListStore.command("fixed-open", "favorites\u{9}" + (root.favorites-open ? "on" : "off")); }
+    changed chats-open => { ListStore.command("fixed-open", "chats\u{9}" + (root.chats-open ? "on" : "off")); }
+    changed meetings-open => { ListStore.command("fixed-open", "meetings\u{9}" + (root.meetings-open ? "on" : "off")); }
+    changed muted-open => { ListStore.command("fixed-open", "muted\u{9}" + (root.muted-open ? "on" : "off")); }
+    changed channels-open => { ListStore.command("fixed-open", "channels\u{9}" + (root.channels-open ? "on" : "off")); }
     // The filter row's chevron shows the less used filters (Communities).
     property <bool> more-filters: root.filter == "communities";
     // The list menu's "Customize view" shows its options.

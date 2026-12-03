@@ -42,6 +42,7 @@ pub mod photo;
 pub mod planner;
 pub mod posts;
 pub mod presence;
+pub mod property_write;
 pub mod recaps;
 pub mod receipts;
 pub mod reqlog;
