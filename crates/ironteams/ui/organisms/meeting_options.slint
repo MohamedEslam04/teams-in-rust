@@ -30,7 +30,7 @@ component OptionGroup inherits VerticalLayout {
         label: choice.label;
         selected: root.current == choice.value;
         enabled: MeetingOptionsStore.editable && !MeetingOptionsStore.saving;
-        picked => { MeetingOptionsStore.command("set", root.field + "\t" + choice.value); }
+        picked => { MeetingOptionsStore.command("set", root.field + "\u{9}" + choice.value); }
     }
 }
 
@@ -116,28 +116,28 @@ export component MeetingOptionsDialog inherits DialogFrame {
                         label: @tr("Allow mic for attendees");
                         checked: MeetingOptionsStore.attendee-mic;
                         enabled: MeetingOptionsStore.editable && !MeetingOptionsStore.saving;
-                        toggled(on) => { MeetingOptionsStore.command("set", "mic\t" + (on ? "true" : "false")); }
+                        toggled(on) => { MeetingOptionsStore.command("set", "mic\u{9}" + (on ? "true" : "false")); }
                     }
                     Switch {
                         variant: SwitchVariant.panel;
                         label: @tr("Allow camera for attendees");
                         checked: MeetingOptionsStore.attendee-camera;
                         enabled: MeetingOptionsStore.editable && !MeetingOptionsStore.saving;
-                        toggled(on) => { MeetingOptionsStore.command("set", "camera\t" + (on ? "true" : "false")); }
+                        toggled(on) => { MeetingOptionsStore.command("set", "camera\u{9}" + (on ? "true" : "false")); }
                     }
                     Switch {
                         variant: SwitchVariant.panel;
                         label: @tr("Allow reactions");
                         checked: MeetingOptionsStore.reactions;
                         enabled: MeetingOptionsStore.editable && !MeetingOptionsStore.saving;
-                        toggled(on) => { MeetingOptionsStore.command("set", "reactions\t" + (on ? "true" : "false")); }
+                        toggled(on) => { MeetingOptionsStore.command("set", "reactions\u{9}" + (on ? "true" : "false")); }
                     }
                     Switch {
                         variant: SwitchVariant.panel;
                         label: @tr("Record automatically");
                         checked: MeetingOptionsStore.record;
                         enabled: MeetingOptionsStore.editable && !MeetingOptionsStore.saving;
-                        toggled(on) => { MeetingOptionsStore.command("set", "record\t" + (on ? "true" : "false")); }
+                        toggled(on) => { MeetingOptionsStore.command("set", "record\u{9}" + (on ? "true" : "false")); }
                     }
                 }
             }
