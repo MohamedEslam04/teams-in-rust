@@ -46,6 +46,8 @@ pub use translation::*;
 mod engine;
 mod oof;
 pub use oof::*;
+mod call_rules;
+pub use call_rules::*;
 
 pub const DEVICES_FILE: &str = "devices.json";
 pub const FILES_FILE: &str = "files.json";

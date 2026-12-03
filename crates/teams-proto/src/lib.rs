@@ -8,6 +8,7 @@ pub mod activity;
 pub mod ams;
 pub mod auth;
 pub mod broker;
+pub mod call_settings;
 pub mod card;
 pub mod card_invoke;
 pub mod card_send;

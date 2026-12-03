@@ -29,6 +29,7 @@ mod call_chat_box;
 mod call_direct;
 #[cfg(feature = "calls")]
 mod call_health;
+mod call_rules;
 #[cfg(feature = "calls")]
 mod call_waiting;
 mod catch_up;

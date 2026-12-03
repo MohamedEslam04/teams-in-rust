@@ -63,6 +63,7 @@ impl Engine {
                 self.ui.settings_oof_done(r);
                 self.settings_reload(false).await;
             }
+            SettingsCmd::CallRules(change) => self.set_call_rule(change).await,
             SettingsCmd::ChangePhoto => self.change_photo().await,
             SettingsCmd::RemovePhoto => self.remove_photo().await,
             SettingsCmd::SetOpenChatAt(at) => {
@@ -234,7 +235,18 @@ impl Engine {
             return d;
         }
         let me = vec![self.me.clone()];
-        let (props, blocked, priority, tenants, profile, presence, installed, oof, translation) = tokio::join!(
+        let (
+            props,
+            blocked,
+            priority,
+            tenants,
+            profile,
+            presence,
+            installed,
+            oof,
+            translation,
+            calls,
+        ) = tokio::join!(
             us::properties(c),
             us::contacts(c, ContactList::Blocked),
             us::contacts(c, ContactList::Priority),
@@ -244,7 +256,9 @@ impl Engine {
             app_store::installed_apps(c),
             ::calendar::automatic_replies(c),
             self.read_translation(),
+            self.read_call_rules(),
         );
+        d.calls = calls;
         let mut err = |what: &str, e: &dyn std::fmt::Display| {
             tracing::warn!(%e, "settings: could not read {what}");
             d.errors.push(format!("Could not read {what}."));

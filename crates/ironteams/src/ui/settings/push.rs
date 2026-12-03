@@ -602,6 +602,7 @@ pub(super) fn push_server(w: &AppWindow, c: &Ctl) {
         },
     ));
     g.set_dry_runs(model(c.dry_runs.iter().map(s).collect()));
+    push_call_rules(&g, d);
     push_profile(w, c);
     push_perms(w, c);
 }

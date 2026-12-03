@@ -269,6 +269,40 @@ export global SettingsStore {
     in-out property <string> message-sound-file;
     in-out property <bool> download-teams-sounds: true;
 
+    // --- Calls in Teams: answering rules, call group, delegates, voicemail (`call-rule`) ---
+    // reading | ready | unavailable
+    in-out property <string> cs-state: "reading";
+    // Why they can't be read, or a word about the license ("" for none).
+    in-out property <string> cs-note;
+    in-out property <string> cs-mode: "ring"; // ring | forward
+    in-out property <string> cs-forward: "voicemail"; // voicemail | person | delegates | group
+    in-out property <string> cs-forward-who; // the person's name or the number
+    in-out property <string> cs-also: "none"; // none | person | delegates | group
+    in-out property <string> cs-also-who;
+    in-out property <string> cs-also-delay: "0"; // seconds
+    in-out property <string> cs-unanswered: "voicemail"; // voicemail | person | delegates | group | none
+    in-out property <string> cs-unanswered-who;
+    in-out property <string> cs-ring-for: "20"; // seconds
+    // False while calls are forwarded at once: nothing rings here, so none goes unanswered.
+    in-out property <bool> cs-unanswered-applies: true;
+    // `mri` is the MRI or the phone number.
+    in-out property <[SPerson]> cs-group;
+    in-out property <string> cs-group-order: "simultaneous"; // simultaneous | inOrder
+    // One per delegate: `app` is the MRI, `perms` what they may do (makeCalls, receiveCalls,
+    // manageSettings).
+    in-out property <[SAppPerm]> cs-delegates;
+    // "You are a delegate for …" ("" for nobody).
+    in-out property <string> cs-delegators;
+    // The voicemail settings were read.
+    in-out property <bool> cs-vm: false;
+    in-out property <string> cs-vm-rule; // RegularVoicemail | VoicemailWithTransferOption | PromptOnly | PromptOnlyWithTransfer | DeclineCall
+    in-out property <string> cs-vm-lang; // en-US
+    in-out property <[SOption]> cs-vm-langs;
+    in-out property <string> cs-vm-greeting; // the text-to-speech greeting, "" for the default
+    in-out property <string> cs-vm-oof-greeting;
+    in-out property <bool> cs-vm-oof-always;
+    in-out property <bool> cs-vm-oof-replies;
+
     // --- Files and links (X1.6) ---
     in-out property <string> open-files: "browser"; // ironteams | browser | desktop
     in-out property <string> open-links: "default"; // default | ask

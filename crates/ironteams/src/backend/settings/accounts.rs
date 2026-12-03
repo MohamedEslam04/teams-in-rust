@@ -112,6 +112,9 @@ pub struct ServerData {
     /// The translation settings and the languages the translator lists (`translation.rs`); `None`
     /// when they could not be read.
     pub translation: Option<Translation>,
+    /// Settings › Calls from Teams (forwarding, call group, delegates, voicemail), read apart
+    /// from the rest too.
+    pub calls: CallRules,
     /// What could not be read, one line each.
     pub errors: Vec<String>,
 }
@@ -132,6 +135,9 @@ pub enum SettingsCmd {
     /// Saves my automatic replies (out of office) to the mailbox (Graph `mailboxSettings`; the
     /// write is UNVERIFIED: the sign-in may lack the permission). Then reads the profile menu again.
     SetAutoReplies(::calendar::AutoReplies),
+    /// One change in Settings › Calls (forwarding, also ring, unanswered, call group, delegates,
+    /// voicemail; UNVERIFIED): looked up, sent, logged, then the settings are read back.
+    CallRules(teams_proto::call_settings::Change),
     /// Opens a file picker and makes the picture my profile photo (Graph; UNVERIFIED).
     ChangePhoto,
     /// Removes my profile photo (Graph beta; UNVERIFIED).
