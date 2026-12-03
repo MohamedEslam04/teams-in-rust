@@ -280,18 +280,26 @@ component RoomPicker inherits Rectangle {
 }
 
 export component EventForm inherits MenuFrame { variant: MenuFrameVariant.card;
+    // The engine names the form in English; the known names show in the user's language.
+    property <string> heading: CalForm.heading == "New event" ? @tr("New event")
+        : CalForm.heading == "Edit event" ? @tr("Edit event")
+        : CalForm.heading == "Edit series" ? @tr("Edit series")
+        : CalForm.heading == "New meeting" ? @tr("New meeting")
+        : CalForm.heading;
     accessible-role: groupbox;
-    accessible-label: CalForm.heading;
+    accessible-label: root.heading;
     VerticalLayout {
         padding: 16px;
         spacing: 10px;
         HorizontalLayout {
             spacing: 8px;
             height: 32px;
-            Text { text: CalForm.heading; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: Theme.start-align; overflow: elide; }
-            if !Theme.rtl: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Discard"); y: 2px; clicked => { CalForm.cancel(); } }
-            FlexButton { variant: ButtonVariant.toolbar; label: @tr("Save"); primary: true; y: 2px; clicked => { CalForm.submit(); } }
-            if Theme.rtl: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Discard"); y: 2px; clicked => { CalForm.cancel(); } }
+            // Right to left mirrors the row: the buttons at the left, the heading at the right.
+            if Theme.rtl: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Save"); primary: true; y: 2px; horizontal-stretch: 0; clicked => { CalForm.submit(); } }
+            if Theme.rtl: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Discard"); y: 2px; horizontal-stretch: 0; clicked => { CalForm.cancel(); } }
+            Text { text: root.heading; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: Theme.start-align; overflow: elide; }
+            if !Theme.rtl: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Discard"); y: 2px; horizontal-stretch: 0; clicked => { CalForm.cancel(); } }
+            if !Theme.rtl: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Save"); primary: true; y: 2px; horizontal-stretch: 0; clicked => { CalForm.submit(); } }
         }
         // A refusal that is about no one part (saving failed): over the form.
         if CalForm.error != "" && CalForm.error-field == "": Rectangle {

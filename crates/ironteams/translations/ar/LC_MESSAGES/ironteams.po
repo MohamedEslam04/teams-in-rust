@@ -5340,3 +5340,12 @@ msgstr "{} رسائل"
 
 msgid "Forward message"
 msgstr "إعادة توجيه الرسالة"
+
+msgid "New event"
+msgstr "حدث جديد"
+
+msgid "Edit event"
+msgstr "تحرير الحدث"
+
+msgid "New meeting"
+msgstr "اجتماع جديد"
