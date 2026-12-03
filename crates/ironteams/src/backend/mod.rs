@@ -998,14 +998,7 @@ impl Engine {
                 drop(v);
                 self.mark(|d| d.teams = true);
             }
-            Cmd::ToggleFavorite(id) => {
-                let st = self.store.lock().unwrap();
-                let fav = st.conversation(&id)?.map(|c| c.favorite).unwrap_or(false);
-                st.set_favorite(&id, !fav)?;
-                drop(st);
-                self.lists_clear_assign(&id);
-                self.mark(|d| d.chats = true);
-            }
+            Cmd::ToggleFavorite(id) => self.toggle_favorite(&id).await?,
             Cmd::SetFilter(f) => {
                 self.view.lock().unwrap().filter = f;
                 self.mark(|d| d.chats = true);

@@ -57,7 +57,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   list once a minute in the same IronTeams (no second window or session), so a notification can be
   up to a minute late; an account that needs to sign in again is left alone until you switch to it.
 - **Chat:**
-  - 1:1, group, meeting and self-notes chats, with custom sections (each sortable by recent activity, A to Z or unread first), a Muted section and a Meeting chats section (switches in Settings › Chats, saved in your Teams account so Teams shows the same), filters and list options
+  - 1:1, group, meeting and self-notes chats, with custom sections (created, renamed, deleted, filled and opened or closed here, each saved in your Teams account so Teams shows the same; each sortable by recent activity, A to Z or unread first), a Muted section and a Meeting chats section (switches in Settings › Chats, saved in your Teams account so Teams shows the same), filters and list options
   - a group chat's avatar shows its members' photos as Teams does: the other members by name, A to Z, one, two halves or a half and two quarters, initials for a member without a photo (chat list, header, split pane and pop-out)
   - rich text both ways: a formatting toolbar (bold to tables, colors and code blocks) and Teams' shortcuts
   - @mentions, reply quotes, forward, pin, save, mark unread, mark as important, drafts and an offline outbox;
@@ -306,7 +306,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
 - **Make it yours:**
   - Settings › Chats: a Chat list section with the list's view options (message previews, time
     stamps, chats and channels together, Show Muted section and Show Meeting chats section, which Teams
-    keeps in your account, New section; with previews off, rows are one line) and Quick
+    keeps in your account, New section, and Send to Teams for sections made on this computer before sections were saved to Teams; with previews off, rows are one line) and Quick
     reactions, six slots for the message hover bar that you can replace or add to (Reset to default
     brings back like, heart, laugh and surprised)
   - Settings › General › Start: open Activity, Chat (the default), Teams, Calendar or where you left off

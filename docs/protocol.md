@@ -674,12 +674,22 @@ team of "Test team" (channel `tests`), plus the notes chat.
 | Call | Notes | Live |
 |---|---|---|
 | `GET CSA/api/v1/teams/users/me/conversationFolders?supportsAdditionalSystemGeneratedFolders=true&supportsSliceItems=true` | `{conversationFolders[], conversationFolderOrder[], folderHierarchyVersion, migratedPinnedToFavorites, supportedSlicesMetadata}`. A folder is `{id (guid), name, folderType, sortType, isExpanded, isDeleted, version, createdTime, conversationFolderItems[]}`; an item is `{conversationId, threadType (chat, meeting, space, topic, streamofnotes), createdTime, lastUpdatedTime}`. `folderType` is `Favorites`, `UserCreated`, or a system folder (`RecentChats`, `TeamsAndChannels`, `MeetingChats`, `MutedChats`, `QuickViews`, `EngageCommunities`) which holds no items of its own. `conversationFolderOrder` lists every folder id in display order. `v2` answers the same under `conversationFolderResponse` | ✅ 5 own sections, Favorites with 9 items |
-| `POST` / `PUT /<id>` / `DELETE` / `DELETE /<id>` / `PATCH batchUpdateExpandedState` on the same URL | create, update (rename, items), delete items, delete a section, open or close sections. The web client's `services-chat` and its CSA transport define them, but the request bodies are built by its GraphQL layer (`createConversationFolder`, `moveItemToConversationFolder`, `reorderConversationFolders` mutations), which is not in the public chunks | not run: a probe would have changed the real account's sections |
 
-IronTeams reads the sections and keeps its own changes locally (sections it creates, moves, hidden chats,
-list options) in the store's key/value table under `lists`. A local move wins over what Teams has.
-Writing the sections back needs a capture of the web client's mutation requests (DevTools), see
-the plan item.
+Writes (`teams_proto::sections::FolderOp`, `Client::write_folders`). The wire format is ported from rusty-teams (MIT, `chatsvc/src/pins/folders.rs`, which sends them from its own app). IronTeams has **not seen any of them live**: every row below is UNVERIFIED until the live checklist in the plan has run. Every body is the lock `{folderHierarchyVersion, supportsAdditionalSystemGeneratedFolders: true, supportsSliceItems: true}` plus the fields shown; the URL is `.../conversationFolders[/<id>]?supportsAdditionalSystemGeneratedFolders=true&supportsSliceItems=true`.
+
+| Call | Fields | Live |
+|---|---|---|
+| `POST` (create) | `folderName`, `actions: [{action: "AddFolder"}]`; the new id is read from the read-back | UNVERIFIED (rusty-teams) |
+| `PUT /<id>` (rename) | `folderName` | UNVERIFIED (rusty-teams) |
+| `DELETE /<id>` | none | UNVERIFIED (rusty-teams) |
+| `POST` (put an item in a section or Favorites) | `actions: [{action: "AddItem", folderId, itemId}, {action: "RemoveItem", folderId: <where it was>, itemId}]`: an item is in Favorites or one user section, never both | UNVERIFIED (rusty-teams) |
+| `POST` (take an item out) | `actions: [{action: "RemoveItem", folderId, itemId}]` | UNVERIFIED (rusty-teams) |
+| `PUT /<id>` (open or close a section, user or system: Favorites, `RecentChats`, `MeetingChats`, `MutedChats`, `TeamsAndChannels`) | `isExpanded` | UNVERIFIED. Rusty-teams uses it and says its collapse state is "synced to Teams". The web client's `PATCH batchUpdateExpandedState` (named above) was never captured, so it is **not sent**; when the PUT is refused, the section stays as the user set it on this computer and the first refusal of a run is shown once |
+| `POST` `ReorderItems` / `ReorderFolders` (`newItemsOrder`, `newFoldersOrder`) | not sent: no drag and drop in IronTeams yet | not built |
+
+A `412` means the hierarchy version moved: the sections are read again and the write is planned again against them, once. A `400` whose `error.errorCode` (or `error.code`) is `ConversationAlreadyLinkedWithFolder` or `ItemNotFound` already holds what the write wanted and counts as done. After every write the sections are read back and shown (the readback replaces the optimistic list once no other write is waiting). Writes go one at a time, in the order made (`State::folder_turn`). Each write is logged at INFO with the operation, short ids and the HTTP status. A refused write puts the list back and shows `Teams did not take ...: HTTP <status>`.
+
+IronTeams reads the sections, shows a change at once and writes it to Teams (`backend/lists.rs`). Offline (the demo) the changes stay in the store's key/value table under `lists`. Sections made here before sections were written to Teams stay local; the settings' "Send to Teams" creates each in Teams with its chats (a section that Teams already has by that name takes the chats) and drops it here. Moves made here before the writes (`Local.assign`) and the user's own open or closed choice for a section stay until the user moves that chat or opens or closes that section again, then Teams' state is the one shown. Muted channels: Teams' Muted section holds chats only (a channel's notifications are its own setting, "Off" in the channel menu), so channels never enter IronTeams' Muted section.
 
 ### Chat list section switches ("Muted" and "Meeting chats")
 | Call | Notes | Live |
@@ -687,7 +697,9 @@ the plan item.
 | `GET chatsvc/<region>/v1/users/ME/properties` | `simpleCollabUserSettings` is a JSON **string**: `{"id":"simpleCollabUserSettingsId","hasUserEnabledMutedChatSection":bool,"hasUserEnabledMeetingChatSection":bool,...}`; both flags may be missing | read by rusty-teams live; IronTeams: UNVERIFIED |
 | `PUT chatsvc/<region>/v1/users/ME/properties?name=simpleCollabUserSettings` | body `{"simpleCollabUserSettings":"<the whole object as a string>"}`. Every write reads the bag fresh, sets one flag, keeps every other key (and refuses a value it cannot parse), then reads the bag back. Logged at INFO with the field, value and HTTP outcome | rusty-teams ran it live as a no-op round trip (same shape as Teams, 200, value unchanged); IronTeams: UNVERIFIED |
 
-Code: `crates/teams-proto/src/chat_sections.rs` (wire format adapted from rusty-teams, MIT,
+Code: `crates/teams-proto/src/chat_sections.rs` through the shared merge write
+`crates/teams-proto/src/property_write.rs` (read fresh, merge, write, read back, log; the one place a
+JSON-string property is written; wire format adapted from rusty-teams, MIT,
 `chatsvc/src/settings.rs`), the engine side in `crates/ironteams/src/backend/lists.rs`. The Muted
 section holds the muted chats that are in no other section, five rows then "See all"; a muted meeting
 chat goes to Muted while that section is on. A missing flag means Muted off and Meeting chats on here
