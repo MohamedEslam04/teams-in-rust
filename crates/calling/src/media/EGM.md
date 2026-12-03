@@ -43,6 +43,7 @@ One WebRTC peer per call, built on webrtc-rs. `MediaSession` speaks Opus audio, 
 ## Side Effects
 - Binds UDP sockets for `udp_addrs`, uses STUN/TURN servers from `IceServer`, and registers the default interceptors [mod.rs:with_options].
 - Spawns tokio tasks per remote track and per data channel; `forward_video` sends an RTCP PLI at the first packet of a video track and afterwards only when the decoder wants a keyframe (`KeyframeRequest::take`), at most one per `KEYFRAME_ASK` (2 s); padding-only packets are forwarded too, and each `VideoPacket` carries the `keyframe` handle [mod.rs:Handler::on_track, forward_video, KEYFRAME_ASK].
+- An audio track drops every packet whose payload type belongs to a live video or data line and not to the audio line (`sdp::non_audio_payload_types`, refreshed by `set_formats`), with a WARN at each power-of-two count: `incoming_codec` hands unknown payload types to the Opus decoder, so video webrtc-rs delivered to the audio track (live 2026-12-03, a meeting share under the same empty track id as the audio) decoded as garbage and cut everyone's audio [mod.rs:Handler::on_track, NotAudio, sdp.rs:non_audio_payload_types].
 - Mutates peer connection descriptions and the stored negotiated SDP [mod.rs:create_offer, set_answer, accept_offer, rollback_offer].
 - `close` closes the peer connection and emits `MediaState::Closed` [mod.rs:MediaSession::close].
 - `tracing` logs at info, debug and warn levels; `Handler` logs ICE connection state changes at info [mod.rs:Handler::on_ice_connection_state_change].
