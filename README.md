@@ -283,7 +283,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   buttons of Teams web pages, Outlook, mail), and `ironteams <link>` takes any Teams link. A meeting
   link opens the pre-join screen, chat, channel, team and message links open that chat, channel or
   message (a `users=` chat link opens the chat with those people, or New chat when there is none), a
-  call link opens the chat with the person, and apps, tabs and files open in the browser. A running
+  call link opens the chat with the person and offers Call (or Video call) in the chat's banner, never ringing by itself, and apps, tabs and files open in the browser. A running
   IronTeams receives the link and raises its window. https Teams links in a browser still open in
   the browser: a desktop file cannot claim only some hosts
 - **Live:** real-time updates over Teams' push channel, automatic reconnect and catch-up.

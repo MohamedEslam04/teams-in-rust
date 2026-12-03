@@ -144,6 +144,9 @@ enum BannerAction {
     GoBack(String),
     /// Download ffmpeg (Linux, `backend::ffmpeg_tool`).
     DownloadFfmpeg,
+    /// A call link's chat offers the call (`backend::deep_link`): the button places it.
+    #[cfg(feature = "calls")]
+    Dial(crate::backend::DirectCallCmd),
 }
 
 type Shared = Rc<RefCell<Ctl>>;
