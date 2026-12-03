@@ -8,15 +8,17 @@ use serde_json::{Value, json};
 
 pub const GIF_APP: &str = "demo-gifs";
 pub const TICKET_APP: &str = "demo-tickets";
+pub const POLL_APP: &str = "demo-polls";
 pub const TASK_URL: &str = "https://tickets.example.invalid/ironteams-demo-task";
 
-/// The `chatentitlements` answer: two apps with compose commands, one whose only command is on
+/// The `chatentitlements` answer: three apps with compose commands, one whose only command is on
 /// messages, and one that only has a bot.
 pub fn place_apps() -> Value {
     json!({"value": {
         "entitlements": [
             {"id": GIF_APP, "state": "Installed"},
             {"id": TICKET_APP, "state": "Installed"},
+            {"id": POLL_APP, "state": "Installed"},
             {"id": "demo-message-only", "state": "Installed"},
             {"id": "demo-bot-only", "state": "Installed"},
             {"id": "demo-not-installed", "state": "Featured"},
@@ -80,6 +82,22 @@ pub fn place_apps() -> Value {
                             "taskInfo": {"title": "From a message", "url": TASK_URL},
                         },
                     ],
+                }],
+            },
+            {
+                "id": POLL_APP,
+                "name": "Contoso Polls",
+                "inputExtensions": [{
+                    "botId": "demo-poll-bot",
+                    "scopes": ["team", "groupchat"],
+                    "commands": [{
+                        "id": "createPoll",
+                        "title": "Create a poll",
+                        "description": "A card form; the bot previews the poll",
+                        "type": "action",
+                        "context": ["compose"],
+                        "fetchTask": true,
+                    }],
                 }],
             },
             {
@@ -212,9 +230,49 @@ pub fn definition(app_id: &str) -> Option<AppDefinition> {
     AppDefinition::parse(&manifest)
 }
 
+/// The poll form the demo bot serves as an adaptive card task module: a question, options, two
+/// switches and a button.
+fn poll_form() -> Value {
+    json!({
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "body": [
+            {"type": "Input.Text", "id": "question", "label": "Question", "isRequired": true,
+             "placeholder": "Ask your question"},
+            {"type": "Input.Text", "id": "option1", "label": "Option 1", "isRequired": true},
+            {"type": "Input.Text", "id": "option2", "label": "Option 2", "isRequired": true},
+            {"type": "Input.Text", "id": "option3", "label": "Option 3"},
+            {"type": "Input.Toggle", "id": "multi", "title": "Multiple answers"},
+            {"type": "Input.Toggle", "id": "anonymous", "title": "Keep responses anonymous"},
+        ],
+        "actions": [{"type": "Action.Submit", "title": "Preview", "data": {"poll": "create"}}],
+    })
+}
+
+/// The poll card the demo bot posts: a choice set and a vote button.
+pub fn poll_card(question: &str, options: &[&str], multi: bool) -> Value {
+    json!({
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "body": [
+            {"type": "TextBlock", "text": question, "weight": "bolder", "wrap": true},
+            {"type": "Input.ChoiceSet", "id": "vote", "isMultiSelect": multi,
+             "choices": options.iter().map(|o| json!({"title": o, "value": o})).collect::<Vec<_>>()},
+        ],
+        "actions": [{"type": "Action.Execute", "title": "Vote", "verb": "vote", "data": {"poll": "p1"}}],
+    })
+}
+
 /// What the bot of `app_id` answers to `composeExtension/fetchTask` for `command_id`.
 pub fn task(app_id: &str, command_id: &str) -> TaskOutcome {
     match (app_id, command_id) {
+        (POLL_APP, "createPoll") => parse_task_response(&json!({"task": {
+            "type": "continue",
+            "value": {"title": "Create a poll", "card": {
+                "contentType": "application/vnd.microsoft.card.adaptive",
+                "content": poll_form(),
+            }},
+        }})),
         (TICKET_APP, "reportProblem") => parse_task_response(&json!({"task": {
             "type": "continue",
             "value": {"title": "Report a problem", "url": TASK_URL, "width": "medium"},
@@ -226,6 +284,22 @@ pub fn task(app_id: &str, command_id: &str) -> TaskOutcome {
 /// What the bot of `app_id` answers to `composeExtension/submitAction` with the page's `data`: a
 /// card with the ticket the user filled in.
 pub fn submit(app_id: &str, command_id: &str, data: &Value) -> QueryOutcome {
+    if app_id == POLL_APP && command_id == "createPoll" {
+        let options: Vec<&str> = ["option1", "option2", "option3"]
+            .iter()
+            .filter_map(|k| data[*k].as_str())
+            .filter(|o| !o.trim().is_empty())
+            .collect();
+        let multi = data["multi"].as_str() == Some("true");
+        let question = data["question"].as_str().unwrap_or("Untitled poll");
+        return parse_query_response(&json!({"composeExtension": {
+            "type": "botMessagePreview",
+            "activityPreview": {"type": "message", "attachments": [{
+                "contentType": "application/vnd.microsoft.card.adaptive",
+                "content": poll_card(question, &options, multi),
+            }]},
+        }}));
+    }
     if app_id != TICKET_APP || !matches!(command_id, "createTicket" | "reportProblem") {
         return QueryOutcome::Empty;
     }
@@ -245,4 +319,37 @@ pub fn submit(app_id: &str, command_id: &str, data: &Value) -> QueryOutcome {
             },
         }],
     }}))
+}
+
+/// What the demo bot answers when the user sends (`send`: nothing, the bot posts the message) or
+/// edits (`edit`: the form again) a previewed message.
+pub fn preview_action(app_id: &str, action: &str, _activity: &Value) -> Option<Value> {
+    (app_id == POLL_APP && action == "edit").then(|| {
+        json!({"task": {"type": "continue", "value": {"title": "Create a poll", "card": {
+            "contentType": "application/vnd.microsoft.card.adaptive",
+            "content": poll_form(),
+        }}}})
+    })
+}
+
+/// What the demo bot answers to a button of its poll card: a vote gives the card back with the
+/// result (`Action.Execute`, the refresh model of Adaptive Cards).
+pub fn card_answer(app_id: &str, payload: &teams_proto::card_invoke::Payload) -> Value {
+    let action = &payload.value["action"];
+    if app_id != POLL_APP || payload.name != "adaptiveCard/action" || action["verb"] != "vote" {
+        return Value::Null;
+    }
+    let vote = action["data"]["vote"].as_str().unwrap_or_default();
+    json!({
+        "statusCode": 200,
+        "type": "application/vnd.microsoft.card.adaptive",
+        "value": {
+            "type": "AdaptiveCard",
+            "version": "1.4",
+            "body": [
+                {"type": "TextBlock", "text": "Thanks for voting"},
+                {"type": "TextBlock", "text": format!("Your vote: {vote}"), "isSubtle": true},
+            ],
+        },
+    })
 }

@@ -6,8 +6,10 @@
 //! card tree is flattened into [`Row`]s: a container becomes a band color on each of its rows, and
 //! a column set becomes one row with a cell per column.
 //!
-//! Inputs, `Action.Submit` and `Action.Execute` are shown as disabled buttons: sending them
-//! needs the bot's own endpoint. `Action.OpenUrl` opens the browser.
+//! Inputs (`Input.Text`, `Input.Number`, `Input.Date`, `Input.Time`, `Input.ChoiceSet`,
+//! `Input.Toggle`) become input rows. `Action.Submit` and `Action.Execute` buttons carry their
+//! action (`Button::action`); [`crate::card_invoke`] turns it into the bot invoke. `Action.OpenUrl`
+//! opens the browser; the other actions are disabled buttons.
 
 use base64::Engine;
 use serde_json::Value;
@@ -76,6 +78,92 @@ pub enum Kind {
     Actions,
     /// The announcement banner: `text` is the headline, `band` the theme color.
     Banner,
+    /// An input of the card: see [`Row::input`].
+    Input,
+}
+
+/// What an input collects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputKind {
+    /// `Input.Text`, `Input.Number`, `Input.Date` and `Input.Time`: a line of text.
+    Text,
+    /// `Input.ChoiceSet`: one choice, or several when `multi`.
+    Choice,
+    /// `Input.Toggle`: one choice that is on (`value_on`) or off (`value_off`).
+    Toggle,
+}
+
+/// One choice of a choice set; a toggle has one, titled like the toggle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub title: String,
+    pub value: String,
+}
+
+/// An input of a card. Its value is a string: the text, the chosen values joined by commas, or
+/// a toggle's on or off value, like Adaptive Cards submit them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Input {
+    pub id: String,
+    pub kind: InputKind,
+    pub label: String,
+    pub placeholder: String,
+    /// The value the card starts with.
+    pub value: String,
+    pub multiline: bool,
+    pub multi: bool,
+    pub required: bool,
+    pub choices: Vec<Choice>,
+    /// A toggle's value when it is off (`valueOff`); its `choices[0].value` is the on value.
+    pub value_off: String,
+}
+
+impl Input {
+    /// Which choices are chosen when the input holds `current`.
+    pub fn selected(&self, current: &str) -> Vec<bool> {
+        match self.kind {
+            InputKind::Text => Vec::new(),
+            InputKind::Toggle => vec![self.choices.first().is_some_and(|c| c.value == current)],
+            InputKind::Choice => {
+                let held: Vec<&str> = current.split(',').map(str::trim).collect();
+                self.choices
+                    .iter()
+                    .map(|c| held.contains(&c.value.as_str()))
+                    .collect()
+            }
+        }
+    }
+
+    /// The value after choice `index` was picked while the input held `current`: a toggle flips,
+    /// a multiple choice adds or drops the choice (in the order of the choices), a single choice
+    /// takes it. An index out of range changes nothing.
+    pub fn picked(&self, current: &str, index: usize) -> String {
+        let Some(choice) = self.choices.get(index) else {
+            return current.to_owned();
+        };
+        match self.kind {
+            InputKind::Text => current.to_owned(),
+            InputKind::Toggle => {
+                if choice.value == current {
+                    self.value_off.clone()
+                } else {
+                    choice.value.clone()
+                }
+            }
+            InputKind::Choice if !self.multi => choice.value.clone(),
+            InputKind::Choice => {
+                let mut on = self.selected(current);
+                on[index] = !on[index];
+                self.choices
+                    .iter()
+                    .zip(on)
+                    .filter(|(_, on)| *on)
+                    .map(|(c, _)| c.value.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            }
+        }
+    }
 }
 
 /// One column of a column set.
@@ -91,11 +179,13 @@ pub struct Cell {
     pub image: Option<String>,
 }
 
-/// An action button. `url` is `None` for actions ironteams cannot run.
+/// An action button. `url` is `None` for actions ironteams cannot run; `action` holds the card's
+/// `Action.Submit` or `Action.Execute`, which goes to the bot (see [`crate::card_invoke`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Button {
     pub title: String,
     pub url: Option<String>,
+    pub action: Option<Value>,
 }
 
 /// One row of a drawn card.
@@ -114,6 +204,8 @@ pub struct Row {
     pub cells: Vec<Cell>,
     pub buttons: Vec<Button>,
     pub image: String,
+    /// Set on an [`Kind::Input`] row.
+    pub input: Option<Input>,
 }
 
 impl Row {
@@ -130,6 +222,7 @@ impl Row {
             cells: Vec::new(),
             buttons: Vec::new(),
             image: String::new(),
+            input: None,
         }
     }
 }
@@ -222,9 +315,11 @@ fn button(a: &Value) -> Option<Button> {
         .then(|| s(a, "url"))
         .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
         .map(str::to_string);
+    let action = matches!(s(a, "type"), "Action.Submit" | "Action.Execute").then(|| a.clone());
     Some(Button {
         title: title.to_string(),
         url,
+        action,
     })
 }
 
@@ -308,6 +403,77 @@ fn cell_of(col: &Value) -> Cell {
     }
 }
 
+/// The value of an input element: a string, or a number or bool written as text.
+fn value_text(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::String(t)) => t.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// The row of an `Input.*` element; `None` for anything else or an input without an id.
+fn input_row(v: &Value, band: Band) -> Option<Row> {
+    let id = s(v, "id");
+    if id.is_empty() {
+        return None;
+    }
+    let kind = match s(v, "type") {
+        "Input.Text" | "Input.Number" | "Input.Date" | "Input.Time" => InputKind::Text,
+        "Input.ChoiceSet" => InputKind::Choice,
+        "Input.Toggle" => InputKind::Toggle,
+        _ => return None,
+    };
+    let mut input = Input {
+        id: id.to_owned(),
+        kind,
+        label: s(v, "label").to_owned(),
+        placeholder: s(v, "placeholder").to_owned(),
+        value: value_text(v.get("value")),
+        multiline: v.get("isMultiline").and_then(Value::as_bool) == Some(true),
+        multi: v.get("isMultiSelect").and_then(Value::as_bool) == Some(true),
+        required: v.get("isRequired").and_then(Value::as_bool) == Some(true),
+        choices: Vec::new(),
+        value_off: String::new(),
+    };
+    match kind {
+        InputKind::Text => {}
+        InputKind::Choice => {
+            input.choices = v
+                .get("choices")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|c| Choice {
+                    title: s(c, "title").to_owned(),
+                    value: value_text(c.get("value")),
+                })
+                .collect();
+        }
+        InputKind::Toggle => {
+            let on = Some(s(v, "valueOn"))
+                .filter(|t| !t.is_empty())
+                .unwrap_or("true");
+            input.choices = vec![Choice {
+                title: s(v, "title").to_owned(),
+                value: on.to_owned(),
+            }];
+            input.value_off = Some(s(v, "valueOff"))
+                .filter(|t| !t.is_empty())
+                .unwrap_or("false")
+                .to_owned();
+            if input.value.is_empty() {
+                input.value = input.value_off.clone();
+            }
+        }
+    }
+    let mut r = Row::new(Kind::Input, band);
+    r.label = input.label.clone();
+    r.input = Some(input);
+    Some(r)
+}
+
 fn walk(items: &Value, band: Band, out: &mut Vec<Row>) {
     for it in items
         .as_array()
@@ -371,6 +537,7 @@ fn walk(items: &Value, band: Band, out: &mut Vec<Row>) {
                     out.push(r);
                 }
             }
+            t if t.starts_with("Input.") => out.extend(input_row(it, band)),
             _ => {}
         }
     }
@@ -407,6 +574,7 @@ fn hero_rows(card: &Value) -> Vec<Row> {
             title: s(b, "title").to_string(),
             url: Some(s(b, "value").to_string())
                 .filter(|u| u.starts_with("https://") || u.starts_with("http://")),
+            action: None,
         })
         .collect();
     if !buttons.is_empty() {
@@ -571,7 +739,16 @@ mod tests {
             sets[0].buttons[0].url.as_deref(),
             Some("https://example.com/run/1")
         );
-        assert_eq!(sets[0].buttons[1].url, None, "Action.Submit cannot run");
+        assert_eq!(sets[0].buttons[1].url, None, "Action.Submit has no link");
+        assert_eq!(sets[0].buttons[0].action, None, "a link is not an invoke");
+        assert_eq!(
+            sets[0].buttons[1]
+                .action
+                .as_ref()
+                .map(|a| a["type"].as_str()),
+            Some(Some("Action.Submit")),
+            "the action goes to the bot"
+        );
         assert_eq!(
             sets[1].buttons[0].url, None,
             "a javascript: url never opens"
@@ -638,5 +815,85 @@ mod tests {
         let att = swift_attachments(&content).unwrap();
         assert_eq!(rows_for_attachments(&att, "")[0].text, "hi");
         assert!(swift_attachments("<Swift b64=\"!!!\">").is_none());
+    }
+
+    /// A poll card as a Forms-style bot sends it: a question, a choice set and a vote button.
+    fn poll_card() -> Value {
+        json!({
+            "type": "AdaptiveCard",
+            "body": [
+                {"type": "TextBlock", "text": "Lunch?", "weight": "Bolder"},
+                {"type": "Input.ChoiceSet", "id": "choice", "isMultiSelect": true,
+                 "isRequired": true, "label": "Pick", "value": "b",
+                 "choices": [
+                    {"title": "Pizza", "value": "a"},
+                    {"title": "Falafel", "value": "b"},
+                    {"title": "Salad", "value": "c"}]},
+                {"type": "Input.Text", "id": "why", "placeholder": "Why?", "isMultiline": true},
+                {"type": "Input.Toggle", "id": "anon", "title": "Anonymous", "valueOn": "yes"},
+                {"type": "Input.Text", "text": "no id, no input"}
+            ],
+            "actions": [
+                {"type": "Action.Execute", "title": "Vote", "verb": "vote", "data": {"poll": "p1"}}
+            ]
+        })
+    }
+
+    #[test]
+    fn inputs_become_rows_in_card_order_and_the_vote_button_keeps_its_action() {
+        let rows = rows_for_attachments(&adaptive(poll_card()), "");
+        let kinds: Vec<Kind> = rows.iter().map(|r| r.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                Kind::Text,
+                Kind::Input,
+                Kind::Input,
+                Kind::Input,
+                Kind::Actions
+            ]
+        );
+        let choice = rows[1].input.as_ref().unwrap();
+        assert_eq!(choice.id, "choice");
+        assert_eq!(choice.kind, InputKind::Choice);
+        assert!(choice.multi && choice.required);
+        assert_eq!(choice.label, "Pick");
+        let titles: Vec<&str> = choice.choices.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["Pizza", "Falafel", "Salad"]);
+        let text = rows[2].input.as_ref().unwrap();
+        assert_eq!((text.kind, text.multiline), (InputKind::Text, true));
+        assert_eq!(text.placeholder, "Why?");
+        let toggle = rows[3].input.as_ref().unwrap();
+        assert_eq!(toggle.kind, InputKind::Toggle);
+        assert_eq!(toggle.choices[0].value, "yes", "valueOn");
+        assert_eq!(toggle.value_off, "false", "valueOff defaults to false");
+        assert_eq!(toggle.value, "false", "off until it is switched on");
+        let vote = &rows[4].buttons[0];
+        assert_eq!(vote.title, "Vote");
+        assert_eq!(vote.action.as_ref().unwrap()["verb"], "vote");
+    }
+
+    #[test]
+    fn picking_choices_follows_single_multiple_and_toggle_rules() {
+        let rows = rows_for_attachments(&adaptive(poll_card()), "");
+        let multi = rows[1].input.clone().unwrap();
+        assert_eq!(multi.selected("b"), [false, true, false]);
+        assert_eq!(
+            multi.picked("b", 0),
+            "a,b",
+            "kept in the order of the choices"
+        );
+        assert_eq!(multi.picked("a,b", 1), "a");
+        assert_eq!(multi.picked("", 2), "c");
+        assert_eq!(multi.picked("b", 9), "b", "no such choice");
+        let mut single = multi.clone();
+        single.multi = false;
+        assert_eq!(single.picked("b", 2), "c");
+        assert_eq!(single.picked("c", 2), "c", "a radio does not switch off");
+        let toggle = rows[3].input.clone().unwrap();
+        assert_eq!(toggle.selected("false"), [false]);
+        assert_eq!(toggle.picked("false", 0), "yes");
+        assert_eq!(toggle.selected("yes"), [true]);
+        assert_eq!(toggle.picked("yes", 0), "false");
     }
 }

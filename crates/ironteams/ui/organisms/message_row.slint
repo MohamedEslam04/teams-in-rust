@@ -583,6 +583,7 @@ export component MessageRow inherits TouchArea {
 
                     if !root.m.deleted && root.m.card.length > 0: CardView {
                         rows: root.m.card;
+                        key: root.m.id;
                         min-width: min(420px, root.max-bubble - 28px);
                         open-url(u) => { root.open-url(u); }
                     }

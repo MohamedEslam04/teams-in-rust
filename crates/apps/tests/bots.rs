@@ -2,9 +2,10 @@
 //! the live answers (2026-11-19).
 
 use apps::bots::{
-    ActionRequest, CommandContext, CommandKind, Input, Place, QueryOutcome, QueryRequest,
-    ResultKind, TaskOutcome, entitlements_path, fetch_task_request, parse_place_apps,
-    parse_query_response, parse_task_response, query_request, submit_action_request,
+    ActionRequest, CardInvoke, CommandContext, CommandKind, Input, Place, QueryOutcome,
+    QueryRequest, ResultKind, TaskOutcome, card_invoke_request, entitlements_path,
+    fetch_task_request, parse_place_apps, parse_query_response, parse_task_response,
+    preview_action_request, query_request, submit_action_request,
 };
 use serde_json::{Value, json};
 
@@ -375,12 +376,28 @@ fn a_task_answer_gives_a_web_page_a_message_or_a_card_that_is_not_opened() {
         parse_task_response(&json!({"task": {"type": "message", "value": "Not allowed here"}})),
         TaskOutcome::Message("Not allowed here".into())
     );
-    // An adaptive card task has no page to open.
+    // An adaptive card task has no page to open: its card is the form.
+    let form = TaskOutcome::Card {
+        title: "Form".into(),
+        card: json!({"type": "AdaptiveCard"}),
+    };
     assert_eq!(
         parse_task_response(&json!({"task": {"type": "continue", "value": {
             "title": "Form", "card": {"contentType": "application/vnd.microsoft.card.adaptive",
                                       "content": {"type": "AdaptiveCard"}}}}})),
-        TaskOutcome::Card
+        form
+    );
+    // The attachment's content may be a JSON string, or the answer may be the card itself.
+    assert_eq!(
+        parse_task_response(&json!({"task": {"type": "continue", "value": {
+            "title": "Form", "card": {"contentType": "application/vnd.microsoft.card.adaptive",
+                                      "content": "{\"type\":\"AdaptiveCard\"}"}}}})),
+        form
+    );
+    assert_eq!(
+        parse_task_response(&json!({"task": {"type": "continue", "value": {
+            "title": "Form", "card": {"type": "AdaptiveCard"}}}})),
+        form
     );
     assert_eq!(parse_task_response(&json!({})), TaskOutcome::Empty);
     assert_eq!(
@@ -411,4 +428,58 @@ fn a_bot_message_preview_keeps_the_cards_of_its_activity() {
     assert_eq!(r.kind, ResultKind::BotMessagePreview);
     assert_eq!(r.items.len(), 1);
     assert_eq!(r.items[0].content["type"], "AdaptiveCard");
+    // The activity itself is kept, to be sent back on Send or Edit.
+    assert_eq!(r.activity_preview.unwrap()["type"], "message");
+}
+
+#[test]
+fn sending_or_editing_a_preview_carries_the_action_and_the_activity() {
+    let activity = json!({"type": "message", "attachments": [{"contentType": "x", "content": {}}]});
+    let data = json!({"question": "Lunch?"});
+    let req = preview_action_request(
+        "https://teams.example/api/chatsvc/emea",
+        &action(Some(&data)),
+        "send",
+        &activity,
+    );
+    assert_eq!(
+        req.url,
+        "https://teams.example/api/chatsvc/emea/v1/agents/28:bot-1/invoke"
+    );
+    let body = req.body.unwrap();
+    assert_eq!(body["name"], "composeExtension/submitAction");
+    assert_eq!(body["value"]["botMessagePreviewAction"], "send");
+    assert_eq!(body["value"]["botActivityPreview"], json!([activity]));
+    assert_eq!(body["value"]["commandId"], "createTicket");
+    assert_eq!(body["value"]["data"], data, "what was submitted stays");
+}
+
+#[test]
+fn a_card_button_is_a_bot_invoke_in_the_envelope_of_a_card() {
+    let value = json!({"action": {"type": "Action.Execute", "verb": "vote", "data": {}}, "trigger": "manual"});
+    let req = card_invoke_request(
+        "https://teams.example/api/chatsvc/emea",
+        &CardInvoke {
+            app_id: "app-1",
+            bot_id: "28:bot-1",
+            name: "adaptiveCard/action",
+            value: &value,
+            conversation_id: "19:x@thread.v2",
+            server_message_id: "1700000000001",
+            display_name: "Test User",
+        },
+    );
+    assert_eq!(req.method, reqwest::Method::POST);
+    assert_eq!(
+        req.url,
+        "https://teams.example/api/chatsvc/emea/v1/agents/28:bot-1/invoke"
+    );
+    let body = req.body.unwrap();
+    assert_eq!(body["name"], "adaptiveCard/action");
+    assert_eq!(body["appId"], "app-1");
+    assert_eq!(body["messageType"], "RichText/Media_Card");
+    assert_eq!(body["serverMessageId"], "1700000000001");
+    assert_eq!(body["conversation"]["id"], "19:x@thread.v2");
+    assert_eq!(body["imdisplayname"], "Test User");
+    assert_eq!(body["value"], value);
 }

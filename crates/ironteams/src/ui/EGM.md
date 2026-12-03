@@ -13,7 +13,7 @@ Files:
 - `calls_page.rs`: Fills CallsPageStore (history, voicemails, results, speed dial, dial, loading, errors) from CallsData and forwards page commands to the engine as Cmd::CallsPage.
 - `channels.rs`: Fills ChannelStore (post cards, thread panel, active flag, scroll anchor) and converts Adaptive Card rows to Slint CardRow models.
 - `clip.rs`: Fills ClipStore (recorder state, elapsed, preview picture, problem) and wires its callbacks and clip-card play to Cmd::Clip.
-- `composer_apps.rs`: Fills the ComposerApps global from PickerData and wires its command callback to Cmd::ComposerApps.
+- `composer_apps.rs`: Fills the ComposerApps global from PickerData (including the card form rows and the preview title) and wires its command callback, and the `CardStore` callbacks (typed, pick, act of the inputs and bot buttons of cards), to Cmd::ComposerApps. The pop-out's picker does not mirror the card form or the preview, and its message cards' `CardStore` is not forwarded.
 - `drive.rs`: Maps OneDrive backend view data (rows, cards, share, picker, versions, preview, info dialogs) into DriveStore; keeps rows in a thread-local VecModel updated in place.
 - `engage.rs`: Fills EngageStore (Viva Engage feed) and StorylineStore (profile, counts, posts) from backend data.
 - `find.rs`: Fills FindStore for search results/filters/picks, quick views, in-chat find, channel tabs, Shared/Files tab and chat-tab state. Also the Unreads view's keyboard helpers (`unreads_step`, `unreads_index`, wired as pure FindStore callbacks).

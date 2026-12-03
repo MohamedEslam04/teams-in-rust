@@ -1349,7 +1349,7 @@ impl Engine {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string();
-            let card = self.card_rows(props, &headline, close);
+            let card = self.card_rows(&r.id, props, &headline, close);
             let new_day = prev.is_none_or(|p| !same_day(p.compose_ms, r.compose_ms));
             let show_header = new_day
                 || divider == Some(i)

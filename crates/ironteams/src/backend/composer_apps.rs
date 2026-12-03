@@ -18,6 +18,7 @@
 //! `fixtures`.
 
 mod card_preview;
+mod cards;
 mod fixtures;
 
 use super::Engine;
@@ -27,6 +28,7 @@ use app_store::bots::{
     ResultItem, ResultKind, TaskOutcome,
 };
 pub use card_preview::{Preview, preview_of};
+use cards::{Form, Origin, Preview as Pending, short};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -64,6 +66,30 @@ pub enum ComposerAppsCmd {
     Choose(usize),
     /// Takes card `n` out of the draft.
     Remove(usize),
+    /// Text typed in input `id` of the card under `key` (a message id, or the card form's).
+    CardTyped {
+        key: String,
+        id: String,
+        value: String,
+    },
+    /// Choice `index` of input `id` of a card was clicked.
+    CardPick {
+        key: String,
+        id: String,
+        index: usize,
+    },
+    /// Button `button` of row `row` of a card was clicked.
+    CardAct {
+        key: String,
+        row: usize,
+        button: usize,
+    },
+    /// Sends the previewed message through its app (`botMessagePreview`).
+    PreviewSend,
+    /// Asks the app to open the previewed message's form again.
+    PreviewEdit,
+    /// Drops the preview, or closes the card form, sending nothing.
+    Dismiss,
 }
 
 impl ComposerAppsCmd {
@@ -77,6 +103,9 @@ impl ComposerAppsCmd {
             "query" => Self::Query(arg.to_owned()),
             "choose" => Self::Choose(arg.parse().ok()?),
             "remove" => Self::Remove(arg.parse().ok()?),
+            "preview-send" => Self::PreviewSend,
+            "preview-edit" => Self::PreviewEdit,
+            "dismiss" => Self::Dismiss,
             _ => return None,
         })
     }
@@ -136,6 +165,15 @@ pub(super) struct State {
     note: String,
     /// The cards of each chat's draft.
     cards: HashMap<String, Vec<CardAttachment>>,
+    /// The card form of an action command's task module, when one is open (`cards`).
+    form: Option<Form>,
+    /// A previewed message waiting for Send or Edit.
+    preview: Option<Pending>,
+    /// Input values typed into the cards of messages, by message id.
+    typed: HashMap<String, HashMap<String, String>>,
+    /// The card list a bot answered a button with, by message id, and the stored list it
+    /// replaced (it applies until the stored message changes).
+    answered: HashMap<String, (String, Value)>,
 }
 
 impl State {
@@ -188,6 +226,11 @@ pub struct PickerData {
     pub results: Vec<ResultRow>,
     pub cards: Vec<CardRow>,
     pub note: String,
+    /// The open card form's title (empty: no form) and its rows.
+    pub form_title: String,
+    pub form_rows: Vec<crate::lists_data::CardRowData>,
+    /// The previewed message's title (empty: no preview).
+    pub preview_title: String,
 }
 
 /// The `commandContext`s a command of the compose box can run in.
@@ -411,6 +454,13 @@ fn picker_data(s: &mut State, offline: bool) -> (PickerData, Vec<String>) {
             })
             .unwrap_or_default(),
         note: s.note.clone(),
+        form_title: s.form.as_ref().map(|f| f.title.clone()).unwrap_or_default(),
+        form_rows: Vec::new(),
+        preview_title: s
+            .preview
+            .as_ref()
+            .map(|p| p.title.clone())
+            .unwrap_or_default(),
     };
     (data, wanted)
 }
@@ -426,6 +476,8 @@ impl Engine {
                 let mut s = self.composer_apps.lock().unwrap();
                 s.open = false;
                 s.generation += 1;
+                s.form = None;
+                s.preview = None;
                 drop(s);
                 self.ca_push();
                 Ok(())
@@ -452,6 +504,35 @@ impl Engine {
                 self.ca_choose(n);
                 Ok(())
             }
+            ComposerAppsCmd::CardTyped { key, id, value } => {
+                self.card_typed(&key, &id, value);
+                Ok(())
+            }
+            ComposerAppsCmd::CardPick { key, id, index } => {
+                self.card_pick(&key, &id, index);
+                Ok(())
+            }
+            ComposerAppsCmd::CardAct { key, row, button } => {
+                self.card_act(&key, row, button).await;
+                Ok(())
+            }
+            ComposerAppsCmd::PreviewSend => {
+                self.ca_preview_action("send").await;
+                Ok(())
+            }
+            ComposerAppsCmd::PreviewEdit => {
+                self.ca_preview_action("edit").await;
+                Ok(())
+            }
+            ComposerAppsCmd::Dismiss => {
+                let mut s = self.composer_apps.lock().unwrap();
+                s.form = None;
+                s.preview = None;
+                s.note.clear();
+                drop(s);
+                self.ca_push();
+                Ok(())
+            }
             ComposerAppsCmd::Remove(n) => {
                 let mut s = self.composer_apps.lock().unwrap();
                 let conv = s.conv.clone();
@@ -471,7 +552,18 @@ impl Engine {
     /// Shows the picker's state, and starts the thumbnail downloads it asked for.
     fn ca_push(self: &Arc<Self>) {
         let offline = self.offline.load(Ordering::Relaxed);
-        let (data, wanted) = picker_data(&mut self.composer_apps.lock().unwrap(), offline);
+        let (mut data, wanted, form) = {
+            let mut s = self.composer_apps.lock().unwrap();
+            let (data, wanted) = picker_data(&mut s, offline);
+            let form = s
+                .form
+                .as_ref()
+                .map(|f| (f.attachments.clone(), f.values.clone()));
+            (data, wanted, form)
+        };
+        if let Some((attachments, values)) = form {
+            data.form_rows = self.form_rows(&attachments, &values);
+        }
         self.ui.composer_apps(data);
         for url in wanted {
             let e = self.clone();
@@ -509,6 +601,8 @@ impl Engine {
             }
             s.conv = conv;
             s.open = false;
+            s.form = None;
+            s.preview = None;
             s.active = None;
             s.generation += 1;
             s.searching = false;
@@ -715,6 +809,7 @@ impl Engine {
             (app.clone(), ext.clone(), cmd.clone(), s.conv.clone())
         };
         let note = self.ca_open_task(&app, &ext, &cmd, &conv).await;
+        tracing::info!(app = short(&app.id), command = %cmd.id, "composer action opened");
         self.composer_apps.lock().unwrap().note = note;
         self.ca_push();
     }
@@ -732,8 +827,15 @@ impl Engine {
             Some(t) => (t.url.clone(), t.title.clone()),
             None if cmd.fetch_task => match self.ca_fetch_task(app, ext, cmd, conv).await {
                 Ok(TaskOutcome::Url { title, url }) => (url, title),
-                Ok(TaskOutcome::Card) => {
-                    return format!("{title} opens a card form, which is not supported yet.");
+                Ok(TaskOutcome::Card { title: form, card }) => {
+                    let origin = Origin {
+                        app: app.clone(),
+                        ext: ext.clone(),
+                        cmd: cmd.clone(),
+                        conv: conv.to_owned(),
+                    };
+                    self.ca_open_form(origin, form, card);
+                    return format!("Opened {title}.");
                 }
                 Ok(TaskOutcome::Message(text)) if !text.is_empty() => return text,
                 Ok(TaskOutcome::Failed { status, message }) => {
@@ -835,7 +937,42 @@ impl Engine {
             )
             .await
         };
+        // A preview goes back to the bot on Send (it posts the message) or Edit.
+        if let Ok(QueryOutcome::Results(r)) = &answer
+            && r.kind == ResultKind::BotMessagePreview
+            && let Some(activity) = &r.activity_preview
+        {
+            let title = r
+                .items
+                .first()
+                .map(|i| preview_of(i).title)
+                .unwrap_or_else(|| cmd.title.clone());
+            let mut s = self.composer_apps.lock().unwrap();
+            s.form = None;
+            s.preview = Some(Pending {
+                origin: Origin {
+                    app: app.clone(),
+                    ext: ext.clone(),
+                    cmd: cmd.clone(),
+                    conv: conv.to_owned(),
+                },
+                title,
+                activity: activity.clone(),
+            });
+            s.note = "Review the preview, then send it.".into();
+            drop(s);
+            tracing::info!(app = short(&app.id), command = %cmd.id, outcome = "preview", "composer action submitted");
+            self.ca_push();
+            return;
+        }
+        tracing::info!(
+            app = short(&app.id),
+            command = %cmd.id,
+            outcome = if answer.is_ok() { "answered" } else { "failed" },
+            "composer action submitted"
+        );
         let mut s = self.composer_apps.lock().unwrap();
+        s.form = None;
         let note = match answer.map(submitted_cards) {
             Ok(Ok(items)) => {
                 let mut note = String::new();
@@ -939,7 +1076,10 @@ mod tests {
         let group = composer_apps(demo_apps(), scopes_for(ConvKind::Group));
         // Not Message Tools (message commands only), Helper Bot (a bot) or the app that is
         // only featured.
-        assert_eq!(names(&group), ["GIF Search", "Contoso Tickets"]);
+        assert_eq!(
+            names(&group),
+            ["GIF Search", "Contoso Tickets", "Contoso Polls"]
+        );
         let tickets = &group[1].extensions[0];
         let titles: Vec<_> = tickets.commands.iter().map(|c| c.title.as_str()).collect();
         assert_eq!(
@@ -955,7 +1095,10 @@ mod tests {
             "tickets work in teams and groups"
         );
         let channel = composer_apps(demo_apps(), scopes_for(ConvKind::Channel));
-        assert_eq!(names(&channel), ["GIF Search", "Contoso Tickets"]);
+        assert_eq!(
+            names(&channel),
+            ["GIF Search", "Contoso Tickets", "Contoso Polls"]
+        );
     }
 
     #[test]
@@ -975,6 +1118,8 @@ mod tests {
                 (false, "Find a ticket", false),
                 (false, "Create a ticket", true),
                 (false, "Report a problem", true),
+                (true, "", false),
+                (false, "Create a poll", true),
             ]
         );
         assert_eq!(rows[1].key, "0.0.0");
@@ -1037,6 +1182,7 @@ mod tests {
                 text: text.map(str::to_owned),
                 items: Vec::new(),
                 actions: Vec::new(),
+                activity_preview: None,
             }))
             .1
         };
