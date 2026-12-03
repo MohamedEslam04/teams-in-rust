@@ -123,8 +123,8 @@ fn person_of(e: &Entry) -> PickPerson {
     let is_id = e.addr.starts_with("8:") || matches!(who(&e.addr), Who::Number(_));
     let shown = if e.name.is_empty() { &e.addr } else { &e.name };
     PickPerson {
-        id: if is_id { e.addr.clone() } else { String::new() }.into(),
-        email: if is_id { String::new() } else { e.addr.clone() }.into(),
+        id: (if is_id { e.addr.clone() } else { String::new() }).into(),
+        email: (if is_id { String::new() } else { e.addr.clone() }).into(),
         name: e.name.clone().into(),
         detail: SharedString::new(),
         initials: initials(shown).into(),
@@ -311,8 +311,7 @@ pub fn zone_label(name: &str, ms: i64) -> String {
     let off = formats::zone_offset_min(tz, ms);
     let sign = if off < 0 { '-' } else { '+' };
     let (h, m) = (off.abs() / 60, off.abs() % 60);
-    let mut parts = name.trim().split('/');
-    let region = parts.next().unwrap_or_default();
+    let region = name.trim().split('/').next().unwrap_or_default();
     let city = name
         .trim()
         .rsplit('/')
