@@ -182,7 +182,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     # A cold build (new dependencies, an evicted cache) took 35 minutes and was cancelled at 30.
-    timeout-minutes: 45
+    # The GUI crate's test build now swaps and takes 21-25+ minutes on its own, so 65.
+    timeout-minutes: 65
     env:
       # mold links the large test and GUI binaries several times faster than the default linker.
       RUSTFLAGS: -C link-arg=-fuse-ld=mold
@@ -232,7 +233,9 @@ jobs:
           echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs >/dev/null
           cargo test --workspace --exclude ironteams --no-run --timings
       - name: Build the tests, the GUI crate
-        timeout-minutes: 25
+        # Its rustc swaps (13G RAM + 13G swap): 21 minutes on fix/ui-shell, past 25 on
+        # fix/ui-settings-dialogs (run 47200964709).
+        timeout-minutes: 40
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs >/dev/null
           cargo test --workspace --no-run --timings
