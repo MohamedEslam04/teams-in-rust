@@ -5,7 +5,9 @@
 
 pub mod browser;
 pub mod cdp;
+pub mod first_party;
 pub mod shim;
+pub mod stage;
 mod window;
 
 use std::path::PathBuf;
@@ -38,9 +40,12 @@ pub enum Error {
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-pub use shim::{AppEvent, HostContext, ShimConfig, TokenRequest};
+pub use shim::{
+    AppEvent, FrameContext, HostContext, HostRequest, MeetingContext, SdkError, ShimConfig,
+    TokenRequest,
+};
 pub use window::{
-    BoxFuture, BridgeCall, BridgeHandler, TokenCallback, WebOptions, WebWindow,
+    BoxFuture, BridgeCall, BridgeHandler, HostCallback, TokenCallback, WebOptions, WebWindow,
     default_profile_dir, open,
 };
 
