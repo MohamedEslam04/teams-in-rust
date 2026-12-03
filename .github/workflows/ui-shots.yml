@@ -60,3 +60,40 @@ jobs:
           name: channel-shots
           path: channel-shots/
           if-no-files-found: error
+
+  # Every screen the fake data reaches, at 900x600, 1280x800 and 1920x1080 and in Arabic
+  # (src/ui_tests/audit_shots.rs), for the UI audit (docs/ui-audit-2026-12-03.md). A runner of its
+  # own, beside the Settings and channel pictures. Fetch: `gh run download <run> -n audit-shots`.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RUSTFLAGS: -C link-arg=-fuse-ld=mold
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: More swap
+        run: |
+          sudo swapoff -a
+          sudo fallocate -l 12G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile >/dev/null && sudo swapon /mnt/swapfile
+          free -h
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libdbus-1-dev libasound2-dev cmake pkg-config mold fonts-dejavu-core
+      # The CI `check` job's cache (this job's own id would name an empty one).
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: check
+          save-if: false
+      - name: Draw every screen
+        env:
+          IRONTEAMS_SHOTS_DIR: ${{ github.workspace }}/audit-shots
+        run: |
+          cargo test -p ironteams --bin ironteams --no-run
+          timeout -k 10 3600 cargo test -p ironteams --bin ironteams -- --ignored --exact --nocapture ui_tests::audit_shots::all_screens_to_png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: audit-shots
+          path: audit-shots/
+          if-no-files-found: warn

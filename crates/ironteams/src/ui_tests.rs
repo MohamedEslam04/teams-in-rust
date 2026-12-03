@@ -21,6 +21,7 @@ mod activity;
 mod ai_access;
 mod app_bar;
 mod appstore;
+mod audit_shots;
 mod cache;
 mod cache_first;
 mod call;
