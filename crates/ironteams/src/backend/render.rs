@@ -734,7 +734,7 @@ impl Engine {
             if r.kind == ConvKind::Channel && r.last_activity_ms == 0 {
                 continue;
             }
-            if ov.is_hidden(&r.id, r.last_activity_ms) {
+            if ov.is_hidden(&r.id, r.last_activity_ms, r.favorite) {
                 continue;
             }
             let placement = ov.placement(&r.id, r.favorite);
@@ -921,24 +921,30 @@ impl Engine {
     }
 
     fn render_teams(self: &Arc<Self>) {
-        let (order, collapsed) = {
+        let (order, collapsed, channels_open, hidden_teams_open) = {
             let v = self.view.lock().unwrap();
-            (v.teams_order.clone(), v.collapsed_teams.clone())
+            (
+                v.teams_order.clone(),
+                v.collapsed_teams.clone(),
+                v.hidden_channels_open.clone(),
+                v.hidden_teams_open,
+            )
         };
-        // Teams and channels the user hid on the management page stay out of the list; pinned
-        // channels come first.
+        // As in Teams: a hidden channel sits under its team's "N hidden channels" row and a
+        // hidden team in the "Hidden teams" group at the end. Pinned channels come first.
         let (hidden, pinned) = (self.hidden_ids(), self.pinned_ids());
         let st = self.store.lock().unwrap();
         let mut teams = st.teams().unwrap_or_default();
-        teams.retain(|t| !hidden.contains(&t.id));
         teams.sort_by_key(|t| order.iter().position(|o| o == &t.id).unwrap_or(usize::MAX));
+        // Shown teams first, then the hidden ones (the sort is stable).
+        teams.sort_by_key(|t| hidden.contains(&t.id));
+        let hidden_teams = teams.iter().filter(|t| hidden.contains(&t.id)).count();
         // ToggleTeam(index) refers to this order.
         self.view.lock().unwrap().teams_order = teams.iter().map(|t| t.id.clone()).collect();
         let data: Vec<TeamData> = teams
             .into_iter()
             .map(|t| {
                 let mut channels = st.channels(&t.id).unwrap_or_default();
-                channels.retain(|c| !hidden.contains(&c.id));
                 channels.sort_by_key(|c| {
                     (
                         c.title != "General",
@@ -951,21 +957,28 @@ impl Engine {
                     .iter()
                     .find_map(|c| self.lists_channel_group(&c.id))
                     .unwrap_or_default();
+                let (hidden_channels, channels): (Vec<_>, Vec<_>) = channels
+                    .into_iter()
+                    .map(|c| TeamChannel {
+                        hidden: hidden.contains(&c.id) || self.lists_channel_hidden(&c.id),
+                        private: self.lists_channel_private(&c.id),
+                        id: c.id,
+                        name: c.title,
+                        unread: c.unread,
+                    })
+                    .partition(|c| c.hidden);
+                let is_hidden = hidden.contains(&t.id);
                 TeamData {
                     initials: initials(&t.name),
                     color: color_for(&t.id),
                     avatar: self.team_avatar(&group, &t.name),
                     expanded: !collapsed.contains(&t.id),
-                    channels: channels
-                        .into_iter()
-                        .map(|c| TeamChannel {
-                            hidden: self.lists_channel_hidden(&c.id),
-                            private: self.lists_channel_private(&c.id),
-                            id: c.id,
-                            name: c.title,
-                            unread: c.unread,
-                        })
-                        .collect(),
+                    channels,
+                    hidden_channels,
+                    hidden_channels_open: channels_open.contains(&t.id),
+                    hidden: is_hidden,
+                    hidden_teams: if is_hidden { hidden_teams } else { 0 },
+                    hidden_teams_open,
                     id: t.id,
                     name: t.name,
                 }

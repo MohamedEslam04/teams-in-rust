@@ -18,7 +18,7 @@ Files:
 - `[view.rs:ChannelRowData]` pub struct {id,name,kind:&'static str,shown,pinned,muted,archived,general,member,owner}; Clone, Debug, PartialEq
 - `[mod.rs:Engine::manage_push]` pub(crate) fn(&self); builds TeamsData from State and calls ui.teams_store
 - `[view.rs:TeamRowData]` pub struct {id,group,name,description,access,role,people:u32,channel_count,shown_count,shown,archived,expanded,owner,initials,color:u32,channels:Vec<ChannelRowData>}; Clone, Debug, PartialEq
-- `[mod.rs:Engine::hidden_ids]` pub(super) fn(&self) -> HashSet<String>; hidden teams/channels for the sidebar
+- `[mod.rs:Engine::hidden_ids]` pub(super) fn(&self) -> HashSet<String>; hidden teams/channels for the sidebar (the Teams view lists them under "N hidden channels" and "Hidden teams"); `manage_note_channel_shown(id, shown)` updates the page when the chat list's channel menu shows or hides a channel
 - `[view.rs:Page]` pub struct {entries:Vec<TeamEntry>, pinned:Vec<String>, filter:String, sort:String, query:String, expanded:HashSet<String>}; Debug, Clone (re-exported)
 - `[mod.rs:Engine::pinned_ids]` pub(super) fn(&self) -> Vec<String>; pinned channel ids for the sidebar
 - `[view.rs:Page::default]` Default impl: filter 'all', sort 'az', empty query/entries/pinned/expanded

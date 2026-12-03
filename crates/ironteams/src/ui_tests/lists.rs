@@ -876,14 +876,139 @@ fn the_channel_menu_hides_a_channel_and_shows_it_again_in_the_teams_view() {
         log.borrow().last().map(String::as_str),
         Some(format!("channel-hide {TECH}").as_str())
     );
-    // Hidden channels leave the chat list and show dimmed in the Teams view, where the menu
-    // offers Show channel.
+    // Hidden channels leave the chat list and sit under the team's "1 hidden channel" row in the
+    // Teams view, dimmed once it is opened, where the menu offers Show channel.
     assert!(!h.chats().iter().any(|c| c.id == TECH));
+    assert!(find_label(&h.app, "tech only (hidden)").is_empty());
+    click(&find_label(&h.app, "1 hidden channel")[0]);
     assert_eq!(find_label(&h.app, "tech only (hidden)").len(), 1);
     right_click(&h.app, &find_label(&h.app, "tech only (hidden)")[0]);
     click(&menu_row(&h.app, "Show channel"));
     assert_eq!(h.engine.test_channel_shown(TECH), Some(true));
     assert!(h.chats().iter().any(|c| c.id == TECH));
+}
+
+const PRIVATE: &str = "19:private@thread.tacv2";
+
+/// The demo team with the channels in `hidden` (and the whole team when `team_hidden`) hidden in
+/// Teams' own list (`isFavorite` off), as the management page reads them.
+fn teams_json_hiding(team_hidden: bool, hidden: &[&str]) -> teams_proto::teams::TeamEntry {
+    let shown = |id: &str| !hidden.contains(&id);
+    let v = json!({"teams": [{
+        "id": GENERAL, "displayName": "Contoso Ltd.",
+        "teamSiteInformation": {"groupId": "g-1"}, "isFavorite": !team_hidden,
+        "channels": [
+            {"id": GENERAL, "displayName": "General", "isGeneral": true, "isFavorite": shown(GENERAL)},
+            {"id": TECH, "displayName": "tech only", "isFavorite": shown(TECH)},
+            {"id": PRIVATE, "displayName": "Leads", "channelType": 1, "isFavorite": shown(PRIVATE)}
+        ]
+    }]});
+    teams_proto::teams::parse_teams(&v).remove(0)
+}
+
+#[test]
+fn hidden_channels_sit_under_a_row_that_opens_and_closes_them_in_the_teams_view() {
+    let h = harness();
+    wire(&h);
+    let entry = teams_json_hiding(false, &[TECH, PRIVATE]);
+    h.engine.test_set_teams(std::slice::from_ref(&entry));
+    h.engine.manage_set_entries(vec![entry]);
+    teams_view(&h);
+    h.runner()(Cmd::SetFilter("all".into()));
+    // Closed at first: the row counts them and none is listed.
+    assert_eq!(find_label(&h.app, "2 hidden channels").len(), 1);
+    assert!(find_label(&h.app, "tech only (hidden)").is_empty());
+    assert!(find_label(&h.app, "Leads (hidden)").is_empty());
+    // Open: the hidden channels are listed, dimmed, below the row.
+    click(&find_label(&h.app, "2 hidden channels")[0]);
+    assert_eq!(find_label(&h.app, "tech only (hidden)").len(), 1);
+    assert_eq!(find_label(&h.app, "Leads (hidden)").len(), 1);
+    // A hidden channel opens like any other, and its menu offers Show channel.
+    right_click(&h.app, &find_label(&h.app, "tech only (hidden)")[0]);
+    assert!(menu_rows(&h.app).contains(&"Show channel".to_string()));
+    click(&menu_row(&h.app, "Show channel"));
+    assert_eq!(h.engine.test_channel_shown(TECH), Some(true));
+    // It joins the shown channels: one hidden channel is left.
+    assert_eq!(find_label(&h.app, "tech only (hidden)").len(), 0);
+    assert_eq!(find_label(&h.app, "1 hidden channel").len(), 1);
+    // Closed again by a second click.
+    click(&find_label(&h.app, "1 hidden channel")[0]);
+    assert!(find_label(&h.app, "Leads (hidden)").is_empty());
+}
+
+#[test]
+fn a_team_without_hidden_channels_has_no_hidden_row() {
+    let h = harness();
+    wire(&h);
+    let entry = teams_json_hiding(false, &[]);
+    h.engine.test_set_teams(std::slice::from_ref(&entry));
+    h.engine.manage_set_entries(vec![entry]);
+    teams_view(&h);
+    h.runner()(Cmd::SetFilter("all".into()));
+    assert!(find_label(&h.app, "2 hidden channels").is_empty());
+    assert!(find_label(&h.app, "1 hidden channel").is_empty());
+}
+
+#[test]
+fn a_hidden_team_sits_in_a_closed_hidden_teams_group_and_can_be_shown() {
+    let h = harness();
+    wire(&h);
+    let other = wire_other_stores(&h);
+    let entry = teams_json_hiding(true, &[]);
+    h.engine.test_set_teams(std::slice::from_ref(&entry));
+    h.engine.manage_set_entries(vec![entry]);
+    teams_view(&h);
+    h.runner()(Cmd::SetFilter("all".into()));
+    let listed = |h: &Harness| find_label(&h.app, "Contoso Ltd.").len();
+    let closed = listed(&h);
+    assert_eq!(find_label(&h.app, "Hidden teams (1)").len(), 1);
+    click(&find_label(&h.app, "Hidden teams (1)")[0]);
+    assert_eq!(listed(&h), closed + 1, "the group lists the hidden team");
+    // The team menu offers Show team.
+    right_click(&h.app, &find_label(&h.app, "Contoso Ltd.").remove(0));
+    click(&find_label(&h.app, "Show team")[0]);
+    assert_eq!(
+        other.borrow().last().unwrap(),
+        "team-show 19:team1@thread.tacv2|1"
+    );
+    // Closed again by a second click.
+    click(&find_label(&h.app, "Hidden teams (1)")[0]);
+    assert_eq!(listed(&h), closed);
+}
+
+#[test]
+fn a_channel_hidden_in_the_team_list_still_shows_in_favorites_and_sections() {
+    let h = harness();
+    let entry = teams_json_hiding(false, &[TECH]);
+    h.engine.test_set_teams(std::slice::from_ref(&entry));
+    h.engine.manage_set_entries(vec![entry]);
+    h.runner()(Cmd::SetFilter("all".into()));
+    assert!(
+        !h.chats().iter().any(|c| c.id == TECH),
+        "hidden and not favorited: out of the chat list"
+    );
+    // Favorited (in Teams' Favorites folder): drawn in Favorites although hidden in its team.
+    h.engine.test_set_folders(&Folders {
+        folders: vec![Folder {
+            id: "fav".into(),
+            name: "Favorites".into(),
+            kind: FolderKind::Favorites,
+            folder_type: "Favorites".into(),
+            expanded: true,
+            items: vec![FolderItem {
+                conversation_id: TECH.into(),
+                thread_type: "topic".into(),
+            }],
+        }],
+        ..Folders::default()
+    });
+    h.runner()(Cmd::SetFilter("all".into()));
+    assert!(ids_in(h.app.get_chats_favorites()).contains(&TECH.to_string()));
+    // In a section of the account: drawn in the section.
+    h.engine
+        .test_set_folders(&folders(vec![("s1", "Ops", vec![TECH])]));
+    h.runner()(Cmd::SetFilter("all".into()));
+    assert_eq!(section_items(&h.app, "Ops"), vec![TECH]);
 }
 
 #[test]

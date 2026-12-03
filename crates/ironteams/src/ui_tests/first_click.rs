@@ -238,7 +238,8 @@ fn after_opening_a_channel_one_click_on_the_rail_switches_to_chat() {
         h.select(NOTES);
         h.app.invoke_navigate("teams".into());
         rest(200);
-        let Some(ch) = ElementHandle::find_by_element_id(&h.app, "Sidebar::ct").last() else {
+        let Some(ch) = ElementHandle::find_by_element_id(&h.app, "TeamChannelLine::ct").last()
+        else {
             panic!("a channel row: teams {}", h.app.get_teams().row_count());
         };
         live_click(&h.app, center(&ch), PointerEventButton::Left, hold);

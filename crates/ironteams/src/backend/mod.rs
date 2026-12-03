@@ -337,6 +337,10 @@ struct View {
     fresh: HashMap<String, Instant>,
     last_typing_sent: Option<Instant>,
     collapsed_teams: HashSet<String>,
+    /// Teams whose "N hidden channels" row is open in the Teams view (closed by default).
+    hidden_channels_open: HashSet<String>,
+    /// The "Hidden teams" group at the end of the Teams view is open (closed by default).
+    hidden_teams_open: bool,
     teams_order: Vec<String>,
     /// Multi-select ticks, in the order they were made (at most `actions::MAX_FORWARD`).
     selected: Vec<String>,

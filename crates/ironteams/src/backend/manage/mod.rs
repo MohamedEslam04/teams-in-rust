@@ -438,6 +438,18 @@ impl Engine {
         })
     }
 
+    /// A channel was shown or hidden from the chat list's Teams view: the page follows, so the
+    /// two views of the team list agree on which channels are hidden.
+    pub(super) fn manage_note_channel_shown(&self, id: &str, shown: bool) {
+        self.manage_state(|s| {
+            for t in &mut s.page.entries {
+                for ch in t.channels.iter_mut().filter(|ch| ch.id == id) {
+                    ch.is_shown = shown;
+                }
+            }
+        });
+    }
+
     /// Hidden teams and channels, for the sidebar list.
     pub(super) fn hidden_ids(&self) -> std::collections::HashSet<String> {
         self.manage_state(|s| s.page.hidden_ids())
@@ -598,13 +610,7 @@ impl Engine {
                     let general = s.page.channel(&id).is_some_and(|(_, c)| c.is_general);
                     Ok::<_, anyhow::Error>((s.channel_ref(&id)?, general))
                 })?;
-                st(&|s| {
-                    for t in &mut s.page.entries {
-                        for ch in t.channels.iter_mut().filter(|ch| ch.id == id) {
-                            ch.is_shown = on;
-                        }
-                    }
-                });
+                self.note_channel_shown(&id, on);
                 self.mark(|d| d.teams = true);
                 self.manage_push();
                 self.client.set_channel_shown(&r, general, on).await?;
