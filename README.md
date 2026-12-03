@@ -218,6 +218,12 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     Hold, resume, camera and screen-share changes in a 1:1 call go out one at a time and their answers
     are matched to the right change (an answer could land on the wrong one and turn the camera off),
     a hold during a media restart waits instead of failing, and sending one no longer stalls the call.
+  - Phone numbers and keypad tones: a 1:1 call's Keypad sends each key as a keypad tone (RFC 4733,
+    for phone menus and voicemail). On a work account with a Teams Phone licence, the Calls page
+    calls a phone number typed in its search box or on its dial pad, in E.164 (a national number
+    takes the country of `IRONTEAMS_DIAL_COUNTRY` or the system locale); a `tel:` link opens it
+    there. Without the licence the call says "You need a Teams Phone licence", and a `tel:` link
+    copies the number. Emergency numbers are never dialled. Not yet confirmed live.
   - Call health (More > Call health, as in Teams): the call's sent and received bitrate, round
     trip, packet loss both ways, jitter, whether the media goes through a relay or direct and over
     UDP or TCP, the audio codec, packet length and playout underruns, and the size, frame rate and

@@ -396,6 +396,63 @@ Where the links come from (live 1:1 dump, names only):
    - The GUI opens Transfer with the call on hold, as Teams on the web does. Consult first (a
      second call, then `replacementDetails` naming its leg) is not built.
 
+## Keypad tones, phone numbers, park and consult transfer (2026-12-03, UNVERIFIED live)
+
+Facts from the Teams web client's code (its service-worker cache of the calling stack, read for
+facts only) and RFC 4733. Nothing here was captured on the wire yet.
+
+### Keypad tones (DTMF)
+
+- The web client sends keys through the browser: `RTCRtpSender.dtmf.insertDTMF(keys,
+  toneDuration, toneGap)` with its config `dtmf: {toneDuration: 200, toneGap: 100}`. So a key is
+  RFC 4733 telephone-events on the audio line, never an NGC request and never audio.
+- IronTeams does the same in `calling::media::dtmf`: a key replaces 10 voice frames (200 ms) with
+  telephone-event packets on the audio SSRC and sequence (the first marked, each carrying the
+  event's start timestamp and the duration so far, the end packet three times), 100 ms of voice
+  between keys, at the negotiated telephone-event payload type (101/8000 from Teams' media
+  servers and native clients, 126/8000 from the web client). Verified in a loopback test
+  (`media_loopback.rs`), not against a Teams IVR.
+- webrtc-rs's sender drops every packet of a payload type its line did not negotiate, so
+  telephone-event is no longer hidden from it next to Opus (G.711 still is). Our answers to an
+  Opus offer now list the offer's telephone-event too, as a browser's do.
+- The call window's Keypad (1:1 calls) sends `dtmf <key>`; the keys are not logged.
+
+### Calling a phone number (PSTN)
+
+- A number is a participant whose MRI is `4:` + the number (`Pstn="4:"`, `PstnExtension=";ext="`
+  in the web client; a contact's phone becomes `4:` + the number without dashes or spaces). The
+  web client rings it like a person: the same conversation POST, the offer marked
+  `requiredFeatures` whenever the call is not a conference, `pstnContent` as for every call
+  (`emergencyCallCountry` from the tenant's emergency-calling policy). IronTeams sends E.164
+  (`4:+201001234567`) through `place_call`, with no `groupChat`.
+- The web client checks the user's policy before placing the call (`handlePstnNotAllowed`,
+  reason `PstnCallingNotAllowed`, and a "VoIP user PSTN call" dialog). The service-side refusal is
+  mapped by slimcore to `EnterprisePstnForbidden` / `PstnNumberForbidden` /
+  `EnterprisePstnInvalidNumber`; the HTTP codes behind those are not in the JS. IronTeams reads a
+  403 or a licence/forbidden phrase as "You need a Teams Phone licence", 404/484 or an
+  invalid-number phrase as a bad number, and logs the end's code, sub-code and phrase (numbers
+  masked) so a live refusal can pin them down.
+- Emergency numbers are refused before dialling (`calling::emergency`).
+
+### Call park and consult transfer (not built)
+
+- Park: `POST <call's park link>` with `{"hold": {"holdType": "callPark", "links":
+  {"holdCompletion": <callback .../call/holdCompletion/>}}}` (`holdType` is `musicOnHold` for
+  server hold, `sharedLineAppearance` for a shared line). The answer's
+  `holdResponse.links.resume` is the unpark link; the pickup code is expected on
+  `holdCompletion` (UNVERIFIED).
+- Retrieve a parked call by code: a new call to `4:*14` (call park; `4:*13` is server hold) whose
+  add-participant carries `replacementType: ReplaceCallWithPickupCode` and
+  `pickupCode: <number>`; a transfer to `4:*13` carries `unparkContent: {pickupCode}`.
+- Park by transfer: `POST <transfer link>` with `transferType` `TransferTypeTeamPark`,
+  `TransferTypeSharedLinePark` or `TransferTypeServerHold`.
+- Consult then transfer: `consultTransferCallAsync(targetCallId, targetMri, legId)` sends a
+  standard transfer (`TransferTypeStandard`) of the first call whose target is the consulted
+  call's other party, with that call's `replacementDetails` (and `isConsultative`), so the
+  consulted call is replaced rather than a new one rung.
+- All of these need a Teams Phone tenant with a call park policy to test; IronTeams has blind
+  transfer only.
+
 ## Live reactions (built 2026-11-21; receiving verified live, sending fixed per a Teams web capture)
 
 - **Not a published state.** Raise hand is `POST publishState` (`raiseHands`) with a `removeState`

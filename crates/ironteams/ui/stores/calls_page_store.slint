@@ -52,8 +52,15 @@ export global CallsPageStore {
     in property <bool> loading;
     in property <string> error;
     in property <string> voicemail-error;
-    // The search box holds a phone number (tidied); IronTeams cannot place that call yet.
+    // The search box holds a phone number: in E.164 when it reads as one (else as typed).
     in property <string> dial;
+    // The account can call numbers (a work account whose tenant has not refused one).
+    in property <bool> pstn;
+    // Why the number in the box can't be called, "" when it can.
+    in property <string> dial-note;
+    // A tel: link's number for the box, and a count that moves with each link.
+    in property <string> prefill;
+    in property <int> prefill-seq;
     callback command(string, string);
 
     // The second line of a history row: what happened to the call.

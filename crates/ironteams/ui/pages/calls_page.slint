@@ -1,7 +1,8 @@
 // The Calls page of the rail (plans/calls.md K1.1 to K1.3): "Type a name" and Speed dial on the
 // left, History with Teams' filters in the centre, and the Voicemail list under its filter.
 // Filled by src/ui/calls_page.rs; commands go to backend/calls_page.rs:
-// open, filter <all|missed|incoming|outgoing|voicemail>, query <text>, call <mri>, chat <mri>,
+// open, filter <all|missed|incoming|outgoing|voicemail>, query <text>, call <mri>,
+// call-number <number as typed>, chat <mri>,
 // speed-toggle <mri>, speed-up <mri>, speed-down <mri>, voicemail-play <id>, voicemail-read <id>,
 // voicemail-unread <id>, voicemail-delete <id>, voicemail-call <id>, hide <call id>, copy <text>.
 
@@ -16,6 +17,7 @@ import { SkeletonList } from "../tokens/motion.slint";
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
 import { CallsPageStore, CallHistoryItem, CallPersonItem, VoicemailItem } from "../stores/calls_page_store.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { DialKeys } from "../molecules/dial_keys.slint";
 export { CallsPageStore, CallHistoryItem, CallPersonItem, VoicemailItem } from "../stores/calls_page_store.slint";
 
 // A person with a Call button and the speed-dial star; on the speed dial also up and down.
@@ -235,6 +237,27 @@ export component CallsPage inherits Rectangle {
     in property <length> window-width: 1400px;
     // The Speed dial's Add was pressed: the hint says how.
     property <bool> adding: false;
+    // The dial pad under the search box is open.
+    property <bool> pad-open: false;
+    // The number in the box can be called.
+    property <bool> can-dial: CallsPageStore.dial != "" && CallsPageStore.pstn && CallsPageStore.dial-note == "";
+    // A tel: link: its number goes in the box and the dial pad opens.
+    property <int> prefill-seq: CallsPageStore.prefill-seq;
+    changed prefill-seq => { root.take-prefill(); }
+    init => { root.take-prefill(); }
+    function take-prefill() {
+        if CallsPageStore.prefill != "" {
+            query.text = CallsPageStore.prefill;
+            root.pad-open = true;
+        }
+    }
+    function dial-now() {
+        if root.can-dial {
+            CallsPageStore.command("call-number", CallsPageStore.dial);
+            query.text = "";
+            CallsPageStore.command("query", "");
+        }
+    }
     property <bool> narrow: root.window-width < 900px;
     background: Theme.main;
 
@@ -278,7 +301,16 @@ export component CallsPage inherits Rectangle {
                         vertical-alignment: center;
                     }
                 }
-                // Calls the first person found (a phone number can't be called yet).
+                // The dial pad, where the account can call numbers.
+                if CallsPageStore.pstn: IconButton {
+                    y: 1px;
+                    size: 32px;
+                    icon: @image-url("../icons/dialpad.svg");
+                    tooltip: root.pad-open ? @tr("Hide dial pad") : @tr("Dial pad");
+                    active: root.pad-open;
+                    clicked => { root.pad-open = !root.pad-open; }
+                }
+                // Calls the first person found (a number calls from its own row below).
                 Pill {
                     y: 4px;
                     label: @tr("Call");
@@ -291,25 +323,40 @@ export component CallsPage inherits Rectangle {
                     }
                 }
                 }
-                // A phone number: shown as a call, but disabled until IronTeams can dial numbers.
+                if root.pad-open && CallsPageStore.pstn: HorizontalLayout {
+                    alignment: center;
+                    DialKeys {
+                        pressed(k) => {
+                            query.text = query.text + k;
+                            CallsPageStore.command("query", query.text);
+                        }
+                    }
+                }
+                // A phone number: Call it, in E.164, or say why it can't be called.
                 if CallsPageStore.dial != "": Rectangle {
                     height: 40px;
                     border-radius: 4px;
-                    background: Theme.surface;
+                    background: root.can-dial && dial-touch.has-hover ? Theme.surface-hover : Theme.surface;
                     accessible-role: button;
                     accessible-label: @tr("Call {}", CallsPageStore.dial);
-                    accessible-description: @tr("IronTeams can't call phone numbers yet.");
-                    accessible-enabled: false;
+                    accessible-description: CallsPageStore.dial-note;
+                    accessible-enabled: root.can-dial;
+                    accessible-action-default => { root.dial-now(); }
+                    dial-touch := TouchArea {
+                        enabled: root.can-dial;
+                        mouse-cursor: root.can-dial ? MouseCursor.pointer : MouseCursor.default;
+                        clicked => { root.dial-now(); }
+                    }
                     HorizontalLayout {
                         padding-left: 10px;
                         padding-right: 10px;
                         spacing: 8px;
-                        Icon { source: @image-url("../icons/call-direct.svg"); width: 16px; height: 16px; y: 12px; tint: Theme.fg-subtle; }
-                        Text { text: @tr("Call {}", CallsPageStore.dial); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
+                        Icon { source: @image-url("../icons/call-direct.svg"); width: 16px; height: 16px; y: 12px; tint: root.can-dial ? Theme.accent : Theme.fg-subtle; }
+                        Text { text: @tr("Call {}", CallsPageStore.dial); color: root.can-dial ? Theme.fg : Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
                     }
                 }
-                if CallsPageStore.dial != "": Text {
-                    text: @tr("IronTeams can't call phone numbers yet. Use Teams or your phone for this call.");
+                if CallsPageStore.dial != "" && CallsPageStore.dial-note != "": Text {
+                    text: CallsPageStore.dial-note;
                     color: Theme.fg-subtle;
                     font-size: 12px * Theme.font-scale;
                     wrap: word-wrap;

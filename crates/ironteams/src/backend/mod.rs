@@ -43,6 +43,7 @@ mod clip_capture;
 mod cloud_stt;
 pub(crate) mod composer_apps;
 mod deep_link;
+mod dial;
 mod dictation;
 mod dirty_stats;
 mod drafts;
@@ -1117,6 +1118,8 @@ impl Engine {
                     || url.starts_with("mailto:")
                 {
                     let _ = crate::external::open(&url);
+                } else if url.starts_with("tel:") {
+                    self.open_tel(&url);
                 }
             }
             // Boxed: a link to a message reaches `handle` again through the thread it opens.

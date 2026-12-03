@@ -26,6 +26,8 @@ pub enum CallCmd {
     React(&'static str),
     /// Hold / Resume.
     ToggleHold,
+    /// The Keypad: keys pressed (see [`is_keypad`]), sent as keypad tones.
+    Dtmf(String),
     /// The Transfer dialog opened (it holds the call).
     TransferOpen,
     /// Search people for the invite box or the transfer dialog.
@@ -92,6 +94,14 @@ pub enum CallCmd {
     VideoView(Vec<(String, view_plan::TileRole)>),
 }
 
+/// Whether `keys` are keypad keys only (`0`-`9`, `*`, `#`, `A`-`D`), and there is one.
+pub fn is_keypad(keys: &str) -> bool {
+    !keys.is_empty()
+        && keys
+            .chars()
+            .all(|k| k.is_ascii_digit() || matches!(k.to_ascii_uppercase(), '*' | '#' | 'A'..='D'))
+}
+
 impl CallCmd {
     pub fn parse(name: &str, arg: &str) -> Option<CallCmd> {
         if name.starts_with("fx-") {
@@ -115,6 +125,7 @@ impl CallCmd {
             "hand" => CallCmd::ToggleHand,
             "react" => CallCmd::React(reaction_named(arg)?),
             "hold" => CallCmd::ToggleHold,
+            "dtmf" if is_keypad(arg) => CallCmd::Dtmf(arg.to_ascii_uppercase()),
             "transfer-open" => CallCmd::TransferOpen,
             "find" => CallCmd::Find(arg.into()),
             "invite" if !arg.is_empty() => CallCmd::Invite(arg.into()),

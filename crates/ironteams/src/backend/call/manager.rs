@@ -347,6 +347,8 @@ impl CallManager {
                 }),
                 CallCmd::React(name) => m.react(name, now),
                 CallCmd::ToggleHold => m.toggle_hold().map(Control::Hold),
+                // Tones go out with the audio, so not before the call runs nor while held.
+                CallCmd::Dtmf(keys) => (m.phase.active() && !m.held).then_some(Control::Dtmf(keys)),
                 CallCmd::TransferOpen => m.transfer_opened().map(Control::Hold),
                 CallCmd::Find(_) => None,
                 // The card is the engine's (`call_person_card`); the call has nothing to do.

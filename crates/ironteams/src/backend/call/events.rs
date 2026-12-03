@@ -103,6 +103,9 @@ pub enum Control {
     Transcription(bool),
     /// Put the call on hold (`true`) or resume it.
     Hold(bool),
+    /// The call window's Keypad: send these keys as keypad tones (`0`-`9`, `*`, `#`, `A`-`D`;
+    /// RFC 4733 telephone-events, `calling::media::dtmf`), for a phone menu.
+    Dtmf(String),
     /// Play no sound (`true`) or play it again ([`CallModel::sound_off`]).
     Sound(bool),
     /// Ring a person into the call (an MRI and their name). `thread`: the group chat the call

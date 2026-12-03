@@ -178,6 +178,7 @@ impl CallHandle for FakeHandle {
             Control::Recording(on) => format!("recording {}", start_stop(*on)),
             Control::Transcription(on) => format!("transcription {}", start_stop(*on)),
             Control::Hold(h) => format!("hold {}", if *h { "on" } else { "off" }),
+            Control::Dtmf(keys) => format!("dtmf {keys}"),
             Control::Sound(off) => format!("sound {}", if *off { "off" } else { "on" }),
             Control::AddPerson { mri, thread, .. } => match thread {
                 Some(t) => format!("add {mri} in {t}"),

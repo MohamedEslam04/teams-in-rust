@@ -736,9 +736,10 @@ Built from the calls and endpoints above. **UNVERIFIED** means no request was se
 | Meeting notes and Recap | no call: links found in the event body or preview. Notes are a Loop address or a `.loop` file on SharePoint; the recap is a Teams address that names a recap. Where Teams puts them in an event is not documented, so an event without such a link shows no entry | **UNVERIFIED** |
 | Attendance report | not built: Graph `OnlineMeetings` is refused for this client and no web address is documented | skipped |
 | Delete a voicemail | `DELETE graph/v1.0/me/messages/<id>` (the voicemail is a mail item); Mark as unread is the existing `PATCH {"isRead": false}` | **UNVERIFIED** (delete); read PATCH verified |
-| Call back a voicemail | the caller's mail address is looked up in the directory (`search_people`) and dialled as a 1:1 call | **UNVERIFIED** live |
+| Call back a voicemail | the caller's mail address is looked up in the directory (`search_people`) and dialled as a 1:1 call; a voicemail from a phone calls the number back (below) | **UNVERIFIED** live |
 | Call forwarding, unanswered redirect, ring time, voicemail greeting | the endpoint is not documented in `docs/research/`, `plans/` or the reference clones (the fields would mirror `Get-CsUserCallingSettings`). Settings › Calls shows the controls disabled and says so | not built |
-| Dial a phone number | the calling crate cannot place PSTN calls. The Calls search box shows a disabled "Call <number>" row with the reason | not built |
+| Dial a phone number | the number (search box, dial pad, `tel:` link) read as E.164 (country from `IRONTEAMS_DIAL_COUNTRY` or the locale) and rung as the participant `4:+<number>` through the 1:1 `place_call` (see protocol-calls.md, "Calling a phone number"). A personal account, or a tenant that refused one for want of a Teams Phone licence, gets the reason instead; a `tel:` link then copies the number | **UNVERIFIED** live (needs a Teams Phone licence) |
+| Keypad tones in a call | RFC 4733 telephone-events on the audio line, 200 ms a key, 100 ms apart (protocol-calls.md, "Keypad tones") | **UNVERIFIED** live (loopback-tested) |
 | Ringtone, hide a call, speed dial | local only: `calls.json` (`ringtone`) and `config.json` (`hidden_calls`) | n/a |
 
 ## Idle Away (fix/idle-away-live) 2026-11-25
