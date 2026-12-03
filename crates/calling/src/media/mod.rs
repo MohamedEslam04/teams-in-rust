@@ -24,8 +24,9 @@
 pub mod codec;
 pub mod inbound_probe;
 pub mod sdp;
+pub mod stats;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -179,6 +180,10 @@ pub struct MediaSession {
     /// The other side's offer this session answered as the call was accepted, and our answer as
     /// it went out ([`Self::set_answered`]): logged when the caller refuses that answer.
     answered: Mutex<Option<(String, String)>>,
+    /// Our latest offer as it went out, logged with the answer to it.
+    offered: Mutex<Option<String>>,
+    /// Negotiations so far (offer and answer applied, either way), for the log.
+    negotiations: AtomicU64,
     /// The audio formats that negotiation settled on.
     formats: Formats,
     /// The payload types of the video and data lines ([`sdp::non_audio_payload_types`]).
@@ -311,12 +316,14 @@ impl MediaSession {
                     .map_err(media_err("register H.264"))?;
             }
         }
+        // The round trip the other side's receiver reports give, for the session's stats.
+        let rtt: stats::RoundTrip = Arc::new(AtomicU32::new(0));
         let registry = register_default_interceptors(Registry::new(), &mut media_engine)
             .map_err(media_err("interceptors"))?
             // Logs each inbound SSRC's first packet, and the ones no line declared (dropped).
             .with(
                 Slot::Custom(inbound_probe::SLOT),
-                inbound_probe::InboundProbe::default(),
+                inbound_probe::InboundProbe::with_round_trip(Arc::clone(&rtt)),
             );
         let configuration = RTCConfigurationBuilder::new()
             .with_ice_servers(ice_servers.into_iter().map(ice_server).collect())
@@ -355,6 +362,7 @@ impl MediaSession {
             data: options.data_channel.then(|| data_tx.clone()),
             formats: Arc::clone(&formats),
             not_audio: Arc::clone(&not_audio),
+            born: Instant::now(),
         };
         let pc = PeerConnectionBuilder::new()
             .with_configuration(configuration)
@@ -368,6 +376,22 @@ impl MediaSession {
             .map_err(media_err("build peer connection"))?;
         let pc: Arc<dyn PeerConnection> = Arc::new(pc);
         let _ = pc_cell.set(Arc::downgrade(&pc));
+        // The session's stats, every few seconds while it lives (logged, and for the window).
+        let closed = Arc::downgrade(&state);
+        let codec_formats = Arc::clone(&formats);
+        tokio::spawn(stats::monitor(
+            Arc::downgrade(&pc),
+            move || {
+                closed
+                    .upgrade()
+                    .is_none_or(|s| s.closed.load(Ordering::SeqCst))
+            },
+            rtt,
+            move || {
+                AudioFormat::preferred(&lock(&codec_formats))
+                    .map(|f| format!("{:?} {}", f.codec, f.payload_type))
+            },
+        ));
 
         let ssrc = rand::random::<u32>();
         let track = audio_track(ssrc, AudioCodec::Opus);
@@ -442,6 +466,8 @@ impl MediaSession {
                 data_channel,
                 negotiated: Mutex::new(None),
                 answered: Mutex::new(None),
+                offered: Mutex::new(None),
+                negotiations: AtomicU64::new(0),
                 formats,
                 not_audio,
                 audio_rtp_sender,
@@ -466,10 +492,18 @@ impl MediaSession {
             .await
             .map_err(media_err("create offer"))?;
         let local = self.set_local(offer).await?;
-        Ok(match self.negotiated() {
+        let offer = match self.negotiated() {
             Some(negotiated) => sdp::to_teams_reoffer(&local, &negotiated),
             None => sdp::to_teams_offer(&local),
-        })
+        };
+        *lock(&self.offered) = Some(offer.clone());
+        Ok(offer)
+    }
+
+    /// Logs a negotiation that just settled ([`sdp::log_negotiation`]).
+    fn log_negotiation(&self, what: &str, offer: &str, answer: &str) {
+        let n = self.negotiations.fetch_add(1, Ordering::Relaxed) + 1;
+        sdp::log_negotiation(what, n, offer, answer);
     }
 
     /// Withdraws our offer when the other side refused it (`call/rejection` to a re-offer): the
@@ -576,6 +610,8 @@ impl MediaSession {
             .map_err(media_err("set answer"))?;
         self.set_negotiated(answer);
         self.set_formats(answer).await;
+        let offer = lock(&self.offered).take().unwrap_or_default();
+        self.log_negotiation("they answered our offer", &offer, answer);
         Ok(())
     }
 
@@ -625,6 +661,8 @@ impl MediaSession {
         let answer = sdp::to_teams_answer_with_data(&local, offer, &roles, self.data);
         self.set_negotiated(&answer);
         self.set_formats(&answer).await;
+        // As webrtc-rs answered: a 1:1 call's lines are rewritten after (`sdp::direct_answer`).
+        self.log_negotiation("we answered their offer", offer, &answer);
         Ok(answer)
     }
 
@@ -1097,22 +1135,35 @@ struct Handler {
     formats: Formats,
     /// Payload types that are no audio, dropped on the audio track.
     not_audio: NotAudio,
+    /// When the session was built: its ICE and connection states are logged with the time
+    /// since.
+    born: Instant,
+}
+
+impl Handler {
+    fn since_ms(&self) -> u64 {
+        u64::try_from(self.born.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
 }
 
 #[async_trait::async_trait]
 impl PeerConnectionEventHandler for Handler {
     async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
+        tracing::info!(?state, since_ms = self.since_ms(), "ice gathering");
         if state == RTCIceGatheringState::Complete {
             self.gathered.send_replace(true);
         }
     }
 
-    /// Logged so a session that never connects shows how far ICE got (checking, failed).
+    /// Logged so a session that never connects shows how far ICE got (checking, failed), and
+    /// how long each step took from the session's start.
     async fn on_ice_connection_state_change(&self, state: RTCIceConnectionState) {
-        tracing::info!(?state, "ice state");
+        tracing::info!(?state, since_ms = self.since_ms(), "ice state");
     }
 
+    /// ICE and DTLS together: `connected` once the DTLS handshake is done.
     async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
+        tracing::info!(?state, since_ms = self.since_ms(), "peer connection state");
         let state = match state {
             RTCPeerConnectionState::New => MediaState::New,
             RTCPeerConnectionState::Connecting => MediaState::Connecting,
