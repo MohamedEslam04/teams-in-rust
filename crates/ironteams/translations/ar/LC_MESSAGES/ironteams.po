@@ -3428,3 +3428,75 @@ msgstr "حاول مرة أخرى"
 msgid "Teams free"
 msgstr "Teams المجاني"
 
+
+# Sign-in screen (ui/pages/login.slint).
+
+msgid "Signing in…"
+msgstr "جارٍ تسجيل الدخول…"
+
+msgid "Copy"
+msgstr "نسخ"
+
+msgid "Sign in with the browser instead"
+msgstr "تسجيل الدخول عبر المستعرض بدلًا من ذلك"
+
+msgid "Finish signing in in the browser window that opened."
+msgstr "أكمل تسجيل الدخول في نافذة المستعرض التي فُتحت."
+
+msgid "IronTeams goes on by itself. Closing that window cancels the sign-in."
+msgstr "سيتابع IronTeams تلقائيًا. يؤدي إغلاق تلك النافذة إلى إلغاء تسجيل الدخول."
+
+msgid "Sign in with your personal Microsoft account (Teams free) in the browser."
+msgstr "سجّل الدخول بحساب Microsoft الشخصي (Teams المجاني) في المستعرض."
+
+msgid "Waiting for the browser to come back to IronTeams…"
+msgstr "في انتظار عودة المستعرض إلى IronTeams…"
+
+msgid "This is a personal Microsoft account"
+msgstr "هذا حساب Microsoft شخصي"
+
+msgid "Your organization blocks signing in with a code"
+msgstr "تمنع مؤسستك تسجيل الدخول باستخدام رمز"
+
+msgid "Your organization blocks this sign-in"
+msgstr "تمنع مؤسستك تسجيل الدخول هذا"
+
+msgid "No browser to sign in with"
+msgstr "لا يوجد مستعرض لتسجيل الدخول"
+
+msgid "The sign-in window was closed"
+msgstr "تم إغلاق نافذة تسجيل الدخول"
+
+msgid "We couldn't sign you in"
+msgstr "تعذّر تسجيل دخولك"
+
+msgid "Sign in to Teams (free) instead."
+msgstr "سجّل الدخول إلى Teams (المجاني) بدلًا من ذلك."
+
+msgid "Sign in with the browser instead. If that is refused too, ask your IT administrator and give them the details."
+msgstr "سجّل الدخول عبر المستعرض بدلًا من ذلك. إذا رُفض ذلك أيضًا، فاطلب المساعدة من مسؤول تكنولوجيا المعلومات وأعطه التفاصيل."
+
+msgid "A security policy of your organization refuses it. Ask your IT administrator and give them the details."
+msgstr "ترفضه سياسة أمان في مؤسستك. اطلب المساعدة من مسؤول تكنولوجيا المعلومات وأعطه التفاصيل."
+
+msgid "Signing in with the browser needs Chrome, Edge or another Chromium browser. Install one, then try again."
+msgstr "يتطلب تسجيل الدخول عبر المستعرض Chrome أو Edge أو مستعرضًا آخر مبنيًا على Chromium. ثبّت أحدها ثم حاول مرة أخرى."
+
+msgid "Signing in did not finish. Try again when you are ready."
+msgstr "لم يكتمل تسجيل الدخول. حاول مرة أخرى عندما تكون مستعدًا."
+
+msgid "Check your internet connection and try again. If it keeps failing, sign in with the browser."
+msgstr "تحقق من اتصالك بالإنترنت وحاول مرة أخرى. إذا استمر الفشل، فسجّل الدخول عبر المستعرض."
+
+msgid "Sign in with the browser"
+msgstr "تسجيل الدخول عبر المستعرض"
+
+msgid "Show details"
+msgstr "إظهار التفاصيل"
+
+msgid "Hide details"
+msgstr "إخفاء التفاصيل"
+
+msgid "Copy details"
+msgstr "نسخ التفاصيل"
+

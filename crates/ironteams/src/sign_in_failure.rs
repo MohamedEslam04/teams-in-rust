@@ -10,6 +10,10 @@ use teams_proto::Error;
 /// The text for the error screen.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Shown {
+    /// Which plain sentence the screen says (translated in `ui/pages/login.slint`): `personal`,
+    /// `blocked-device`, `blocked-browser`, `no-browser`, `closed`, or `""` for any other failure.
+    pub kind: &'static str,
+    /// The technical text, shown only under "Show details".
     pub message: String,
     /// What the "Copy error details" button copies: the AADSTS code, Microsoft's name for it and
     /// a short description. Empty when the failure is not a policy block. It holds no tenant,
@@ -42,6 +46,7 @@ pub fn describe(err: &anyhow::Error) -> Shown {
     };
     if is_personal_account_refusal(&cause.to_string()) {
         return Shown {
+            kind: "personal",
             message: "This is a personal Microsoft account. Sign in to Teams (free) instead."
                 .into(),
             report: String::new(),
@@ -58,6 +63,7 @@ pub fn describe(err: &anyhow::Error) -> Shown {
     {
         return match method {
             Method::DeviceCode => Shown {
+                kind: "blocked-device",
                 message: "Your organization blocks signing in with a device code (a Conditional \
                           Access policy or a security setting). Sign in with the browser instead. \
                           If that is refused too, ask your IT administrator, and copy the details \
@@ -68,6 +74,7 @@ pub fn describe(err: &anyhow::Error) -> Shown {
                 personal_account: false,
             },
             Method::Browser => Shown {
+                kind: "blocked-browser",
                 message: "Your organization blocks this sign-in, in the browser too. A policy of \
                           your organization (Conditional Access or a security setting) refuses \
                           it. Ask your IT administrator, and copy the details below for them."
@@ -80,7 +87,8 @@ pub fn describe(err: &anyhow::Error) -> Shown {
             },
         };
     }
-    let plain = |message: &str| Shown {
+    let plain = |kind: &'static str, message: &str| Shown {
+        kind,
         message: message.into(),
         report: String::new(),
         browser_first: false,
@@ -88,13 +96,15 @@ pub fn describe(err: &anyhow::Error) -> Shown {
     };
     match cause.downcast_ref::<webhost::Error>() {
         Some(webhost::Error::NoBrowser) => plain(
+            "no-browser",
             "Signing in with the browser needs Chrome, Edge or another Chromium browser, and \
              none was found on this computer.",
         ),
-        Some(webhost::Error::Closed) => {
-            plain("The sign-in window was closed before signing in finished.")
-        }
-        _ => plain(&format!("Sign-in failed: {err}")),
+        Some(webhost::Error::Closed) => plain(
+            "closed",
+            "The sign-in window was closed before signing in finished.",
+        ),
+        _ => plain("", &format!("Sign-in failed: {err}")),
     }
 }
 
@@ -130,6 +140,7 @@ mod tests {
             );
             assert!(s.message.contains("Sign in with the browser instead"));
             assert!(s.browser_first);
+            assert_eq!(s.kind, "blocked-device");
             assert_eq!(
                 s.report,
                 "IronTeams sign-in blocked: AADSTS53003 (BlockedByConditionalAccess). Access has been blocked by Conditional Access policies."
@@ -148,6 +159,7 @@ mod tests {
                 .starts_with("Your organization blocks this sign-in, in the browser too")
         );
         assert!(!s.browser_first);
+        assert_eq!(s.kind, "blocked-browser");
         assert_eq!(
             s.report,
             "IronTeams browser sign-in blocked: AADSTS53003 (BlockedByConditionalAccess). Access has been blocked by Conditional Access policies."
@@ -162,7 +174,9 @@ mod tests {
                 .starts_with("Signing in with the browser needs Chrome")
         );
         assert!(s.report.is_empty() && !s.browser_first);
+        assert_eq!(s.kind, "no-browser");
         let s = describe(&by(Method::Browser, webhost::Error::Closed));
+        assert_eq!(s.kind, "closed");
         assert_eq!(
             s.message,
             "The sign-in window was closed before signing in finished."
@@ -183,6 +197,7 @@ mod tests {
         ] {
             let s = describe(&e);
             assert!(s.personal_account);
+            assert_eq!(s.kind, "personal");
             assert_eq!(
                 s.message,
                 "This is a personal Microsoft account. Sign in to Teams (free) instead."
@@ -211,6 +226,7 @@ mod tests {
                 "Sign-in failed: auth: invalid_grant: AADSTS70018: wrong user code"
             );
             assert!(s.report.is_empty());
+            assert_eq!(s.kind, "");
             assert!(!s.browser_first && !s.personal_account);
         }
         assert!(!describe(&blocked()).personal_account);

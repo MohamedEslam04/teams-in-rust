@@ -93,6 +93,30 @@ component SplashLogo inherits Rectangle {
     }
 }
 
+// One button of the sign-in screen, as wide as its label. `main` fills it with the accent.
+component LoginButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> main;
+    callback clicked();
+    out property <bool> has-hover: touch.has-hover;
+    min-width: 96px;
+    preferred-width: label-text.preferred-width + 32px;
+    height: 36px;
+    border-radius: 6px;
+    background: root.main ? (touch.has-hover ? Theme.accent : Theme.accent-strong) : (touch.has-hover ? Theme.surface-hover : Theme.surface);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    label-text := Text {
+        text: root.label;
+        color: root.main ? Theme.on-accent : Theme.fg;
+        font-weight: root.main ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 export component LoginView inherits Rectangle {
     in property <string> state; // checking | code | browser | error
     // Sign-in is done: the splash fades out (and leaves the tree's hit testing) over the main UI.
@@ -100,7 +124,11 @@ export component LoginView inherits Rectangle {
     out property <bool> shown: root.visible;
     in property <string> user-code;
     in property <string> verify-url;
+    // The technical text of the failure. It is never the headline: it shows under "Show details".
     in property <string> error;
+    // What kind of failure it is, which picks the plain sentence the error screen says:
+    // personal | blocked-device | blocked-browser | no-browser | closed, or "" for any other.
+    in property <string> error-kind;
     // Details of a sign-in blocked by policy, copied by its button; empty hides the button.
     in property <string> report;
     // The organization refused the device code: "Sign in with the browser" is the main button.
@@ -116,6 +144,14 @@ export component LoginView inherits Rectangle {
     callback retry();
     callback sign-in-browser();
     callback sign-in-personal();
+    // The technical details of the error screen are open.
+    property <bool> details-open: false;
+    // What "Show details" shows and "Copy details" copies: the policy report, else the raw error.
+    property <string> details: root.report != "" ? root.report : root.error;
+    property <string> kind: root.personal-account ? "personal" : root.error-kind;
+    // The text column: never wider than a comfortable line, never touching the window's sides.
+    property <length> column-w: min(520px, root.width - 48px);
+    changed state => { root.details-open = false; }
     background: Theme.main;
     opacity: root.done ? 0 : 1;
     visible: self.opacity > 0;
@@ -123,20 +159,27 @@ export component LoginView inherits Rectangle {
     VerticalLayout {
         alignment: center;
         spacing: 18px;
+        padding-left: 24px;
+        padding-right: 24px;
         HorizontalLayout {
             alignment: center;
             SplashLogo { pulsing: root.state == "checking" || root.state == "browser" || root.state == "personal-browser"; leaving: root.done; }
         }
-        Text { text: "IronTeams"; color: Theme.fg; font-size: 28px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; }
-        if root.state == "checking": Text { text: "Signing in…"; color: Theme.fg-muted; horizontal-alignment: center; }
+        Text { text: "IronTeams"; color: Theme.fg; font-size: 28px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; accessible-role: none; }
+        if root.state == "checking": Text { text: @tr("Signing in…"); color: Theme.fg-muted; horizontal-alignment: center; }
         if root.state == "code": VerticalLayout {
             spacing: 12px;
-            Text { text: "Open this page and enter the code to sign in:"; color: Theme.fg-muted; horizontal-alignment: center; }
-            Text {
-                text: root.verify-url;
-                color: Theme.accent;
-                horizontal-alignment: center;
-                TouchArea { mouse-cursor: pointer; clicked => { root.open-url(root.verify-url); } }
+            Text { text: @tr("Open this page and enter the code to sign in:"); color: Theme.fg-muted; horizontal-alignment: center; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: center;
+                Text {
+                    text: root.verify-url;
+                    color: url-touch.has-hover ? Theme.accent-strong : Theme.accent;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                    max-width: root.column-w;
+                    url-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-url(root.verify-url); } }
+                }
             }
             HorizontalLayout {
                 alignment: center;
@@ -149,41 +192,50 @@ export component LoginView inherits Rectangle {
                     code-text := Text { text: root.user-code; color: Theme.fg; font-size: 28px * Theme.font-scale; font-weight: 700; letter-spacing: 4px; }
                 }
                 Rectangle {
-                    width: 90px;
+                    width: max(90px, copy-text.preferred-width + 32px);
                     height: 56px;
                     border-radius: 6px;
                     background: ct.has-hover ? Theme.accent : Theme.accent-strong;
-                    Text { text: "Copy"; color: Theme.on-accent; font-weight: 600; }
+                    accessible-role: button;
+                    accessible-label: copy-text.text;
+                    accessible-action-default => { root.copy-code(); }
+                    copy-text := Text { text: @tr("Copy"); color: Theme.on-accent; font-weight: 600; accessible-role: none; }
                     ct := TouchArea { mouse-cursor: pointer; clicked => { root.copy-code(); } }
                 }
             }
-            Text { text: "Waiting for you to finish signing in…"; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; }
+            Text { text: @tr("Waiting for you to finish signing in…"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; }
             // For an organization that refuses the device code.
-            Text {
-                text: "Sign in with the browser instead";
-                color: bt.has-hover ? Theme.accent-strong : Theme.accent;
-                font-size: 12px * Theme.font-scale;
-                horizontal-alignment: center;
-                bt := TouchArea { mouse-cursor: pointer; clicked => { root.sign-in-browser(); } }
+            HorizontalLayout {
+                alignment: center;
+                Text {
+                    text: @tr("Sign in with the browser instead");
+                    color: bt.has-hover ? Theme.accent-strong : Theme.accent;
+                    font-size: 12px * Theme.font-scale;
+                    horizontal-alignment: center;
+                    bt := TouchArea { mouse-cursor: pointer; clicked => { root.sign-in-browser(); } }
+                }
             }
             // Teams free has no device code: the personal account signs in in the browser.
-            if root.personal-link: Text {
-                text: @tr("Use a personal account (Teams free)");
-                color: pt.has-hover ? Theme.accent-strong : Theme.accent;
-                font-size: 12px * Theme.font-scale;
-                horizontal-alignment: center;
-                pt := TouchArea { mouse-cursor: pointer; clicked => { root.sign-in-personal(); } }
+            if root.personal-link: HorizontalLayout {
+                alignment: center;
+                Text {
+                    text: @tr("Use a personal account (Teams free)");
+                    color: pt.has-hover ? Theme.accent-strong : Theme.accent;
+                    font-size: 12px * Theme.font-scale;
+                    horizontal-alignment: center;
+                    pt := TouchArea { mouse-cursor: pointer; clicked => { root.sign-in-personal(); } }
+                }
             }
         }
         if root.state == "browser": VerticalLayout {
             spacing: 8px;
-            Text { text: "Finish signing in in the browser window that opened."; color: Theme.fg-muted; horizontal-alignment: center; }
-            Text { text: "IronTeams goes on by itself. Closing that window cancels the sign-in."; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; }
+            Text { text: @tr("Finish signing in in the browser window that opened."); color: Theme.fg-muted; horizontal-alignment: center; wrap: word-wrap; }
+            Text { text: @tr("IronTeams goes on by itself. Closing that window cancels the sign-in."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; wrap: word-wrap; }
         }
         // A personal (Teams free) account signs in in the browser, which comes back to IronTeams.
         if root.state == "personal-browser": VerticalLayout {
             spacing: 12px;
-            Text { text: "Sign in with your personal Microsoft account (Teams free) in the browser."; color: Theme.fg-muted; horizontal-alignment: center; wrap: word-wrap; }
+            Text { text: @tr("Sign in with your personal Microsoft account (Teams free) in the browser."); color: Theme.fg-muted; horizontal-alignment: center; wrap: word-wrap; }
             HorizontalLayout {
                 alignment: center;
                 Rectangle {
@@ -194,54 +246,95 @@ export component LoginView inherits Rectangle {
                     accessible-role: button;
                     accessible-label: open-text.text;
                     accessible-action-default => { root.open-url(root.verify-url); }
-                    open-text := Text { text: "Open the sign-in page again"; color: Theme.on-accent; font-weight: 600; }
+                    open-text := Text { text: @tr("Open the sign-in page again"); color: Theme.on-accent; font-weight: 600; accessible-role: none; }
                     ob := TouchArea { mouse-cursor: pointer; clicked => { root.open-url(root.verify-url); } }
                 }
             }
-            Text { text: "Waiting for the browser to come back to IronTeams…"; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; }
+            Text { text: @tr("Waiting for the browser to come back to IronTeams…"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; wrap: word-wrap; }
         }
-        if root.state == "error": VerticalLayout {
-            spacing: 12px;
-            Text {
-                text: root.personal-account ? @tr("This is a personal Microsoft account. Sign in to Teams (free) instead.") : root.error;
-                color: Theme.danger;
-                wrap: word-wrap;
-                horizontal-alignment: center;
-            }
-            HorizontalLayout {
-                alignment: center;
-                spacing: 8px;
-                if root.personal-account: Rectangle {
-                    width: 240px;
-                    height: 36px;
-                    border-radius: 6px;
-                    background: pb.has-hover ? Theme.accent : Theme.accent-strong;
-                    Text { text: @tr("Sign in with a Teams (free) account"); color: Theme.on-accent; }
-                    pb := TouchArea { mouse-cursor: pointer; clicked => { root.sign-in-personal(); } }
+        // A plain headline and sentence; what Microsoft returned (codes, trace ids) is only under
+        // "Show details", with a button that copies it for the IT administrator.
+        if root.state == "error": HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: root.column-w;
+                spacing: 12px;
+                Text {
+                    text: root.kind == "personal" ? @tr("This is a personal Microsoft account")
+                        : root.kind == "blocked-device" ? @tr("Your organization blocks signing in with a code")
+                        : root.kind == "blocked-browser" ? @tr("Your organization blocks this sign-in")
+                        : root.kind == "no-browser" ? @tr("No browser to sign in with")
+                        : root.kind == "closed" ? @tr("The sign-in window was closed")
+                        : @tr("We couldn't sign you in");
+                    color: Theme.fg;
+                    font-size: Theme.font-heading;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
                 }
-                Rectangle {
-                    width: 120px;
-                    height: 36px;
-                    border-radius: 6px;
-                    background: root.browser-first || root.personal-account ? Theme.surface : Theme.accent-strong;
-                    Text { text: "Try again"; color: root.browser-first || root.personal-account ? Theme.fg : Theme.on-accent; }
-                    TouchArea { mouse-cursor: pointer; clicked => { root.retry(); } }
+                Text {
+                    text: root.kind == "personal" ? @tr("Sign in to Teams (free) instead.")
+                        : root.kind == "blocked-device" ? @tr("Sign in with the browser instead. If that is refused too, ask your IT administrator and give them the details.")
+                        : root.kind == "blocked-browser" ? @tr("A security policy of your organization refuses it. Ask your IT administrator and give them the details.")
+                        : root.kind == "no-browser" ? @tr("Signing in with the browser needs Chrome, Edge or another Chromium browser. Install one, then try again.")
+                        : root.kind == "closed" ? @tr("Signing in did not finish. Try again when you are ready.")
+                        : @tr("Check your internet connection and try again. If it keeps failing, sign in with the browser.");
+                    color: Theme.fg-muted;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
                 }
-                Rectangle {
-                    width: 200px;
-                    height: 36px;
-                    border-radius: 6px;
-                    background: root.browser-first ? Theme.accent-strong : (bb.has-hover ? Theme.accent : Theme.surface);
-                    Text { text: "Sign in with the browser"; color: root.browser-first ? Theme.on-accent : Theme.fg; }
-                    bb := TouchArea { mouse-cursor: pointer; clicked => { root.sign-in-browser(); } }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    if root.personal-account: pb := LoginButton {
+                        label: @tr("Sign in with a Teams (free) account");
+                        main: true;
+                        clicked => { root.sign-in-personal(); }
+                    }
+                    LoginButton {
+                        label: @tr("Try again");
+                        main: !root.browser-first && !root.personal-account;
+                        clicked => { root.retry(); }
+                    }
+                    bb := LoginButton {
+                        label: @tr("Sign in with the browser");
+                        main: root.browser-first;
+                        clicked => { root.sign-in-browser(); }
+                    }
                 }
-                if root.report != "": Rectangle {
-                    width: 160px;
-                    height: 36px;
+                if root.details != "": HorizontalLayout {
+                    alignment: center;
+                    Text {
+                        text: root.details-open ? @tr("Hide details") : @tr("Show details");
+                        color: dt.has-hover ? Theme.accent-strong : Theme.accent;
+                        font-size: 12px * Theme.font-scale;
+                        accessible-role: button;
+                        accessible-action-default => { root.details-open = !root.details-open; }
+                        dt := TouchArea { mouse-cursor: pointer; clicked => { root.details-open = !root.details-open; } }
+                    }
+                }
+                if root.details != "" && root.details-open: Rectangle {
+                    background: Theme.surface;
                     border-radius: 6px;
-                    background: rt.has-hover ? Theme.accent : Theme.surface;
-                    Text { text: "Copy error details"; color: Theme.fg; }
-                    rt := TouchArea { mouse-cursor: pointer; clicked => { root.copy-report(); } }
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+                        Text {
+                            text: root.details;
+                            color: Theme.fg-muted;
+                            font-family: Theme.font-code;
+                            font-size: 11px * Theme.font-scale;
+                            wrap: word-wrap;
+                            horizontal-alignment: left;
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            rt := LoginButton {
+                                label: @tr("Copy details");
+                                clicked => { root.copy-report(); }
+                            }
+                        }
+                    }
                 }
             }
         }

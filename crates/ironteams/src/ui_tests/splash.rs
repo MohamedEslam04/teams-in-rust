@@ -144,3 +144,42 @@ fn a_personal_account_is_offered_up_front_and_after_the_work_refusal() {
     frames(100);
     assert_eq!(picked.get(), 2);
 }
+
+/// The error screen leads with a plain sentence; Microsoft's own text (codes, trace ids) is only
+/// under "Show details", whose "Copy details" button copies it.
+#[test]
+fn the_technical_error_is_behind_show_details() {
+    let app = new_window();
+    app.window().set_size(LogicalSize::new(900., 600.));
+    app.show().unwrap();
+    let copied = std::rc::Rc::new(std::cell::Cell::new(0));
+    let c = copied.clone();
+    app.on_copy_login_report(move || c.set(c.get() + 1));
+    app.set_login_error("Sign-in failed: auth: invalid_grant: AADSTS70018 Trace ID: 1111".into());
+    app.set_login_error_kind("".into());
+    app.set_login_state("error".into());
+    frames(600);
+    assert_eq!(
+        ElementHandle::find_by_element_id(&app, "LoginView::rt").count(),
+        0,
+        "the details start closed"
+    );
+    let toggle: Vec<_> = ElementHandle::find_by_element_id(&app, "LoginView::dt").collect();
+    assert_eq!(toggle.len(), 1, "Show details is offered");
+    toggle[0].mock_single_click(PointerEventButton::Left);
+    frames(100);
+    let copy: Vec<_> = ElementHandle::find_by_element_id(&app, "LoginView::rt").collect();
+    assert_eq!(copy.len(), 1, "the details offer Copy details");
+    copy[0].mock_single_click(PointerEventButton::Left);
+    frames(100);
+    assert_eq!(copied.get(), 1);
+
+    // No error text at all: nothing to show.
+    app.set_login_error("".into());
+    app.set_login_report("".into());
+    frames(100);
+    assert_eq!(
+        ElementHandle::find_by_element_id(&app, "LoginView::dt").count(),
+        0
+    );
+}

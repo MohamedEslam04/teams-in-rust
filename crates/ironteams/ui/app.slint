@@ -173,6 +173,9 @@ export component AppWindow inherits Window {
     in property <string> user-code;
     in property <string> verify-url;
     in property <string> login-error;
+    // Which plain sentence the sign-in error screen says (`LoginView.error-kind`); `login-error`
+    // is the technical text under "Show details".
+    in property <string> login-error-kind;
     // The copyable details of a sign-in blocked by policy; empty for other failures.
     in property <string> login-report;
     // The organization refused the device code: "Sign in with the browser" is the main button.
@@ -683,6 +686,7 @@ export component AppWindow inherits Window {
         user-code: root.user-code;
         verify-url: root.verify-url;
         error: root.login-error;
+        error-kind: root.login-error-kind;
         report: root.login-report;
         browser-first: root.login-browser-first;
         personal-account: root.login-personal-account;
