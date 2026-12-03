@@ -165,6 +165,7 @@ impl Engine {
         start_min: u32,
         channel_mode: bool,
         channels: Vec<String>,
+        channel: &str,
     ) {
         let categories = {
             let mut s = self.cal.lock();
@@ -175,6 +176,7 @@ impl Engine {
         let mut fields = FormFields::blank(date, start_min);
         if channel_mode {
             fields.teams_meeting = true;
+            fields.channel = channel.into();
         }
         self.ui.cal_close_all();
         self.ui.cal_form_open(FormOpen {
@@ -211,15 +213,10 @@ impl Engine {
             if self.is_offline() {
                 vec!["Design › General".to_string()]
             } else {
-                match self.client.snapshot().await {
-                    Ok(snap) => snap
-                        .teams
-                        .iter()
-                        .flat_map(|t| {
-                            t.channels
-                                .iter()
-                                .map(|c| format!("{} › {}", t.name, c.name))
-                        })
+                match self.client.teams_and_channels().await {
+                    Ok(teams) => meeting_channels(&teams)
+                        .into_iter()
+                        .map(|(label, _, _)| label)
                         .collect(),
                     Err(err) => {
                         tracing::warn!(%err, "could not list channels");
@@ -234,7 +231,7 @@ impl Engine {
         if !self.cal_form_current(ticket) {
             return;
         }
-        self.cal_open_blank(date, min, kind == "channel", channels);
+        self.cal_open_blank(date, min, kind == "channel", channels, "");
     }
 
     pub(super) async fn cal_submit(self: &Arc<Self>, fields: FormFields) {
@@ -246,7 +243,7 @@ impl Engine {
             }
         };
         let tz = forms::local_tz();
-        let new =
+        let mut new =
             match fields.to_new_event(&tz, body.as_ref().map(|(p, h)| (p.as_str(), h.as_str()))) {
                 Ok(n) => n,
                 Err(m) => {
@@ -262,6 +259,15 @@ impl Engine {
             }
             self.ui.cal_form_close();
             return;
+        }
+        if editing_id.is_none() && !fields.channel.is_empty() {
+            match self.resolve_channel(&fields.channel).await {
+                Ok(c) => new.channel = Some(c),
+                Err(m) => {
+                    self.ui.cal_form_error(m);
+                    return;
+                }
+            }
         }
         let saved = match &editing_id {
             Some(id) => update_event(&self.client, id, &new).await,
@@ -280,6 +286,32 @@ impl Engine {
                     .cal_form_error(format!("Couldn't save the event: {}", friendly(&err)));
             }
         }
+    }
+
+    /// The ids a channel meeting needs for the `Team › Channel` the form shows: the channel's
+    /// thread, its team's group and the team's mailbox, which the meeting invites.
+    async fn resolve_channel(&self, label: &str) -> Result<::calendar::ChannelMeeting, String> {
+        let teams = self
+            .client
+            .teams_and_channels()
+            .await
+            .map_err(|e| format!("Couldn't read your teams: {}", friendly(&e)))?;
+        let (_, team, channel) = meeting_channels(&teams)
+            .into_iter()
+            .find(|(l, _, _)| l == label)
+            .ok_or("That channel is not in your teams any more, or a meeting cannot be held in it. Private and shared channels are not supported yet.")?;
+        let mailbox = self
+            .client
+            .group_mail(&team.group_id)
+            .await
+            .map_err(|e| format!("Couldn't find the team's mailbox: {}", friendly(&e)))?;
+        Ok(::calendar::ChannelMeeting {
+            channel_id: channel.id.clone(),
+            group_id: team.group_id.clone(),
+            mailbox,
+            channel_name: channel.name.clone(),
+            team_name: team.name.clone(),
+        })
     }
 
     pub(super) async fn cal_sched(self: &Arc<Self>, req: SchedReq) {
@@ -384,5 +416,111 @@ impl Engine {
             }
             Err(err) => tracing::warn!(%err, "find meeting times failed"),
         }
+    }
+}
+
+/// The channels a meeting can be held in, as `(Team › Channel, team, channel)`: standard
+/// channels of live teams that have a group of ours. A private or shared channel's mailbox is
+/// not looked up yet, and a team from another organization has no group here.
+fn meeting_channels(
+    teams: &[teams_proto::teams::TeamEntry],
+) -> Vec<(
+    String,
+    &teams_proto::teams::TeamEntry,
+    &teams_proto::teams::ChannelEntry,
+)> {
+    use teams_proto::teams::ChannelKind;
+    teams
+        .iter()
+        .filter(|t| !t.is_deleted && !t.is_archived && !t.group_id.is_empty())
+        .flat_map(|t| {
+            t.channels
+                .iter()
+                .filter(|c| !c.is_deleted && !c.is_archived && c.kind == ChannelKind::Standard)
+                .map(move |c| (format!("{} › {}", t.name, c.name), t, c))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod meeting_channel_tests {
+    use super::*;
+    use teams_proto::teams::{Access, ChannelEntry, ChannelKind, Role, TeamEntry};
+
+    fn channel(id: &str, name: &str, kind: ChannelKind) -> ChannelEntry {
+        ChannelEntry {
+            id: id.into(),
+            name: name.into(),
+            kind,
+            is_general: false,
+            is_shown: true,
+            is_pinned: false,
+            is_muted: false,
+            is_archived: false,
+            is_deleted: false,
+            is_member: true,
+            is_moderator: false,
+            role: Role::Member,
+            created_ms: 0,
+        }
+    }
+
+    fn team(id: &str, group: &str, name: &str, channels: Vec<ChannelEntry>) -> TeamEntry {
+        TeamEntry {
+            id: id.into(),
+            group_id: group.into(),
+            name: name.into(),
+            description: String::new(),
+            access: Access::Private,
+            is_org_wide: false,
+            is_shown: true,
+            is_collapsed: false,
+            is_archived: false,
+            is_deleted: false,
+            role: Role::Member,
+            member_count: 3,
+            owner_count: 1,
+            email: String::new(),
+            channels,
+        }
+    }
+
+    #[test]
+    fn a_meeting_can_be_held_in_a_standard_channel_of_a_live_team_with_a_group() {
+        let mut gone = channel("c3", "Old", ChannelKind::Standard);
+        gone.is_deleted = true;
+        let mut archived = team(
+            "t2",
+            "g-2",
+            "Archive",
+            vec![channel("c4", "Notes", ChannelKind::Standard)],
+        );
+        archived.is_archived = true;
+        let teams = vec![
+            team(
+                "t1",
+                "g-1",
+                "Design",
+                vec![
+                    channel("t1", "General", ChannelKind::Standard),
+                    channel("c2", "Secret", ChannelKind::Private),
+                    channel("c5", "Partner", ChannelKind::Shared),
+                    gone,
+                ],
+            ),
+            archived,
+            // A team from another organization: no group of ours.
+            team(
+                "t3",
+                "",
+                "Host",
+                vec![channel("c6", "Shared in", ChannelKind::Standard)],
+            ),
+        ];
+        let labels: Vec<String> = meeting_channels(&teams)
+            .into_iter()
+            .map(|(l, _, _)| l)
+            .collect();
+        assert_eq!(labels, ["Design › General"]);
     }
 }

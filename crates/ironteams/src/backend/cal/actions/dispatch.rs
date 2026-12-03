@@ -294,7 +294,7 @@ impl Engine {
                 }
             }
             CalCmd::New(kind) => self.cal_new(&kind).await,
-            CalCmd::NewAt(date, min) => self.cal_open_blank(date, min, false, vec![]),
+            CalCmd::NewAt(date, min) => self.cal_open_blank(date, min, false, vec![], ""),
             CalCmd::Submit(fields) => self.cal_submit(*fields).await,
             CalCmd::Sched(req) => self.cal_sched(req).await,
             CalCmd::Rooms => self.cal_room_lists().await,
@@ -344,6 +344,7 @@ impl Engine {
             CalCmd::ExportIcs => self.cal_print(true).await,
             CalCmd::WorkLocation { day, loc } => self.cal_work_location(&day, &loc).await,
             CalCmd::ScheduleFromChat(chat, title) => self.cal_from_chat(&chat, &title).await,
+            CalCmd::MeetNowInChannel(channel) => self.cal_meet_now_in_channel(&channel).await,
             // Navigation, filters and saved views are handled by `calendar_cmd`.
             _ => {}
         }

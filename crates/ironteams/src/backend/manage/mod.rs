@@ -422,6 +422,16 @@ impl Engine {
         self.ui.teams_store(d);
     }
 
+    /// `Team › Channel` for a channel of the list: how the calendar's channel meeting form names
+    /// a channel.
+    pub(crate) fn channel_label(&self, channel_id: &str) -> Option<String> {
+        self.manage_state(|s| {
+            s.page
+                .channel(channel_id)
+                .map(|(t, c)| format!("{} › {}", t.name, c.name))
+        })
+    }
+
     /// Hidden teams and channels, for the sidebar list.
     pub(super) fn hidden_ids(&self) -> std::collections::HashSet<String> {
         self.manage_state(|s| s.page.hidden_ids())

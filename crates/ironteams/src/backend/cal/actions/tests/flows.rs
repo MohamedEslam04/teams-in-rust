@@ -349,6 +349,59 @@ fn schedule_a_meeting_from_a_chat_opens_the_form_with_the_other_member() {
 }
 
 #[test]
+fn schedule_a_meeting_from_a_channel_opens_the_channel_meeting_form_for_that_channel() {
+    use teams_proto::teams::{Access, ChannelEntry, ChannelKind, Role, TeamEntry};
+    let r = Rig::new();
+    r.engine.manage_set_entries(vec![TeamEntry {
+        id: "19:t@thread.tacv2".into(),
+        group_id: "g-1".into(),
+        name: "Design".into(),
+        description: String::new(),
+        access: Access::Private,
+        is_org_wide: false,
+        is_shown: true,
+        is_collapsed: false,
+        is_archived: false,
+        is_deleted: false,
+        role: Role::Member,
+        member_count: 3,
+        owner_count: 1,
+        email: String::new(),
+        channels: vec![ChannelEntry {
+            id: "19:c@thread.tacv2".into(),
+            name: "Roadmap".into(),
+            kind: ChannelKind::Standard,
+            is_general: false,
+            is_shown: true,
+            is_pinned: false,
+            is_muted: false,
+            is_archived: false,
+            is_deleted: false,
+            is_member: true,
+            is_moderator: false,
+            role: Role::Member,
+            created_ms: 0,
+        }],
+    }]);
+    r.app.set_view("chat".into());
+    r.run(CalCmd::ScheduleFromChat(
+        "19:c@thread.tacv2".into(),
+        "Roadmap".into(),
+    ));
+    assert_eq!(r.app.get_view(), "calendar");
+    let g = r.app.global::<CalForm>();
+    assert!(g.get_open());
+    assert!(g.get_channel_mode());
+    assert_eq!(g.get_channel(), "Design › Roadmap");
+    assert!(g.get_teams_meeting());
+    assert_eq!(
+        g.get_required(),
+        "",
+        "the team is invited, not chat members"
+    );
+}
+
+#[test]
 fn the_scheduler_and_rooms_answer_offline_with_a_note_not_an_error() {
     let r = Rig::new();
     r.run(CalCmd::New("event".into()));

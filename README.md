@@ -132,7 +132,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
 - **Teams and channels:** posts as full-width cards (a title, headings, bullet and numbered lists,
   each line in its own direction) with replies, announcements, follow thread, channel files,
   plus a management page: discover and join, channels, members, tags, email address, notifications,
-  and for team owners the people waiting to join (accept or decline; not yet tried live).
+  and for team owners the people waiting to join (accept or decline; not yet tried live). A channel's
+  Meet now starts a meeting and posts its link in the channel; Schedule a meeting there makes a channel
+  meeting that invites the team (both not yet tried live).
 - **Calendar:** day, week and month views, event peek and full view, the event form with
   recurrence, the scheduling assistant, rooms, proposals, filters, share and print. The peek's
   Meeting options (organizer) is a native dialog: who bypasses the lobby, who can present,

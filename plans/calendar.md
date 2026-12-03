@@ -227,11 +227,17 @@ are the same as in `plans/chat.md`.
     400) and `$orderby` with that filter is refused (`InefficientFilter`). Live, read-only: `kelma-cli
     calendar proposals` runs both reads (HTTP 200); the mailbox holds no proposals, so parsing is checked
     by fixtures only.
-- [ ] **C2.6 Event types.** BLOCKED: the channel meeting endpoint is not discovered (a channel is only written into the location; finding it needs a real channel meeting). Impact 3, effort 3.
+- [ ] **C2.6 Event types.** UNVERIFIED LIVE: channel meetings are built from what the web client does (2026-12-03: an ordinary event that invites the team's mailbox and carries the channel in extended properties); no channel meeting has been made live yet. Impact 3, effort 3.
   - **What.** The New ▾ menu offers Event and Channel meeting. Webinar, Town hall, Virtual appointment and Live event open in the web (Graph `VirtualEvent.*` needs admin consent).
   - **Status.** Built: the New event ▾ menu lists all six; Event and Channel meeting open the form (channel
-    meetings pick a team and channel, but the channel is only written into the location because the endpoint
-    is not discovered), the other four open the Teams calendar in the browser.
+    meetings pick a standard channel; saving one invites the team's mailbox and sets the channel's extended
+    properties, see `docs/protocol.md` "Channel meetings"), the other four open the Teams calendar in the browser.
+    A channel header's "Schedule a meeting" opens that form for the channel, and its "Meet now" creates a
+    meeting, posts the join link in the channel and opens the pre-join screen. Tests:
+    `new_event::tests::a_channel_meeting_invites_the_team_mailbox_and_records_the_channel`,
+    `flows::schedule_a_meeting_from_a_channel_opens_the_channel_meeting_form_for_that_channel`,
+    `meeting_channel_tests`, `channel_post_tests`. Private and shared channels are not offered (their mailbox
+    is looked up through the Outlook Speedway service in the web client, not wired).
 
 ## Phase C3: around the calendar
 

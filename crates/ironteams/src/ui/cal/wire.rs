@@ -275,6 +275,12 @@ pub fn wire(window: &AppWindow, tx: UnboundedSender<Cmd>) {
         });
     }
     {
+        let tx = tx.clone();
+        window.on_channel_meet_now(move |channel| {
+            let _ = tx.send(Cmd::Calendar(CalCmd::MeetNowInChannel(channel.into())));
+        });
+    }
+    {
         let weak = window.as_weak();
         window.on_schedule_meeting(move |chat| {
             let title = weak

@@ -468,6 +468,8 @@ export component AppWindow inherits Window {
     callback discard-send(string);
     // The chat header's "Schedule a meeting": opens the calendar's new-event form with the chat's members.
     callback schedule-meeting(string);
+    // A channel header's "Meet now": starts a meeting and posts its link in the channel (the channel id).
+    callback channel-meet-now(string);
     // Meet now from anywhere: the calendar's prompt, with an optional meeting title.
     function meet-now(title: string) {
         root.view = "calendar";
@@ -862,6 +864,7 @@ export component AppWindow inherits Window {
                                     header-glyph: root.header-glyph;
                                     mark-chat-unread(a0) => { root.mark-chat-unread(a0); }
                                     meet-now(a0) => { root.meet-now(a0); }
+                                    channel-meet-now(a0) => { root.channel-meet-now(a0); }
                                     pane-list <=> root.pane-list;
                                     rename-text <=> root.rename-text;
                                     renaming <=> root.renaming;
