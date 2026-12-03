@@ -3252,3 +3252,9 @@ msgstr "التسجيل تلقائيًا"
 
 msgid "Saving..."
 msgstr "جارٍ الحفظ..."
+
+msgid "Dial pad"
+msgstr "لوحة الاتصال"
+
+msgid "Hide dial pad"
+msgstr "إخفاء لوحة الاتصال"
