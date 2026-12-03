@@ -977,6 +977,7 @@ export component ProfileMenu inherits Rectangle {
                     a11y-label: @tr("Reset status on");
                     show-time: false;
                     steppers: false;
+                    compact: true;
                     date: DatePick.date-of(SettingsStore.status-custom) != "" ? DatePick.date-of(SettingsStore.status-custom) : DatePick.today();
                     min-date: DatePick.today();
                     changed(d, t) => { SettingsStore.status-custom = d + " " + status-time.time; }

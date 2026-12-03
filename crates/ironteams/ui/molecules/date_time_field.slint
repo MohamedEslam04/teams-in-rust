@@ -83,8 +83,9 @@ export component DateTimeField inherits VerticalLayout {
     // After a pick: the new day and time.
     callback changed(string, string);
     property <bool> cal-open: false;
-    // A day cell of the calendar: smaller in a narrow place.
-    property <length> cell: max(26px, min(34px, (root.width - 16px) / 7));
+    // A narrow place (a flyout): a smaller month calendar.
+    in property <bool> compact: false;
+    property <length> cell: root.compact ? 27px : 34px;
     property <bool> times-open: false;
     property <int> cal-month: DatePick.month-of(root.date);
     property <string> time-error;

@@ -113,8 +113,8 @@ export component PersonPicker inherits VerticalLayout {
     property <bool> mine: PersonPickStore.box == root.box && PersonPickStore.query == input.text && input.text != "";
     property <bool> show-list: root.mine && input.has-focus;
     // Chips sit in a grid inside the box: as many columns as fit at 180px or more.
-    property <int> cols: max(1, Math.floor((box.width - 12px + 6px) / 186px));
-    property <length> chip-w: (box.width - 12px - (root.cols - 1) * 6px) / root.cols;
+    property <int> cols: max(1, Math.floor((frame.width - 12px + 6px) / 186px));
+    property <length> chip-w: (frame.width - 12px - (root.cols - 1) * 6px) / root.cols;
     property <int> chip-rows: Math.ceil(root.people.length / root.cols);
     property <length> chips-h: root.chip-rows * 32px;
     property <bool> full: !root.multiple && root.people.length > 0;
@@ -164,7 +164,7 @@ export component PersonPicker inherits VerticalLayout {
         overflow: elide;
         accessible-role: none;
     }
-    box := Rectangle {
+    frame := Rectangle {
         min-width: 160px;
         height: (root.full ? 6px : 32px) + root.chips-h;
         border-radius: 4px;
