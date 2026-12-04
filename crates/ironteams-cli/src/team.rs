@@ -7,6 +7,8 @@ use anyhow::{Context, Result, bail};
 use reqwest::Method;
 use serde_json::{Value, json};
 use teams_proto::Client;
+use teams_proto::drift::shape::Printer;
+use teams_proto::endpoints::Endpoint;
 use teams_proto::tags::Tag;
 use teams_proto::teams::{self as t, Access, ChannelKind, Moderation, Role, TeamRef};
 
@@ -41,31 +43,19 @@ fn shape(v: &Value, indent: usize, key: &str) {
         "errorCode",
         "code",
     ];
-    let pad = " ".repeat(indent);
-    match v {
-        Value::Object(m) => {
-            println!("{pad}{key}: object({})", m.len());
-            for (k, x) in m {
-                shape(x, indent + 2, k);
-            }
-        }
-        Value::Array(a) => {
-            println!("{pad}{key}: array({})", a.len());
-            if let Some(f) = a.first() {
-                shape(f, indent + 2, "[0]");
-            }
-        }
-        Value::String(s)
-            if SAFE.contains(&key)
-                || compat::var("IRONTEAMS_SHOW").is_ok_and(|w| w.split(',').any(|k| k == key)) =>
-        {
-            println!("{pad}{key}: {s:?}")
-        }
-        Value::String(s) => println!("{pad}{key}: string({})", s.len()),
-        Value::Number(n) => println!("{pad}{key}: {n}"),
-        Value::Bool(b) => println!("{pad}{key}: {b}"),
-        Value::Null => println!("{pad}{key}: null"),
-    }
+    let show = compat::var("IRONTEAMS_SHOW").ok();
+    let keep = |k: &str| {
+        SAFE.contains(&k)
+            || show
+                .as_deref()
+                .is_some_and(|w| w.split(',').any(|s| s == k))
+    };
+    let printer = Printer {
+        keep: &keep,
+        items: 1,
+        url_host: None,
+    };
+    print!("{}", printer.text(v, key, indent));
 }
 
 fn sandbox_file() -> Result<String> {
@@ -237,13 +227,19 @@ async fn probe(client: &Client, which: &str, path: &str) -> Result<()> {
     let v = match which {
         "mt" => {
             let url = format!("{}{path}", client.middle_tier().await);
-            client.json("probe", Method::GET, &url, None).await?
+            client
+                .json(Endpoint::Probe("probe"), Method::GET, &url, None)
+                .await?
         }
-        "csa" => client.json("probe", Method::GET, &path, None).await?,
+        "csa" => {
+            client
+                .json(Endpoint::Probe("probe"), Method::GET, &path, None)
+                .await?
+        }
         "graph" => {
             client
                 .json_as(
-                    "probe",
+                    Endpoint::Graph("probe"),
                     &teams_proto::broker::Audience::Graph,
                     Method::GET,
                     &path,
@@ -254,7 +250,7 @@ async fn probe(client: &Client, which: &str, path: &str) -> Result<()> {
         "yammer" => {
             client
                 .json_as(
-                    "probe",
+                    Endpoint::Probe("probe"),
                     &teams_proto::broker::Audience::Yammer,
                     Method::GET,
                     &path,

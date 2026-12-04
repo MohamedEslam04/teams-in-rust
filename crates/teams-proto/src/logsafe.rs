@@ -212,6 +212,45 @@ fn strip_queries(text: &str) -> String {
     out
 }
 
+/// Whether an object key is an id rather than a field name, so a response shape must not keep it
+/// (`drift::shape` merges such keys into `<key>`): an MRI (`8:`, `19:`, `28:`, `48:` prefixes),
+/// a GUID (with or without braces), an email address, a key longer than 24 characters that
+/// contains a digit (the token rule of [`text`], which masks runs of 24 or more), or a number of
+/// 6 digits or more (a message id or a time stamp used as a key).
+pub fn is_id_like_key(key: &str) -> bool {
+    const MRI_PREFIXES: [&str; 4] = ["8:", "19:", "28:", "48:"];
+    MRI_PREFIXES.iter().any(|p| key.starts_with(p))
+        || is_guid(key)
+        || is_email(key)
+        || (key.chars().count() > 24 && key.bytes().any(|b| b.is_ascii_digit()))
+        || (key.len() >= 6 && key.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `8-4-4-4-12` hex digits, optionally in braces.
+fn is_guid(s: &str) -> bool {
+    let s = s
+        .strip_prefix('{')
+        .and_then(|s| s.strip_suffix('}'))
+        .unwrap_or(s);
+    let mut groups = s.split('-');
+    [8, 4, 4, 4, 12].iter().all(|&n| {
+        groups
+            .next()
+            .is_some_and(|g| g.len() == n && g.bytes().all(|b| b.is_ascii_hexdigit()))
+    }) && groups.next().is_none()
+}
+
+/// `name@domain.tld`: something before the `@` and a dot inside the part after it.
+fn is_email(s: &str) -> bool {
+    s.split_once('@').is_some_and(|(local, domain)| {
+        !local.is_empty()
+            && !domain.contains('@')
+            && domain
+                .split_once('.')
+                .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty())
+    })
+}
+
 fn is_secret_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '_')
 }
@@ -430,5 +469,50 @@ mod tests {
         assert!(is_service_host("gateway-eu.az.relay.teams.cloud.microsoft"));
         assert!(!is_service_host("evilmicrosoft.com"));
         assert!(!is_service_host("example.org"));
+    }
+
+    #[test]
+    fn ids_used_as_keys_are_recognised() {
+        for id in [
+            "8:orgid:2f0d4b7e-8a7c-4c1e-9d1a-3b5c6d7e8f90",
+            "19:abc123@thread.v2",
+            "19:meeting_xyz@thread.v2",
+            "28:integration:bot",
+            "48:notes",
+            "2f0d4b7e-8a7c-4c1e-9d1a-3b5c6d7e8f90",
+            "{2F0D4B7E-8A7C-4C1E-9D1A-3B5C6D7E8F90}",
+            "ada@contoso.com",
+            "AAMkAGI2TG93AAA1234567890abcdef",
+            "1732900000000",
+            "123456",
+        ] {
+            assert!(is_id_like_key(id), "{id:?} should be id-like");
+        }
+    }
+
+    #[test]
+    fn field_names_are_not_ids() {
+        for name in [
+            "id",
+            "lastMessage",
+            "conversations",
+            "@odata.nextLink",
+            "@odata.type",
+            "_metadata",
+            "x-ms-version",
+            "threadProperties",
+            "consumptionhorizon",
+            "isEmailNotificationEnabled",
+            "v2",
+            "12345",
+            "8",
+            "48",
+            "2f0d4b7e-8a7c-4c1e-9d1a",
+            "user@",
+            "@contoso.com",
+            "a@b",
+        ] {
+            assert!(!is_id_like_key(name), "{name:?} should not be id-like");
+        }
     }
 }

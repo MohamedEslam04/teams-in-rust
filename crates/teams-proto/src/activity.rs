@@ -2,6 +2,7 @@
 
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use crate::time::{now_ms, parse_iso_ms};
 use reqwest::Method;
@@ -216,22 +217,18 @@ impl Client {
         )
     }
 
-    async fn system_feed(
-        &self,
-        context: &'static str,
-        conv: &str,
-        page_size: u32,
-    ) -> Result<Value> {
+    async fn system_feed(&self, conv: &str, page_size: u32) -> Result<Value> {
         let url = format!(
             "{}/messages?view=msnp24Equivalent|supportsMessageProperties&pageSize={page_size}&startTime=1",
             self.system_conv_url(conv).await
         );
-        self.json(context, Method::GET, &url, None).await
+        self.json(Endpoint::MessageList, Method::GET, &url, None)
+            .await
     }
 
     /// Reads the newest `page_size` Activity items, newest first.
     pub async fn activity(&self, page_size: u32) -> Result<Vec<ActivityItem>> {
-        let v = self.system_feed("activity", FEED, page_size).await?;
+        let v = self.system_feed(FEED, page_size).await?;
         Ok(parse_activity(&v))
     }
 
@@ -239,14 +236,14 @@ impl Client {
     pub async fn activity_read_horizon(&self) -> Result<i64> {
         let url = format!("{}?view=msnp24Equivalent", self.system_conv_url(FEED).await);
         let v = self
-            .json("activity_read_horizon", Method::GET, &url, None)
+            .json(Endpoint::ConversationGet, Method::GET, &url, None)
             .await?;
         Ok(feed_read_horizon_ms(&v))
     }
 
     /// Reads the `48:mentions` system conversation, parsed as activity rows where it has them.
     pub async fn mentions(&self, page_size: u32) -> Result<Vec<ActivityItem>> {
-        let v = self.system_feed("mentions", MENTIONS, page_size).await?;
+        let v = self.system_feed(MENTIONS, page_size).await?;
         Ok(parse_activity(&v))
     }
 
@@ -257,7 +254,7 @@ impl Client {
             self.system_conv_url(FEED).await
         );
         self.json(
-            "mark_activity_read",
+            Endpoint::MessageSetProperty,
             Method::PUT,
             &url,
             Some(&mark_read_body(read)),
@@ -273,13 +270,23 @@ impl Client {
         let now = now_ms();
         let url = format!("{base}/properties?name=consumptionHorizonBookmark");
         let body = json!({ "consumptionHorizonBookmark": all_read_horizon(now) });
-        self.json("mark_all_activity_read", Method::PUT, &url, Some(&body))
-            .await?;
+        self.json(
+            Endpoint::ConversationSetProperty,
+            Method::PUT,
+            &url,
+            Some(&body),
+        )
+        .await?;
         let url = format!("{base}/properties?name=consumptionhorizon");
         let body = json!({ "consumptionhorizon": all_read_horizon(now) });
-        self.json("mark_all_activity_read", Method::PUT, &url, Some(&body))
-            .await
-            .map(|_| ())
+        self.json(
+            Endpoint::ConversationSetProperty,
+            Method::PUT,
+            &url,
+            Some(&body),
+        )
+        .await
+        .map(|_| ())
     }
 }
 

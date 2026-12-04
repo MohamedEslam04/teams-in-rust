@@ -1,0 +1,1 @@
+- [ ] If you changed a parser for an endpoint with a baseline, did you update its `reads` in `crates/teams-proto/src/endpoints.rs`?

@@ -3,6 +3,8 @@
 use anyhow::{Context, Result, bail};
 use onedrive::{DocKind, DriveItem, ItemRef};
 use teams_proto::Client;
+use teams_proto::drift::shape::Printer;
+use teams_proto::endpoints::Endpoint;
 
 fn when(ms: i64) -> String {
     let days = ms.div_euclid(86_400_000);
@@ -55,27 +57,13 @@ fn url_host(s: &str) -> Option<String> {
 /// key is an enum in [`SHAPE_KEEP`], URLs their host, numbers `<num>`, and arrays show their
 /// first `n` elements followed by `<N items>`. For protocol discovery without printing tenant data.
 fn shape(v: &serde_json::Value, n: usize) -> serde_json::Value {
-    use serde_json::Value;
-    fn walk(v: &Value, key: &str, n: usize) -> Value {
-        match v {
-            Value::String(s) if SHAPE_KEEP.contains(&key) => Value::String(s.clone()),
-            Value::String(s) => Value::String(match url_host(s) {
-                Some(h) => format!("<url {h}>"),
-                None => format!("<str {}>", s.chars().count()),
-            }),
-            Value::Number(_) => Value::String("<num>".into()),
-            Value::Array(a) => {
-                let mut out: Vec<Value> = a.iter().take(n).map(|x| walk(x, key, n)).collect();
-                out.push(Value::String(format!("<{} items>", a.len())));
-                Value::Array(out)
-            }
-            Value::Object(o) => {
-                Value::Object(o.iter().map(|(k, x)| (k.clone(), walk(x, k, n))).collect())
-            }
-            other => other.clone(),
-        }
-    }
-    walk(v, "", n)
+    let keep = |k: &str| SHAPE_KEEP.contains(&k);
+    let printer = Printer {
+        keep: &keep,
+        items: n,
+        url_host: Some(&url_host),
+    };
+    printer.value(v)
 }
 
 /// What `drive new` makes.
@@ -296,7 +284,7 @@ pub async fn run(client: &Client, args: &[String]) -> Result<()> {
             // The Documents library of every joined team (Quick access).
             let teams = client
                 .json_as(
-                    "teams",
+                    Endpoint::Graph("teams"),
                     &teams_proto::broker::Audience::Graph,
                     reqwest::Method::GET,
                     "https://graph.microsoft.com/v1.0/me/joinedTeams?$select=id",
@@ -351,7 +339,7 @@ pub async fn run(client: &Client, args: &[String]) -> Result<()> {
             let body = onedrive::browse::search_body(&q, 0, 5, true);
             let v = client
                 .json_as(
-                    "search",
+                    Endpoint::Graph("search"),
                     &teams_proto::broker::Audience::Graph,
                     reqwest::Method::POST,
                     &format!("{}/search/query", onedrive::api::GRAPH),

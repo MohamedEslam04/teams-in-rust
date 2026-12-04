@@ -8,6 +8,7 @@
 use crate::broker::Audience;
 use crate::client::Client;
 use crate::client_info::TEAMS_ORIGIN;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::mt::{Profile, parse_profiles};
 use base64::Engine;
@@ -211,7 +212,7 @@ impl Client {
         );
         let v = self
             .json(
-                "people search",
+                Endpoint::PeopleSearchMt,
                 Method::POST,
                 &url,
                 Some(&Value::from(query)),

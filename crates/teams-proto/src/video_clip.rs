@@ -17,6 +17,7 @@
 use crate::ams::AMS_VIEW_HOST;
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use crate::mentions::outgoing_body;
 use reqwest::Method;
@@ -253,7 +254,7 @@ impl Client {
             display_name,
             client_message_id,
         );
-        self.json("send_video_clip", Method::POST, &url, Some(&body))
+        self.json(Endpoint::MessageSend, Method::POST, &url, Some(&body))
             .await
             .map(|_| ())
     }

@@ -5,6 +5,7 @@
 //! `update_item_request`); it never deletes one.
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use crate::graph::{Write, graph_url, ms_of, str_of, values};
 use crate::time::parse_date_input;
@@ -245,7 +246,7 @@ impl Client {
             // A team without a site answers an error; skip it rather than fail the list.
             let Ok(v) = self
                 .json_as(
-                    "team site",
+                    Endpoint::Graph("team site"),
                     &crate::broker::Audience::Graph,
                     reqwest::Method::GET,
                     &url,

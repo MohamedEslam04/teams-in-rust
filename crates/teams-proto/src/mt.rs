@@ -1,6 +1,7 @@
 //! Middle tier: user profiles and avatars.
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -83,7 +84,12 @@ impl Client {
                 "{mt}/beta/users/fetchShortProfile?isMailAddress=false&enableGuest=true&includeIBBarredUsers=true&skypeTeamsInfo=true&includeBots=true"
             );
             let v = self
-                .json("profiles", Method::POST, &url, Some(&json!(chunk)))
+                .json(
+                    Endpoint::ProfileFetchShort,
+                    Method::POST,
+                    &url,
+                    Some(&json!(chunk)),
+                )
                 .await?;
             out.extend(parse_profiles(&v));
         }

@@ -16,6 +16,7 @@
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
 use crate::delivery::{Delivery, apply_delivery};
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use crate::mentions::{Mention, outgoing_body};
 use reqwest::Method;
@@ -163,7 +164,7 @@ impl Client {
             qtd_msgs,
             delivery,
         );
-        self.json("send", Method::POST, &url, Some(&body))
+        self.json(Endpoint::MessageSend, Method::POST, &url, Some(&body))
             .await
             .map(|_| ())
     }

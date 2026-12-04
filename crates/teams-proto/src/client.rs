@@ -7,6 +7,7 @@ use crate::client_info::{
     AUTHORITY, CLIENT_ID, RESOURCE_CSA, RESOURCE_GRAPH, RESOURCE_PRESENCE, RESOURCE_SPACES,
     USER_AGENT, scope_for,
 };
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::http::{
     Backend, Tokens, backend_of, backend_of_personal, headers_for, headers_for_personal,
@@ -820,10 +821,11 @@ impl Client {
         unreachable!("loop returns on second attempt")
     }
 
-    /// [`Client::request_as`] that parses a JSON response; non-2xx statuses become errors.
+    /// [`Client::request_as`] that parses a JSON response; non-2xx statuses become errors. A
+    /// parsed 2xx answer is handed to [`crate::drift::observe`].
     pub async fn json_as(
         &self,
-        context: &'static str,
+        endpoint: Endpoint,
         aud: &Audience,
         method: Method,
         url: &str,
@@ -834,12 +836,14 @@ impl Client {
         let text = String::from_utf8_lossy(&r.body).into_owned();
         if !(200..300).contains(&r.status) {
             let wait = retry_after_header(&r.headers);
-            return Err(Error::status_retry(context, r.status, &text, wait));
+            return Err(Error::status_retry(endpoint.label(), r.status, &text, wait));
         }
         if text.trim().is_empty() {
             Ok(Value::Null)
         } else {
-            Ok(serde_json::from_str(&text)?)
+            let value: Value = serde_json::from_str(&text)?;
+            crate::drift::observe(endpoint, &value);
+            Ok(value)
         }
     }
 
@@ -1017,10 +1021,11 @@ impl Client {
         }
     }
 
-    /// Sends a request and parses a JSON response; non-2xx statuses become errors.
+    /// Sends a request and parses a JSON response; non-2xx statuses become errors. A parsed 2xx
+    /// answer is handed to [`crate::drift::observe`].
     pub async fn json(
         &self,
-        context: &'static str,
+        endpoint: Endpoint,
         method: Method,
         url: &str,
         body: Option<&Value>,
@@ -1028,7 +1033,7 @@ impl Client {
         let a = self.request_answer(method, url, body, &[]).await?;
         if !(200..300).contains(&a.status) {
             return Err(Error::status_retry(
-                context,
+                endpoint.label(),
                 a.status,
                 &a.text,
                 a.retry_after,
@@ -1038,7 +1043,9 @@ impl Client {
         if text.trim().is_empty() {
             Ok(Value::Null)
         } else {
-            Ok(serde_json::from_str(&text)?)
+            let value: Value = serde_json::from_str(&text)?;
+            crate::drift::observe(endpoint, &value);
+            Ok(value)
         }
     }
 

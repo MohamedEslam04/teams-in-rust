@@ -6,6 +6,7 @@ use crate::broker::Audience;
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
 use crate::client_info::TEAMS_ORIGIN;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::model::split_thread;
 use crate::people::{anchor_mailbox, oid_of_mri};
@@ -193,7 +194,7 @@ impl Client {
             self.conversation_url(FOLLOWED).await
         );
         let v = self
-            .json("followed threads", Method::GET, &url, None)
+            .json(Endpoint::MessageList, Method::GET, &url, None)
             .await?;
         Ok(parse_followed(&v))
     }
@@ -211,7 +212,7 @@ impl Client {
             self.conversation_url(channel_id).await
         );
         self.json(
-            "follow thread",
+            Endpoint::MessageSetProperty,
             Method::PUT,
             &url,
             Some(&follow_body(follow)),

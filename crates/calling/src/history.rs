@@ -22,6 +22,7 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::future::Future;
 use teams_proto::Client;
+use teams_proto::endpoints::Endpoint;
 use teams_proto::time::parse_iso_ms;
 
 const CALL_LOG_THREAD: &str = "48:calllogs";
@@ -259,7 +260,7 @@ pub async fn call_history(client: &Client, limit: usize) -> Result<Vec<CallRecor
     let first = call_log_url(&client.chat_service().await);
     collect_history(first, limit, |url| async move {
         client
-            .json("call history", reqwest::Method::GET, &url, None)
+            .json(Endpoint::MessageList, reqwest::Method::GET, &url, None)
             .await
             .map_err(Error::from)
     })

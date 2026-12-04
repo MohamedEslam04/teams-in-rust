@@ -37,6 +37,7 @@
 //! ironteams-cli diag [--log F] [--out P]  write a local, redacted problem-report bundle (nothing is uploaded)
 //! ironteams-cli accounts [tenants|use <label>|add <label>|remove <label>|org <tenant-id|home>]
 //!                                 several accounts and organizations (list and tenants are read-only)
+//! ironteams-cli drift export [--to api/baselines]  merge the API shapes the app observed (all accounts) into baseline files; reads files only
 //! ironteams-cli preview-file <path>|--find <ext>|--local <file> [--page N] [--width W] [--out F.png]
 //!                                 render a PDF or Office page to PNG (read-only; prints sizes, not names)
 //! ironteams-cli devices [audio|cameras|test-sound|mic-level]  list sound devices and cameras; test-sound plays a tone, mic-level shows the mic level
@@ -56,6 +57,7 @@ mod call;
 mod chatx;
 mod delivery;
 mod devices;
+mod drift;
 mod drive;
 mod find;
 mod images;
@@ -71,6 +73,7 @@ mod web;
 
 use anyhow::{Context, Result, bail};
 use session::Paths;
+use teams_proto::endpoints::Endpoint;
 use teams_proto::trouter::TrouterEvent;
 use teams_proto::{Client, model::Event};
 
@@ -208,7 +211,7 @@ async fn calendar_check(client: &Client, args: &[String]) -> Result<()> {
         Some("schedule") => {
             let me = client
                 .json_as(
-                    "me",
+                    Endpoint::Graph("me"),
                     &teams_proto::broker::Audience::Graph,
                     reqwest::Method::GET,
                     "https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName",
@@ -547,6 +550,8 @@ async fn main() -> Result<()> {
             );
         }
         Some("accounts") => accounts::run(&paths, &args[1..]).await?,
+        // Reads the observed API shapes the app saved; no sign-in.
+        Some("drift") => drift::run(&paths, &args[1..])?,
         Some("web") => web::run(&paths, &args[1..]).await?,
         Some("devices") => devices::run(&args[1..])?,
         Some("appearance") => appearance::run(&args[1..]).await?,
@@ -661,7 +666,9 @@ async fn main() -> Result<()> {
                 client.chat_service().await,
                 teams_proto::chatsvc::encode_conversation(conv)
             );
-            let v = client.json("raw", reqwest::Method::GET, &url, None).await?;
+            let v = client
+                .json(Endpoint::MessageList, reqwest::Method::GET, &url, None)
+                .await?;
             println!("{}", serde_json::to_string_pretty(&v["messages"])?);
         }
         Some("csa-raw") => {
@@ -669,7 +676,9 @@ async fn main() -> Result<()> {
             let id = args.get(1).context("usage: csa-raw <conversation id>")?;
             let (client, _) = connect(&paths).await?;
             let url = "https://teams.microsoft.com/api/csa/api/v1/teams/users/me?isPrefetch=false&enableMembershipSummary=true";
-            let v = client.json("csa", reqwest::Method::GET, url, None).await?;
+            let v = client
+                .json(Endpoint::CsaGetSnapshot, reqwest::Method::GET, url, None)
+                .await?;
             let chat = v["chats"]
                 .as_array()
                 .and_then(|a| a.iter().find(|c| c["id"] == id.as_str()))
@@ -1186,7 +1195,7 @@ async fn main() -> Result<()> {
             // SharePoint is per host: use the host of the user's own OneDrive.
             let drive = client
                 .json_as(
-                    "drive",
+                    Endpoint::Graph("drive"),
                     &teams_proto::broker::Audience::Graph,
                     reqwest::Method::GET,
                     "https://graph.microsoft.com/v1.0/me/drive?$select=webUrl",

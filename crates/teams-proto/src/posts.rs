@@ -10,6 +10,7 @@
 
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -34,7 +35,7 @@ impl Client {
             encode_conversation(root_id)
         );
         self.json(
-            "follow thread",
+            Endpoint::ConversationSetRcmetadata,
             Method::PUT,
             &url,
             Some(&follow_body(follow)),

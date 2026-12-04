@@ -19,6 +19,7 @@
 use crate::ams::AMS_VIEW_HOST;
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::images::ams_base;
 use crate::mentions::outgoing_body;
@@ -162,7 +163,7 @@ impl Client {
             ),
             None => voice_message_body(object_id, duration_ms, display_name, client_message_id),
         };
-        self.json("send_voice", Method::POST, &url, Some(&body))
+        self.json(Endpoint::MessageSend, Method::POST, &url, Some(&body))
             .await
             .map(|_| ())
     }

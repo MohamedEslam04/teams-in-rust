@@ -211,6 +211,8 @@ Contents:\n\
                (no conversation names or ids)\n\
   speech.txt   speech to text, from the desktop app: installed files, speed test, counts\n\
                (no transcript text, no conversation names)\n\
+  drift.txt    API drift, from the desktop app: which answers of Microsoft's services changed\n\
+               shape (endpoint names, field paths and counts; never values)\n\
   logs/        log files, if any (see below)\n\
 \n\
 Left out on purpose: the refresh token (it lives in the system keyring), the message cache,\n\
@@ -252,6 +254,7 @@ fn system_info(app_version: &str) -> String {
         "XDG_SESSION_TYPE",
         "IRONTEAMS_RENDERER",
         "IRONTEAMS_LOG",
+        "IRONTEAMS_DRIFT",
         "LANG",
     ] {
         out.push_str(&format!(
@@ -500,6 +503,7 @@ mod tests {
         let s = system_info("1.2.3");
         assert!(s.starts_with("ironteams 1.2.3\n"));
         assert!(s.contains("IRONTEAMS_HOME is "));
+        assert!(s.contains("IRONTEAMS_DRIFT="));
         assert!(!s.contains(&std::env::var("HOME").unwrap_or_else(|_| "/nonexistent".into())));
     }
 
@@ -594,6 +598,12 @@ mod tests {
     }
 
     #[test]
+    fn the_readme_lists_the_drift_entry() {
+        assert!(README.contains("drift.txt"));
+        assert!(README.contains("never values"));
+    }
+
+    #[test]
     fn write_bundle_is_write_bundle_with_no_sections() {
         let dir = scratch("same");
         let paths = paths_in(&dir);
@@ -630,12 +640,19 @@ mod tests {
         let paths = paths_in(&dir);
         let out = dir.join("r.tar.gz");
         let args: Vec<String> = ["--out", out.to_str().unwrap()].map(String::from).into();
-        let sections = [("mcp.txt", "master: active\n".to_string())];
+        let sections = [
+            ("mcp.txt", "master: active\n".to_string()),
+            ("drift.txt", "no drift events\n".to_string()),
+        ];
         let written = report_from_args_with(&paths, "1", &args, &sections).unwrap();
         assert_eq!(written, out);
         let names: Vec<String> = read_bundle(&out).into_iter().map(|(n, _)| n).collect();
         assert!(
             names.contains(&"ironteams-report/mcp.txt".to_string()),
+            "{names:?}"
+        );
+        assert!(
+            names.contains(&"ironteams-report/drift.txt".to_string()),
             "{names:?}"
         );
         // The old function adds none.
