@@ -257,10 +257,7 @@ mod tests {
                 let mut got = Vec::new();
                 let mut buf = [0u8; 4096];
                 // Read until the whole body (Content-Length) has come.
-                loop {
-                    let Ok(read) = sock.read(&mut buf).await else {
-                        break;
-                    };
+                while let Ok(read) = sock.read(&mut buf).await {
                     if read == 0 {
                         break;
                     }
