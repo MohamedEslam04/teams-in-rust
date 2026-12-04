@@ -1,0 +1,10 @@
+{
+  "account_kind": "work",
+  "app_version": "0.0.0-fixture",
+  "change": "missing",
+  "endpoint": "ams_create_object",
+  "install": "0123456789abcdef0123456789abcdef",
+  "os": "linux",
+  "path": "id",
+  "v": 1
+}

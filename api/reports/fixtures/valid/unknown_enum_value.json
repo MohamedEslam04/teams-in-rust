@@ -1,0 +1,10 @@
+{
+  "account_kind": "work",
+  "app_version": "0.0.0-fixture",
+  "change": "unknown_enum_value",
+  "endpoint": "conversation_list",
+  "install": "0123456789abcdef0123456789abcdef",
+  "os": "linux",
+  "path": "conversations[].threadProperties.threadType",
+  "v": 1
+}
