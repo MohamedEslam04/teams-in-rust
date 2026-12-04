@@ -5355,6 +5355,38 @@ msgstr "Teams المجاني"
 
 # Sign-in screen (ui/pages/login.slint).
 
+msgid "Sign in"
+msgstr "تسجيل الدخول"
+
+msgid "Use your work or school account."
+msgstr "استخدم حساب العمل أو المؤسسة التعليمية."
+
+msgid "Open the sign-in page"
+msgstr "افتح صفحة تسجيل الدخول"
+
+msgid "Enter this code"
+msgstr "أدخل هذا الرمز"
+
+msgid "Sign in with your work or school account"
+msgstr "سجّل الدخول بحساب العمل أو المؤسسة التعليمية"
+
+msgid "Continue in the sign-in window"
+msgstr "تابع في نافذة تسجيل الدخول"
+
+# The sign-in screen's brand side (ui/organisms/sign_in_brand.slint).
+
+msgid "Microsoft Teams, as a fast native app"
+msgstr "Microsoft Teams في تطبيق سريع لسطح المكتب"
+
+msgid "Starts fast and stays light"
+msgstr "يبدأ بسرعة ويبقى خفيفًا"
+
+msgid "Private, with no tracking"
+msgstr "خاص، بلا أي تتبّع"
+
+msgid "Works in Arabic, right to left"
+msgstr "يدعم العربية من اليمين إلى اليسار"
+
 msgid "Signing in…"
 msgstr "جارٍ تسجيل الدخول…"
 
