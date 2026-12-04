@@ -23,6 +23,7 @@ pub mod client;
 pub mod client_info;
 pub mod csa;
 pub mod delivery;
+pub mod drift;
 pub mod endpoints;
 pub mod engage;
 pub mod error;

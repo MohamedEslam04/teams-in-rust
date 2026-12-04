@@ -819,7 +819,8 @@ impl Client {
         unreachable!("loop returns on second attempt")
     }
 
-    /// [`Client::request_as`] that parses a JSON response; non-2xx statuses become errors.
+    /// [`Client::request_as`] that parses a JSON response; non-2xx statuses become errors. A
+    /// parsed 2xx answer is handed to [`crate::drift::observe`].
     pub async fn json_as(
         &self,
         endpoint: Endpoint,
@@ -838,7 +839,9 @@ impl Client {
         if text.trim().is_empty() {
             Ok(Value::Null)
         } else {
-            Ok(serde_json::from_str(&text)?)
+            let value: Value = serde_json::from_str(&text)?;
+            crate::drift::observe(endpoint, &value);
+            Ok(value)
         }
     }
 
@@ -1016,7 +1019,8 @@ impl Client {
         }
     }
 
-    /// Sends a request and parses a JSON response; non-2xx statuses become errors.
+    /// Sends a request and parses a JSON response; non-2xx statuses become errors. A parsed 2xx
+    /// answer is handed to [`crate::drift::observe`].
     pub async fn json(
         &self,
         endpoint: Endpoint,
@@ -1037,7 +1041,9 @@ impl Client {
         if text.trim().is_empty() {
             Ok(Value::Null)
         } else {
-            Ok(serde_json::from_str(&text)?)
+            let value: Value = serde_json::from_str(&text)?;
+            crate::drift::observe(endpoint, &value);
+            Ok(value)
         }
     }
 

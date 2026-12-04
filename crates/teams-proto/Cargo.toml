@@ -23,6 +23,12 @@ tracing = "0.1.44"
 url = "2.5.8"
 uuid = { version = "1.29.3", features = ["v4"] }
 
+[build-dependencies]
+# build.rs checks that each embedded API baseline is JSON.
+serde_json = "1.0.154"
+
 [dev-dependencies]
 flate2 = "1.1.11"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync", "test-util"] }
+# tests/drift.rs reads the warn lines drift writes.
+tracing-subscriber = "0.3.23"
