@@ -2,7 +2,7 @@
 
 use crate::client::Client;
 use crate::endpoints::Endpoint;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -103,9 +103,29 @@ impl Client {
 
     /// A user's avatar at one of the sizes the service offers (`HR96x96`, `HR196x196`,
     /// `HR432x432`, `HR648x648`); [`AVATAR_PREVIEW_SIZE`] is what the photo preview asks for.
+    ///
+    /// A personal (Teams free) account asks in the Teams free web app's form
+    /// ([`personal_avatar_url`]). Once the middle tier refuses one of its pictures, none is asked
+    /// for again in this run: the rest fail at once with [`Error::NotForPersonal`].
     pub async fn avatar_sized(&self, self_mri: &str, mri: &str, size: &str) -> Result<Vec<u8>> {
-        let url = avatar_url(&self.middle_tier().await, self_mri, mri, size);
-        self.bytes(&url, &[], 4 * 1024 * 1024).await
+        let mt = self.middle_tier().await;
+        if !self.is_personal() {
+            let url = avatar_url(&mt, self_mri, mri, size);
+            return self.bytes(&url, &[], 4 * 1024 * 1024).await;
+        }
+        if self.avatars_refused().await {
+            return Err(Error::NotForPersonal);
+        }
+        let got = self
+            .bytes(&personal_avatar_url(&mt, mri, size), &[], 4 * 1024 * 1024)
+            .await;
+        if let Err(e) = &got
+            && refuses_every_picture(e)
+            && self.refuse_avatars().await
+        {
+            tracing::info!(%e, "personal account: profile pictures refused, not asked again this run");
+        }
+        got
     }
 
     /// Downloads a team's picture (JPEG/PNG bytes). UNVERIFIED: read from the reference API
@@ -146,6 +166,28 @@ pub fn avatar_url(middle_tier: &str, self_mri: &str, mri: &str, size: &str) -> S
         enc(self_guid),
         enc(mri)
     )
+}
+
+/// `GET <middleTier>/beta/users/<mri>/profilepicturev2?size=<size>`: a person's avatar for a
+/// personal (Teams free) account. The Teams free web app builds this form (its `life` config
+/// turns `enableProfilePicturesWithObjectId` off, and a consumer's request names only the person,
+/// with `displayname`, `imageUri` and `size`); the work form with our own id in the path answers
+/// 401. The MRI goes in raw unless it has a character a path cannot carry, then it is encoded
+/// whole, as the web app does.
+pub fn personal_avatar_url(middle_tier: &str, mri: &str, size: &str) -> String {
+    let user = if mri.contains(['#', '?', '/', '%', ' ']) {
+        url::form_urlencoded::byte_serialize(mri.as_bytes()).collect::<String>()
+    } else {
+        mri.to_owned()
+    };
+    format!("{middle_tier}/beta/users/{user}/profilepicturev2?size={size}")
+}
+
+/// True when a picture download failed because the service refuses this account's credentials
+/// for pictures (401), not because of this one picture (a 403 or 404 can be one person's) or the
+/// network.
+fn refuses_every_picture(e: &Error) -> bool {
+    matches!(e, Error::Status { status: 401, .. })
 }
 
 /// `GET <middleTier>/beta/users/<selfGuid>/profilepicturev2/teams/<groupId>?displayName=<name>`:
@@ -215,6 +257,35 @@ mod tests {
             .unwrap();
         assert!(px >= 192, "{AVATAR_SIZE} is below 96 px at 2x");
         assert!(avatar_url(MT, ME, other, AVATAR_PREVIEW_SIZE).ends_with("?size=HR648x648"));
+    }
+
+    /// The Teams free web app (`enableProfilePicturesWithObjectId` off in its `life` config)
+    /// names the person, not the caller, in the path: the work form with our own id answers 401.
+    #[test]
+    fn a_personal_avatar_names_only_the_person_like_the_teams_free_web_app() {
+        let mt = crate::personal::MIDDLE_TIER;
+        assert_eq!(
+            personal_avatar_url(mt, "8:live:.cid.0123456789abcdef", AVATAR_SIZE),
+            "https://teams.live.com/api/mt/beta/users/8:live:.cid.0123456789abcdef/profilepicturev2?size=HR196x196"
+        );
+        // An MRI with a character a path cannot carry is encoded whole, as the web app does.
+        assert_eq!(
+            personal_avatar_url(mt, "8:live:a#b", AVATAR_PREVIEW_SIZE),
+            "https://teams.live.com/api/mt/beta/users/8%3Alive%3Aa%23b/profilepicturev2?size=HR648x648"
+        );
+    }
+
+    #[test]
+    fn only_a_refusal_stops_the_pictures_for_the_session() {
+        assert!(refuses_every_picture(&Error::status("download", 401, "")));
+        for s in [403, 404, 429, 500, 503] {
+            assert!(
+                !refuses_every_picture(&Error::status("download", s, "")),
+                "{s}"
+            );
+        }
+        assert!(!refuses_every_picture(&Error::NotReady));
+        assert!(!refuses_every_picture(&Error::NotForPersonal));
     }
 
     #[test]

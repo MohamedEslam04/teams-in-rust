@@ -70,6 +70,9 @@ struct State {
     /// Personal account: the middle-tier token was refused once, so it is not asked for again in
     /// this run (every refused token request counts against the account).
     personal_mt_refused: bool,
+    /// Personal account: the middle tier refused a profile picture (401), so no other one is
+    /// asked for in this run: each would be refused the same way.
+    personal_avatars_refused: bool,
 }
 
 /// Request body for [`Client::request_raw_as`].
@@ -409,6 +412,17 @@ impl Client {
             && self.state.lock().await.tokens.spaces.is_none()
     }
 
+    /// True once a personal account's profile picture was refused ([`Client::refuse_avatars`]).
+    pub(crate) async fn avatars_refused(&self) -> bool {
+        self.state.lock().await.personal_avatars_refused
+    }
+
+    /// Remembers for this run that the middle tier refuses this personal account's profile
+    /// pictures. True the first time, so the caller says so once.
+    pub(crate) async fn refuse_avatars(&self) -> bool {
+        !std::mem::replace(&mut self.state.lock().await.personal_avatars_refused, true)
+    }
+
     /// Resumes a session from a stored refresh token.
     pub async fn resume(session: Session) -> Result<Client> {
         Self::connect(build_http()?, session).await
@@ -473,6 +487,7 @@ impl Client {
             // the web app's origin, so the first refresh carries it instead of being refused.
             personal_origin: personal::is_personal_tenant(&session.tenant),
             personal_mt_refused: false,
+            personal_avatars_refused: false,
         };
         Client {
             http,
@@ -499,6 +514,7 @@ impl Client {
             cache: TokenCache::default(),
             personal_origin: false,
             personal_mt_refused: false,
+            personal_avatars_refused: false,
         };
         Ok(Client {
             http: build_http()?,
@@ -1088,7 +1104,7 @@ impl Client {
             Ok(parsed) => parsed,
             Err(e) => return Err(self.bad_url(&e, None).await),
         };
-        if self.refuses(&parsed) {
+        if self.refuses(&parsed) || self.no_middle_tier_token(&parsed).await {
             return Err(Error::NotForPersonal);
         }
         self.ensure_fresh().await?;
@@ -1284,6 +1300,42 @@ mod tests {
             )
             .await
             .unwrap_err();
+        assert!(matches!(e, Error::NotForPersonal), "{e}");
+    }
+
+    /// A personal client with fresh tokens on the Teams free middle tier, as after a sign-in.
+    async fn signed_in_personal(mt_token: bool) -> Client {
+        let c = Client::restore(session("consumers")).unwrap();
+        {
+            let mut st = c.state.lock().await;
+            st.tokens.skype = Some("SK".into());
+            st.tokens.spaces = mt_token.then_some("MT".to_string());
+            st.middle_tier = personal::MIDDLE_TIER.into();
+            st.expires_at = SystemTime::now() + Duration::from_secs(3600);
+        }
+        c
+    }
+
+    #[tokio::test]
+    async fn a_personal_picture_without_a_middle_tier_token_is_not_sent() {
+        let c = signed_in_personal(false).await;
+        let e = c
+            .bytes(
+                "https://teams.live.com/api/mt/beta/users/8:live:x/profilepicturev2",
+                &[],
+                10,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(e, Error::NotForPersonal), "{e}");
+    }
+
+    #[tokio::test]
+    async fn a_personal_client_stops_asking_for_pictures_once_refused() {
+        let c = signed_in_personal(true).await;
+        assert!(c.refuse_avatars().await, "the first refusal is news");
+        assert!(!c.refuse_avatars().await, "a second one is not");
+        let e = c.avatar("8:live:me", "8:live:other").await.unwrap_err();
         assert!(matches!(e, Error::NotForPersonal), "{e}");
     }
 
