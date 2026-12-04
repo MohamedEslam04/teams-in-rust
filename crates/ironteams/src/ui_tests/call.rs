@@ -399,7 +399,10 @@ fn share_asks_the_engine_and_follows_what_it_reports() {
     // The Share picker opens first (Screen or Window); the desktop's own dialog comes after.
     assert_eq!(cs(&c.h.app).get_menu(), "share-picker");
     assert!(c.shows("Optimize for motion and video"));
-    assert!(c.shows("Include computer sound"));
+    assert_eq!(
+        c.shows("Include computer sound"),
+        calling::audio::COMPUTER_SOUND_SUPPORTED
+    );
     click(&c.button("Screen"));
     assert_eq!(cs(&c.h.app).get_menu(), "", "choosing closes the picker");
     // The button turns only when the engine says it shares.
@@ -415,8 +418,8 @@ fn share_asks_the_engine_and_follows_what_it_reports() {
     );
 }
 
-/// "Include computer sound" sits in the sharing options while we share; the model keeps it and
-/// the window shows it checked. Turned off again at the end: the switch it drives is
+/// "Include computer sound" sits in the sharing options while we share (where it can be captured);
+/// the model keeps it and the window shows it checked. Turned off again at the end: the switch it drives is
 /// process-wide.
 #[test]
 fn include_computer_sound_is_a_switch_of_the_sharing_options() {
@@ -427,6 +430,11 @@ fn include_computer_sound_is_a_switch_of_the_sharing_options() {
         sharing: true,
     });
     click(&c.button("Sharing options"));
+    // Where the computer sound cannot be captured (not Linux yet) the row is absent, not greyed.
+    if !calling::audio::COMPUTER_SOUND_SUPPORTED {
+        assert!(!c.shows("Include computer sound"));
+        return;
+    }
     let item = || c.button("Include computer sound");
     assert_eq!(item().accessible_checked(), Some(false));
     click(&item());
