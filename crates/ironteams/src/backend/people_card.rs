@@ -22,6 +22,13 @@ const REPORTS_SHOWN: usize = 60;
 /// The card draws at most this many of them.
 pub(super) const CARD_REPORTS: usize = 6;
 
+/// Whether a card asks `getSchedule` for a person. It reads through my own mailbox, so an account
+/// with no mailbox in this organization (`Engine::note_no_mailbox`) cannot, and asking only draws
+/// a 404 per card (seen live 2026-12-04).
+fn schedule_askable(email: &str, offline: bool, no_mailbox: bool) -> bool {
+    !email.is_empty() && !offline && !no_mailbox
+}
+
 /// What `getSchedule` told about a person.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Avail {
@@ -286,7 +293,7 @@ impl Engine {
             return a.clone();
         }
         let offline = self.offline.load(std::sync::atomic::Ordering::Relaxed);
-        if email.is_empty() || offline {
+        if !schedule_askable(email, offline, self.calendar_no_mailbox()) {
             return cached.and_then(|(a, _)| a);
         }
         let now = now_ms();
@@ -306,6 +313,10 @@ impl Engine {
                 .map(|s| avail_from(&s, now)),
             Err(err) => {
                 tracing::debug!(%err, "profile card schedule");
+                // `getSchedule` runs on my own mailbox: with none here, no card can have it.
+                if err.is_no_mailbox() {
+                    self.note_no_mailbox();
+                }
                 // Not ready or a dropped connection: not remembered, the next card asks again.
                 if err.is_transient() {
                     return cached.and_then(|(a, _)| a);
@@ -570,6 +581,14 @@ mod tests {
 
     fn clock_ms12(ms: i64) -> String {
         clock12(((ms - DAY0) / MIN).rem_euclid(24 * 60) as i32)
+    }
+
+    #[test]
+    fn a_card_does_not_ask_for_a_schedule_without_a_mailbox() {
+        assert!(schedule_askable("a@b.example", false, false));
+        assert!(!schedule_askable("a@b.example", false, true));
+        assert!(!schedule_askable("a@b.example", true, false));
+        assert!(!schedule_askable("", false, false));
     }
 
     #[test]

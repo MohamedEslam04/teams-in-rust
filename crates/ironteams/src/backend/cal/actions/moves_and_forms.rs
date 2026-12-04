@@ -371,6 +371,10 @@ impl Engine {
             push(rows, vec![], "Demo mode: calendars are not read.", false);
             return;
         }
+        if self.calendar_no_mailbox() {
+            push(vec![], vec![], "Couldn't read the calendars.", false);
+            return;
+        }
         push(vec![], vec![], "", true);
         let start = grid::local_midnight_ms(day, &local_offset) + i64::from(FIRST_MIN) * 60_000;
         let end = start + (SLOTS as i64) * i64::from(SLOT) * 60_000;
@@ -378,7 +382,13 @@ impl Engine {
         let schedules = match get_schedule(&self.client, &emails, start, end, SLOT as u32).await {
             Ok(s) => s,
             Err(err) => {
-                tracing::warn!(%err, "get schedule failed");
+                // No mailbox here: the Scheduling assistant has nothing to read (`note_no_mailbox`).
+                if err.is_no_mailbox() {
+                    tracing::debug!(%err, "get schedule: no mailbox");
+                    self.note_no_mailbox();
+                } else {
+                    tracing::warn!(%err, "get schedule failed");
+                }
                 push(vec![], vec![], "Couldn't read the calendars.", false);
                 return;
             }
