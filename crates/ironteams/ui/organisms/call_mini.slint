@@ -28,7 +28,7 @@ component MiniStage inherits Rectangle {
         y: Math.floor(i / root.cols) * (root.tile-h + root.gap);
         width: root.tile-w;
         height: root.tile-h;
-        background: root.c.bg;
+        fill: root.c.bg;
     }
     if CallStore.mini-more + CallStore.mini-people.length - root.count > 0: Rectangle {
         x: root.width - self.width - 6px;

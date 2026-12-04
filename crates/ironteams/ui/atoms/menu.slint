@@ -77,10 +77,6 @@ export component MenuItem inherits Rectangle {
         : root.variant == MenuItemVariant.spell || root.variant == MenuItemVariant.format || root.variant == MenuItemVariant.calendar ? 30px
         : root.variant == MenuItemVariant.parity && root.note != "" ? 44px
         : 32px;
-    border-radius: root.variant == MenuItemVariant.share ? 3px : 4px;
-    opacity: root.variant == MenuItemVariant.drive && !root.enabled ? 0.4 : 1.0;
-    background: touch.has-hover && (root.enabled || !(root.guarded || root.variant == MenuItemVariant.drive)) ? root.c.surface-hover : transparent;
-    animate background { duration: Motion.quick; }
     accessible-role: button;
     accessible-label: root.variant == MenuItemVariant.format && root.hint != "" ? root.hint : root.label;
     accessible-description: root.variant == MenuItemVariant.header ? root.keys
@@ -95,61 +91,70 @@ export component MenuItem inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
-        padding-left: root.variant == MenuItemVariant.message && root.indent ? 34px
-            : root.variant == MenuItemVariant.share ? 8px
-            : root.variant == MenuItemVariant.icon || root.variant == MenuItemVariant.kit ? 12px
-            : 10px;
-        padding-right: root.variant == MenuItemVariant.plain || root.variant == MenuItemVariant.dialog || root.variant == MenuItemVariant.format || root.variant == MenuItemVariant.icon ? 0px
-            : root.variant == MenuItemVariant.share ? 8px
-            : root.variant == MenuItemVariant.kit ? 12px
-            : 10px;
-        spacing: root.header-like || root.variant == MenuItemVariant.calendar || root.variant == MenuItemVariant.list ? 8px : 10px;
-        if root.has-lead-icon: Icon {
-            c: root.c;
-            source: root.icon;
-            width: 16px;
-            height: 16px;
-            y: root.variant == MenuItemVariant.icon ? 10px : root.variant == MenuItemVariant.message ? 9px : 8px;
-            tint: root.variant == MenuItemVariant.icon ? root.c.fg-muted : (root.danger ? root.c.danger : root.c.fg-muted);
-        }
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            Text {
-                text: root.label;
-                color: root.header-like ? (!root.enabled ? root.c.fg-subtle : root.danger ? root.c.danger : root.c.fg)
-                    : root.variant == MenuItemVariant.dialog ? (root.danger ? root.c.danger-text : root.c.fg)
-                    : root.variant == MenuItemVariant.calendar ? (root.enabled ? root.tone : root.c.fg-subtle)
-                    : root.variant == MenuItemVariant.list ? (root.danger ? root.c.danger : (root.dim ? root.c.fg-subtle : root.c.fg))
-                    : root.variant == MenuItemVariant.file || root.variant == MenuItemVariant.kit || root.variant == MenuItemVariant.message || root.variant == MenuItemVariant.drive ? (root.danger ? root.c.danger : root.c.fg)
-                    : root.c.fg;
-                font-size: root.variant == MenuItemVariant.icon ? Theme.font-body : 13px * Theme.font-scale;
-                font-weight: root.variant == MenuItemVariant.spell && root.strong ? 700 : 400;
-                horizontal-alignment: root.variant == MenuItemVariant.list ? Theme.start-align : TextHorizontalAlignment.left;
+    // The look is on this child, not the root: a root with an opacity or an animated colour makes
+    // Slint copy the whole row into every menu instead of sharing one (ui/README.md, "Shared
+    // components").
+    body := Rectangle {
+        border-radius: root.variant == MenuItemVariant.share ? 3px : 4px;
+        opacity: root.variant == MenuItemVariant.drive && !root.enabled ? 0.4 : 1.0;
+        background: touch.has-hover && (root.enabled || !(root.guarded || root.variant == MenuItemVariant.drive)) ? root.c.surface-hover : transparent;
+        animate background { duration: Motion.quick; }
+        HorizontalLayout {
+            padding-left: root.variant == MenuItemVariant.message && root.indent ? 34px
+                : root.variant == MenuItemVariant.share ? 8px
+                : root.variant == MenuItemVariant.icon || root.variant == MenuItemVariant.kit ? 12px
+                : 10px;
+            padding-right: root.variant == MenuItemVariant.plain || root.variant == MenuItemVariant.dialog || root.variant == MenuItemVariant.format || root.variant == MenuItemVariant.icon ? 0px
+                : root.variant == MenuItemVariant.share ? 8px
+                : root.variant == MenuItemVariant.kit ? 12px
+                : 10px;
+            spacing: root.header-like || root.variant == MenuItemVariant.calendar || root.variant == MenuItemVariant.list ? 8px : 10px;
+            if root.has-lead-icon: Icon {
+                c: root.c;
+                source: root.icon;
+                width: 16px;
+                height: 16px;
+                y: root.variant == MenuItemVariant.icon ? 10px : root.variant == MenuItemVariant.message ? 9px : 8px;
+                tint: root.variant == MenuItemVariant.icon ? root.c.fg-muted : (root.danger ? root.c.danger : root.c.fg-muted);
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.label;
+                    color: root.header-like ? (!root.enabled ? root.c.fg-subtle : root.danger ? root.c.danger : root.c.fg)
+                        : root.variant == MenuItemVariant.dialog ? (root.danger ? root.c.danger-text : root.c.fg)
+                        : root.variant == MenuItemVariant.calendar ? (root.enabled ? root.tone : root.c.fg-subtle)
+                        : root.variant == MenuItemVariant.list ? (root.danger ? root.c.danger : (root.dim ? root.c.fg-subtle : root.c.fg))
+                        : root.variant == MenuItemVariant.file || root.variant == MenuItemVariant.kit || root.variant == MenuItemVariant.message || root.variant == MenuItemVariant.drive ? (root.danger ? root.c.danger : root.c.fg)
+                        : root.c.fg;
+                    font-size: root.variant == MenuItemVariant.icon ? Theme.font-body : 13px * Theme.font-scale;
+                    font-weight: root.variant == MenuItemVariant.spell && root.strong ? 700 : 400;
+                    horizontal-alignment: root.variant == MenuItemVariant.list ? Theme.start-align : TextHorizontalAlignment.left;
+                    vertical-alignment: center;
+                    overflow: root.variant == MenuItemVariant.plain || root.variant == MenuItemVariant.dialog || root.variant == MenuItemVariant.format || root.variant == MenuItemVariant.drive ? TextOverflow.clip : TextOverflow.elide;
+                    accessible-role: none;
+                }
+                if root.variant == MenuItemVariant.parity && root.note != "": Text { text: root.note; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; accessible-role: none; }
+            }
+            if (root.variant == MenuItemVariant.header || root.variant == MenuItemVariant.list) && root.checked: Text { text: "✓"; color: root.c.accent; font-size: 13px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
+            if root.variant == MenuItemVariant.parity && root.checked: Icon { c: root.c; source: @image-url("../icons/check.svg"); tint: root.c.accent; width: 14px; height: 14px; y: (parent.height - 14px) / 2; }
+            if root.trailing-always: Text {
+                text: root.checked ? "✓" : (root.variant == MenuItemVariant.drive ? "" : root.hint);
+                color: root.checked ? root.c.accent : root.c.fg-subtle;
+                font-size: (root.variant == MenuItemVariant.drive ? 13px : 12px) * Theme.font-scale;
                 vertical-alignment: center;
-                overflow: root.variant == MenuItemVariant.plain || root.variant == MenuItemVariant.dialog || root.variant == MenuItemVariant.format || root.variant == MenuItemVariant.drive ? TextOverflow.clip : TextOverflow.elide;
                 accessible-role: none;
             }
-            if root.variant == MenuItemVariant.parity && root.note != "": Text { text: root.note; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; accessible-role: none; }
-        }
-        if (root.variant == MenuItemVariant.header || root.variant == MenuItemVariant.list) && root.checked: Text { text: "✓"; color: root.c.accent; font-size: 13px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
-        if root.variant == MenuItemVariant.parity && root.checked: Icon { c: root.c; source: @image-url("../icons/check.svg"); tint: root.c.accent; width: 14px; height: 14px; y: (parent.height - 14px) / 2; }
-        if root.trailing-always: Text {
-            text: root.checked ? "✓" : (root.variant == MenuItemVariant.drive ? "" : root.hint);
-            color: root.checked ? root.c.accent : root.c.fg-subtle;
-            font-size: (root.variant == MenuItemVariant.drive ? 13px : 12px) * Theme.font-scale;
-            vertical-alignment: center;
-            accessible-role: none;
-        }
-        if root.header-like && root.keys != "": Text { text: root.keys; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
-        if root.header-like && root.chevron: Text { text: "›"; color: root.c.fg-muted; font-size: 15px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
-        if (root.variant == MenuItemVariant.message || root.variant == MenuItemVariant.list) && root.chevron: Icon {
-            c: root.c;
-            source: @image-url("../icons/chevron-right.svg");
-            width: 14px;
-            height: 14px;
-            y: root.variant == MenuItemVariant.message ? 10px : 9px;
+            if root.header-like && root.keys != "": Text { text: root.keys; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
+            if root.header-like && root.chevron: Text { text: "›"; color: root.c.fg-muted; font-size: 15px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 0; accessible-role: none; }
+            if (root.variant == MenuItemVariant.message || root.variant == MenuItemVariant.list) && root.chevron: Icon {
+                c: root.c;
+                source: @image-url("../icons/chevron-right.svg");
+                width: 14px;
+                height: 14px;
+                y: root.variant == MenuItemVariant.message ? 10px : 9px;
+            }
         }
     }
     touch := TouchArea {

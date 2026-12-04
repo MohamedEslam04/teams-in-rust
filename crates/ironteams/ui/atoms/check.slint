@@ -31,16 +31,20 @@ export component CheckBox inherits Rectangle {
     property <bool> drive: root.variant == CheckBoxVariant.drive;
     width: 18px;
     height: 18px;
-    border-radius: root.round ? 9px : 3px;
-    border-width: root.round ? 1.5px : 1px;
-    border-color: root.round ? (root.checked ? Fixed.badge-ok-fg : root.c.fg-subtle)
-        : root.checked ? root.c.accent
-        : root.drive ? root.c.fg-subtle : root.c.fg-muted;
-    background: root.round ? (root.checked ? Fixed.badge-ok-bg : transparent)
-        : root.checked ? root.c.accent-strong
-        : root.drive ? root.c.panel : transparent;
-    // The box fills (150 ms) and its mark pops in, so a tick reads as done.
-    animate background, border-color { duration: Motion.fast; }
+    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole box into every screen instead of sharing one (ui/README.md, "Shared components").
+    Rectangle {
+        border-radius: root.round ? 9px : 3px;
+        border-width: root.round ? 1.5px : 1px;
+        border-color: root.round ? (root.checked ? Fixed.badge-ok-fg : root.c.fg-subtle)
+            : root.checked ? root.c.accent
+            : root.drive ? root.c.fg-subtle : root.c.fg-muted;
+        background: root.round ? (root.checked ? Fixed.badge-ok-bg : transparent)
+            : root.checked ? root.c.accent-strong
+            : root.drive ? root.c.panel : transparent;
+        // The box fills (150 ms) and its mark pops in, so a tick reads as done.
+        animate background, border-color { duration: Motion.fast; }
+    }
     accessible-role: checkbox;
     accessible-label: root.label;
     accessible-checkable: root.variant == CheckBoxVariant.square;
@@ -163,9 +167,13 @@ export component Switch inherits Rectangle {
         : 50px;
     // `icon`: the width it asks for (its owner sets `width: self.natural-width`).
     out property <length> natural-width: lbl.preferred-width + 90px;
-    border-radius: root.with-icon ? 6px : root.settings ? 0px : 4px;
-    background: !root.settings && touch.has-hover ? root.c.surface-hover : transparent;
-    animate background { duration: Motion.quick; }
+    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole switch into every screen instead of sharing one (ui/README.md, "Shared components").
+    Rectangle {
+        border-radius: root.with-icon ? 6px : root.settings ? 0px : 4px;
+        background: !root.settings && touch.has-hover ? root.c.surface-hover : transparent;
+        animate background { duration: Motion.quick; }
+    }
     // Opened by a Find result: tells the page where this row is.
     Timer {
         running: root.settings && root.label != "" && root.label == SettingsStore.target;
@@ -263,11 +271,15 @@ export component SwitchTrack inherits Rectangle {
     in property <bool> hovered;
     width: 40px;
     height: 20px;
-    border-radius: self.height / 2;
-    border-width: root.checked && root.enabled ? 0px : 1px;
-    border-color: !root.enabled ? root.c.fg-subtle : root.hovered ? root.c.fg : root.c.fg-muted;
-    background: !root.checked ? transparent : !root.enabled ? root.c.surface-hover : root.hovered ? root.c.accent : root.c.accent-strong;
-    animate background, border-color { duration: Motion.fast; }
+    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole track into every screen instead of sharing one (ui/README.md, "Shared components").
+    Rectangle {
+        border-radius: root.height / 2;
+        border-width: root.checked && root.enabled ? 0px : 1px;
+        border-color: !root.enabled ? root.c.fg-subtle : root.hovered ? root.c.fg : root.c.fg-muted;
+        background: !root.checked ? transparent : !root.enabled ? root.c.surface-hover : root.hovered ? root.c.accent : root.c.accent-strong;
+        animate background, border-color { duration: Motion.fast; }
+    }
     accessible-role: none;
     Rectangle {
         x: root.checked ? parent.width - self.width - 4px : 4px;

@@ -26,15 +26,19 @@ export component Pill inherits Rectangle {
     // The width the label asks for.
     out property <length> natural-width: lbl.preferred-width + root.pad * 2;
     height: 26px;
-    border-radius: 13px;
-    border-width: 1px;
-    border-color: root.active ? root.c.accent : root.c.border;
-    background: root.active ? root.c.accent-soft : (t.has-hover ? root.c.surface-hover : transparent);
-    animate background, border-color { duration: Motion.quick; }
     accessible-role: button;
     accessible-label: root.a11y-label != "" ? root.a11y-label : root.label;
     accessible-checked: root.toggle ? root.active : false;
     accessible-action-default => { root.clicked(); }
+    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole pill into every screen instead of sharing one (ui/README.md, "Shared components").
+    Rectangle {
+        border-radius: 13px;
+        border-width: 1px;
+        border-color: root.active ? root.c.accent : root.c.border;
+        background: root.active ? root.c.accent-soft : (t.has-hover ? root.c.surface-hover : transparent);
+        animate background, border-color { duration: Motion.quick; }
+    }
     HorizontalLayout {
         padding-left: root.pad;
         padding-right: root.pad;
