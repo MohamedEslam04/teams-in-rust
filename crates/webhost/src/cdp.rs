@@ -4,10 +4,11 @@ use crate::Error;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot};
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::error::ProtocolError;
+use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 /// A CDP event. `session_id` is set for events of an attached target.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,9 +31,30 @@ pub struct Cdp {
     out: mpsc::UnboundedSender<String>,
     pending: Arc<Mutex<Pending>>,
     next_id: AtomicU64,
+    /// The browser is being closed on purpose ([`Cdp::expect_close`]).
+    stopping: Arc<AtomicBool>,
+}
+
+/// Whether a lost connection is just the browser ending: while it is being stopped on purpose, it
+/// exits and drops the socket without a closing handshake ("Connection reset without closing
+/// handshake"), which is no failure to warn about.
+fn loss_is_expected(stopping: bool, err: &WsError) -> bool {
+    stopping
+        && matches!(
+            err,
+            WsError::Protocol(ProtocolError::ResetWithoutClosingHandshake)
+                | WsError::ConnectionClosed
+                | WsError::AlreadyClosed
+        )
 }
 
 impl Cdp {
+    /// The browser is about to end on purpose (`Browser.close`, a stop signal): its socket going
+    /// away is expected and logged quietly.
+    pub fn expect_close(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+    }
+
     /// Connects to `ws_url`. Events arrive on the returned receiver, which ends when the
     /// connection closes.
     pub async fn connect(ws_url: &str) -> Result<(Cdp, mpsc::UnboundedReceiver<Event>), Error> {
@@ -55,12 +77,18 @@ impl Cdp {
         });
 
         let reader_pending = pending.clone();
+        let stopping = Arc::new(AtomicBool::new(false));
+        let reader_stopping = stopping.clone();
         tokio::spawn(async move {
             loop {
                 let msg = match stream.next().await {
                     Some(Ok(msg)) => msg,
                     Some(Err(err)) => {
-                        tracing::warn!(%err, "webhost: the DevTools connection failed");
+                        if loss_is_expected(reader_stopping.load(Ordering::SeqCst), &err) {
+                            tracing::debug!(%err, "webhost: the DevTools connection ended with the browser");
+                        } else {
+                            tracing::warn!(%err, "webhost: the DevTools connection failed");
+                        }
                         break;
                     }
                     None => {
@@ -111,6 +139,7 @@ impl Cdp {
                 out,
                 pending,
                 next_id: AtomicU64::new(1),
+                stopping,
             },
             events_rx,
         ))
@@ -209,6 +238,21 @@ mod tests {
             }
             other => panic!("expected a CDP error, got {other:?}"),
         }
+    }
+
+    /// Seen live on every sign-in: the browser ending drops the socket with no closing handshake.
+    /// That is a warning only when nobody asked the browser to end.
+    #[test]
+    fn a_reset_after_an_intentional_stop_is_expected_and_any_other_loss_is_not() {
+        let reset = || WsError::Protocol(ProtocolError::ResetWithoutClosingHandshake);
+        assert!(loss_is_expected(true, &reset()));
+        assert!(loss_is_expected(true, &WsError::ConnectionClosed));
+        assert!(!loss_is_expected(false, &reset()), "a crash is a failure");
+        assert!(!loss_is_expected(
+            true,
+            &WsError::Protocol(ProtocolError::HandshakeIncomplete)
+        ));
+        assert!(!loss_is_expected(true, &WsError::Utf8("x".into())));
     }
 
     #[tokio::test]

@@ -116,6 +116,9 @@ struct Inner {
     /// Process group of the browser (and its launcher script).
     pgid: u32,
     exited: AtomicBool,
+    /// [`WebWindow::close`] asked the browser to quit over DevTools and waits for it: the page
+    /// going away behind it must not send the stop signal on top (see [`page_gone_stops`]).
+    closing: AtomicBool,
     /// Execution context id -> security origin, from `Runtime.executionContextCreated`.
     contexts: Mutex<HashMap<(String, i64), String>>,
     /// [`WebOptions::capture`].
@@ -127,6 +130,10 @@ struct Inner {
     /// Open sign-in windows (`authentication.authenticate`), by their CDP session.
     popups: Mutex<HashMap<String, Popup>>,
 }
+
+/// How long [`WebWindow::close`] waits for the browser to quit after `Browser.close` before it
+/// sends the stop signal.
+const CLOSE_GRACE: Duration = Duration::from_secs(3);
 
 /// An open host window. Dropping it closes the window and stops the browser.
 pub struct WebWindow {
@@ -226,6 +233,7 @@ pub async fn open(url: &str, opts: WebOptions) -> Result<WebWindow> {
         kill: Mutex::new(Some(kill_tx)),
         pgid,
         exited: AtomicBool::new(false),
+        closing: AtomicBool::new(false),
         contexts: Mutex::new(HashMap::new()),
         capture: opts.capture.clone(),
         captured: watch::channel(None).0,
@@ -636,12 +644,23 @@ async fn run_events(inner: Arc<Inner>, mut events: mpsc::UnboundedReceiver<Event
         }
     }
     // The page is gone (window closed, crash or lost connection): stop the browser too.
-    stop(&inner);
+    if page_gone_stops(inner.closing.load(Ordering::SeqCst)) {
+        stop(&inner);
+    }
+}
+
+/// Whether the page going away stops the browser with a signal. Not while `close` has asked it
+/// to quit over DevTools: it ends within a tenth of a second by itself, but a SIGTERM that lands
+/// right behind `Browser.close` makes it wait about 5 s before it exits (seen with Brave,
+/// 2026-12-04), so every sign-in ended in the 5 s kill. `close` stops it if it has not gone by then.
+fn page_gone_stops(closing: bool) -> bool {
+    !closing
 }
 
 /// Stops the browser: SIGTERM to its process group now (this also works while the runtime
 /// shuts down), and SIGKILL from `watch_child` if it is still running after 5 s.
 fn stop(inner: &Inner) {
+    inner.cdp.expect_close();
     if let Some(kill) = inner.kill.lock().unwrap().take() {
         tracing::info!("webhost: stopping the window and its browser");
         if !inner.exited.load(Ordering::SeqCst) {
@@ -993,17 +1012,27 @@ impl WebWindow {
         let _ = rx.wait_for(|c| *c).await;
     }
 
-    /// Closes the window and stops its browser.
+    /// Closes the window and stops its browser: `Browser.close` over DevTools first, which ends
+    /// it at once (profile saved), and the stop signal only if it has not gone a few seconds
+    /// later.
     pub async fn close(&self) {
+        self.inner.closing.store(true, Ordering::SeqCst);
+        self.inner.cdp.expect_close();
         let browser_close = self.inner.cdp.call("Browser.close", json!({}), None);
         if tokio::time::timeout(Duration::from_secs(2), browser_close)
             .await
             .is_err()
         {
-            tracing::debug!("webhost: Browser.close did not answer in 2 s, stopping the browser");
+            tracing::debug!("webhost: Browser.close did not answer in 2 s");
         }
-        stop(&self.inner);
-        self.closed().await;
+        if tokio::time::timeout(CLOSE_GRACE, self.closed())
+            .await
+            .is_err()
+        {
+            tracing::debug!("webhost: the browser did not quit after Browser.close, stopping it");
+            stop(&self.inner);
+            self.closed().await;
+        }
     }
 }
 
@@ -1016,6 +1045,16 @@ impl Drop for WebWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Browser.close alone ends Brave in 0.05 s; with a SIGTERM right behind it, it lingers 5 s
+    /// and the 5 s kill follows (measured 2026-12-04, headless and headful). A page that went
+    /// away on its own (the user closed the window, a crash) still stops the browser.
+    #[test]
+    fn the_page_going_away_behind_a_graceful_close_sends_no_stop_signal() {
+        assert!(!page_gone_stops(true));
+        assert!(page_gone_stops(false));
+        assert!(CLOSE_GRACE < Duration::from_secs(5), "before the 5 s kill");
+    }
 
     #[test]
     fn picks_the_start_page_and_skips_browser_ui_pages() {
