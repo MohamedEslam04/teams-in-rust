@@ -425,6 +425,7 @@ fn saved_engine(
 fn show_sign_in_failure(ui: &UiHandle, err: &anyhow::Error) {
     let shown = sign_in_failure::describe(err);
     ui.login_error(
+        shown.kind,
         shown.message,
         shown.report,
         shown.browser_first,
@@ -1121,7 +1122,14 @@ fn main() -> anyhow::Result<()> {
             if let Some(w) = weak.upgrade()
                 && let Ok(mut cb) = arboard::Clipboard::new()
             {
-                let _ = cb.set_text(w.get_login_report().to_string());
+                // A policy block's report, else the raw error ("Show details" on the error screen).
+                let report = w.get_login_report();
+                let text = if report.is_empty() {
+                    w.get_login_error()
+                } else {
+                    report
+                };
+                let _ = cb.set_text(text.to_string());
             }
         });
     }

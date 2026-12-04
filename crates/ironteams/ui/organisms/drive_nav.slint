@@ -15,7 +15,7 @@ export component NavEntry inherits Rectangle {
     background: root.active ? Theme.selected : (touch.has-hover ? Theme.surface-hover : transparent);
     accessible-role: button;
     accessible-label: root.label;
-    accessible-description: root.active ? "Current section" : "";
+    accessible-description: root.active ? @tr("Current section") : "";
     Rectangle { x: 0; y: 7px; width: 3px; height: 20px; border-radius: 2px; background: root.active ? Theme.accent : transparent; }
     HorizontalLayout {
         padding-left: 14px;
@@ -30,32 +30,49 @@ export component NavEntry inherits Rectangle {
     }
 }
 
-export component Breadcrumbs inherits HorizontalLayout {
-    spacing: 4px;
-    alignment: start;
-    for c[i] in DriveStore.crumbs: HorizontalLayout {
+// The crumbs share the width they are given: the leading ones shrink and elide first, the
+// current folder (the last crumb) keeps most of its room, and nothing is drawn past the edge.
+export component Breadcrumbs inherits Rectangle {
+    clip: true;
+    HorizontalLayout {
         spacing: 4px;
-        if i > 0: Text { text: "›"; color: Theme.fg-subtle; font-size: 16px * Theme.font-scale; vertical-alignment: center; }
-        Rectangle {
-            height: 30px;
-            width: ct.preferred-width + 16px;
-            border-radius: 4px;
-            background: crumb-touch.has-hover && i < DriveStore.crumbs.length - 1 ? Theme.surface-hover : transparent;
-            accessible-role: button;
-            accessible-label: "Breadcrumb " + c;
-            accessible-description: i == DriveStore.crumbs.length - 1 ? "Current folder" : "";
-            ct := Text {
-                x: 8px;
-                text: c;
-                color: i == DriveStore.crumbs.length - 1 ? Theme.fg : Theme.fg-muted;
-                font-size: (i == DriveStore.crumbs.length - 1 ? 18px : 15px) * Theme.font-scale;
-                font-weight: i == DriveStore.crumbs.length - 1 ? 700 : 400;
-                vertical-alignment: center;
-            }
-            crumb-touch := TouchArea {
-                enabled: i < DriveStore.crumbs.length - 1;
-                mouse-cursor: pointer;
-                clicked => { DriveStore.command("crumb", "" + i); }
+        alignment: start;
+        for c[i] in DriveStore.crumbs: HorizontalLayout {
+            spacing: 4px;
+            if i > 0: Text { text: "›"; color: Theme.fg-subtle; font-size: 16px * Theme.font-scale; vertical-alignment: center; }
+            Rectangle {
+                height: 30px;
+                // Sized from an unseen copy of the label (`cm`): `ct` itself is as wide as the crumb
+                // (so it can elide), and sizing the crumb from it would loop.
+                preferred-width: cm.preferred-width + 16px;
+                min-width: i == DriveStore.crumbs.length - 1 ? min(cm.preferred-width + 16px, 160px) : 28px;
+                cm := Text {
+                    visible: false;
+                    text: c;
+                    font-size: (i == DriveStore.crumbs.length - 1 ? 18px : 15px) * Theme.font-scale;
+                    font-weight: i == DriveStore.crumbs.length - 1 ? 700 : 400;
+                    accessible-role: none;
+                }
+                border-radius: 4px;
+                background: crumb-touch.has-hover && i < DriveStore.crumbs.length - 1 ? Theme.surface-hover : transparent;
+                accessible-role: button;
+                accessible-label: @tr("Breadcrumb {}", c);
+                accessible-description: i == DriveStore.crumbs.length - 1 ? @tr("Current folder") : "";
+                ct := Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    text: c;
+                    color: i == DriveStore.crumbs.length - 1 ? Theme.fg : Theme.fg-muted;
+                    font-size: (i == DriveStore.crumbs.length - 1 ? 18px : 15px) * Theme.font-scale;
+                    font-weight: i == DriveStore.crumbs.length - 1 ? 700 : 400;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                crumb-touch := TouchArea {
+                    enabled: i < DriveStore.crumbs.length - 1;
+                    mouse-cursor: pointer;
+                    clicked => { DriveStore.command("crumb", "" + i); }
+                }
             }
         }
     }

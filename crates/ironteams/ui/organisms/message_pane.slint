@@ -106,8 +106,12 @@ export component MessagePane inherits Rectangle {
     // `if`, so the pane keeps what it reports.
     property <bool> posts-at-newest: true;
     // The bar's buttons.
+    // In a chat, only when there is somewhere to go: the rows overflow the view, or the list is a
+    // window around an older message (the newest rows are not loaded). A chat whose messages all
+    // fit has no "Jump to newest", whatever `at-bottom` says.
     property <bool> show-newest: root.posts-mode ? !root.posts-at-newest && ChannelStore.posts.length > 0
-        : !root.at-bottom && root.messages.length > 0;
+        : !root.at-bottom && root.messages.length > 0
+            && (root.window-anchored || msg-list.content-height > msg-list.visible-height + 4px);
     // "Jump to first" in a chat and in the Posts tab, hidden when the first message (or post) is
     // already at the list's end on screen (`at-first`).
     // In the Posts tab it also hides while an author filter shows posts that fit without
