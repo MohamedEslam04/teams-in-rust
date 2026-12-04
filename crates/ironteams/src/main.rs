@@ -97,8 +97,14 @@ async fn app_main(
         match sign_in(&ui).await {
             Ok(SignedIn::Online(e)) => break (e, false),
             Ok(SignedIn::Cached(e)) => break (e, true),
-            // A personal account was picked while the work sign-in waited: start over with it.
-            Err(err) if err.is::<fresh_sign_in::PersonalPicked>() => ui.login_checking(),
+            // A personal account was picked while the work sign-in waited, or a work one while
+            // a personal one's did: start over with it.
+            Err(err)
+                if err.is::<fresh_sign_in::PersonalPicked>()
+                    || err.is::<fresh_sign_in::WorkPicked>() =>
+            {
+                ui.login_checking()
+            }
             Err(err) => {
                 tracing::error!(%err, "sign-in failed");
                 show_sign_in_failure(&ui, &err);
@@ -202,10 +208,13 @@ enum SignedIn {
 async fn wait_for_retry(cmds: &mut tokio::sync::mpsc::UnboundedReceiver<Cmd>) -> bool {
     fresh_sign_in::forget_pick();
     fresh_sign_in::forget_personal_pick();
+    fresh_sign_in::forget_work_pick();
     let picked = fresh_sign_in::browser_picked();
     tokio::pin!(picked);
     let personal = fresh_sign_in::personal_picked();
     tokio::pin!(personal);
+    let work = fresh_sign_in::work_picked();
+    tokio::pin!(work);
     loop {
         tokio::select! {
             c = cmds.recv() => match c {
@@ -215,6 +224,7 @@ async fn wait_for_retry(cmds: &mut tokio::sync::mpsc::UnboundedReceiver<Cmd>) ->
             },
             () = &mut picked => return true,
             () = &mut personal => return true,
+            () = &mut work => return true,
         }
     }
 }
@@ -324,6 +334,11 @@ async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
         // "Sign in with a Teams (free) account": the personal account becomes the active one
         // (a work account without a session stays in the list) and signs in below.
         paths.update_config(fresh_sign_in::use_personal_account)?;
+    }
+    if fresh_sign_in::take_work_pick() {
+        // "Use a work or school account" on a personal account's sign-in screen: the last work
+        // account becomes the active one again (or a new one signs in from scratch).
+        paths.update_config(fresh_sign_in::use_work_account)?;
     }
     let mut cfg = paths.load_config()?;
     // What the app bar shows and hides follows the account's kind (Teams free lacks channels).
@@ -439,6 +454,7 @@ async fn sign_in_fresh_or_personal(ui: &UiHandle, cfg: &session::Config) -> anyh
     tokio::select! {
         r = sign_in_fresh(ui, cfg) => r,
         () = fresh_sign_in::personal_picked() => Err(fresh_sign_in::PersonalPicked.into()),
+        () = fresh_sign_in::work_picked() => Err(fresh_sign_in::WorkPicked.into()),
     }
 }
 
@@ -452,17 +468,10 @@ async fn sign_in_fresh(ui: &UiHandle, cfg: &session::Config) -> anyhow::Result<C
     }
 }
 
-/// The personal-account sign-in: the Microsoft sign-in page opens in the browser, which comes
-/// back to IronTeams on a loopback address. The login screen says so and can open the page again.
+/// The personal-account sign-in: the Microsoft sign-in page opens in a browser window of
+/// IronTeams's own, which closes once Microsoft sends the code back. The login screen says so.
 async fn personal_sign_in(ui: &UiHandle, cfg: &session::Config) -> anyhow::Result<Client> {
-    let ui2 = ui.clone();
-    let client = Client::sign_in_personal(&cfg.epid, move |url| {
-        if let Err(err) = external::open(url) {
-            tracing::warn!(%err, "personal sign-in: the browser did not open");
-        }
-        ui2.login_personal_browser(url.to_string());
-    })
-    .await?;
+    let client = fresh_sign_in::personal_client(cfg, &cfg.account, || ui.login_browser()).await?;
     ui.login_checking();
     Ok(client)
 }
@@ -834,6 +843,7 @@ fn main() -> anyhow::Result<()> {
     // Not a command: the sign-in that waits for it does not read the command queue.
     window.on_sign_in_browser(fresh_sign_in::pick_browser);
     window.on_sign_in_personal(fresh_sign_in::pick_personal);
+    window.on_sign_in_work(fresh_sign_in::pick_work);
     cmd!(on_select_chat, |id| Cmd::SelectChat(id.into()));
     cmd!(on_select_channel, |id, title| Cmd::SelectChannel(
         id.into(),

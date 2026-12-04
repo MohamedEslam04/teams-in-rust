@@ -6,12 +6,16 @@
 //! What differs lives here, so the work paths stay as they are; [`crate::client::Client`] routes
 //! by [`is_personal_tenant`] of its session.
 //!
-//! Sign-in is the authorization code flow with PKCE on a loopback redirect, with the Teams free
-//! web client id. The device code is refused for this client and for the Teams audience
-//! (docs/spikes/personal-auth.md), so it is not tried. The redirect, the answer shapes and
-//! whether the token service wants the `Origin` of the web app are UNVERIFIED until the live
-//! check in docs/accounts/personal.md has run: the token requests try without `Origin` first and
-//! once with it only on the single-page-app refusal (AADSTS9002327).
+//! Sign-in is the authorization code flow with PKCE, with the Teams free web client id. The device
+//! code is refused for this client and for the Teams audience (docs/spikes/personal-auth.md), so
+//! it is not tried. The client is a single-page app: Microsoft accepts only its own redirect,
+//! [`WEB_REDIRECT`] (a loopback `http://localhost:<port>/` is refused at the sign-in page with
+//! "The provided value for the input parameter 'redirect_uri' is not valid", seen live
+//! 2026-12-04; `/v2`, `/v2/` and `/v2/auth` pass that check). So the desktop app opens the sign-in
+//! page in a browser window of its own and takes the code from the redirect over DevTools before
+//! the Teams page loads, as the work browser sign-in does. Its tokens are redeemed with the web
+//! app's `Origin` (a single-page app's code and refresh token are refused without it,
+//! AADSTS9002327), and such a refresh token lasts a day at most.
 
 use crate::auth::{self, PollOutcome, SkypeToken, TokenResponse};
 use crate::client_info::USER_AGENT;
@@ -21,7 +25,6 @@ use crate::reqlog::Req;
 use base64::Engine as _;
 use reqwest::Method;
 use serde_json::Value;
-use std::time::Duration;
 use url::Url;
 
 /// The tenant segment of a personal account's session (the `/consumers` authority). It is how a
@@ -53,8 +56,10 @@ pub const CHATSVC_PATH: &str = "/api/chatsvc/consumer";
 pub const MIDDLE_TIER: &str = "https://teams.live.com/api/mt";
 /// The Teams free presence service, with its version. UNVERIFIED.
 pub const PRESENCE: &str = "https://presence.teams.live.com/v1";
-/// How long the sign-in waits for the browser to come back.
-pub const SIGN_IN_WAIT: Duration = Duration::from_secs(600);
+/// Where Microsoft sends the browser back with the code: the Teams free web app's own redirect,
+/// the one address registered for [`CLIENT_ID`] that the desktop app can catch (see the module
+/// docs). The page itself is never loaded.
+pub const WEB_REDIRECT: &str = "https://teams.live.com/v2";
 
 /// True when a session's tenant segment is a personal account's: `consumers` or the Microsoft
 /// account tenant id. A work account's tenant is `organizations` or its directory id.
@@ -81,7 +86,7 @@ pub fn pkce_challenge(verifier: &str) -> String {
 }
 
 /// A personal-account sign-in in progress: the browser opens [`SignIn::authorize_url`] and comes
-/// back to [`SignIn::redirect_uri`] (IronTeams' loopback listener) with a code, which the token
+/// back to [`SignIn::redirect_uri`] (caught before the page loads) with a code, which the token
 /// request redeems with the verifier.
 ///
 /// The verifier and the state leave this value only in the token request; its debug print shows
@@ -99,13 +104,12 @@ impl std::fmt::Debug for SignIn {
 }
 
 impl SignIn {
-    /// A new sign-in that comes back to `http://localhost:<port>/`, with a fresh verifier and
-    /// state.
-    pub fn new(port: u16) -> Result<SignIn> {
+    /// A new sign-in that comes back to [`WEB_REDIRECT`], with a fresh verifier and state.
+    pub fn new() -> Result<SignIn> {
         Ok(SignIn::with(
             &random_urlsafe(16)?,
             &random_urlsafe(32)?,
-            &format!("http://localhost:{port}/"),
+            WEB_REDIRECT,
         ))
     }
 
@@ -169,6 +173,26 @@ impl SignIn {
         }
         code.filter(|c| !c.is_empty())
             .ok_or_else(|| Error::Auth("the sign-in page answered with no code".into()))
+    }
+
+    /// The code in the address the sign-in page redirected to ([`Self::redirect_uri`] with a
+    /// query). Another address is refused; errors never carry the code.
+    pub fn code_from_redirect(&self, redirected: &str) -> Result<String> {
+        let (Ok(got), Ok(want)) = (Url::parse(redirected), Url::parse(&self.redirect_uri)) else {
+            return Err(Error::Auth(
+                "the sign-in came back to an address that does not parse".into(),
+            ));
+        };
+        let same = got.scheme() == want.scheme()
+            && got.host_str() == want.host_str()
+            && got.port_or_known_default() == want.port_or_known_default()
+            && got.path().trim_end_matches('/') == want.path().trim_end_matches('/');
+        if !same {
+            return Err(Error::Auth(
+                "the sign-in came back to another address".into(),
+            ));
+        }
+        self.code_from_query(got.query().unwrap_or_default())
     }
 
     /// The token request that redeems `code`: the same redirect, the verifier and the scope.
@@ -350,106 +374,13 @@ pub(crate) async fn skypetoken(http: &reqwest::Client, access_token: &str) -> Re
     })
 }
 
-/// A loopback listener on `127.0.0.1` with a port the system picks, for [`SignIn::new`].
-pub fn bind_loopback() -> Result<(std::net::TcpListener, u16)> {
-    let io = |e: std::io::Error| Error::Auth(format!("could not open the sign-in listener: {e}"));
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(io)?;
-    let port = listener.local_addr().map_err(io)?.port();
-    Ok((listener, port))
-}
-
-/// The query of an HTTP request line like `GET /?code=…&state=… HTTP/1.1`, or `None`.
-pub fn request_target_query(request_line: &str) -> Option<String> {
-    let target = request_line.split_whitespace().nth(1)?;
-    target.split_once('?').map(|(_, q)| q.to_string())
-}
-
-/// Whether a query is the sign-in page's answer (it carries a code or an error), not a request
-/// the browser makes on its own (a favicon, a prefetch).
-pub fn is_sign_in_answer(query: &str) -> bool {
-    url::form_urlencoded::parse(query.as_bytes()).any(|(k, _)| k == "code" || k == "error")
-}
-
-/// The request line of an HTTP request, after reading its headers to the blank line (so closing
-/// the connection does not reset it before the browser reads the answer).
-fn read_request_line(mut reader: impl std::io::BufRead) -> Option<String> {
-    let mut first = String::new();
-    reader.read_line(&mut first).ok()?;
-    let mut header = String::new();
-    for _ in 0..100 {
-        header.clear();
-        match reader.read_line(&mut header) {
-            Ok(0) | Err(_) => break,
-            Ok(_) if header.trim().is_empty() => break,
-            Ok(_) => {}
-        }
-    }
-    Some(first)
-}
-
-const DONE_PAGE: &str = "<!doctype html><meta charset=\"utf-8\"><title>IronTeams sign-in</title>\
-<body style=\"font-family:system-ui;margin:3rem\"><p>Signed in. You can close this tab and go back to IronTeams.</p></body>";
-
-/// Waits up to `wait` for the browser to come back to the loopback listener with the sign-in
-/// answer, answers it with a "you can close this tab" page and returns its query. Other requests
-/// (a favicon) get a 404 and the wait goes on. Runs on a blocking thread.
-pub async fn wait_for_redirect(listener: std::net::TcpListener, wait: Duration) -> Result<String> {
-    use std::io::{BufReader, Write};
-    let io = |e: std::io::Error| Error::Auth(format!("the sign-in listener failed: {e}"));
-    let task = tokio::task::spawn_blocking(move || -> Result<String> {
-        listener.set_nonblocking(true).map_err(io)?;
-        let deadline = std::time::Instant::now() + wait;
-        loop {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    stream.set_nonblocking(false).map_err(io)?;
-                    stream
-                        .set_read_timeout(Some(Duration::from_secs(10)))
-                        .map_err(io)?;
-                    let line = stream
-                        .try_clone()
-                        .ok()
-                        .and_then(|s| read_request_line(BufReader::new(s)));
-                    let query = line
-                        .and_then(|l| request_target_query(&l))
-                        .filter(|q| is_sign_in_answer(q));
-                    let Some(query) = query else {
-                        let _ = stream.write_all(
-                            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                        );
-                        continue;
-                    };
-                    let resp = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{DONE_PAGE}",
-                        DONE_PAGE.len()
-                    );
-                    let _ = stream.write_all(resp.as_bytes());
-                    let _ = stream.flush();
-                    return Ok(query);
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    if std::time::Instant::now() > deadline {
-                        return Err(Error::Auth(
-                            "the sign-in in the browser did not finish in time".into(),
-                        ));
-                    }
-                    std::thread::sleep(Duration::from_millis(200));
-                }
-                Err(e) => return Err(io(e)),
-            }
-        }
-    });
-    task.await
-        .map_err(|e| Error::Auth(format!("the sign-in listener stopped: {e}")))?
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
 
     fn sign_in() -> SignIn {
-        SignIn::with("STATE-1", "VERIFIER-abc_123", "http://localhost:4242/")
+        SignIn::with("STATE-1", "VERIFIER-abc_123", WEB_REDIRECT)
     }
 
     #[test]
@@ -474,8 +405,8 @@ mod tests {
 
     #[test]
     fn a_new_sign_in_has_a_fresh_verifier_and_state() {
-        let a = SignIn::new(1234).unwrap();
-        let b = SignIn::new(1234).unwrap();
+        let a = SignIn::new().unwrap();
+        let b = SignIn::new().unwrap();
         // 32 random bytes in URL-safe base64 without padding: 43 characters (RFC 7636 asks for
         // 43 to 128 of [A-Za-z0-9-._~]).
         assert_eq!(a.verifier.len(), 43);
@@ -484,11 +415,48 @@ mod tests {
         assert!(a.state.len() >= 22 && a.state.chars().all(unreserved));
         assert_ne!(a.verifier, b.verifier);
         assert_ne!(a.state, b.state);
-        assert_eq!(a.redirect_uri(), "http://localhost:1234/");
+        assert_eq!(a.redirect_uri(), "https://teams.live.com/v2");
         let dbg = format!("{a:?}");
         assert!(
             !dbg.contains(&a.verifier) && !dbg.contains(&a.state),
             "{dbg}"
+        );
+    }
+
+    #[test]
+    fn the_code_comes_from_the_teams_free_redirect_only() {
+        let s = SignIn::with("STATE-1", "VERIFIER-abc_123", WEB_REDIRECT);
+        assert_eq!(
+            s.code_from_redirect("https://teams.live.com/v2?code=C0DE&state=STATE-1")
+                .unwrap(),
+            "C0DE"
+        );
+        assert_eq!(
+            s.code_from_redirect("https://teams.live.com/v2/?code=C0DE&state=STATE-1")
+                .unwrap(),
+            "C0DE"
+        );
+        for other in [
+            "https://teams.live.com/v2/auth?code=C0DE&state=STATE-1",
+            "https://evil.example/v2?code=C0DE&state=STATE-1",
+            "http://teams.live.com/v2?code=C0DE&state=STATE-1",
+            "not an address",
+        ] {
+            let err = s.code_from_redirect(other).unwrap_err().to_string();
+            assert!(!err.contains("C0DE"), "{err}");
+        }
+        assert!(
+            s.code_from_redirect("https://teams.live.com/v2?code=C0DE&state=OTHER")
+                .is_err()
+        );
+        let refused = s
+            .code_from_redirect(
+                "https://teams.live.com/v2?error=access_denied&error_description=no&state=STATE-1",
+            )
+            .unwrap_err();
+        assert!(
+            matches!(refused, Error::Auth(_) | Error::PolicyBlocked { .. }),
+            "{refused:?}"
         );
     }
 
@@ -504,7 +472,7 @@ mod tests {
         let want = [
             ("client_id", CLIENT_ID.to_string()),
             ("response_type", "code".into()),
-            ("redirect_uri", "http://localhost:4242/".into()),
+            ("redirect_uri", WEB_REDIRECT.into()),
             ("scope", SIGN_IN_SCOPE.into()),
             ("code_challenge", pkce_challenge("VERIFIER-abc_123")),
             ("code_challenge_method", "S256".into()),
@@ -560,7 +528,7 @@ mod tests {
         assert_eq!(form["client_id"], CLIENT_ID);
         assert_eq!(form["grant_type"], "authorization_code");
         assert_eq!(form["code"], "THE-CODE");
-        assert_eq!(form["redirect_uri"], "http://localhost:4242/");
+        assert_eq!(form["redirect_uri"], WEB_REDIRECT);
         assert_eq!(form["code_verifier"], "VERIFIER-abc_123");
         assert_eq!(form["scope"], SIGN_IN_SCOPE);
         assert_eq!(form.len(), 6);
@@ -667,45 +635,5 @@ mod tests {
             assert!(matches!(parse_authz(body), Err(Error::Auth(_))), "{body}");
         }
         assert!(parse_authz("<html>").is_err());
-    }
-
-    #[test]
-    fn the_loopback_takes_the_query_of_the_sign_in_answer_only() {
-        assert_eq!(
-            request_target_query("GET /?code=C&state=S HTTP/1.1\r\n").as_deref(),
-            Some("code=C&state=S")
-        );
-        assert_eq!(request_target_query("GET /favicon.ico HTTP/1.1"), None);
-        assert_eq!(request_target_query(""), None);
-        assert!(is_sign_in_answer("code=C&state=S"));
-        assert!(is_sign_in_answer("error=access_denied&state=S"));
-        assert!(!is_sign_in_answer("x=1"));
-        assert!(!is_sign_in_answer(""));
-    }
-
-    #[tokio::test]
-    async fn the_loopback_answers_the_browser_and_returns_its_query() {
-        use std::io::{Read, Write};
-        let (listener, port) = bind_loopback().unwrap();
-        let wait = tokio::spawn(wait_for_redirect(listener, Duration::from_secs(20)));
-        let browser = tokio::task::spawn_blocking(move || {
-            // A favicon first: answered with a 404, the wait goes on.
-            let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-            s.write_all(b"GET /favicon.ico HTTP/1.1\r\nHost: localhost\r\n\r\n")
-                .unwrap();
-            let mut first = String::new();
-            s.read_to_string(&mut first).unwrap();
-            let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-            s.write_all(b"GET /?code=C1&state=S1 HTTP/1.1\r\nHost: localhost\r\n\r\n")
-                .unwrap();
-            let mut second = String::new();
-            s.read_to_string(&mut second).unwrap();
-            (first, second)
-        });
-        let (first, second) = browser.await.unwrap();
-        assert!(first.starts_with("HTTP/1.1 404"), "{first}");
-        assert!(second.starts_with("HTTP/1.1 200"), "{second}");
-        assert!(second.contains("close this tab"));
-        assert_eq!(wait.await.unwrap().unwrap(), "code=C1&state=S1");
     }
 }

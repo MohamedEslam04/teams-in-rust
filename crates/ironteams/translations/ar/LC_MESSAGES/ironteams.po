@@ -5276,6 +5276,12 @@ msgstr "إخفاء لوحة الاتصال"
 msgid "Use a personal account (Teams free)"
 msgstr "استخدام حساب شخصي (Teams المجاني)"
 
+msgid "Use a work or school account instead"
+msgstr "استخدام حساب عمل أو مؤسسة تعليمية بدلًا من ذلك"
+
+msgid "Use a work or school account"
+msgstr "استخدام حساب عمل أو مؤسسة تعليمية"
+
 msgid "Sign in with a Teams (free) account"
 msgstr "تسجيل الدخول بحساب Teams (المجاني)"
 
@@ -5348,6 +5354,38 @@ msgid "Teams free"
 msgstr "Teams المجاني"
 
 # Sign-in screen (ui/pages/login.slint).
+
+msgid "Sign in"
+msgstr "تسجيل الدخول"
+
+msgid "Use your work or school account."
+msgstr "استخدم حساب العمل أو المؤسسة التعليمية."
+
+msgid "Open the sign-in page"
+msgstr "افتح صفحة تسجيل الدخول"
+
+msgid "Enter this code"
+msgstr "أدخل هذا الرمز"
+
+msgid "Sign in with your work or school account"
+msgstr "سجّل الدخول بحساب العمل أو المؤسسة التعليمية"
+
+msgid "Continue in the sign-in window"
+msgstr "تابع في نافذة تسجيل الدخول"
+
+# The sign-in screen's brand side (ui/organisms/sign_in_brand.slint).
+
+msgid "Microsoft Teams, as a fast native app"
+msgstr "تطبيق سريع لسطح المكتب لـ Microsoft Teams"
+
+msgid "Starts fast and stays light"
+msgstr "يبدأ بسرعة ويبقى خفيفًا"
+
+msgid "Private, with no tracking"
+msgstr "خاص، بلا أي تتبّع"
+
+msgid "Works in Arabic, right to left"
+msgstr "يدعم العربية من اليمين إلى اليسار"
 
 msgid "Signing in…"
 msgstr "جارٍ تسجيل الدخول…"

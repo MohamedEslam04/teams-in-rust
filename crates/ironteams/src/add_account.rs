@@ -87,15 +87,14 @@ async fn run(kind: AddKind, tx: &Sender<AddProgress>) -> anyhow::Result<AddProgr
             .await?
         }
         AddKind::Personal => {
-            let tx = tx.clone();
-            Client::sign_in_personal(&cfg.epid, move |url| {
-                if let Err(err) = crate::external::open(url) {
-                    tracing::warn!(%err, "add account: the browser did not open");
-                }
-                let _ = tx.send(AddProgress::Browser {
-                    url: url.to_string(),
-                });
-            })
+            crate::fresh_sign_in::forget_adding_profile(&session::Paths::new()?.data_dir);
+            crate::fresh_sign_in::personal_client(
+                &cfg,
+                crate::fresh_sign_in::ADDING_PROFILE,
+                || {
+                    let _ = tx.send(AddProgress::Browser { url: String::new() });
+                },
+            )
             .await?
         }
     };
@@ -118,6 +117,9 @@ async fn run(kind: AddKind, tx: &Sender<AddProgress>) -> anyhow::Result<AddProgr
     };
     let paths = session::Paths::new()?;
     let (label, existed) = paths.update_config(|c| record(c, &id))?;
+    if id.personal {
+        crate::fresh_sign_in::adopt_personal_profile(&paths.data_dir, &label);
+    }
     // The token goes under the account's own label. The running account's is saved by its
     // engine, so a sign-in to it only switches.
     let saved = paths.load_config()?;
