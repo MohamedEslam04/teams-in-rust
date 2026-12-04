@@ -110,6 +110,7 @@ async fn app_main(
         }
     };
     ENGINE_UP.store(true, Ordering::SeqCst);
+    start_drift_store();
     // The window's focus and visibility, as they change (`window_watch`).
     let e = engine.clone();
     tokio::spawn(async move {
@@ -164,6 +165,24 @@ async fn app_main(
     }
     while let Some(cmd) = cmds.recv().await {
         engine.dispatch(cmd);
+    }
+}
+
+/// Starts the API drift files of the account this process runs (`backend::drift_store`). The
+/// account is the config's active one, which in a window of its own is that window's account.
+fn start_drift_store() {
+    let loaded =
+        session::Paths::new().and_then(|paths| paths.load_config().map(|cfg| (paths, cfg)));
+    match loaded {
+        Ok((paths, cfg)) => {
+            let kind = if cfg.is_personal() {
+                "personal"
+            } else {
+                "work"
+            };
+            backend::drift_store::start(&paths.data_dir, &cfg.account, kind);
+        }
+        Err(err) => tracing::warn!(%err, "drift: no config, nothing is kept"),
     }
 }
 
@@ -579,7 +598,14 @@ fn report_problem(args: &[String]) -> anyhow::Result<()> {
         &paths,
         env!("CARGO_PKG_VERSION"),
         args,
-        &[("mcp.txt", mcp_section), ("speech.txt", speech_section)],
+        &[
+            ("mcp.txt", mcp_section),
+            ("speech.txt", speech_section),
+            (
+                "drift.txt",
+                backend::drift_store::bundle_text(&paths.data_dir),
+            ),
+        ],
     )?;
     println!("Wrote {}", out.display());
     let _ = notify_rust::Notification::new()
@@ -1298,6 +1324,8 @@ fn main() -> anyhow::Result<()> {
         // Still signing in: there is no call.
         tracing::info!(call_ended = false, "quitting");
     }
+    // The shapes drift detection saw since the last save (a blocking call, small files).
+    backend::drift_store::save_now();
     rt.shutdown_timeout(std::time::Duration::from_millis(500));
     logging::log_exit();
     // Last: the next process may take the data now. When Settings asked for a relaunch (an

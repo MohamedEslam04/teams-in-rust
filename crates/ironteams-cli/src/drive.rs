@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, bail};
 use onedrive::{DocKind, DriveItem, ItemRef};
 use teams_proto::Client;
+use teams_proto::drift::shape::Printer;
 use teams_proto::endpoints::Endpoint;
 
 fn when(ms: i64) -> String {
@@ -56,27 +57,13 @@ fn url_host(s: &str) -> Option<String> {
 /// key is an enum in [`SHAPE_KEEP`], URLs their host, numbers `<num>`, and arrays show their
 /// first `n` elements followed by `<N items>`. For protocol discovery without printing tenant data.
 fn shape(v: &serde_json::Value, n: usize) -> serde_json::Value {
-    use serde_json::Value;
-    fn walk(v: &Value, key: &str, n: usize) -> Value {
-        match v {
-            Value::String(s) if SHAPE_KEEP.contains(&key) => Value::String(s.clone()),
-            Value::String(s) => Value::String(match url_host(s) {
-                Some(h) => format!("<url {h}>"),
-                None => format!("<str {}>", s.chars().count()),
-            }),
-            Value::Number(_) => Value::String("<num>".into()),
-            Value::Array(a) => {
-                let mut out: Vec<Value> = a.iter().take(n).map(|x| walk(x, key, n)).collect();
-                out.push(Value::String(format!("<{} items>", a.len())));
-                Value::Array(out)
-            }
-            Value::Object(o) => {
-                Value::Object(o.iter().map(|(k, x)| (k.clone(), walk(x, k, n))).collect())
-            }
-            other => other.clone(),
-        }
-    }
-    walk(v, "", n)
+    let keep = |k: &str| SHAPE_KEEP.contains(&k);
+    let printer = Printer {
+        keep: &keep,
+        items: n,
+        url_host: Some(&url_host),
+    };
+    printer.value(v)
 }
 
 /// What `drive new` makes.

@@ -48,6 +48,7 @@ mod dial;
 mod dictation;
 mod dirty_stats;
 mod drafts;
+pub(crate) mod drift_store;
 pub(crate) mod drive;
 pub(crate) mod engage;
 pub(crate) mod expiry;
