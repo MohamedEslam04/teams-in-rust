@@ -574,3 +574,46 @@ fn the_meeting_chat_is_where_its_start_is_looked_up() {
     m.chat_id = "19:d".into();
     assert_eq!(m.meeting_chat(), None, "a 1:1 call has no meeting start");
 }
+
+#[test]
+fn the_next_meeting_starts_with_the_mic_and_camera_as_last_left_on_pre_join() {
+    let mut m = ready();
+    assert!(
+        m.mic_on && !m.prejoin_camera,
+        "first time: mic on, camera off"
+    );
+    // The user mutes and turns the camera on before joining, then joins and leaves.
+    assert_eq!(m.toggle_mute(), None);
+    assert_eq!(m.toggle_camera(), None);
+    m.joining().unwrap();
+    m.apply(Event::Connected, Instant::now());
+    // Unmuting in the call is not the pre-join choice.
+    m.toggle_mute();
+    m.leave(Instant::now());
+    m.close();
+    m.prejoin(
+        meeting(),
+        JoinTarget::Link("l2".into()),
+        "19:d".into(),
+        devices(),
+    )
+    .unwrap();
+    assert!(!m.mic_on, "joins muted again");
+    assert!(m.prejoin_camera, "with the camera on again");
+    assert!(!m.data(Instant::now()).prejoin_mic);
+
+    // "Don't use audio" turns the mic off for this join only.
+    m.toggle_mute();
+    assert!(m.mic_on);
+    m.prejoin_audio(false);
+    assert!(!m.mic_on);
+    m.cancel();
+    m.prejoin(
+        meeting(),
+        JoinTarget::Link("l3".into()),
+        "19:e".into(),
+        devices(),
+    )
+    .unwrap();
+    assert!(m.mic_on, "the last switch the user flipped was mic on");
+}

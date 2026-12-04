@@ -77,6 +77,7 @@ pub use escalate::*;
 mod organizer;
 pub use organizer::*;
 pub(crate) mod caption_language;
+pub(crate) mod prejoin_prefs;
 
 #[cfg(test)]
 mod tests;
