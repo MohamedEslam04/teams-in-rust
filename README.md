@@ -63,9 +63,11 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
 - **Personal accounts (Teams free):** Settings › Accounts › Personal account (Teams free) adds a
   personal Microsoft account (or pick it on the login screen). It signs in in the browser (the Microsoft page comes back to
   IronTeams on a local address) and has its own keyring entry and chats. Its chat list, chats,
-  sending and receiving (new messages are polled every 20 seconds) work; Activity, Calendar, Calls
-  and OneDrive say "coming soon", and Teams (which Teams free does not have) is hidden. Not yet
-  tested live: see [docs/accounts/personal.md](docs/accounts/personal.md).
+  people's pictures, sending and receiving (new messages are polled every 20 seconds) work; Activity, Calendar, Calls
+  and OneDrive say "coming soon", and Teams (which Teams free does not have) is hidden, as are
+  Schedule message and priority access. See [docs/accounts/personal.md](docs/accounts/personal.md).
+  A guest in an organization that gives it no mailbox gets an empty Calendar and no out of office
+  setting instead of errors, and one without OneDrive there is told so once.
 - **Chat:**
   - 1:1, group, meeting and self-notes chats, with custom sections (created, renamed, deleted, filled and opened or closed here, each saved in your Teams account so Teams shows the same; each sortable by recent activity, A to Z or unread first), a Muted section and a Meeting chats section (switches in Settings › Chats, saved in your Teams account so Teams shows the same), filters and list options
   - a group chat's avatar shows its members' photos as Teams does: the other members by name, A to Z, one, two halves or a half and two quarters, initials for a member without a photo (chat list, header, split pane and pop-out)
@@ -713,4 +715,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 6ca7e8e2 ("chore(release): version 0.2.6", 2026-12-04)
+Docs synced to commit 6a6b202e ("chore(release): version 0.2.7", 2026-12-04)
