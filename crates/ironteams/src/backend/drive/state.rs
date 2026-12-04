@@ -31,6 +31,16 @@ pub enum Section {
 }
 
 impl Section {
+    /// Whether the section lists what is in the user's own OneDrive (or is about it). A guest the
+    /// organization gives no OneDrive has none of that (`State::no_onedrive`); libraries and
+    /// search are other drives and still work.
+    pub fn uses_own_drive(&self) -> bool {
+        !matches!(
+            self,
+            Section::Libraries | Section::Library(_) | Section::Search(_)
+        )
+    }
+
     /// The key the UI uses for the navigation entry.
     pub fn key(&self) -> String {
         match self {
@@ -446,6 +456,8 @@ pub struct DriveData {
     pub status: String,
     pub loading: bool,
     pub more: bool,
+    /// This account has no OneDrive in this organization: the empty list says so.
+    pub no_onedrive: bool,
     pub selection: SelectionInfo,
 }
 
@@ -468,6 +480,9 @@ pub struct State {
     pub filter: String,
     pub status: String,
     pub loading: bool,
+    /// Graph refused the account's own drive after a token refresh (`onedrive::is_no_onedrive`):
+    /// a guest the organization gives no OneDrive. Its sections are empty, and not asked again.
+    pub no_onedrive: bool,
     /// Bumped on every navigation; a listing that comes back with an older number is dropped.
     pub generation: u64,
     pub thumbs: HashMap<String, Pixels>,
@@ -502,6 +517,7 @@ impl Default for State {
             filter: String::new(),
             status: String::new(),
             loading: false,
+            no_onedrive: false,
             generation: 0,
             thumbs: HashMap::new(),
             cards: Vec::new(),
@@ -856,6 +872,7 @@ impl State {
             status: self.status.clone(),
             loading: self.loading,
             more: self.next_link.is_some(),
+            no_onedrive: self.no_onedrive && self.section.uses_own_drive(),
             selection: self.selection_info(),
         }
     }
@@ -1281,6 +1298,24 @@ mod tests {
         assert!(s.data(NOW, &|_| 0).columns.location);
         s.go(Section::Shared);
         assert!(!s.data(NOW, &|_| 0).columns.location);
+    }
+
+    #[test]
+    fn a_guest_with_no_onedrive_has_empty_own_sections_but_working_libraries() {
+        assert!(Section::Home.uses_own_drive());
+        assert!(Section::MyFiles.uses_own_drive());
+        assert!(Section::Bin.uses_own_drive());
+        assert!(Section::Person("A".into()).uses_own_drive());
+        assert!(!Section::Library("b!1".into()).uses_own_drive());
+        assert!(!Section::Libraries.uses_own_drive());
+        assert!(!Section::Search("x".into()).uses_own_drive());
+
+        let mut s = loaded();
+        assert!(!s.data(NOW, &|_| 0).no_onedrive);
+        s.no_onedrive = true;
+        assert!(s.data(NOW, &|_| 0).no_onedrive);
+        s.go(Section::Library("b!1".into()));
+        assert!(!s.data(NOW, &|_| 0).no_onedrive);
     }
 
     #[test]

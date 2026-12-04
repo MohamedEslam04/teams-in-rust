@@ -105,6 +105,8 @@ struct State {
     cv: Option<String>,
     req_id: Option<String>,
     logged: bool,
+    /// The answer was a 404 that only says "there is none" ([`is_expected_miss`]): not a warning.
+    expected_miss: bool,
 }
 
 impl State {
@@ -127,6 +129,7 @@ impl State {
             cv: None,
             req_id: None,
             logged: false,
+            expected_miss: false,
         }
     }
 
@@ -144,6 +147,7 @@ impl State {
                 cv: None,
                 req_id: None,
                 logged: false,
+                expected_miss: false,
             },
         }
     }
@@ -179,6 +183,7 @@ impl State {
     async fn text(mut self, resp: reqwest::Response) -> Result<String, reqwest::Error> {
         match resp.text().await {
             Ok(text) => {
+                self.expected_miss = is_expected_miss(self.status, &self.path, &text);
                 self.done(Some(text.len()));
                 Ok(text)
             }
@@ -216,7 +221,7 @@ impl State {
         let ms = self.start.elapsed().as_millis() as u64;
         let failed = matches!(outcome, Outcome::Failed(_));
         let cancelled = matches!(outcome, Outcome::Cancelled);
-        let level = if cancelled {
+        let level = if cancelled || self.expected_miss {
             Level::Debug
         } else {
             level_for(self.status, ms, failed)
@@ -284,6 +289,16 @@ fn level_for(status: Option<u16>, ms: u64, failed: bool) -> Level {
     } else {
         Level::Debug
     }
+}
+
+/// A 404 that only says "there is none here", which is no fault: a guest's mailbox call
+/// (`MailboxNotEnabledForRESTAPI`, see `Error::is_no_mailbox`) and a person's manager (a person
+/// without one answers 404). Logged at `debug`, not `warn` (seen live 2026-12-04, where one guest
+/// session wrote a dozen such warnings).
+fn is_expected_miss(status: Option<u16>, path: &str, body: &str) -> bool {
+    status == Some(404)
+        && (body.contains("MailboxNotEnabledForRESTAPI")
+            || (path.starts_with("/v1.0/users/") && path.ends_with("/manager")))
 }
 
 /// The correlation ids of an answer: `ms-cv` and `x-ms-request-id` (or `request-id`).
@@ -479,6 +494,26 @@ mod tests {
         assert_eq!(level_for(Some(503), 10, false), Level::Warn);
         assert_eq!(level_for(None, 10, true), Level::Warn);
         assert_eq!(level_for(None, 10, false), Level::Warn);
+    }
+
+    #[test]
+    fn a_404_that_only_says_there_is_none_is_expected() {
+        let mailbox = r#"{"error":{"code":"MailboxNotEnabledForRESTAPI"}}"#;
+        assert!(is_expected_miss(Some(404), "/v1.0/me/calendars", mailbox));
+        assert!(is_expected_miss(
+            Some(404),
+            "/v1.0/users/..532492/manager",
+            "{}"
+        ));
+        // Another 404, another status, or another manager path is still a warning.
+        assert!(!is_expected_miss(Some(404), "/v1.0/me/events/..abc", "{}"));
+        assert!(!is_expected_miss(
+            Some(403),
+            "/v1.0/users/..1/manager",
+            "{}"
+        ));
+        assert!(!is_expected_miss(Some(500), "/v1.0/me/calendars", mailbox));
+        assert!(!is_expected_miss(Some(404), "/v1.0/me/manager", "{}"));
     }
 
     #[test]

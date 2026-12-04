@@ -54,6 +54,8 @@ export global DriveStore {
     in-out property <string> search;
     in property <string> status;
     in property <bool> loading;
+    // The account has no OneDrive in this organization: an empty list says so.
+    in property <bool> no-onedrive;
     in property <bool> more;
     in property <int> sel-count;
     in property <string> sel-name;

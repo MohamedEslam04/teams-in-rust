@@ -1705,6 +1705,9 @@ msgstr "سلة المحذوفات فارغة"
 msgid "Nothing here yet"
 msgstr "لا يوجد شيء هنا بعد"
 
+msgid "This account has no OneDrive in this organization"
+msgstr "هذا الحساب ليس لديه OneDrive في هذه المؤسسة"
+
 msgid "1 item"
 msgstr "عنصر واحد"
 
@@ -4107,6 +4110,9 @@ msgstr "لا توجد مكالمات لعرضها"
 
 msgid "No voicemail"
 msgstr "لا يوجد بريد صوتي"
+
+msgid "Voicemail isn't available for this account in this organization"
+msgstr "البريد الصوتي غير متاح لهذا الحساب في هذه المؤسسة"
 
 msgid "No transcript"
 msgstr "لا يوجد نص"

@@ -75,6 +75,13 @@ pub(super) fn details_text(i: &DriveItem, favorite: bool) -> String {
     lines.join("\n")
 }
 
+/// Whether `err` is Graph refusing the account's own drive after a token refresh
+/// (`onedrive::is_no_onedrive`).
+pub(super) fn is_no_onedrive(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<teams_proto::Error>()
+        .is_some_and(onedrive::is_no_onedrive)
+}
+
 pub(super) fn non_empty(s: &str) -> &str {
     if s.is_empty() { "unknown" } else { s }
 }

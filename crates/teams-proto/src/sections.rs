@@ -284,7 +284,7 @@ impl FolderWrite {
                 if id.is_empty()
                     || !id
                         .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '~'))
                 {
                     return Err(Error::Protocol(format!("not a section id: {}", short(id))));
                 }
@@ -739,6 +739,30 @@ mod tests {
             fields: json!({}),
         };
         assert!(w.url().is_err());
+    }
+
+    #[test]
+    fn the_favorites_id_with_its_tenant_and_tildes_is_a_section_id() {
+        // Favorites is `<tenantId>~<userId>~Favorites`; opening or closing it was refused with
+        // "not a section id" (seen live 2026-12-04, for a guest of another organization).
+        let id =
+            "07c57c49-0000-4000-8000-000000000001~8c1d0000-0000-4000-8000-000000000002~Favorites";
+        let w = FolderWrite {
+            method: Method::PUT,
+            folder_id: Some(id.into()),
+            fields: json!({}),
+        };
+        assert!(
+            w.url()
+                .unwrap()
+                .contains(&format!("/conversationFolders/{id}?"))
+        );
+        let bad = FolderWrite {
+            method: Method::PUT,
+            folder_id: Some("a~b/c".into()),
+            fields: json!({}),
+        };
+        assert!(bad.url().is_err());
     }
 
     #[test]

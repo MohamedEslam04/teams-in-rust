@@ -137,9 +137,25 @@ pub fn is_status(e: &Error, status: u16) -> bool {
     matches!(e, Error::Status { status: s, .. } if *s == status)
 }
 
+/// True when `e` says this account has no OneDrive here. The client sends a 401 again once, with a
+/// new token, so a 401 that reaches a caller survived a refresh: the account is a guest of an
+/// organization that gives it no OneDrive (seen live 2026-12-04 on `me/drive/recent`,
+/// `me/drive/following` and `me/followedSites`). Asking again never helps.
+pub fn is_no_onedrive(e: &Error) -> bool {
+    is_status(e, 401)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_401_after_the_refresh_means_no_onedrive() {
+        assert!(is_no_onedrive(&Error::status("following", 401, "{}")));
+        assert!(!is_no_onedrive(&Error::status("following", 403, "{}")));
+        assert!(!is_no_onedrive(&Error::status("following", 429, "{}")));
+        assert!(!is_no_onedrive(&Error::Protocol("x".into())));
+    }
 
     #[test]
     fn item_urls() {

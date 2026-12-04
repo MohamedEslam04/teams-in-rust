@@ -219,8 +219,14 @@ pub async fn search_from(
 pub async fn recent(client: &Client) -> Result<Vec<DriveItem>> {
     match list(client, "recent", &format!("{GRAPH}/me/drive/recent")).await {
         Ok(p) if !p.items.is_empty() => Ok(p.items),
-        _ => Ok(search_raw(client, "*", 0, 50, true).await?.items),
+        _ => recent_in_search(client).await,
     }
+}
+
+/// Recent files from Search alone, for an account whose own drive answers 401 (`is_no_onedrive`):
+/// asking `/me/drive/recent` first would only draw another refused request.
+pub async fn recent_in_search(client: &Client) -> Result<Vec<DriveItem>> {
+    Ok(search_raw(client, "*", 0, 50, true).await?.items)
 }
 
 /// Shared with the user: Graph `/me/drive/sharedWithMe`, else Search over everything that is
