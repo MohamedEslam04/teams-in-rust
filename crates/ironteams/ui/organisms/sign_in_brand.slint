@@ -353,8 +353,8 @@ export component SignInArt inherits Rectangle {
                 background: Theme.fg-subtle;
             }
         }
-        // Two specks of light.
-        Rectangle {
+        // Two specks of light (not in high contrast).
+        if !Theme.high-contrast: Rectangle {
             x: root.sx(250, 8);
             y: 22 * root.u;
             width: 8 * root.u;
@@ -362,7 +362,7 @@ export component SignInArt inherits Rectangle {
             border-radius: 4 * root.u;
             background: Theme.accent-tint;
         }
-        Rectangle {
+        if !Theme.high-contrast: Rectangle {
             x: root.sx(196, 5);
             y: 42 * root.u;
             width: 5 * root.u;

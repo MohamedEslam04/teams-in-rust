@@ -5376,7 +5376,7 @@ msgstr "تابع في نافذة تسجيل الدخول"
 # The sign-in screen's brand side (ui/organisms/sign_in_brand.slint).
 
 msgid "Microsoft Teams, as a fast native app"
-msgstr "Microsoft Teams في تطبيق سريع لسطح المكتب"
+msgstr "تطبيق سريع لسطح المكتب لـ Microsoft Teams"
 
 msgid "Starts fast and stays light"
 msgstr "يبدأ بسرعة ويبقى خفيفًا"

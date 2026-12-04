@@ -19,7 +19,7 @@ component LoginButton inherits Rectangle {
     preferred-width: label-text.preferred-width + 36px;
     height: 40px;
     border-radius: 8px;
-    background: root.main ? (touch.has-hover ? Theme.accent : Theme.accent-strong) : (touch.has-hover ? Theme.surface-hover : Theme.panel);
+    background: root.main ? (touch.has-hover ? Theme.accent : Theme.accent-strong) : (touch.has-hover ? Theme.surface-hover : transparent);
     border-width: root.main ? 0px : 1px;
     border-color: Theme.border;
     accessible-role: button;
@@ -27,7 +27,8 @@ component LoginButton inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     label-text := Text {
         text: root.label;
-        color: root.main ? Theme.on-accent : Theme.fg;
+        // High contrast's accent is bright (cyan, yellow): its own background colour reads on it.
+        color: root.main ? (Theme.high-contrast ? Theme.main : Theme.on-accent) : Theme.fg;
         font-size: 14px * Theme.font-scale;
         font-weight: 600;
         horizontal-alignment: center;
@@ -158,6 +159,12 @@ export component LoginView inherits Rectangle {
     property <bool> show-head: !root.split && (!root.has-card || root.height >= root.card-h + root.head-h + 28px + 48px);
     property <length> stack-h: (root.show-head ? root.head-h : 0px) + (root.show-head && root.has-card ? 28px : 0px) + root.card-h;
     property <length> stack-y: max(24px, (root.height - root.stack-h) / 2);
+    // The card: the panel colour in a dark theme, white with a shadow in a light one; the code and
+    // the details sit in a well of the other colour.
+    property <color> card-bg: Theme.dark ? Theme.panel : Theme.main;
+    property <color> well-bg: Theme.dark ? Theme.main : Theme.panel;
+    // Text on an accent fill (see LoginButton).
+    property <color> on-main: Theme.high-contrast ? Theme.main : Theme.on-accent;
     // The card fades in when the step changes.
     property <bool> card-in: true;
     changed state => {
@@ -233,7 +240,7 @@ export component LoginView inherits Rectangle {
             opacity: root.card-in ? 1 : 0;
             animate opacity { duration: root.card-in ? Motion.enter : 0ms; easing: ease-out-quart; }
             border-radius: 14px;
-            background: Theme.panel;
+            background: root.card-bg;
             border-width: 1px;
             border-color: Theme.border;
             drop-shadow-blur: 32px;
@@ -287,7 +294,7 @@ export component LoginView inherits Rectangle {
                             width: parent.width - root.indent;
                             height: parent.height;
                             border-radius: 10px;
-                            background: Theme.main;
+                            background: root.well-bg;
                             border-width: 1px;
                             border-color: Theme.border;
                             code-text := Text {
@@ -297,9 +304,9 @@ export component LoginView inherits Rectangle {
                                 text: root.user-code;
                                 color: Theme.fg;
                                 font-family: Theme.font-code;
-                                font-size: 26px * Theme.font-scale;
+                                font-size: 24px * Theme.font-scale;
                                 font-weight: 700;
-                                letter-spacing: 3px;
+                                letter-spacing: 2px;
                                 vertical-alignment: center;
                                 horizontal-alignment: Theme.start-align;
                             }
@@ -320,9 +327,9 @@ export component LoginView inherits Rectangle {
                                     height: parent.height;
                                     spacing: 6px;
                                     alignment: center;
-                                    if !Theme.rtl: Image { y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: @image-url("../icons/copy.svg"); colorize: Theme.on-accent; accessible-role: none; }
-                                    copy-text := Text { text: @tr("Copy"); color: Theme.on-accent; font-size: 14px * Theme.font-scale; font-weight: 600; vertical-alignment: center; accessible-role: none; }
-                                    if Theme.rtl: Image { y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: @image-url("../icons/copy.svg"); colorize: Theme.on-accent; accessible-role: none; }
+                                    if !Theme.rtl: Image { y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: @image-url("../icons/copy.svg"); colorize: root.on-main; accessible-role: none; }
+                                    copy-text := Text { text: @tr("Copy"); color: root.on-main; font-size: 14px * Theme.font-scale; font-weight: 600; vertical-alignment: center; accessible-role: none; }
+                                    if Theme.rtl: Image { y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: @image-url("../icons/copy.svg"); colorize: root.on-main; accessible-role: none; }
                                 }
                                 ct := TouchArea { mouse-cursor: pointer; clicked => { root.copy-code(); } }
                             }
@@ -502,7 +509,7 @@ export component LoginView inherits Rectangle {
                     if root.details != "" && root.details-open: VerticalLayout {
                         padding-top: 12px;
                         Rectangle {
-                            background: Theme.main;
+                            background: root.well-bg;
                             border-radius: 8px;
                             border-width: 1px;
                             border-color: Theme.border;
