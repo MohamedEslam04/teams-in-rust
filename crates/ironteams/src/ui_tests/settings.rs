@@ -1641,10 +1641,8 @@ fn the_calls_page_picks_a_ringtone_and_waits_for_teams_for_forwarding() {
             .unwrap_or_else(|| panic!("no {label}"));
         assert_eq!(option.accessible_enabled(), Some(false), "{label}");
     }
-    assert_eq!(
-        control(app, "Record a greeting").accessible_enabled(),
-        Some(false)
-    );
+    // No dead "Record a greeting" button: recording is a call IronTeams cannot place.
+    assert!(find_label(app, "Record a greeting").is_empty());
 
     // Find in Settings leads to the page.
     control(app, "Find in Settings").set_accessible_value("ringtone");
