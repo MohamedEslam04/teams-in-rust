@@ -192,9 +192,9 @@ fn show_look(w: &AppWindow, c: &Ctl, lk: &Look) {
         (None, None) => "IronTeams purple".into(),
     }));
     g.set_a11y_shown(s(format!(
-        "high contrast {}, reduced motion {}, text {}%",
+        "high contrast {}, animations {}, text {}%",
         if lk.high_contrast { "on" } else { "off" },
-        if lk.reduced_motion { "on" } else { "off" },
+        if lk.reduced_motion { "off" } else { "on" },
         (lk.font_scale * 100.0).round()
     )));
 }
