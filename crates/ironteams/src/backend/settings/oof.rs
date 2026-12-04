@@ -14,6 +14,16 @@ pub enum Oof {
     Read(AutoReplies),
     /// The read failed or was refused: why, in words for the editor.
     Unavailable(String),
+    /// The account has no automatic replies to offer: no mailbox in this organization, or Teams
+    /// free. The profile menu leaves the row out ().
+    Absent,
+}
+
+/// Whether a failed read of the automatic replies means the account has none to offer, so the
+/// profile menu hides the row instead of blocking its editor: a guest with no mailbox here (404
+/// ) or a Teams free account (no request is sent for it).
+pub fn oof_absent(err: &teams_proto::Error) -> bool {
+    err.is_no_mailbox() || matches!(err, teams_proto::Error::NotForPersonal)
 }
 
 /// Words for a failed read or write of the automatic replies. A 401 or 403 means the sign-in does
@@ -151,6 +161,20 @@ mod tests {
             other.starts_with("Could not save your automatic replies: "),
             "{other}"
         );
+    }
+
+    #[test]
+    fn an_account_without_a_mailbox_or_a_teams_free_one_is_not_offered_automatic_replies() {
+        let body = r#"{"error":{"code":"MailboxNotEnabledForRESTAPI"}}"#;
+        assert!(oof_absent(&teams_proto::Error::status(
+            "mailbox settings",
+            404,
+            body
+        )));
+        assert!(oof_absent(&teams_proto::Error::NotForPersonal));
+        // A plain 404 or a refusal still says why in the editor.
+        assert!(!oof_absent(&status(404)));
+        assert!(!oof_absent(&status(403)));
     }
 
     fn at(ms: i64) -> String {

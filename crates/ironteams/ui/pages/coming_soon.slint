@@ -26,3 +26,29 @@ export component ComingSoonPage inherits Rectangle {
         }
     }
 }
+
+// The Calendar page of an account that has no mailbox in this organization (a guest the
+// organization's Exchange does not host): there is nothing to read or to create, so no grid and no
+// buttons, only the plain reason (`CalStore.no-mailbox`).
+export component NoCalendarPage inherits Rectangle {
+    background: Theme.main;
+    VerticalLayout {
+        alignment: center;
+        padding: 32px;
+        spacing: 8px;
+        Text {
+            text: @tr("This account has no calendar in this organization");
+            color: Theme.fg;
+            font-size: 18px * Theme.font-scale;
+            font-weight: 600;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            text: @tr("Your account in this organization has no mailbox, so there are no events to show or create here. Chats and calls still work.");
+            color: Theme.fg-muted;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}

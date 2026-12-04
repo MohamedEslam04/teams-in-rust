@@ -14,6 +14,7 @@ import { SpellApi, SpellOverlay, SpellWord } from "../molecules/spelling.slint";
 import { LineApi, LineEditor } from "../molecules/line_editor.slint";
 import { InlineImageStore } from "../stores/inline_image_store.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
+import { AccountStore } from "../stores/account_store.slint";
 import { ClipStore, ClipRecorderPanel } from "video_clip.slint";
 import { LoopStore, LoopEditor } from "../molecules/loop_editor.slint";
 import { EmojiGrid } from "../molecules/emoji_grid.slint";
@@ -269,8 +270,9 @@ export component Composer inherits Rectangle {
     }
 
     // "Schedule message" is offered for a chat message and a channel thread's reply (not a channel
-    // post, a reply in the chat or an edit).
-    property <bool> can-schedule: root.thread-box || (!root.current-is-channel && root.thread-root == "" && root.editing-id == "");
+    // post, a reply in the chat or an edit), and not for a Teams free account: its service does not
+    // have scheduled drafts (it answers 501 "feature not flighted").
+    property <bool> can-schedule: !AccountStore.personal && (root.thread-box || (!root.current-is-channel && root.thread-root == "" && root.editing-id == ""));
 
     function submit() {
         root.used();

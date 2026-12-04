@@ -584,8 +584,23 @@ impl Engine {
         {
             return;
         }
-        let Ok(h) = self.client.consumption_horizons(conv).await else {
+        if self.people.lock().unwrap().horizons_refused.contains(conv) {
             return;
+        }
+        let h = match self.client.consumption_horizons(conv).await {
+            Ok(h) => h,
+            Err(err) => {
+                // No banner (the chat just shows no receipts); a refusal is not asked again.
+                if horizons_refused(&err) {
+                    tracing::debug!(%err, "read receipts: the service refuses this chat's horizons");
+                    self.people
+                        .lock()
+                        .unwrap()
+                        .horizons_refused
+                        .insert(conv.to_string());
+                }
+                return;
+            }
         };
         let changed = {
             let mut p = self.people.lock().unwrap();

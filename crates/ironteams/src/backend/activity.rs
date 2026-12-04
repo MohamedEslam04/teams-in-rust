@@ -319,6 +319,11 @@ pub(super) fn location(item: &ActivityItem, conv: Option<&ConversationRow>) -> S
 }
 
 /// Channel conversations live on `@thread.tacv2`, chats on `@thread.v2` or `@unq.gbl.spaces`.
+/// Whether the item names a conversation to load: rows without one have no source message.
+pub(super) fn has_source_thread(item: &ActivityItem) -> bool {
+    !split_thread(&item.source_thread_id).0.is_empty()
+}
+
 pub(super) fn is_channel_id(thread_id: &str) -> bool {
     split_thread(thread_id).0.ends_with("@thread.tacv2")
 }
@@ -552,6 +557,9 @@ impl Engine {
         if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
+        if !has_source_thread(item) {
+            return;
+        }
         let (conv, root) = self.source_of(item);
         match root {
             Some(root) => {
@@ -595,6 +603,9 @@ impl Engine {
         let Some(item) = self.activity.lock().unwrap().selected_item() else {
             return;
         };
+        if !has_source_thread(&item) {
+            return;
+        }
         let (conv, root) = self.source_of(&item);
         let title = self
             .store
@@ -781,6 +792,18 @@ mod tests {
         assert_eq!(gate.finished(t0 + MIN_REFRESH_GAP), None);
         let late = t0 + MIN_REFRESH_GAP * 3;
         assert_eq!(gate.request(late), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn an_item_with_no_source_thread_has_nothing_to_load() {
+        // A guest's feed can carry rows without `sourceThreadId`: `GET .../conversations//messages`
+        // answered 400 "Invalid MRI" (seen live 2026-12-04). There is no source to fetch for them.
+        let mut it = item("1", ActivityKind::Mention, "u1", "hi", 1, false);
+        assert!(has_source_thread(&it));
+        it.source_thread_id = String::new();
+        assert!(!has_source_thread(&it));
+        it.source_thread_id = ";messageid=17".into();
+        assert!(!has_source_thread(&it));
     }
 
     #[test]

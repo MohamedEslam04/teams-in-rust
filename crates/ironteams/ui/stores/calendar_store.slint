@@ -134,6 +134,9 @@ export global CalStore {
     in property <int> now-min: -1;
     in property <int> now-col: -1;
     in property <string> status;
+    // This account has no mailbox in this organization (a guest it does not host): the page
+    // shows an empty state, not the grid.
+    in property <bool> no-mailbox;
     // The events of the shown days are being read (grey blocks hold their place).
     in property <bool> loading;
     in property <string> join-text;

@@ -125,9 +125,12 @@ impl Engine {
             )
             .ok()?;
         let languages = languages
-            .inspect_err(
-                |e| tracing::warn!(%e, "settings: could not read the translator languages"),
-            )
+            .inspect_err(|e| match e {
+                teams_proto::Error::NotForPersonal => {
+                    tracing::debug!("settings: no translator languages for a Teams (free) account")
+                }
+                e => tracing::warn!(%e, "settings: could not read the translator languages"),
+            })
             .unwrap_or_default();
         Some(Translation {
             settings,
@@ -257,6 +260,10 @@ impl Engine {
             return d;
         }
         let me = vec![self.me.clone()];
+        // Teams free has no priority access list (its service answers 405): not asked, not
+        // shown (the Privacy page leaves the section out).
+        let personal = c.is_personal();
+        let no_mailbox = self.calendar_no_mailbox();
         let (
             props,
             blocked,
@@ -271,12 +278,25 @@ impl Engine {
         ) = tokio::join!(
             us::properties(c),
             us::contacts(c, ContactList::Blocked),
-            us::contacts(c, ContactList::Priority),
+            async {
+                if personal {
+                    Ok(Vec::new())
+                } else {
+                    us::contacts(c, ContactList::Priority).await
+                }
+            },
             c.tenants(),
             c.profiles(&me),
             c.get_presence(&me),
             app_store::installed_apps(c),
-            ::calendar::automatic_replies(c),
+            async {
+                // A guest with no mailbox here has none to read (`Engine::note_no_mailbox`).
+                if no_mailbox {
+                    None
+                } else {
+                    Some(::calendar::automatic_replies(c).await)
+                }
+            },
             self.read_translation(),
             self.read_call_rules(),
         );
@@ -339,6 +359,10 @@ impl Engine {
                     d.me_work_location = p.work_location;
                 }
             }
+            // Teams free has no status to read yet: nothing the page should report.
+            Err(teams_proto::Error::NotForPersonal) => {
+                tracing::debug!("settings: no status to read for a Teams (free) account");
+            }
             Err(e) => err("your status", &e),
         }
         match installed {
@@ -360,8 +384,16 @@ impl Engine {
         }
         // Apart from the other reads: a mailbox that refuses them is no error of the page.
         d.oof = match oof {
-            Ok(replies) => Oof::Read(replies),
-            Err(e) => {
+            None => Oof::Absent,
+            Some(Ok(replies)) => Oof::Read(replies),
+            Some(Err(e)) if oof_absent(&e) => {
+                tracing::info!(%e, "settings: no automatic replies to offer");
+                if e.is_no_mailbox() {
+                    self.note_no_mailbox();
+                }
+                Oof::Absent
+            }
+            Some(Err(e)) => {
                 tracing::info!(%e, "settings: automatic replies not read");
                 Oof::Unavailable(oof_error_text(&e, false))
             }

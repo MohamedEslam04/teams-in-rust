@@ -91,6 +91,41 @@ fn nothing_saved_shows_the_default_bar_and_chat_has_no_show_box() {
     );
 }
 
+/// A guest whose organization hosts no mailbox for it (Graph answers 404 `MailboxNotEnabledForRESTAPI`):
+/// the Calendar page says so in plain words instead of showing an empty grid and its buttons.
+#[test]
+fn a_calendar_without_a_mailbox_says_so_instead_of_showing_the_grid() {
+    let ui = window(Home::new("bar-no-mailbox"));
+    let app = &ui.app;
+    let says = |app: &AppWindow| {
+        settle();
+        ElementHandle::find_by_accessible_label(
+            app,
+            "This account has no calendar in this organization",
+        )
+        .next()
+        .is_some()
+    };
+    app.set_view("calendar".into());
+    assert!(!says(app));
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Pick dates")
+            .next()
+            .is_some(),
+        "the grid's toolbar shows"
+    );
+    app.global::<crate::CalStore>().set_no_mailbox(true);
+    assert!(says(app));
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Pick dates")
+            .next()
+            .is_none(),
+        "no toolbar over an empty state"
+    );
+    app.global::<crate::CalStore>().set_no_mailbox(false);
+    assert!(!says(app));
+}
+
 /// A personal (Teams free) account: no Teams entry (Teams free has no channels), and the pages
 /// IronTeams has not built for it yet say "coming soon" instead of opening.
 #[test]

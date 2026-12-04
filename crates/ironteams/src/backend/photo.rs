@@ -34,7 +34,7 @@ impl Engine {
             if e.offline.load(Ordering::Relaxed) {
                 return;
             }
-            match e.client.avatar(&e.me, &e.me).await {
+            match e.client.avatar(&e.me, &e.me, &e.my_name).await {
                 Ok(bytes) => e.keep_my_avatar(Some(bytes)),
                 Err(err) => tracing::debug!(%err, "my photo not read"),
             }

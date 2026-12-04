@@ -63,6 +63,21 @@ pub(super) fn bubbles(list: &[ScheduledMessage], conv: &str, now: i64) -> Vec<Sc
         .collect()
 }
 
+/// Why a failed read of the scheduled list is no news (no warning, no banner), when it is not: the
+/// account has no drafts thread (404), its service does not have the feature (501 "feature not
+/// flighted", or no request at all for a Teams free account), or the session is not refreshed yet.
+fn quiet_list_failure(err: &anyhow::Error) -> Option<&'static str> {
+    use teams_proto::Error;
+    match err.downcast_ref::<Error>()? {
+        Error::Status { status: 404, .. } => Some("no drafts thread"),
+        Error::Status { status: 501, .. } | Error::NotForPersonal => {
+            Some("the account's service has no scheduled messages")
+        }
+        Error::NotReady => Some("the session is not refreshed yet"),
+        _ => None,
+    }
+}
+
 impl Engine {
     pub(super) async fn scheduled_cmd(self: &Arc<Self>, c: ScheduledCmd) -> anyhow::Result<()> {
         let action = match &c {
@@ -83,19 +98,13 @@ impl Engine {
     }
 
     /// A failed read of the list: an account without the drafts thread answers 404 (nothing is
-    /// scheduled there); a client that has no service host yet says so (`NotReady`) and the list
-    /// is read again once the engine is online; anything else is logged and shown.
+    /// scheduled there); a Teams free account's service answers 501 "feature not flighted" (its
+    /// client does not even send the request, `NotForPersonal`); a client that has no service
+    /// host yet says so (`NotReady`) and the list is read again once the engine is online;
+    /// anything else is logged and shown.
     fn scheduled_list_failed(&self, err: &anyhow::Error) {
-        let teams_err = err.downcast_ref::<teams_proto::Error>();
-        if matches!(
-            teams_err,
-            Some(teams_proto::Error::Status { status: 404, .. })
-        ) {
-            tracing::debug!(%err, "scheduled messages: no drafts thread");
-            return;
-        }
-        if matches!(teams_err, Some(teams_proto::Error::NotReady)) {
-            tracing::debug!(%err, "scheduled messages: the session is not refreshed yet");
+        if let Some(why) = quiet_list_failure(err) {
+            tracing::debug!(%err, "scheduled messages: {why}");
             return;
         }
         tracing::warn!(%err, "scheduled messages list failed");
@@ -368,6 +377,25 @@ mod tests {
             Some(ScheduledCmd::Delete("c1".into()))
         );
         assert_eq!(ScheduledCmd::parse("delete", ""), None);
+    }
+
+    #[test]
+    fn a_list_the_service_does_not_have_is_no_warning_and_no_banner() {
+        use teams_proto::Error;
+        let quiet = |e: Error| quiet_list_failure(&anyhow::Error::from(e)).is_some();
+        // Seen live on a Teams free account: 501 "feature not flighted".
+        assert!(quiet(Error::status(
+            "draft_list",
+            501,
+            r#"{"errorCode":0,"message":"feature not flighted. Should proxy to chat service."}"#
+        )));
+        assert!(quiet(Error::NotForPersonal));
+        assert!(quiet(Error::status("draft_list", 404, "")));
+        assert!(quiet(Error::NotReady));
+        // Anything else is still shown.
+        assert!(!quiet(Error::status("draft_list", 500, "")));
+        assert!(!quiet(Error::status("draft_list", 403, "")));
+        assert!(quiet_list_failure(&anyhow::anyhow!("no route")).is_none());
     }
 
     #[test]

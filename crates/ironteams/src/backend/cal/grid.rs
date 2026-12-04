@@ -351,6 +351,9 @@ pub struct CalData {
     pub now_col: Option<usize>,
     /// A short note when the last sync failed.
     pub status: String,
+    /// The account has no mailbox in this organization: the page shows an empty state instead of
+    /// the grid (`Engine::note_no_mailbox`).
+    pub no_mailbox: bool,
 }
 
 pub struct Ctx<'a> {

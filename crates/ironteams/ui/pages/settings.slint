@@ -778,14 +778,14 @@ export component ProfileMenu inherits Rectangle {
                     // Teams' "Schedule out of office": automatic replies, a setting of the Outlook
                     // mailbox (Graph mailboxSettings; changing it needs a permission the sign-in may
                     // not have, which the editor then says).
-                    oof-row := StatusMenuRow {
+                    if !SettingsStore.oof-absent: oof-row := StatusMenuRow {
                         label: @tr("Schedule out of office");
                         icon: @image-url("../icons/calendar.svg");
                         chevron: true;
                         open: SettingsStore.oof-open;
                         clicked => { SettingsStore.oof-open = !SettingsStore.oof-open; }
                     }
-                    if SettingsStore.oof-open: VerticalLayout {
+                    if SettingsStore.oof-open && !SettingsStore.oof-absent: VerticalLayout {
                         padding-left: 12px;
                         padding-right: 12px;
                         padding-top: 4px;

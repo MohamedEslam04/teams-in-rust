@@ -102,6 +102,9 @@ export global SettingsStore {
     in-out property <bool> oof-busy: false;
     // Reading or changing them is refused on this account; `oof-error` says why in words.
     in-out property <bool> oof-blocked: false;
+    // This account has no automatic replies to offer (no mailbox in this organization, or Teams
+    // free): the "Schedule out of office" row is left out, not greyed out.
+    in-out property <bool> oof-absent: false;
     // off | on | scheduled
     in-out property <string> oof-mode: "off";
     in-out property <string> oof-internal;

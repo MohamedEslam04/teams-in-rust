@@ -152,6 +152,17 @@ impl Error {
         }
     }
 
+    /// True when Graph or Outlook says this account has no mailbox to read: a guest in an
+    /// organization whose Exchange does not host it answers 404 `MailboxNotEnabledForRESTAPI` to
+    /// the calendar, categories, mailbox settings and automatic replies alike (seen live
+    /// 2026-12-04). Asking again never helps.
+    pub fn is_no_mailbox(&self) -> bool {
+        matches!(
+            self,
+            Error::Status { status: 404, body, .. } if body.contains("MailboxNotEnabledForRESTAPI")
+        )
+    }
+
     /// True when the request may succeed later without changes: no connection, a timeout, a
     /// dropped socket or a temporary server answer. False for rejections such as 400 or 403.
     pub fn is_transient(&self) -> bool {
@@ -167,6 +178,19 @@ impl Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What Graph and Outlook answered a guest with no mailbox in the organization (live,
+    /// 2026-12-04). Only that code is "no mailbox": another 404 is a missing item.
+    #[test]
+    fn a_guest_without_a_mailbox_is_recognised_by_the_graph_error_code() {
+        let body = r#"{"error":{"code":"MailboxNotEnabledForRESTAPI","message":"The mailbox is either inactive, soft-deleted, or is hosted on-premise."}}"#;
+        assert!(Error::status("calendar view", 404, body).is_no_mailbox());
+        assert!(Error::status("mailbox settings", 404, body).is_no_mailbox());
+        let missing = r#"{"error":{"code":"ErrorItemNotFound","message":"The specified object was not found in the store."}}"#;
+        assert!(!Error::status("calendar event", 404, missing).is_no_mailbox());
+        assert!(!Error::status("calendar view", 403, body).is_no_mailbox());
+        assert!(!Error::NotForPersonal.is_no_mailbox());
+    }
 
     #[test]
     fn temporary_status_codes_are_transient_and_rejections_are_not() {

@@ -192,6 +192,22 @@ pub(super) fn is_chat(kind: ConvKind) -> bool {
     )
 }
 
+/// Whether a failed read of a chat's read horizons will fail again for this chat, so it is not read
+/// again: the service refuses the thread to this account (403, seen live on a Teams free chat
+/// 2026-12-04) or has no such thread or feature (404, 501), or the account is not a member of it.
+/// A timeout or a server fault may pass, so those are tried again at the next poll.
+pub(super) fn horizons_refused(err: &teams_proto::Error) -> bool {
+    use teams_proto::Error;
+    matches!(
+        err,
+        Error::Status {
+            status: 403 | 404 | 501,
+            ..
+        } | Error::NotMember { .. }
+            | Error::NotForPersonal
+    )
+}
+
 /// One line of a pinned message for the banner.
 pub(super) fn pin_preview(r: &MessageRow) -> String {
     let text =

@@ -163,6 +163,9 @@ pub(in super::super) struct State {
     pub(in super::super) org: super::super::people_card::OrgState,
     pub(super) pins: HashMap<String, Vec<PinnedData>>,
     pub(super) horizons: HashMap<String, Vec<Horizon>>,
+    /// Chats whose read horizons the service refused (`horizons_refused`): not asked again this
+    /// session, so a chat that shows no receipts is not polled every 20 s.
+    pub(super) horizons_refused: BTreeSet<String>,
     /// `readReceiptsEnabled` of the account, once known.
     pub(super) receipts_server: Option<bool>,
     /// A jump to this message is pending; the next render scrolls there.

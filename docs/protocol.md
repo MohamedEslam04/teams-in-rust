@@ -146,7 +146,18 @@ expires has an `expiry` starting with `9999`. `PUT`s to the same service (`me/fo
 - Avatars: `GET <middleTier>/beta/users/{selfGuid}/profilepicturev2/{mri}?size=HR196x196` (lists,
   chat, cards; 64 px looked blurry at 2x), and `size=HR648x648` for the photo preview. The service
   offers HR64x64, HR96x96, HR196x196, HR432x432 and HR648x648. Avatars stored before this change
-  are 64 px and are read again when first shown.
+  are 64 px and are read again when first shown. A personal (Teams free) account uses the form
+  the Teams free web app builds (`enableProfilePicturesWithObjectId` is off in its `life` config):
+  `GET <mtImageService>/beta/users/{mri}/profilepicturev2?displayname=<name>&imageUri=&size=…`
+  (`mt::personal_avatar_url`; the work form answered 401). `mtImageService` is the authz
+  `regionGtms.mtImageService` when it is on `teams.live.com/api/mt`, else that middle tier
+  (`personal::image_service`). The web app loads these in `<img>` tags with a cookie from
+  `POST <mtImageService>/beta/imageauth/cookie` (no body; middle-tier bearer, skypetoken,
+  `Content-Type: application/x-www-form-urlencoded`, `RequestId`/`CorrelationId`/`TransactionId`
+  = one UUID, `x-ms-client-type: web`), so IronTeams asks for that cookie once per skypetoken,
+  keeps it in memory only and sends it as `Cookie` with the bearer and skypetoken. A 401 asks
+  for a new cookie and tries once more; still a 401, and no other picture is asked for in that
+  run. UNVERIFIED live: the headers-only form (without the cookie) answered 401.
 - Team pictures (channel rows of the chat list, `mt::team_picture`):
   `GET <middleTier>/beta/users/{selfGuid}/profilepicturev2/teams/{groupId}?displayName=<team name>&size=HR196x196`
   (the `size` is an assumption carried over from the user form: if the read fails it is repeated without it),

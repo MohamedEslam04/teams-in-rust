@@ -70,6 +70,26 @@ struct State {
     /// Personal account: the middle-tier token was refused once, so it is not asked for again in
     /// this run (every refused token request counts against the account).
     personal_mt_refused: bool,
+    /// Personal account: the middle tier refused a profile picture (401), so no other one is
+    /// asked for in this run: each would be refused the same way.
+    personal_avatars_refused: bool,
+    /// Personal account: where profile pictures are read ([`personal::image_service`]); empty
+    /// until the first refresh.
+    image_service: String,
+    /// Personal account: the picture cookie of the current skypetoken. Kept in memory only.
+    image_cookie: ImageCookie,
+}
+
+/// The cookie the Teams free picture service wants with every picture
+/// ([`personal::image_cookie_request`]). Never printed, logged or saved.
+#[derive(Clone, PartialEq)]
+enum ImageCookie {
+    /// Not asked for since the last skypetoken.
+    Unknown,
+    /// The `Cookie` header value.
+    Have(String),
+    /// Asked for and not given: not asked again until the next skypetoken.
+    Failed,
 }
 
 /// Request body for [`Client::request_raw_as`].
@@ -87,6 +107,10 @@ pub struct RawResponse {
     pub body: Vec<u8>,
 }
 
+/// Per directory id: whether Graph said the person has no manager (`Client::no_manager`).
+pub(crate) type ManagerSlots =
+    std::sync::Mutex<std::collections::HashMap<String, Arc<Mutex<bool>>>>;
+
 /// Authenticated Teams client. Cheap to clone.
 #[derive(Clone)]
 pub struct Client {
@@ -97,6 +121,14 @@ pub struct Client {
     /// ([`personal::is_personal_tenant`]). Fixed for the client's life.
     personal: bool,
     state: Arc<Mutex<State>>,
+    /// Held while the picture cookie is asked for, so pictures drawn together ask once.
+    image_cookie_setup: Arc<Mutex<()>>,
+    /// Delve answered 403 in every region: it refuses this account (a guest, say), so no later
+    /// person card asks it in this run ([`Client::loki_details`]).
+    pub(crate) loki_refused: Arc<std::sync::atomic::AtomicBool>,
+    /// Per person (directory id): whether Graph said they have no manager (404), kept for the run.
+    /// The lock is held across the lookup, so lookups of one person made together send one request.
+    pub(crate) no_manager: Arc<ManagerSlots>,
 }
 
 /// Installs the rustls crypto provider once (both reqwest and the websocket use rustls). It is
@@ -227,6 +259,20 @@ fn audience_owns(aud: &Audience, url: &Url) -> bool {
 /// refused (it goes without credentials, as for a work account).
 fn refused_for_personal(url: &Url) -> bool {
     backend_of_personal(url) == Backend::Other && backend_of(url) != Backend::Other
+}
+
+/// True when `url` is a Teams free call that its service refuses for every personal account (seen
+/// live 2026-12-04): the scheduled drafts (`/v1/users/ME/drafts` answers 501 "feature not
+/// flighted") and the priority access list (`breakthroughlist`, and its `manage` write, answers
+/// 405 "MethodNotAllowed"). Like [`refused_for_personal`] it is never sent; the caller gets
+/// [`Error::NotForPersonal`].
+fn unsupported_for_personal(url: &Url) -> bool {
+    let path = url.path();
+    match backend_of_personal(url) {
+        Backend::ChatService => path.contains("/v1/users/ME/drafts"),
+        Backend::TeamsApi => path.contains("/beta/userSettings/breakthroughlist"),
+        _ => false,
+    }
 }
 
 /// [`auth::refresh`] with an optional `claims` request parameter (conditional access).
@@ -383,7 +429,7 @@ impl Client {
     /// True when this is a personal account and `url` is a work Teams service: the request is not
     /// sent at all (it would go without credentials, answer 401 and start a token refresh).
     fn refuses(&self, url: &Url) -> bool {
-        self.personal && refused_for_personal(url)
+        self.personal && (refused_for_personal(url) || unsupported_for_personal(url))
     }
 
     /// True when this is a personal account whose middle-tier token was not minted (refused, or
@@ -393,6 +439,95 @@ impl Client {
         self.personal
             && backend_of_personal(url) == Backend::TeamsApi
             && self.state.lock().await.tokens.spaces.is_none()
+    }
+
+    /// True once a personal account's profile picture was refused ([`Client::refuse_avatars`]).
+    pub(crate) async fn avatars_refused(&self) -> bool {
+        self.state.lock().await.personal_avatars_refused
+    }
+
+    /// Remembers for this run that the middle tier refuses this personal account's profile
+    /// pictures. True the first time, so the caller says so once.
+    pub(crate) async fn refuse_avatars(&self) -> bool {
+        !std::mem::replace(&mut self.state.lock().await.personal_avatars_refused, true)
+    }
+
+    /// Where a personal account reads profile pictures: the picture service of the last refresh,
+    /// or the middle tier before one.
+    pub(crate) async fn image_service(&self) -> String {
+        let st = self.state.lock().await;
+        if st.image_service.is_empty() {
+            st.middle_tier.clone()
+        } else {
+            st.image_service.clone()
+        }
+    }
+
+    /// The `Cookie` header for a personal account's pictures: asked for once per skypetoken
+    /// ([`personal::image_cookie_request`]), then kept in memory. `refused` is a cookie a picture
+    /// was just refused with: it is dropped and a new one asked for, unless another picture did
+    /// that already. `None` when the service gives none.
+    pub(crate) async fn image_cookie(&self, refused: Option<&str>) -> Option<String> {
+        let _setup = self.image_cookie_setup.lock().await;
+        {
+            let mut st = self.state.lock().await;
+            if let Some(old) = refused
+                && st.image_cookie == ImageCookie::Have(old.to_owned())
+            {
+                st.image_cookie = ImageCookie::Unknown;
+            }
+            match &st.image_cookie {
+                ImageCookie::Have(c) => return Some(c.clone()),
+                ImageCookie::Failed => return None,
+                ImageCookie::Unknown => {}
+            }
+        }
+        let got = self.ask_image_cookie().await;
+        self.state.lock().await.image_cookie = match &got {
+            Some(c) => ImageCookie::Have(c.clone()),
+            None => ImageCookie::Failed,
+        };
+        got
+    }
+
+    /// Sends the web app's picture cookie request. Logs its outcome once (status and cookie
+    /// count only).
+    async fn ask_image_cookie(&self) -> Option<String> {
+        let id = uuid::Uuid::new_v4().to_string();
+        let (url, headers) = personal::image_cookie_request(&self.image_service().await, &id);
+        let parsed = Url::parse(&url).ok()?;
+        // The tokens go to the Teams free middle tier only.
+        if !self.personal || backend_of_personal(&parsed) != Backend::TeamsApi {
+            return None;
+        }
+        self.ensure_fresh().await.ok()?;
+        let tokens = self.tokens().await;
+        tokens.spaces.as_ref()?;
+        let mut req = self.http.post(parsed.clone()).header("Content-Length", "0");
+        for (k, v) in self.headers_for(&parsed, &tokens) {
+            req = req.header(k, v);
+        }
+        for (k, v) in headers {
+            req = req.header(k, v);
+        }
+        let mut rq = Req::begin(&Method::POST, &parsed, 1);
+        let resp = match rq.send(req).await {
+            Ok(resp) => resp,
+            Err(e) => {
+                tracing::info!(err = %logsafe::text(&e.to_string()), "personal account: picture cookie not asked");
+                return None;
+            }
+        };
+        let status = resp.status().as_u16();
+        let cookie = personal::cookie_header(resp.headers());
+        let _ = rq.bytes(resp).await;
+        let count = cookie.as_deref().map_or(0, |c| c.split("; ").count());
+        tracing::info!(
+            status,
+            cookies = count,
+            "personal account: picture cookie asked"
+        );
+        cookie.filter(|_| (200..300).contains(&status))
     }
 
     /// Resumes a session from a stored refresh token.
@@ -459,6 +594,9 @@ impl Client {
             // the web app's origin, so the first refresh carries it instead of being refused.
             personal_origin: personal::is_personal_tenant(&session.tenant),
             personal_mt_refused: false,
+            personal_avatars_refused: false,
+            image_service: String::new(),
+            image_cookie: ImageCookie::Unknown,
         };
         Client {
             http,
@@ -466,6 +604,9 @@ impl Client {
             tenant: session.tenant,
             epid: session.epid,
             state: Arc::new(Mutex::new(state)),
+            image_cookie_setup: Arc::default(),
+            loki_refused: Arc::default(),
+            no_manager: Arc::default(),
         }
     }
 
@@ -485,6 +626,9 @@ impl Client {
             cache: TokenCache::default(),
             personal_origin: false,
             personal_mt_refused: false,
+            personal_avatars_refused: false,
+            image_service: String::new(),
+            image_cookie: ImageCookie::Unknown,
         };
         Ok(Client {
             http: build_http()?,
@@ -492,6 +636,9 @@ impl Client {
             epid: epid.into(),
             personal: false,
             state: Arc::new(Mutex::new(state)),
+            image_cookie_setup: Arc::default(),
+            loki_refused: Arc::default(),
+            no_manager: Arc::default(),
         })
     }
 
@@ -662,6 +809,24 @@ impl Client {
         st.mcp_service = None;
         st.geo = None;
         st.region = sky.region;
+        let image_service = personal::image_service(sky.image_service.as_deref());
+        if st.image_service != image_service {
+            let host = |u: &str| {
+                Url::parse(u)
+                    .ok()
+                    .and_then(|u| u.host_str().map(str::to_owned))
+                    .unwrap_or_default()
+            };
+            // Hosts only: a path can carry a partition, never a token.
+            tracing::info!(
+                host = %host(image_service.as_str()),
+                named = ?sky.image_service.as_deref().map(host),
+                "personal account: picture service"
+            );
+            st.image_service = image_service;
+        }
+        // A new skypetoken: the picture cookie is asked for again with it.
+        st.image_cookie = ImageCookie::Unknown;
         tracing::info!(chat_service = %st.chat_service, middle_tier = st.tokens.spaces.is_some(), ttl_s = min_s, "personal account tokens refreshed");
         Ok(())
     }
@@ -1059,6 +1224,49 @@ impl Client {
         self.bytes_ending_at(url, extra, max_bytes, |_| true).await
     }
 
+    /// A Teams free picture fetched the way the web app's `<img>` loads it: with the picture
+    /// cookie alone, no bearer token or skypetoken (the live service answered 401 to the picture
+    /// with those headers, cookie included).
+    pub(crate) async fn bytes_with_cookie_only(
+        &self,
+        url: &str,
+        cookie: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>> {
+        let parsed = match Url::parse(url) {
+            Ok(parsed) => parsed,
+            Err(e) => return Err(self.bad_url(&e, None).await),
+        };
+        if self.refuses(&parsed) {
+            return Err(Error::NotForPersonal);
+        }
+        let req = self
+            .http
+            .get(parsed.clone())
+            .header("User-Agent", crate::client_info::USER_AGENT)
+            .header(
+                "Accept",
+                "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            )
+            .header("Referer", "https://teams.live.com/")
+            .header("Cookie", cookie);
+        let mut rq = Req::begin(&Method::GET, &parsed, 1);
+        let resp = rq.send(req).await?;
+        let status = resp.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(Error::status("download", status, ""));
+        }
+        let too_large = || Error::Protocol(format!("{DOWNLOAD_TOO_LARGE} {max_bytes} bytes"));
+        if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
+            return Err(too_large());
+        }
+        let data = rq.bytes(resp).await?;
+        if data.len() > max_bytes {
+            return Err(too_large());
+        }
+        Ok(data)
+    }
+
     /// [`Client::bytes`] for a caller that takes an answer only from an address `ends_at`
     /// accepts: an answer that redirects brought from anywhere else is an error, and its body is
     /// never read. An answer whose stated length is over `max_bytes` is refused before its body
@@ -1074,7 +1282,7 @@ impl Client {
             Ok(parsed) => parsed,
             Err(e) => return Err(self.bad_url(&e, None).await),
         };
-        if self.refuses(&parsed) {
+        if self.refuses(&parsed) || self.no_middle_tier_token(&parsed).await {
             return Err(Error::NotForPersonal);
         }
         self.ensure_fresh().await?;
@@ -1211,6 +1419,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_personal_client_sends_no_call_its_service_refuses_for_every_account() {
+        let c = Client::restore(session("consumers")).unwrap();
+        for (method, url) in [
+            (
+                Method::GET,
+                "https://msgapi.teams.live.com/v1/users/ME/drafts?view=msnp24Equivalent&pageSize=200",
+            ),
+            (
+                Method::POST,
+                "https://msgapi.teams.live.com/v1/users/ME/drafts",
+            ),
+            (
+                Method::GET,
+                "https://teams.live.com/api/mt/beta/userSettings/breakthroughlist",
+            ),
+            (
+                Method::POST,
+                "https://teams.live.com/api/mt/beta/userSettings/breakthroughlist/manage",
+            ),
+        ] {
+            let e = c.request(method, url, None, &[]).await.unwrap_err();
+            assert!(matches!(e, Error::NotForPersonal), "{url}: {e}");
+        }
+        // The same paths are the work account's to use, and the other Teams free calls stay.
+        let u = |s: &str| Url::parse(s).unwrap();
+        assert!(!unsupported_for_personal(&u(
+            "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/drafts"
+        )));
+        assert!(!unsupported_for_personal(&u(
+            "https://msgapi.teams.live.com/v1/users/ME/conversations"
+        )));
+        assert!(!unsupported_for_personal(&u(
+            "https://teams.live.com/api/mt/beta/userSettings/blocklist"
+        )));
+    }
+
+    #[tokio::test]
     async fn a_personal_client_sends_nothing_to_a_work_service() {
         let c = Client::restore(session("consumers")).unwrap();
         let e = c
@@ -1231,6 +1476,63 @@ mod tests {
                 &[],
                 10,
             )
+            .await
+            .unwrap_err();
+        assert!(matches!(e, Error::NotForPersonal), "{e}");
+    }
+
+    /// A personal client with fresh tokens on the Teams free middle tier, as after a sign-in.
+    async fn signed_in_personal(mt_token: bool) -> Client {
+        let c = Client::restore(session("consumers")).unwrap();
+        {
+            let mut st = c.state.lock().await;
+            st.tokens.skype = Some("SK".into());
+            st.tokens.spaces = mt_token.then_some("MT".to_string());
+            st.middle_tier = personal::MIDDLE_TIER.into();
+            st.expires_at = SystemTime::now() + Duration::from_secs(3600);
+        }
+        c
+    }
+
+    #[tokio::test]
+    async fn a_personal_picture_without_a_middle_tier_token_is_not_sent() {
+        let c = signed_in_personal(false).await;
+        let e = c
+            .bytes(
+                "https://teams.live.com/api/mt/beta/users/8:live:x/profilepicturev2",
+                &[],
+                10,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(e, Error::NotForPersonal), "{e}");
+    }
+
+    #[tokio::test]
+    async fn the_picture_cookie_is_kept_until_it_is_refused() {
+        let c = signed_in_personal(true).await;
+        c.state.lock().await.image_cookie = ImageCookie::Have("a=1".into());
+        assert_eq!(c.image_cookie(None).await.as_deref(), Some("a=1"));
+        // Another cookie than the one held was refused: the held one stays.
+        assert_eq!(c.image_cookie(Some("old=0")).await.as_deref(), Some("a=1"));
+        // A service that gave none is not asked again until the next skypetoken.
+        c.state.lock().await.image_cookie = ImageCookie::Failed;
+        assert_eq!(c.image_cookie(None).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_work_client_never_asks_for_the_picture_cookie() {
+        let c = Client::restore(session("organizations")).unwrap();
+        assert_eq!(c.ask_image_cookie().await, None);
+    }
+
+    #[tokio::test]
+    async fn a_personal_client_stops_asking_for_pictures_once_refused() {
+        let c = signed_in_personal(true).await;
+        assert!(c.refuse_avatars().await, "the first refusal is news");
+        assert!(!c.refuse_avatars().await, "a second one is not");
+        let e = c
+            .avatar("8:live:me", "8:live:other", "Other")
             .await
             .unwrap_err();
         assert!(matches!(e, Error::NotForPersonal), "{e}");
@@ -1551,6 +1853,7 @@ mod tests {
             presence: String::new(),
             mcp_service: None,
             groups_service: None,
+            image_service: None,
             geo: None,
             region: None,
         }

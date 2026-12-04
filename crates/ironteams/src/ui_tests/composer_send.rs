@@ -93,6 +93,22 @@ fn right_click_on_send_and_its_chevron_open_the_options() {
     button(&app, "Schedule message");
 }
 
+/// A Teams free account's service has no scheduled messages (it answers 501 "feature not
+/// flighted"): the send options do not offer them, and are not greyed out either.
+#[test]
+fn a_teams_free_account_is_not_offered_schedule_message() {
+    let app = app_with_messages(vec![]);
+    app.global::<crate::AccountStore>().set_personal(true);
+    click(&button(&app, "Send options"));
+    assert!(buttons(&app, "Schedule message").is_empty());
+    button(&app, "Set delivery options");
+    click(&composer(&app));
+    // A work account keeps it.
+    app.global::<crate::AccountStore>().set_personal(false);
+    click(&button(&app, "Send options"));
+    button(&app, "Schedule message");
+}
+
 #[test]
 fn delivery_options_choose_standard_important_or_urgent_for_the_next_message() {
     let app = app_with_messages(vec![]);

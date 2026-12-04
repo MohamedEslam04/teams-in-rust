@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.6
+Version:        0.2.7
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -122,6 +122,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Fri Dec 04 2026 IronTeams contributors - 0.2.7-1
+- 0.2.7: signing in with a personal Microsoft account (Teams free) works again after Microsoft asked for the web client type, people's pictures on Teams free, Schedule message and priority access hidden where Teams free has none, a guest without a mailbox or OneDrive in an organization gets an empty Calendar and no error banners, opening or closing the Favorites section works again, fewer repeated lookups for a person's manager and Delve, the browser sign-in window closes faster
+
 * Fri Dec 04 2026 IronTeams contributors - 0.2.6-1
 - 0.2.6: signing in with a personal Microsoft account (Teams free) works again, a personal account's sign-in leads back to a work account, a redesigned sign-in screen, Include computer sound is hidden where it cannot work, IronTeams notices when Microsoft changes the Teams answers it reads and adds what changed to the diagnostics bundle
 

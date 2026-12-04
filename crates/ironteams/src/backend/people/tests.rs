@@ -246,3 +246,21 @@ fn only_the_newest_read_message_of_mine_is_seen_and_the_later_ones_are_sent() {
     );
     assert!(delivery_states(&[horizon(A, "200")], ME, &[]).is_empty());
 }
+
+/// Seen live on a Teams free chat: `consumptionhorizons` answers 403 for one thread. It is not
+/// asked again, and a transient fault still is.
+#[test]
+fn a_refused_read_of_the_horizons_is_not_asked_again_but_a_fault_is() {
+    use teams_proto::Error;
+    for status in [403, 404, 501] {
+        assert!(horizons_refused(&Error::status("horizons", status, "")));
+    }
+    assert!(horizons_refused(&Error::NotMember {
+        context: "horizons"
+    }));
+    assert!(horizons_refused(&Error::NotForPersonal));
+    for status in [408, 429, 500, 502, 503] {
+        assert!(!horizons_refused(&Error::status("horizons", status, "")));
+    }
+    assert!(!horizons_refused(&Error::NotReady));
+}
