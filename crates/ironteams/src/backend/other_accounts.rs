@@ -28,6 +28,9 @@
 //! menu's switch, with its confirmation when something would be cut short) and opens the message
 //! there. The badges count chats with unread messages.
 //!
+//! An account open in an IronTeams window of its own (another process, "Open in new window") is
+//! not polled while it is open: that window notifies for it, so one message never shows twice.
+//!
 //! Each listener logs its lifecycle at info with the last six characters of the account label
 //! and the organization id only (`short`).
 //!
@@ -141,6 +144,12 @@ pub fn targets(cfg: &session::Config) -> Vec<Target> {
     }
     out.truncate(MAX_LISTENERS);
     out
+}
+
+/// Whether `t` waits while its account is open in a window of its own (`open` says which labels
+/// are): only another account can be; another organization of this window's account cannot.
+pub fn open_elsewhere(t: &Target, open: impl Fn(&str) -> bool) -> bool {
+    t.org.is_none() && open(&t.label)
 }
 
 /// A config whose active account is `t`'s, in `t`'s tenant: what `session::stored_session` and
@@ -437,7 +446,14 @@ async fn supervise(paths: session::Paths, ui: UiHandle) {
             continue;
         };
         let delay = STAGGER.saturating_mul(u32::try_from(i).unwrap_or(u32::MAX));
-        tokio::spawn(listen(t, c, delay, ui.clone(), tx.clone()));
+        tokio::spawn(listen(
+            t,
+            c,
+            delay,
+            paths.data_dir.clone(),
+            ui.clone(),
+            tx.clone(),
+        ));
     }
     drop(tx);
     let mut badges = Vec::new();
@@ -453,13 +469,17 @@ async fn listen(
     t: Target,
     cfg: session::Config,
     delay: Duration,
+    data_dir: std::path::PathBuf,
     ui: UiHandle,
     tx: mpsc::UnboundedSender<Update>,
 ) {
     tokio::time::sleep(delay).await;
     let (acct, org) = (short(&t.label), t.org.as_deref().map(short));
     tracing::info!(%acct, ?org, "other accounts: listener starting");
-    let reason = run(&t, &cfg, &ui, &tx).await;
+    let open = move |label: &str| {
+        crate::instance::is_held(&crate::instance::account_dir(&data_dir, label))
+    };
+    let reason = run(&t, &cfg, &open, &ui, &tx).await;
     tracing::info!(%acct, ?org, %reason, "other accounts: listener stopped");
     let _ = tx.send(Update {
         label: t.label.clone(),
@@ -483,6 +503,7 @@ struct Extras {
 async fn run(
     t: &Target,
     cfg: &session::Config,
+    open: &(dyn Fn(&str) -> bool + Sync),
     ui: &UiHandle,
     tx: &mpsc::UnboundedSender<Update>,
 ) -> String {
@@ -509,6 +530,19 @@ async fn run(
         }
         if tx.is_closed() {
             return "quitting".into();
+        }
+        // Its own window notifies for it: no poll, no badge here, until it closes.
+        if open_elsewhere(t, open) {
+            if last_unread.take().is_some() {
+                tracing::info!(%acct, "other accounts: open in its own window, waiting");
+                let _ = tx.send(Update {
+                    label: t.label.clone(),
+                    org: None,
+                    unread: None,
+                });
+            }
+            tokio::time::sleep(POLL_EVERY).await;
+            continue;
         }
         let full = is_full(polls);
         let started = teams_proto::time::now_ms();
@@ -768,6 +802,28 @@ mod tests {
         assert_eq!(t[2].name, "Guest Org");
         assert_eq!(t[2].tenant, "guest-t");
         assert_eq!(t[0].name, "new", "no name yet: the label");
+    }
+
+    #[test]
+    fn an_account_open_in_its_own_window_waits_and_an_org_of_this_one_does_not() {
+        let mut c = cfg_with(&[("other", 1)]);
+        let active = c.account.clone();
+        c.accounts
+            .iter_mut()
+            .find(|a| a.label == active)
+            .unwrap()
+            .orgs = vec![org("home-t", "Home", true), org("guest-t", "Guest", false)];
+        let t = targets(&c);
+        let open = |label: &str| label == "other" || label == active;
+        assert!(
+            open_elsewhere(&t[0], open),
+            "another account in its own window"
+        );
+        assert!(
+            !open_elsewhere(&t[1], open),
+            "an org of this window's account"
+        );
+        assert!(!open_elsewhere(&t[0], |_| false), "closed again: polled");
     }
 
     #[test]

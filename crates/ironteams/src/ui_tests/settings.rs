@@ -77,6 +77,9 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
     /// The local time Settings reads (`SettingsEnv::now_min`), in minutes after midnight.
     pub(super) static CLOCK: std::cell::Cell<u16> = const { std::cell::Cell::new(720) };
+    /// The accounts open in IronTeams windows of their own (`Hooks::window_open`).
+    pub(super) static OPEN_WINDOWS: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> SettingsEnv {
@@ -89,6 +92,8 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
     let l4 = log.clone();
     let l5 = log.clone();
     let l6 = log.clone();
+    let l7 = log.clone();
+    let l8 = log.clone();
     SettingsEnv {
         paths: home.paths(),
         tokens,
@@ -110,6 +115,18 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
             relaunch: Box::new(move |a: String, open: Option<String>| {
                 let open = open.map(|l| format!(" open {l}")).unwrap_or_default();
                 l4.borrow_mut().push(format!("relaunch {a}{open}"))
+            }),
+            window_open: Box::new(|label| {
+                OPEN_WINDOWS.with(|o| o.borrow().iter().any(|l| l == label))
+            }),
+            // Never a process: the new window and the raised one are recorded.
+            open_window: Box::new(move |a: String| {
+                l7.borrow_mut().push(format!("open-window {a}"));
+                Ok(())
+            }),
+            focus_window: Box::new(move |label: &str| {
+                l8.borrow_mut().push(format!("focus {label}"));
+                true
             }),
             signed_out: Box::new(rec(log, "signed-out")),
             report_problem: Arc::new(|| Ok("/tmp/report.tar.gz".into())),
@@ -433,31 +450,35 @@ fn a_status_ends_after_the_chosen_duration_and_a_bad_custom_time_is_refused() {
     let ms = teams_proto::time::parse_iso_ms(&until).unwrap();
     assert!((ms - (teams_proto::time::now_ms() + 3_600_000)).abs() < 60_000);
 
-    // A custom time in the past is refused with words and nothing is sent.
+    // Custom: the day starts as today and the time is typed or picked, never written in a format.
+    // A time that has passed is refused under the time box and nothing is sent.
     press(app, "Profile menu");
     press(app, "Set status");
     press(app, "Duration");
     press(app, "Reset status after: Custom");
-    control(app, "Reset at").set_accessible_value("2000-01-01 10:00");
+    type_status_time(app, "00:00");
     press(app, "Busy");
     assert!(rx.try_recv().is_err());
+    settle_tree();
     assert!(
-        store(app).get_notice().contains("future"),
-        "{}",
-        store(app).get_notice()
+        ElementHandle::find_by_accessible_label(app, "Pick a time in the future.")
+            .next()
+            .is_some(),
+        "the box says why"
     );
-    // A time ahead goes out as a UTC time (the flyouts stayed open after the refusal).
-    control(app, "Reset at").set_accessible_value("2099-12-31 17:30");
+    // A time ahead goes out as a UTC time (the flyouts stayed open after the refusal): the last
+    // minute of today, unless the test runs at that very minute.
+    type_status_time(app, "23:59");
     press(app, "Do not disturb");
     let Ok(Cmd::Settings(SettingsCmd::SetStatus(status, Some(until)))) = rx.try_recv() else {
         panic!("a custom end");
     };
     assert_eq!(status, "DoNotDisturb");
+    let ms = teams_proto::time::parse_iso_ms(&until).unwrap();
+    let now = teams_proto::time::now_ms();
     assert!(
-        ["2099-12-30T", "2099-12-31T", "2100-01-01T"]
-            .iter()
-            .any(|d| until.starts_with(d)),
-        "{until}"
+        ms > now && ms <= now + 26 * 3_600_000,
+        "{until} is later today"
     );
     assert!(until.ends_with('Z'));
 
@@ -469,6 +490,16 @@ fn a_status_ends_after_the_chosen_duration_and_a_bad_custom_time_is_refused() {
         rx.try_recv(),
         Ok(Cmd::Settings(SettingsCmd::SetStatus(s, None))) if s.is_empty()
     ));
+}
+
+/// Types a time into the time box of the status flyout's custom end and presses Enter, which
+/// takes it (the day box beside it starts as today).
+fn type_status_time(app: &AppWindow, time: &str) {
+    let input = control(app, "Reset status at: time");
+    click(&input);
+    input.set_accessible_value(time);
+    enter(app);
+    settle_tree();
 }
 
 fn settle_tree() {
@@ -1020,19 +1051,38 @@ fn pausing_notifications_takes_a_duration_instead_of_a_plain_switch() {
         "8:00 in the morning"
     );
 
-    // Custom: a box and a button; a time in the past is refused.
+    // Custom: a day from the calendar (today to start with) and a time; nothing is typed in a
+    // format. A time that is not a time is refused under the field and nothing is sent.
     press(app, "Pause notifications: Custom");
-    control(app, "Pause until").set_accessible_value("2000-01-01 10:00");
     let before = store(app).get_dry_runs().row_count();
+    let time = control(app, "Pause until: time");
+    click(&time);
+    time.set_accessible_value("late");
     press(app, "Pause notifications until then");
     assert_eq!(store(app).get_dry_runs().row_count(), before);
-    assert!(store(app).get_notice().contains("future"));
-    control(app, "Pause until").set_accessible_value("2099-12-31 17:30");
-    press(app, "Pause notifications until then");
     assert!(
-        newest().contains("2099-12-3") || newest().contains("2100-01-01"),
-        "{}",
-        newest()
+        ElementHandle::find_by_accessible_label(app, "Not a time. Try 9:30 AM or 21:30.")
+            .next()
+            .is_some(),
+        "the field says why"
+    );
+    // The last minute of today is in the future (unless the test runs at that very minute).
+    time.set_accessible_value("23:59");
+    press(app, "Pause notifications until then");
+    let until = pause_time(&newest());
+    assert!(until > now, "{}", newest());
+    // A time that has passed today is refused by the engine under the field, not at the page's
+    // bottom (a pause that was sent closed the custom box, so it is opened again).
+    press(app, "Pause notifications: Custom");
+    let time = control(app, "Pause until: time");
+    click(&time);
+    time.set_accessible_value("00:00");
+    press(app, "Pause notifications until then");
+    settle_tree();
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Pick a time in the future.")
+            .next()
+            .is_some()
     );
 
     // Off ends the pause: the request has no pause time.
@@ -1365,6 +1415,103 @@ fn the_general_page_sets_the_start_page_and_keeps_it() {
     );
 }
 
+/// The general page's rows all work: none is greyed out with "not available".
+#[test]
+fn the_general_page_confirms_leaving_and_chooses_how_the_arrow_keys_open() {
+    let ui = window(Home::new("general-rows"));
+    let app = &ui.app;
+    let config = ui.home.config_dir();
+    open_page(app, "general");
+    tall_window(app);
+    assert!(!text_shown(app, "Not available in IronTeams yet."));
+    assert!(find_label(app, "New meeting controls").is_empty());
+
+    const LEAVE: &str = "Ask me to confirm when I leave a meeting";
+    assert!(!checked(app, LEAVE), "off by default, as in Teams");
+    press(app, LEAVE);
+    assert!(checked(app, LEAVE));
+    assert!(store(app).get_confirm_leave());
+    assert!(Local::load(&config).calls.confirm_leave);
+
+    const ENTER: &str = "Use Enter or Spacebar to show content";
+    assert!(!checked(app, ENTER));
+    press(app, ENTER);
+    assert!(store(app).get_enter_shows());
+    assert!(Local::load(&config).general.enter_shows_content);
+    let again = window(Home(ui.home.0.clone()));
+    assert!(store(&again.app).get_confirm_leave() && store(&again.app).get_enter_shows());
+
+    // The shortcuts row is a way to the Keyboard shortcuts page.
+    press(app, "See keyboard shortcuts");
+    assert_eq!(value_of(app, "Settings page"), "Keyboard shortcuts");
+}
+
+/// Spell check languages: the installed dictionaries by name, up to three, the last one kept;
+/// English and Arabic until the user chooses.
+#[test]
+fn spell_check_languages_are_chosen_from_the_installed_dictionaries() {
+    use slint::Model;
+    let home = Home::new("spell-languages");
+    let dicts = home.config_dir().join("dictionaries");
+    std::fs::create_dir_all(&dicts).unwrap();
+    for stem in ["en_US", "ar", "fr_FR", "de_DE"] {
+        std::fs::write(dicts.join(format!("{stem}.dic")), "1\nx\n").unwrap();
+        std::fs::write(dicts.join(format!("{stem}.aff")), "SET UTF-8\n").unwrap();
+    }
+    let ui = window(home);
+    let app = &ui.app;
+    let config = ui.home.config_dir();
+    open_page(app, "general");
+    tall_window(app);
+    let in_use = |app: &AppWindow| -> Vec<String> {
+        store(app)
+            .get_spell_languages()
+            .iter()
+            .map(|p| p.mri.to_string())
+            .collect()
+    };
+    let choices = |app: &AppWindow| -> Vec<String> {
+        store(app)
+            .get_spell_choices()
+            .iter()
+            .map(|c| c.to_string())
+            .collect()
+    };
+    assert!(store(app).get_spell_installed());
+    assert_eq!(in_use(app), ["en_US", "ar"], "the default");
+    assert!(choices(app).contains(&"French (France)".to_string()));
+    assert!(!choices(app).contains(&"Arabic".to_string()));
+
+    store(app).invoke_command("spell-language-add".into(), "French (France)".into());
+    assert_eq!(in_use(app), ["en_US", "ar", "fr_FR"]);
+    assert_eq!(
+        Local::load(&config).general.spell_languages,
+        ["en_US", "ar", "fr_FR"]
+    );
+    assert!(choices(app).is_empty(), "three is the most");
+    assert!(find_label(app, "Add a spell check language").is_empty());
+    store(app).invoke_command("spell-language-add".into(), "German (Germany)".into());
+    assert_eq!(in_use(app).len(), 3);
+
+    press(app, "Remove Arabic");
+    press(app, "Remove English (United States)");
+    assert_eq!(in_use(app), ["fr_FR"]);
+    assert_eq!(Local::load(&config).general.spell_languages, ["fr_FR"]);
+    assert!(
+        find_label(app, "Remove French (France)").is_empty(),
+        "the last language stays"
+    );
+    store(app).invoke_command("spell-language-remove".into(), "fr_FR".into());
+    assert_eq!(in_use(app), ["fr_FR"]);
+
+    // With no dictionary on the computer the section says how to get one.
+    store(app).set_spell_installed(false);
+    assert!(text_shown(
+        app,
+        "No spelling dictionaries are installed on this computer. Install the spelling dictionary for your language from your system's software center (it is usually called hunspell and the language, for example hunspell-en-us), then open Settings again."
+    ));
+}
+
 #[test]
 fn find_in_settings_reaches_the_chats_page() {
     let ui = window(Home::new("chats-find"));
@@ -1527,10 +1674,8 @@ fn the_calls_page_picks_a_ringtone_and_waits_for_teams_for_forwarding() {
             .unwrap_or_else(|| panic!("no {label}"));
         assert_eq!(option.accessible_enabled(), Some(false), "{label}");
     }
-    assert_eq!(
-        control(app, "Record a greeting").accessible_enabled(),
-        Some(false)
-    );
+    // No dead "Record a greeting" button: recording is a call IronTeams cannot place.
+    assert!(find_label(app, "Record a greeting").is_empty());
 
     // Find in Settings leads to the page.
     control(app, "Find in Settings").set_accessible_value("ringtone");
@@ -1946,11 +2091,11 @@ fn switching_with_nothing_in_flight_writes_the_config_and_relaunches_on_the_acco
     let ui = window(home);
     let app = &ui.app;
     open_page(app, "accounts");
-    assert!(checked(app, "Account: Test User"));
-    assert!(checked(app, "Organization: Example Org"));
+    // The account's home organization is its entry.
+    assert!(checked(app, "Account: Example Org"));
 
     // Picking the active account does nothing.
-    press(app, "Account: Test User");
+    press(app, "Account: Example Org");
     assert!(ui.log.borrow().is_empty());
     assert!(!store(app).get_switch_busy());
 
@@ -1994,22 +2139,22 @@ fn the_profile_menu_lists_the_accounts_with_their_saved_unread_counts() {
     let ui = window(home);
     let app = &ui.app;
     press(app, "Profile menu");
-    assert!(checked(app, "Switch to Test User"));
+    // Its home organization names the running account's entry.
+    assert!(checked(app, "Switch to Example Org"));
     assert!(!checked(app, "Switch to second"));
     assert_eq!(value_of(app, "Switch to second"), "5 unread");
     // The running account shows no saved count: its badges are live.
-    assert_eq!(value_of(app, "Switch to Test User"), "");
+    assert_eq!(value_of(app, "Switch to Example Org"), "");
     assert!(
         ElementHandle::find_by_accessible_label(app, "Switch to Home Account")
             .next()
             .is_none(),
         "an account of an unknown kind is not listed"
     );
-    // One home organization: no organization rows.
-    assert!(
-        ElementHandle::find_by_accessible_label(app, "Switch to organisation Example Org")
-            .next()
-            .is_none()
+    // One entry per organization: the home one only once.
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(app, "Switch to Example Org").count(),
+        1
     );
     // Add account and Manage accounts open Settings > Accounts.
     press(app, "Add account");
@@ -2072,15 +2217,12 @@ fn live_counts_of_other_accounts_and_orgs_show_and_a_notification_click_switches
     assert_eq!(store(app).get_others_unread(), 6, "the dot on my photo");
     press(app, "Profile menu");
     assert_eq!(value_of(app, "Switch to second"), "2 unread", "live wins");
-    assert_eq!(
-        value_of(app, "Switch to organisation Guest Org"),
-        "4 unread"
-    );
-    assert_eq!(value_of(app, "Switch to organisation Example Org"), "");
+    assert_eq!(value_of(app, "Switch to Guest Org (Guest)"), "4 unread");
+    assert_eq!(value_of(app, "Switch to Example Org"), "");
     // The listeners stopped: the count saved at the last quit again, no dot.
     h.other_unread(vec![]);
     assert_eq!(value_of(app, "Switch to second"), "5 unread");
-    assert_eq!(value_of(app, "Switch to organisation Guest Org"), "");
+    assert_eq!(value_of(app, "Switch to Guest Org (Guest)"), "");
     assert_eq!(store(app).get_others_unread(), 0);
     // A click on a notification of the guest organization: the switch, and the new process gets
     // the message's link.
@@ -2227,7 +2369,7 @@ fn switching_back_relaunches_on_the_first_account_and_an_org_pick_names_the_tena
     let app = &ui.app;
     press(app, "Profile menu");
     assert!(checked(app, "Switch to second"));
-    press(app, "Switch to Test User");
+    press(app, "Switch to Example Org");
     assert_eq!(paths.load_config().unwrap().account, "default");
     assert_eq!(*ui.log.borrow(), ["relaunch default"]);
     // And on A, its guest organization.
@@ -2235,8 +2377,8 @@ fn switching_back_relaunches_on_the_first_account_and_an_org_pick_names_the_tena
     let ui = window(home);
     let app = &ui.app;
     press(app, "Profile menu");
-    assert!(checked(app, "Switch to organisation Example Org"));
-    press(app, "Switch to organisation Guest Org");
+    assert!(checked(app, "Switch to Example Org"));
+    press(app, "Switch to Guest Org (Guest)");
     let cfg = paths.load_config().unwrap();
     assert_eq!(
         (cfg.account.as_str(), cfg.tenant.as_str()),
@@ -4179,4 +4321,175 @@ fn the_translation_settings_show_what_teams_has_and_a_change_goes_out_as_a_patch
         req.body.unwrap(),
         serde_json::json!({"authoringLanguages": [{"locale": "en-US"}]})
     );
+}
+
+/// The screenshot's list: the work account at home in Example Org with a guest organization, a
+/// second work account, and a personal Microsoft account that is a guest in Example Org too.
+fn with_accounts_and_orgs(home: Home) -> Home {
+    home.paths()
+        .update_config(|c| {
+            c.set_orgs(vec![
+                session::OrgRef {
+                    tenant_id: "home-tenant".into(),
+                    name: "Example Org".into(),
+                    is_home: true,
+                },
+                session::OrgRef {
+                    tenant_id: "guest-tenant".into(),
+                    name: "Guest Org".into(),
+                    is_home: false,
+                },
+            ]);
+            c.add_personal_account("home")?;
+            let a = c.accounts.iter_mut().find(|a| a.label == "home").unwrap();
+            a.display_name = Some("Pat Example".into());
+            a.upn = Some("pat@example.invalid".into());
+            c.set_account_orgs(
+                "home",
+                vec![session::OrgRef {
+                    tenant_id: "home-tenant".into(),
+                    name: "Example Org".into(),
+                    is_home: false,
+                }],
+            );
+            Ok(())
+        })
+        .unwrap();
+    home
+}
+
+fn entry_titles(app: &AppWindow) -> Vec<String> {
+    store(app)
+        .get_entries()
+        .iter()
+        .map(|e| {
+            let title = if e.org.is_empty() {
+                if e.name.is_empty() {
+                    e.label.to_string()
+                } else {
+                    e.name.to_string()
+                }
+            } else if e.guest {
+                format!("{} (Guest)", e.org)
+            } else {
+                e.org.to_string()
+            };
+            format!("{title}{}", if e.active { " *" } else { "" })
+        })
+        .collect()
+}
+
+#[test]
+fn the_menu_lists_every_account_in_every_organization_and_a_pick_switches_account_or_org() {
+    let home = with_accounts_and_orgs(Home::new("entries").with_accounts());
+    let paths = home.paths();
+    let ui = window(home);
+    let app = &ui.app;
+    press(app, "Profile menu");
+    assert_eq!(
+        entry_titles(app),
+        [
+            "Example Org *",
+            "Guest Org (Guest)",
+            "second",
+            "Pat Example",
+            "Example Org (Guest)",
+        ]
+    );
+    // One row each, with the check mark on the active one.
+    assert!(checked(app, "Switch to Example Org"));
+    assert!(!checked(app, "Switch to Guest Org (Guest)"));
+    assert!(!checked(app, "Switch to Pat Example"));
+    // The account of this window has no "Open in new window"; the others do.
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Open Guest Org (Guest) in a new window")
+            .next()
+            .is_none()
+    );
+    control(app, "Open Pat Example in a new window");
+
+    // Another account in an organization it is a guest of: the account and the organization.
+    press(app, "Switch to Example Org (Guest)");
+    let cfg = paths.load_config().unwrap();
+    assert_eq!(
+        (cfg.account.as_str(), cfg.tenant.as_str()),
+        ("home", "home-tenant")
+    );
+    assert_eq!(*ui.log.borrow(), ["relaunch home@home-tenant"]);
+
+    // The new process runs the personal account as a guest there; its own entry switches back
+    // to its personal tenant.
+    let Ui { home, .. } = ui;
+    let ui = window(home);
+    let app = &ui.app;
+    press(app, "Profile menu");
+    assert!(checked(app, "Switch to Example Org (Guest)"));
+    press(app, "Switch to Pat Example");
+    assert_eq!(paths.load_config().unwrap().tenant, "consumers");
+    assert_eq!(*ui.log.borrow(), ["relaunch home@consumers"]);
+
+    // Another organization of the running account: the organization only.
+    let ui = window(ui.home);
+    let app = &ui.app;
+    press(app, "Profile menu");
+    assert!(checked(app, "Switch to Pat Example"));
+    press(app, "Switch to Guest Org (Guest)");
+    let cfg = paths.load_config().unwrap();
+    assert_eq!(
+        (cfg.account.as_str(), cfg.tenant.as_str()),
+        ("default", "guest-tenant")
+    );
+    assert_eq!(*ui.log.borrow(), ["relaunch default@guest-tenant"]);
+}
+
+#[test]
+fn open_in_new_window_starts_the_account_beside_this_one_and_an_open_one_is_shown() {
+    let home = with_accounts_and_orgs(Home::new("new-window").with_accounts());
+    let paths = home.paths();
+    let ui = window(home);
+    let app = &ui.app;
+    press(app, "Profile menu");
+    press(app, "Open Example Org (Guest) in a new window");
+    assert_eq!(*ui.log.borrow(), ["open-window home@home-tenant"]);
+    assert!(!store(app).get_profile_open(), "the menu closes");
+    // This window and the config's active account stay as they are.
+    assert_eq!(paths.load_config().unwrap().account, "default");
+    assert!(!store(app).get_switch_busy());
+
+    // The account is open in its own window now: its entries say so, and a click shows that
+    // window instead of switching.
+    OPEN_WINDOWS.with(|o| o.borrow_mut().push("home".into()));
+    ui.log.borrow_mut().clear();
+    press(app, "Profile menu");
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Open Pat Example in a new window")
+            .next()
+            .is_none()
+    );
+    press(app, "Show the window of Pat Example");
+    assert_eq!(*ui.log.borrow(), ["focus home"]);
+    assert_eq!(paths.load_config().unwrap().account, "default");
+    // The same from Settings > Accounts, where the entries are grouped under their account.
+    open_page(app, "accounts");
+    tall_window(app);
+    let accounts: Vec<String> = ElementHandle::find_by_accessible_label(app, "Account")
+        .filter_map(|e| e.accessible_value().map(|v| v.to_string()))
+        .collect();
+    assert_eq!(accounts, ["Test User", "second", "Pat Example"]);
+    assert!(checked(app, "Account: Example Org"));
+    press(app, "Account: Personal (Teams free)");
+    assert_eq!(ui.log.borrow().last().unwrap(), "focus home");
+    OPEN_WINDOWS.with(|o| o.borrow_mut().clear());
+}
+
+#[test]
+fn add_account_in_the_menu_opens_the_chooser_again_after_a_finished_sign_in() {
+    let ui = window(Home::new("add-again").with_accounts());
+    let app = &ui.app;
+    store(app).set_add_state("done".into());
+    press(app, "Profile menu");
+    press(app, "Add account");
+    assert_eq!(store(app).get_page(), "accounts");
+    assert_eq!(store(app).get_add_state(), "");
+    control(app, "Personal account (Teams free)");
 }

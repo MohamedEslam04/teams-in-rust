@@ -453,6 +453,15 @@ pub struct GeneralPrefs {
     /// Misspelled words in the message box get a red underline.
     #[serde(deserialize_with = "lenient")]
     pub check_spelling: bool,
+    /// The spell check languages the user chose: up to [`SPELL_LANGUAGES_MAX`] Hunspell
+    /// dictionary names (`en_US`, `ar`). Empty: English and Arabic, when installed.
+    #[serde(deserialize_with = "lenient")]
+    pub spell_languages: Vec<String>,
+    /// "Use Enter or Spacebar to show content": the arrow keys only select in the chat list, the
+    /// teams list and Activity, and Enter or Space opens. Off (Teams' default): the arrow keys
+    /// open each item as they reach it.
+    #[serde(deserialize_with = "lenient")]
+    pub enter_shows_content: bool,
     /// Dictation in the message box (Ctrl+Shift+S, and a button next to the voice message's): a
     /// preview, off until the user turns it on in Settings > Speech to text.
     #[serde(deserialize_with = "lenient")]
@@ -518,6 +527,8 @@ impl Default for GeneralPrefs {
             banner_actions: true,
             notification_style: NotificationStyle::Cards,
             check_spelling: true,
+            spell_languages: Vec::new(),
+            enter_shows_content: false,
             dictation: false,
             quiet_hours: QuietHoursPrefs::default(),
             focus_until_ms: None,
@@ -536,6 +547,9 @@ impl Default for GeneralPrefs {
 }
 
 prefs_file!(GeneralPrefs, FILE_NAME);
+
+/// Most spell check languages at once (Teams' limit).
+pub const SPELL_LANGUAGES_MAX: usize = 3;
 
 #[cfg(test)]
 mod tests {
@@ -988,6 +1002,27 @@ mod tests {
             "spell check is on for files saved before it existed"
         );
         assert!(!p.dictation, "dictation is off until it is turned on");
+        assert!(
+            p.spell_languages.is_empty(),
+            "no spell check languages chosen"
+        );
+        assert!(!p.enter_shows_content, "the arrow keys open content");
+    }
+
+    #[test]
+    fn spell_languages_and_enter_to_show_are_kept_and_a_bad_value_resets_them() {
+        let p: GeneralPrefs = serde_json::from_str(
+            r#"{"spell_languages":["en_US","ar"],"enter_shows_content":true}"#,
+        )
+        .unwrap();
+        assert_eq!(p.spell_languages, ["en_US", "ar"]);
+        assert!(p.enter_shows_content);
+        let p: GeneralPrefs = serde_json::from_str(
+            r#"{"spell_languages":"en_US","enter_shows_content":"yes","auto_start":true}"#,
+        )
+        .unwrap();
+        assert!(p.spell_languages.is_empty() && !p.enter_shows_content);
+        assert!(p.auto_start);
     }
 
     #[test]
@@ -1068,6 +1103,8 @@ mod tests {
             banner_actions: true,
             notification_style: NotificationStyle::System,
             check_spelling: false,
+            spell_languages: vec!["en_GB".into(), "fr_FR".into()],
+            enter_shows_content: true,
             dictation: true,
             quiet_hours: QuietHoursPrefs {
                 enabled: true,

@@ -4,6 +4,7 @@ import { Icon } from "../atoms/widgets.slint";
 import { CallStore } from "../stores/call_store.slint";
 import { HeldBar } from "../molecules/call_held.slint";
 import { Tile } from "call_stage.slint";
+import { LeaveConfirm } from "call_top_bar.slint";
 import { Tokens } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
 
@@ -27,7 +28,7 @@ component MiniStage inherits Rectangle {
         y: Math.floor(i / root.cols) * (root.tile-h + root.gap);
         width: root.tile-w;
         height: root.tile-h;
-        background: root.c.bg;
+        fill: root.c.bg;
     }
     if CallStore.mini-more + CallStore.mini-people.length - root.count > 0: Rectangle {
         x: root.width - self.width - 6px;
@@ -126,7 +127,7 @@ export component CallMini inherits Rectangle {
             MiniButton {
                 c: root.c;
                 icon: CallStore.mini-layout == "gallery" ? @image-url("../icons/people.svg") : @image-url("../icons/grid.svg");
-                label: CallStore.mini-layout == "gallery" ? "Show the speaker" : "Show more people";
+                label: CallStore.mini-layout == "gallery" ? @tr("Show the speaker") : @tr("Show more people");
                 enabled: CallStore.mini-people.length > 1;
                 clicked => {
                     CallStore.mini-layout = CallStore.mini-layout == "gallery" ? "speaker" : "gallery";
@@ -135,7 +136,7 @@ export component CallMini inherits Rectangle {
             MiniButton {
                 c: root.c;
                 icon: @image-url("../icons/expand.svg");
-                label: "Back to call";
+                label: @tr("Back to call");
                 clicked => { CallStore.minimized = false; }
             }
         }
@@ -152,7 +153,7 @@ export component CallMini inherits Rectangle {
             MiniButton {
                 c: root.c;
                 icon: CallStore.camera ? @image-url("../icons/video.svg") : @image-url("../icons/video-off.svg");
-                label: "Camera";
+                label: @tr("Camera");
                 active: CallStore.camera;
                 enabled: CallStore.can-camera || CallStore.camera;
                 clicked => { CallStore.command("camera", ""); }
@@ -160,14 +161,14 @@ export component CallMini inherits Rectangle {
             MiniButton {
                 c: root.c;
                 icon: CallStore.muted ? @image-url("../icons/mic-off.svg") : @image-url("../icons/mic.svg");
-                label: CallStore.muted ? "Unmute" : "Mute";
+                label: CallStore.muted ? @tr("Unmute") : @tr("Mute");
                 active: CallStore.muted;
                 clicked => { CallStore.command("mute", ""); }
             }
             MiniButton {
                 c: root.c;
                 icon: @image-url("../icons/screen-share.svg");
-                label: CallStore.sharing ? "Stop sharing" : "Share";
+                label: CallStore.sharing ? @tr("Stop sharing") : @tr("Share");
                 active: CallStore.sharing;
                 enabled: CallStore.can-share || CallStore.sharing;
                 clicked => { CallStore.command("share", CallStore.share-arg()); }
@@ -175,19 +176,25 @@ export component CallMini inherits Rectangle {
             if CallStore.phase != "ended": MiniButton {
                 c: root.c;
                 icon: @image-url("../icons/call-end.svg");
-                label: "Leave";
+                label: @tr("Leave");
                 danger: true;
-                clicked => { CallStore.command("leave", ""); }
+                clicked => { CallStore.leave(); }
             }
             // The ended card closes like the full call-ended screen's Close.
             if CallStore.phase == "ended": MiniButton {
                 c: root.c;
                 icon: @image-url("../icons/close.svg");
-                label: "Close call";
+                label: @tr("Close call");
                 clicked => { CallStore.command("close", ""); }
             }
         }
         if CallStore.held-name != "": HeldBar { c: root.c; compact: true; }
         MiniStage { c: root.c; vertical-stretch: 1; }
+    }
+    // "Leave the meeting?" over the floating call's stage (the call window is closed).
+    if CallStore.menu == "leave-confirm" && CallStore.in-call-phase(): LeaveConfirm {
+        c: root.c;
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 12px;
     }
 }

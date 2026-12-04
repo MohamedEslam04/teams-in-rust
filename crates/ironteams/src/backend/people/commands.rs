@@ -33,6 +33,7 @@ impl Engine {
                 Ok(())
             }
             PeopleCmd::NewChatQuery(q) => self.new_chat_query(q).await,
+            PeopleCmd::PickQuery(a) => self.person_pick_query(&a).await,
             PeopleCmd::NewChatAdd(id) => {
                 self.new_chat_add(&id);
                 Ok(())

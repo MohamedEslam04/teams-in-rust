@@ -7,6 +7,7 @@
 // Focus on content).
 // Reactions are drawn but disabled (no reaction API, crates/calling/src/signaling/controls.rs).
 import { Theme } from "../tokens/theme.slint";
+import { Motion } from "../tokens/motion.slint";
 import { CallStore, CallPerson, CallCaption, CallFound, CallVideo } from "../stores/call_store.slint";
 import { VideoFxStore } from "../stores/video_fx_store.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
@@ -20,7 +21,7 @@ import { CallFeedback } from "../organisms/call_feedback.slint";
 import { ReactionMenu, ReactionsOverlay } from "../molecules/call_reactions.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Stage, ViewMenu } from "../organisms/call_stage.slint";
-import { TopBar, ShareMenu, SharePicker, LeaveMenu, Banner, ControlBanner, CallChat } from "../organisms/call_top_bar.slint";
+import { TopBar, ShareMenu, SharePicker, LeaveMenu, LeaveConfirm, Banner, ControlBanner, CallChat } from "../organisms/call_top_bar.slint";
 import { CallChatStore } from "../stores/call_chat_store.slint";
 import { CallChatToast } from "../molecules/call_chat_toast.slint";
 import { TransferCard } from "../organisms/call_transfer.slint";
@@ -85,6 +86,11 @@ component InCall inherits Rectangle {
                     }
                     return accept;
                 }
+                // Esc closes "Leave the meeting?" (the meeting goes on).
+                if event.text == Key.Escape && CallStore.menu == "leave-confirm" {
+                    CallStore.menu = "";
+                    return accept;
+                }
                 // Esc leaves immersive full screen before anything else can take it.
                 if event.text == Key.Escape && CallStore.fullscreen {
                     CallStore.fullscreen = false;
@@ -95,7 +101,7 @@ component InCall inherits Rectangle {
                     if event.text == "M" || event.text == "m" { CallStore.command("mute", ""); return accept; }
                     if (event.text == "O" || event.text == "o") { if CallStore.can-camera || CallStore.camera { CallStore.command("camera", ""); } return accept; }
                     if event.text == "K" || event.text == "k" { CallStore.command("hand", ""); return accept; }
-                    if event.text == "H" || event.text == "h" || event.text == "B" || event.text == "b" { CallStore.command("leave", ""); return accept; }
+                    if event.text == "H" || event.text == "h" || event.text == "B" || event.text == "b" { CallStore.leave(); return accept; }
                     if (event.text == "E" || event.text == "e") { if CallStore.can-share || CallStore.sharing { CallStore.command("share", CallStore.share-arg()); } return accept; }
                 }
             }
@@ -106,13 +112,15 @@ component InCall inherits Rectangle {
         barwrap := Rectangle {
             clip: true;
             height: CallStore.fullscreen ? 0px : root.bar-h;
-            animate height { duration: 150ms; easing: ease; }
+            // The bar folds away and fades out together (150 ms); it comes back the same way.
+            opacity: CallStore.fullscreen ? 0.0 : 1.0;
+            animate height, opacity { duration: Motion.fast; easing: ease-out-quart; }
             bar := TopBar { c: root.c; fold: root.fold; x: 0; y: 0; width: parent.width; height: root.bar-h; open-chat => { root.open-chat(); } }
         }
         // A meeting on hold (call waiting) has the "On hold" bar instead, with its Resume.
         if CallStore.held && CallStore.kind == "direct": Banner {
             c: root.c;
-            message: "You put the call on hold. Select Resume to continue.";
+            message: @tr("You put the call on hold. Select Resume to continue.");
             tone: Fixed.call-banner-hold;
         }
         if CallStore.held-name != "": HeldBar { c: root.c; }
@@ -120,7 +128,7 @@ component InCall inherits Rectangle {
         // A breakout move rejoins too: its notice says where to, not that the connection dropped.
         if CallStore.phase == "reconnecting" && !CallStore.breakout-moving: Banner {
             c: root.c;
-            message: "Reconnecting… Your connection was interrupted.";
+            message: @tr("Reconnecting… Your connection was interrupted.");
             tone: Fixed.call-banner-warn;
         }
         if CallStore.phase == "connected" && CallHealthStore.unstable && !CallHealthStore.dismissed: NetworkBanner { c: root.c; }
@@ -136,12 +144,12 @@ component InCall inherits Rectangle {
             tone: Fixed.call-banner-info;
             dismissable: true;
             dismiss: "dismiss-notice";
-            dismiss-label: "Dismiss notice";
+            dismiss-label: @tr("Dismiss notice");
         }
         if CallStore.control-mode != "": ControlBanner { c: root.c; }
         if CallStore.breakout-room != "" || CallStore.breakout-offer != "": BreakoutBar { c: root.c; }
         HorizontalLayout {
-            Stage { c: root.c; horizontal-stretch: 1; }
+            stage := Stage { c: root.c; horizontal-stretch: 1; }
             if VideoFxStore.open: VideoEffectsPanel { c: root.c; width: 320px; }
             if !VideoFxStore.open && CallStore.panel == "people": PeoplePanel { c: root.c; width: 320px; }
             if !VideoFxStore.open && CallStore.panel == "more": MorePanel { c: root.c; width: 320px; fold: root.fold; }
@@ -151,6 +159,9 @@ component InCall inherits Rectangle {
             // state), see `CallChatStore`.
             if !VideoFxStore.open && CallStore.panel == "chat": Rectangle { width: 320px; }
         }
+        // Full screen: room under the stage for the floating controls, so they never cover the
+        // bottom row's names.
+        if CallStore.fullscreen && CallStore.phase == "connected": Rectangle { height: 84px; }
     }
     }
     // Immersive full screen hides the top control bar; these floating controls stay reachable
@@ -173,14 +184,14 @@ component InCall inherits Rectangle {
             spacing: 6px;
             Button { c: root.c; variant: ButtonVariant.call;
                 icon: CallStore.muted ? @image-url("../icons/mic-off.svg") : @image-url("../icons/mic.svg");
-                label: CallStore.muted ? "Unmute" : "Mute";
+                label: CallStore.muted ? @tr("Unmute") : @tr("Mute");
                 checkable: true;
                 active: CallStore.muted;
                 clicked => { CallStore.command("mute", ""); }
             }
             Button { c: root.c; variant: ButtonVariant.call;
                 icon: CallStore.camera ? @image-url("../icons/video.svg") : @image-url("../icons/video-off.svg");
-                label: "Camera";
+                label: @tr("Camera");
                 checkable: true;
                 active: CallStore.camera;
                 enabled: CallStore.can-camera || CallStore.camera;
@@ -188,7 +199,7 @@ component InCall inherits Rectangle {
             }
             Button { c: root.c; variant: ButtonVariant.call;
                 icon: @image-url("../icons/screen-share.svg");
-                label: CallStore.sharing ? "Stop sharing" : "Share";
+                label: CallStore.sharing ? @tr("Stop sharing") : @tr("Share");
                 checkable: true;
                 active: CallStore.sharing;
                 enabled: CallStore.can-share || CallStore.sharing;
@@ -196,14 +207,14 @@ component InCall inherits Rectangle {
             }
             Button { c: root.c; variant: ButtonVariant.call;
                 icon: @image-url("../icons/expand.svg");
-                label: "Exit full screen";
+                label: @tr("Exit full screen");
                 clicked => { CallStore.fullscreen = false; }
             }
             Button { c: root.c; variant: ButtonVariant.call;
                 icon: @image-url("../icons/call-end.svg");
-                label: "Leave";
+                label: @tr("Leave");
                 danger: true;
-                clicked => { CallStore.command("leave", ""); }
+                clicked => { CallStore.leave(); }
             }
         }
     }
@@ -216,16 +227,18 @@ component InCall inherits Rectangle {
     }
     // Live captions over the bottom of the stage.
     if CallStore.captions && CallStore.phase == "connected": CaptionStrip {
-        x: 16px;
-        width: root.width - 32px - root.side;
+        width: min(880px, root.width - 32px - root.side);
+        x: (root.width - root.side - self.width) / 2;
         y: root.height - self.height - 16px;
         z: 20;
     }
-    // A new message in the call's chat while its panel is closed.
+    // A new message in the call's chat while its panel is closed: at the top right of the stage,
+    // under the banners (over them it hid their buttons).
     if CallChatStore.toast-text != "" && CallStore.panel != "chat" && CallStore.phase == "connected": CallChatToast {
         c: root.c;
+        width: min(300px, root.width - root.side - 32px);
         x: root.width - root.side - self.width - 16px;
-        y: bar.height + 16px;
+        y: stage.absolute-position.y - root.absolute-position.y + 16px;
         z: 25;
         open => { CallChat.toggle(true); }
     }
@@ -264,6 +277,13 @@ component InCall inherits Rectangle {
         x: root.width - self.width - 12px;
         y: 64px;
         z: 30;
+    }
+    // "Leave the meeting?", under the Leave button (above the floating controls in full screen).
+    if CallStore.menu == "leave-confirm" && CallStore.in-call-phase(): LeaveConfirm {
+        c: root.c;
+        x: root.width - self.width - 12px;
+        y: CallStore.fullscreen ? root.height - self.height - 84px : 64px;
+        z: 45;
     }
     // The Share button's picker (Screen, Window, how to send), under the Share button.
     if CallStore.menu == "share-picker" && !CallStore.sharing: SharePicker {
@@ -311,48 +331,67 @@ component InCall inherits Rectangle {
 component Ended inherits Rectangle {
     in property <Tokens> c: Theme.call;
     background: root.c.bg;
-    VerticalLayout {
+    // The fixed endings the call sends are shown translated; the others stay as sent.
+    pure function ended-text(t: string) -> string {
+        return t == "You left the meeting." ? @tr("You left the meeting.")
+            : t == "You left the call." ? @tr("You left the call.")
+            : t == "The meeting ended." ? @tr("The meeting ended.")
+            : t == "The call ended." ? @tr("The call ended.")
+            : t == "You were disconnected from the meeting: the network connection was lost." ? @tr("You were disconnected from the meeting: the network connection was lost.")
+            : t == "You were disconnected from the call: the network connection was lost." ? @tr("You were disconnected from the call: the network connection was lost.")
+            : t == "You were disconnected from the meeting: the network connection was lost. Rejoining didn't work." ? @tr("You were disconnected from the meeting: the network connection was lost. Rejoining didn't work.")
+            : t;
+    }
+    // One readable column, centred: a long title wraps on it instead of running edge to edge.
+    HorizontalLayout {
         alignment: center;
-        spacing: 12px;
-        Text {
-            text: CallStore.title;
-            color: root.c.fg;
-            font-size: 20px * Theme.font-scale;
-            font-weight: 600;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
-        Text {
-            text: CallStore.ended;
-            color: root.c.fg;
-            font-size: 15px * Theme.font-scale;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
-        if CallStore.timer != "00:00": Text {
-            text: "Call duration " + CallStore.timer;
-            color: root.c.fg-subtle;
-            font-size: 13px * Theme.font-scale;
-            horizontal-alignment: center;
-        }
-        if CallStore.error != "": Text {
-            text: CallStore.error;
-            color: root.c.danger;
-            font-size: 13px * Theme.font-scale;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
+        VerticalLayout {
+            width: min(560px, root.width - 48px);
             alignment: center;
-            spacing: 8px;
-            if CallStore.can-rejoin: Button { c: root.c; variant: ButtonVariant.action;
-                label: "Rejoin";
-                primary: true;
-                clicked => { CallStore.command("rejoin", ""); }
+            spacing: 12px;
+            Text {
+                text: CallStore.title;
+                color: root.c.fg;
+                font-size: 20px * Theme.font-scale;
+                font-weight: 600;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                max-height: 3 * 27px * Theme.font-scale;
+                overflow: elide;
             }
-            Button { c: root.c; variant: ButtonVariant.action;
-                label: "Close";
-                clicked => { CallStore.command("close", ""); }
+            Text {
+                text: root.ended-text(CallStore.ended);
+                color: root.c.fg;
+                font-size: 15px * Theme.font-scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if CallStore.timer != "00:00": Text {
+                text: @tr("Call duration {}", CallStore.timer);
+                color: root.c.fg-subtle;
+                font-size: 13px * Theme.font-scale;
+                horizontal-alignment: center;
+            }
+            if CallStore.error != "": Text {
+                text: CallStore.error;
+                color: root.c.danger;
+                font-size: 13px * Theme.font-scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                padding-top: 8px;
+                if CallStore.can-rejoin: Button { c: root.c; variant: ButtonVariant.action;
+                    label: @tr("Rejoin");
+                    primary: true;
+                    clicked => { CallStore.command("rejoin", ""); }
+                }
+                Button { c: root.c; variant: ButtonVariant.action;
+                    label: @tr("Close");
+                    clicked => { CallStore.command("close", ""); }
+                }
             }
         }
     }

@@ -57,6 +57,7 @@ pub(crate) mod motion;
 mod ongoing_call;
 mod palette;
 mod people;
+pub(crate) mod pickers;
 pub(crate) mod popout;
 mod remind;
 pub(crate) mod row_fingerprint;
@@ -705,6 +706,8 @@ pub fn install_local(window: &AppWindow) {
     find::wire(window);
     message_toast::install_local(window);
     crate::msg_select::wire(window);
+    pickers::wire(window);
+    drive::wire_checks(window);
     window.set_picker_items(picker_model("", window.get_skin_tone()));
     let weak = window.as_weak();
     window.on_picker_search(move |q| {
@@ -754,12 +757,15 @@ impl UiHandle {
         });
     }
 
-    /// The sign-in error screen. `report` is what its "Copy error details" button copies; empty
-    /// hides the button. `browser_first` makes "Sign in with the browser" the main button (the
-    /// organization refused the device code); `personal_account` makes "Sign in with a Teams
-    /// (free) account" the main one (the work sign-in refused a personal Microsoft account).
+    /// The sign-in error screen. `kind` picks the plain sentence it says
+    /// (`sign_in_failure::Shown::kind`); `err` is the technical text under "Show details".
+    /// `report` is what its "Copy details" button copies (the raw error when empty).
+    /// `browser_first` makes "Sign in with the browser" the main button (the organization refused
+    /// the device code); `personal_account` makes "Sign in with a Teams (free) account" the main
+    /// one (the work sign-in refused a personal Microsoft account).
     pub fn login_error(
         &self,
+        kind: &'static str,
         err: String,
         report: String,
         browser_first: bool,
@@ -767,6 +773,7 @@ impl UiHandle {
     ) {
         self.run(move |w| {
             w.set_login_personal_account(personal_account);
+            w.set_login_error_kind(kind.into());
             w.set_login_error(err.into());
             w.set_login_report(report.into());
             w.set_login_browser_first(browser_first);

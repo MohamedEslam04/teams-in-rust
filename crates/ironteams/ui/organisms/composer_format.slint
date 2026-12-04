@@ -6,6 +6,7 @@
 // every button only names an action; `render::edit` (called through `FormatApi`) rewrites the
 // text and the selection. The preview strip shows the converted message before it is sent.
 import { Theme } from "../tokens/theme.slint";
+import { Motion } from "../tokens/motion.slint";
 import { ScrollView } from "std-widgets.slint";
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
 import { Fixed } from "../tokens/fixed.slint";
@@ -213,28 +214,40 @@ export component FormatBar inherits Rectangle {
     height: root.open ? 36px : 0px;
     clip: false;
 
-    if root.open: HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        padding-top: 4px;
-        spacing: 2px;
-        alignment: start;
-        FmtButton { label: "B"; hint: @tr("Bold"); bold: true; clicked => { root.fire("bold"); } }
-        FmtButton { label: "I"; hint: @tr("Italic"); italic: true; clicked => { root.fire("italic"); } }
-        FmtButton { label: "U"; hint: @tr("Underline"); underline: true; clicked => { root.fire("underline"); } }
-        FmtButton { label: "S"; hint: @tr("Strikethrough"); strike: true; clicked => { root.fire("strike"); } }
-        Rectangle { width: 1px; height: 20px; y: 4px; background: Theme.border; }
-        FmtButton { label: "A"; hint: @tr("Font color"); swatch: root.last-color; clicked => { root.remember(); color-popup.show(); } }
-        FmtButton { label: "ab"; hint: @tr("Text highlight color"); swatch: root.last-highlight; clicked => { root.remember(); highlight-popup.show(); } }
-        FmtButton { label: "Aa"; hint: @tr("Font size"); clicked => { root.remember(); size-popup.show(); } }
-        Rectangle { width: 1px; height: 20px; y: 4px; background: Theme.border; }
-        FmtButton { label: "•≡"; hint: @tr("Bullet list"); clicked => { root.fire("ul"); } }
-        FmtButton { label: "1."; hint: @tr("Numbered list"); clicked => { root.fire("ol"); } }
-        Rectangle { width: 1px; height: 20px; y: 4px; background: Theme.border; }
-        FmtButton { label: "❝"; hint: @tr("Quote"); clicked => { root.fire("quote"); } }
-        FmtButton { label: "🔗"; hint: @tr("Insert link"); clicked => { root.open-link(); } }
-        FmtButton { label: "</>"; hint: @tr("Code block"); clicked => { root.remember(); code-popup.show(); } }
-        FmtButton { label: "⋯"; hint: @tr("More formatting options"); clicked => { root.remember(); more-popup.show(); } }
+    // The bar's buttons fade in (150 ms) as it opens; its height opens at once, so the box above
+    // is not laid out frame by frame.
+    if root.open: fmt-row := Rectangle {
+        property <bool> shown: Theme.reduced-motion;
+        opacity: self.shown ? 1.0 : 0.0;
+        animate opacity { duration: Motion.fast; easing: ease-out-quart; }
+        Timer {
+            interval: 16ms;
+            running: !fmt-row.shown;
+            triggered => { fmt-row.shown = true; }
+        }
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 4px;
+            spacing: 2px;
+            alignment: start;
+            FmtButton { label: "B"; hint: @tr("Bold"); bold: true; clicked => { root.fire("bold"); } }
+            FmtButton { label: "I"; hint: @tr("Italic"); italic: true; clicked => { root.fire("italic"); } }
+            FmtButton { label: "U"; hint: @tr("Underline"); underline: true; clicked => { root.fire("underline"); } }
+            FmtButton { label: "S"; hint: @tr("Strikethrough"); strike: true; clicked => { root.fire("strike"); } }
+            Rectangle { width: 1px; height: 20px; y: 4px; background: Theme.border; }
+            FmtButton { label: "A"; hint: @tr("Font color"); swatch: root.last-color; clicked => { root.remember(); color-popup.show(); } }
+            FmtButton { label: "ab"; hint: @tr("Text highlight color"); swatch: root.last-highlight; clicked => { root.remember(); highlight-popup.show(); } }
+            FmtButton { label: "Aa"; hint: @tr("Font size"); clicked => { root.remember(); size-popup.show(); } }
+            Rectangle { width: 1px; height: 20px; y: 4px; background: Theme.border; }
+            FmtButton { label: "•≡"; hint: @tr("Bullet list"); clicked => { root.fire("ul"); } }
+            FmtButton { label: "1."; hint: @tr("Numbered list"); clicked => { root.fire("ol"); } }
+            Rectangle { width: 1px; height: 20px; y: 4px; background: Theme.border; }
+            FmtButton { label: "❝"; hint: @tr("Quote"); clicked => { root.fire("quote"); } }
+            FmtButton { label: "🔗"; hint: @tr("Insert link"); clicked => { root.open-link(); } }
+            FmtButton { label: "</>"; hint: @tr("Code block"); clicked => { root.remember(); code-popup.show(); } }
+            FmtButton { label: "⋯"; hint: @tr("More formatting options"); clicked => { root.remember(); more-popup.show(); } }
+        }
     }
 
     color-popup := PopupWindow {

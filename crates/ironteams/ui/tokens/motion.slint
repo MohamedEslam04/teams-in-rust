@@ -1,11 +1,16 @@
 // Motion and loading polish shared by every page: the timings (they all honour Settings >
-// Appearance > Reduce motion through `Theme.reduced-motion`), the shimmer skeletons shown while a
-// view loads, the spinner for buttons and inline work, a fading image, a pop-in and the typing
-// indicator.
+// Accessibility > Animations through `Theme.reduced-motion`), the shimmer skeletons shown while a
+// view loads, the spinner for buttons and inline work, a fading image, a pop-in, the cover a switched
+// view fades in under and the typing indicator.
 //
 // Nothing here runs while idle: a looping animation reads `animation-tick()` only while its element
 // exists (the skeletons and the spinner are created under an `if` on the loading flag, so they are
-// gone once the content is there) and not at all with reduced motion.
+// gone once the content is there) and not at all with reduced motion. Every other animation runs
+// once, on a change of state (an open, a hover, a pick), and then the window draws nothing.
+//
+// The easings, as Fluent: what arrives decelerates (`ease-out-quart`) and a colour under the
+// pointer eases plainly (the default). What leaves goes at once, or runs its entrance backwards.
+// Nothing bounces.
 import { Tokens } from "types.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
 import { Theme } from "theme.slint";
@@ -19,8 +24,18 @@ export global Motion {
     out property <duration> fast: Theme.reduced-motion ? 0ms : 150ms;
     // State changes (sent to seen, a section opening).
     out property <duration> normal: Theme.reduced-motion ? 0ms : 200ms;
+    // A view, a card, a banner or a toast arriving.
+    out property <duration> enter: Theme.reduced-motion ? 0ms : 250ms;
+    // Something that asks for attention without a click: who is speaking in a call.
+    out property <duration> emphasis: Theme.reduced-motion ? 0ms : 300ms;
     // Where a popup or a reaction starts before it grows to 1.
     out property <float> pop-from: Theme.reduced-motion ? 1.0 : 0.97;
+    // Where a badge or a check mark starts: small things grow from further away to be seen.
+    out property <float> pop-small: Theme.reduced-motion ? 1.0 : 0.6;
+    // How far a banner slides down (and a toast in from the screen's edge) while it fades in.
+    out property <length> rise: Theme.reduced-motion ? 0px : 8px;
+    // A button under a press shrinks to this, and grows back on release.
+    out property <float> press: Theme.reduced-motion ? 1.0 : 0.97;
     // A section was just opened or closed by the user: the rows it creates slide open (rows that
     // exist at start-up, or after a refresh, are placed at once). The sidebar clears it.
     in-out property <bool> toggled: false;
@@ -199,6 +214,38 @@ export component PopIn inherits Rectangle {
         triggered => { root.shown = true; }
     }
     @children
+}
+
+// A cover in the view's background colour over a view that was just switched to (`key` changed:
+// another app on the rail, another chat). It is opaque for one frame, then clears (250 ms), so the
+// new content fades in where the old one was. Only the cover's colour changes: nothing under it
+// moves or is laid out again, and an idle cover is transparent and draws nothing. It takes no
+// clicks and says nothing to a screen reader.
+export component Veil inherits Rectangle {
+    in property <string> key;
+    in property <color> tint;
+    property <float> cover: 0;
+    // Clearing animates; covering is at once.
+    property <bool> clearing: false;
+    animate cover { duration: root.clearing ? Motion.enter : 0ms; easing: ease-out-quart; }
+    background: root.cover > 0.001 ? root.tint.transparentize(1 - root.cover) : transparent;
+    accessible-role: none;
+    changed key => {
+        if Motion.running {
+            root.clearing = false;
+            root.cover = 1;
+            clear.running = true;
+        }
+    }
+    clear := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.clearing = true;
+            root.cover = 0;
+        }
+    }
 }
 
 // A section's rows when the user opens it: they fade in (200 ms) instead of appearing. Rows that

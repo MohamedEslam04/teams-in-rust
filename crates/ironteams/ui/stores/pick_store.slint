@@ -1,0 +1,82 @@
+// The helpers of the two shared pickers: `PersonPicker` (molecules/person_picker.slint) and
+// `DateTimeField` (molecules/date_time_field.slint). The words, the calendar and the people
+// search are worked out in Rust (src/ui/pickers.rs), so every picker reads and writes the same
+// values the forms already use: "Name <email>, …" for people, `2026-12-18` for a day and the
+// clock text of Settings ("9:30 AM" or "09:30") for a time.
+
+// One person of a picker: a search result or a chip of the value.
+export struct PickPerson {
+    // The person's MRI ("" for an address that was typed).
+    id: string,
+    name: string,
+    email: string,
+    // The second line of a suggestion: the job title, else the email.
+    detail: string,
+    initials: string,
+    color: color,
+    avatar: image,
+    has-avatar: bool,
+}
+
+// One day of a month calendar.
+export struct PickDay {
+    // `2026-12-18`.
+    iso: string,
+    number: int,
+    // "Friday, December 18, 2026": what a screen reader says.
+    label: string,
+    in-month: bool,
+    today: bool,
+}
+
+export global PersonPickStore {
+    // The picker that searched last (its `box`), the text it searched for, and what was found.
+    in property <string> box;
+    in property <string> query;
+    in property <[PickPerson]> results;
+    in property <bool> searching;
+    // A search of the directory for the picker `box` (empty text clears the suggestions).
+    callback search(string, string);
+    // The people of a value: "Ada Lovelace <ada@contoso.com>, bob@contoso.com" (separated by
+    // commas or semicolons; a part without `<…>` is an address, or a phone number).
+    pure callback entries(string) -> [PickPerson];
+    // The value with this person added once (by `key`: "email" or "id"), and without the person
+    // whose email, id or text is the second argument.
+    pure callback with(string, PickPerson, string) -> string;
+    pure callback without(string, string) -> string;
+    // Whether a typed text can be added as it is: "" yes, "email" an address is needed, "phone"
+    // an address or a phone number is (`phone`: the picker takes numbers).
+    pure callback check-typed(string, bool) -> string;
+}
+
+export global DatePick {
+    // Today, `2026-12-18`.
+    pure callback today() -> string;
+    // Whether the text is a real day written `2026-12-18`.
+    pure callback valid(string) -> bool;
+    pure callback add-days(string, int) -> string;
+    // -1, 0 or 1 as the first day is before, the same as or after the second.
+    pure callback compare(string, string) -> int;
+    // "Fri, Dec 18, 2026" (in Arabic in Arabic).
+    pure callback day-label(string) -> string;
+    // The month a day is in, as year * 12 + month - 1, and that month's title ("December 2026").
+    pure callback month-of(string) -> int;
+    pure callback month-title(int) -> string;
+    // The six weeks shown for a month, the first day of the week first.
+    pure callback month-days(int) -> [PickDay];
+    // The short names of the week's days in the order of `month-days`.
+    pure callback weekdays() -> [string];
+    // A day typed in any usual way (18/12/2026, 12/18/2026, 2026-12-18, Arabic digits) as
+    // `2026-12-18`, or "" when it is not a day.
+    pure callback parse-date(string) -> string;
+    // The day and the time of a `2026-12-24 09:00` text (any clock after the space), as the
+    // field shows them; "" for a part that is not there.
+    pure callback date-of(string) -> string;
+    pure callback time-of(string) -> string;
+    // The clock of Settings for minutes after midnight, and minutes for a typed time (-1: none).
+    pure callback time-label(int) -> string;
+    pure callback parse-time(string) -> int;
+    // `2026-12-24 10:30`: the first half-hour at least 30 minutes from now, where a Custom end
+    // starts (never in the past). Not pure: it reads the clock, so call it from a handler.
+    callback soon() -> string;
+}

@@ -67,6 +67,12 @@ export global DriveStore {
     in-out property <string> prompt-text;
     // the second field of the link prompt (the web address)
     in-out property <string> prompt-text2;
+    // What is wrong with a name for OneDrive ("" nothing, "empty", "chars", "ends", "reserved")
+    // and with a web address ("" nothing, "empty", "bad"); the address as it is saved (with
+    // https:// when it was left out). src/ui/drive.rs.
+    pure callback check-name(string) -> string;
+    pure callback check-url(string) -> string;
+    pure callback fix-url(string) -> string;
     // info (Details, Sync)
     in property <string> info-title;
     in property <string> info-text;

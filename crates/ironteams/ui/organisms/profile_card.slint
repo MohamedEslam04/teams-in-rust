@@ -34,7 +34,7 @@ export component ProfileCard inherits Rectangle {
     drop-shadow-blur: 16px;
     drop-shadow-color: Fixed.black-a0;
     accessible-role: groupbox;
-    accessible-label: "Profile card";
+    accessible-label: @tr("Profile card");
 
     // Escape closes a clicked card, wherever the focus is inside it (the quick message box
     // too). Only the card itself, so a press elsewhere is not taken by it; a hover card takes
@@ -64,7 +64,7 @@ export component ProfileCard inherits Rectangle {
                 if PeopleStore.card.has-avatar: photo-touch := TouchArea {
                     mouse-cursor: pointer;
                     accessible-role: button;
-                    accessible-label: "View photo of " + PeopleStore.card.name;
+                    accessible-label: @tr("View photo of {}", PeopleStore.card.name);
                     accessible-action-default => { root.open-photo(PeopleStore.card.id); }
                     clicked => { root.open-photo(PeopleStore.card.id); }
                 }

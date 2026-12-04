@@ -182,7 +182,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     # A cold build (new dependencies, an evicted cache) took 35 minutes and was cancelled at 30.
-    timeout-minutes: 45
+    # The GUI crate's test build now swaps and takes 21-25+ minutes on its own, so 65.
+    timeout-minutes: 65
     env:
       # mold links the large test and GUI binaries several times faster than the default linker.
       RUSTFLAGS: -C link-arg=-fuse-ld=mold
@@ -195,12 +196,15 @@ jobs:
         with:
           tool: cargo-nextest
       # The GUI crate's test build can outgrow the runner's memory too (exit 143), as clippy does.
+      # Its rustc alone filled 13G RAM + 12G swap and was killed (oom_kill, runs 47185120976 and
+      # 47189616045), so 24G here.
       - name: More swap
         run: |
           sudo swapoff -a
-          sudo fallocate -l 12G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
+          sudo fallocate -l 24G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile >/dev/null && sudo swapon /mnt/swapfile
           free -h
+          df -h /mnt
       # Some runs hung until the job limit and lost their whole log: the timeout around cargo
       # never fired and the job ended 10 minutes after the limit, so the runner itself had
       # stopped answering, starved of memory. The build and the tests run in this cgroup: past
@@ -229,10 +233,20 @@ jobs:
           echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs >/dev/null
           cargo test --workspace --exclude ironteams --no-run --timings
       - name: Build the tests, the GUI crate
-        timeout-minutes: 25
+        # Its rustc swaps (13G RAM + 13G swap): 21 minutes on fix/ui-shell, past 25 on
+        # fix/ui-settings-dialogs (run 47200964709).
+        timeout-minutes: 40
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs >/dev/null
           cargo test --workspace --no-run --timings
+      # The Rust that Slint generates from ui/ is most of the GUI crate's compile time and memory
+      # (196 MB on 2026-12-04, from about 45k lines of .slint). A component whose root element has
+      # `opacity`, `visible`, a shadow or an `animate` on a built-in property is inlined at every
+      # use instead of being generated once, so this number jumps when one gains such a binding.
+      - name: Generated UI code size
+        run: |
+          f=$(find target/debug/build -path '*ironteams*' -name app.rs -printf '%s %p\n' | sort -n | tail -1 | cut -d' ' -f2)
+          echo "generated UI code: $(numfmt --to=iec < <(wc -c < "$f"))B, $(wc -l < "$f") lines, $(grep -c 'struct Inner' "$f") sub-components"
       - name: Run the tests
         timeout-minutes: 15
         run: |

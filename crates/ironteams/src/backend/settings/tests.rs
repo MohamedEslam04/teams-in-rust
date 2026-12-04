@@ -849,6 +849,19 @@ fn call_quality_questions_are_asked_sometimes_until_another_choice_is_saved() {
 }
 
 #[test]
+fn confirm_leave_is_off_until_switched_on_and_kept() {
+    assert!(!CallsPrefs::default().confirm_leave);
+    let p: CallsPrefs = serde_json::from_str(r#"{"push_to_talk":true}"#).unwrap();
+    assert!(!p.confirm_leave, "an old file has none");
+    let dir = tempfile_dir("confirm-leave");
+    let mut l = Local::load(&dir);
+    l.calls.confirm_leave = true;
+    l.save_calls().unwrap();
+    assert!(Local::load(&dir).calls.confirm_leave);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn push_to_talk_is_off_until_switched_on() {
     assert!(!CallsPrefs::default().push_to_talk);
     let p: CallsPrefs = serde_json::from_str(r#"{"ask_feedback":"never"}"#).unwrap();
@@ -1052,5 +1065,192 @@ fn account_rows_carry_the_theme() {
         theme_of(&cfg.accounts[0].label),
         "",
         "no entry: the app's theme"
+    );
+}
+
+// ---- "Accounts and orgs": one flat list of (account × organization) entries ----
+
+fn org_ref(id: &str, name: &str, home: bool) -> session::OrgRef {
+    session::OrgRef {
+        tenant_id: id.into(),
+        name: name.into(),
+        is_home: home,
+    }
+}
+
+/// The screenshot's accounts: a work account at home in Velents (active), and a personal
+/// Microsoft account that is also a guest in Velents.
+fn work_and_personal() -> session::Config {
+    let mut cfg = session::Config::default();
+    cfg.normalize();
+    cfg.display_name = Some("Mohamed Eslam".into());
+    cfg.sync_active();
+    cfg.add_personal_account("home").unwrap();
+    for a in &mut cfg.accounts {
+        if a.label == "default" {
+            a.upn = Some("mohamed.eslam@velents.com".into());
+        } else {
+            a.upn = Some("me@gmail.com".into());
+            a.display_name = Some("Mohamed Eslam".into());
+        }
+    }
+    cfg.set_account_orgs(
+        "default",
+        vec![
+            org_ref("velents", "Velents Technologies Inc.", true),
+            org_ref("acme", "Acme", false),
+        ],
+    );
+    cfg.set_account_orgs(
+        "home",
+        vec![org_ref("velents", "Velents Technologies Inc.", false)],
+    );
+    cfg
+}
+
+fn summary(rows: &[EntryRow]) -> Vec<String> {
+    rows.iter()
+        .map(|r| {
+            format!(
+                "{}|{}|{}{}{}{}",
+                r.label,
+                r.tenant.as_deref().unwrap_or("-"),
+                if r.personal {
+                    r.name.as_str()
+                } else {
+                    r.org.as_str()
+                },
+                if r.guest { " (Guest)" } else { "" },
+                if r.active { " *" } else { "" },
+                if r.unread > 0 {
+                    format!(" {}", r.unread)
+                } else {
+                    String::new()
+                },
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn entries_list_every_account_in_every_organization_with_the_active_one_marked() {
+    let cfg = work_and_personal();
+    let rows = entry_rows(&cfg, None, &[]);
+    assert_eq!(
+        summary(&rows),
+        [
+            "default|velents|Velents Technologies Inc. *",
+            "default|acme|Acme (Guest)",
+            "home|consumers|Mohamed Eslam",
+            "home|velents|Velents Technologies Inc. (Guest)",
+        ]
+    );
+    // Each entry carries the account's email for its second line.
+    assert_eq!(rows[0].email, "mohamed.eslam@velents.com");
+    assert_eq!(rows[3].email, "me@gmail.com");
+    assert!(rows[2].personal && !rows[3].personal);
+    assert_eq!(rows.iter().filter(|r| r.active).count(), 1);
+}
+
+#[test]
+fn a_personal_account_without_guest_organizations_has_one_entry() {
+    let mut cfg = work_and_personal();
+    cfg.set_account_orgs("home", vec![]);
+    cfg.switch_account("home").unwrap();
+    let rows = entry_rows(&cfg, None, &[]);
+    assert_eq!(
+        summary(&rows),
+        [
+            "default|velents|Velents Technologies Inc.",
+            "default|acme|Acme (Guest)",
+            "home|consumers|Mohamed Eslam *",
+        ]
+    );
+}
+
+#[test]
+fn a_personal_account_working_as_a_guest_marks_that_organization() {
+    let mut cfg = work_and_personal();
+    cfg.switch_account("home").unwrap();
+    cfg.switch_tenant("velents").unwrap();
+    let rows = entry_rows(&cfg, None, &[]);
+    assert_eq!(
+        summary(&rows)[2..],
+        [
+            "home|consumers|Mohamed Eslam",
+            "home|velents|Velents Technologies Inc. (Guest) *",
+        ]
+    );
+}
+
+#[test]
+fn the_active_accounts_live_organizations_win_and_unaccepted_invitations_are_left_out() {
+    let cfg = work_and_personal();
+    let t = |id: &str, name: &str, home: bool, redeemed: bool| Tenant {
+        id: id.into(),
+        name: name.into(),
+        domain: None,
+        is_home: home,
+        invitation_redeemed: redeemed,
+        user_type: None,
+    };
+    let live = [
+        t("velents", "Velents Technologies Inc.", true, true),
+        t("zeta", "Zeta", false, true),
+        t("pending", "Pending", false, false),
+    ];
+    let rows = entry_rows(&cfg, Some(&live), &[]);
+    assert_eq!(
+        summary(&rows)[..2],
+        [
+            "default|velents|Velents Technologies Inc. *",
+            "default|zeta|Zeta (Guest)",
+        ]
+    );
+    // Another account keeps its saved list.
+    assert_eq!(rows.len(), 4);
+}
+
+#[test]
+fn unread_counts_sit_on_the_entry_they_belong_to() {
+    use crate::backend::other_accounts::Badge;
+    let mut cfg = work_and_personal();
+    cfg.set_last_unread("home", 4).unwrap();
+    // Saved at quit: on the entry the personal account would open on (its own).
+    let rows = entry_rows(&cfg, None, &[]);
+    assert_eq!(summary(&rows)[2], "home|consumers|Mohamed Eslam 4");
+    assert_eq!(rows[3].unread, 0);
+    // Live: the listener of the guest organization of the active account, and another account's.
+    let badges = [
+        Badge {
+            label: "default".into(),
+            org: Some("acme".into()),
+            unread: 2,
+        },
+        Badge {
+            label: "home".into(),
+            org: None,
+            unread: 7,
+        },
+    ];
+    let rows = entry_rows(&cfg, None, &badges);
+    assert_eq!(rows[0].unread, 0, "nothing on the active entry");
+    assert_eq!(rows[1].unread, 2);
+    assert_eq!(rows[2].unread, 7);
+}
+
+#[test]
+fn a_work_account_whose_organizations_were_never_read_has_one_entry() {
+    let mut cfg = session::Config::default();
+    cfg.normalize();
+    cfg.add_account("second").unwrap();
+    let rows = entry_rows(&cfg, None, &[]);
+    assert_eq!(summary(&rows), ["default|-| *", "second|-|"]);
+    // One it works in that the list does not have yet still shows.
+    cfg.switch_tenant("guest-x").unwrap();
+    let rows = entry_rows(&cfg, None, &[]);
+    assert_eq!(
+        summary(&rows),
+        ["default|-|", "default|guest-x| *", "second|-|"]
     );
 }

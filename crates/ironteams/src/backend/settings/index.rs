@@ -108,6 +108,21 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "general",
+        "Spell check languages",
+        "spell spelling dictionary hunspell language languages add remove",
+    ),
+    (
+        "general",
+        "Ask me to confirm when I leave a meeting",
+        "leave meeting confirm hang up end call ask",
+    ),
+    (
+        "general",
+        "Use Enter or Spacebar to show content",
+        "keyboard arrow keys enter space select open chat list activity",
+    ),
+    (
+        "general",
         "Start IronTeams when I sign in",
         "autostart login startup boot",
     ),
@@ -122,8 +137,11 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "Keep running when I close the window",
         "tray close",
     ),
-    ("accounts", "Accounts", "sign in switch account"),
-    ("accounts", "Organizations", "tenant org guest switch"),
+    (
+        "accounts",
+        "Accounts and orgs",
+        "sign in switch account tenant org organization guest window",
+    ),
     ("privacy", "Read receipts", "seen read"),
     (
         "privacy",
@@ -188,7 +206,11 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "rail sidebar narrow icons",
     ),
     ("accessibility", "High contrast", "contrast"),
-    ("accessibility", "Reduce motion", "animation"),
+    (
+        "accessibility",
+        "Animations",
+        "animation motion reduce battery",
+    ),
     ("accessibility", "Larger text", "font size bigger"),
     (
         "accessibility",
@@ -282,7 +304,6 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "Out-of-office greeting",
         "voicemail out of office away automatic replies greeting",
     ),
-    ("calls", "Record a greeting", "voicemail record greeting"),
     (
         "files",
         "Open Word, Excel and PowerPoint files in",

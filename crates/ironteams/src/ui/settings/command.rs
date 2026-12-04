@@ -23,6 +23,10 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
     let g = w.global::<SettingsStore>();
     let parts: Vec<&str> = arg.split('\u{1f}').collect();
     log_action(name, arg);
+    // A new action makes an old refusal under a box stale.
+    if !matches!(name, "query" | "speaker-volume-live" | "mic-level") {
+        field_error(w, "", "");
+    }
     match name {
         "open" | "page" => {
             notice(w, "");
@@ -384,7 +388,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                     match expiry::expiry_iso(choice, custom) {
                         Ok(t) => t,
                         Err(why) => {
-                            notice(w, why);
+                            field_error(w, "pause-until", why);
                             push_server(w, &c);
                             return;
                         }
@@ -554,6 +558,15 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             let mut c = shared.borrow_mut();
             c.local.calls.push_to_talk = bit(arg);
             tracing::info!(on = c.local.calls.push_to_talk, "push to talk setting");
+            let r = c.local.save_calls();
+            push_local(w, &c);
+            saved(w, r);
+        }
+        // General > Meetings "Ask me to confirm when I leave a meeting".
+        "confirm-leave" => {
+            let mut c = shared.borrow_mut();
+            c.local.calls.confirm_leave = bit(arg);
+            tracing::info!(on = c.local.calls.confirm_leave, "confirm leave setting");
             let r = c.local.save_calls();
             push_local(w, &c);
             saved(w, r);
@@ -741,6 +754,15 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
         // Relaunches on the choice, after asking when something would be cut short (`switch`).
         "switch-account" => switch::start(shared, w, Some(arg), None),
         "switch-org" => switch::start(shared, w, None, Some(arg)),
+        "switch-entry" | "open-window" => {
+            let label = parts.first().copied().unwrap_or_default();
+            let tenant = parts.get(1).copied().filter(|t| !t.is_empty());
+            if name == "switch-entry" {
+                switch::entry(shared, w, label, tenant);
+            } else {
+                switch::open_window(shared, w, label, tenant);
+            }
+        }
         "switch-confirm" => switch::confirm(shared, w),
         "switch-cancel" => switch::cancel(shared, w),
         // --- Updates (always on; only the beta channel is a choice; local) ---
@@ -843,6 +865,49 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
         "check-spelling" => {
             let mut c = shared.borrow_mut();
             c.local.general.check_spelling = bit(arg);
+            let r = c.local.save_general();
+            push_local(w, &c);
+            saved(w, r);
+        }
+        // General > Spell check languages: add an installed dictionary by its readable name (up
+        // to three), or remove one by its file name (never the last one). The list saved is the
+        // whole list in use, so a first change keeps the default English and Arabic.
+        "spell-language-add" | "spell-language-remove" => {
+            let mut c = shared.borrow_mut();
+            let installed = crate::spell::installed(&c.local.dir);
+            let mut langs = crate::spell::in_use(&c.local.general.spell_languages, &installed);
+            let changed = if name == "spell-language-add" {
+                match installed.iter().find(|i| i.name == arg) {
+                    Some(i)
+                        if !langs.contains(&i.stem)
+                            && langs.len() < appearance::general::SPELL_LANGUAGES_MAX =>
+                    {
+                        langs.push(i.stem.clone());
+                        true
+                    }
+                    _ => false,
+                }
+            } else {
+                let before = langs.len();
+                langs.retain(|l| l != arg);
+                before > 1 && langs.len() < before
+            };
+            if changed {
+                tracing::info!(count = langs.len(), "spell check languages changed");
+                c.local.general.spell_languages = langs;
+                let r = c.local.save_general();
+                push_local(w, &c);
+                saved(w, r);
+            }
+        }
+        // General > Keyboard "Use Enter or Spacebar to show content".
+        "enter-shows" => {
+            let mut c = shared.borrow_mut();
+            c.local.general.enter_shows_content = bit(arg);
+            tracing::info!(
+                on = c.local.general.enter_shows_content,
+                "enter to show content setting"
+            );
             let r = c.local.save_general();
             push_local(w, &c);
             saved(w, r);
@@ -971,7 +1036,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                     match until {
                         Ok(until) => SettingsCmd::SetStatus(arg.to_string(), until),
                         Err(why) => {
-                            notice(w, why);
+                            field_error(w, "status-until", why);
                             return;
                         }
                     }

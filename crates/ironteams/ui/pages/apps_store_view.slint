@@ -70,7 +70,7 @@ component AppPageView inherits ScrollView {
                 alignment: center;
                 horizontal-stretch: 1;
                 Text { text: AppsStore.app-name; color: Theme.fg; font-size: 22px * Theme.font-scale; font-weight: 700; overflow: elide; }
-                Text { text: AppsStore.app-developer + (AppsStore.app-version != "" ? " · version " + AppsStore.app-version : ""); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; overflow: elide; }
+                Text { text: AppsStore.app-version != "" ? @tr("{} · version {}", AppsStore.app-developer, AppsStore.app-version) : AppsStore.app-developer; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; overflow: elide; }
                 Text {
                     text: AppsStore.app-rating + (AppsStore.app-rating != "" && AppsStore.app-price != "" ? " · " : "") + AppsStore.app-price + ((AppsStore.app-rating != "" || AppsStore.app-price != "") && AppsStore.app-cert != "" ? " · " : "") + AppsStore.app-cert;
                     color: Theme.fg-muted;
@@ -83,25 +83,25 @@ component AppPageView inherits ScrollView {
             spacing: 8px;
             alignment: start;
             add-btn := Button { variant: ButtonVariant.kit;
-                label: AppsStore.app-installed ? "Add to another place" : "Add";
+                label: AppsStore.app-installed ? @tr("Add to another place") : @tr("Add");
                 primary: true;
                 chevron: true;
                 enabled: AppsStore.app-targets.length > 0;
                 clicked => { root.open-add(self.absolute-position.x, self.absolute-position.y + self.height); }
             }
-            if AppsStore.app-installed && AppsStore.app-opens-here: Button { variant: ButtonVariant.kit; label: "Open"; clicked => { AppsStore.command("open-app", AppsStore.app-id); } }
-            if AppsStore.app-update: Button { variant: ButtonVariant.kit; label: "Update"; clicked => { AppsStore.command("app-update", AppsStore.app-id); } }
-            if AppsStore.app-installed: Button { variant: ButtonVariant.kit; label: "Remove"; danger: true; clicked => { AppsStore.command("app-remove", AppsStore.app-id); } }
-            if AppsStore.app-installed && AppsStore.app-can-pin && !AppsStore.app-pinned: Button { variant: ButtonVariant.kit; label: "Pin to app bar"; clicked => { AppsStore.command("pin", AppsStore.app-id); } }
-            if AppsStore.app-installed && AppsStore.app-pinned: Button { variant: ButtonVariant.kit; label: "Unpin from app bar"; clicked => { AppsStore.command("unpin", AppsStore.app-id); } }
-            Button { variant: ButtonVariant.kit; label: "Share"; clicked => { AppsStore.command("app-share", AppsStore.app-id); } }
+            if AppsStore.app-installed && AppsStore.app-opens-here: Button { variant: ButtonVariant.kit; label: @tr("Open"); clicked => { AppsStore.command("open-app", AppsStore.app-id); } }
+            if AppsStore.app-update: Button { variant: ButtonVariant.kit; label: @tr("Update"); clicked => { AppsStore.command("app-update", AppsStore.app-id); } }
+            if AppsStore.app-installed: Button { variant: ButtonVariant.kit; label: @tr("Remove"); danger: true; clicked => { AppsStore.command("app-remove", AppsStore.app-id); } }
+            if AppsStore.app-installed && AppsStore.app-can-pin && !AppsStore.app-pinned: Button { variant: ButtonVariant.kit; label: @tr("Pin to app bar"); clicked => { AppsStore.command("pin", AppsStore.app-id); } }
+            if AppsStore.app-installed && AppsStore.app-pinned: Button { variant: ButtonVariant.kit; label: @tr("Unpin from app bar"); clicked => { AppsStore.command("unpin", AppsStore.app-id); } }
+            Button { variant: ButtonVariant.kit; label: @tr("Share"); clicked => { AppsStore.command("app-share", AppsStore.app-id); } }
         }
         if AppsStore.app-blurb != "": Text { text: AppsStore.app-blurb; color: Theme.fg; font-size: 14px * Theme.font-scale; wrap: word-wrap; }
         if AppsStore.app-shot-count > 0: HorizontalLayout {
             spacing: 8px;
             alignment: start;
             height: 220px;
-            IconButton { y: 94px; icon: @image-url("../icons/chevron-left.svg"); tooltip: "Previous screenshot"; clicked => { AppsStore.app-shot = max(0, AppsStore.app-shot - 1); } }
+            IconButton { y: 94px; icon: @image-url("../icons/chevron-left.svg"); tooltip: @tr("Previous screenshot"); clicked => { AppsStore.app-shot = max(0, AppsStore.app-shot - 1); } }
             Rectangle {
                 width: 360px;
                 border-radius: 6px;
@@ -110,7 +110,7 @@ component AppPageView inherits ScrollView {
                 border-color: Theme.border;
                 clip: true;
                 accessible-role: image;
-                accessible-label: "Screenshot " + (root.shot + 1) + " of " + AppsStore.app-shot-count;
+                accessible-label: @tr("Screenshot {} of {}", root.shot + 1, AppsStore.app-shot-count);
                 if root.shot < AppsStore.app-shots.length: Image {
                     source: AppsStore.app-shots[root.shot];
                     width: parent.width;
@@ -118,25 +118,25 @@ component AppPageView inherits ScrollView {
                     image-fit: contain;
                 }
             }
-            IconButton { y: 94px; icon: @image-url("../icons/chevron-right.svg"); tooltip: "Next screenshot"; clicked => { AppsStore.app-shot = min(AppsStore.app-shot-count - 1, AppsStore.app-shot + 1); } }
+            IconButton { y: 94px; icon: @image-url("../icons/chevron-right.svg"); tooltip: @tr("Next screenshot"); clicked => { AppsStore.app-shot = min(AppsStore.app-shot-count - 1, AppsStore.app-shot + 1); } }
         }
         if AppsStore.app-description != "": Text { text: AppsStore.app-description; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
-        Facts { label: "Works in"; value: AppsStore.app-works-in == "" ? "Not stated" : AppsStore.app-works-in; }
-        if AppsStore.app-categories != "": Facts { label: "Categories"; value: AppsStore.app-categories; }
-        Facts { label: "Installs"; value: "Teams does not show install counts to this client."; }
+        Facts { label: @tr("Works in"); value: AppsStore.app-works-in == "" ? @tr("Not stated") : AppsStore.app-works-in; }
+        if AppsStore.app-categories != "": Facts { label: @tr("Categories"); value: AppsStore.app-categories; }
+        Facts { label: @tr("Installs"); value: @tr("Teams does not show install counts to this client."); }
         if AppsStore.app-device.length > 0: Facts {
-            label: "Device access";
-            value: "Asks for: " + AppsStore.app-device[0] + (AppsStore.app-device.length > 1 ? ", " + AppsStore.app-device[1] : "") + (AppsStore.app-device.length > 2 ? " and " + (AppsStore.app-device.length - 2) + " more" : "") + ". Change this in Store settings.";
+            label: @tr("Device access");
+            value: @tr("Asks for: {}. Change this in Store settings.", AppsStore.app-device[0] + (AppsStore.app-device.length > 1 ? ", " + AppsStore.app-device[1] : "") + (AppsStore.app-device.length > 2 ? " " + @tr("and {} more", AppsStore.app-device.length - 2) : ""));
         }
         if AppsStore.app-rsc.length > 0: Facts {
-            label: "Permissions";
-            value: "Resource-specific consent: " + AppsStore.app-rsc[0] + (AppsStore.app-rsc.length > 1 ? " and " + (AppsStore.app-rsc.length - 1) + " more" : "");
+            label: @tr("Permissions");
+            value: @tr("Resource-specific consent: {}", AppsStore.app-rsc[0] + (AppsStore.app-rsc.length > 1 ? " " + @tr("and {} more", AppsStore.app-rsc.length - 1) : ""));
         }
         HorizontalLayout {
             spacing: 8px;
             alignment: start;
-            if AppsStore.app-privacy != "": Button { variant: ButtonVariant.kit; label: "Privacy policy"; clicked => { AppsStore.command("app-link", "privacy"); } }
-            if AppsStore.app-terms != "": Button { variant: ButtonVariant.kit; label: "Terms of use"; clicked => { AppsStore.command("app-link", "terms"); } }
+            if AppsStore.app-privacy != "": Button { variant: ButtonVariant.kit; label: @tr("Privacy policy"); clicked => { AppsStore.command("app-link", "privacy"); } }
+            if AppsStore.app-terms != "": Button { variant: ButtonVariant.kit; label: @tr("Terms of use"); clicked => { AppsStore.command("app-link", "terms"); } }
         }
     }
 }
@@ -147,16 +147,16 @@ component ManageView inherits ScrollView {
         padding: 20px;
         spacing: 8px;
         alignment: start;
-        Text { text: "Manage your apps"; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; }
+        Text { text: @tr("Manage your apps"); color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; }
         Text { text: AppsStore.manage-note; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; wrap: word-wrap; }
-        if AppsStore.manage.length == 0 && !AppsStore.store-loading: Text { text: AppsStore.store-status != "" ? AppsStore.store-status : "You have no apps installed."; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
+        if AppsStore.manage.length == 0 && !AppsStore.store-loading: Text { text: AppsStore.store-status != "" ? AppsStore.store-status : @tr("You have no apps installed."); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
         for a in AppsStore.manage: Rectangle {
             height: 56px;
             border-radius: 6px;
             background: Theme.panel;
             accessible-role: list-item;
             accessible-label: a.name;
-            accessible-description: a.update ? "Update available" : "Up to date";
+            accessible-description: a.update ? @tr("Update available") : @tr("Up to date");
             HorizontalLayout {
                 padding-left: 12px;
                 padding-right: 12px;
@@ -168,10 +168,10 @@ component ManageView inherits ScrollView {
                     Text { text: a.name; color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 600; overflow: elide; }
                     Text { text: a.developer; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
                 }
-                if a.update: Badge { variant: BadgeVariant.status; y: 18px; text: "Update available"; tone: "warn"; }
-                if a.update: Button { variant: ButtonVariant.kit; y: 12px; label: "Update"; clicked => { AppsStore.command("app-update", a.id); } }
-                Button { variant: ButtonVariant.kit; y: 12px; label: "Details"; clicked => { AppsStore.command("app-page", a.id); } }
-                Button { variant: ButtonVariant.kit; y: 12px; label: "Remove"; danger: true; clicked => { AppsStore.command("app-remove", a.id); } }
+                if a.update: Badge { variant: BadgeVariant.status; y: 18px; text: @tr("Update available"); tone: "warn"; }
+                if a.update: Button { variant: ButtonVariant.kit; y: 12px; label: @tr("Update"); clicked => { AppsStore.command("app-update", a.id); } }
+                Button { variant: ButtonVariant.kit; y: 12px; label: @tr("Details"); clicked => { AppsStore.command("app-page", a.id); } }
+                Button { variant: ButtonVariant.kit; y: 12px; label: @tr("Remove"); danger: true; clicked => { AppsStore.command("app-remove", a.id); } }
             }
         }
     }
@@ -183,15 +183,15 @@ component SettingsView inherits ScrollView {
         padding: 20px;
         spacing: 6px;
         alignment: start;
-        Text { text: "Store settings"; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; }
+        Text { text: @tr("Store settings"); color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; }
         Text { text: AppsStore.policy-text; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
         Text {
-            text: "App permissions. An app that is not allowed here cannot use the camera, location, notifications or external links. They are kept on this computer.";
+            text: @tr("App permissions. An app that is not allowed here cannot use the camera, location, notifications or external links. They are kept on this computer.");
             color: Theme.fg-subtle;
             font-size: 12px * Theme.font-scale;
             wrap: word-wrap;
         }
-        if AppsStore.perms.length == 0: Text { text: "None of your apps asks for device access."; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
+        if AppsStore.perms.length == 0: Text { text: @tr("None of your apps asks for device access."); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
         for p[i] in AppsStore.perms: Rectangle {
             height: 40px;
             border-radius: 4px;
@@ -205,7 +205,7 @@ component SettingsView inherits ScrollView {
                 spacing: 12px;
                 Text { text: p.app-name; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; width: 200px; overflow: elide; }
                 Text { text: p.label; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; }
-                Text { text: p.allowed ? "Allowed" : "Blocked"; color: p.allowed ? Theme.success : Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                Text { text: p.allowed ? @tr("Allowed") : @tr("Blocked"); color: p.allowed ? Theme.success : Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
                 Rectangle {
                     width: 36px;
                     height: 20px;
@@ -249,24 +249,28 @@ export component StoreView inherits Rectangle {
                 padding-left: 20px;
                 padding-right: 16px;
                 spacing: 10px;
-                Text { text: "Store"; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                Text { text: @tr("Store"); color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
                 SearchBox {
                     y: 14px;
-                    width: store-head.narrow ? 180px : 340px;
-                    placeholder: "Search for agents and apps";
-                    label: "Search the Store";
+                    clip-placeholder: true;
+                    horizontal-stretch: 1;
+                    min-width: 140px;
+                    preferred-width: store-head.narrow ? 240px : 340px;
+                    max-width: 340px;
+                    placeholder: @tr("Search for agents and apps");
+                    label: @tr("Search the Store");
                     text <=> AppsStore.store-query;
                     accepted(t) => { AppsStore.command("store-search", t); }
                 }
-                Button { variant: ButtonVariant.kit; y: 14px; label: "Home"; active: AppsStore.store-page == "home"; clicked => { root.go-home(); } }
-                Button { variant: ButtonVariant.kit; y: 14px; label: "Featured"; chevron: true; clicked => { root.open-menu("featured", self.absolute-position.x, self.absolute-position.y + self.height); } }
-                Button { variant: ButtonVariant.kit; y: 14px; label: "Categories"; chevron: true; clicked => { root.open-menu("categories", self.absolute-position.x, self.absolute-position.y + self.height); } }
-                if !store-head.narrow: Button { variant: ButtonVariant.kit; y: 14px; label: "Devices"; clicked => { AppsStore.command("app-link", "devices"); } }
+                Button { variant: ButtonVariant.kit; y: 14px; label: @tr("Home"); active: AppsStore.store-page == "home"; clicked => { root.go-home(); } }
+                Button { variant: ButtonVariant.kit; y: 14px; label: @tr("Featured"); chevron: true; clicked => { root.open-menu("featured", self.absolute-position.x, self.absolute-position.y + self.height); } }
+                Button { variant: ButtonVariant.kit; y: 14px; label: @tr("Categories"); chevron: true; clicked => { root.open-menu("categories", self.absolute-position.x, self.absolute-position.y + self.height); } }
+                if !store-head.narrow: Button { variant: ButtonVariant.kit; y: 14px; label: @tr("Devices"); clicked => { AppsStore.command("app-link", "devices"); } }
                 Rectangle { horizontal-stretch: 1; }
-                if !store-head.narrow: Button { variant: ButtonVariant.kit; y: 14px; label: "Manage your apps"; active: AppsStore.store-page == "manage"; clicked => { AppsStore.command("manage", ""); } }
-                if store-head.narrow: IconButton { y: 14px; icon: @image-url("../icons/video.svg"); tooltip: "Devices"; clicked => { AppsStore.command("app-link", "devices"); } }
-                if store-head.narrow: IconButton { y: 14px; icon: @image-url("../icons/grid.svg"); tooltip: "Manage your apps"; active: AppsStore.store-page == "manage"; clicked => { AppsStore.command("manage", ""); } }
-                IconButton { y: 14px; icon: @image-url("../icons/settings.svg"); tooltip: "Store settings"; active: AppsStore.store-page == "settings"; clicked => { AppsStore.command("store-settings", ""); } }
+                if !store-head.narrow: Button { variant: ButtonVariant.kit; y: 14px; label: @tr("Manage your apps"); active: AppsStore.store-page == "manage"; clicked => { AppsStore.command("manage", ""); } }
+                if store-head.narrow: IconButton { y: 14px; icon: @image-url("../icons/video.svg"); tooltip: @tr("Devices"); clicked => { AppsStore.command("app-link", "devices"); } }
+                if store-head.narrow: IconButton { y: 14px; icon: @image-url("../icons/grid.svg"); tooltip: @tr("Manage your apps"); active: AppsStore.store-page == "manage"; clicked => { AppsStore.command("manage", ""); } }
+                IconButton { y: 14px; icon: @image-url("../icons/settings.svg"); tooltip: @tr("Store settings"); active: AppsStore.store-page == "settings"; clicked => { AppsStore.command("store-settings", ""); } }
             }
         }
         // The filters: one row, or two when the window is narrow (nothing leaves the window).
@@ -281,8 +285,8 @@ export component StoreView inherits Rectangle {
                     padding-right: 16px;
                     spacing: 6px;
                     alignment: start;
-                    Text { text: "Works in"; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-                    for s in [{k: "all", l: "All"}, {k: "personal", l: "Personal"}, {k: "chat", l: "Chat"}, {k: "team", l: "Team"}, {k: "meeting", l: "Meeting"}]: Pill { variant: PillVariant.toggle; width: self.natural-width;
+                    Text { text: @tr("Works in"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                    for s in [{k: "all", l: @tr("All")}, {k: "personal", l: @tr("Personal")}, {k: "chat", l: @tr("Chat")}, {k: "team", l: @tr("Team")}, {k: "meeting", l: @tr("Meeting")}]: Pill { variant: PillVariant.toggle; width: self.natural-width;
                         y: 5px;
                         label: s.l;
                         active: AppsStore.scope-filter == s.k;
@@ -291,8 +295,8 @@ export component StoreView inherits Rectangle {
                     if !filters.two-rows: HorizontalLayout {
                         spacing: 6px;
                         padding-left: 10px;
-                        Text { text: "Type"; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-                        for s in [{k: "all", l: "Apps and agents"}, {k: "apps", l: "Apps"}, {k: "agents", l: "Agents"}]: Pill { variant: PillVariant.toggle; width: self.natural-width;
+                        Text { text: @tr("Type"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                        for s in [{k: "all", l: @tr("Apps and agents")}, {k: "apps", l: @tr("Apps")}, {k: "agents", l: @tr("Agents")}]: Pill { variant: PillVariant.toggle; width: self.natural-width;
                             y: 5px;
                             label: s.l;
                             active: AppsStore.kind-filter == s.k;
@@ -306,8 +310,8 @@ export component StoreView inherits Rectangle {
                     padding-right: 16px;
                     spacing: 6px;
                     alignment: start;
-                    Text { text: "Type"; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
-                    for s in [{k: "all", l: "Apps and agents"}, {k: "apps", l: "Apps"}, {k: "agents", l: "Agents"}]: Pill { variant: PillVariant.toggle; width: self.natural-width;
+                    Text { text: @tr("Type"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+                    for s in [{k: "all", l: @tr("Apps and agents")}, {k: "apps", l: @tr("Apps")}, {k: "agents", l: @tr("Agents")}]: Pill { variant: PillVariant.toggle; width: self.natural-width;
                         y: 5px;
                         label: s.l;
                         active: AppsStore.kind-filter == s.k;
@@ -324,11 +328,11 @@ export component StoreView inherits Rectangle {
                 padding-top: 6px;
                 spacing: 8px;
                 alignment: start;
-                SectionTitle { text: "Popular on Teams"; link: "See all"; link-clicked => { AppsStore.command("store-category", "popularApps"); } }
+                SectionTitle { text: @tr("Popular on Teams"); link: @tr("See all"); link-clicked => { AppsStore.command("store-category", "popularApps"); } }
                 if AppsStore.popular.length == 0 && !AppsStore.store-loading && AppsStore.store-status != "": Text { text: AppsStore.store-status; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
-                if AppsStore.store-loading && AppsStore.popular.length == 0: Text { text: "Loading the Store…"; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
+                if AppsStore.store-loading && AppsStore.popular.length == 0: Text { text: @tr("Loading the Store…"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
                 CardGrid { apps: AppsStore.popular; }
-                if AppsStore.org-apps.length > 0: SectionTitle { text: "Built for your org"; link: "See all"; link-clicked => { AppsStore.command("store-category", "org"); } }
+                if AppsStore.org-apps.length > 0: SectionTitle { text: @tr("Built for your org"); link: @tr("See all"); link-clicked => { AppsStore.command("store-category", "org"); } }
                 if AppsStore.org-apps.length > 0: CardGrid { apps: AppsStore.org-apps; }
             }
         }
@@ -341,7 +345,7 @@ export component StoreView inherits Rectangle {
                 spacing: 8px;
                 alignment: start;
                 SectionTitle { text: AppsStore.store-title; }
-                if AppsStore.store-loading: Text { text: "Loading…"; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
+                if AppsStore.store-loading: Text { text: @tr("Loading…"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
                 if AppsStore.store-status != "": Text { text: AppsStore.store-status; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; }
                 CardGrid { apps: AppsStore.cards; }
             }

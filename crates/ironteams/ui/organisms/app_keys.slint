@@ -125,6 +125,15 @@ export component AppKeys inherits FocusScope {
             root.edit-message(MessagePointer.edit-id);
             return accept;
         }
+        // An arrow key while the window's own scope has the keys, on the chat or teams list: the
+        // list takes the keyboard and makes the move (sidebar.slint `list-key`).
+        if self.has-focus && (root.view == "chat" || root.view == "teams") && !SettingsStore.open && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && !event.modifiers.meta {
+            if event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.Home || event.text == Key.End {
+                ListStore.keys-step = event.text == Key.DownArrow ? 1 : event.text == Key.UpArrow ? -1 : event.text == Key.End ? 2 : -2;
+                ListStore.keys-tick += 1;
+                return accept;
+            }
+        }
         if event.text == Key.Escape && !event.modifiers.shift {
             if PeopleStore.profile-open { PeopleStore.profile-open = false; return accept; }
             if PeopleStore.jump-date-open { PeopleStore.jump-date-open = false; root.focus-tick += 1; return accept; }

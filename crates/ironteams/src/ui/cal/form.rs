@@ -90,7 +90,7 @@ pub(super) fn open_form(w: &AppWindow, f: FormOpen) {
     g.set_channel_mode(f.channel_mode);
     g.set_categories(strings(f.categories));
     g.set_channels(strings(f.channels));
-    g.set_error(SharedString::new());
+    show_error(w, String::new());
     g.set_sched_open(false);
     g.set_rooms_open(false);
     g.set_sched(model(vec![]));
@@ -158,4 +158,55 @@ pub(super) fn set_rooms(w: &AppWindow, r: RoomsPush) {
     ));
     g.set_rooms_loading(r.loading);
     g.set_rooms_note(r.note.into());
+}
+
+/// Which part of the event form a refusal of `FormFields::to_new_event` is about, so the form
+/// shows it beside that part, in the user's language: `subject`, `start`, `end`, `end-before`,
+/// `people`, `repeat-every`, `repeat-end`, `repeat-before`, `repeat-count`, or "" (anything else,
+/// shown over the form).
+pub fn error_field(msg: &str) -> &'static str {
+    match msg {
+        "Add a title" => "subject",
+        "The end is before the start" => "end-before",
+        "Repeat every needs a number of at least 1" => "repeat-every",
+        "The series ends before it starts" => "repeat-before",
+        "After needs a number of occurrences of at least 1" => "repeat-count",
+        m if m.starts_with("The start") => "start",
+        m if m.starts_with("The end") => "end",
+        m if m.starts_with("The series end") => "repeat-end",
+        m if m.ends_with("is not an email address") => "people",
+        _ => "",
+    }
+}
+
+/// Shows a refusal of the form beside the part it is about.
+pub(super) fn show_error(w: &AppWindow, msg: String) {
+    let g = w.global::<CalForm>();
+    g.set_error_field(error_field(&msg).into());
+    g.set_error(msg.into());
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::error_field;
+
+    #[test]
+    fn each_refusal_names_its_part_of_the_form() {
+        assert_eq!(error_field("Add a title"), "subject");
+        assert_eq!(
+            error_field("The start time should look like 9:30 AM"),
+            "start"
+        );
+        assert_eq!(
+            error_field("The end date should look like 2026-12-18"),
+            "end"
+        );
+        assert_eq!(error_field("The end is before the start"), "end-before");
+        assert_eq!(error_field("\"Ada\" is not an email address"), "people");
+        assert_eq!(
+            error_field("The series end date should look like 2026-12-18"),
+            "repeat-end"
+        );
+        assert_eq!(error_field("Couldn't save the event: offline"), "");
+    }
 }

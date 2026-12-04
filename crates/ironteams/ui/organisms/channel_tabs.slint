@@ -14,7 +14,14 @@ export component AddTabDialog inherits Rectangle {
     in-out property <string> tab-url;
     // The app picked in the list, when adding an app's tab.
     in-out property <string> app-id;
-    property <bool> ready: FindStore.tab-add-kind == "app" ? root.app-id != "" && root.tab-name != "" : root.tab-name != "" && root.tab-url != "";
+    // The same checks the engine makes (`backend::channel_tabs::split_add`), made here so the
+    // dialog says what is wrong next to the box instead of closing and refusing afterwards: a
+    // name that is not only spaces, and an https address (a bare "contoso.com" gets https://).
+    property <bool> name-ok: root.tab-name.replace-all(" ", "") != "";
+    property <string> url-trimmed: root.tab-url.replace-all(" ", "");
+    property <bool> url-has-scheme: root.url-trimmed.replace-all("://", "") != root.url-trimmed;
+    property <bool> url-bad: root.url-trimmed != "" && ((root.url-has-scheme && !root.url-trimmed.starts-with("https://")) || root.url-trimmed == "https://");
+    property <bool> ready: FindStore.tab-add-kind == "app" ? root.app-id != "" && root.name-ok : root.name-ok && root.url-trimmed != "" && !root.url-bad;
     init => { FindStore.tab-add-kind = "website"; }
     width: 360px;
     height: col.preferred-height;
@@ -64,6 +71,15 @@ export component AddTabDialog inherits Rectangle {
             }
             if FindStore.tab-apps.length == 0: Text { text: @tr("No installed app has a channel tab."); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
         }
+        // The box's visible label; a click on it goes to the box.
+        Text {
+            text: @tr("Tab name");
+            color: Theme.fg-muted;
+            font-size: 12px * Theme.font-scale;
+            horizontal-alignment: Theme.start-align;
+            accessible-role: none;
+            TouchArea { clicked => { name-input.focus(); } }
+        }
         Rectangle {
             height: 34px;
             border-radius: 4px;
@@ -84,11 +100,12 @@ export component AddTabDialog inherits Rectangle {
             }
             if root.tab-name == "": Text { x: 10px; text: @tr("Docs"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; height: parent.height; }
         }
+        if FindStore.tab-add-kind == "website": Text { text: @tr("Website address"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; accessible-role: none; }
         if FindStore.tab-add-kind == "website": Rectangle {
             height: 34px;
             border-radius: 4px;
             border-width: 1px;
-            border-color: Theme.border;
+            border-color: root.url-bad ? Theme.danger : Theme.border;
             background: Theme.main;
             url-input := TextInput {
                 x: 10px;
@@ -103,6 +120,14 @@ export component AddTabDialog inherits Rectangle {
                 accessible-label: @tr("Address");
             }
             if root.tab-url == "": Text { x: 10px; text: "https://"; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; height: parent.height; }
+        }
+        // Said next to the box, while the dialog is still open.
+        if FindStore.tab-add-kind == "website" && root.url-bad: url-error := Text {
+            text: @tr("Use a secure address that starts with https://");
+            color: Theme.danger;
+            font-size: 12px * Theme.font-scale;
+            wrap: word-wrap;
+            horizontal-alignment: Theme.start-align;
         }
         HorizontalLayout {
             spacing: 8px;

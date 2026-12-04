@@ -6,6 +6,7 @@ import { PersonItem } from "../tokens/types.slint";
 import { IconButton } from "../atoms/widgets.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { RadioRow } from "../atoms/radio_row.slint";
+import { Pill, PillVariant } from "../atoms/chip.slint";
 import { PeopleStore, PersonHover } from "../molecules/people.slint";
 import { Fixed } from "../tokens/fixed.slint";
 
@@ -40,15 +41,15 @@ export component ParticipantsPanel inherits Rectangle {
     drop-shadow-blur: 16px;
     drop-shadow-color: Fixed.black-a0;
     accessible-role: groupbox;
-    accessible-label: "Participants";
+    accessible-label: @tr("Participants");
 
     VerticalLayout {
         padding: 12px;
         spacing: 8px;
         HorizontalLayout {
             height: 28px;
-            Text { text: root.adding ? "Add people" : "People (" + root.members.length + ")"; color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
-            IconButton { icon: @image-url("../icons/close.svg"); tooltip: "Close"; size: 28px; clicked => { root.close(); } }
+            Text { text: root.adding ? @tr("Add people") : @tr("People ({})", root.members.length); color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+            IconButton { icon: @image-url("../icons/close.svg"); tooltip: @tr("Close"); size: 28px; clicked => { root.close(); } }
         }
 
         if root.adding: VerticalLayout {
@@ -68,15 +69,15 @@ export component ParticipantsPanel inherits Rectangle {
                     single-line: true;
                     vertical-alignment: center;
                     accessible-role: text-input;
-                    accessible-placeholder-text: "Search people";
+                    accessible-placeholder-text: @tr("Search people");
                     init => { self.focus(); }
                     edited => { root.add-query(self.text); }
                 }
-                if add-input.text == "": Text { x: 10px; text: "Search people"; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+                if add-input.text == "": Text { x: 10px; text: @tr("Search people"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
             }
             VerticalLayout {
                 history-none := RadioRow {
-                    label: "Don't include chat history";
+                    label: @tr("Don't include chat history");
                     selected: root.history == "none";
                     picked => {
                         root.history = "none";
@@ -84,48 +85,33 @@ export component ParticipantsPanel inherits Rectangle {
                     }
                 }
                 history-days := RadioRow {
-                    label: "Include history from the past days";
+                    label: @tr("Include history from the past days");
                     selected: root.history == "days";
                     picked => {
                         root.history = "days";
                         root.history-changed("days:" + root.days);
                     }
                 }
-                if root.history == "days": Rectangle {
+                // How many days: a choice of the usual spans instead of a number to type.
+                if root.history == "days": days-input := HorizontalLayout {
+                    padding-left: 34px;
+                    spacing: 6px;
                     height: 30px;
-                    HorizontalLayout {
-                        padding-left: 34px;
-                        spacing: 8px;
-                        Rectangle {
-                            width: 64px;
-                            height: 26px;
-                            y: 2px;
-                            border-radius: 4px;
-                            background: Theme.panel;
-                            border-width: 1px;
-                            border-color: days-input.has-focus ? Theme.accent : Theme.border;
-                            days-input := TextInput {
-                                x: 8px;
-                                width: parent.width - 16px;
-                                color: Theme.fg;
-                                font-size: 13px * Theme.font-scale;
-                                single-line: true;
-                                input-type: number;
-                                vertical-alignment: center;
-                                text: root.days;
-                                accessible-role: text-input;
-                                accessible-label: "Days of chat history";
-                                edited => {
-                                    root.days = self.text;
-                                    root.history-changed("days:" + self.text);
-                                }
-                            }
+                    alignment: start;
+                    for d in [{n: "1", label: @tr("1 day")}, {n: "7", label: @tr("7 days")}, {n: "30", label: @tr("30 days")}, {n: "90", label: @tr("90 days")}]: Pill {
+                        variant: PillVariant.toggle;
+                        width: self.natural-width;
+                        y: 2px;
+                        label: d.label;
+                        active: root.days == d.n;
+                        clicked => {
+                            root.days = d.n;
+                            root.history-changed("days:" + d.n);
                         }
-                        Text { text: "days"; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
                     }
                 }
                 history-all := RadioRow {
-                    label: "Include all chat history";
+                    label: @tr("Include all chat history");
                     selected: root.history == "all";
                     picked => {
                         root.history = "all";
@@ -142,7 +128,7 @@ export component ParticipantsPanel inherits Rectangle {
                         border-radius: 4px;
                         background: add-hit.has-hover ? Theme.surface-hover : transparent;
                         accessible-role: button;
-                        accessible-label: "Add " + r.name;
+                        accessible-label: @tr("Add {}", r.name);
                         HorizontalLayout {
                             padding-left: 6px;
                             spacing: 10px;
@@ -177,8 +163,8 @@ export component ParticipantsPanel inherits Rectangle {
                     border-radius: 4px;
                     background: Theme.surface-hover;
                     accessible-role: button;
-                    accessible-label: "Change group photo";
-                    Text { text: "Change group photo"; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    accessible-label: @tr("Change group photo");
+                    Text { text: @tr("Change group photo"); color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                     photo-touch := TouchArea { mouse-cursor: pointer; clicked => { root.change-photo(); } }
                 }
                 if root.has-photo: photo-remove := Rectangle {
@@ -186,8 +172,8 @@ export component ParticipantsPanel inherits Rectangle {
                     border-radius: 4px;
                     background: Theme.surface-hover;
                     accessible-role: button;
-                    accessible-label: "Remove group photo";
-                    Text { text: "Remove photo"; color: Theme.fg; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                    accessible-label: @tr("Remove group photo");
+                    Text { text: @tr("Remove photo"); color: Theme.fg; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
                     photo-remove-touch := TouchArea { mouse-cursor: pointer; clicked => { root.remove-photo(); } }
                 }
             }
@@ -196,8 +182,8 @@ export component ParticipantsPanel inherits Rectangle {
                 border-radius: 4px;
                 background: add-btn.has-hover ? Theme.surface-hover : Theme.surface-hover;
                 accessible-role: button;
-                accessible-label: "Add people";
-                Text { text: "Add people"; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                accessible-label: @tr("Add people");
+                Text { text: @tr("Add people"); color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                 add-btn := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { root.adding = true; }
@@ -231,7 +217,7 @@ export component ParticipantsPanel inherits Rectangle {
                             x: parent.width - self.width - 6px;
                             y: (parent.height - self.height) / 2;
                             icon: @image-url("../icons/close.svg");
-                            tooltip: "Remove " + m.name;
+                            tooltip: @tr("Remove {}", m.name);
                             size: 26px;
                             clicked => { root.remove(m.id); }
                         }
@@ -243,8 +229,8 @@ export component ParticipantsPanel inherits Rectangle {
                 border-radius: 4px;
                 background: leave-touch.has-hover ? Theme.danger-soft : transparent;
                 accessible-role: button;
-                accessible-label: "Leave";
-                Text { text: "Leave"; color: Theme.danger; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                accessible-label: @tr("Leave");
+                Text { text: @tr("Leave"); color: Theme.danger; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                 leave-touch := TouchArea { mouse-cursor: pointer; clicked => { root.leave(); } }
             }
         }
@@ -263,12 +249,12 @@ export component LeaveConfirm inherits Rectangle {
     drop-shadow-blur: 16px;
     drop-shadow-color: Fixed.black-a0;
     accessible-role: groupbox;
-    accessible-label: "Leave this chat?";
+    accessible-label: @tr("Leave this chat?");
     VerticalLayout {
         padding: 16px;
         spacing: 8px;
-        Text { text: "Leave this chat?"; color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; }
-        Text { text: "You will no longer get its messages or see its history."; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; vertical-stretch: 1; }
+        Text { text: @tr("Leave this chat?"); color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; }
+        Text { text: @tr("You will no longer get its messages or see its history."); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; vertical-stretch: 1; }
         HorizontalLayout {
             alignment: end;
             spacing: 8px;
@@ -278,8 +264,8 @@ export component LeaveConfirm inherits Rectangle {
                 border-radius: 4px;
                 background: cancel-touch.has-hover ? Theme.surface-hover : Theme.surface-hover;
                 accessible-role: button;
-                accessible-label: "Cancel";
-                Text { text: "Cancel"; color: Theme.fg; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                accessible-label: @tr("Cancel");
+                Text { text: @tr("Cancel"); color: Theme.fg; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
                 cancel-touch := TouchArea { mouse-cursor: pointer; clicked => { root.cancel(); } }
             }
             leave-confirm := Rectangle {
@@ -287,8 +273,8 @@ export component LeaveConfirm inherits Rectangle {
                 border-radius: 4px;
                 background: confirm-touch.has-hover ? Theme.danger-hover : Theme.danger;
                 accessible-role: button;
-                accessible-label: "Leave chat";
-                Text { text: "Leave"; color: Theme.on-danger; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                accessible-label: @tr("Leave chat");
+                Text { text: @tr("Leave"); color: Theme.on-danger; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                 confirm-touch := TouchArea { mouse-cursor: pointer; clicked => { root.confirm(); } }
             }
         }

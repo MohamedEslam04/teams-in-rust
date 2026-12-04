@@ -4,6 +4,7 @@
 // of the conversation with Edit and Delete. Rust (src/send_options.rs, backend/scheduled.rs)
 // gives the day and time words and keeps the scheduled messages.
 import { Theme } from "../tokens/theme.slint";
+import { Motion } from "../tokens/motion.slint";
 import { Icon, IconButton } from "../atoms/widgets.slint";
 
 export struct ScheduledItem {
@@ -116,10 +117,20 @@ export component SendButton inherits HorizontalLayout {
         height: 32px;
         border-radius: 4px;
         background: touch.has-hover ? Theme.surface-hover : transparent;
+        animate background { duration: Motion.quick; }
         accessible-role: button;
         accessible-label: @tr("Send");
         accessible-action-default => { root.send(); }
-        Icon { source: @image-url("../icons/send.svg"); width: 19px; height: 19px; tint: root.ready ? Theme.accent : Theme.fg-subtle; }
+        // Send lights up as the box gets something to send (150 ms), and gives under a press.
+        Icon {
+            source: @image-url("../icons/send.svg");
+            width: 19px;
+            height: 19px;
+            tint: root.ready ? Theme.accent : Theme.fg-subtle;
+            animate tint { duration: Motion.fast; }
+            transform-scale: touch.pressed && Motion.running ? 0.88 : 1.0;
+            animate transform-scale { duration: Motion.quick; easing: ease-out; }
+        }
         touch := TouchArea {
             mouse-cursor: pointer;
             clicked => { root.send(); }
@@ -133,6 +144,7 @@ export component SendButton inherits HorizontalLayout {
         height: 32px;
         border-radius: 4px;
         background: options-touch.has-hover ? Theme.surface-hover : transparent;
+        animate background { duration: Motion.quick; }
         accessible-role: button;
         accessible-label: @tr("Send options");
         accessible-action-default => { root.options(); }
@@ -252,7 +264,9 @@ export component SchedulePicker inherits Rectangle {
     property <length> chip-w: (root.width - 28px - 6px) / 2;
     property <length> cell-w: (root.width - 28px) / 7;
     property <[PickCell]> cells: SendStore.month-cells(SendStore.cal-month);
-    property <[string]> heads: [@tr("M"), @tr("T"), @tr("W"), @tr("T"), @tr("F"), @tr("S"), @tr("S")];
+    // One letter per weekday; the context tells Tuesday's T from Thursday's (and the two S).
+    property <[string]> heads: [@tr("Monday initial" => "M"), @tr("Tuesday initial" => "T"), @tr("Wednesday initial" => "W"),
+        @tr("Thursday initial" => "T"), @tr("Friday initial" => "F"), @tr("Saturday initial" => "S"), @tr("Sunday initial" => "S")];
     width: 320px;
     height: 322px;
     background: Theme.surface;

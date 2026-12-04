@@ -14,6 +14,12 @@ export struct SPerson { mri: string, name: string }
 // `unread`: the unread total the account had when it last ran (0 when unknown).
 export struct SAccount { label: string, name: string, upn: string, active: bool, personal: bool, unread: int, initials: string, theme: string }
 export struct SOrg { tenant: string, name: string, home: bool, active: bool, unread: int }
+// One entry of "Accounts and orgs" (backend `entry_rows`): an account in one organization, or a
+// personal account's own entry. `tenant` is what the switch takes ("" keeps the account's last
+// one); `org` is "" for a personal entry or an organization not read yet (the name shows).
+// `elsewhere`: the account is open in another IronTeams window, so a click shows that window.
+// `own`: the entry belongs to the account of this window (no "Open in new window").
+export struct SEntry { label: string, tenant: string, org: string, name: string, email: string, initials: string, personal: bool, guest: bool, active: bool, unread: int, elsewhere: bool, own: bool }
 export struct SDevice { id: string, name: string }
 export struct SAppPerm { app: string, name: string, perms: [SToggle] }
 // A "Find in Settings" hit: the setting's label and the page that holds it.
@@ -41,8 +47,16 @@ export global SettingsStore {
     in-out property <string> target;
     in-out property <length> target-y: -1px;
     in-out property <[SFind]> found;
-    // A short message at the bottom of the page (saved, dry run, errors).
+    // A short message at the bottom of the page (saved, dry run).
     in-out property <string> notice;
+    // A refusal that belongs to one box (a call target that matched several people, a time that
+    // is not a time): which box (`field-error-key`) and why. The box shows it under itself.
+    in-out property <string> field-error-key;
+    in-out property <string> field-error;
+    // Time zones for the picker of General: the matches of a search (v: the IANA name, l:
+    // "(UTC+02:00) Cairo, Africa"), and how a saved name reads (src/ui/pickers.rs).
+    pure callback zone-matches(string) -> [SOption];
+    pure callback zone-label(string) -> string;
     // Teams writes that were only planned, newest first (`METHOD url` and the body).
     in-out property <[string]> dry-runs;
 
@@ -265,6 +279,8 @@ export global SettingsStore {
     in-out property <string> call-feedback: "sometimes"; // always | sometimes | never
     // "Keyboard shortcut to unmute": the call window sends `ptt down|up` on Ctrl+Space.
     in-out property <bool> push-to-talk: false;
+    // General > Meetings "Ask me to confirm when I leave a meeting" (`CallStore.leave()`).
+    in-out property <bool> confirm-leave: false;
     in-out property <string> ringtone: "default"; // default | a Teams ringtone | ironteams | chime | soft | pulse | custom
     // Teams' own sounds, from the table in `teams_assets` (the default first).
     in-out property <[SOption]> ringtone-originals;
@@ -362,6 +378,8 @@ export global SettingsStore {
     // --- Accounts and orgs (X2.1) ---
     in-out property <[SAccount]> accounts;
     in-out property <[SOrg]> orgs;
+    // "Accounts and orgs": every account in every organization, as one list.
+    in-out property <[SEntry]> entries;
     in-out property <string> accounts-status;
     // "Add account" (ui/settings/add.rs): "" the chooser | starting | code | browser | saving |
     // done | error. The code and the page to enter it at (or the browser step's page), the
@@ -396,6 +414,15 @@ export global SettingsStore {
     in-out property <string> notification-style: "cards";
     // Red underlines under misspelled words in the message box (General > Writing).
     in-out property <bool> check-spelling: true;
+    // General > Spell check languages: the dictionaries in use (`mri` the dictionary's file name,
+    // `name` its readable name), the installed ones that can still be added (by name; none once
+    // three are in use) and whether any dictionary is installed on this computer.
+    in-out property <[SPerson]> spell-languages;
+    in-out property <[string]> spell-choices;
+    in-out property <bool> spell-installed: true;
+    // General > Keyboard "Use Enter or Spacebar to show content": the arrow keys only select in
+    // the chat list, the teams list and Activity, and Enter or Space opens (off: they open).
+    in-out property <bool> enter-shows: false;
     // Teams' sound and preview switches, and which meeting chats notify (all | participated | none).
     in-out property <[SToggle]> notify-sounds;
     in-out property <string> meeting-chat;

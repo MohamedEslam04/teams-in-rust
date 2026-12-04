@@ -17,6 +17,8 @@ impl CallModel {
             self.error = ALREADY_IN_CALL.into();
             return Err(ALREADY_IN_CALL);
         }
+        // The switches start where the user last left them on this screen.
+        let prejoin_prefs = std::mem::take(&mut self.prejoin_prefs);
         *self = CallModel {
             phase: Phase::PreJoin,
             kind,
@@ -24,7 +26,9 @@ impl CallModel {
             chat_id,
             my_name: std::mem::take(&mut self.my_name),
             caption_prefs: std::mem::take(&mut self.caption_prefs),
-            mic_on: true,
+            mic_on: prejoin_prefs.mic,
+            prejoin_camera: prejoin_prefs.camera,
+            prejoin_prefs,
             devices: devices.or_default(),
             ..Default::default()
         };
@@ -36,6 +40,23 @@ impl CallModel {
         self.phase == Phase::PreJoin && {
             self.phase = Phase::Idle;
             true
+        }
+    }
+
+    /// Keeps the pre-join mic and camera switches for the next meeting (and the next start).
+    /// Only the user's own switches call it: "Don't use audio" and "Add this device" turn the
+    /// mic off for this join alone. Nothing outside the pre-join screen.
+    pub fn remember_prejoin(&mut self) {
+        if self.phase != Phase::PreJoin {
+            return;
+        }
+        let now = prejoin_prefs::PrejoinPrefs {
+            mic: self.mic_on,
+            camera: self.prejoin_camera,
+        };
+        if self.prejoin_prefs != now {
+            self.prejoin_prefs = now;
+            self.prejoin_prefs.keep();
         }
     }
 
@@ -122,6 +143,7 @@ impl CallModel {
             chat_id,
             my_name: std::mem::take(&mut self.my_name),
             caption_prefs: std::mem::take(&mut self.caption_prefs),
+            prejoin_prefs: std::mem::take(&mut self.prejoin_prefs),
             mic_on: true,
             connected_at: Some(now),
             devices: devices.or_default(),
@@ -321,6 +343,7 @@ impl CallModel {
         match self.phase {
             Phase::PreJoin => {
                 self.mic_on = !self.mic_on;
+                self.remember_prejoin();
                 None
             }
             p if p.active() => {
@@ -380,6 +403,7 @@ impl CallModel {
     pub fn toggle_camera(&mut self) -> Option<Control> {
         if self.phase == Phase::PreJoin {
             self.prejoin_camera = !self.prejoin_camera;
+            self.remember_prejoin();
             return None;
         }
         // The camera is about to be opened for sending: the preview lets go of it first.
@@ -403,6 +427,7 @@ impl CallModel {
         self.video_preview = false;
         if self.phase == Phase::PreJoin {
             self.prejoin_camera = true;
+            self.remember_prejoin();
             return None;
         }
         (self.phase.active() && self.can_camera && !self.camera).then_some(Control::Camera(true))

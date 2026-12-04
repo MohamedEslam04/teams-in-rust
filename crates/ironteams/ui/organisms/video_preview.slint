@@ -16,7 +16,7 @@ export component VideoEffectsButton inherits Rectangle {
     border-radius: 16px;
     background: touch.has-hover || VideoFxStore.open ? Fixed.black-cc : Fixed.black-99;
     accessible-role: button;
-    accessible-label: "Video effects";
+    accessible-label: @tr("Video effects");
     accessible-checkable: true;
     accessible-checked: VideoFxStore.open;
     accessible-action-default => { VideoFxStore.open = !VideoFxStore.open; }
@@ -33,7 +33,7 @@ export component VideoEffectsButton inherits Rectangle {
             y: 8px;
         }
         Text {
-            text: "Video effects";
+            text: @tr("Video effects");
             color: Fixed.white;
             font-size: 12px * Theme.font-scale;
             vertical-alignment: center;
@@ -59,7 +59,7 @@ export component VideoPreview inherits Rectangle {
         source: VideoFxStore.preview;
         image-fit: cover;
         accessible-role: image;
-        accessible-label: "Your camera preview";
+        accessible-label: @tr("Your camera preview");
     }
     if !root.live: VerticalLayout {
         alignment: center;
@@ -71,9 +71,9 @@ export component VideoPreview inherits Rectangle {
             Avatar { c: root.c; initials: CallStore.my-initials; size: 72px; }
         }
         Text {
-            text: !CallStore.prejoin-camera ? "Your camera is off"
+            text: !CallStore.prejoin-camera ? @tr("Your camera is off")
                 : VideoFxStore.preview-status != "" ? VideoFxStore.preview-status
-                : "Your camera turns on when you join";
+                : @tr("Your camera turns on when you join");
             color: root.c.fg-subtle;
             font-size: 12px * Theme.font-scale;
             horizontal-alignment: center;

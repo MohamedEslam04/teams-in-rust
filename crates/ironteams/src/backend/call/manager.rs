@@ -64,6 +64,7 @@ impl CallManager {
                 model: Mutex::new(CallModel {
                     my_name,
                     caption_prefs: caption_language::CaptionPrefs::saved(),
+                    prejoin_prefs: prejoin_prefs::PrejoinPrefs::saved(),
                     ..Default::default()
                 }),
                 handle: Mutex::new(None),
@@ -328,6 +329,7 @@ impl CallManager {
                 }
                 CallCmd::PrejoinMic(on) => {
                     m.mic_on = on;
+                    m.remember_prejoin();
                     None
                 }
                 CallCmd::PrejoinAudio(computer) => {
@@ -360,6 +362,7 @@ impl CallManager {
                 CallCmd::ToggleCamera => m.toggle_camera(),
                 CallCmd::PrejoinCamera(on) => {
                     m.prejoin_camera = on;
+                    m.remember_prejoin();
                     None
                 }
                 CallCmd::Leave => m.leave(now).then_some(Control::Leave),

@@ -80,6 +80,50 @@ pub fn call_change(parts: &[&str]) -> Option<Change> {
     })
 }
 
+/// The person a typed text names among the people found: the one directory person whose email
+/// or name is exactly the text. Never a guess: someone else found for the text (the old "first
+/// hit") could be the wrong person to forward calls to or to make a delegate, so then the user is
+/// asked to pick from the list.
+pub fn choose_person(q: &str, found: &[teams_proto::people::Person]) -> Result<String, String> {
+    let q = q.trim();
+    let people: Vec<&teams_proto::people::Person> = found
+        .iter()
+        .filter(|p| matches!(cs::who(&p.mri), Who::Mri(_)))
+        .collect();
+    let exact: Vec<&&teams_proto::people::Person> = people
+        .iter()
+        .filter(|p| {
+            p.email
+                .as_deref()
+                .is_some_and(|e| e.eq_ignore_ascii_case(q))
+                || p.display_name.to_lowercase() == q.to_lowercase()
+        })
+        .collect();
+    match exact.as_slice() {
+        [one] => Ok(one.mri.clone()),
+        [] if people.is_empty() => Err(format!("No one in your organization matches “{q}”.")),
+        [] => Err(format!(
+            "No one is exactly “{q}”. Pick the person from the list."
+        )),
+        _ => Err(format!(
+            "Several people match “{q}”. Pick the person from the list."
+        )),
+    }
+}
+
+/// The page's box a person change came from (`SettingsStore.field-error-key`), so a refusal
+/// shows under it; "" for the other changes.
+pub fn person_slot(change: &Change) -> &'static str {
+    match change {
+        Change::ForwardTo(Target::Person(_)) => "cs-forward",
+        Change::AlsoRing(Target::Person(_)) => "cs-also",
+        Change::Unanswered(Target::Person(_)) => "cs-unanswered",
+        Change::GroupAdd(_) => "cs-group-add",
+        Change::DelegateAdd(_) => "cs-delegate-add",
+        _ => "",
+    }
+}
+
 /// What the page calls each thing a delegate may do.
 pub fn delegate_permission_label(p: Permission) -> &'static str {
     match p {
@@ -203,6 +247,7 @@ impl Engine {
     /// Makes one change, says how it went, and reads the settings back.
     pub(super) async fn set_call_rule(self: &Arc<Self>, change: Change) {
         let (name, value) = (change.name(), change.log_value());
+        let slot = person_slot(&change);
         let turn = self.settings_writes.lock().await;
         let r = self.send_call_rule(change).await;
         drop(turn);
@@ -213,8 +258,14 @@ impl Engine {
             }
             Err(why) => {
                 tracing::info!(setting = name, value = %value, outcome = "not saved", reason = %cs::mask_digits(&why), "call settings: change not saved");
-                self.ui
-                    .settings_notice(format!("Teams did not take the change: {why}"));
+                if slot.is_empty() {
+                    self.ui
+                        .settings_notice(format!("Teams did not take the change: {why}"));
+                } else {
+                    // Under the box the person was picked in.
+                    self.ui.settings_notice(String::new());
+                    self.ui.settings_field_error(slot.into(), why);
+                }
             }
         }
         // The page shows what Teams kept: the change, or what was there before.
@@ -243,24 +294,15 @@ impl Engine {
         Ok(())
     }
 
-    /// The MRI of the person a typed name or email names: the one whose email or name is the
-    /// text, else the first found.
+    /// The MRI of the person a typed email (or name) names: only someone whose email or name is
+    /// exactly the text (see [`choose_person`]). The page's picker sends MRIs, so this runs for
+    /// a typed address.
     async fn look_up_person(self: &Arc<Self>, q: &str) -> Result<String, String> {
         let found = self.client.search_people(&self.me, q).await.map_err(|e| {
             tracing::info!(error = %log_error(&e), "call settings: people search failed");
             format!("Could not look up “{q}”.")
         })?;
-        let exact = found.iter().find(|p| {
-            p.email
-                .as_deref()
-                .is_some_and(|e| e.eq_ignore_ascii_case(q))
-                || p.display_name.to_lowercase() == q.to_lowercase()
-        });
-        exact
-            .or_else(|| found.first())
-            .map(|p| p.mri.clone())
-            .filter(|m| matches!(cs::who(m), Who::Mri(_)))
-            .ok_or_else(|| format!("No one in your organization matches “{q}”."))
+        choose_person(q, &found)
     }
 }
 
@@ -336,6 +378,54 @@ mod tests {
         assert!(l.iter().any(|(c, n)| c == "ar-EG" && n == "Arabic (Egypt)"));
         let l = greeting_languages("nb-NO");
         assert_eq!(l.last().unwrap(), &("nb-NO".to_owned(), "nb-NO".to_owned()));
+    }
+
+    fn person(mri: &str, name: &str, email: &str) -> teams_proto::people::Person {
+        teams_proto::people::Person {
+            mri: mri.into(),
+            display_name: name.into(),
+            email: Some(email.into()),
+            job_title: None,
+            department: None,
+        }
+    }
+
+    #[test]
+    fn a_typed_name_is_never_a_guess() {
+        let ada = person("8:orgid:ada", "Ada Lovelace", "ada@contoso.com");
+        let ada2 = person("8:orgid:ada2", "Ada Lovelace", "ada.l@contoso.com");
+        let adam = person("8:orgid:adam", "Adam Smith", "adam@contoso.com");
+        // An exact email or name: that person.
+        assert_eq!(
+            choose_person("ADA@contoso.com", &[adam.clone(), ada.clone()]),
+            Ok("8:orgid:ada".to_owned())
+        );
+        assert_eq!(
+            choose_person("ada lovelace", &[adam.clone(), ada.clone()]),
+            Ok("8:orgid:ada".to_owned())
+        );
+        // Found, but nobody is exactly the text: the user has to pick (no first hit taken).
+        let e = choose_person("Ad", &[adam.clone(), ada.clone()]).unwrap_err();
+        assert!(e.contains("Pick the person from the list"), "{e}");
+        // Two people with the same name: ambiguous, the user has to pick.
+        let e = choose_person("Ada Lovelace", &[ada, ada2]).unwrap_err();
+        assert!(e.contains("Several people match"), "{e}");
+        // Nobody.
+        let e = choose_person("zed", &[]).unwrap_err();
+        assert!(e.contains("No one in your organization"), "{e}");
+    }
+
+    #[test]
+    fn a_person_change_names_its_box() {
+        assert_eq!(
+            person_slot(&Change::AlsoRing(Target::Person("x".into()))),
+            "cs-also"
+        );
+        assert_eq!(
+            person_slot(&Change::DelegateAdd("x".into())),
+            "cs-delegate-add"
+        );
+        assert_eq!(person_slot(&Change::AlsoRing(Target::CallGroup)), "");
     }
 
     #[test]

@@ -26,16 +26,19 @@ export component Pill inherits Rectangle {
     // The width the label asks for.
     out property <length> natural-width: lbl.preferred-width + root.pad * 2;
     height: 26px;
-    border-radius: 13px;
-    border-width: 1px;
-    border-color: root.active ? root.c.accent : root.c.border;
-    background: root.active ? root.c.accent-soft : (t.has-hover ? root.c.surface-hover : transparent);
-    animate background { duration: root.toggle ? 0ms : Motion.quick; }
-    animate border-color { duration: root.toggle ? 0ms : Motion.quick; }
     accessible-role: button;
     accessible-label: root.a11y-label != "" ? root.a11y-label : root.label;
     accessible-checked: root.toggle ? root.active : false;
     accessible-action-default => { root.clicked(); }
+    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole pill into every screen instead of sharing one (ui/README.md, "Shared components").
+    Rectangle {
+        border-radius: 13px;
+        border-width: 1px;
+        border-color: root.active ? root.c.accent : root.c.border;
+        background: root.active ? root.c.accent-soft : (t.has-hover ? root.c.surface-hover : transparent);
+        animate background, border-color { duration: Motion.quick; }
+    }
     HorizontalLayout {
         padding-left: root.pad;
         padding-right: root.pad;
@@ -43,7 +46,9 @@ export component Pill inherits Rectangle {
             text: root.label;
             color: root.c.fg;
             font-size: 12px * Theme.font-scale;
-            horizontal-alignment: root.toggle ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+            // Centred: a pill stretched by its layout keeps its label in the middle (a pill at its
+            // natural width looks the same either way).
+            horizontal-alignment: TextHorizontalAlignment.center;
             vertical-alignment: center;
         }
     }
@@ -90,6 +95,30 @@ export component CountBadge inherits Rectangle {
     width: max(16px, count-text.preferred-width + 8px);
     border-radius: 8px;
     background: root.c.unread-badge;
+    // It pops in when it appears (from 0.6, 150 ms), and pops once more when the count goes up.
+    property <bool> shown: Theme.reduced-motion;
+    property <bool> settled: true;
+    property <int> before: 0;
+    opacity: root.shown ? 1.0 : 0.0;
+    transform-scale: !root.shown ? Motion.pop-small : root.settled ? 1.0 : Motion.pop-from - 0.12;
+    animate opacity { duration: Motion.fast; easing: ease-out-quart; }
+    // Shrinking for the bump is at once, growing back eases.
+    animate transform-scale { duration: root.settled ? Motion.fast : 0ms; easing: ease-out-quart; }
+    init => { root.before = root.count; }
+    changed count => {
+        if Motion.running && root.shown && root.count > root.before {
+            root.settled = false;
+        }
+        root.before = root.count;
+    }
+    Timer {
+        interval: 16ms;
+        running: !root.shown || !root.settled;
+        triggered => {
+            root.shown = true;
+            root.settled = true;
+        }
+    }
     accessible-role: text;
     accessible-label: @tr("{} unread", root.count);
     count-text := Text {

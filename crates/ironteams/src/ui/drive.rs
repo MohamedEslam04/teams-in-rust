@@ -235,3 +235,104 @@ impl UiHandle {
         self.run(move |w| w.global::<DriveStore>().set_dialog(name.into()));
     }
 }
+
+/// What is wrong with a file or folder name for OneDrive: "" nothing, "empty", "chars" (one of
+/// `" * : < > ? / \ |`), "ends" (a space or a dot at the end) or "reserved" (`CON`, `.lock`…).
+pub fn check_name(name: &str) -> &'static str {
+    let t = name.trim_start();
+    if t.trim().is_empty() {
+        return "empty";
+    }
+    if t.contains(['"', '*', ':', '<', '>', '?', '/', '\\', '|']) {
+        return "chars";
+    }
+    if t.ends_with(' ') || t.ends_with('.') {
+        return "ends";
+    }
+    let stem = t.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    let reserved = ["CON", "PRN", "AUX", "NUL", ".LOCK", "DESKTOP.INI"];
+    let numbered = (stem.starts_with("COM") || stem.starts_with("LPT"))
+        && stem.len() == 4
+        && stem.as_bytes()[3].is_ascii_digit();
+    if reserved.contains(&stem.as_str())
+        || reserved.contains(&t.to_ascii_uppercase().as_str())
+        || numbered
+        || t.starts_with("~$")
+    {
+        return "reserved";
+    }
+    ""
+}
+
+/// A typed web address as it is saved: `https://` added when no scheme was typed.
+pub fn fix_url(url: &str) -> String {
+    let t = url.trim();
+    if t.is_empty() || t.contains("://") {
+        t.to_owned()
+    } else {
+        format!("https://{t}")
+    }
+}
+
+/// What is wrong with a web address: "" nothing, "empty", or "bad" (not http or https, or no
+/// host with a dot).
+pub fn check_url(url: &str) -> &'static str {
+    let t = fix_url(url);
+    if t.is_empty() {
+        return "empty";
+    }
+    let rest = t
+        .strip_prefix("https://")
+        .or_else(|| t.strip_prefix("http://"));
+    match rest {
+        Some(r) if r.trim().is_empty() => "empty",
+        Some(r) => {
+            let host = r.split(['/', '?', '#']).next().unwrap_or_default();
+            if host.contains('.') && !host.contains(char::is_whitespace) && !host.starts_with('.') {
+                ""
+            } else {
+                "bad"
+            }
+        }
+        None => "bad",
+    }
+}
+
+/// The name and address checks of the OneDrive prompts (no engine needed).
+pub fn wire_checks(window: &AppWindow) {
+    let d = window.global::<DriveStore>();
+    d.on_check_name(|n| check_name(&n).into());
+    d.on_check_url(|u| check_url(&u).into());
+    d.on_fix_url(|u| fix_url(&u).into());
+}
+
+#[cfg(test)]
+mod check_tests {
+    use super::*;
+
+    #[test]
+    fn a_name_onedrive_refuses_is_named_before_the_dialog_closes() {
+        assert_eq!(check_name("Report 2026.docx"), "");
+        assert_eq!(check_name("  "), "empty");
+        assert_eq!(check_name("a/b"), "chars");
+        assert_eq!(check_name("what?"), "chars");
+        assert_eq!(check_name("notes."), "ends");
+        assert_eq!(check_name("CON"), "reserved");
+        assert_eq!(check_name("com1.txt"), "reserved");
+        assert_eq!(check_name("~$draft.docx"), "reserved");
+        assert_eq!(check_name("تقرير"), "");
+    }
+
+    #[test]
+    fn a_web_address_gets_https_and_needs_a_host() {
+        assert_eq!(fix_url(" contoso.com/x "), "https://contoso.com/x");
+        assert_eq!(fix_url("http://a.b"), "http://a.b");
+        assert_eq!(check_url("contoso.com"), "");
+        assert_eq!(check_url("https://contoso.sharepoint.com/sites/x?y=1"), "");
+        assert_eq!(check_url(""), "empty");
+        assert_eq!(check_url("https://"), "empty");
+        assert_eq!(check_url("ftp://contoso.com"), "bad");
+        assert_eq!(check_url("not a link"), "bad");
+        assert_eq!(check_url("https://localhost"), "bad");
+    }
+}

@@ -95,7 +95,7 @@ impl UiHandle {
     }
 
     pub fn cal_form_error(&self, e: String) {
-        self.run(move |w| w.global::<CalForm>().set_error(e.into()));
+        self.run(move |w| show_error(&w, e));
     }
 
     pub fn cal_form_close(&self) {
@@ -212,10 +212,10 @@ pub fn wire(window: &AppWindow, tx: UnboundedSender<Cmd>) {
             let fields = read_form(&w);
             match fields.to_new_event(&crate::backend::local_tz(), None) {
                 Ok(_) => {
-                    w.global::<CalForm>().set_error(SharedString::new());
+                    show_error(&w, String::new());
                     let _ = tx.send(Cmd::Calendar(CalCmd::Submit(Box::new(fields))));
                 }
-                Err(m) => w.global::<CalForm>().set_error(m.into()),
+                Err(m) => show_error(&w, m),
             }
         });
     }

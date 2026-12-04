@@ -112,6 +112,76 @@ component SChoicePill inherits Rectangle {
     }
 }
 
+// One option of a `SChoice` that does not fit in a row: a radio row "<group>: <option>".
+component SChoiceRadio inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <string> group;
+    in property <SOption> o;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback picked();
+    border-radius: 4px;
+    background: rr.has-hover && root.enabled ? root.c.surface-hover : transparent;
+    accessible-role: radio-button;
+    accessible-label: root.group + ": " + root.o.l;
+    accessible-checked: root.on;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.picked(); } }
+    Rectangle {
+        x: Theme.rtl ? root.width - 4px - self.width : 4px;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: root.on ? root.c.accent : (root.enabled ? root.c.fg-muted : root.c.fg-subtle);
+        if root.on: Rectangle { width: 8px; height: 8px; border-radius: 4px; background: root.c.accent; }
+    }
+    Text {
+        x: Theme.rtl ? 0px : 30px;
+        width: root.width - 30px;
+        height: root.height;
+        text: root.o.l;
+        color: root.enabled ? root.c.fg : root.c.fg-subtle;
+        font-size: Theme.font-body;
+        vertical-alignment: center;
+        horizontal-alignment: Theme.start-align;
+        overflow: elide;
+        accessible-role: none;
+    }
+    property <bool> focus-visible: false;
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        enabled: root.enabled;
+        focus-on-click: false;
+        focus-changed-event(reason) => {
+            root.focus-visible = self.has-focus && reason == FocusReason.tab-navigation;
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) && !event.repeat {
+                root.picked();
+                return accept;
+            }
+            reject
+        }
+    }
+    rr := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            keys.focus();
+            root.focus-visible = false;
+            root.picked();
+        }
+    }
+    if root.focus-visible: Rectangle {
+        border-radius: 4px;
+        border-width: 2px;
+        border-color: root.c.accent;
+    }
+}
+
 // Choices as pills in a row; when the row is wider than the space it has (a narrow window), the
 // pills stack one under another instead of pushing the page wider than the window. The first
 // option is on the start side: the left, or the right in a right to left language (Slint does not
@@ -129,7 +199,7 @@ export component SChoice inherits Rectangle {
     property <bool> fits: measure.preferred-width <= root.width;
     // The page decides the width: the pills never widen it.
     min-width: 0px;
-    height: root.fits ? root.pill-height + 2px : root.options.length * (root.pill-height + 6px);
+    height: root.fits ? root.pill-height + 2px : root.options.length * root.pill-height;
     if root.fits: HorizontalLayout {
         spacing: 6px;
         alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
@@ -166,20 +236,19 @@ export component SChoice inherits Rectangle {
             }
         }
     }
+    // Too many to sit side by side: a list of radio rows, as long lists are everywhere else
+    // (pills one under another read as a broken row).
     if !root.fits: VerticalLayout {
-        spacing: 6px;
+        spacing: 0px;
         alignment: start;
-        for o in root.options: HorizontalLayout {
-            alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
-            SChoicePill {
-                c: root.c;
-                height: root.pill-height;
-                group: root.group;
-                o: o;
-                on: root.value == o.v;
-                enabled: root.enabled;
-                picked => { root.picked(o.v); }
-            }
+        for o in root.options: SChoiceRadio {
+            c: root.c;
+            height: root.pill-height;
+            group: root.group;
+            o: o;
+            on: root.value == o.v;
+            enabled: root.enabled;
+            picked => { root.picked(o.v); }
         }
     }
 }

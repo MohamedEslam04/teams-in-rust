@@ -121,6 +121,8 @@ export component ProfileModal inherits Rectangle {
             VerticalLayout {
                 HorizontalLayout {
                     padding: 24px;
+                    // Room for the close button, so a long name never runs under it.
+                    padding-right: 56px;
                     spacing: 20px;
                     Avatar {
                         initials: PeopleStore.card.initials;

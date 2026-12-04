@@ -2,6 +2,7 @@
 // entries), the Store button and "…", and the overlays they open: the right click menu, the
 // "View more apps" flyout and the confirm and input dialog of the app screens.
 import { Theme } from "../tokens/theme.slint";
+import { Motion } from "../tokens/motion.slint";
 import { Icon, IconButton } from "../atoms/widgets.slint";
 import { AppsStore, RailApp } from "../stores/apps_store.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
@@ -13,6 +14,45 @@ import { MenuItem, MenuItemVariant, MenuColumn } from "../atoms/menu.slint";
 import { SearchBox } from "../atoms/search_box.slint";
 import { Tokens } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { Pill, PillVariant } from "../atoms/chip.slint";
+import { DateTimeField } from "../molecules/date_time_field.slint";
+
+// One field of the app screens' dialog, with the control its kind needs (AppsStore.form-kind*):
+// a text box, Yes / No, or a day picked from a calendar, so a Lists item or a task due date is
+// never typed in a format.
+component FormField inherits VerticalLayout {
+    in property <Tokens> c: Theme.content;
+    in property <string> kind: "text";
+    in property <string> label;
+    in-out property <string> text;
+    in property <bool> autofocus: false;
+    callback accepted();
+    spacing: 4px;
+    if root.kind != "boolean" && root.kind != "dateTime": Field {
+        c: root.c;
+        variant: FieldVariant.kit;
+        label: root.label;
+        text <=> root.text;
+        autofocus: root.autofocus;
+        accepted => { root.accepted(); }
+    }
+    if root.kind == "boolean": Text { text: root.label; color: root.c.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
+    if root.kind == "boolean": HorizontalLayout {
+        spacing: 6px;
+        alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+        Pill { c: root.c; variant: PillVariant.toggle; width: self.natural-width; label: @tr("Yes"); a11y-label: root.label + ": " + @tr("Yes"); active: root.text == "yes"; clicked => { root.text = "yes"; } }
+        Pill { c: root.c; variant: PillVariant.toggle; width: self.natural-width; label: @tr("No"); a11y-label: root.label + ": " + @tr("No"); active: root.text == "no"; clicked => { root.text = "no"; } }
+    }
+    if root.kind == "dateTime": HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        DateTimeField { c: root.c; label: root.label; show-time: false; date <=> root.text; }
+        if root.text != "": VerticalLayout {
+            alignment: end;
+            Button { c: root.c; variant: ButtonVariant.kit; label: @tr("No date"); clicked => { root.text = ""; } }
+        }
+    }
+}
 
 // One rail button. `app` entries show the app's icon; the fixed ones show a glyph.
 component RailEntry inherits Rectangle {
@@ -46,6 +86,10 @@ component RailEntry inherits Rectangle {
         y: 12px;
         border-radius: 2px;
         background: root.active ? root.c.accent : transparent;
+        // Grows in from its middle as the app opens (150 ms), as the fixed entries' bar.
+        transform-scale-y: root.active || !Motion.running ? 1.0 : 0.3;
+        animate background { duration: Motion.fast; }
+        animate transform-scale-y { duration: Motion.fast; easing: ease-out-quart; }
     }
     Rectangle {
         y: root.dragging ? root.dy : 0px;
@@ -144,7 +188,7 @@ export component RailApps inherits Rectangle {
         }
         RailEntry {
             c: root.c;
-            label: "Store";
+            label: @tr("Store");
             glyph: @image-url("../icons/store.svg");
             active: root.view == "store";
             clicked => {
@@ -160,8 +204,8 @@ export component RailApps inherits Rectangle {
         }
         RailEntry {
             c: root.c;
-            label: "More";
-            a11y-label: "More apps";
+            label: @tr("More");
+            a11y-label: @tr("More apps");
             glyph: @image-url("../icons/more.svg");
             active: AppsStore.flyout-open;
             clicked => {
@@ -412,10 +456,10 @@ export component AppsOverlays inherits Rectangle {
                         }
                     }
                 }
-                if AppsStore.form-label1 != "": Field { c: root.c; variant: FieldVariant.kit; label: AppsStore.form-label1; text <=> AppsStore.form-text1; autofocus: true; accepted => { root.submit(); } }
-                if AppsStore.form-label2 != "": Field { c: root.c; variant: FieldVariant.kit; label: AppsStore.form-label2; text <=> AppsStore.form-text2; accepted => { root.submit(); } }
-                if AppsStore.form-label3 != "": Field { c: root.c; variant: FieldVariant.kit; label: AppsStore.form-label3; text <=> AppsStore.form-text3; accepted => { root.submit(); } }
-                if AppsStore.form-error != "": Text { text: AppsStore.form-error; color: root.c.danger; font-size: 12px * Theme.font-scale; wrap: word-wrap; accessible-role: text; accessible-label: "Problem: " + AppsStore.form-error; }
+                if AppsStore.form-label1 != "": FormField { c: root.c; kind: AppsStore.form-kind1; label: AppsStore.form-label1; text <=> AppsStore.form-text1; autofocus: true; accepted => { root.submit(); } }
+                if AppsStore.form-label2 != "": FormField { c: root.c; kind: AppsStore.form-kind2; label: AppsStore.form-label2; text <=> AppsStore.form-text2; accepted => { root.submit(); } }
+                if AppsStore.form-label3 != "": FormField { c: root.c; kind: AppsStore.form-kind3; label: AppsStore.form-label3; text <=> AppsStore.form-text3; accepted => { root.submit(); } }
+                if AppsStore.form-error != "": Text { text: AppsStore.form-error; color: root.c.danger; font-size: 12px * Theme.font-scale; wrap: word-wrap; accessible-role: text; accessible-label: @tr("Problem: {}", AppsStore.form-error); }
                 HorizontalLayout {
                     spacing: 8px;
                     alignment: end;
@@ -424,7 +468,7 @@ export component AppsOverlays inherits Rectangle {
                         clicked => { AppsStore.command("form-link", ""); }
                     }
                     Button { c: root.c; variant: ButtonVariant.kit;
-                        label: "Cancel";
+                        label: @tr("Cancel");
                         clicked => { AppsStore.command("form-cancel", ""); }
                     }
                     Button { c: root.c; variant: ButtonVariant.kit;

@@ -53,6 +53,8 @@ pub struct CallModel {
     pub caption_lines: Vec<Caption>,
     /// The captions' language choice (`caption_language.rs`), kept across calls.
     pub caption_prefs: caption_language::CaptionPrefs,
+    /// The pre-join mic and camera switches as last left (`prejoin_prefs.rs`), kept across calls.
+    pub prejoin_prefs: prejoin_prefs::PrejoinPrefs,
     /// The meeting's spoken language as the recorder bot says ([`Event::CaptionLanguage`]).
     pub meeting_language: String,
     /// We asked to start the transcription: we may change the spoken language while it runs.

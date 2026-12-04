@@ -46,6 +46,13 @@ pub(super) fn notice(w: &AppWindow, text: impl Into<SharedString>) {
     w.global::<SettingsStore>().set_notice(text.into());
 }
 
+/// A refusal shown under one box of the page (`key`; "" clears it), not at the page's bottom.
+pub(super) fn field_error(w: &AppWindow, key: &str, text: impl Into<SharedString>) {
+    let g = w.global::<SettingsStore>();
+    g.set_field_error_key(key.into());
+    g.set_field_error(text.into());
+}
+
 /// Records a Teams write that IronTeams only plans, and shows it.
 /// Sends a Teams settings change through the engine (allowed on the user's own account since
 /// 2026-11-19); without an engine (tests, the window alone) it stays a dry run.

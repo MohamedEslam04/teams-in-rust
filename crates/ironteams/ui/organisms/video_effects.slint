@@ -9,7 +9,7 @@ import { Icon, IconButton } from "../atoms/widgets.slint";
 import { CallStore } from "../stores/call_store.slint";
 import { VideoFxStore } from "../stores/video_fx_store.slint";
 import { Switch, SwitchVariant } from "../atoms/check.slint";
-import { Button, ButtonVariant } from "../atoms/button.slint";
+import { FlexButton, ButtonVariant } from "../atoms/button.slint";
 import { Heading, HeadingVariant } from "../atoms/heading.slint";
 import { RadioRow } from "../atoms/radio_row.slint";
 import { BackgroundTile } from "../molecules/background_tile.slint";
@@ -26,7 +26,7 @@ component AddTile inherits Rectangle {
     border-color: touch.has-hover ? root.c.fg-subtle : root.c.border;
     background: touch.has-hover ? root.c.surface-hover : root.c.surface;
     accessible-role: button;
-    accessible-label: "Add new background";
+    accessible-label: @tr("Add new background");
     accessible-action-default => { CallStore.command("fx-add-background", ""); }
     VerticalLayout {
         alignment: center;
@@ -36,7 +36,7 @@ component AddTile inherits Rectangle {
             Icon { c: root.c; source: @image-url("../icons/plus.svg"); tint: root.c.fg; width: 16px; height: 16px; }
         }
         Text {
-            text: "Add new";
+            text: @tr("Add new");
             color: root.c.fg;
             font-size: 11px * Theme.font-scale;
             horizontal-alignment: center;
@@ -143,7 +143,7 @@ component SectionHeader inherits Rectangle {
     border-radius: 4px;
     background: touch.has-hover ? root.c.surface-hover : transparent;
     accessible-role: button;
-    accessible-label: root.label + " section";
+    accessible-label: @tr("{} section", root.label);
     accessible-expandable: true;
     accessible-expanded: root.open;
     accessible-action-default => { root.open = !root.open; }
@@ -192,7 +192,7 @@ export component VideoEffectsPanel inherits Rectangle {
         HorizontalLayout {
             height: 32px;
             Text {
-                text: "Video effects and settings";
+                text: @tr("Video effects and settings");
                 color: root.c.fg;
                 font-size: 15px * Theme.font-scale;
                 font-weight: 600;
@@ -203,7 +203,7 @@ export component VideoEffectsPanel inherits Rectangle {
             IconButton {
                 c: root.c;
                 icon: @image-url("../icons/close.svg");
-                tooltip: "Close video effects";
+                tooltip: @tr("Close video effects");
                 size: 28px;
                 clicked => { root.close(); }
             }
@@ -219,7 +219,7 @@ export component VideoEffectsPanel inherits Rectangle {
                 source: VideoFxStore.preview;
                 image-fit: cover;
                 accessible-role: image;
-                accessible-label: "Your video preview";
+                accessible-label: @tr("Your video preview");
             }
             if !VideoFxStore.has-preview && CallStore.has-self-view: Image {
                 width: parent.width;
@@ -227,12 +227,12 @@ export component VideoEffectsPanel inherits Rectangle {
                 source: CallStore.self-view;
                 image-fit: cover;
                 accessible-role: image;
-                accessible-label: "Your video preview";
+                accessible-label: @tr("Your video preview");
             }
             if !VideoFxStore.has-preview && !CallStore.has-self-view: Text {
                 width: parent.width - 24px;
                 x: 12px;
-                text: VideoFxStore.preview-status != "" ? VideoFxStore.preview-status : "Select Preview to see how you look";
+                text: VideoFxStore.preview-status != "" ? VideoFxStore.preview-status : @tr("Select Preview to see how you look");
                 color: root.c.fg-subtle;
                 font-size: 12px * Theme.font-scale;
                 horizontal-alignment: center;
@@ -244,13 +244,13 @@ export component VideoEffectsPanel inherits Rectangle {
             spacing: 4px;
             PanelTab {
                 c: root.c;
-                label: "Video effects";
+                label: @tr("Video effects");
                 selected: root.tab == "effects";
                 picked => { root.tab = "effects"; }
             }
             PanelTab {
                 c: root.c;
-                label: "Settings";
+                label: @tr("Settings");
                 selected: root.tab == "settings";
                 picked => { root.tab = "settings"; }
             }
@@ -261,22 +261,22 @@ export component VideoEffectsPanel inherits Rectangle {
                 width: parent.width;
                 alignment: start;
                 spacing: 10px;
-                Heading { c: root.c; variant: HeadingVariant.caption; text: "Background"; }
+                Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Background"); }
                 // The blur's strength: neither is checked until a blur is chosen.
                 VerticalLayout {
                     spacing: 2px;
-                    Heading { c: root.c; variant: HeadingVariant.caption; text: "Blur strength"; }
+                    Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Blur strength"); }
                     HorizontalLayout {
                         spacing: 4px;
                         RadioRow {
                             c: root.c;
-                            label: "Standard";
+                            label: @tr("Standard");
                             selected: VideoFxStore.background == "blur";
                             picked => { CallStore.command("fx-background", "blur"); }
                         }
                         RadioRow {
                             c: root.c;
-                            label: "Strong";
+                            label: @tr("Strong");
                             selected: VideoFxStore.background == "strong-blur";
                             picked => { CallStore.command("fx-background", "strong-blur"); }
                         }
@@ -297,10 +297,10 @@ export component VideoEffectsPanel inherits Rectangle {
                         border-radius: 4px;
                         background: rmt.has-hover ? root.c.surface-hover : transparent;
                         accessible-role: button;
-                        accessible-label: "Remove this background";
+                        accessible-label: @tr("Remove this background");
                         accessible-action-default => { CallStore.command("fx-remove-background", VideoFxStore.background); }
                         rm := Text {
-                            text: "Remove this background";
+                            text: @tr("Remove this background");
                             color: root.c.accent;
                             font-size: 12px * Theme.font-scale;
                         }
@@ -318,7 +318,7 @@ export component VideoEffectsPanel inherits Rectangle {
                 width: parent.width;
                 alignment: start;
                 spacing: 4px;
-                cam-head := SectionHeader { c: root.c; label: "Camera"; }
+                cam-head := SectionHeader { c: root.c; label: @tr("Camera"); }
                 if cam-head.open: VerticalLayout {
                     for cam[i] in VideoFxStore.cameras: RadioRow {
                         c: root.c;
@@ -327,58 +327,58 @@ export component VideoEffectsPanel inherits Rectangle {
                         picked => { CallStore.command("camera-device", "" + i); }
                     }
                 }
-                look-head := SectionHeader { c: root.c; label: "Appearance"; }
+                look-head := SectionHeader { c: root.c; label: @tr("Appearance"); }
                 if look-head.open: VerticalLayout {
                     spacing: 4px;
                     HorizontalLayout {
                         Switch { c: root.c; variant: SwitchVariant.panel;
                             horizontal-stretch: 1;
-                            label: "Adjust brightness";
+                            label: @tr("Adjust brightness");
                             checked: VideoFxStore.brighten;
                             toggled => { CallStore.command("fx-brighten", VideoFxStore.brighten ? "off" : "on"); }
                         }
                         VerticalLayout {
                             alignment: center;
-                            InfoTip { c: root.c; tip: "Brightens your video in low light."; }
+                            InfoTip { c: root.c; tip: @tr("Brightens your video in low light."); }
                         }
                     }
                     HorizontalLayout {
                         Switch { c: root.c; variant: SwitchVariant.panel;
                             horizontal-stretch: 1;
-                            label: "Mirror my video";
+                            label: @tr("Mirror my video");
                             checked: VideoFxStore.mirror;
                             toggled => { CallStore.command("fx-mirror", VideoFxStore.mirror ? "off" : "on"); }
                         }
                         VerticalLayout {
                             alignment: center;
-                            InfoTip { c: root.c; tip: "Only you see your video mirrored. Others see it as it is."; }
+                            InfoTip { c: root.c; tip: @tr("Only you see your video mirrored. Others see it as it is."); }
                         }
                     }
                     HorizontalLayout {
                         Switch { c: root.c; variant: SwitchVariant.panel;
                             horizontal-stretch: 1;
-                            label: "Soft focus";
+                            label: @tr("Soft focus");
                             checked: VideoFxStore.soft-focus;
                             toggled => { CallStore.command("fx-soft-focus", VideoFxStore.soft-focus ? "off" : "on"); }
                         }
                         VerticalLayout {
                             alignment: center;
-                            InfoTip { c: root.c; tip: "Smooths your appearance a little."; }
+                            InfoTip { c: root.c; tip: @tr("Smooths your appearance a little."); }
                         }
                     }
-                    Heading { c: root.c; variant: HeadingVariant.caption; text: "Filters"; }
+                    Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Filters"); }
                     HorizontalLayout {
                         alignment: start;
                         spacing: 6px;
-                        FilterChip { c: root.c; key: "none"; label: "Original"; description: "No filter"; }
-                        FilterChip { c: root.c; key: "warm"; label: "Warm"; }
-                        FilterChip { c: root.c; key: "cool"; label: "Cool"; }
+                        FilterChip { c: root.c; key: "none"; label: @tr("Original"); description: @tr("No filter"); }
+                        FilterChip { c: root.c; key: "warm"; label: @tr("Warm"); }
+                        FilterChip { c: root.c; key: "cool"; label: @tr("Cool"); }
                     }
                     HorizontalLayout {
                         alignment: start;
                         spacing: 6px;
-                        FilterChip { c: root.c; key: "mono"; label: "B&W"; description: "Black and white"; }
-                        FilterChip { c: root.c; key: "vivid"; label: "Vivid"; }
+                        FilterChip { c: root.c; key: "mono"; label: @tr("B&W"); description: @tr("Black and white"); }
+                        FilterChip { c: root.c; key: "vivid"; label: @tr("Vivid"); }
                     }
                 }
             }
@@ -386,21 +386,27 @@ export component VideoEffectsPanel inherits Rectangle {
         if root.tab == "effects": VerticalLayout {
             spacing: 8px;
             Text {
-                text: "Others won't see your video while you preview.";
+                text: @tr("Others won't see your video while you preview.");
                 color: root.c.fg-subtle;
                 font-size: 12px * Theme.font-scale;
                 wrap: word-wrap;
             }
+            // One row that fits the 320px panel (it ran out of it): a little less padding, and the
+            // two share the width. Stacking them took the room the backgrounds need.
             HorizontalLayout {
                 spacing: 8px;
-                alignment: start;
-                Button { c: root.c; variant: ButtonVariant.action;
-                    label: "Preview";
+                FlexButton { c: root.c; variant: ButtonVariant.action;
+                    pad: 10px;
+                    base-width: 72px;
+                    horizontal-stretch: 1;
+                    label: @tr("Preview");
                     enabled: !root.camera-on;
                     clicked => { CallStore.command("video-preview", "on"); }
                 }
-                Button { c: root.c; variant: ButtonVariant.action;
-                    label: "Apply and turn on video";
+                FlexButton { c: root.c; variant: ButtonVariant.action;
+                    pad: 10px;
+                    horizontal-stretch: 2;
+                    label: @tr("Apply and turn on video");
                     primary: true;
                     clicked => {
                         CallStore.command("video-apply", "");

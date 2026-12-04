@@ -82,7 +82,7 @@ import { SendStore, ScheduledList } from "organisms/composer_send.slint";
 import { ChatHeaderStore, HeaderMoreButton, RemoveHistoryConfirm } from "organisms/chat_header.slint";
 import { StorylineView } from "pages/storyline.slint";
 import { TopBarStore, TopSearch, SearchDropdown, NavButtons, MoreButton, MoreMenu } from "organisms/topbar.slint";
-import { Motion, PopIn, SkeletonMessages, Spinner, TypingIndicator } from "tokens/motion.slint";
+import { Motion, PopIn, SkeletonMessages, Spinner, TypingIndicator, Veil } from "tokens/motion.slint";
 import { MessageToasts, MessageToastStore } from "organisms/message_toast.slint";
 export { MessageToastStore, ToastCard, CardHost } from "organisms/message_toast.slint";
 
@@ -149,8 +149,9 @@ import { DrivePickerLayer, SectionDialogLayer, RemindLayer, MeetingOptionsLayer,
 import { AiAccessStore } from "organisms/ai_access.slint";
 export { WebParityStore } from "organisms/web_parity.slint";
 export { AppsStore, TasksStore, FlowsStore, NotesStore, ListsStore, RecapsStore, AppCard, AppNav, RailApp, RailFixed, PermRow, AppRow, BoardColumn, TableRow } from "stores/apps_store.slint";
-export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted } from "pages/settings.slint";
+export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SEntry, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted } from "pages/settings.slint";
 export { TopBarStore, TopRow } from "organisms/topbar.slint";
+export { PersonPickStore, DatePick, PickPerson, PickDay } from "stores/pick_store.slint";
 
 export component AppWindow inherits Window {
     title: root.window-title;
@@ -173,6 +174,9 @@ export component AppWindow inherits Window {
     in property <string> user-code;
     in property <string> verify-url;
     in property <string> login-error;
+    // Which plain sentence the sign-in error screen says (`LoginView.error-kind`); `login-error`
+    // is the technical text under "Show details".
+    in property <string> login-error-kind;
     // The copyable details of a sign-in blocked by policy; empty for other failures.
     in property <string> login-report;
     // The organization refused the device code: "Sign in with the browser" is the main button.
@@ -388,7 +392,10 @@ export component AppWindow inherits Window {
     in property <string> activity-highlight;
     // Unread Activity items plus unread chats, like Teams; shown in the window title.
     out property <int> badge-total: root.activity-unread + root.chats-unread;
-    out property <string> window-title: root.badge-total > 0 ? "(" + root.badge-total + ") IronTeams" : "IronTeams";
+    // Which account and organization this window runs, when more than one is signed in
+    // (support/account_tag.rs): windows open side by side can be told apart.
+    in property <string> account-tag;
+    out property <string> window-title: (root.badge-total > 0 ? "(" + root.badge-total + ") IronTeams" : "IronTeams") + (root.account-tag != "" ? " — " + root.account-tag : "");
     in-out property <bool> enter-sends: true;
     // Ctrl+. shows the shortcut list; Ctrl+Shift+X makes the composer taller (plan chat 5.9).
     in-out property <bool> shortcuts-open: false;
@@ -683,6 +690,7 @@ export component AppWindow inherits Window {
         user-code: root.user-code;
         verify-url: root.verify-url;
         error: root.login-error;
+        error-kind: root.login-error-kind;
         report: root.login-report;
         browser-first: root.login-browser-first;
         personal-account: root.login-personal-account;
@@ -790,8 +798,8 @@ export component AppWindow inherits Window {
                             meet-now => { root.meet-now(""); }
                             manage-teams => { TeamsStore.open = true; TeamsStore.command("open", ""); }
                             open-community(id) => { EngageStore.open = true; EngageStore.command("open", id); }
-                            select-chat(id) => { FindStore.quick-open = false; root.select-chat(id); }
-                            select-channel(id, title) => { FindStore.quick-open = false; root.select-channel(id, title); }
+                            select-chat(id) => { FindStore.quick-open = false; ListStore.cursor-id = ""; root.select-chat(id); }
+                            select-channel(id, title) => { FindStore.quick-open = false; ListStore.cursor-id = ""; root.select-channel(id, title); }
                             toggle-team(i) => { root.toggle-team(i); }
                             toggle-favorite(id) => { root.toggle-favorite(id); }
                             set-filter(f) => { root.set-filter(f); }
@@ -872,6 +880,15 @@ export component AppWindow inherits Window {
                                 banner-info: root.banner-info;
                                 dismiss-banner => { root.dismiss-banner(); }
                                 area-width: parent.width;
+                            }
+                            // Another chat or channel: its header, messages and box fade in where the
+                            // last one was (250 ms). Nothing moves, so the message list keeps its place.
+                            Veil {
+                                z: 45;
+                                width: parent.width;
+                                height: parent.height;
+                                key: root.current-id;
+                                tint: Theme.main;
                             }
                             if root.current-id != "" && !root.teams-no-channel: VerticalLayout {
                                 // Header. When it is narrow (half a laptop screen), participants, find,
@@ -1268,6 +1285,14 @@ export component AppWindow inherits Window {
                         RemindStore.command("refresh", "");
                     }
                     dismiss-banner => { root.dismiss-banner(); }
+                }
+                // Another app on the rail: the new page (or the chat and its list) fades in over
+                // 250 ms where the old one was (see `Veil`).
+                Veil {
+                    width: parent.width;
+                    height: parent.height;
+                    key: root.view;
+                    tint: Theme.main;
                 }
             }
         }

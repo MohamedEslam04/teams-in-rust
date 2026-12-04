@@ -21,9 +21,9 @@ export component DriveListRow inherits Rectangle {
     property <bool> hot: touch.has-hover || star.has-hover || dots.has-hover;
     background: root.r.header ? transparent : (root.r.selected ? Theme.selected : (root.hot ? Theme.surface-hover : transparent));
     accessible-role: list-item;
-    accessible-label: root.r.header ? "Group " + root.r.name : root.r.name;
+    accessible-label: root.r.header ? @tr("Group {}", root.r.name) : root.r.name;
     accessible-item-selected: root.r.selected;
-    accessible-description: root.r.header ? "" : (root.r.is-folder ? "Folder, " : "") + root.r.modified + ", " + root.r.modified-by + ", " + root.r.size;
+    accessible-description: root.r.header ? "" : (root.r.is-folder ? @tr("Folder, {}, {}, {}", root.r.modified, root.r.modified-by, root.r.size) : @tr("{}, {}, {}", root.r.modified, root.r.modified-by, root.r.size));
     if root.r.header: Text {
         x: 14px;
         text: root.r.name;
@@ -46,18 +46,18 @@ export component DriveListRow inherits Rectangle {
             width: 24px;
             KindBadge { kind: root.r.kind; size: 24px; y: (parent.height - 24px) / 2; }
         }
-        Text { text: root.r.name; color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; min-width: 80px; }
-        if DriveStore.col-modified: Text { text: root.r.modified; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: DriveLook.col-modified; overflow: elide; vertical-alignment: center; }
-        if DriveStore.col-modified-by: Text { text: root.r.modified-by; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: DriveLook.col-modified-by; overflow: elide; vertical-alignment: center; }
-        if DriveStore.col-size: Text { text: root.r.size; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: DriveLook.col-size; overflow: elide; vertical-alignment: center; }
-        if DriveStore.col-location: Text { text: root.r.location; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: DriveLook.col-location; overflow: elide; vertical-alignment: center; }
-        if DriveStore.col-activity: Text { text: root.r.activity; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: DriveLook.col-activity; overflow: elide; vertical-alignment: center; }
+        Text { text: root.r.name; color: Theme.fg; font-size: 13px * Theme.font-scale; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; horizontal-stretch: 1; min-width: 80px; }
+        if DriveStore.col-modified: Text { text: root.r.modified; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: max(DriveLook.col-modified, 176px); overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+        if DriveStore.col-modified-by: Text { text: root.r.modified-by; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: DriveLook.col-modified-by; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+        if DriveStore.col-size: Text { text: root.r.size; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: DriveLook.col-size; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+        if DriveStore.col-location: Text { text: root.r.location; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: DriveLook.col-location; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
+        if DriveStore.col-activity: Text { text: root.r.activity; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; width: DriveLook.col-activity; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start-align; }
     }
     if !root.r.header && (root.hot || root.r.selected || root.any-selected): CheckBox { variant: CheckBoxVariant.drive;
         x: 12px;
         y: 9px;
         checked: root.r.selected;
-        label: "Select " + root.r.name;
+        label: @tr("Select {}", root.r.name);
         toggled => { root.toggle(); }
     }
     star := Rectangle {
@@ -68,7 +68,7 @@ export component DriveListRow inherits Rectangle {
         out property <bool> has-hover: star-touch.has-hover;
         visible: !root.r.header && !root.bin && (root.hot || root.r.favorite);
         accessible-role: button;
-        accessible-label: (root.r.favorite ? "Remove from favorites " : "Add to favorites ") + root.r.name;
+        accessible-label: root.r.favorite ? @tr("Remove from favorites {}", root.r.name) : @tr("Add to favorites {}", root.r.name);
         Icon {
             source: @image-url("../icons/star.svg");
             width: 16px;
@@ -89,7 +89,7 @@ export component DriveListRow inherits Rectangle {
         border-radius: 4px;
         background: dots-touch.has-hover ? Theme.surface-hover : transparent;
         accessible-role: button;
-        accessible-label: "More actions for " + root.r.name;
+        accessible-label: @tr("More actions for {}", root.r.name);
         Icon { source: @image-url("../icons/more.svg"); width: 16px; height: 16px; x: 5px; y: 5px; }
         dots-touch := TouchArea {
             mouse-cursor: pointer;
@@ -137,14 +137,14 @@ export component DriveTile inherits Rectangle {
         padding-left: 10px;
         padding-right: 10px;
         spacing: 2px;
-        Text { text: root.r.name; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; }
-        Text { text: root.r.modified + (root.r.modified-by != "" ? " · " + root.r.modified-by : ""); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; overflow: elide; }
+        Text { text: root.r.name; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; horizontal-alignment: Theme.start-align; }
+        Text { text: root.r.modified + (root.r.modified-by != "" ? " · " + root.r.modified-by : ""); color: Theme.fg-muted; font-size: 11px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; }
     }
     if root.hot || root.r.selected: CheckBox { variant: CheckBoxVariant.drive;
         x: 8px;
         y: 8px;
         checked: root.r.selected;
-        label: "Select " + root.r.name;
+        label: @tr("Select {}", root.r.name);
         toggled => { root.toggle(); }
     }
     star := Rectangle {
@@ -155,7 +155,7 @@ export component DriveTile inherits Rectangle {
         out property <bool> has-hover: star-touch.has-hover;
         visible: root.hot || root.r.favorite;
         accessible-role: button;
-        accessible-label: (root.r.favorite ? "Remove from favorites " : "Add to favorites ") + root.r.name;
+        accessible-label: root.r.favorite ? @tr("Remove from favorites {}", root.r.name) : @tr("Add to favorites {}", root.r.name);
         Icon { source: @image-url("../icons/star.svg"); width: 16px; height: 16px; x: 5px; y: 5px; tint: root.r.favorite ? Fixed.folder : Theme.fg-muted; }
         star-touch := TouchArea { mouse-cursor: pointer; clicked => { root.favorite(); } }
     }
@@ -172,7 +172,7 @@ export component ForYouCard inherits Rectangle {
     border-color: touch.has-hover ? Theme.accent : Theme.border;
     background: touch.has-hover ? Theme.surface-hover : Theme.panel;
     accessible-role: button;
-    accessible-label: "For you " + root.c.title;
+    accessible-label: @tr("For you {}", root.c.title);
     accessible-description: root.c.reason;
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -194,7 +194,7 @@ export component ForYouCard inherits Rectangle {
         padding-left: 10px;
         padding-right: 10px;
         spacing: 1px;
-        Text { text: root.c.title; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; }
-        Text { text: root.c.reason; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; overflow: elide; }
+        Text { text: root.c.title; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; horizontal-alignment: Theme.start-align; }
+        Text { text: root.c.reason; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; overflow: elide; horizontal-alignment: Theme.start-align; }
     }
 }

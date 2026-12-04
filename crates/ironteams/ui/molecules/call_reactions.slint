@@ -20,7 +20,7 @@ export component ReactionMenu inherits Rectangle {
     drop-shadow-blur: 12px;
     drop-shadow-color: Fixed.black-80;
     accessible-role: groupbox;
-    accessible-label: "Reactions";
+    accessible-label: @tr("Reactions");
 
     function pick(key: string) {
         CallStore.command("react", key);
@@ -31,18 +31,18 @@ export component ReactionMenu inherits Rectangle {
         padding: 6px;
         spacing: 2px;
         for k in [
-            { key: "like", emoji: "👍", name: "Like" },
-            { key: "heart", emoji: "❤️", name: "Heart" },
-            { key: "laugh", emoji: "😂", name: "Laugh" },
-            { key: "surprised", emoji: "😮", name: "Surprised" },
-            { key: "applause", emoji: "👏", name: "Applause" },
+            { key: "like", emoji: "👍", name: @tr("Like") },
+            { key: "heart", emoji: "❤️", name: @tr("Heart") },
+            { key: "laugh", emoji: "😂", name: @tr("Laugh") },
+            { key: "surprised", emoji: "😮", name: @tr("Surprised") },
+            { key: "applause", emoji: "👏", name: @tr("Applause") },
         ]: Rectangle {
             width: 40px;
             height: 40px;
             border-radius: 20px;
             background: touch.has-hover ? root.c.surface-hover : transparent;
             accessible-role: button;
-            accessible-label: k.name + " reaction";
+            accessible-label: @tr("{} reaction", k.name);
             accessible-action-default => { root.pick(k.key); }
             Text {
                 text: k.emoji;
@@ -82,7 +82,7 @@ component ReactionFloat inherits Rectangle {
     opacity: root.still ? 1 : Math.min(1, (1 - root.t) / 0.4);
     if root.age < root.life: Rectangle {
         accessible-role: text;
-        accessible-label: root.r.who + " reacted " + root.r.name;
+        accessible-label: @tr("{} reacted {}", root.r.who, root.r.name);
         VerticalLayout {
             spacing: 2px;
             Text {

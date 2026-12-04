@@ -34,6 +34,36 @@ layer, from the smallest pieces up:
 
 Not policed: the `px` literals. A length used in many places becomes a token when it earns it.
 
+## Shared components
+
+Slint generates a component once and shares it, unless it has to copy (inline) the whole
+component into every place that uses it. It copies a component when its root element:
+
+- binds `opacity`, `visible`, `drop-shadow-*`, `inner-shadow-*`, `backdrop-blur` or
+  `cache-rendering-hint`, or a percent `width` or `height`;
+- has an `animate` on a built-in or public property (`animate background`, `animate opacity`,
+  `animate transform-scale`, an `in` property), or `states` with transitions;
+- is a `Flickable`;
+
+and at every use that gives it children or sets `clip`, or a layout's `padding`, `spacing` or
+`alignment` its root does not set (`i-slint-compiler`, `passes/inlining.rs`). A copy is cheap in
+the app but not in the build: the generated Rust grows with every copy, and with it the memory and
+time rustc needs for the GUI crate.
+
+So a component used in many places keeps its root plain and draws on a child:
+
+- **Only animated colours** (a hover fill, a border): the first child is a `Rectangle` with the
+  fill, the border, the radius and the `animate` (`IconButton`, `Pill`, `Switch`, `SettingsRow`).
+  The other children stay on the root.
+- **An opacity or a scale too**: one child, `body := Rectangle { … }` (`fade` in `MessageRow`),
+  holds the look and every visual child, so the opacity and the scale apply to all of it as they
+  did on the root (`MenuItem`, `ButtonBody`, `RadioRow`, `Tile`).
+
+The root keeps the size, the public properties and callbacks, and the `accessible-*` properties.
+The child gets no `width`, `height`, `x` or `y`: it fills the root, and the root's preferred, min
+and max sizes still come from the content. A caller that set a built-in colour on the root gets an
+`in` property instead (`Tile`'s `fill`).
+
 ## Theme regions
 
 The window has three colour regions, each a full set of colours: the content area, the nav (the

@@ -38,8 +38,9 @@ export component TopBar inherits Rectangle {
     // Where the React button starts, for its menu.
     out property <length> react-x;
     // Where the Camera chevron and the Mic chevron start, for the menus under them.
-    out property <length> camera-x;
-    out property <length> mic-x;
+    // Bound to the buttons, so a menu opened any way (a click, a shortcut, a test) sits under them.
+    out property <length> camera-x: cam-btn.absolute-position.x + cam-btn.width - root.absolute-position.x;
+    out property <length> mic-x: mic-chev.absolute-position.x - root.absolute-position.x;
     height: 62px;
     background: root.c.topbar;
     HorizontalLayout {
@@ -48,8 +49,11 @@ export component TopBar inherits Rectangle {
         padding-top: 6px;
         padding-bottom: 6px;
         spacing: 4px;
+        // The timer keeps its width; the title takes the rest (both stretching put the title in
+        // the middle of a wide window, far from the timer).
         HorizontalLayout {
             spacing: 6px;
+            horizontal-stretch: 0;
             if CallStore.recording: VerticalLayout {
                 alignment: center;
                 Rectangle {
@@ -58,7 +62,7 @@ export component TopBar inherits Rectangle {
                     border-radius: 5px;
                     background: root.c.danger;
                     accessible-role: text;
-                    accessible-label: "Recording";
+                    accessible-label: @tr("Recording");
                 }
             }
             Text {
@@ -68,7 +72,7 @@ export component TopBar inherits Rectangle {
                 font-weight: 600;
                 vertical-alignment: center;
                 accessible-role: text;
-                accessible-label: "Call duration " + CallStore.timer;
+                accessible-label: @tr("Call duration {}", CallStore.timer);
             }
         }
         Text {
@@ -76,6 +80,7 @@ export component TopBar inherits Rectangle {
             color: root.c.fg-muted;
             font-size: 13px * Theme.font-scale;
             vertical-alignment: center;
+            horizontal-alignment: Theme.start-align;
             overflow: elide;
             horizontal-stretch: 1;
         }
@@ -88,13 +93,13 @@ export component TopBar inherits Rectangle {
                 x: 0px;
                 y: 0px;
                 icon: @image-url("../icons/chat.svg");
-                label: "Chat";
+                label: @tr("Chat");
                 checkable: true;
                 active: CallStore.panel == "chat";
                 enabled: CallStore.chat-id != "";
                 tip: CallStore.kind == "direct"
-                    ? (CallStore.chat-id != "" ? "Show the chat with " + CallStore.title : "This chat isn't available here")
-                    : (CallStore.chat-id != "" ? "Show the meeting chat" : "This meeting's chat isn't available here");
+                    ? (CallStore.chat-id != "" ? @tr("Show the chat with {}", CallStore.title) : @tr("This chat isn't available here"))
+                    : (CallStore.chat-id != "" ? @tr("Show the meeting chat") : @tr("This meeting's chat isn't available here"));
                 clicked => { CallChat.toggle(CallStore.panel != "chat"); }
             }
             if CallChatStore.unread > 0 && CallStore.panel != "chat": CountBadge {
@@ -106,7 +111,7 @@ export component TopBar inherits Rectangle {
         }
         if !root.fold: Button { c: root.c; variant: ButtonVariant.call;
             icon: @image-url("../icons/people.svg");
-            label: "People";
+            label: @tr("People");
             checkable: true;
             active: CallStore.panel == "people";
             clicked => { CallStore.panel = CallStore.panel == "people" ? "" : "people"; }
@@ -114,17 +119,17 @@ export component TopBar inherits Rectangle {
         // A 1:1 call's Hold and Transfer (Teams has them under "..." > More actions).
         if CallStore.kind == "direct" && !root.fold: Button { c: root.c; variant: ButtonVariant.call;
             icon: @image-url("../icons/pause.svg");
-            label: CallStore.held ? "Resume" : "Hold";
+            label: CallStore.held ? @tr("Resume") : @tr("Hold");
             checkable: true;
             active: CallStore.held;
-            tip: CallStore.held ? "Take the call off hold" : "Put the call on hold";
+            tip: CallStore.held ? @tr("Take the call off hold") : @tr("Put the call on hold");
             clicked => { CallStore.command("hold", ""); }
         }
         if CallStore.kind == "direct" && !root.fold: Button { c: root.c; variant: ButtonVariant.call;
             icon: @image-url("../icons/forward.svg");
-            label: "Transfer";
+            label: @tr("Transfer");
             active: CallStore.menu == "transfer";
-            tip: "Transfer the call to someone else";
+            tip: @tr("Transfer the call to someone else");
             clicked => {
                 if CallStore.menu == "transfer" {
                     CallStore.menu = "";
@@ -137,24 +142,24 @@ export component TopBar inherits Rectangle {
         // A 1:1 call's Keypad: keypad tones for a phone menu (Teams' "Dial pad").
         if CallStore.kind == "direct" && !root.fold: Button { c: root.c; variant: ButtonVariant.call;
             icon: @image-url("../icons/dialpad.svg");
-            label: "Keypad";
+            label: @tr("Keypad");
             active: CallStore.menu == "keypad";
             enabled: CallStore.phase == "connected" && !CallStore.held;
-            tip: CallStore.held ? "Take the call off hold to use the keypad" : "Send keypad tones, for a phone menu";
+            tip: CallStore.held ? @tr("Take the call off hold to use the keypad") : @tr("Send keypad tones, for a phone menu");
             clicked => { CallStore.menu = CallStore.menu == "keypad" ? "" : "keypad"; }
         }
         if !root.fold: Button { c: root.c; variant: ButtonVariant.call;
             icon: @image-url("../icons/hand.svg");
-            label: CallStore.hand ? "Lower" : "Raise";
+            label: CallStore.hand ? @tr("Lower") : @tr("Raise");
             checkable: true;
             active: CallStore.hand;
             clicked => { CallStore.command("hand", ""); }
         }
         if !root.fold: Button { c: root.c; variant: ButtonVariant.call;
             icon: @image-url("../icons/emoji.svg");
-            label: "React";
+            label: @tr("React");
             enabled: CallStore.phase == "connected";
-            tip: CallStore.phase == "connected" ? "Send a reaction" : "Reactions work once you're in the meeting";
+            tip: CallStore.phase == "connected" ? @tr("Send a reaction") : @tr("Reactions work once you're in the meeting");
             active: CallStore.menu == "react";
             clicked => {
                 root.react-x = self.absolute-position.x - root.absolute-position.x;
@@ -163,8 +168,8 @@ export component TopBar inherits Rectangle {
         }
         if !root.fold: Button { c: root.c; variant: ButtonVariant.call;
             icon: @image-url("../icons/grid.svg");
-            label: "View";
-            tip: "Gallery, speaker or focus on content";
+            label: @tr("View");
+            tip: @tr("Gallery, speaker or focus on content");
             active: CallStore.menu == "view";
             clicked => {
                 root.view-x = self.absolute-position.x - root.absolute-position.x;
@@ -173,10 +178,10 @@ export component TopBar inherits Rectangle {
         }
         Button { c: root.c; variant: ButtonVariant.call;
             icon: @image-url("../icons/more.svg");
-            label: "More";
+            label: @tr("More");
             checkable: true;
             active: CallStore.panel == "more";
-            tip: "Device settings";
+            tip: @tr("Device settings");
             clicked => { CallStore.panel = CallStore.panel == "more" ? "" : "more"; }
         }
         Rectangle {
@@ -184,14 +189,14 @@ export component TopBar inherits Rectangle {
             background: root.c.border;
         }
         HorizontalLayout {
-            Button { c: root.c; variant: ButtonVariant.call;
+            cam-btn := Button { c: root.c; variant: ButtonVariant.call;
                 icon: CallStore.camera ? @image-url("../icons/video.svg") : @image-url("../icons/video-off.svg");
-                label: "Camera";
+                label: @tr("Camera");
                 checkable: true;
                 active: CallStore.camera;
                 enabled: CallStore.can-camera || CallStore.camera;
-                tip: CallStore.can-camera || CallStore.camera ? (CallStore.camera ? "Turn camera off" : "Turn camera on")
-                    : CallStore.kind == "meeting" ? "Video isn't available in meetings yet" : "Video isn't available in this call";
+                tip: CallStore.can-camera || CallStore.camera ? (CallStore.camera ? @tr("Turn camera off") : @tr("Turn camera on"))
+                    : CallStore.kind == "meeting" ? @tr("Video isn't available in meetings yet") : @tr("Video isn't available in this call");
                 clicked => { CallStore.command("camera", ""); }
             }
             // The camera menu: our picture, the camera, the background.
@@ -199,45 +204,39 @@ export component TopBar inherits Rectangle {
                 width: 22px;
                 icon: @image-url("../icons/chevron-down.svg");
                 label: "";
-                tip: "Camera and video effects";
+                tip: @tr("Camera and video effects");
                 active: CallStore.menu == "camera";
-                accessible-label: "Camera options";
-                clicked => {
-                    root.camera-x = self.absolute-position.x - root.absolute-position.x;
-                    CallStore.menu = CallStore.menu == "camera" ? "" : "camera";
-                }
+                accessible-label: @tr("Camera options");
+                clicked => { CallStore.menu = CallStore.menu == "camera" ? "" : "camera"; }
             }
         }
         HorizontalLayout {
             Button { c: root.c; variant: ButtonVariant.call;
                 icon: CallStore.muted ? @image-url("../icons/mic-off.svg") : @image-url("../icons/mic.svg");
-                label: CallStore.muted ? "Unmute" : "Mute";
+                label: CallStore.muted ? @tr("Unmute") : @tr("Mute");
                 checkable: true;
                 active: CallStore.muted;
                 clicked => { CallStore.command("mute", ""); }
             }
-            Button { c: root.c; variant: ButtonVariant.call;
+            mic-chev := Button { c: root.c; variant: ButtonVariant.call;
                 width: 22px;
                 icon: @image-url("../icons/chevron-down.svg");
                 label: "";
-                tip: "Microphone and speaker";
+                tip: @tr("Microphone and speaker");
                 active: CallStore.menu == "devices";
-                accessible-label: "Audio devices";
-                clicked => {
-                    root.mic-x = self.absolute-position.x - root.absolute-position.x;
-                    CallStore.menu = CallStore.menu == "devices" ? "" : "devices";
-                }
+                accessible-label: @tr("Audio devices");
+                clicked => { CallStore.menu = CallStore.menu == "devices" ? "" : "devices"; }
             }
         }
         HorizontalLayout {
             Button { c: root.c; variant: ButtonVariant.call;
                 icon: @image-url("../icons/screen-share.svg");
-                label: CallStore.sharing ? "Stop sharing" : "Share";
+                label: CallStore.sharing ? @tr("Stop sharing") : @tr("Share");
                 checkable: true;
                 active: CallStore.sharing;
                 enabled: CallStore.can-share || CallStore.sharing;
                 tip: CallStore.can-share || CallStore.sharing ? ""
-                    : CallStore.kind == "meeting" ? "Sharing isn't available in meetings yet" : "Screen sharing isn't available in this call";
+                    : CallStore.kind == "meeting" ? @tr("Sharing isn't available in meetings yet") : @tr("Screen sharing isn't available in this call");
                 clicked => {
                     // Not sharing: the picker opens (Screen, Window, how to send); sharing: stop.
                     if CallStore.sharing {
@@ -252,18 +251,18 @@ export component TopBar inherits Rectangle {
                 width: 22px;
                 icon: @image-url("../icons/chevron-down.svg");
                 label: "";
-                tip: "Sharing options";
+                tip: @tr("Sharing options");
                 active: CallStore.menu == "share";
-                accessible-label: "Sharing options";
+                accessible-label: @tr("Sharing options");
                 clicked => { CallStore.menu = CallStore.menu == "share" ? "" : "share"; }
             }
         }
         HorizontalLayout {
             Button { c: root.c; variant: ButtonVariant.call;
                 icon: @image-url("../icons/call-end.svg");
-                label: "Leave";
+                label: @tr("Leave");
                 danger: true;
-                clicked => { CallStore.command("leave", ""); }
+                clicked => { CallStore.leave(); }
             }
             // An organizer may also end the meeting for everyone (the Leave menu).
             if CallStore.can-organize: Button { c: root.c; variant: ButtonVariant.call;
@@ -271,9 +270,9 @@ export component TopBar inherits Rectangle {
                 icon: @image-url("../icons/chevron-down.svg");
                 label: "";
                 danger: true;
-                tip: "Leave or end the meeting";
+                tip: @tr("Leave or end the meeting");
                 active: CallStore.menu == "leave";
-                accessible-label: "Leave options";
+                accessible-label: @tr("Leave options");
                 clicked => { CallStore.menu = CallStore.menu == "leave" ? "" : "leave"; }
             }
         }
@@ -294,24 +293,24 @@ export component LeaveMenu inherits Rectangle {
     drop-shadow-blur: 12px;
     drop-shadow-color: Fixed.black-80;
     accessible-role: list;
-    accessible-label: "Leave options";
+    accessible-label: @tr("Leave options");
     card := VerticalLayout {
         padding: 6px;
         spacing: 2px;
         if !root.confirm: MenuItem { c: root.c; variant: MenuItemVariant.share;
-            label: "Leave";
+            label: @tr("Leave");
             clicked => {
                 CallStore.menu = "";
-                CallStore.command("leave", "");
+                CallStore.leave();
             }
         }
         if !root.confirm: MenuItem { c: root.c; variant: MenuItemVariant.share;
-            label: "End meeting";
+            label: @tr("End meeting");
             danger: true;
             clicked => { root.confirm = true; }
         }
         if root.confirm: Text {
-            text: "End the meeting for everyone? Everyone in it will be removed.";
+            text: @tr("End the meeting for everyone? Everyone in it will be removed.");
             color: root.c.fg;
             font-size: 12px * Theme.font-scale;
             wrap: word-wrap;
@@ -319,7 +318,7 @@ export component LeaveMenu inherits Rectangle {
             accessible-label: self.text;
         }
         if root.confirm: MenuItem { c: root.c; variant: MenuItemVariant.share;
-            label: "End meeting for everyone";
+            label: @tr("End meeting for everyone");
             danger: true;
             clicked => {
                 CallStore.menu = "";
@@ -327,7 +326,55 @@ export component LeaveMenu inherits Rectangle {
             }
         }
         if root.confirm: MenuItem { c: root.c; variant: MenuItemVariant.share;
-            label: "Cancel";
+            label: @tr("Cancel");
+            clicked => { CallStore.menu = ""; }
+        }
+    }
+}
+
+// "Ask me to confirm when I leave a meeting" (Settings > General > Meetings): Leave in a meeting
+// opens this card first (`CallStore.leave()`); Leave leaves, Cancel or Esc keeps the meeting.
+export component LeaveConfirm inherits Rectangle {
+    in property <Tokens> c: Theme.call;
+    width: 260px;
+    height: card.preferred-height;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: root.c.border;
+    background: root.c.surface;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: Fixed.black-80;
+    accessible-role: list;
+    accessible-label: @tr("Leave the meeting?");
+    card := VerticalLayout {
+        padding: 6px;
+        spacing: 2px;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 4px;
+            padding-bottom: 4px;
+            Text {
+                text: @tr("Leave the meeting?");
+                color: root.c.fg;
+                font-size: 13px * Theme.font-scale;
+                font-weight: 600;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.start-align;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+        yes := MenuItem { c: root.c; variant: MenuItemVariant.share;
+            label: @tr("Leave");
+            danger: true;
+            clicked => {
+                CallStore.menu = "";
+                CallStore.command("leave", "");
+            }
+        }
+        no := MenuItem { c: root.c; variant: MenuItemVariant.share;
+            label: @tr("Cancel");
             clicked => { CallStore.menu = ""; }
         }
     }
@@ -347,29 +394,35 @@ export component SharePicker inherits Rectangle {
     drop-shadow-blur: 12px;
     drop-shadow-color: Fixed.black-80;
     accessible-role: list;
-    accessible-label: "Share";
+    accessible-label: @tr("Share");
     pure function arg(source: string) -> string {
         return CallStore.share-motion ? source + " motion" : source;
     }
     card := VerticalLayout {
         padding: 6px;
         spacing: 2px;
-        Text {
-            text: "Share";
-            color: root.c.fg-subtle;
-            font-size: 12px * Theme.font-scale;
-            height: 24px;
-            vertical-alignment: center;
+        // Lined up with the items' labels.
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            Text {
+                text: @tr("Share");
+                color: root.c.fg-subtle;
+                font-size: 12px * Theme.font-scale;
+                height: 24px;
+                vertical-alignment: center;
+                horizontal-alignment: Theme.start-align;
+            }
         }
         MenuItem { c: root.c; variant: MenuItemVariant.share;
-            label: "Screen";
+            label: @tr("Screen");
             clicked => {
                 CallStore.command("share", root.arg("screen"));
                 CallStore.menu = "";
             }
         }
         MenuItem { c: root.c; variant: MenuItemVariant.share;
-            label: "Window";
+            label: @tr("Window");
             clicked => {
                 CallStore.command("share", root.arg("window"));
                 CallStore.menu = "";
@@ -378,14 +431,14 @@ export component SharePicker inherits Rectangle {
         // The options below are kept for the next start. "Include computer sound" is also in the
         // Sharing options menu (ShareMenu) while we share; it is sent only while sharing.
         MenuItem { c: root.c; variant: MenuItemVariant.list;
-            label: "Include computer sound";
+            label: @tr("Include computer sound");
             checked: CallStore.computer-sound;
             enabled: CallStore.computer-sound-supported;
-            note: CallStore.computer-sound-supported ? "" : "Not available on this system yet (Linux only)";
+            note: CallStore.computer-sound-supported ? "" : @tr("Not available on this system yet (Linux only)");
             clicked => { CallStore.command("computer-sound", CallStore.computer-sound ? "off" : "on"); }
         }
         MenuItem { c: root.c; variant: MenuItemVariant.list;
-            label: "Optimize for motion and video";
+            label: @tr("Optimize for motion and video");
             checked: CallStore.share-motion;
             clicked => { CallStore.share-motion = !CallStore.share-motion; }
         }
@@ -405,27 +458,27 @@ export component ShareMenu inherits Rectangle {
     drop-shadow-blur: 12px;
     drop-shadow-color: Fixed.black-80;
     accessible-role: list;
-    accessible-label: "Sharing options";
+    accessible-label: @tr("Sharing options");
     card := VerticalLayout {
         padding: 6px;
         spacing: 2px;
         // Checked and greyed as the parity rows are; the note says why it is off.
         MenuItem { c: root.c; variant: MenuItemVariant.parity;
-            label: "Include computer sound";
+            label: @tr("Include computer sound");
             checked: CallStore.computer-sound;
             enabled: CallStore.computer-sound-supported;
-            note: CallStore.computer-sound-supported ? "" : "Not available on this system yet (Linux only)";
+            note: CallStore.computer-sound-supported ? "" : @tr("Not available on this system yet (Linux only)");
             clicked => { CallStore.command("computer-sound", CallStore.computer-sound ? "off" : "on"); }
         }
         if CallStore.control-mode == "controlled": MenuItem { c: root.c; variant: MenuItemVariant.share;
-            label: "Take back control";
+            label: @tr("Take back control");
             clicked => {
                 CallStore.command("control-take-back", "");
                 CallStore.menu = "";
             }
         }
         if CallStore.remote-control: Text {
-            text: "Give control";
+            text: @tr("Give control");
             color: root.c.fg-subtle;
             font-size: 12px * Theme.font-scale;
             height: 24px;
@@ -443,6 +496,8 @@ export component ShareMenu inherits Rectangle {
     }
 }
 
+// A bar under the top bar: the message (two lines at most, then "…") and its Dismiss. Every call
+// banner shares this frame: 40px at least, the text at the start edge, the buttons centred.
 export component Banner inherits Rectangle {
     in property <Tokens> c: Theme.call;
     in property <string> message;
@@ -450,27 +505,35 @@ export component Banner inherits Rectangle {
     in property <bool> dismissable;
     // What Dismiss sends, and its name for screen readers.
     in property <string> dismiss: "dismiss-error";
-    in property <string> dismiss-label: "Dismiss";
-    height: 36px;
+    in property <string> dismiss-label: @tr("Dismiss");
+    height: max(40px, row.preferred-height);
     background: root.tone;
     accessible-role: text;
     accessible-label: root.message;
-    HorizontalLayout {
+    row := HorizontalLayout {
         padding-left: 14px;
         padding-right: 8px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 8px;
         Text {
             text: root.message;
             color: Fixed.white;
             font-size: 13px * Theme.font-scale;
             vertical-alignment: center;
+            horizontal-alignment: Theme.start-align;
+            wrap: word-wrap;
             overflow: elide;
+            max-height: 2 * 18px * Theme.font-scale;
             horizontal-stretch: 1;
         }
-        if root.dismissable: Button { c: root.c; variant: ButtonVariant.action;
-            label: "Dismiss";
-            accessible-label: root.dismiss-label;
-            y: 1px;
-            clicked => { CallStore.command(root.dismiss, ""); }
+        if root.dismissable: VerticalLayout {
+            alignment: center;
+            Button { c: root.c; variant: ButtonVariant.solid; base-width: 72px;
+                label: @tr("Dismiss");
+                accessible-label: root.dismiss-label;
+                clicked => { CallStore.command(root.dismiss, ""); }
+            }
         }
     }
 }
@@ -479,8 +542,8 @@ export component Banner inherits Rectangle {
 export component ControlBanner inherits Rectangle {
     in property <Tokens> c: Theme.call;
     property <string> mode: CallStore.control-mode;
-    property <string> who: CallStore.control-name != "" ? CallStore.control-name : "Someone";
-    height: 40px;
+    property <string> who: CallStore.control-name != "" ? CallStore.control-name : @tr("Someone");
+    height: max(40px, row.preferred-height);
     background: mode == "incoming" ? Fixed.call-banner-info : mode == "requested" ? Fixed.call-banner-info : Fixed.call-banner-warn;
     accessible-role: text;
     accessible-label: msg.text;
@@ -495,9 +558,11 @@ export component ControlBanner inherits Rectangle {
             reject
         }
     }
-    HorizontalLayout {
+    row := HorizontalLayout {
         padding-left: 14px;
         padding-right: 8px;
+        padding-top: 7px;
+        padding-bottom: 7px;
         spacing: 8px;
         msg := Text {
             text: root.mode == "controlled" ? @tr("{} is controlling your screen", root.who)
@@ -507,35 +572,48 @@ export component ControlBanner inherits Rectangle {
             color: Fixed.white;
             font-size: 13px * Theme.font-scale;
             vertical-alignment: center;
+            horizontal-alignment: Theme.start-align;
+            wrap: word-wrap;
             overflow: elide;
+            max-height: 2 * 18px * Theme.font-scale;
             horizontal-stretch: 1;
         }
-        if root.mode == "controlled": Button { c: root.c; variant: ButtonVariant.action;
-            label: "Take back";
-            primary: true;
-            y: 3px;
-            clicked => { CallStore.command("control-take-back", ""); }
+        if root.mode == "controlled": VerticalLayout {
+            alignment: center;
+            Button { c: root.c; variant: ButtonVariant.solid; base-width: 64px;
+                label: @tr("Take back");
+                primary: true;
+                clicked => { CallStore.command("control-take-back", ""); }
+            }
         }
-        if root.mode == "controlling": Button { c: root.c; variant: ButtonVariant.action;
-            label: "Release";
-            y: 3px;
-            clicked => { CallStore.command("control-release", ""); }
+        if root.mode == "controlling": VerticalLayout {
+            alignment: center;
+            Button { c: root.c; variant: ButtonVariant.solid; base-width: 64px;
+                label: @tr("Release");
+                clicked => { CallStore.command("control-release", ""); }
+            }
         }
-        if root.mode == "requested": Button { c: root.c; variant: ButtonVariant.action;
-            label: "Cancel request";
-            y: 3px;
-            clicked => { CallStore.command("control-release", ""); }
+        if root.mode == "requested": VerticalLayout {
+            alignment: center;
+            Button { c: root.c; variant: ButtonVariant.solid; base-width: 64px;
+                label: @tr("Cancel request");
+                clicked => { CallStore.command("control-release", ""); }
+            }
         }
-        if root.mode == "incoming": Button { c: root.c; variant: ButtonVariant.action;
-            label: "Allow";
-            primary: true;
-            y: 3px;
-            clicked => { CallStore.command("control-allow", ""); }
+        if root.mode == "incoming": VerticalLayout {
+            alignment: center;
+            Button { c: root.c; variant: ButtonVariant.solid; base-width: 64px;
+                label: @tr("Allow");
+                primary: true;
+                clicked => { CallStore.command("control-allow", ""); }
+            }
         }
-        if root.mode == "incoming": Button { c: root.c; variant: ButtonVariant.action;
-            label: "Deny";
-            y: 3px;
-            clicked => { CallStore.command("control-deny", ""); }
+        if root.mode == "incoming": VerticalLayout {
+            alignment: center;
+            Button { c: root.c; variant: ButtonVariant.solid; base-width: 64px;
+                label: @tr("Deny");
+                clicked => { CallStore.command("control-deny", ""); }
+            }
         }
     }
 }

@@ -12,6 +12,12 @@
 //! `config.json` before the loop quits, so a start without the argument agrees with it. A Teams
 //! link to open there (a click on a notification of another account) goes last, as a link given
 //! on the command line: the new process opens it once it is up.
+//!
+//! "Open in new window" ([`open_window`]) starts another process at once, with
+//! `--account <label>[@<tenant>] --window`: that process runs the account in a window of its own
+//! (`session::set_window_account`) and leaves the config's active account, the main window's, as
+//! it is. Each account has its own instance lock (`instance::account_dir`), so there is one window
+//! per account and a second launch for it brings that window forward (docs/accounts/orgs.md).
 
 use std::ffi::OsString;
 use std::io;
@@ -23,6 +29,9 @@ use std::sync::Mutex;
 pub const ACCOUNT_FLAG: &str = "--account";
 /// The flag that keeps the window in the tray at start.
 const HIDDEN_FLAG: &str = "--hidden";
+/// With [`ACCOUNT_FLAG`]: the account runs in a window of its own and the config's active
+/// account is left alone.
+pub const WINDOW_FLAG: &str = "--window";
 /// Variables that open a chat at start. A chat id belongs to one account, so the new process
 /// must not inherit it.
 const OPEN_VARS: [&str; 2] = ["IRONTEAMS_OPEN", "KELMA_OPEN"];
@@ -38,6 +47,9 @@ pub struct Relaunch {
     pub account: Option<String>,
     /// A Teams link (`msteams:/l/...`) the new process opens once it is up, `None` for none.
     pub open: Option<String>,
+    /// The new process is a window of its own for `account` (`--window`): the config's active
+    /// account stays the main window's.
+    pub window: bool,
 }
 
 static RELAUNCH: Mutex<Option<Relaunch>> = Mutex::new(None);
@@ -97,6 +109,9 @@ pub fn command(
     if let Some(account) = &request.account {
         flags.push(ACCOUNT_FLAG.into());
         flags.push(account.into());
+        if request.window {
+            flags.push(WINDOW_FLAG.into());
+        }
     }
     if let Some(link) = &request.open {
         flags.push(link.into());
@@ -136,6 +151,26 @@ pub fn run_if_requested(data_dir: Option<&Path>, instance: Option<crate::instanc
         cmd.stdin(Stdio::null());
         cmd.spawn().map(drop)
     });
+}
+
+/// "Open in new window": starts IronTeams now for `account` (`label[@tenant]`) in a window of its
+/// own, with the same program a relaunch uses (the AppImage, the `.app` bundle, the executable).
+/// This process goes on.
+pub fn open_window(account: &str) -> io::Result<()> {
+    let exe = std::env::current_exe()?;
+    let bundle = if cfg!(target_os = "macos") {
+        bundle_of(&exe)
+    } else {
+        None
+    };
+    let request = Relaunch {
+        account: Some(account.to_owned()),
+        window: true,
+        ..Relaunch::default()
+    };
+    let mut cmd = command(std::env::var_os("APPIMAGE"), exe, &request, bundle);
+    cmd.stdin(Stdio::null());
+    cmd.spawn().map(drop)
 }
 
 /// [`run_if_requested`] with the request and the spawner given, so tests need no process.
@@ -213,6 +248,26 @@ pub fn account_from_args(args: &[String]) -> Option<AccountArg> {
     found
 }
 
+/// Whether `args` ask for a window of its own (`--window`, with an `--account`).
+pub fn window_from_args(args: &[String]) -> bool {
+    args.iter().any(|a| a == WINDOW_FLAG) && account_from_args(args).is_some()
+}
+
+/// The account this start runs, for its instance lock: the one `--account` names when the config
+/// has it and it is usable, else the config's active one (`None` when there is no config yet:
+/// the first start, which signs in as `default`). Reads the config without writing it.
+pub fn start_label(paths: &session::Paths, args: &[String]) -> String {
+    let disk = paths.config_on_disk();
+    let named = account_from_args(args).map(|a| a.label).filter(|l| {
+        disk.as_ref()
+            .and_then(|c| c.account_by_label(l))
+            .is_some_and(session::Account::is_usable)
+    });
+    named
+        .or_else(|| disk.map(|c| c.account))
+        .unwrap_or_else(|| "default".into())
+}
+
 /// What applying an `--account` argument to the config did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Applied {
@@ -249,11 +304,18 @@ pub fn apply_account_arg(cfg: &mut session::Config, arg: &AccountArg) -> Applied
 
 /// Applies the `--account` argument in `args` to the config on disk, before anything reads it
 /// to sign in. Logs which source chose the account.
+///
+/// With `--window` the account runs in a window of its own: it becomes this process's account
+/// (`session::set_window_account`) and only its organization is written; the config's active
+/// account stays the main window's.
 pub fn apply_args(paths: &session::Paths, args: &[String]) {
     let Some(arg) = account_from_args(args) else {
         tracing::info!("start: account from config");
         return;
     };
+    if window_from_args(args) && !apply_window_arg(paths, &arg) {
+        return;
+    }
     let mut outcome = None;
     if let Err(e) = paths.update_config(|c| {
         outcome = Some(apply_account_arg(c, &arg));
@@ -273,6 +335,24 @@ pub fn apply_args(paths: &session::Paths, args: &[String]) {
     }
 }
 
+/// `--window`: makes `arg`'s account this process's own, when the config has it and it is
+/// usable. False (and nothing set) otherwise: the start then runs the config's account.
+fn apply_window_arg(paths: &session::Paths, arg: &AccountArg) -> bool {
+    let usable = paths.config_on_disk().is_some_and(|c| {
+        c.account_by_label(&arg.label)
+            .is_some_and(session::Account::is_usable)
+    });
+    if !usable {
+        tracing::warn!(account = %arg, "start: window account unknown, account from config");
+        return false;
+    }
+    if !session::set_window_account(&arg.label) {
+        tracing::warn!(account = %arg, "start: the window account was already set");
+    }
+    tracing::info!(account = %arg, "start: a window of its own for the account");
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,6 +368,7 @@ mod tests {
 
     fn req(hidden: bool, account: Option<&str>) -> Relaunch {
         Relaunch {
+            window: false,
             hidden,
             account: account.map(str::to_owned),
             open: None,
@@ -339,6 +420,55 @@ mod tests {
             "an empty $APPIMAGE is unset"
         );
         assert!(args_of(&c).is_empty());
+    }
+
+    #[test]
+    fn a_window_of_its_own_passes_the_window_flag_after_the_account() {
+        let exe = PathBuf::from("/usr/bin/ironteams");
+        let r = Relaunch {
+            window: true,
+            ..req(false, Some("home@guest-1"))
+        };
+        let c = command(None, exe.clone(), &r, None);
+        assert_eq!(args_of(&c), ["--account", "home@guest-1", "--window"]);
+        // Without an account there is no window of its own.
+        let r = Relaunch {
+            window: true,
+            ..req(false, None)
+        };
+        assert!(args_of(&command(None, exe, &r, None)).is_empty());
+        // And the new process reads it back.
+        let args: Vec<String> = ["--account", "home@guest-1", "--window"]
+            .map(String::from)
+            .into();
+        assert!(window_from_args(&args));
+        assert_eq!(account_from_args(&args), AccountArg::parse("home@guest-1"));
+        assert!(!window_from_args(&["--window".to_string()]));
+        assert!(!window_from_args(&["--account".to_string(), "x".into()]));
+    }
+
+    #[test]
+    fn the_start_label_is_the_named_account_when_the_config_has_it() {
+        let dir = temp_dir("start-label");
+        let paths = session::Paths {
+            config_dir: dir.join("config"),
+            data_dir: dir.join("data"),
+            cache_dir: dir.join("cache"),
+        };
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // No config yet: the first start's `default`, and nothing is written.
+        assert_eq!(start_label(&paths, &a(&[])), "default");
+        assert!(!dir.join("config").join("config.json").exists());
+        paths
+            .update_config_as(None, |c| c.add_account("second").map(drop))
+            .unwrap();
+        assert_eq!(start_label(&paths, &a(&[])), "default");
+        assert_eq!(
+            start_label(&paths, &a(&["--account", "second@t", "--window"])),
+            "second"
+        );
+        assert_eq!(start_label(&paths, &a(&["--account=gone"])), "default");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

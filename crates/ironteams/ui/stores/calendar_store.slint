@@ -222,6 +222,8 @@ export global CalForm {
     in property <bool> editing;
     in property <bool> channel-mode;
     in property <string> error;
+    // The part of the form `error` is about (src/ui/cal/form.rs `error_field`): it shows there.
+    in property <string> error-field;
     in-out property <string> subject;
     in-out property <string> start-date;
     in-out property <string> start-time;

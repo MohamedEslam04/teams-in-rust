@@ -1,6 +1,7 @@
 // The call stage: the video tiles and their menu, the shared content, the gallery pager and the
 // view menu.
 import { Theme } from "../tokens/theme.slint";
+import { Motion } from "../tokens/motion.slint";
 import { Icon } from "../atoms/widgets.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { CallStore, CallPerson } from "../stores/call_store.slint";
@@ -58,127 +59,14 @@ export component Tile inherits Rectangle {
     // The floating call's tiles (no menu) open none.
     property <bool> card-enabled: root.menu-enabled && root.p.id != "" && !root.p.id.starts-with("28:");
     border-radius: 8px;
-    clip: true;
-    background: root.c.surface;
-    // Under everything: tells whether the pointer is over the tile, and takes a click on it.
-    hover := TouchArea {
-        enabled: root.menu-enabled;
-        mouse-cursor: root.card-enabled ? pointer : default;
-        clicked => { root.open-card(self.mouse-x, self.mouse-y); }
-    }
-    if root.self-view || root.gallery || root.remote: FitImage {
-        source: root.self-view ? CallStore.self-view
-            : root.gallery ? CallStore.slot-videos[root.p.gallery-slot - 1].frame
-            : CallStore.remote-video;
-        width: root.width;
-        height: root.height;
-        // Only the self-view fills its tile; the remote camera and gallery slots letterbox, so a
-        // 4:3 or portrait camera is never cropped.
-        cover: root.self-view;
-        label: root.self-view ? "Your video" : root.p.name + "'s video";
-    }
-    if !root.self-view && !root.gallery && !root.remote: Avatar {
-        c: root.c;
-        initials: root.p.initials;
-        img: root.p.photo;
-        has-img: root.p.has-photo;
-        size: min(root.avatar-size, root.height * 0.5);
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-    }
-    // Someone on hold (in another meeting or call) is dimmed; the pill says "On hold".
-    if root.p.held: Rectangle {
-        background: root.c.surface.with-alpha(0.55);
-    }
-    // The name in a dark pill at the bottom left: the name, then on hold, pinned, muted, then the raised hand.
-    pill := Rectangle {
-        x: 8px;
-        y: root.height - self.height - 8px;
-        height: 24px;
-        width: max(0px, min(row.preferred-width, root.width - 16px));
-        border-radius: 4px;
-        background: Fixed.black-99;
-        row := HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 8px;
-            spacing: 6px;
-            Text {
-                text: CallStore.tagged-name(root.p) + (root.p.me ? " (You)" : "");
-                color: root.c.fg;
-                font-size: 12px * Theme.font-scale;
-                overflow: elide;
-                vertical-alignment: center;
-            }
-            if root.p.held: Text {
-                text: @tr("On hold");
-                color: root.c.fg-subtle;
-                font-size: 12px * Theme.font-scale;
-                vertical-alignment: center;
-            }
-            if root.pinned: Rectangle {
-                width: 16px;
-                accessible-role: image;
-                accessible-label: @tr("Pinned");
-                Icon {
-                    c: root.c;
-                    source: @image-url("../icons/pin.svg");
-                    tint: root.c.fg;
-                    width: 16px;
-                    height: 16px;
-                    y: (parent.height - self.height) / 2;
-                }
-            }
-            if root.p.muted && !root.p.held: Rectangle {
-                width: 16px;
-                Icon {
-                    c: root.c;
-                    source: @image-url("../icons/mic-off.svg");
-                    width: 16px;
-                    height: 16px;
-                    y: (parent.height - self.height) / 2;
-                }
-            }
-            if root.p.hand: Rectangle {
-                width: 16px;
-                Icon {
-                    c: root.c;
-                    source: @image-url("../icons/hand.svg");
-                    tint: root.c.accent;
-                    width: 16px;
-                    height: 16px;
-                    y: (parent.height - self.height) / 2;
-                }
-            }
-        }
-    }
-    // "…" right after the pill, while the pointer is over the tile. Always there for the screen
-    // reader, which has no hover.
-    more := Rectangle {
-        visible: root.menu-enabled;
-        x: min(pill.x + pill.width + 4px, root.width - self.width - 8px);
-        y: pill.y;
-        width: 24px;
-        height: 24px;
-        border-radius: 4px;
-        background: more-touch.has-hover ? Fixed.black-cc : Fixed.black-99;
-        opacity: hover.has-hover || more-touch.has-hover ? 1 : 0;
-        accessible-role: button;
-        accessible-label: @tr("More options for {}", root.p.name);
-        accessible-action-default => { root.open-more(); }
-        Icon {
-            c: root.c;
-            source: @image-url("../icons/more.svg");
-            tint: root.c.fg;
-            width: 16px;
-            height: 16px;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-        }
-        more-touch := TouchArea {
-            enabled: root.menu-enabled;
-            mouse-cursor: pointer;
-            clicked => { root.open-more(); }
-        }
+    // The tile's colour (the floating call's tiles are on the window colour).
+    in property <brush> fill: root.c.surface;
+    // A tile fades in (250 ms) when someone joins or a page of the gallery opens.
+    property <bool> shown: Theme.reduced-motion;
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
     }
     // The card opens next to the click (the whole tile is large in the speaker view).
     function open-card(x: length, y: length) {
@@ -189,27 +77,160 @@ export component Tile inherits Rectangle {
     function open-more() {
         root.more-clicked(root.p, more.absolute-position.x, more.absolute-position.y);
     }
-    // Their live reaction, in the corner while it floats.
-    if root.p.reaction != "": Text {
-        x: root.width - self.width - 8px;
-        y: 6px;
-        width: 36px;
-        height: 36px;
-        text: root.p.reaction;
-        font-size: 26px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        accessible-role: text;
-        accessible-label: root.p.name + "'s reaction: " + root.p.reaction-name;
-    }
-    // Speaking: the accent outline, as Teams draws it; a raised hand also shows it. A last child,
-    // so it draws over the video too.
-    Rectangle {
-        width: root.width;
-        height: root.height;
+    // The look is on this child, not the root: a root with an opacity makes Slint copy the
+    // whole tile into every stage instead of sharing one (ui/README.md, "Shared components").
+    body := Rectangle {
         border-radius: root.border-radius;
-        border-width: root.p.speaking || root.p.hand ? 2px : 0px;
-        border-color: root.c.accent;
+        clip: true;
+        background: root.fill;
+        opacity: root.shown ? 1.0 : 0.0;
+        animate opacity { duration: Motion.enter; easing: ease-out-quart; }
+        // Under everything: tells whether the pointer is over the tile, and takes a click on it.
+        hover := TouchArea {
+            enabled: root.menu-enabled;
+            mouse-cursor: root.card-enabled ? pointer : default;
+            clicked => { root.open-card(self.mouse-x, self.mouse-y); }
+        }
+        if root.self-view || root.gallery || root.remote: FitImage {
+            source: root.self-view ? CallStore.self-view
+                : root.gallery ? CallStore.slot-videos[root.p.gallery-slot - 1].frame
+                : CallStore.remote-video;
+            width: root.width;
+            height: root.height;
+            // Only the self-view fills its tile; the remote camera and gallery slots letterbox, so a
+            // 4:3 or portrait camera is never cropped.
+            cover: root.self-view;
+            label: root.self-view ? @tr("Your video") : @tr("{}'s video", root.p.name);
+        }
+        if !root.self-view && !root.gallery && !root.remote: Avatar {
+            c: root.c;
+            initials: root.p.initials;
+            img: root.p.photo;
+            has-img: root.p.has-photo;
+            // Sized and centred in the room above the name pill, so a short tile (a filmstrip, the
+            // gallery beside a panel) never has the pill over the avatar.
+            size: max(24px, min(root.avatar-size, min(root.width * 0.5, root.height - 48px)));
+            x: (root.width - self.width) / 2;
+            y: max(4px, (root.height - 40px - self.height) / 2 + 4px);
+        }
+        // Someone on hold (in another meeting or call) is dimmed; the pill says "On hold".
+        if root.p.held: Rectangle {
+            background: root.c.surface.with-alpha(0.55);
+        }
+        // The name in a dark pill at the bottom left: the name, then on hold, pinned, muted, then the raised hand.
+        pill := Rectangle {
+            x: 8px;
+            y: root.height - self.height - 8px;
+            height: 24px;
+            width: max(0px, min(row.preferred-width, root.width - 16px));
+            border-radius: 4px;
+            background: Fixed.black-99;
+            row := HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 6px;
+                Text {
+                    text: root.p.me ? @tr("{} (You)", CallStore.tagged-name(root.p)) : CallStore.tagged-name(root.p);
+                    color: root.c.fg;
+                    font-size: 12px * Theme.font-scale;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                if root.p.held: Text {
+                    text: @tr("On hold");
+                    color: root.c.fg-subtle;
+                    font-size: 12px * Theme.font-scale;
+                    vertical-alignment: center;
+                }
+                if root.pinned: Rectangle {
+                    width: 16px;
+                    accessible-role: image;
+                    accessible-label: @tr("Pinned");
+                    Icon {
+                        c: root.c;
+                        source: @image-url("../icons/pin.svg");
+                        tint: root.c.fg;
+                        width: 16px;
+                        height: 16px;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                if root.p.muted && !root.p.held: Rectangle {
+                    width: 16px;
+                    Icon {
+                        c: root.c;
+                        source: @image-url("../icons/mic-off.svg");
+                        width: 16px;
+                        height: 16px;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                if root.p.hand: Rectangle {
+                    width: 16px;
+                    Icon {
+                        c: root.c;
+                        source: @image-url("../icons/hand.svg");
+                        tint: root.c.accent;
+                        width: 16px;
+                        height: 16px;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+            }
+        }
+        // "…" right after the pill, while the pointer is over the tile. Always there for the screen
+        // reader, which has no hover.
+        more := Rectangle {
+            visible: root.menu-enabled;
+            x: min(pill.x + pill.width + 4px, root.width - self.width - 8px);
+            y: pill.y;
+            width: 24px;
+            height: 24px;
+            border-radius: 4px;
+            background: more-touch.has-hover ? Fixed.black-cc : Fixed.black-99;
+            opacity: hover.has-hover || more-touch.has-hover ? 1 : 0;
+            accessible-role: button;
+            accessible-label: @tr("More options for {}", root.p.name);
+            accessible-action-default => { root.open-more(); }
+            Icon {
+                c: root.c;
+                source: @image-url("../icons/more.svg");
+                tint: root.c.fg;
+                width: 16px;
+                height: 16px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+            more-touch := TouchArea {
+                enabled: root.menu-enabled;
+                mouse-cursor: pointer;
+                clicked => { root.open-more(); }
+            }
+        }
+        // Their live reaction, in the corner while it floats.
+        if root.p.reaction != "": Text {
+            x: root.width - self.width - 8px;
+            y: 6px;
+            width: 36px;
+            height: 36px;
+            text: root.p.reaction;
+            font-size: 26px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: text;
+            accessible-label: @tr("{}'s reaction: {}", root.p.name, root.p.reaction-name);
+        }
+        // Speaking: the accent outline, as Teams draws it; a raised hand also shows it. A last child,
+        // so it draws over the video too.
+        Rectangle {
+            width: root.width;
+            height: root.height;
+            border-radius: root.border-radius;
+            // The outline glows in and out (300 ms) as the person starts and stops speaking.
+            border-width: 2px;
+            border-color: root.p.speaking || root.p.hand ? root.c.accent : root.c.accent.transparentize(1);
+            animate border-color { duration: Motion.emphasis; easing: ease-out; }
+        }
     }
 }
 
@@ -482,14 +503,14 @@ export component ZoomImage inherits Rectangle {
         border-width: 1px;
         border-color: root.c.border;
         accessible-role: list;
-        accessible-label: "Zoom";
+        accessible-label: @tr("Zoom");
         tools := HorizontalLayout {
             padding: 4px;
             spacing: 2px;
             PagerArrow {
                 c: root.c;
                 icon: @image-url("../icons/minus.svg");
-                label: "Zoom out";
+                label: @tr("Zoom out");
                 enabled: root.zoomed;
                 clicked => { root.view = ShareViewApi.step(root.view, -1, root.width, root.height); }
             }
@@ -501,7 +522,7 @@ export component ZoomImage inherits Rectangle {
                 background: fit-touch.has-hover && root.zoomed ? root.c.surface-hover : transparent;
                 opacity: root.zoomed ? 1 : 0.6;
                 accessible-role: button;
-                accessible-label: "Fit to window";
+                accessible-label: @tr("Fit to window");
                 accessible-description: "" + Math.round(root.view.zoom * 100) + "%";
                 accessible-enabled: root.zoomed;
                 accessible-action-default => {
@@ -526,13 +547,13 @@ export component ZoomImage inherits Rectangle {
             PagerArrow {
                 c: root.c;
                 icon: @image-url("../icons/plus.svg");
-                label: "Zoom in";
+                label: @tr("Zoom in");
                 clicked => { root.view = ShareViewApi.step(root.view, 1, root.width, root.height); }
             }
             if root.can-pop-out: PagerArrow {
                 c: root.c;
                 icon: @image-url("../icons/open.svg");
-                label: "Pop out";
+                label: @tr("Pop out");
                 clicked => { root.pop-out(); }
             }
         }
@@ -544,7 +565,7 @@ export component ZoomImage inherits Rectangle {
 component ContentStage inherits Rectangle {
     in property <Tokens> c: Theme.call;
     property <string> who: CallStore.presenter != "" ? CallStore.presenter
-        : CallStore.kind == "direct" ? CallStore.title : "Someone";
+        : CallStore.kind == "direct" ? CallStore.title : @tr("Someone");
     property <bool> controlling: CallStore.control-mode == "controlling";
     VerticalLayout {
         padding: 16px;
@@ -580,7 +601,7 @@ component ContentStage inherits Rectangle {
                 visible: CallStore.has-content && root.controlling;
             }
             if !CallStore.has-content: Text {
-                text: "Waiting for the shared screen…";
+                text: @tr("Waiting for the shared screen…");
                 color: root.c.fg-muted;
                 font-size: 14px * Theme.font-scale;
             }
@@ -599,7 +620,7 @@ component ContentStage inherits Rectangle {
                         if e.text == "M" || e.text == "m" { CallStore.command("mute", ""); return accept; }
                         if (e.text == "O" || e.text == "o") { if CallStore.can-camera || CallStore.camera { CallStore.command("camera", ""); } return accept; }
                         if e.text == "K" || e.text == "k" { CallStore.command("hand", ""); return accept; }
-                        if e.text == "H" || e.text == "h" || e.text == "B" || e.text == "b" { CallStore.command("leave", ""); return accept; }
+                        if e.text == "H" || e.text == "h" || e.text == "B" || e.text == "b" { CallStore.leave(); return accept; }
                         if (e.text == "E" || e.text == "e") { if CallStore.can-share || CallStore.sharing { CallStore.command("share", CallStore.share-arg()); } return accept; }
                     }
                     CallStore.command("control-input", "key-down " + e.text);
@@ -653,15 +674,15 @@ component ContentStage inherits Rectangle {
             }
             // Remote control (on by default): ask the presenter, or give it back.
             if CallStore.remote-control && CallStore.presenter != "" && CallStore.control-mode == "": Button { c: root.c; variant: ButtonVariant.action;
-                label: "Request control";
+                label: @tr("Request control");
                 clicked => { CallStore.command("control-request", ""); }
             }
             if CallStore.control-mode == "requested": Button { c: root.c; variant: ButtonVariant.action;
-                label: "Cancel request";
+                label: @tr("Cancel request");
                 clicked => { CallStore.command("control-release", ""); }
             }
             if root.controlling: Button { c: root.c; variant: ButtonVariant.action;
-                label: "Release control";
+                label: @tr("Release control");
                 clicked => { CallStore.command("control-release", ""); }
             }
         }
@@ -871,31 +892,36 @@ export component Stage inherits Rectangle {
         root.anchor-y = ay - root.absolute-position.y;
         root.menu-open = true;
     }
-    if CallStore.phase == "lobby" || CallStore.phase == "connecting": VerticalLayout {
+    // Waiting: one centred column, never wider than a reading line.
+    if CallStore.phase == "lobby" || CallStore.phase == "connecting": HorizontalLayout {
         alignment: center;
-        spacing: 14px;
-        HorizontalLayout {
+        VerticalLayout {
+            width: min(560px, root.width - 48px);
             alignment: center;
-            Avatar { c: root.c; initials: CallStore.my-initials; size: 88px; }
-        }
-        Text {
-            text: CallStore.phase == "lobby" ? "Someone in the meeting should let you in soon" : "Connecting…";
-            color: root.c.fg;
-            font-size: 16px * Theme.font-scale;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
-        if CallStore.phase == "lobby": Text {
-            text: "You're in the lobby of " + CallStore.title;
-            color: root.c.fg-subtle;
-            font-size: 13px * Theme.font-scale;
-            horizontal-alignment: center;
-            wrap: word-wrap;
+            spacing: 14px;
+            HorizontalLayout {
+                alignment: center;
+                Avatar { c: root.c; initials: CallStore.my-initials; size: 88px; }
+            }
+            Text {
+                text: CallStore.phase == "lobby" ? @tr("Someone in the meeting should let you in soon") : @tr("Connecting…");
+                color: root.c.fg;
+                font-size: 16px * Theme.font-scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if CallStore.phase == "lobby": Text {
+                text: @tr("You're in the lobby of {}", CallStore.title);
+                color: root.c.fg-subtle;
+                font-size: 13px * Theme.font-scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
         }
     }
     if CallStore.phase == "connected" || CallStore.phase == "reconnecting": Rectangle {
         if CallStore.in-call == 0: Text {
-            text: CallStore.kind == "direct" ? CallStore.title : "You're the only one here";
+            text: CallStore.kind == "direct" ? CallStore.title : @tr("You're the only one here");
             color: root.c.fg-muted;
             font-size: 15px * Theme.font-scale;
             width: parent.width;
@@ -979,7 +1005,7 @@ export component Stage inherits Rectangle {
                 accessible-role: text;
                 accessible-label: CallStore.pinned != "" && CallStore.pinned == CallStore.speaker-people[0].id
                     ? @tr("Pinned: {}", CallStore.speaker-people[0].name)
-                    : "Active speaker: " + CallStore.speaker-people[0].name;
+                    : @tr("Active speaker: {}", CallStore.speaker-people[0].name);
             }
             if root.strip-n > 0: Rectangle {
                 x: (root.width - root.strip-view-w) / 2;
@@ -1061,9 +1087,9 @@ export component ViewMenu inherits Rectangle {
     card := VerticalLayout {
         padding: 6px;
         for item[i] in [
-            { mode: "gallery", label: "Gallery", why: "" },
-            { mode: "speaker", label: "Speaker", why: "" },
-            { mode: "content", label: "Focus on content", why: CallStore.content-shared() ? "" : "Nobody is sharing" },
+            { mode: "gallery", label: @tr("Gallery"), why: "" },
+            { mode: "speaker", label: @tr("Speaker"), why: "" },
+            { mode: "content", label: @tr("Focus on content"), why: CallStore.content-shared() ? "" : @tr("Nobody is sharing") },
         ]: Rectangle {
             property <bool> enabled: item.why == "";
             height: 32px;
@@ -1117,16 +1143,16 @@ export component ViewMenu inherits Rectangle {
             padding-left: 8px;
             height: 24px;
             Text {
-                text: "Filmstrip";
+                text: @tr("Filmstrip");
                 color: root.c.fg-subtle;
                 font-size: 12px * Theme.font-scale;
                 vertical-alignment: center;
             }
         }
         for strip[j] in [
-            { pos: "right", label: "Right", aria: "Filmstrip on the right" },
-            { pos: "bottom", label: "Bottom", aria: "Filmstrip at the bottom" },
-            { pos: "hidden", label: "Hidden", aria: "Hide the filmstrip" },
+            { pos: "right", label: @tr("Right"), aria: @tr("Filmstrip on the right") },
+            { pos: "bottom", label: @tr("Bottom"), aria: @tr("Filmstrip at the bottom") },
+            { pos: "hidden", label: @tr("Hidden"), aria: @tr("Hide the filmstrip") },
         ]: Rectangle {
             height: 32px;
             border-radius: 3px;
@@ -1165,7 +1191,7 @@ export component ViewMenu inherits Rectangle {
             border-radius: 3px;
             background: fstouch.has-hover ? root.c.surface-hover : transparent;
             accessible-role: list-item;
-            accessible-label: CallStore.fullscreen ? "Exit full screen" : "Full screen";
+            accessible-label: CallStore.fullscreen ? @tr("Exit full screen") : @tr("Full screen");
             accessible-item-selectable: true;
             accessible-item-selected: CallStore.fullscreen;
             accessible-action-default => { CallStore.fullscreen = !CallStore.fullscreen; CallStore.menu = ""; }
@@ -1180,7 +1206,7 @@ export component ViewMenu inherits Rectangle {
                     vertical-alignment: center;
                 }
                 Text {
-                    text: CallStore.fullscreen ? "Exit full screen" : "Full screen";
+                    text: CallStore.fullscreen ? @tr("Exit full screen") : @tr("Full screen");
                     color: root.c.fg;
                     font-size: 13px * Theme.font-scale;
                     vertical-alignment: center;

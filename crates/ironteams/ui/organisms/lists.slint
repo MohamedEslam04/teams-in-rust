@@ -86,6 +86,13 @@ export global ListStore {
     // (a section: favorites | chats | channels | a section id, then recent | alpha | unread), channel-menu, channel-show,
     // channel-hide, channel-notify, channel-link, channel-team, channel-leave.
     callback command(string, string);
+    // The arrow keys (sidebar.slint `list-key`): the chat or channel they selected while "Use
+    // Enter or Spacebar to show content" is on ("" for none; opening a chat clears it).
+    in-out property <string> cursor-id;
+    // The window's key scope hands an arrow key to the list: the list takes the keyboard and
+    // makes the move `keys-step` (1 down, -1 up, 2 the end, -2 the start).
+    in-out property <int> keys-tick;
+    in-out property <int> keys-step;
 }
 
 // The notification choices of a channel, shared by both channel menus.

@@ -1,19 +1,35 @@
-// "Jump to a date" (the chat header's … menu, or a click on a day line in the chat): a day typed as
-// YYYY-MM-DD, or one of the quick choices. The chat then reads its history back to that day and
+// "Jump to a date" (the chat header's … menu, or a click on a day line in the chat): one of the
+// quick choices, or a day typed as YYYY-MM-DD (checked here, the error under the box). The chat then reads its history back to that day and
 // scrolls to its first message (`PeopleStore` "jump-date", see src/backend/people).
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Field, FieldVariant } from "../atoms/field.slint";
 import { ModalDialog } from "../atoms/dialog_frame.slint";
 import { PeopleStore } from "../molecules/people.slint";
+import { Theme } from "../tokens/theme.slint";
 
 export component JumpDateDialog inherits ModalDialog {
     title: @tr("Jump to a date");
     panel-width: 460px;
-    panel-height: 240px;
+    panel-height: 264px;
     close => { PeopleStore.jump-date-open = false; }
+    // The typed day has the shape the engine reads (year-month-day in digits, two dashes): a
+    // wrong one is said under the box and the dialog stays, instead of closing and showing a
+    // banner afterwards.
+    property <string> typed: day.text.replace-all(" ", "");
+    property <string> digits-out: root.typed.replace-all("0", "").replace-all("1", "").replace-all("2", "").replace-all("3", "")
+        .replace-all("4", "").replace-all("5", "").replace-all("6", "").replace-all("7", "").replace-all("8", "").replace-all("9", "");
+    property <bool> typed-ok: root.digits-out == "--" && root.typed.character-count >= 8 && root.typed.character-count <= 10;
+    property <bool> show-error: false;
     function go(day: string) {
         PeopleStore.command("jump-date", day);
         PeopleStore.jump-date-open = false;
+    }
+    function go-typed() {
+        if root.typed-ok {
+            root.go(root.typed);
+        } else {
+            root.show-error = true;
+        }
     }
     VerticalLayout {
         padding: 18px;
@@ -21,13 +37,21 @@ export component JumpDateDialog inherits ModalDialog {
         day := Field {
             variant: FieldVariant.dialog;
             label: @tr("Date");
-            placeholder: @tr("YYYY-MM-DD");
+            placeholder: @tr("For example 2026-03-12");
             autofocus: true;
+            edited => { root.show-error = false; }
             accepted(t) => {
                 if t != "" {
-                    root.go(t);
+                    root.go-typed();
                 }
             }
+        }
+        if root.show-error: Text {
+            text: @tr("Type the date as year-month-day, for example 2026-03-12.");
+            color: Theme.danger;
+            font-size: 12px * Theme.font-scale;
+            wrap: word-wrap;
+            horizontal-alignment: Theme.start-align;
         }
         HorizontalLayout {
             spacing: 6px;
@@ -46,7 +70,7 @@ export component JumpDateDialog inherits ModalDialog {
                 label: @tr("Jump");
                 primary: true;
                 enabled: day.text != "";
-                clicked => { root.go(day.text); }
+                clicked => { root.go-typed(); }
             }
         }
     }

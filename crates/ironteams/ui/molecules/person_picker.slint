@@ -1,0 +1,301 @@
+// The one people picker of the app: type a few letters of a name, pick the person from the
+// directory's suggestions. Who is picked shows as chips in the box (× removes one; Backspace in
+// the empty box removes the last). Nobody has to type a whole address: a typed address (or, with
+// `phone`, a phone number) is still taken when there is no suggestion for it, and anything else
+// is refused right under the box, never silently.
+//
+// The value is the text the forms already use: "Ada Lovelace <ada@contoso.com>, bob@contoso.com"
+// (`key: "email"`), or "Ada Lovelace <8:orgid:…>" for a picker that needs the person's id
+// (`key: "id"`). The suggestions come from `PersonPickStore` (src/ui/pickers.rs): only the picker
+// whose `box` searched shows them. Up and Down move through them, Enter picks, Escape closes.
+import { Tokens } from "../tokens/types.slint";
+import { Theme } from "../tokens/theme.slint";
+import { Avatar } from "../atoms/avatar.slint";
+import { PersonPickStore, PickPerson } from "../stores/pick_store.slint";
+
+// A chip of a picked person: the name (else the address), and × to remove.
+component PersonChip inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <PickPerson> p;
+    in property <bool> enabled: true;
+    callback remove();
+    property <string> shown: root.p.name != "" ? root.p.name : (root.p.email != "" ? root.p.email : root.p.id);
+    height: 26px;
+    border-radius: 13px;
+    background: root.c.accent-subtle;
+    accessible-role: button;
+    accessible-label: @tr("Remove {}", root.shown);
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.remove(); } }
+    Text {
+        x: Theme.rtl ? 24px : 10px;
+        width: parent.width - 34px;
+        text: root.shown;
+        color: root.c.fg;
+        font-size: 12px * Theme.font-scale;
+        vertical-alignment: center;
+        horizontal-alignment: Theme.start-align;
+        overflow: elide;
+        accessible-role: none;
+    }
+    Rectangle {
+        x: Theme.rtl ? 4px : parent.width - 22px;
+        y: 4px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: xt.has-hover && root.enabled ? root.c.surface-hover : transparent;
+        Text { text: "×"; color: root.c.fg-muted; font-size: 14px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+        xt := TouchArea { mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default; clicked => { if root.enabled { root.remove(); } } }
+    }
+}
+
+// One suggestion: photo, name and the second line (job title or email).
+component PersonSuggestion inherits Rectangle {
+    in property <Tokens> c: Theme.content;
+    in property <PickPerson> p;
+    in property <bool> current;
+    callback pick();
+    height: 44px;
+    border-radius: 4px;
+    background: root.current || st.has-hover ? root.c.surface-hover : transparent;
+    accessible-role: list-item;
+    accessible-label: root.p.detail != "" ? root.p.name + ", " + root.p.detail : root.p.name;
+    accessible-action-default => { root.pick(); }
+    Avatar {
+        c: root.c;
+        x: Theme.rtl ? parent.width - 8px - self.width : 8px;
+        y: (parent.height - self.height) / 2;
+        size: 28px;
+        initials: root.p.initials;
+        tone: root.p.color;
+        img: root.p.avatar;
+        has-img: root.p.has-avatar;
+    }
+    VerticalLayout {
+        x: Theme.rtl ? 8px : 46px;
+        width: parent.width - 54px;
+        alignment: center;
+        Text { text: root.p.name; color: root.c.fg; font-size: 13px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
+        if root.p.detail != "": Text { text: root.p.detail; color: root.c.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; horizontal-alignment: Theme.start-align; accessible-role: none; }
+    }
+    st := TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
+}
+
+export component PersonPicker inherits VerticalLayout {
+    in property <Tokens> c: Theme.content;
+    // Which picker this is: the search answers name it (one per screen, such as "cal-required").
+    in property <string> box;
+    // The label over the box ("" draws none: the row around it shows one), and the name a
+    // screen reader gives the box.
+    in property <string> label;
+    in property <string> a11y-label: root.label;
+    in property <string> placeholder: root.phone ? @tr("Type a name, email or phone number") : @tr("Type a name or email");
+    in-out property <string> value;
+    in property <string> key: "email";
+    in property <bool> multiple: true;
+    in property <bool> allow-typed: true;
+    in property <bool> phone: false;
+    in property <bool> enabled: true;
+    // An error the caller found (an attendee Teams refused, a lookup that failed): shown under the
+    // box like a typing error.
+    in property <string> error;
+    // After a pick or a removal: the new value, and (on a pick) the person.
+    callback changed(string);
+    callback picked(PickPerson);
+    out property <bool> has-focus: input.has-focus;
+    public function focus-input() { input.focus(); }
+    // The box's text was refused: why.
+    property <string> typed-error;
+    // The suggestion Up and Down moved to.
+    property <int> current: 0;
+    property <[PickPerson]> people: PersonPickStore.entries(root.value);
+    property <bool> mine: PersonPickStore.box == root.box && PersonPickStore.query == input.text && input.text != "";
+    property <bool> show-list: root.mine && input.has-focus;
+    // Chips sit in a grid inside the box: as many columns as fit at 180px or more.
+    property <int> cols: max(1, Math.floor((frame.width - 12px + 6px) / 186px));
+    property <length> chip-w: (frame.width - 12px - (root.cols - 1) * 6px) / root.cols;
+    property <int> chip-rows: Math.ceil(root.people.length / root.cols);
+    property <length> chips-h: root.chip-rows * 32px;
+    property <bool> full: !root.multiple && root.people.length > 0;
+    property <string> shown-error: root.typed-error != "" ? root.typed-error : root.error;
+    spacing: 4px;
+
+    function pick(p: PickPerson) {
+        root.value = PersonPickStore.with(root.multiple ? root.value : "", p, root.key);
+        input.text = "";
+        root.typed-error = "";
+        root.current = 0;
+        PersonPickStore.search(root.box, "");
+        root.picked(p);
+        root.changed(root.value);
+    }
+    function remove(p: PickPerson) {
+        root.value = PersonPickStore.without(root.value, p.id != "" ? p.id : (p.email != "" ? p.email : p.name));
+        root.changed(root.value);
+        input.focus();
+    }
+    // Enter: the suggestion under the cursor, else the typed text when it can be taken as it is.
+    function enter() {
+        if root.mine && PersonPickStore.results.length > 0 {
+            root.pick(PersonPickStore.results[min(root.current, PersonPickStore.results.length - 1)]);
+            return;
+        }
+        if input.text == "" {
+            return;
+        }
+        if !root.allow-typed {
+            root.typed-error = @tr("Pick a person from the list.");
+            return;
+        }
+        root.typed-error = PersonPickStore.check-typed(input.text, root.phone) == "" ? ""
+            : root.phone ? @tr("Pick a person from the list, or type a whole email address or phone number.")
+            : @tr("Pick a person from the list, or type a whole email address.");
+        if root.typed-error == "" {
+            root.pick({ id: "", name: "", email: input.text, detail: "" });
+        }
+    }
+
+    if root.label != "": Text {
+        text: root.label;
+        color: root.c.fg-muted;
+        font-size: 12px * Theme.font-scale;
+        horizontal-alignment: Theme.start-align;
+        overflow: elide;
+        accessible-role: none;
+    }
+    frame := Rectangle {
+        min-width: 160px;
+        height: (root.full ? 6px : 32px) + root.chips-h;
+        border-radius: 4px;
+        background: root.c.panel;
+        border-width: 1px;
+        border-color: root.shown-error != "" ? root.c.danger : (input.has-focus ? root.c.accent : root.c.border);
+        clip: true;
+        for p[i] in root.people: PersonChip {
+            c: root.c;
+            p: p;
+            enabled: root.enabled;
+            x: Theme.rtl ? parent.width - 6px - (Math.mod(i, root.cols) + 1) * root.chip-w - Math.mod(i, root.cols) * 6px
+                : 6px + Math.mod(i, root.cols) * (root.chip-w + 6px);
+            y: 3px + Math.floor(i / root.cols) * 32px;
+            width: root.chip-w;
+            remove => { root.remove(p); }
+        }
+        // Always there (hidden once a single picker holds its person), so the rest can read it.
+        Rectangle {
+            y: root.chips-h;
+            height: root.full ? 0px : 32px;
+            visible: !root.full;
+            FocusScope {
+                x: 0px;
+                width: parent.width;
+                height: parent.height;
+                // Up, Down, Enter, Escape and Backspace in the box.
+                capture-key-pressed(event) => {
+                    if event.text == Key.DownArrow && root.mine {
+                        root.current = min(root.current + 1, PersonPickStore.results.length - 1);
+                        return accept;
+                    }
+                    if event.text == Key.UpArrow && root.mine {
+                        root.current = max(root.current - 1, 0);
+                        return accept;
+                    }
+                    if event.text == Key.Return {
+                        root.enter();
+                        return accept;
+                    }
+                    if event.text == Key.Escape && root.mine {
+                        PersonPickStore.search(root.box, "");
+                        return accept;
+                    }
+                    if event.text == Key.Backspace && input.text == "" && root.people.length > 0 && root.enabled {
+                        root.remove(root.people[root.people.length - 1]);
+                        return accept;
+                    }
+                    reject
+                }
+                input := TextInput {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    height: parent.height;
+                    enabled: root.enabled;
+                    color: root.c.fg;
+                    font-size: 13px * Theme.font-scale;
+                    single-line: true;
+                    vertical-alignment: center;
+                    horizontal-alignment: Theme.start-align;
+                    accessible-role: text-input;
+                    accessible-label: root.a11y-label;
+                    accessible-placeholder-text: root.placeholder;
+                    edited => {
+                        root.typed-error = "";
+                        root.current = 0;
+                        PersonPickStore.search(root.box, self.text);
+                    }
+                }
+            }
+            if input.text == "": Text {
+                x: 10px;
+                width: parent.width - 20px;
+                height: parent.height;
+                text: root.people.length > 0 ? @tr("Add another") : root.placeholder;
+                color: root.c.fg-subtle;
+                font-size: 13px * Theme.font-scale;
+                vertical-alignment: center;
+                horizontal-alignment: Theme.start-align;
+                overflow: elide;
+                accessible-role: none;
+            }
+        }
+    }
+    // The suggestions, under the box (they push what follows down, so nothing is covered).
+    if root.show-list && (PersonPickStore.results.length > 0 || !PersonPickStore.searching): Rectangle {
+        height: PersonPickStore.results.length > 0 ? min(5, PersonPickStore.results.length) * 44px + 8px : 36px;
+        border-radius: 6px;
+        background: root.c.surface;
+        border-width: 1px;
+        border-color: root.c.border;
+        clip: true;
+        accessible-role: list;
+        accessible-label: @tr("Suggestions");
+        if PersonPickStore.results.length == 0: Text {
+            x: 10px;
+            width: parent.width - 20px;
+            text: root.allow-typed ? @tr("No one found. Check the spelling, or type the whole email address.") : @tr("No one found. Check the spelling.");
+            color: root.c.fg-muted;
+            font-size: 12px * Theme.font-scale;
+            vertical-alignment: center;
+            horizontal-alignment: Theme.start-align;
+            overflow: elide;
+        }
+        Flickable {
+            y: 4px;
+            height: parent.height - 8px;
+            content-height: PersonPickStore.results.length * 44px;
+            for p[i] in PersonPickStore.results: PersonSuggestion {
+                c: root.c;
+                x: 4px;
+                y: i * 44px;
+                width: parent.width - 8px;
+                p: p;
+                current: i == root.current;
+                pick => { root.pick(p); }
+            }
+        }
+    }
+    if root.show-list && PersonPickStore.searching && PersonPickStore.results.length == 0: Text {
+        text: @tr("Searching…");
+        color: root.c.fg-muted;
+        font-size: 12px * Theme.font-scale;
+        horizontal-alignment: Theme.start-align;
+    }
+    if root.shown-error != "": Text {
+        text: root.shown-error;
+        color: root.c.danger-text;
+        font-size: 12px * Theme.font-scale;
+        wrap: word-wrap;
+        horizontal-alignment: Theme.start-align;
+        accessible-role: text;
+    }
+}

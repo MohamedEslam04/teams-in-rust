@@ -396,7 +396,6 @@ export component CallsPage inherits Rectangle {
                     down => { CallsPageStore.command("speed-down", p.mri); }
                 }
                 Rectangle { vertical-stretch: 1; }
-                Pill { label: @tr("View contacts"); clicked => { root.view-contacts(); } }
                 // Call forwarding: IronTeams can't read or change it yet (Settings › Calls says why).
                 Rectangle {
                     height: 34px;
@@ -412,12 +411,18 @@ export component CallsPage inherits Rectangle {
                         padding-right: 10px;
                         spacing: 6px;
                         Icon { source: @image-url("../icons/forward.svg"); width: 14px; height: 14px; y: 10px; }
-                        Text { text: @tr("Forwarding: unknown"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-role: none; }
-                        Text { text: "▾"; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
+                        Text { text: @tr("Call forwarding"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; horizontal-alignment: Theme.start-align; overflow: elide; horizontal-stretch: 1; accessible-role: none; }
+                        // It opens Settings › Calls: a "go to" chevron, pointing the reading way.
+                        Text { text: Theme.rtl ? "‹" : "›"; color: Theme.fg-subtle; font-size: 14px * Theme.font-scale; vertical-alignment: center; accessible-role: none; }
                     }
                     TouchArea { mouse-cursor: pointer; clicked => { SettingsStore.show("calls"); } }
                 }
-                Pill { label: @tr("Custom Setup"); clicked => { SettingsStore.show("calls"); } }
+                // The two links side by side, each half the column, labels centred.
+                HorizontalLayout {
+                    spacing: 8px;
+                    Pill { label: @tr("View contacts"); horizontal-stretch: 1; clicked => { root.view-contacts(); } }
+                    Pill { label: @tr("Call settings"); horizontal-stretch: 1; clicked => { SettingsStore.show("calls"); } }
+                }
             }
         }
 

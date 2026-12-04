@@ -18,6 +18,8 @@ import { Motion, PopIn, Reveal, SkeletonList, TypingDots, TypingStore } from "..
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
 import { Tokens } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { ShortcutApi } from "shortcuts.slint";
+import { SettingsStore } from "../stores/settings_store.slint";
 
 // A channel under a team in the Teams view; a hidden one is dimmed.
 component TeamChannelLine inherits Rectangle {
@@ -30,6 +32,9 @@ component TeamChannelLine inherits Rectangle {
     height: 34px;
     border-radius: 4px;
     background: root.ch.id == root.current-id ? root.c.selected : (ct.has-hover ? root.c.surface-hover : transparent);
+    // The channel the arrow keys selected (Enter or Space opens it).
+    border-width: ListStore.cursor-id == root.ch.id ? 2px : 0px;
+    border-color: root.c.accent;
     HorizontalLayout {
         padding-left: 50px;
         padding-right: 32px;
@@ -172,9 +177,16 @@ component ChatItem inherits Rectangle {
     callback leave();
     // One line (the title) when the previews are off, as in Teams' compact list.
     height: ListStore.show-previews ? 56px : 40px;
-    border-radius: 4px;
-    background: selected ? root.c.selected : (t.has-hover ? root.c.surface-hover : transparent);
-    animate background { duration: Motion.quick; }
+    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole row into every list instead of sharing one (ui/README.md, "Shared components").
+    Rectangle {
+        border-radius: 4px;
+        background: root.selected ? root.c.selected : (t.has-hover ? root.c.surface-hover : transparent);
+        // The chat the arrow keys selected (Enter or Space opens it).
+        border-width: ListStore.cursor-id == root.data.id ? 2px : 0px;
+        border-color: root.c.accent;
+        animate background { duration: Motion.quick; }
+    }
     Rectangle {
         visible: root.in-view;
         HorizontalLayout {
@@ -494,6 +506,48 @@ export component Sidebar inherits Rectangle {
     changed meetings-open => { ListStore.command("fixed-open", "meetings\u{9}" + (root.meetings-open ? "on" : "off")); }
     changed muted-open => { ListStore.command("fixed-open", "muted\u{9}" + (root.muted-open ? "on" : "off")); }
     changed channels-open => { ListStore.command("fixed-open", "channels\u{9}" + (root.channels-open ? "on" : "off")); }
+    // The arrow keys (Settings > General > Keyboard): Up and Down move through the list as it is
+    // drawn, Home and End to its ends. With "Use Enter or Spacebar to show content" off they open
+    // each chat or channel as they reach it; on, they only select it (`ListStore.cursor-id`) and
+    // Enter or Space opens it. The list has the keys after Tab reaches it, or when the window's
+    // key scope hands it an arrow key (`ListStore.keys-tick`).
+    function list-key(step: int) {
+        let from = ListStore.cursor-id != "" ? ListStore.cursor-id : root.current-id;
+        if root.view == "teams" {
+            let to = ShortcutApi.teams-step(from, step, root.teams);
+            if to.length == 2 {
+                if SettingsStore.enter-shows {
+                    ListStore.cursor-id = to[0];
+                } else {
+                    root.select-channel(to[0], to[1]);
+                }
+            }
+        } else {
+            let id = ShortcutApi.list-step(from, step, root.chats-favorites, ListStore.sections, root.chats-main, root.chats-channels,
+                [ListStore.favorites-open, ListStore.chats-open, ListStore.meetings-open, ListStore.meetings-all, ListStore.muted-open, ListStore.muted-all, ListStore.channels-open && !ListStore.combined]);
+            if id != "" {
+                if SettingsStore.enter-shows {
+                    ListStore.cursor-id = id;
+                } else {
+                    root.select-chat(id);
+                }
+            }
+        }
+    }
+    // Enter or Space: opens the chat or channel the arrow keys selected.
+    function list-open() {
+        if root.view == "teams" {
+            let to = ShortcutApi.teams-step(ListStore.cursor-id, 0, root.teams);
+            if to.length == 2 { root.select-channel(to[0], to[1]); }
+        } else {
+            root.select-chat(ListStore.cursor-id);
+        }
+    }
+    property <int> keys-tick: ListStore.keys-tick;
+    changed keys-tick => {
+        list-keys.focus();
+        root.list-key(ListStore.keys-step);
+    }
     // The filter row's chevron shows the less used filters (Communities).
     property <bool> more-filters: root.filter == "communities";
     // The list menu's "Customize view" shows its options.
@@ -586,6 +640,27 @@ export component Sidebar inherits Rectangle {
         // build every row again.
         lists := Rectangle {
             vertical-stretch: 1;
+            // Takes the arrow keys for the list (see `list-key`); the rows above it take the clicks.
+            list-keys := FocusScope {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                key-pressed(e) => {
+                    if e.modifiers.control || e.modifiers.alt || e.modifiers.shift || e.modifiers.meta {
+                        return reject;
+                    }
+                    if e.text == Key.DownArrow { root.list-key(1); return accept; }
+                    if e.text == Key.UpArrow { root.list-key(-1); return accept; }
+                    if e.text == Key.End { root.list-key(2); return accept; }
+                    if e.text == Key.Home { root.list-key(-2); return accept; }
+                    if (e.text == Key.Return || e.text == " ") && ListStore.cursor-id != "" {
+                        root.list-open();
+                        return accept;
+                    }
+                    reject
+                }
+            }
             Rectangle {
                 x: 0px;
                 y: 0px;

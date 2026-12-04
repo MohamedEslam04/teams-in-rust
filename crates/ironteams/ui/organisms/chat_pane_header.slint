@@ -18,6 +18,7 @@ import { Icon, IconButton } from "../atoms/widgets.slint";
 import { PeopleStore, PersonHover } from "../molecules/people.slint";
 import { RecapsStore } from "../stores/apps_store.slint";
 import { Theme } from "../tokens/theme.slint";
+import { Motion } from "../tokens/motion.slint";
 
 // The "Recap" entry of a meeting chat's header tabs (next to Chat and Shared). `tab` is bound to
 // the header's `FindStore.chat-tab`, which is `recap` while it shows.
@@ -72,6 +73,20 @@ export component ChatPaneHeader inherits Rectangle {
     property <bool> compact: self.width < 720px;
     // A call goes on in this conversation: the live-call strip shows.
     property <bool> call-strip: OngoingCallStore.live && OngoingCallStore.chat-id == root.current-id && root.current-id != "";
+    // The underline of the open tab is one bar that slides to the tab picked (200 ms): each tab
+    // reports where its underline goes while it is the open one.
+    property <string> tab-owner;
+    property <length> tab-x;
+    property <length> tab-y;
+    property <length> tab-w;
+    // A group chat has no Storyline tab: no tab of the row is open then.
+    property <bool> storyline-offered: (root.current-person != "" || root.current-id == "48:notes") && root.thread-root == "" && !root.current-is-channel;
+    function place-tab(key: string, left: length, top: length, wide: length) {
+        root.tab-owner = key;
+        root.tab-x = left;
+        root.tab-y = top;
+        root.tab-w = wide;
+    }
     height: 60px;
     background: Theme.panel;
     HorizontalLayout {
@@ -190,10 +205,27 @@ export component ChatPaneHeader inherits Rectangle {
             accessible-role: AccessibleRole.tab;
             accessible-label: tab.l;
             accessible-checked: self.active;
+            init => {
+                if self.active { root.place-tab(tab.k, self.x, self.y + tab-line.y, self.width); }
+            }
+            changed active => {
+                if self.active {
+                    root.place-tab(tab.k, self.x, self.y + tab-line.y, self.width);
+                } else if root.tab-owner == tab.k {
+                    root.tab-owner = "";
+                }
+            }
+            changed x => {
+                if self.active { root.place-tab(tab.k, self.x, self.y + tab-line.y, self.width); }
+            }
+            changed width => {
+                if self.active { root.place-tab(tab.k, self.x, self.y + tab-line.y, self.width); }
+            }
             VerticalLayout {
                 alignment: center;
-                tab-label := Text { text: tab.l; color: tab-item.active ? Theme.fg : Theme.fg-muted; font-size: 14px * Theme.font-scale; font-weight: tab-item.active ? 600 : 400; overflow: elide; }
-                Rectangle { height: 3px; border-radius: 1px; background: tab-item.active ? Theme.accent : transparent; }
+                tab-label := Text { text: tab.l; color: tab-item.active ? Theme.fg : Theme.fg-muted; animate color { duration: Motion.quick; } font-size: 14px * Theme.font-scale; font-weight: tab-item.active ? 600 : 400; overflow: elide; }
+                // Where the underline goes; the bar itself is drawn by the header.
+                tab-line := Rectangle { height: 3px; }
             }
             TouchArea {
                 mouse-cursor: pointer;
@@ -315,4 +347,13 @@ export component ChatPaneHeader inherits Rectangle {
         }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+    if root.tab-owner != "" && (FindStore.chat-tab != "storyline" || root.storyline-offered): Rectangle {
+        x: root.tab-x;
+        y: root.tab-y;
+        width: root.tab-w;
+        height: 3px;
+        border-radius: 1px;
+        background: Theme.accent;
+        animate x, width { duration: Motion.normal; easing: ease-out-quart; }
+    }
 }

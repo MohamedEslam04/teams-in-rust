@@ -16,7 +16,7 @@ export component CallChatToast inherits Rectangle {
     drop-shadow-blur: 12px;
     drop-shadow-color: root.c.scrim;
     accessible-role: button;
-    accessible-label: "New message from " + CallChatStore.toast-name + ": " + CallChatStore.toast-text;
+    accessible-label: @tr("New message from {}: {}", CallChatStore.toast-name, CallChatStore.toast-text);
     accessible-action-default => { root.open(); }
     // Goes after a few seconds; a newer message puts its own text in meanwhile.
     Timer {

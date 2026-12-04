@@ -342,6 +342,27 @@ fn the_quick_choices_a_day_line_and_wrong_dates() {
         later.format("%Y-%m-%d").to_string(),
     )));
     assert_eq!(h.app.get_banner(), "No messages on or after that day");
+
+    // A wrong shape typed in the dialog is said under the box, and the dialog stays open.
+    let sent = log.borrow().len();
+    h.app.global::<PeopleStore>().set_jump_date_open(true);
+    settle();
+    let field = ElementHandle::find_by_accessible_label(&h.app, "Date")
+        .find(|e| e.accessible_role() == Some(AccessibleRole::TextInput))
+        .expect("the date box");
+    click(&field);
+    type_text(&h.app, "15/03/2026");
+    enter(&h.app);
+    settle();
+    assert!(h.app.global::<PeopleStore>().get_jump_date_open());
+    assert_eq!(log.borrow().len(), sent, "nothing was sent");
+    assert!(
+        !find_label(
+            &h.app,
+            "Type the date as year-month-day, for example 2026-03-12."
+        )
+        .is_empty()
+    );
 }
 
 // ---- a reply's original ---------------------------------------------------------

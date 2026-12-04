@@ -122,8 +122,12 @@ export component SettingsRow inherits Rectangle {
         : max(SettingsMetrics.row-min, 2 * root.pad-y + max(root.text-h, root.ctl-h));
     // Opened by a Find result: the row is tinted for a moment, so the eye lands on it.
     property <bool> landed: false;
-    background: root.highlight ? root.c.surface-hover : (root.landed ? root.c.selected : transparent);
-    animate background { duration: Theme.reduced-motion ? 0ms : 100ms; }
+    // The tint is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole row into every page instead of sharing one (ui/README.md, "Shared components").
+    Rectangle {
+        background: root.highlight ? root.c.surface-hover : (root.landed ? root.c.selected : transparent);
+        animate background { duration: Theme.reduced-motion ? 0ms : 100ms; }
+    }
     // Opened by a Find result: tells the page where this row is.
     Timer {
         running: root.label != "" && root.label == SettingsStore.target;
@@ -406,13 +410,18 @@ export component SettingsOrderRow inherits SettingsRow {
         enabled: !root.last;
         clicked => { root.down(); }
     }
-    if root.can-hide: CheckBox {
-        c: root.c;
-        checked: root.shown;
-        label: @tr("Show") + ": " + root.label;
-        toggled(on) => { root.toggled(on); }
+    // Centred on the buttons' line (a layout would put the box at its top).
+    Rectangle {
+        width: 18px;
+        accessible-role: none;
+        if root.can-hide: CheckBox {
+            c: root.c;
+            y: (parent.height - self.height) / 2;
+            checked: root.shown;
+            label: @tr("Show") + ": " + root.label;
+            toggled(on) => { root.toggled(on); }
+        }
     }
-    if !root.can-hide: Rectangle { width: 18px; height: 18px; accessible-role: none; }
 }
 
 // A name with one action on the end side (Unblock, Remove): the button is read out as

@@ -187,9 +187,10 @@ export component HeaderMoreButton inherits Rectangle {
         clicked => { more-popup.show(); }
     }
     more-popup := PopupWindow {
-        x: root.width - 240px;
+        // Wide enough for "Jump to first message" beside its shortcut (in Arabic too).
+        x: root.width - 280px;
         y: root.height + 4px;
-        width: 240px;
+        width: 280px;
         height: menu.menu-height;
         close-policy: close-on-click-outside;
         menu := HeaderMenu {

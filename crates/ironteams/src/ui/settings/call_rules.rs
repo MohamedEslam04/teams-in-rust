@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::backend::settings::{
-    CallRules, call_change, delegate_permission_label, greeting_languages,
+    CallRules, call_change, delegate_permission_label, greeting_languages, person_slot,
 };
 use teams_proto::call_settings::{self as cs, Incoming, Permission, Target};
 
@@ -33,12 +33,17 @@ pub(super) fn call_rule(shared: &Shared, w: &AppWindow, parts: &[&str]) {
         .person_query()
         .is_none()
         .then(|| cs::plan(&mt, &data.me, &data.settings, &change));
+    let slot = person_slot(&change);
     if let Some(Err(why)) = &planned {
         tracing::info!(
             setting = change.name(),
             "settings: call settings change refused before sending"
         );
-        notice(w, why.clone());
+        if slot.is_empty() {
+            notice(w, why.clone());
+        } else {
+            field_error(w, slot, why.clone());
+        }
         push_server(w, &c);
         return;
     }
@@ -62,8 +67,9 @@ pub(super) fn call_rule(shared: &Shared, w: &AppWindow, parts: &[&str]) {
                 format!("Dry run: Teams was not changed. IronTeams would send {first}"),
             );
         }
-        _ => notice(
+        _ => field_error(
             w,
+            slot,
             "IronTeams looks people up once it is signed in to Teams.",
         ),
     }

@@ -18,9 +18,11 @@ import { Switch, SwitchVariant } from "../atoms/check.slint";
 import { CountBadge } from "../atoms/chip.slint";
 import { EmojiPanel } from "../organisms/composer_popups.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { DateTimeField } from "../molecules/date_time_field.slint";
+import { DatePick } from "../stores/pick_store.slint";
 import { ImportThemeLayer, RenameThemeLayer, ThemeEditorLayer, ThemeTileMenuLayer } from "../organisms/theme_editor.slint";
 
-export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted } from "../stores/settings_store.slint";
+export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SEntry, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted } from "../stores/settings_store.slint";
 
 export component SettingsPage inherits Rectangle {
     background: Theme.main;
@@ -386,21 +388,27 @@ component FlyPanel inherits Rectangle {
     }
 }
 
-// A row of the card's Accounts section: the photo or initials, the name and sign-in name, the
-// unread count the account had when it last ran, and a check mark on the active one. `indent`
-// makes it an organisation row under the active account (no photo, no sign-in name).
-component AccountMenuRow inherits Rectangle {
-    in property <string> name;
+// A row of the card's "Accounts and orgs" list, as Teams lists them: a briefcase and the
+// organization's name ("(Guest)" when the account is a guest there) or, for a personal account's
+// own entry, the photo or initials and the name; the email under it; the unread count; a check
+// mark on the active entry. Long names wrap to two lines, the email elides. An entry of another
+// account has "Open in new window" (`can-open`); one whose account is open in another window
+// says so, and a click shows that window.
+component AccountEntryRow inherits Rectangle {
+    in property <string> title;
     in property <string> detail;
     in property <string> initials;
     in property <image> img;
     in property <bool> has-img: false;
+    in property <bool> personal: false;
     in property <int> unread: 0;
     in property <bool> active: false;
-    in property <bool> indent: false;
+    in property <bool> elsewhere: false;
+    in property <bool> can-open: false;
     in property <bool> enabled: true;
     callback clicked();
-    height: root.indent ? 30px : 44px;
+    callback open-window();
+    min-height: 44px;
     border-radius: 4px;
     background: t.has-hover && root.enabled && !root.active ? Theme.surface-hover : transparent;
     opacity: root.enabled ? 1 : 0.5;
@@ -408,6 +416,7 @@ component AccountMenuRow inherits Rectangle {
     accessible-checkable: true;
     accessible-checked: root.active;
     accessible-enabled: root.enabled;
+    accessible-label: root.elsewhere ? @tr("Show the window of {}", root.title) : @tr("Switch to {}", root.title);
     accessible-value: root.unread > 0 ? @tr("{} unread", root.unread) : "";
     accessible-action-default => { if root.enabled { root.clicked(); } }
     focus := FocusScope {
@@ -419,24 +428,42 @@ component AccountMenuRow inherits Rectangle {
     }
     t := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
     HorizontalLayout {
-        padding-left: root.indent ? 52px : 12px;
-        padding-right: 10px;
+        padding-left: 12px;
+        padding-right: 6px;
+        padding-top: 6px;
+        padding-bottom: 6px;
         spacing: 10px;
-        if !root.indent: Avatar {
+        if root.personal: Avatar {
             initials: root.initials;
             img: root.img;
             has-img: root.has-img;
             size: 28px;
             y: (parent.height - self.height) / 2;
         }
+        if !root.personal: Rectangle {
+            width: 28px;
+            height: 28px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: Theme.surface-hover;
+            Icon { source: @image-url("../icons/building.svg"); tint: Theme.fg-muted; width: 16px; height: 16px; }
+        }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text { text: root.name; color: Theme.fg; font-size: Theme.font-body; font-weight: root.active ? 700 : 400; overflow: elide; accessible-role: none; }
+            Text { text: root.title; color: Theme.fg; font-size: Theme.font-body; font-weight: root.active ? 700 : 400; wrap: word-wrap; overflow: elide; max-height: Theme.font-body * 2.8; accessible-role: none; }
             if root.detail != "": Text { text: root.detail; color: Theme.fg-muted; font-size: Theme.font-small; overflow: elide; accessible-role: none; }
+            if root.elsewhere: Text { text: @tr("Open in another window"); color: Theme.accent; font-size: Theme.font-small; overflow: elide; accessible-role: none; }
         }
         if root.unread > 0: CountBadge { count: root.unread; y: (parent.height - self.height) / 2; accessible-role: none; }
         if root.active: Icon { source: @image-url("../icons/check.svg"); tint: Theme.accent; width: 16px; height: 16px; y: (parent.height - self.height) / 2; }
+        if root.can-open && !root.active && !root.elsewhere: IconButton {
+            icon: @image-url("../icons/open.svg");
+            tooltip: @tr("Open {} in a new window", root.title);
+            size: 28px;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.open-window(); }
+        }
     }
     Rectangle {
         border-radius: 4px;
@@ -786,17 +813,20 @@ export component ProfileMenu inherits Rectangle {
                                 }
                                 if SettingsStore.oof-mode == "scheduled": VerticalLayout {
                                     spacing: 6px;
-                                    Field { variant: FieldVariant.settings;
+                                    DateTimeField {
                                         label: @tr("Start");
-                                        placeholder: "2026-12-24 09:00";
-                                        text: SettingsStore.oof-start;
-                                        edited(t) => { SettingsStore.oof-start = t; }
+                                        a11y-label: @tr("Out of office start");
+                                        date: DatePick.date-of(SettingsStore.oof-start);
+                                        time: DatePick.time-of(SettingsStore.oof-start);
+                                        changed(d, t) => { SettingsStore.oof-start = d + " " + t; }
                                     }
-                                    Field { variant: FieldVariant.settings;
+                                    DateTimeField {
                                         label: @tr("End");
-                                        placeholder: "2027-01-02 17:30";
-                                        text: SettingsStore.oof-end;
-                                        edited(t) => { SettingsStore.oof-end = t; }
+                                        a11y-label: @tr("Out of office end");
+                                        date: DatePick.date-of(SettingsStore.oof-end);
+                                        time: DatePick.time-of(SettingsStore.oof-end);
+                                        min-date: DatePick.date-of(SettingsStore.oof-start);
+                                        changed(d, t) => { SettingsStore.oof-end = d + " " + t; }
                                     }
                                 }
                                 Field { variant: FieldVariant.settings;
@@ -835,15 +865,17 @@ export component ProfileMenu inherits Rectangle {
                             }
                         }
                     }
-                    // Accounts: one click switches (IronTeams starts again on the account, after
-                    // asking when a call or unsent messages would be cut short). The active
-                    // account's organisations sit under it; Add account and Manage accounts
-                    // open Settings > Accounts.
+                    // "Accounts and orgs", as Teams lists them: one entry per account and
+                    // organization (ui/settings/push.rs `entries`). One click switches (IronTeams
+                    // starts again on it, after asking when a call or unsent messages would be cut
+                    // short), or shows the window the account is open in; "Open in new window"
+                    // starts another IronTeams for that account. Add account opens the chooser in
+                    // Settings > Accounts.
                     FlySeparator { }
                     HorizontalLayout {
                         padding-left: 12px;
                         padding-right: 12px;
-                        Text { text: @tr("Accounts"); color: Theme.fg-muted; font-size: Theme.font-small; font-weight: 700; horizontal-stretch: 1; accessible-role: none; }
+                        Text { text: @tr("Accounts and orgs"); color: Theme.fg-muted; font-size: Theme.font-small; font-weight: 700; horizontal-stretch: 1; accessible-role: none; }
                         if SettingsStore.switch-busy: Text {
                             text: @tr("Switching…");
                             color: Theme.fg-muted;
@@ -853,36 +885,29 @@ export component ProfileMenu inherits Rectangle {
                             accessible-value: self.text;
                         }
                     }
-                    for a in SettingsStore.accounts: VerticalLayout {
-                        spacing: 0px;
-                        AccountMenuRow {
-                            name: a.name != "" ? a.name : a.label;
-                            detail: a.personal ? (a.upn != "" ? a.upn + " · " : "") + @tr("Teams free") : a.upn;
-                            initials: a.initials;
-                            img: SettingsStore.me-photo;
-                            has-img: a.active && SettingsStore.me-has-photo;
-                            unread: a.active ? 0 : a.unread;
-                            active: a.active;
-                            enabled: !SettingsStore.switch-busy;
-                            accessible-label: @tr("Switch to {}", self.name);
-                            clicked => { SettingsStore.command("switch-account", a.label); }
-                        }
-                        if a.active && SettingsStore.orgs.length > 1: VerticalLayout {
-                            for o in SettingsStore.orgs: AccountMenuRow {
-                                indent: true;
-                                name: o.name;
-                                unread: o.active ? 0 : o.unread;
-                                active: o.active;
-                                enabled: !SettingsStore.switch-busy;
-                                accessible-label: @tr("Switch to organisation {}", o.name);
-                                clicked => { SettingsStore.command("switch-org", o.tenant); }
-                            }
-                        }
+                    for e in SettingsStore.entries: AccountEntryRow {
+                        title: e.org == "" ? (e.name != "" ? e.name : e.label) : (e.guest ? @tr("{} (Guest)", e.org) : e.org);
+                        detail: e.email + (e.personal ? (e.email != "" ? " · " : "") + @tr("Teams free") : "");
+                        initials: e.initials;
+                        personal: e.personal;
+                        img: SettingsStore.me-photo;
+                        has-img: e.active && SettingsStore.me-has-photo;
+                        unread: e.active ? 0 : e.unread;
+                        active: e.active;
+                        elsewhere: e.elsewhere;
+                        can-open: !e.own;
+                        enabled: !SettingsStore.switch-busy;
+                        clicked => { SettingsStore.command("switch-entry", SettingsStore.j2(e.label, e.tenant)); }
+                        open-window => { SettingsStore.command("open-window", SettingsStore.j2(e.label, e.tenant)); }
                     }
                     StatusMenuRow {
                         label: @tr("Add account");
                         icon: @image-url("../icons/plus.svg");
-                        clicked => { SettingsStore.show("accounts"); }
+                        // The chooser, unless a sign-in is still running.
+                        clicked => {
+                            if SettingsStore.add-state == "done" || SettingsStore.add-state == "error" { SettingsStore.add-state = ""; }
+                            SettingsStore.show("accounts");
+                        }
                     }
                     StatusMenuRow {
                         label: @tr("Manage accounts");
@@ -963,13 +988,33 @@ export component ProfileMenu inherits Rectangle {
                 group: @tr("Reset status after");
                 label: d.l;
                 checked: SettingsStore.status-duration == d.v;
-                picked => { SettingsStore.status-duration = d.v; }
+                picked => {
+                    SettingsStore.status-duration = d.v;
+                    // Custom starts at a time that works (half an hour on), not an empty box.
+                    if d.v == "custom" && SettingsStore.status-custom == "" {
+                        SettingsStore.status-custom = DatePick.soon();
+                    }
+                }
             }
-            if SettingsStore.status-duration == "custom": Field { variant: FieldVariant.settings;
-                label: @tr("Reset at");
-                placeholder: "2026-12-31 17:30";
-                text: SettingsStore.status-custom;
-                edited(t) => { SettingsStore.status-custom = t; }
+            if SettingsStore.status-duration == "custom": VerticalLayout {
+                spacing: 4px;
+                status-day := DateTimeField {
+                    label: @tr("Reset at");
+                    a11y-label: @tr("Reset status on");
+                    show-time: false;
+                    steppers: false;
+                    compact: true;
+                    date: DatePick.date-of(SettingsStore.status-custom) != "" ? DatePick.date-of(SettingsStore.status-custom) : DatePick.today();
+                    min-date: DatePick.today();
+                    changed(d, t) => { SettingsStore.status-custom = d + " " + status-time.time; }
+                }
+                status-time := DateTimeField {
+                    a11y-label: @tr("Reset status at");
+                    show-date: false;
+                    time: DatePick.time-of(SettingsStore.status-custom);
+                    error: SettingsStore.field-error-key == "status-until" ? SettingsStore.field-error : "";
+                    changed(d, t) => { SettingsStore.status-custom = status-day.date + " " + t; }
+                }
             }
         }
         if root.flyout == "pause": FlyPanel {

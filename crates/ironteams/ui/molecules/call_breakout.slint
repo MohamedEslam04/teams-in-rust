@@ -16,11 +16,13 @@ export component BreakoutBar inherits Rectangle {
             ? @tr("Breakout room · {} · {} left", CallStore.breakout-room, CallStore.breakout-left)
             : @tr("Breakout room · {}", CallStore.breakout-room))
         : @tr("{} is open for you", CallStore.breakout-offer);
-    height: 40px;
+    height: max(40px, row.preferred-height);
     background: root.c.accent-soft;
     accessible-role: groupbox;
     accessible-label: root.message;
-    HorizontalLayout {
+    row := HorizontalLayout {
+        padding-top: 7px;
+        padding-bottom: 7px;
         padding-left: 14px;
         padding-right: 8px;
         spacing: 6px;
@@ -40,7 +42,10 @@ export component BreakoutBar inherits Rectangle {
             color: root.c.fg;
             font-size: 13px * Theme.font-scale;
             vertical-alignment: center;
+            horizontal-alignment: Theme.start-align;
+            wrap: word-wrap;
             overflow: elide;
+            max-height: 2 * 18px * Theme.font-scale;
             horizontal-stretch: 1;
             accessible-role: text;
             accessible-label: self.text;
@@ -48,7 +53,7 @@ export component BreakoutBar inherits Rectangle {
         if root.in-room && CallStore.can-return: VerticalLayout {
             alignment: center;
             Button { c: root.c; variant: ButtonVariant.solid; base-width: 160px;
-                label: "Return to main meeting";
+                label: @tr("Return to main meeting");
                 primary: true;
                 clicked => { CallStore.command("breakout-return", ""); }
             }
@@ -56,7 +61,7 @@ export component BreakoutBar inherits Rectangle {
         if !root.in-room && CallStore.breakout-offer != "": VerticalLayout {
             alignment: center;
             Button { c: root.c; variant: ButtonVariant.solid; base-width: 88px;
-                label: "Join room";
+                label: @tr("Join room");
                 accessible-label: @tr("Join {}", CallStore.breakout-offer);
                 primary: true;
                 clicked => { CallStore.command("breakout-join", ""); }

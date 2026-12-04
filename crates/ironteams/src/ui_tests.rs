@@ -21,6 +21,7 @@ mod activity;
 mod ai_access;
 mod app_bar;
 mod appstore;
+mod audit_shots;
 mod cache;
 mod cache_first;
 mod call;
@@ -1271,7 +1272,15 @@ fn jump_button_shows_when_scrolled_up_with_the_count_and_scrolls_down() {
         "hidden at the bottom"
     );
 
+    // Two messages fit the view: nowhere to go, whatever `at-bottom` says.
     app.set_at_bottom(false);
+    assert!(
+        find_label(&app, "↓ Jump to newest").is_empty(),
+        "hidden while every message fits"
+    );
+
+    // A list held around an older message has newer rows to go to.
+    app.set_window_anchored(true);
     let button = find_label(&app, "↓ Jump to newest");
     assert_eq!(button.len(), 1, "shown when scrolled up");
 

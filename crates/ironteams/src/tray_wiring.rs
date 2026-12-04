@@ -311,7 +311,10 @@ pub fn run(window: &AppWindow, hidden_flag: bool) -> Result<(), slint::PlatformE
 /// whether the icon registered, and the handle.
 #[cfg(target_os = "linux")]
 fn start_sni(weak: &slint::Weak<AppWindow>) -> (bool, TrayHandle) {
-    let tray = Tray::start(TrayOptions::default());
+    let tray = Tray::start(TrayOptions {
+        title: crate::support::account_tag::tagged("IronTeams", crate::support::account_tag::get()),
+        ..TrayOptions::default()
+    });
     let registered = tray.tray_error().is_none();
     if let Some(err) = tray.tray_error() {
         tracing::warn!(%err, "tray icon not registered; closing the window quits");

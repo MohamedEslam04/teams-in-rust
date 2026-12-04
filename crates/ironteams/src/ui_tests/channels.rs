@@ -2456,7 +2456,11 @@ fn render_channel_png() {
     }
     app.show().unwrap();
     let mut buf = vec![Rgb8Pixel::default(); (w * h) as usize];
-    slint::platform::update_timers_and_animations();
+    // Let the chat's fade-in (Motion.enter) finish, so the picture shows the settled screen.
+    for _ in 0..10 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+        slint::platform::update_timers_and_animations();
+    }
     window.draw_if_needed(|r| {
         r.render(&mut buf, w as usize);
     });

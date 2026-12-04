@@ -102,6 +102,8 @@ impl Engine {
     pub(super) fn message_card(self: &Arc<Self>, p: Pending) {
         let prefs = banner::general_prefs();
         let (title, sender, text) = banner::card_lines(&p.sender, &p.title, &p.line);
+        // Which account the message is for, when windows of several run side by side.
+        let title = crate::support::account_tag::tagged(&title, crate::support::account_tag::get());
         let avatar = if prefs.banner_photo && !p.meeting {
             photo(&p.sender_mri, p.photo.as_deref())
         } else {
