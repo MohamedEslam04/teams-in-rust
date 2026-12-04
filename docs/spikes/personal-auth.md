@@ -8,6 +8,17 @@ no token.
 
 Code: `crates/ironteams-cli/src/spike.rs`.
 
+> **Superseded (2026-12-04).** The loopback PKCE flow below is refused live. Running
+> `ironteams-cli spike personal-login --flow pkce` (the Teams free client `4b3e8f46-…`, redirect
+> `http://localhost:<port>/`), `login.live.com` answered: *"invalid_request: The provided value for
+> the input parameter 'redirect_uri' is not valid. The expected value is a URI which matches a
+> redirect URI registered for this client application."* The client is a single-page app and
+> accepts only its own redirect, `https://teams.live.com/v2`. The app signs in as commit `ec9cf3d7`
+> does: a Chromium window of the web host with that redirect, the code taken over DevTools, `Origin`
+> on every token request, a refresh token that lasts a day at most, one sign-in browser profile per
+> account; see [accounts/personal.md](../accounts/personal.md). The `--flow pkce` steps below, and
+> the 2026-11-25 probe that said the loopback redirect passed, are kept for history only.
+
 ## How to run it
 
 ```text
