@@ -252,6 +252,16 @@ jobs:
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs >/dev/null
           cargo nextest run --workspace --profile ci
+      # crates/teams-proto/tests/openapi.rs writes the regenerated reference here and fails when
+      # the committed api/openapi.json differs: download the artifact and commit the file, no
+      # local build needed (docs/designs/api-drift.md, section 6).
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: api-regen
+          path: target/api-regen/
+          if-no-files-found: ignore
+          retention-days: 14
       # nextest does not run doctests.
       - name: Doctests
         timeout-minutes: 10

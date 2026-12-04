@@ -129,7 +129,9 @@ fn reads_and_enums_paths_parse() {
 }
 
 /// The GitHub anchor of each heading of a Markdown file: lowercase, punctuation dropped, spaces
-/// become hyphens, a repeated heading gets `-1`, `-2`, ...
+/// become hyphens, a repeated heading gets `-1`, `-2`, ... A line that holds `<a id="name"></a>`
+/// (or `<a name="name">`) adds the anchor `name`: the registry's `doc` links use those for
+/// sections whose heading would give a long or unstable anchor (emoji, dates, code).
 fn anchors(markdown: &str) -> HashSet<String> {
     let mut out = HashSet::new();
     let mut counts: HashMap<String, usize> = HashMap::new();
@@ -138,6 +140,15 @@ fn anchors(markdown: &str) -> HashSet<String> {
         if line.trim_start().starts_with("```") {
             in_fence = !in_fence;
             continue;
+        }
+        if !in_fence {
+            for marker in ["<a id=\"", "<a name=\""] {
+                if let Some((_, rest)) = line.split_once(marker)
+                    && let Some((name, _)) = rest.split_once('"')
+                {
+                    out.insert(name.to_owned());
+                }
+            }
         }
         let hashes = line.chars().take_while(|c| *c == '#').count();
         if in_fence || hashes == 0 || hashes > 6 || !line[hashes..].starts_with(' ') {
@@ -172,6 +183,17 @@ fn anchors_follow_the_github_rules() {
     assert!(a.contains("sign-in--2026-11-18-1"));
     assert!(a.contains("chat-service-chatservice"));
     assert!(!a.contains("not-a-heading"));
+}
+
+#[test]
+fn explicit_anchors_count() {
+    let a = anchors(
+        "<a id=\"chat-service\"></a>\n\n## Chat service ✅\n<a name=\"old-style\"></a>\n\
+         ```\n<a id=\"in-a-fence\"></a>\n```\n",
+    );
+    assert!(a.contains("chat-service") && a.contains("old-style"));
+    assert!(a.contains("chat-service-"));
+    assert!(!a.contains("in-a-fence"));
 }
 
 #[test]

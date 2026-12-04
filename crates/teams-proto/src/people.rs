@@ -201,7 +201,9 @@ impl Client {
         if !(200..300).contains(&status) {
             return Err(Error::status("people search", status, &text));
         }
-        Ok(parse_people_suggestions(&serde_json::from_str(&text)?))
+        let value: Value = serde_json::from_str(&text)?;
+        crate::drift::observe(Endpoint::PeopleSearchSubstrate, &value);
+        Ok(parse_people_suggestions(&value))
     }
 
     /// Middle-tier people search (the fallback). The query is the whole request body.

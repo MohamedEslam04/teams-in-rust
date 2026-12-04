@@ -8,8 +8,17 @@
 //!
 //! Two sign-ins are offered: `--flow devicecode` (the default) and `--flow pkce`, an auth-code +
 //! PKCE loopback flow for clients that refuse device code — the Teams web client refuses the
-//! first-party consent device code needs, but accepts the loopback redirect. The PKCE flow holds
-//! a verifier in memory for the one exchange and never prints or writes it.
+//! first-party consent device code needs. The PKCE flow holds a verifier in memory for the one
+//! exchange and never prints or writes it.
+//!
+//! Superseded: the loopback redirect of `--flow pkce` is refused for the Teams free client
+//! (`4b3e8f46-…`). Seen live on 2026-12-04, `login.live.com` answered "invalid_request: The
+//! provided value for the input parameter 'redirect_uri' is not valid. The expected value is a URI
+//! which matches a redirect URI registered for this client application." The client is a
+//! single-page app and accepts only its own redirect, `https://teams.live.com/v2`. The desktop
+//! app signs in through that redirect in a window of its own (`ironteams`
+//! `fresh_sign_in.rs`, `teams_proto::personal`); this spike is kept for history, and `--flow pkce`
+//! says so on stderr before it starts.
 //!
 //! Output rule: tokens never leave memory. The terminal and the `--out` transcript get status
 //! codes, header names, key names, field presence, scopes, lifetimes and service hosts only;
@@ -21,6 +30,12 @@ use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::time::Duration;
 use teams_proto::client_info::USER_AGENT;
+
+/// Printed to stderr before `--flow pkce` starts.
+const PKCE_SUPERSEDED: &str = "note: the loopback redirect of this flow is refused for the Teams free client \
+(login.live.com, 2026-12-04: \"invalid_request: The provided value for the input parameter \
+'redirect_uri' is not valid\"). The app signs in through https://teams.live.com/v2 in a window of \
+its own; this flow is kept for history.";
 
 pub const USAGE: &str = "ironteams-cli spike personal-login [--flow devicecode|pkce] [--client teamsweb|office|azcli] [--out FILE]";
 
@@ -1400,7 +1415,10 @@ async fn personal_login(args: &[String]) -> Result<()> {
 
     let grant = match opts.flow {
         SpikeFlow::DeviceCode => stage_token(&http, opts.client, &mut rec).await,
-        SpikeFlow::Pkce => stage_token_pkce(&http, opts.client, &mut rec).await,
+        SpikeFlow::Pkce => {
+            eprintln!("{PKCE_SUPERSEDED}");
+            stage_token_pkce(&http, opts.client, &mut rec).await
+        }
     };
     let authz = match &grant {
         Some(g) => stage_authz(&http, g, &mut rec).await,
