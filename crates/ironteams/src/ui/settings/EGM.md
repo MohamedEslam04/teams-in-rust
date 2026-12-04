@@ -112,7 +112,7 @@ Files:
 - `[switch.rs:go]` The switch writes `switch_account` (when the label differs) and `switch_tenant` (when given) in one paths.update_config, then calls hooks.relaunch with `AccountArg{label, tenant}` (the tenant left out when it is `organizations`) and closes the menu; it never sets restart_needed. A config error shows in accounts_status and the notice, clears busy and quits nothing. The process never switches live: the relaunch isolates accounts
 - `[push.rs:push_server]` Status text: None server -> 'Reading your Teams settings…', offline -> offline message; shown only when notifications/privacy missing or errors present
 - `[command.rs:"remove-account"]` Tokens are forgotten first (session::forget_account_tokens), then config updated; message cache removed only on success
-- `[push.rs:push_local]` Enabling check_spelling triggers spell::ensure_loaded; Theme.h24 is not set here (it comes with the look)
+- `[push.rs:push_local]` Enabling check_spelling triggers spell::ensure_loaded with the chosen spell check languages (`push_spell_languages` lists the installed dictionaries); Theme.h24 is not set here (it comes with the look)
 - `[command.rs:"notify"|"pause"|"privacy"|"unblock"]` Teams settings writes require server data to have been read (with_server_note / privacy.is_some()); otherwise refused with a notice
 - `[push.rs:settings_status_failed]` c.status_until cleared and status_before taken (restored) on refusal
 - `[command.rs:"open"|"page"]` page `storage` calls open_storage, page `speech` calls open_speech; `check-updates-menu` (top bar) opens About and runs a forced check (or start_update when self-updating); `check-now` does the same without opening About

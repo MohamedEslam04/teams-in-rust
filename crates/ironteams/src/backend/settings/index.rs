@@ -108,6 +108,21 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "general",
+        "Spell check languages",
+        "spell spelling dictionary hunspell language languages add remove",
+    ),
+    (
+        "general",
+        "Ask me to confirm when I leave a meeting",
+        "leave meeting confirm hang up end call ask",
+    ),
+    (
+        "general",
+        "Use Enter or Spacebar to show content",
+        "keyboard arrow keys enter space select open chat list activity",
+    ),
+    (
+        "general",
         "Start IronTeams when I sign in",
         "autostart login startup boot",
     ),
@@ -285,7 +300,6 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "Out-of-office greeting",
         "voicemail out of office away automatic replies greeting",
     ),
-    ("calls", "Record a greeting", "voicemail record greeting"),
     (
         "files",
         "Open Word, Excel and PowerPoint files in",

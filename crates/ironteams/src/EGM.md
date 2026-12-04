@@ -5,7 +5,7 @@ Source root of the `ironteams` binary crate (`src/main.rs`). It owns process sta
 
 Files:
 - `main.rs`: Binary entry: CLI modes (--report-problem, --self-check, desktop-cards host, --call-demo, `--account <label>[@<tenant>]` applied to the config at start (with `--window`: a window of its own for that account, which skips the update backup, crash-loop guard and data migrations the main window already ran), `--hidden`, `--reset-theme`: after the relaunch arguments and outside demo mode, `backend::settings::reset_theme_files(config_dir, config.account)` puts the theme choice, the active account's theme, the call theme and the fonts back to the defaults, then the app starts as usual), crypto provider, font/logging/renderer/backend setup, wires all Slint callbacks to Cmd channel (`load-newer` to `Cmd::LoadNewer`, `jump-to-newest` to `Cmd::JumpNewest`), runs tokio runtime with app_main (sign-in, online or from the saved chats, then engine dispatch loop) and tray event loop.
-- `catch_up.rs`: Pure logic picking next/previous/first unread chat from the drawn chat list and counting unread/mentions; attaches to ShortcutApi global.
+- `catch_up.rs`: Pure logic picking next/previous/first unread chat from the drawn chat list and counting unread/mentions, and where the arrow keys go in the chat list and the teams list (`drawn`, `team_channels`, `step`); attaches to ShortcutApi global.
 - `composer.rs`: UI-thread EmojiApi callbacks (panel list, :shortcode suggest, insert, complete at cursor with char-boundary clamping); wire() also installs mention, snippets, composer_format, shortcuts, send_options, spell.
 - `composer_lines.rs`: `LineApi` global for the composer's line editor (`ui/molecules/line_editor.slint`): maps between the one-string draft and one input per line via `render::lines`, and refuses a paste of more than `render::lines::PASTE_MAX_LINES` lines or `PASTE_MAX_BYTES` bytes (`paste-too-long`; one input per line would freeze the window); `wire` is called from `composer::wire`.
 - `composer_format.rs`: FormatApi global: toolbar apply/undo/redo/shortcut/preview/has_format on Markdown-style draft via render::edit, with a per-window History; `in-open-fence` (`render::lines::in_open_fence`) makes Enter inside an open ```` ``` ```` block a new line instead of a send.
@@ -43,7 +43,7 @@ Files:
 - `shortcut_keys.rs`: The customizable window shortcuts: `ACTIONS` (action id, default chord), `Chord` parse/format/from key press, `Bindings` (defaults + the user's changes from `appearance::ShortcutPrefs`; rebind refuses a chord another action has, a plain letter, or one the text boxes, composer (Ctrl+Shift+R the voice message, Ctrl+Shift+S dictation), calls or app bar keep), the thread-local current bindings, and the ShortcutStore wiring (rebind, reset, reset all, save to `shortcuts.json`).
 - `shortcuts.rs`: Maps window-level key chords to action names (`action` asks `shortcut_keys` for the current bindings) and finds the last editable own message; wires ShortcutApi, shortcut_keys and catch_up.
 - `snippets.rs`: Composer /snippet quick replies: active-query detection, ranking, placeholder expansion, name validation, completion, plus persisted snippets.json store wired to SnippetStore/SnippetApi.
-- `spell.rs`: Composer spell check: loads Hunspell dictionaries (en/ar) on a worker thread, flags misspelled words by byte range, ranks suggestions, persists user-added words, and wires SpellApi callbacks to the window.
+- `spell.rs`: Composer spell check: loads the chosen Hunspell dictionaries (up to three; en/ar by default) on a worker thread, lists the installed ones by readable name (`spell/names.rs`), flags misspelled words by byte range, ranks suggestions, persists user-added words, and wires SpellApi callbacks to the window.
 - `suggest.rs`: Pure matching of cached conversations by name for the top search box suggestions and for /goto, /chat, /call target resolution.
 - `support.rs`: Module root declaring the shared pub(crate) submodules (dictation_text, error_text, inline_images, meter, quiet, watchdog).
 - `topbar.rs`: Window-free top bar logic: slash command parsing/matching, dropdown rows and pick resolution, persisted recent searches, and back/forward History.
@@ -83,7 +83,7 @@ Files:
 - `[key_layout.rs:Shortcuts]` pub(crate) struct (Default); `event(&self, win, &WindowEvent) -> EventResult` re-sends a Ctrl/Cmd/Alt chord with the US letter of the physical key on a non-Latin layout
 - `[composer_lines.rs:wire]` pub fn(&AppWindow); installs `LineApi` callbacks
 - `[native_tray.rs:start]` pub fn start(on_event: impl Fn(TrayEvent) + 'static) -> Result<(), String>; creates IronTeamsTray, stores state in thread-local TRAY
-- `[spell.rs:Speller]` pub struct (Default) holding english/arabic Dictionary, personal word set, optional words file
+- `[spell.rs:Speller]` pub struct (Default) holding the chosen dictionaries with the alphabet each checks, personal word set, optional words file
 - `[topbar.rs:HELP_URL]` pub const &str, target of Help menu and /help
 - `[ui.rs:install_local]` pub fn(window:&AppWindow) wires UI-only handlers: loop_compose, palette, message_toast, reaction picker search
 - `[ui.rs:rgb/rgba]` private fn(u32)->slint::Color; `rgb` takes 0xRRGGBB, `rgba` a theme token colour as 0xRRGGBBAA (used by settings::push::ui_tokens)
@@ -104,7 +104,7 @@ Files:
 - `[demo.rs:calendar_events]` pub fn calendar_events(week_start_ms: i64, now_ms: i64) -> serde_json::Value: Graph calendarView-shaped {value:[..]}; one 'Customer sync' starts now+3min (rounded to minute)
 - `[find_data.rs:SharedData]` pub struct (Clone): Shared tab row {kind,name,ext,shared_by,date,url,editable,sharepoint,icon,busy,highlight}
 - `[native_tray.rs:set_unread]` pub fn set_unread(count: u32); updates badge and tooltip (0 hides badge)
-- `[spell.rs:Speller::system]` pub fn system() -> Speller; loads system dictionaries and saved words (slow, parses dictionaries)
+- `[spell.rs:Speller::system]` pub fn system(chosen: &[String]) -> Speller; loads the dictionaries `languages` picks and saved words (slow, parses dictionaries)
 - `[topbar.rs:MOBILE_APP_URL]` pub const &str, Microsoft Teams download page
 - `[ui.rs:submodules]` pub(crate) mods: activity, appstore, call, call_direct(feature calls), calls_page(feature calls), drive, message_toast, motion, popout, row_fingerprint, settings, topbar; private: channels, clip, composer_apps, engage, find, gifs, lists, media, model_sync, ongoing_call, palette, people, remind, split, teams, voice, cal
 - `[window_state.rs:RestorePlan]` pub struct {size: Option<(i32,i32)> logical, position: Option<(i32,i32)> physical, maximized: bool}
@@ -144,7 +144,7 @@ Files:
 - `[topbar.rs:COMMANDS]` pub const [SlashCommand; 16]
 - `[ui.rs:UiHandle::typing]` pub(names,chats) typing indicators via motion::set_typing
 - `[window_state.rs:should_write]` pub fn(dirty, last_write: Option<Instant>, now, min: Duration) -> bool
-- `[catch_up.rs:attach]` pub fn(&AppWindow): installs ShortcutApi on_catch_up_target/on_catch_up_counts/on_notify
+- `[catch_up.rs:attach]` pub fn(&AppWindow): installs ShortcutApi on_catch_up_target/on_catch_up_counts/on_list_step/on_teams_step/on_notify
 - `[demo.rs:drive_listing]` pub fn drive_listing(key: &str, folder: &str, now: i64) -> Vec<onedrive::DriveItem>: keyed by section (home/files/shared/favorites/libraries/bin/meetings/shared-by/media/search/drive:<id>); files folder ids root|demo-projects|demo-alpha
 - `[language.rs:apply]` pub fn(prefs:&GeneralPrefs): sets appearance::language shared setting and selects Slint translation; call on UI thread after first window exists
 - `[reactions.rs:PickerItem]` pub struct {key, emoji, name: String}; Debug, Clone, PartialEq, Eq
@@ -166,7 +166,7 @@ Files:
 - `[desktop_entry.rs:ensure_in]` Flatpak (/.flatpak-info exists) -> no write; missing user entry but one in any XDG_DATA_DIRS applications/ -> Outcome::Provided, no write; unchanged content -> no rewrite
 - `[mention.rs:clamp]` Slint cursor is a byte offset; it is clamped to len and moved back to a char boundary before slicing
 - `[native_tray.rs:flip]` the checkmark values in State are the source of truth, not the menu's own state; flip refreshes and returns the new value, None if tray not started
-- `[spell.rs:LOADING]` thread_local Cell<bool> guards ensure_loaded so dictionaries load at most once (also never under cfg(test))
+- `[spell.rs:LOADING]` thread_local holding the languages loaded or loading: ensure_loaded loads again only when the choice changes (never under cfg(test)); LOAD_NO drops an older load that finishes later
 - `[topbar.rs:COMMANDS]` fixed array of 16 commands; Action::Go kind falls back to "goto" if name not found
 - `[ui.rs:UiHandle::header]` when current_id differs from the new id, messages, posts and thread_id are cleared and current_meeting_live reset before applying the new header
 - `[window_state.rs:Shared.persist]` false in demo mode: nothing restored (default state) or written, install returns no timers

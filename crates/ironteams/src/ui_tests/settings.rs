@@ -1382,6 +1382,103 @@ fn the_general_page_sets_the_start_page_and_keeps_it() {
     );
 }
 
+/// The general page's rows all work: none is greyed out with "not available".
+#[test]
+fn the_general_page_confirms_leaving_and_chooses_how_the_arrow_keys_open() {
+    let ui = window(Home::new("general-rows"));
+    let app = &ui.app;
+    let config = ui.home.config_dir();
+    open_page(app, "general");
+    tall_window(app);
+    assert!(!text_shown(app, "Not available in IronTeams yet."));
+    assert!(find_label(app, "New meeting controls").is_empty());
+
+    const LEAVE: &str = "Ask me to confirm when I leave a meeting";
+    assert!(!checked(app, LEAVE), "off by default, as in Teams");
+    press(app, LEAVE);
+    assert!(checked(app, LEAVE));
+    assert!(store(app).get_confirm_leave());
+    assert!(Local::load(&config).calls.confirm_leave);
+
+    const ENTER: &str = "Use Enter or Spacebar to show content";
+    assert!(!checked(app, ENTER));
+    press(app, ENTER);
+    assert!(store(app).get_enter_shows());
+    assert!(Local::load(&config).general.enter_shows_content);
+    let again = window(Home(ui.home.0.clone()));
+    assert!(store(&again.app).get_confirm_leave() && store(&again.app).get_enter_shows());
+
+    // The shortcuts row is a way to the Keyboard shortcuts page.
+    press(app, "See keyboard shortcuts");
+    assert_eq!(value_of(app, "Settings page"), "Keyboard shortcuts");
+}
+
+/// Spell check languages: the installed dictionaries by name, up to three, the last one kept;
+/// English and Arabic until the user chooses.
+#[test]
+fn spell_check_languages_are_chosen_from_the_installed_dictionaries() {
+    use slint::Model;
+    let home = Home::new("spell-languages");
+    let dicts = home.config_dir().join("dictionaries");
+    std::fs::create_dir_all(&dicts).unwrap();
+    for stem in ["en_US", "ar", "fr_FR", "de_DE"] {
+        std::fs::write(dicts.join(format!("{stem}.dic")), "1\nx\n").unwrap();
+        std::fs::write(dicts.join(format!("{stem}.aff")), "SET UTF-8\n").unwrap();
+    }
+    let ui = window(home);
+    let app = &ui.app;
+    let config = ui.home.config_dir();
+    open_page(app, "general");
+    tall_window(app);
+    let in_use = |app: &AppWindow| -> Vec<String> {
+        store(app)
+            .get_spell_languages()
+            .iter()
+            .map(|p| p.mri.to_string())
+            .collect()
+    };
+    let choices = |app: &AppWindow| -> Vec<String> {
+        store(app)
+            .get_spell_choices()
+            .iter()
+            .map(|c| c.to_string())
+            .collect()
+    };
+    assert!(store(app).get_spell_installed());
+    assert_eq!(in_use(app), ["en_US", "ar"], "the default");
+    assert!(choices(app).contains(&"French (France)".to_string()));
+    assert!(!choices(app).contains(&"Arabic".to_string()));
+
+    store(app).invoke_command("spell-language-add".into(), "French (France)".into());
+    assert_eq!(in_use(app), ["en_US", "ar", "fr_FR"]);
+    assert_eq!(
+        Local::load(&config).general.spell_languages,
+        ["en_US", "ar", "fr_FR"]
+    );
+    assert!(choices(app).is_empty(), "three is the most");
+    assert!(find_label(app, "Add a spell check language").is_empty());
+    store(app).invoke_command("spell-language-add".into(), "German (Germany)".into());
+    assert_eq!(in_use(app).len(), 3);
+
+    press(app, "Remove Arabic");
+    press(app, "Remove English (United States)");
+    assert_eq!(in_use(app), ["fr_FR"]);
+    assert_eq!(Local::load(&config).general.spell_languages, ["fr_FR"]);
+    assert!(
+        find_label(app, "Remove French (France)").is_empty(),
+        "the last language stays"
+    );
+    store(app).invoke_command("spell-language-remove".into(), "fr_FR".into());
+    assert_eq!(in_use(app), ["fr_FR"]);
+
+    // With no dictionary on the computer the section says how to get one.
+    store(app).set_spell_installed(false);
+    assert!(text_shown(
+        app,
+        "No spelling dictionaries are installed on this computer. Install the spelling dictionary for your language from your system's software center (it is usually called hunspell and the language, for example hunspell-en-us), then open Settings again."
+    ));
+}
+
 #[test]
 fn find_in_settings_reaches_the_chats_page() {
     let ui = window(Home::new("chats-find"));

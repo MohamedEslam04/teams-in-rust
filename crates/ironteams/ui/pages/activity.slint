@@ -11,6 +11,7 @@ import { PersonHover } from "../molecules/people.slint";
 import { MentionInput } from "../molecules/mention_input.slint";
 import { SkeletonList, Spinner } from "../tokens/motion.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { SettingsStore } from "../stores/settings_store.slint";
 
 component MenuEntry inherits Rectangle {
     in property <string> label;
@@ -32,6 +33,8 @@ component MenuEntry inherits Rectangle {
 component ActivityItem inherits Rectangle {
     in property <ActivityRow> data;
     in property <bool> selected;
+    // The arrow keys selected it while "Use Enter or Spacebar to show content" is on.
+    in property <bool> keyed;
     callback clicked();
     callback toggle-read();
     // A missed call's inline buttons.
@@ -45,6 +48,8 @@ component ActivityItem inherits Rectangle {
     height: 76px;
     border-radius: 4px;
     background: root.selected ? Theme.selected : (touch.has-hover || (root.photo-over && root.data.person != "") ? Theme.surface-hover : transparent);
+    border-width: root.keyed ? 2px : 0px;
+    border-color: Theme.accent;
     accessible-role: list-item;
     accessible-label: root.data.unread ? @tr("{}, unread", root.data.title) : root.data.title;
     accessible-item-selected: root.selected;
@@ -257,6 +262,22 @@ export component ActivityView inherits Rectangle {
         root.set-filter(root.filter);
     }
 
+    // The arrow keys (Settings > General > Keyboard): the row they are on, -1 before the first
+    // move. With "Use Enter or Spacebar to show content" off a move shows the item; on, it only
+    // selects it and Enter or Space shows it.
+    property <int> cursor: -1;
+    function step-to(to: int) {
+        if root.items.length == 0 { return; }
+        root.cursor = max(0, min(root.items.length - 1, to));
+        if !SettingsStore.enter-shows { root.show-cursor(); }
+    }
+    function show-cursor() {
+        if root.cursor >= 0 && root.cursor < root.items.length {
+            root.selected-id = root.items[root.cursor].id;
+            root.select(root.selected-id);
+        }
+    }
+
     function reply-now() {
         if root.reply-text != "" {
             root.send-reply(root.reply-text);
@@ -270,6 +291,17 @@ export component ActivityView inherits Rectangle {
     scope := FocusScope {
         init => { self.focus(); }
         key-pressed(e) => {
+            // Only while the feed itself has the keys (not the search or the reply box).
+            if self.has-focus && !e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift && !e.modifiers.meta {
+                if e.text == Key.DownArrow { root.step-to(root.cursor + 1); return accept; }
+                if e.text == Key.UpArrow { root.step-to(root.cursor < 0 ? 0 : root.cursor - 1); return accept; }
+                if e.text == Key.Home { root.step-to(0); return accept; }
+                if e.text == Key.End { root.step-to(root.items.length - 1); return accept; }
+                if (e.text == Key.Return || e.text == " ") && root.cursor >= 0 && SettingsStore.enter-shows {
+                    root.show-cursor();
+                    return accept;
+                }
+            }
             if e.modifiers.shift && e.text == Key.Escape {
                 root.mark-all();
                 return accept;
@@ -368,10 +400,12 @@ export component ActivityView inherits Rectangle {
                     Rectangle {
                         vertical-stretch: 1;
                         ListView {
-                            for r in root.items: ActivityItem {
+                            for r[i] in root.items: ActivityItem {
                                 data: r;
                                 selected: r.id == root.selected-id;
+                                keyed: SettingsStore.enter-shows && i == root.cursor && r.id != root.selected-id;
                                 clicked => {
+                                    root.cursor = i;
                                     root.selected-id = r.id;
                                     root.select(r.id);
                                     scope.focus();

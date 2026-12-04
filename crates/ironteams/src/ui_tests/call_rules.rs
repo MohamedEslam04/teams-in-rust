@@ -114,10 +114,9 @@ fn the_calls_page_shows_the_rules_read_from_teams() {
     ));
     assert!(checked(app, "Greeting language: English (United States)"));
     assert_eq!(store(app).get_cs_vm_greeting(), "Hi");
-    assert_eq!(
-        control(app, "Record a greeting").accessible_enabled(),
-        Some(false)
-    );
+    // Recording a greeting is a call to one's own voicemail, which IronTeams cannot place: no
+    // dead button stands for it.
+    assert!(find_label(app, "Record a greeting").is_empty());
 }
 
 #[test]

@@ -797,8 +797,8 @@ export component AppWindow inherits Window {
                             meet-now => { root.meet-now(""); }
                             manage-teams => { TeamsStore.open = true; TeamsStore.command("open", ""); }
                             open-community(id) => { EngageStore.open = true; EngageStore.command("open", id); }
-                            select-chat(id) => { FindStore.quick-open = false; root.select-chat(id); }
-                            select-channel(id, title) => { FindStore.quick-open = false; root.select-channel(id, title); }
+                            select-chat(id) => { FindStore.quick-open = false; ListStore.cursor-id = ""; root.select-chat(id); }
+                            select-channel(id, title) => { FindStore.quick-open = false; ListStore.cursor-id = ""; root.select-channel(id, title); }
                             toggle-team(i) => { root.toggle-team(i); }
                             toggle-favorite(id) => { root.toggle-favorite(id); }
                             set-filter(f) => { root.set-filter(f); }

@@ -317,6 +317,38 @@ pub(super) fn toggles(rows: Vec<st::ToggleRow>) -> ModelRc<SToggle> {
     )
 }
 
+/// General > Spell check languages: the dictionaries in use, the installed ones that can be
+/// added (by name, while fewer than three are in use) and whether any is installed.
+pub(super) fn push_spell_languages(w: &AppWindow, config_dir: &std::path::Path, chosen: &[String]) {
+    let g = w.global::<SettingsStore>();
+    let installed = crate::spell::installed(config_dir);
+    let in_use = crate::spell::in_use(chosen, &installed);
+    let name_of = |stem: &str| {
+        installed
+            .iter()
+            .find(|i| i.stem == stem)
+            .map_or_else(|| stem.to_owned(), |i| i.name.clone())
+    };
+    g.set_spell_installed(!installed.is_empty());
+    g.set_spell_languages(model(
+        in_use
+            .iter()
+            .map(|stem| SPerson {
+                mri: s(stem.as_str()),
+                name: s(name_of(stem)),
+            })
+            .collect(),
+    ));
+    let full = in_use.len() >= appearance::general::SPELL_LANGUAGES_MAX;
+    g.set_spell_choices(model(
+        installed
+            .iter()
+            .filter(|i| !full && !in_use.contains(&i.stem))
+            .map(|i| s(i.name.as_str()))
+            .collect(),
+    ));
+}
+
 /// Pushes the app bar's order, hidden entries and auto collapse into `AppsStore`.
 pub(super) fn push_rail(w: &AppWindow, rail: &appearance::RailPrefs) {
     let a = w.global::<AppsStore>();
@@ -389,11 +421,13 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     }));
     g.set_banner_actions(gp.banner_actions);
     g.set_check_spelling(gp.check_spelling);
+    push_spell_languages(w, &l.dir, &gp.spell_languages);
+    g.set_enter_shows(gp.enter_shows_content);
     g.set_dictation(gp.dictation);
     // The pop-out window's box follows the switches (dictation, spelling).
     crate::ui::popout::mirror(w);
     if gp.check_spelling {
-        crate::spell::ensure_loaded(w);
+        crate::spell::ensure_loaded(w, &gp.spell_languages);
     }
     show_focus(w, crate::support::quiet::focus_until(gp));
     let q = &gp.quiet_hours;
@@ -436,6 +470,7 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     g.set_open_files(s(l.files.open_office_in.slug()));
     g.set_call_feedback(s(l.calls.ask_feedback.slug()));
     g.set_push_to_talk(l.calls.push_to_talk);
+    g.set_confirm_leave(l.calls.confirm_leave);
     g.set_ringtone(s(l.calls.ringtone.slug()));
     g.set_ringtone_file(s(file_label(l.calls.ringtone_file.as_deref())));
     g.set_message_sound(s(l.sounds.message.slug()));

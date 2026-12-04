@@ -5,9 +5,11 @@
 //! The dictionaries are the system's Hunspell ones (`/usr/share/hunspell`, `/usr/share/myspell`;
 //! on macOS `~/Library/Spelling` and `/Library/Spelling`), the ones packaged next to the program
 //! (`dictionaries/` beside the executable, `Contents/Resources/dictionaries` in the macOS app; the
-//! Windows and macOS packages ship en_US and ar there) or `dictionaries/` in the config dir:
-//! English (the locale's variant first, then en_US, en_GB, any other en_*) and Arabic (ar, then
-//! any ar_*). A word is checked against the dictionary of its script; with no dictionary for it,
+//! Windows and macOS packages ship en_US and ar there) or `dictionaries/` in the config dir.
+//! The languages are the user's choice (Settings > General > Spell check languages, up to three
+//! dictionaries); with none chosen, English (the locale's variant first, then en_US, en_GB, any
+//! other en_*) and Arabic (ar, then any ar_*). A word is checked against the chosen dictionaries
+//! of its alphabet and is right when one of them knows it; with no dictionary for its alphabet,
 //! nothing is flagged. "Add to dictionary" keeps words in `spelling-words.txt` in the config dir.
 //! Mentions, links, email addresses, paths, `code`, acronyms and camelCase names are not checked.
 
@@ -19,6 +21,8 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+mod names;
+
 /// Where distributions install Hunspell dictionaries.
 const DIRS: [&str; 3] = [
     "/usr/share/hunspell",
@@ -29,8 +33,12 @@ const MAX_SUGGESTIONS: usize = 5;
 const WORDS_FILE: &str = "spelling-words.txt";
 
 /// Where dictionaries are looked for, in order: the system's, then the packaged ones, then the
-/// user's.
+/// user's (`dictionaries/` in the config dir).
 fn dictionary_dirs() -> Vec<PathBuf> {
+    dictionary_dirs_with(appearance::config_dir().ok().as_deref())
+}
+
+fn dictionary_dirs_with(config_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = DIRS.iter().map(PathBuf::from).collect();
     if cfg!(target_os = "macos") {
         if let Some(home) = std::env::var_os("HOME") {
@@ -45,17 +53,70 @@ fn dictionary_dirs() -> Vec<PathBuf> {
         dirs.push(exe_dir.join("dictionaries"));
         dirs.push(exe_dir.join("../Resources/dictionaries"));
     }
-    if let Ok(dir) = appearance::config_dir() {
+    if let Some(dir) = config_dir {
         dirs.push(dir.join("dictionaries"));
     }
     dirs
 }
 
+/// The alphabet of a word, and the one a dictionary checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Script {
+    Latin,
+    Arabic,
+    Cyrillic,
+    Greek,
+    Hebrew,
+    Other,
+}
+
+fn script_of_word(word: &str) -> Script {
+    let latin = |c: char| {
+        (c as u32) < 0x250
+            || ('\u{1E00}'..='\u{1EFF}').contains(&c)
+            || is_mark(c)
+            || is_apostrophe(c)
+    };
+    let any = |lo: char, hi: char| word.chars().any(|c| (lo..=hi).contains(&c));
+    if word.chars().any(is_arabic) {
+        Script::Arabic
+    } else if word.chars().all(latin) {
+        Script::Latin
+    } else if any('\u{0400}', '\u{052F}') {
+        Script::Cyrillic
+    } else if any('\u{0370}', '\u{03FF}') || any('\u{1F00}', '\u{1FFF}') {
+        Script::Greek
+    } else if any('\u{0590}', '\u{05FF}') {
+        Script::Hebrew
+    } else {
+        Script::Other
+    }
+}
+
+/// The alphabet of the dictionary `stem` (`ar_EG`, `ru_RU`, `sr-Latn`), by its language.
+fn script_of_dictionary(stem: &str) -> Script {
+    let lower = stem.to_ascii_lowercase();
+    if lower.contains("latn") || lower.contains("latin") {
+        return Script::Latin;
+    }
+    match lower.split(['_', '-']).next().unwrap_or_default() {
+        "ar" | "fa" | "ur" | "ps" | "ug" | "sd" | "ckb" => Script::Arabic,
+        "ru" | "uk" | "be" | "bg" | "mk" | "sr" | "kk" | "ky" | "mn" | "tg" | "tt" | "ba"
+        | "cv" => Script::Cyrillic,
+        "el" => Script::Greek,
+        "he" | "yi" => Script::Hebrew,
+        "hi" | "mr" | "ne" | "sa" | "bn" | "gu" | "pa" | "ta" | "te" | "kn" | "ml" | "si"
+        | "th" | "lo" | "km" | "my" | "ka" | "hy" | "am" | "ti" | "ko" | "ja" | "zh" | "bo"
+        | "or" | "as" => Script::Other,
+        _ => Script::Latin,
+    }
+}
+
 /// The loaded dictionaries and the words the user added.
 #[derive(Default)]
 pub struct Speller {
-    english: Option<Dictionary>,
-    arabic: Option<Dictionary>,
+    /// The chosen dictionaries, each with the alphabet it checks.
+    dicts: Vec<(Script, Dictionary)>,
     personal: HashSet<String>,
     /// Where added words are appended; `None` keeps them in memory only.
     file: Option<PathBuf>,
@@ -177,35 +238,50 @@ fn skip_case(word: &str) -> bool {
 
 impl Speller {
     pub fn new(english: Option<Dictionary>, arabic: Option<Dictionary>) -> Speller {
+        let dicts = english
+            .map(|d| (Script::Latin, d))
+            .into_iter()
+            .chain(arabic.map(|d| (Script::Arabic, d)))
+            .collect();
         Speller {
-            english,
-            arabic,
+            dicts,
             ..Default::default()
         }
     }
 
-    /// The system dictionaries and the words added earlier. Slow (parses the dictionaries).
-    pub fn system() -> Speller {
+    /// A speller with these dictionaries, each named by its file (`fr_FR`), which says its
+    /// alphabet.
+    pub fn with(dicts: Vec<(String, Dictionary)>) -> Speller {
+        Speller {
+            dicts: dicts
+                .into_iter()
+                .map(|(stem, d)| (script_of_dictionary(&stem), d))
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    /// The system dictionaries of the `chosen` languages (see [`languages`]) and the words added
+    /// earlier. Slow (parses the dictionaries).
+    pub fn system(chosen: &[String]) -> Speller {
         let dirs = dictionary_dirs();
         let stems = dictionary_stems(&dirs);
-        let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
-            .iter()
-            .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
-            .unwrap_or_default();
-        let load = |lang: &str| {
-            let stem = pick(&stems, lang, &locale)?;
-            let found = dirs.iter().find_map(|d| {
-                let aff = d.join(format!("{stem}.aff"));
-                let dic = d.join(format!("{stem}.dic"));
-                (aff.is_file() && dic.is_file()).then_some((aff, dic))
-            })?;
-            let dict = read_dictionary(&found.0, &found.1);
-            if dict.is_none() {
-                tracing::info!(%stem, "spelling dictionary could not be read");
-            }
-            dict
-        };
-        let mut s = Speller::new(load("en"), load("ar"));
+        let dicts = languages(chosen, &stems, &locale())
+            .into_iter()
+            .filter_map(|stem| {
+                let found = dirs.iter().find_map(|d| {
+                    let aff = d.join(format!("{stem}.aff"));
+                    let dic = d.join(format!("{stem}.dic"));
+                    (aff.is_file() && dic.is_file()).then_some((aff, dic))
+                })?;
+                let dict = read_dictionary(&found.0, &found.1);
+                if dict.is_none() {
+                    tracing::info!(%stem, "spelling dictionary could not be read");
+                }
+                Some((stem, dict?))
+            })
+            .collect();
+        let mut s = Speller::with(dicts);
         if let Ok(dir) = appearance::config_dir() {
             let file = dir.join(WORDS_FILE);
             if let Ok(text) = std::fs::read_to_string(&file) {
@@ -221,17 +297,13 @@ impl Speller {
         s
     }
 
-    fn dictionary_for(&self, word: &str) -> Option<&Dictionary> {
-        if word.chars().any(is_arabic) {
-            self.arabic.as_ref()
-        } else if word
-            .chars()
-            .all(|c| (c as u32) < 0x250 || is_mark(c) || is_apostrophe(c))
-        {
-            self.english.as_ref()
-        } else {
-            None
-        }
+    /// The chosen dictionaries of the word's alphabet.
+    fn dictionaries_for(&self, word: &str) -> impl Iterator<Item = &Dictionary> {
+        let script = script_of_word(word);
+        self.dicts
+            .iter()
+            .filter(move |(s, _)| *s == script)
+            .map(|(_, d)| d)
     }
 
     fn correct(&self, word: &str) -> bool {
@@ -239,13 +311,14 @@ impl Speller {
         if self.personal.contains(&word) || self.personal.contains(&word.to_lowercase()) {
             return true;
         }
-        self.dictionary_for(&word).is_none_or(|d| d.check(&word))
+        let mut dicts = self.dictionaries_for(&word).peekable();
+        dicts.peek().is_none() || dicts.any(|d| d.check(&word))
     }
 
     /// The misspelled words of `text`. `names` are the picked mentions (one per line); the word
     /// that ends at `cursor` is still being typed and is not flagged.
     pub fn misspelled(&self, text: &str, names: &str, cursor: Option<usize>) -> Vec<Miss> {
-        if self.english.is_none() && self.arabic.is_none() {
+        if self.dicts.is_empty() {
             return Vec::new();
         }
         let mentions = mention_ranges(text, names);
@@ -268,9 +341,15 @@ impl Speller {
     /// Corrections for a misspelled word, best first (see [`rank`]).
     pub fn suggest(&self, word: &str) -> Vec<String> {
         let word = word.replace('\u{2019}', "'");
-        let mut out = Vec::new();
-        if let Some(d) = self.dictionary_for(&word) {
-            d.suggest(&word, &mut out);
+        let mut out: Vec<String> = Vec::new();
+        for d in self.dictionaries_for(&word) {
+            let mut more = Vec::new();
+            d.suggest(&word, &mut more);
+            for m in more {
+                if !out.contains(&m) {
+                    out.push(m);
+                }
+            }
         }
         let mut out = rank(&word, out);
         out.truncate(MAX_SUGGESTIONS);
@@ -316,6 +395,73 @@ fn dictionary_stems(dirs: &[PathBuf]) -> Vec<String> {
     out.sort();
     out.dedup();
     out
+}
+
+/// The `LC_ALL`, `LC_MESSAGES` or `LANG` locale (`en_GB.UTF-8`), "" when none is set.
+fn locale() -> String {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+        .unwrap_or_default()
+}
+
+/// The dictionaries to check with: the `chosen` ones that are installed (`stems`), at most
+/// three; when none of them is, English and Arabic as [`pick`] finds them.
+pub fn languages(chosen: &[String], stems: &[String], locale: &str) -> Vec<String> {
+    let mut picked: Vec<String> = Vec::new();
+    for c in chosen {
+        if stems.contains(c) && !picked.contains(c) {
+            picked.push(c.clone());
+        }
+    }
+    picked.truncate(appearance::general::SPELL_LANGUAGES_MAX);
+    if picked.is_empty() {
+        picked = ["en", "ar"]
+            .iter()
+            .filter_map(|lang| pick(stems, lang, locale))
+            .collect();
+    }
+    picked
+}
+
+/// A spelling dictionary installed on this computer: its file name (`en_US`) and the name people
+/// read ("English (United States)").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installed {
+    pub stem: String,
+    pub name: String,
+}
+
+/// The dictionaries installed on this computer (the user's in `config_dir`/dictionaries too), by
+/// name. Two files with the same readable name show their file name too.
+pub fn installed(config_dir: &Path) -> Vec<Installed> {
+    installed_in(&dictionary_dirs_with(Some(config_dir)))
+}
+
+fn installed_in(dirs: &[PathBuf]) -> Vec<Installed> {
+    let stems = dictionary_stems(dirs);
+    let names: Vec<String> = stems.iter().map(|s| names::name(s)).collect();
+    let mut out: Vec<Installed> = stems
+        .iter()
+        .zip(&names)
+        .map(|(stem, name)| Installed {
+            stem: stem.clone(),
+            name: if names.iter().filter(|n| *n == name).count() > 1 {
+                format!("{name} [{stem}]")
+            } else {
+                name.clone()
+            },
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// The dictionaries Settings shows as chosen: [`languages`] of the installed ones, with this
+/// computer's locale.
+pub fn in_use(chosen: &[String], installed: &[Installed]) -> Vec<String> {
+    let stems: Vec<String> = installed.iter().map(|i| i.stem.clone()).collect();
+    languages(chosen, &stems, &locale())
 }
 
 /// The dictionary to use for `lang` (`en`, `ar`) among `stems`: the locale's variant
@@ -474,7 +620,10 @@ fn replace(text: &str, start: i32, end: i32, with: &str) -> Edited {
 thread_local! {
     /// The speller of the window's thread (Slint calls the pure callbacks there).
     static SPELLER: RefCell<Speller> = RefCell::new(Speller::default());
-    static LOADING: Cell<bool> = const { Cell::new(false) };
+    /// The languages the speller holds or is loading, and that load's number (a newer choice
+    /// wins over an older load that finishes later).
+    static LOADING: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+    static LOAD_NO: Cell<u64> = const { Cell::new(0) };
 }
 
 fn bump(w: &AppWindow) {
@@ -532,15 +681,27 @@ pub fn wire(window: &AppWindow) {
     });
 }
 
-/// Loads the system dictionaries on a worker thread, once (spell check on).
-pub fn ensure_loaded(window: &AppWindow) {
-    if cfg!(test) || LOADING.replace(true) {
+/// Loads the system dictionaries of the `chosen` languages on a worker thread (spell check on):
+/// once, and again when the choice changes.
+pub fn ensure_loaded(window: &AppWindow, chosen: &[String]) {
+    if cfg!(test) || LOADING.with(|l| l.borrow().as_deref() == Some(chosen)) {
         return;
     }
+    LOADING.with(|l| *l.borrow_mut() = Some(chosen.to_vec()));
+    let no = LOAD_NO.get() + 1;
+    LOAD_NO.set(no);
+    tracing::info!(
+        languages = chosen.len(),
+        "spelling: loading the dictionaries"
+    );
     let weak = window.as_weak();
+    let chosen = chosen.to_vec();
     std::thread::spawn(move || {
-        let speller = Speller::system();
+        let speller = Speller::system(&chosen);
         let _ = weak.upgrade_in_event_loop(move |w| {
+            if LOAD_NO.get() != no {
+                return;
+            }
             SPELLER.with(|s| *s.borrow_mut() = speller);
             bump(&w);
         });
@@ -686,6 +847,109 @@ pub(crate) mod tests {
             Some("en_AU")
         );
         assert_eq!(pick(&[], "ar", "ar_EG.UTF-8"), None);
+    }
+
+    #[test]
+    fn a_word_is_right_when_one_dictionary_of_its_alphabet_knows_it() {
+        let fr = Dictionary::new(
+            "SET UTF-8\nTRY esianrtolcdugmphbyfvkwz'\n",
+            "2\nbonjour\nmerci\n",
+        )
+        .unwrap();
+        let ru = Dictionary::new("SET UTF-8\n", "1\nпривет\n").unwrap();
+        let s = Speller::with(vec![
+            ("en_US".into(), english()),
+            ("fr_FR".into(), fr),
+            ("ru_RU".into(), ru),
+        ]);
+        assert!(flagged(&s, "hello bonjour привет").is_empty());
+        assert_eq!(
+            flagged(&s, "helo bonjur приве"),
+            ["helo", "bonjur", "приве"]
+        );
+        // No Arabic dictionary chosen: Arabic is not flagged.
+        assert!(flagged(&s, "عالمم").is_empty());
+        // Suggestions come from every dictionary of the alphabet.
+        assert_eq!(
+            s.suggest("bonjor").first().map(String::as_str),
+            Some("bonjour")
+        );
+    }
+
+    #[test]
+    fn dictionaries_check_the_alphabet_of_their_language() {
+        assert_eq!(script_of_dictionary("en_US"), Script::Latin);
+        assert_eq!(script_of_dictionary("ar"), Script::Arabic);
+        assert_eq!(script_of_dictionary("fa_IR"), Script::Arabic);
+        assert_eq!(script_of_dictionary("ru_RU"), Script::Cyrillic);
+        assert_eq!(script_of_dictionary("sr-Latn"), Script::Latin);
+        assert_eq!(script_of_dictionary("el_GR"), Script::Greek);
+        assert_eq!(script_of_dictionary("he_IL"), Script::Hebrew);
+        assert_eq!(script_of_dictionary("hi_IN"), Script::Other);
+        assert_eq!(script_of_word("café"), Script::Latin);
+        assert_eq!(script_of_word("Việt"), Script::Latin);
+        assert_eq!(script_of_word("مرحبا"), Script::Arabic);
+        assert_eq!(script_of_word("привет"), Script::Cyrillic);
+    }
+
+    #[test]
+    fn the_chosen_languages_win_and_english_and_arabic_are_the_default() {
+        let stems: Vec<String> = ["ar", "de_DE", "en_GB", "en_US", "fr_FR"]
+            .map(String::from)
+            .to_vec();
+        let chosen = |c: &[&str]| c.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(languages(&[], &stems, ""), ["en_US", "ar"]);
+        assert_eq!(languages(&[], &stems, "en_GB.UTF-8"), ["en_GB", "ar"]);
+        assert_eq!(
+            languages(&chosen(&["fr_FR", "de_DE"]), &stems, ""),
+            ["fr_FR", "de_DE"]
+        );
+        // At most three, once each; one that is no longer installed is left out.
+        assert_eq!(
+            languages(
+                &chosen(&["fr_FR", "fr_FR", "gone", "de_DE", "ar", "en_US"]),
+                &stems,
+                ""
+            ),
+            ["fr_FR", "de_DE", "ar"]
+        );
+        // None of the chosen is installed any more: the default again.
+        assert_eq!(languages(&chosen(&["gone"]), &stems, ""), ["en_US", "ar"]);
+        assert!(languages(&[], &[], "").is_empty());
+    }
+
+    #[test]
+    fn installed_dictionaries_are_listed_by_their_readable_name() {
+        let dir = std::env::temp_dir().join(format!(
+            "ironteams-spell-dicts-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let other = dir.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        for stem in ["en_US", "ar", "de_DE_frami", "en-US"] {
+            std::fs::write(dir.join(format!("{stem}.dic")), "1\nx\n").unwrap();
+            std::fs::write(dir.join(format!("{stem}.aff")), "SET UTF-8\n").unwrap();
+        }
+        // A .dic without its .aff (a hyphenation file) is not a spelling dictionary.
+        std::fs::write(dir.join("hyph_en_US.dic"), "x").unwrap();
+        // The same dictionary in a second folder is listed once.
+        std::fs::write(other.join("ar.dic"), "1\nx\n").unwrap();
+        std::fs::write(other.join("ar.aff"), "SET UTF-8\n").unwrap();
+        let found = installed_in(&[dir.clone(), other, dir.join("missing")]);
+        let names: Vec<&str> = found.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Arabic",
+                "English (United States) [en-US]",
+                "English (United States) [en_US]",
+                "German (Germany, frami)"
+            ]
+        );
+        assert_eq!(found[0].stem, "ar");
+        assert!(installed_in(&[dir.join("missing")]).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -126,3 +126,51 @@ fn the_away_card_is_dismissed_for_the_session() {
     ])));
     assert!(find_label(&app, "While you were away").is_empty());
 }
+
+fn tap(app: &AppWindow, k: impl Into<SharedString>) {
+    let k = k.into();
+    key(app, k.clone(), true);
+    key(app, k, false);
+}
+
+/// An arrow key the window's key scope hands to the chat list (`ListStore.keys-tick`): the list
+/// takes the keyboard and makes the move.
+fn arrow_to_list(app: &AppWindow, step: i32) {
+    let l = app.global::<crate::ListStore>();
+    l.set_keys_step(step);
+    l.set_keys_tick(l.get_keys_tick() + 1);
+    for _ in 0..3 {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
+}
+
+/// Settings > General > Keyboard "Use Enter or Spacebar to show content": off (the default), the
+/// arrow keys open each chat as they reach it; on, they only select it and Enter or Space opens.
+#[test]
+fn the_arrow_keys_open_chats_as_they_move_or_only_select_them() {
+    let (app, log) = app_with_unread();
+    arrow_to_list(&app, 1);
+    assert_eq!(*log.borrow(), vec!["c2"], "down from Sara");
+    app.set_current_id("c2".into());
+    tap(&app, Key::DownArrow);
+    app.set_current_id("c3".into());
+    tap(&app, Key::UpArrow);
+    tap(&app, Key::End);
+    assert_eq!(*log.borrow(), vec!["c2", "c3", "c2", "c4"]);
+
+    app.global::<crate::SettingsStore>().set_enter_shows(true);
+    app.set_current_id("c1".into());
+    log.borrow_mut().clear();
+    tap(&app, Key::DownArrow);
+    tap(&app, Key::DownArrow);
+    assert!(log.borrow().is_empty(), "the arrow keys only select");
+    let list = app.global::<crate::ListStore>();
+    assert_eq!(list.get_cursor_id(), "c3");
+    tap(&app, Key::Return);
+    assert_eq!(*log.borrow(), vec!["c3"]);
+    assert_eq!(list.get_cursor_id(), "", "opening clears the selection");
+    app.set_current_id("c3".into());
+    tap(&app, Key::Home);
+    tap(&app, " ");
+    assert_eq!(*log.borrow(), vec!["c3", "c1"]);
+}

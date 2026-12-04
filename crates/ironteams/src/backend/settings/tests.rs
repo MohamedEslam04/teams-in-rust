@@ -849,6 +849,19 @@ fn call_quality_questions_are_asked_sometimes_until_another_choice_is_saved() {
 }
 
 #[test]
+fn confirm_leave_is_off_until_switched_on_and_kept() {
+    assert!(!CallsPrefs::default().confirm_leave);
+    let p: CallsPrefs = serde_json::from_str(r#"{"push_to_talk":true}"#).unwrap();
+    assert!(!p.confirm_leave, "an old file has none");
+    let dir = tempfile_dir("confirm-leave");
+    let mut l = Local::load(&dir);
+    l.calls.confirm_leave = true;
+    l.save_calls().unwrap();
+    assert!(Local::load(&dir).calls.confirm_leave);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn push_to_talk_is_off_until_switched_on() {
     assert!(!CallsPrefs::default().push_to_talk);
     let p: CallsPrefs = serde_json::from_str(r#"{"ask_feedback":"never"}"#).unwrap();

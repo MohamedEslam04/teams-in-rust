@@ -20,7 +20,7 @@ import { CallFeedback } from "../organisms/call_feedback.slint";
 import { ReactionMenu, ReactionsOverlay } from "../molecules/call_reactions.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Stage, ViewMenu } from "../organisms/call_stage.slint";
-import { TopBar, ShareMenu, SharePicker, LeaveMenu, Banner, ControlBanner, CallChat } from "../organisms/call_top_bar.slint";
+import { TopBar, ShareMenu, SharePicker, LeaveMenu, LeaveConfirm, Banner, ControlBanner, CallChat } from "../organisms/call_top_bar.slint";
 import { CallChatStore } from "../stores/call_chat_store.slint";
 import { CallChatToast } from "../molecules/call_chat_toast.slint";
 import { TransferCard } from "../organisms/call_transfer.slint";
@@ -85,6 +85,11 @@ component InCall inherits Rectangle {
                     }
                     return accept;
                 }
+                // Esc closes "Leave the meeting?" (the meeting goes on).
+                if event.text == Key.Escape && CallStore.menu == "leave-confirm" {
+                    CallStore.menu = "";
+                    return accept;
+                }
                 // Esc leaves immersive full screen before anything else can take it.
                 if event.text == Key.Escape && CallStore.fullscreen {
                     CallStore.fullscreen = false;
@@ -95,7 +100,7 @@ component InCall inherits Rectangle {
                     if event.text == "M" || event.text == "m" { CallStore.command("mute", ""); return accept; }
                     if (event.text == "O" || event.text == "o") { if CallStore.can-camera || CallStore.camera { CallStore.command("camera", ""); } return accept; }
                     if event.text == "K" || event.text == "k" { CallStore.command("hand", ""); return accept; }
-                    if event.text == "H" || event.text == "h" || event.text == "B" || event.text == "b" { CallStore.command("leave", ""); return accept; }
+                    if event.text == "H" || event.text == "h" || event.text == "B" || event.text == "b" { CallStore.leave(); return accept; }
                     if (event.text == "E" || event.text == "e") { if CallStore.can-share || CallStore.sharing { CallStore.command("share", CallStore.share-arg()); } return accept; }
                 }
             }
@@ -206,7 +211,7 @@ component InCall inherits Rectangle {
                 icon: @image-url("../icons/call-end.svg");
                 label: @tr("Leave");
                 danger: true;
-                clicked => { CallStore.command("leave", ""); }
+                clicked => { CallStore.leave(); }
             }
         }
     }
@@ -269,6 +274,13 @@ component InCall inherits Rectangle {
         x: root.width - self.width - 12px;
         y: 64px;
         z: 30;
+    }
+    // "Leave the meeting?", under the Leave button (above the floating controls in full screen).
+    if CallStore.menu == "leave-confirm" && CallStore.in-call-phase(): LeaveConfirm {
+        c: root.c;
+        x: root.width - self.width - 12px;
+        y: CallStore.fullscreen ? root.height - self.height - 84px : 64px;
+        z: 45;
     }
     // The Share button's picker (Screen, Window, how to send), under the Share button.
     if CallStore.menu == "share-picker" && !CallStore.sharing: SharePicker {

@@ -61,6 +61,9 @@ pub struct CallsPrefs {
     /// "Keyboard shortcut to unmute": hold Ctrl+Space to talk while muted in a call. Off until
     /// switched on.
     pub push_to_talk: bool,
+    /// "Ask me to confirm when I leave a meeting": Leave in a meeting asks once more. Off until
+    /// switched on, as in Teams.
+    pub confirm_leave: bool,
 }
 
 /// The saved calls preferences, read from `calls.json` (the ringing path reads it each time, so
