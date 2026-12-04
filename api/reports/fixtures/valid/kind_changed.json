@@ -1,0 +1,12 @@
+{
+  "account_kind": "personal",
+  "app_version": "0.0.0-fixture",
+  "change": "kind_changed",
+  "endpoint": "conversation_list",
+  "from": "string",
+  "install": "0123456789abcdef0123456789abcdef",
+  "os": "linux",
+  "path": "conversations[].lastMessage.composetime",
+  "to": "null|number",
+  "v": 1
+}

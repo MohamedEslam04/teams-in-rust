@@ -1,0 +1,12 @@
+{
+  "account_kind": "work",
+  "app_version": "0.0.0-fixture",
+  "change": "missing",
+  "endpoint": "conversation_list",
+  "from": "string",
+  "install": "0123456789abcdef0123456789abcdef",
+  "os": "linux",
+  "path": "conversations[].id",
+  "to": "number",
+  "v": 1
+}

@@ -87,6 +87,7 @@ mod pinned_download;
 mod quit;
 mod remind;
 mod render;
+pub(crate) mod reports;
 pub(crate) mod ringtone;
 mod scheduled;
 mod send;

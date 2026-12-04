@@ -18,7 +18,7 @@
 //! `IRONTEAMS_DRIFT=off` turns drift detection off for the process.
 
 use std::collections::HashMap;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -28,6 +28,8 @@ use serde_json::json;
 use teams_proto::drift::{self, DriftEvent, Observed, Shape};
 use teams_proto::endpoints::Endpoint;
 use teams_proto::time::{iso_utc, now_ms};
+
+use super::util::private_open_options;
 
 const EVENTS: &str = "events.jsonl";
 const EVENTS_OLD: &str = "events.jsonl.1";
@@ -119,21 +121,6 @@ fn dir_name(label: &str) -> String {
     }
 }
 
-/// Options for a file only the user can read (mode 0600 on unix).
-fn private() -> OpenOptions {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut options = OpenOptions::new();
-        options.mode(0o600);
-        options
-    }
-    #[cfg(not(unix))]
-    {
-        OpenOptions::new()
-    }
-}
-
 /// The JSON line of one event, with its newline.
 fn event_line(event: &DriftEvent, ts: &str, account_kind: &str) -> String {
     let mut line = json!({
@@ -179,7 +166,7 @@ impl Store {
             let _ = fs::remove_file(&old);
             fs::rename(&path, &old)?;
         }
-        private()
+        private_open_options()
             .append(true)
             .create(true)
             .open(&path)?
@@ -238,7 +225,7 @@ fn read_observed(path: &Path, id: &str) -> Shape {
 fn write_observed(path: &Path, observed: &Observed) -> std::io::Result<()> {
     let tmp = path.with_extension("json.tmp");
     let bytes = serde_json::to_vec(observed).map_err(std::io::Error::other)?;
-    private()
+    private_open_options()
         .write(true)
         .create(true)
         .truncate(true)
