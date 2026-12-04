@@ -122,7 +122,7 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 
 %changelog
 * Fri Dec 04 2026 IronTeams contributors - 0.2.6-1
-- 0.2.6: signing in with a personal Microsoft account (Teams free) works again, a personal account's sign-in leads back to a work account, a redesigned sign-in screen, Include computer sound is hidden where it cannot work
+- 0.2.6: signing in with a personal Microsoft account (Teams free) works again, a personal account's sign-in leads back to a work account, a redesigned sign-in screen, Include computer sound is hidden where it cannot work, IronTeams notices when Microsoft changes the Teams answers it reads and adds what changed to the diagnostics bundle
 
 * Fri Dec 04 2026 IronTeams contributors - 0.2.5-1
 - 0.2.5: the whole UI reviewed and fixed (call screens, chat, settings and dialogs: no overflow, centred buttons, Arabic everywhere, pickers and inline checks instead of free text), an Accounts and orgs list with every account in every organization and a window per account, animations everywhere with an Animations setting to turn them off, the pre-join mic and camera start as you last left them, confirm before leaving a meeting, Enter or Space to open lists with arrow-key navigation, up to three spell check languages, a work guest's own id in each organization, a much faster and lighter build
