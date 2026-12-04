@@ -107,6 +107,10 @@ pub struct RawResponse {
     pub body: Vec<u8>,
 }
 
+/// Per directory id: whether Graph said the person has no manager (`Client::no_manager`).
+pub(crate) type ManagerSlots =
+    std::sync::Mutex<std::collections::HashMap<String, Arc<Mutex<bool>>>>;
+
 /// Authenticated Teams client. Cheap to clone.
 #[derive(Clone)]
 pub struct Client {
@@ -122,6 +126,9 @@ pub struct Client {
     /// Delve answered 403 in every region: it refuses this account (a guest, say), so no later
     /// person card asks it in this run ([`Client::loki_details`]).
     pub(crate) loki_refused: Arc<std::sync::atomic::AtomicBool>,
+    /// Per person (directory id): whether Graph said they have no manager (404), kept for the run.
+    /// The lock is held across the lookup, so lookups of one person made together send one request.
+    pub(crate) no_manager: Arc<ManagerSlots>,
 }
 
 /// Installs the rustls crypto provider once (both reqwest and the websocket use rustls). It is
@@ -601,6 +608,7 @@ impl Client {
             state: Arc::new(Mutex::new(state)),
             image_cookie_setup: Arc::default(),
             loki_refused: Arc::default(),
+            no_manager: Arc::default(),
         }
     }
 
@@ -632,6 +640,7 @@ impl Client {
             state: Arc::new(Mutex::new(state)),
             image_cookie_setup: Arc::default(),
             loki_refused: Arc::default(),
+            no_manager: Arc::default(),
         })
     }
 

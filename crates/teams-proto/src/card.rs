@@ -197,6 +197,36 @@ pub fn loki_prefixes(chat_service: &str) -> Vec<&'static str> {
 }
 
 impl Client {
+    /// `GET /users/{oid}/manager`. A person without a manager answers 404: that is remembered per
+    /// person for the run and not asked again, and a lookup made while another of the same person
+    /// is out waits for it (seen live 2026-12-04: five requests, five 404, for one person).
+    async fn manager_json(&self, oid: &str, context: &'static str, url: &str) -> Result<Value> {
+        let slot = self
+            .no_manager
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(oid.to_owned())
+            .or_default()
+            .clone();
+        let mut none = slot.lock().await;
+        if *none {
+            return Err(Error::status(context, 404, "no manager (remembered)"));
+        }
+        let answer = self
+            .json_as(
+                Endpoint::Graph(context),
+                &Audience::Graph,
+                Method::GET,
+                url,
+                None,
+            )
+            .await;
+        if matches!(&answer, Err(Error::Status { status: 404, .. })) {
+            *none = true;
+        }
+        answer
+    }
+
     /// A person's directory entry and their manager, read from Graph (read only; UNVERIFIED live,
     /// see docs/protocol.md). A person without a manager (or one Graph will not show) has none.
     pub async fn directory_details(&self, mri: &str) -> Result<DirectoryDetails> {
@@ -211,13 +241,7 @@ impl Client {
                 &user_url,
                 None
             ),
-            self.json_as(
-                Endpoint::Graph("directory manager"),
-                &Audience::Graph,
-                Method::GET,
-                &manager_url,
-                None
-            ),
+            self.manager_json(oid, "directory manager", &manager_url),
         );
         Ok(parse_directory_user(&user?, manager.ok().as_ref()))
     }
@@ -230,13 +254,7 @@ impl Client {
             .ok_or_else(|| Error::Protocol("not a directory person".into()))?;
         let (manager_url, reports_url) = (org_manager_url(oid), direct_reports_url(oid));
         let (manager, reports) = tokio::join!(
-            self.json_as(
-                Endpoint::Graph("org manager"),
-                &Audience::Graph,
-                Method::GET,
-                &manager_url,
-                None
-            ),
+            self.manager_json(oid, "org manager", &manager_url),
             self.json_as(
                 Endpoint::Graph("direct reports"),
                 &Audience::Graph,
@@ -326,6 +344,25 @@ impl Client {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn a_person_with_no_manager_is_not_asked_again() {
+        let client = Client::offline("test").unwrap();
+        let url = "https://x.invalid/";
+        // Before: the offline client fails in its own way (not a 404), and nothing is remembered.
+        let first = client.manager_json("oid-1", "org manager", url).await;
+        assert!(!matches!(first, Err(Error::Status { status: 404, .. })));
+        // After Graph said 404 for that person, the answer comes from memory, with no request.
+        let slot = client.no_manager.lock().unwrap()["oid-1"].clone();
+        *slot.lock().await = true;
+        for context in ["org manager", "directory manager"] {
+            let again = client.manager_json("oid-1", context, url).await;
+            assert!(matches!(again, Err(Error::Status { status: 404, .. })));
+        }
+        // Another person is asked.
+        let other = client.manager_json("oid-2", "org manager", url).await;
+        assert!(!matches!(other, Err(Error::Status { status: 404, .. })));
+    }
 
     #[test]
     fn delve_refuses_when_every_region_said_403() {
