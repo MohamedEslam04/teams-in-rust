@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, bail};
 use onedrive::{DocKind, DriveItem, ItemRef};
 use teams_proto::Client;
+use teams_proto::endpoints::Endpoint;
 
 fn when(ms: i64) -> String {
     let days = ms.div_euclid(86_400_000);
@@ -296,7 +297,7 @@ pub async fn run(client: &Client, args: &[String]) -> Result<()> {
             // The Documents library of every joined team (Quick access).
             let teams = client
                 .json_as(
-                    "teams",
+                    Endpoint::Graph("teams"),
                     &teams_proto::broker::Audience::Graph,
                     reqwest::Method::GET,
                     "https://graph.microsoft.com/v1.0/me/joinedTeams?$select=id",
@@ -351,7 +352,7 @@ pub async fn run(client: &Client, args: &[String]) -> Result<()> {
             let body = onedrive::browse::search_body(&q, 0, 5, true);
             let v = client
                 .json_as(
-                    "search",
+                    Endpoint::Graph("search"),
                     &teams_proto::broker::Audience::Graph,
                     reqwest::Method::POST,
                     &format!("{}/search/query", onedrive::api::GRAPH),

@@ -10,6 +10,7 @@
 
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -339,7 +340,7 @@ pub async fn set_message_preview(
         preview,
     );
     client
-        .json("set_links", Method::PUT, &url, Some(&body))
+        .json(Endpoint::MessageSetProperty, Method::PUT, &url, Some(&body))
         .await
         .map(|_| ())
 }

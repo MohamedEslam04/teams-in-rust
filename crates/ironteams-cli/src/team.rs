@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use reqwest::Method;
 use serde_json::{Value, json};
 use teams_proto::Client;
+use teams_proto::endpoints::Endpoint;
 use teams_proto::tags::Tag;
 use teams_proto::teams::{self as t, Access, ChannelKind, Moderation, Role, TeamRef};
 
@@ -237,13 +238,19 @@ async fn probe(client: &Client, which: &str, path: &str) -> Result<()> {
     let v = match which {
         "mt" => {
             let url = format!("{}{path}", client.middle_tier().await);
-            client.json("probe", Method::GET, &url, None).await?
+            client
+                .json(Endpoint::Probe("probe"), Method::GET, &url, None)
+                .await?
         }
-        "csa" => client.json("probe", Method::GET, &path, None).await?,
+        "csa" => {
+            client
+                .json(Endpoint::Probe("probe"), Method::GET, &path, None)
+                .await?
+        }
         "graph" => {
             client
                 .json_as(
-                    "probe",
+                    Endpoint::Graph("probe"),
                     &teams_proto::broker::Audience::Graph,
                     Method::GET,
                     &path,
@@ -254,7 +261,7 @@ async fn probe(client: &Client, which: &str, path: &str) -> Result<()> {
         "yammer" => {
             client
                 .json_as(
-                    "probe",
+                    Endpoint::Probe("probe"),
                     &teams_proto::broker::Audience::Yammer,
                     Method::GET,
                     &path,

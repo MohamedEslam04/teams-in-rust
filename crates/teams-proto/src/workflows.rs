@@ -10,6 +10,7 @@
 
 use crate::broker::Audience;
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use crate::graph::{Write, ms_of, str_of, values};
 use reqwest::Method;
@@ -151,15 +152,15 @@ pub fn run_request(env: &str, flow: &str) -> Write {
 }
 
 impl Client {
-    async fn flow_get(&self, context: &'static str, url: &str) -> Result<Value> {
-        self.json_as(context, &Audience::Flow, Method::GET, url, None)
+    async fn flow_get(&self, endpoint: Endpoint, url: &str) -> Result<Value> {
+        self.json_as(endpoint, &Audience::Flow, Method::GET, url, None)
             .await
     }
 
     /// The Power Automate environments the user can see.
     pub async fn flow_environments(&self) -> Result<Vec<FlowEnvironment>> {
         let v = self
-            .flow_get("flow environments", &url(&["environments"], ""))
+            .flow_get(Endpoint::FlowListEnvironments, &url(&["environments"], ""))
             .await?;
         Ok(parse_environments(&v))
     }
@@ -170,7 +171,7 @@ impl Client {
         let mut next = Some(url(&["environments", environment, "flows"], ""));
         for _ in 0..10 {
             let Some(u) = next.take() else { break };
-            let v = self.flow_get("flows", &u).await?;
+            let v = self.flow_get(Endpoint::FlowList, &u).await?;
             out.extend(parse_flows(&v));
             next = str_of(&v, "nextLink");
         }
@@ -188,7 +189,7 @@ impl Client {
             &["environments", environment, "flows", flow_id, "runs"],
             &format!("&$top={top}"),
         );
-        let v = self.flow_get("flow runs", &u).await?;
+        let v = self.flow_get(Endpoint::FlowListRuns, &u).await?;
         Ok(parse_runs(&v))
     }
 }

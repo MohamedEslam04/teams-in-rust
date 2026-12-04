@@ -6,6 +6,7 @@
 
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -170,9 +171,14 @@ impl Client {
     /// Sets the topic (group name) of a thread.
     pub async fn rename_thread(&self, thread_id: &str, topic: &str) -> Result<()> {
         let url = format!("{}/properties?name=topic", self.thread_url(thread_id).await);
-        self.json("rename", Method::PUT, &url, Some(&rename_body(topic)))
-            .await
-            .map(|_| ())
+        self.json(
+            Endpoint::ThreadSetProperty,
+            Method::PUT,
+            &url,
+            Some(&rename_body(topic)),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Adds people to a group chat, with the history choice of [`HistoryShare`]. UNVERIFIED
@@ -185,7 +191,7 @@ impl Client {
     ) -> Result<()> {
         let url = format!("{}/members", self.thread_url(thread_id).await);
         let body = add_members_body(mris, share, crate::time::now_ms());
-        self.json("add members", Method::PUT, &url, Some(&body))
+        self.json(Endpoint::ThreadAddMembers, Method::PUT, &url, Some(&body))
             .await
             .map(|_| ())
     }
@@ -193,7 +199,7 @@ impl Client {
     /// Removes a membership (somebody else's, or our own: leaving) from a group chat.
     pub async fn remove_member(&self, thread_id: &str, mri: &str) -> Result<()> {
         let url = format!("{}/members/{}", self.thread_url(thread_id).await, enc(mri));
-        self.json("remove member", Method::DELETE, &url, None)
+        self.json(Endpoint::ThreadRemoveMember, Method::DELETE, &url, None)
             .await
             .map(|_| ())
     }

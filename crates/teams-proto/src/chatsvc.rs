@@ -1,6 +1,7 @@
 //! Chat service: conversations, message history, sending, reactions, edits, read markers.
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::model::{Conversation, Message, conversation_from_json, message_from_json};
 use crate::time::now_ms;
@@ -77,7 +78,9 @@ impl Client {
             self.chat_service().await,
             since_ms.max(1)
         );
-        let v = self.json("conversations", Method::GET, &url, None).await?;
+        let v = self
+            .json(Endpoint::ConversationList, Method::GET, &url, None)
+            .await?;
         Ok(v.get("conversations")
             .and_then(Value::as_array)
             .map(|a| {
@@ -104,7 +107,7 @@ impl Client {
             url.push_str(&format!("&endTime={}", b - 1));
         }
         let v = self
-            .json("messages", Method::GET, &url, None)
+            .json(Endpoint::MessageList, Method::GET, &url, None)
             .await
             .map_err(Error::into_not_member)?;
         let raw = v
@@ -148,7 +151,7 @@ impl Client {
     ) -> Result<()> {
         let url = format!("{}/messages", self.conv_url(conversation_id).await);
         self.json(
-            "send",
+            Endpoint::MessageSend,
             Method::POST,
             &url,
             Some(&send_body(html, display_name, client_message_id, subject)),
@@ -184,7 +187,7 @@ impl Client {
         let url = format!("{}/messages", self.conv_url(conversation_id).await);
         let mut body = send_body(html, display_name, client_message_id, None);
         body["properties"] = json!({ "qtdMsgs": qtd_msgs });
-        self.json("send_quote_reply", Method::POST, &url, Some(&body))
+        self.json(Endpoint::MessageSend, Method::POST, &url, Some(&body))
             .await
             .map(|_| ())
     }
@@ -215,7 +218,7 @@ impl Client {
         let url = format!("{}/messages", self.conv_url(conversation_id).await);
         let mut body = send_body(html, display_name, client_message_id, None);
         body["properties"] = json!({ "files": files });
-        self.json("send_file", Method::POST, &url, Some(&body))
+        self.json(Endpoint::MessageSend, Method::POST, &url, Some(&body))
             .await
             .map(|_| ())
     }
@@ -233,7 +236,7 @@ impl Client {
             self.conv_url(conversation_id).await
         );
         let body = json!({"content": html, "messagetype": "RichText/Html", "contenttype": "text", "imdisplayname": display_name});
-        self.json("edit", Method::PUT, &url, Some(&body))
+        self.json(Endpoint::MessageEdit, Method::PUT, &url, Some(&body))
             .await
             .map(|_| ())
     }
@@ -244,7 +247,7 @@ impl Client {
             "{}/messages/{message_id}?behavior=softDelete",
             self.conv_url(conversation_id).await
         );
-        self.json("delete", Method::DELETE, &url, None)
+        self.json(Endpoint::MessageDelete, Method::DELETE, &url, None)
             .await
             .map(|_| ())
     }
@@ -258,9 +261,14 @@ impl Client {
             self.conv_url(conversation_id).await
         );
         let body = json!({"deletetime": null});
-        self.json("undelete", Method::DELETE, &url, Some(&body))
-            .await
-            .map(|_| ())
+        self.json(
+            Endpoint::MessageDeleteProperty,
+            Method::DELETE,
+            &url,
+            Some(&body),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Adds a reaction (`like`, `heart`, `laugh`, `surprised`, `sad`, `angry`, …).
@@ -275,7 +283,7 @@ impl Client {
             self.conv_url(conversation_id).await
         );
         let body = json!({"emotions": {"key": key, "value": now_ms()}});
-        self.json("react", Method::PUT, &url, Some(&body))
+        self.json(Endpoint::MessageSetProperty, Method::PUT, &url, Some(&body))
             .await
             .map(|_| ())
     }
@@ -292,9 +300,14 @@ impl Client {
             self.conv_url(conversation_id).await
         );
         let body = json!({"emotions": {"key": key}});
-        self.json("unreact", Method::DELETE, &url, Some(&body))
-            .await
-            .map(|_| ())
+        self.json(
+            Endpoint::MessageDeleteProperty,
+            Method::DELETE,
+            &url,
+            Some(&body),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Marks everything up to `message` as read.
@@ -309,8 +322,13 @@ impl Client {
             .unwrap_or_else(|| message.id.clone());
         let body =
             json!({"consumptionhorizon": horizon_value(&message.id, message.compose_ms, &cmid)});
-        self.json("mark_read", Method::PUT, &url, Some(&body))
-            .await?;
+        self.json(
+            Endpoint::ConversationSetProperty,
+            Method::PUT,
+            &url,
+            Some(&body),
+        )
+        .await?;
         // A manual "Mark as unread" survives a new read horizon; clear it too.
         if let Err(e) = self.clear_unread_mark(conversation_id).await {
             tracing::debug!(%e, "clearing the unread bookmark failed");
@@ -322,7 +340,7 @@ impl Client {
     pub async fn send_typing(&self, conversation_id: &str) -> Result<()> {
         let url = format!("{}/messages", self.conv_url(conversation_id).await);
         let body = json!({"content": "", "contenttype": "Application/Message", "messagetype": "Control/Typing"});
-        self.json("typing", Method::POST, &url, Some(&body))
+        self.json(Endpoint::MessageSend, Method::POST, &url, Some(&body))
             .await
             .map(|_| ())
     }
@@ -330,7 +348,9 @@ impl Client {
     /// Our own MRI, e.g. `8:orgid:<guid>`.
     pub async fn self_mri(&self) -> Result<String> {
         let url = format!("{}/v1/users/ME/properties", self.chat_service().await);
-        let v = self.json("self", Method::GET, &url, None).await?;
+        let v = self
+            .json(Endpoint::UserGetProperties, Method::GET, &url, None)
+            .await?;
         let name = v
             .get("skypeName")
             .and_then(Value::as_str)
@@ -352,7 +372,9 @@ impl Client {
             self.chat_service().await,
             encode_conversation(conversation_id)
         );
-        let v = self.json("thread", Method::GET, &url, None).await?;
+        let v = self
+            .json(Endpoint::ThreadGet, Method::GET, &url, None)
+            .await?;
         let members = v
             .get("members")
             .and_then(Value::as_array)

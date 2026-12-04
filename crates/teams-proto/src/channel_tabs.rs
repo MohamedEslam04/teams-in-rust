@@ -6,6 +6,7 @@
 //! expanded, `teamsApp` (`id`, `displayName`). The middle tier's `beta/teams/…/tabs` answers 405.
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use crate::graph::graph_url;
 use reqwest::Method;
@@ -114,7 +115,9 @@ impl Client {
             &["teams", group_id, "channels", channel_id, "tabs"],
             "$expand=teamsApp",
         );
-        let v = self.json("channel tabs", Method::GET, &url, None).await?;
+        let v = self
+            .json(Endpoint::Graph("channel tabs"), Method::GET, &url, None)
+            .await?;
         Ok(parse_tabs(&v))
     }
 
@@ -128,7 +131,8 @@ impl Client {
     ) -> Result<()> {
         let u = graph_url(&["teams", group_id, "channels", channel_id, "tabs"], "");
         let body = website_tab_body(name, url);
-        self.json("add tab", Method::POST, &u, Some(&body)).await?;
+        self.json(Endpoint::Graph("add tab"), Method::POST, &u, Some(&body))
+            .await?;
         Ok(())
     }
 
@@ -142,8 +146,13 @@ impl Client {
     ) -> Result<()> {
         let u = graph_url(&["teams", group_id, "channels", channel_id, "tabs"], "");
         let body = app_tab_body(name, app_id);
-        self.json("add app tab", Method::POST, &u, Some(&body))
-            .await?;
+        self.json(
+            Endpoint::Graph("add app tab"),
+            Method::POST,
+            &u,
+            Some(&body),
+        )
+        .await?;
         Ok(())
     }
 
@@ -152,7 +161,7 @@ impl Client {
     pub async fn add_chat_website_tab(&self, chat_id: &str, name: &str, url: &str) -> Result<()> {
         let body = website_tab_body(name, url);
         self.json(
-            "add chat tab",
+            Endpoint::Graph("add chat tab"),
             Method::POST,
             &chat_tabs_url(chat_id),
             Some(&body),
@@ -165,7 +174,7 @@ impl Client {
     pub async fn add_chat_app_tab(&self, chat_id: &str, name: &str, app_id: &str) -> Result<()> {
         let body = app_tab_body(name, app_id);
         self.json(
-            "add chat app tab",
+            Endpoint::Graph("add chat app tab"),
             Method::POST,
             &chat_tabs_url(chat_id),
             Some(&body),
@@ -187,8 +196,13 @@ impl Client {
             "",
         );
         let body = rename_tab_body(name);
-        self.json("rename tab", Method::PATCH, &u, Some(&body))
-            .await?;
+        self.json(
+            Endpoint::Graph("rename tab"),
+            Method::PATCH,
+            &u,
+            Some(&body),
+        )
+        .await?;
         Ok(())
     }
 
@@ -203,7 +217,8 @@ impl Client {
             &["teams", group_id, "channels", channel_id, "tabs", tab_id],
             "",
         );
-        self.json("remove tab", Method::DELETE, &u, None).await?;
+        self.json(Endpoint::Graph("remove tab"), Method::DELETE, &u, None)
+            .await?;
         Ok(())
     }
 }

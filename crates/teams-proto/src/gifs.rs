@@ -8,6 +8,7 @@
 //! `itemtype="http://schema.skype.com/Giphy"`, its title as `alt` and its size.
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -95,7 +96,7 @@ impl Client {
         let url = format!("{}{PATH}", self.middle_tier().await);
         match self
             .json(
-                "gif search",
+                Endpoint::GifSearch,
                 Method::POST,
                 &url,
                 Some(&search_body(query, lang)),

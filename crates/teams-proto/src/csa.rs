@@ -1,6 +1,7 @@
 //! Chat service aggregator: the list of teams, their channels, and chat metadata.
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use reqwest::Method;
 use serde_json::Value;
@@ -145,7 +146,9 @@ impl Client {
     /// Fetches teams, channels and chat metadata.
     pub async fn snapshot(&self) -> Result<Snapshot> {
         let url = "https://teams.microsoft.com/api/csa/api/v1/teams/users/me?isPrefetch=false&enableMembershipSummary=true";
-        let v = self.json("csa", Method::GET, url, None).await?;
+        let v = self
+            .json(Endpoint::CsaGetSnapshot, Method::GET, url, None)
+            .await?;
         Ok(parse_snapshot(&v))
     }
 }

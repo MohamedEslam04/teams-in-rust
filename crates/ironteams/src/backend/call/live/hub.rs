@@ -1,4 +1,5 @@
 use super::*;
+use teams_proto::endpoints::Endpoint;
 
 /// A calling-trouter endpoint id: stable per install and distinct from the chat trouter's (as
 /// `ironteams-cli`'s `calling_epid`).
@@ -194,7 +195,7 @@ impl Hub {
             JoinTarget::Chat(thread) => {
                 let v = self
                     .client
-                    .json("csa", reqwest::Method::GET, CSA_ME, None)
+                    .json(Endpoint::CsaGetSnapshot, reqwest::Method::GET, CSA_ME, None)
                     .await?;
                 v["chats"]
                     .as_array()

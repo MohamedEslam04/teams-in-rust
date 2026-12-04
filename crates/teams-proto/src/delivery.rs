@@ -16,6 +16,7 @@
 
 use crate::chatsvc::{encode_conversation, send_body};
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::time::now_ms;
 use reqwest::Method;
@@ -393,7 +394,7 @@ impl Client {
             qtd_msgs,
             delivery,
         );
-        self.json("send", Method::POST, &url, Some(&body))
+        self.json(Endpoint::MessageSend, Method::POST, &url, Some(&body))
             .await
             .map(|_| ())
     }
@@ -415,7 +416,8 @@ impl Client {
             encode_conversation(conversation_id)
         );
         let body = delivery_body(html, display_name, &cmid, subject, delivery);
-        self.json("send", Method::POST, &url, Some(&body)).await?;
+        self.json(Endpoint::MessageSend, Method::POST, &url, Some(&body))
+            .await?;
         Ok(cmid)
     }
 }

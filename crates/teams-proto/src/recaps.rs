@@ -25,6 +25,7 @@
 use crate::broker::Audience;
 use crate::channel_tabs::{ChannelTab, parse_tabs};
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::graph::{graph_url, ms_of, str_of, values};
 use crate::time::{iso_utc, parse_iso_ms};
@@ -622,7 +623,7 @@ impl Client {
         let url = contents_url(&base, now - days * 86_400_000, now, 50);
         let v = self
             .json_as(
-                "meeting contents",
+                Endpoint::RecapListMeetings,
                 &Audience::MeetingContent,
                 Method::GET,
                 &url,
@@ -645,7 +646,7 @@ impl Client {
         let aud = Audience::SharePoint(host);
         let list = self
             .json_as(
-                "transcripts",
+                Endpoint::RecapListTranscripts,
                 &aud,
                 Method::GET,
                 &transcripts_url(&origin, drive_id, item_id),
@@ -697,7 +698,13 @@ impl Client {
     pub async fn chat_tabs(&self, chat_id: &str) -> Result<Vec<ChannelTab>> {
         let url = graph_url(&["chats", chat_id, "tabs"], "$expand=teamsApp");
         let v = self
-            .json_as("meeting tabs", &Audience::Graph, Method::GET, &url, None)
+            .json_as(
+                Endpoint::Graph("meeting tabs"),
+                &Audience::Graph,
+                Method::GET,
+                &url,
+                None,
+            )
             .await?;
         Ok(parse_tabs(&v))
     }

@@ -67,6 +67,7 @@ use calling::{CallInvitation, IceServer, Links, Modality, Participant, SdpBlob};
 use serde_json::Value;
 use std::time::Duration;
 use teams_proto::Client;
+use teams_proto::endpoints::Endpoint;
 
 const CSA_ME: &str = "https://teams.microsoft.com/api/csa/api/v1/teams/users/me?isPrefetch=false&enableMembershipSummary=true";
 
@@ -86,7 +87,7 @@ pub fn calling_epid(chat_epid: &str) -> String {
 /// The CSA chat entries of meetings whose call is running, with their join target.
 pub async fn active_meetings(client: &Client) -> Result<Vec<(Value, MeetingTarget)>> {
     let v = client
-        .json("csa", reqwest::Method::GET, CSA_ME, None)
+        .json(Endpoint::CsaGetSnapshot, reqwest::Method::GET, CSA_ME, None)
         .await?;
     let chats = v["chats"].as_array().cloned().unwrap_or_default();
     Ok(chats

@@ -24,6 +24,7 @@
 //! Every write here is a [`PlannedRequest`]: it can be printed and is never sent by this module.
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,7 @@ use serde_json::{Map, Value, json};
 /// A request this module would make, kept as data so callers can print it instead of sending it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlannedRequest {
+    pub endpoint: Endpoint,
     pub method: Method,
     pub url: String,
     pub body: Option<Value>,
@@ -40,7 +42,7 @@ pub struct PlannedRequest {
 impl Client {
     /// Sends a planned settings write (the user's own Teams settings).
     pub async fn send_planned(&self, r: &PlannedRequest) -> Result<Value> {
-        self.json("settings write", r.method.clone(), &r.url, r.body.as_ref())
+        self.json(r.endpoint, r.method.clone(), &r.url, r.body.as_ref())
             .await
     }
 }
@@ -492,6 +494,7 @@ impl NotificationSettings {
 
 pub(crate) fn property_request(chat_service: &str, name: &str, value: Value) -> PlannedRequest {
     PlannedRequest {
+        endpoint: Endpoint::UserSetProperty,
         method: Method::PUT,
         url: format!("{chat_service}/v1/users/ME/properties?name={name}"),
         body: Some(json!({ name: value })),
@@ -596,6 +599,22 @@ impl ContactList {
             ContactList::Priority => "beta/userSettings/breakthroughlist",
         }
     }
+
+    /// The endpoint that reads this list.
+    fn read_endpoint(self) -> Endpoint {
+        match self {
+            ContactList::Blocked => Endpoint::BlocklistGet,
+            ContactList::Priority => Endpoint::BreakthroughlistGet,
+        }
+    }
+
+    /// The endpoint that adds a person to, or removes one from, this list.
+    fn manage_endpoint(self) -> Endpoint {
+        match self {
+            ContactList::Blocked => Endpoint::BlocklistManage,
+            ContactList::Priority => Endpoint::BreakthroughlistManage,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -629,6 +648,7 @@ pub fn parse_contact_list(v: &Value) -> Vec<String> {
 
 pub fn list_request(middle_tier: &str, list: ContactList) -> PlannedRequest {
     PlannedRequest {
+        endpoint: list.read_endpoint(),
         method: Method::GET,
         url: format!("{middle_tier}/{}", list.path()),
         body: None,
@@ -647,6 +667,7 @@ pub fn manage_request(
         Change::Remove => "remove",
     };
     PlannedRequest {
+        endpoint: list.manage_endpoint(),
         method: Method::POST,
         url: format!("{middle_tier}/{}/manage", list.path()),
         body: Some(json!({ field: [mri] })),
@@ -668,7 +689,7 @@ pub fn check_manage_result(v: &Value) -> Result<()> {
 pub async fn properties(client: &Client) -> Result<Value> {
     let url = format!("{}/v1/users/ME/properties", client.chat_service().await);
     client
-        .json("user properties", Method::GET, &url, None)
+        .json(Endpoint::UserGetProperties, Method::GET, &url, None)
         .await
 }
 
@@ -682,7 +703,7 @@ pub async fn notifications(client: &Client) -> Result<NotificationSettings> {
 pub async fn contacts(client: &Client, list: ContactList) -> Result<Vec<String>> {
     let req = list_request(&client.middle_tier().await, list);
     let v = client
-        .json("contact list", req.method, &req.url, None)
+        .json(req.endpoint, req.method, &req.url, None)
         .await?;
     Ok(parse_contact_list(&v))
 }

@@ -19,6 +19,7 @@
 use crate::{Error, Result};
 use serde_json::{Value, json};
 use teams_proto::Client;
+use teams_proto::endpoints::Endpoint;
 use teams_proto::time::parse_iso_ms;
 
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
@@ -202,7 +203,7 @@ pub async fn voicemails(client: &Client, top: usize) -> Result<Vec<Voicemail>> {
     for class in CLASSES {
         let body = client
             .json(
-                "voicemail",
+                Endpoint::Graph("voicemail"),
                 reqwest::Method::GET,
                 &list_url(class, top),
                 None,
@@ -223,7 +224,7 @@ pub async fn voicemails(client: &Client, top: usize) -> Result<Vec<Voicemail>> {
 pub async fn recording(client: &Client, id: &str) -> Result<(String, Vec<u8>)> {
     let list = client
         .json(
-            "voicemail attachments",
+            Endpoint::Graph("voicemail attachments"),
             reqwest::Method::GET,
             &attachments_url(id),
             None,
@@ -246,7 +247,7 @@ pub async fn recording(client: &Client, id: &str) -> Result<(String, Vec<u8>)> {
 pub async fn mark_read(client: &Client, id: &str, read: bool) -> Result<()> {
     client
         .json(
-            "voicemail read",
+            Endpoint::Graph("voicemail read"),
             reqwest::Method::PATCH,
             &message_url(id),
             Some(&read_body(read)),
@@ -264,7 +265,7 @@ pub fn delete_url(id: &str) -> String {
 pub async fn delete(client: &Client, id: &str) -> Result<()> {
     client
         .json(
-            "voicemail delete",
+            Endpoint::Graph("voicemail delete"),
             reqwest::Method::DELETE,
             &delete_url(id),
             None,

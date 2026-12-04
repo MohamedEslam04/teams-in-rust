@@ -8,6 +8,7 @@
 //! when the user asks, or when their translation setting says so.
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::user_settings::PlannedRequest;
 use reqwest::Method;
@@ -320,6 +321,7 @@ pub fn authoring_patch(locales: &[String]) -> Value {
 /// the call that goes with the `useraggregatesettings` read of [`settings`].
 pub fn write_request(middle_tier: &str, patch: Value) -> PlannedRequest {
     PlannedRequest {
+        endpoint: Endpoint::SettingsSetLanguageAccount,
         method: Method::PATCH,
         url: format!("{middle_tier}/beta/users/languageAccountSettings"),
         body: Some(patch),
@@ -455,7 +457,7 @@ pub async fn settings(client: &Client) -> Result<Settings> {
     );
     let v = client
         .json(
-            "translate_settings",
+            Endpoint::SettingsGetAggregate,
             Method::POST,
             &url,
             Some(&json!({"userLanguageAccountSettings": true})),

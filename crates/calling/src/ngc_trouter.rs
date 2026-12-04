@@ -18,6 +18,7 @@ use std::io::Read;
 use std::time::Duration;
 use teams_proto::Client;
 use teams_proto::client_info::{CLIENT_VERSION, TROUTER_TCCV, USER_AGENT};
+use teams_proto::endpoints::Endpoint;
 use teams_proto::linklog::{Link, close_note};
 use teams_proto::trouter::{
     CONNECT_TIMEOUT, Frame, PING_EVERY, activity_event, heartbeat_reply, is_silent, parse_frame,
@@ -321,7 +322,7 @@ async fn allocate(client: &Client, epid: &str) -> teams_proto::Result<Allocation
         enc(epid)
     );
     let v = client
-        .json("ngc_trouter_alloc", reqwest::Method::POST, &url, None)
+        .json(Endpoint::TrouterAllocate, reqwest::Method::POST, &url, None)
         .await?;
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
     Ok(Allocation {
@@ -342,7 +343,7 @@ async fn register_or_retry(client: &Client, surl: &str, registration_id: &str) -
     let body = registration(surl, registration_id);
     match client
         .json(
-            "ngc_register",
+            Endpoint::TrouterRegister,
             reqwest::Method::POST,
             REGISTRAR_URL,
             Some(&body),

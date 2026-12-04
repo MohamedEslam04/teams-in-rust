@@ -4,6 +4,7 @@ use reqwest::Method;
 use serde_json::Value;
 use teams_proto::broker::Audience;
 use teams_proto::client::{RawBody, RawResponse};
+use teams_proto::endpoints::Endpoint;
 use teams_proto::files::encode_path_segment;
 use teams_proto::{Client, Error, Result};
 
@@ -87,7 +88,13 @@ pub async fn graph(
     body: Option<&Value>,
 ) -> Result<Value> {
     client
-        .json_as(context, &Audience::Graph, method, url, body)
+        .json_as(
+            Endpoint::Graph(context),
+            &Audience::Graph,
+            method,
+            url,
+            body,
+        )
         .await
 }
 

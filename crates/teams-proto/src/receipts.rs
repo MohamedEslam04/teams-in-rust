@@ -7,6 +7,7 @@
 
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use reqwest::Method;
 use serde_json::Value;
@@ -87,7 +88,12 @@ impl Client {
             encode_conversation(thread_id)
         );
         let v = self
-            .json("consumption horizons", Method::GET, &url, None)
+            .json(
+                Endpoint::ThreadGetConsumptionHorizons,
+                Method::GET,
+                &url,
+                None,
+            )
             .await?;
         Ok(parse_horizons(&v))
     }
@@ -96,7 +102,7 @@ impl Client {
     pub async fn read_receipts_enabled(&self) -> Result<bool> {
         let url = format!("{}/v1/users/ME/properties", self.chat_service().await);
         let v = self
-            .json("user properties", Method::GET, &url, None)
+            .json(Endpoint::UserGetProperties, Method::GET, &url, None)
             .await?;
         Ok(parse_read_receipts_enabled(&v))
     }

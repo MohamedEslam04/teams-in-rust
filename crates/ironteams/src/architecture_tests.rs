@@ -136,3 +136,44 @@ fn every_http_request_goes_through_reqlog() {
         found.join("\n")
     );
 }
+
+/// `Endpoint::Probe` labels a discovery call to an endpoint that the registry does not declare
+/// (`teams_proto::endpoints`). Only the `ironteams-cli` spike tool makes such calls: the app
+/// declares what it sends. The registry's own definition and test code are exempt.
+#[test]
+fn endpoint_probe_only_in_cli() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    // Spelled in two parts so that this file does not name it.
+    let needle = format!("Endpoint::{}", "Probe");
+    let mut found = Vec::new();
+    let mut scanned = 0;
+    for entry in fs::read_dir(&crates).expect("read crates/") {
+        let dir = entry.expect("directory entry").path();
+        if dir.file_name().is_some_and(|n| n == "ironteams-cli") {
+            continue;
+        }
+        for f in rust_files(&dir.join("src")) {
+            let name = f.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            if name == "endpoints.rs" || name == "tests.rs" || name.ends_with("_tests.rs") {
+                continue;
+            }
+            let text = fs::read_to_string(&f).unwrap();
+            scanned += 1;
+            for n in lines_with(&text, &needle, |_| true) {
+                found.push(format!(
+                    "{}:{n}",
+                    f.strip_prefix(&crates).unwrap_or(&f).display()
+                ));
+            }
+        }
+    }
+    assert!(
+        scanned > 100,
+        "only {scanned} files found under crates/*/src"
+    );
+    assert!(
+        found.is_empty(),
+        "{needle} is for ironteams-cli only; declare the endpoint in teams_proto::endpoints:\n{}",
+        found.join("\n")
+    );
+}

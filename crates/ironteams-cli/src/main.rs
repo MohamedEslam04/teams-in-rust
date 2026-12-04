@@ -71,6 +71,7 @@ mod web;
 
 use anyhow::{Context, Result, bail};
 use session::Paths;
+use teams_proto::endpoints::Endpoint;
 use teams_proto::trouter::TrouterEvent;
 use teams_proto::{Client, model::Event};
 
@@ -208,7 +209,7 @@ async fn calendar_check(client: &Client, args: &[String]) -> Result<()> {
         Some("schedule") => {
             let me = client
                 .json_as(
-                    "me",
+                    Endpoint::Graph("me"),
                     &teams_proto::broker::Audience::Graph,
                     reqwest::Method::GET,
                     "https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName",
@@ -661,7 +662,9 @@ async fn main() -> Result<()> {
                 client.chat_service().await,
                 teams_proto::chatsvc::encode_conversation(conv)
             );
-            let v = client.json("raw", reqwest::Method::GET, &url, None).await?;
+            let v = client
+                .json(Endpoint::MessageList, reqwest::Method::GET, &url, None)
+                .await?;
             println!("{}", serde_json::to_string_pretty(&v["messages"])?);
         }
         Some("csa-raw") => {
@@ -669,7 +672,9 @@ async fn main() -> Result<()> {
             let id = args.get(1).context("usage: csa-raw <conversation id>")?;
             let (client, _) = connect(&paths).await?;
             let url = "https://teams.microsoft.com/api/csa/api/v1/teams/users/me?isPrefetch=false&enableMembershipSummary=true";
-            let v = client.json("csa", reqwest::Method::GET, url, None).await?;
+            let v = client
+                .json(Endpoint::CsaGetSnapshot, reqwest::Method::GET, url, None)
+                .await?;
             let chat = v["chats"]
                 .as_array()
                 .and_then(|a| a.iter().find(|c| c["id"] == id.as_str()))
@@ -1186,7 +1191,7 @@ async fn main() -> Result<()> {
             // SharePoint is per host: use the host of the user's own OneDrive.
             let drive = client
                 .json_as(
-                    "drive",
+                    Endpoint::Graph("drive"),
                     &teams_proto::broker::Audience::Graph,
                     reqwest::Method::GET,
                     "https://graph.microsoft.com/v1.0/me/drive?$select=webUrl",

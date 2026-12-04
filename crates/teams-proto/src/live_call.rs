@@ -21,6 +21,7 @@
 //! without a call too, so it says nothing about one.
 
 use crate::chatsvc::encode_conversation;
+use crate::endpoints::Endpoint;
 use crate::time::parse_iso_ms;
 use crate::{Client, Result};
 use reqwest::Method;
@@ -192,7 +193,9 @@ impl Client {
             self.chat_service().await,
             encode_conversation(conversation_id)
         );
-        let v = self.json("live call", Method::GET, &url, None).await?;
+        let v = self
+            .json(Endpoint::ConversationGet, Method::GET, &url, None)
+            .await?;
         Ok(parse_conversation_live(&v))
     }
 }

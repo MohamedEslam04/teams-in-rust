@@ -6,6 +6,7 @@
 
 use crate::chatsvc::{encode_conversation, send_body};
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use crate::model::Message;
 use crate::time::now_ms;
@@ -207,7 +208,8 @@ impl Client {
             encode_conversation(conversation_id)
         );
         let body = send_body_with_mentions(html, display_name, &cmid, subject, mentions);
-        self.json("send", Method::POST, &url, Some(&body)).await?;
+        self.json(Endpoint::MessageSend, Method::POST, &url, Some(&body))
+            .await?;
         Ok(cmid)
     }
 
@@ -237,7 +239,7 @@ impl Client {
             mentions,
             qtd_msgs,
         );
-        self.json("send", Method::POST, &url, Some(&body))
+        self.json(Endpoint::MessageSend, Method::POST, &url, Some(&body))
             .await
             .map(|_| ())
     }
@@ -257,7 +259,7 @@ impl Client {
             encode_conversation(conversation_id)
         );
         let body = edit_body_with_mentions(html, display_name, mentions);
-        self.json("edit", Method::PUT, &url, Some(&body))
+        self.json(Endpoint::MessageEdit, Method::PUT, &url, Some(&body))
             .await
             .map(|_| ())
     }
