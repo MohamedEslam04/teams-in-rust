@@ -1,0 +1,2863 @@
+{
+  "externalDocs": {
+    "description": "Microsoft Graph is described by Microsoft",
+    "url": "https://github.com/microsoftgraph/msgraph-metadata"
+  },
+  "info": {
+    "description": "Microsoft does not document these endpoints and can change them at any time. This file is generated from the endpoint registry (crates/teams-proto/src/endpoints.rs) and the baselines in api/baselines/, which are merged from real responses and hold no values. An operation with x-observed false has no baseline yet. x-reads lists the fields IronTeams reads; x-enums the values it knows for a field. Microsoft Graph calls are not described here: Microsoft publishes them in microsoftgraph/msgraph-metadata.",
+    "summary": "What IronTeams knows about the answers of the internal Teams endpoints it calls.",
+    "title": "IronTeams: the internal Microsoft Teams API as observed",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/_api/v2.1/drives/{drive}/items/{item}/media/transcripts": {
+      "get": {
+        "operationId": "recap_list_transcripts",
+        "parameters": [
+          {
+            "description": "The drive part of the path.",
+            "in": "path",
+            "name": "drive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The item part of the path.",
+            "in": "path",
+            "name": "item",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{tenant}.sharepoint.com",
+            "variables": {
+              "tenant": {
+                "default": "contoso",
+                "description": "The tenant part of the host."
+              }
+            }
+          }
+        ],
+        "summary": "Recap list transcripts",
+        "tags": [
+          "recap"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/csa/api/v1/chats/{chat}/pinbar": {
+      "delete": {
+        "operationId": "csa_unpin_message",
+        "parameters": [
+          {
+            "description": "The chat part of the path.",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Csa unpin message",
+        "tags": [
+          "csa"
+        ],
+        "x-observed": false
+      },
+      "get": {
+        "operationId": "csa_get_pinbar",
+        "parameters": [
+          {
+            "description": "The chat part of the path.",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Csa get pinbar",
+        "tags": [
+          "csa"
+        ],
+        "x-observed": false
+      },
+      "post": {
+        "operationId": "csa_pin_message",
+        "parameters": [
+          {
+            "description": "The chat part of the path.",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Csa pin message",
+        "tags": [
+          "csa"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/csa/api/v1/teams/users/me": {
+      "get": {
+        "operationId": "csa_get_snapshot",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Csa get snapshot",
+        "tags": [
+          "csa"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/csa/api/v1/teams/users/me/conversationFolders": {
+      "get": {
+        "operationId": "csa_get_conversation_folders",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Csa get conversation folders",
+        "tags": [
+          "csa"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/csa/api/v1/teams/users/me/pinnedChannels": {
+      "get": {
+        "operationId": "csa_get_pinned_channels",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Csa get pinned channels",
+        "tags": [
+          "csa"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/csa/api/v1/teams/users/me/teams/tagCards": {
+      "get": {
+        "operationId": "tag_list_cards",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Tag list cards",
+        "tags": [
+          "tag"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/csa/api/v1/teams/{team}/memberTags": {
+      "post": {
+        "operationId": "tag_update_members",
+        "parameters": [
+          {
+            "description": "The team part of the path.",
+            "in": "path",
+            "name": "team",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Tag update members",
+        "tags": [
+          "tag"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/csa/api/v1/teams/{team}/tags": {
+      "get": {
+        "operationId": "tag_list",
+        "parameters": [
+          {
+            "description": "The team part of the path.",
+            "in": "path",
+            "name": "team",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Tag list",
+        "tags": [
+          "tag"
+        ],
+        "x-observed": false
+      },
+      "post": {
+        "operationId": "tag_create",
+        "parameters": [
+          {
+            "description": "The team part of the path.",
+            "in": "path",
+            "name": "team",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Tag create",
+        "tags": [
+          "tag"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/csa/api/v1/teams/{team}/tags/{tag}": {
+      "delete": {
+        "operationId": "tag_delete",
+        "parameters": [
+          {
+            "description": "The team part of the path.",
+            "in": "path",
+            "name": "team",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The tag part of the path.",
+            "in": "path",
+            "name": "tag",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Tag delete",
+        "tags": [
+          "tag"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/csa/api/v1/teams/{team}/tags/{tag}/members": {
+      "get": {
+        "operationId": "tag_list_members",
+        "parameters": [
+          {
+            "description": "The team part of the path.",
+            "in": "path",
+            "name": "team",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The tag part of the path.",
+            "in": "path",
+            "name": "tag",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Tag list members",
+        "tags": [
+          "tag"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/csa/api/v3/teams/users/me": {
+      "get": {
+        "externalDocs": {
+          "description": "IronTeams protocol notes",
+          "url": "https://github.com/MohamedEslam04/teams-in-rust/blob/dev/docs/protocol.md#csa-teams-list"
+        },
+        "operationId": "csa_get_teams",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Csa get teams",
+        "tags": [
+          "csa"
+        ],
+        "x-observed": false,
+        "x-reads": [
+          "teams",
+          "teams[].id",
+          "teams[].displayName",
+          "teams[].isFavorite",
+          "teams[].memberRoleString",
+          "teams[].teamSiteInformation.groupId",
+          "teams[].membershipSummary.totalMemberCount",
+          "teams[].channels",
+          "teams[].channels[].id",
+          "teams[].channels[].displayName",
+          "teams[].channels[].isFavorite",
+          "teams[].channels[].isGeneral"
+        ]
+      }
+    },
+    "/api/mcps/{geo}/user/meetings/contents": {
+      "get": {
+        "operationId": "recap_list_meetings",
+        "parameters": [
+          {
+            "description": "The geo part of the path.",
+            "in": "path",
+            "name": "geo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Recap list meetings",
+        "tags": [
+          "recap"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/commands/com.microsoft.teamspace.inputextension.giphy/execute": {
+      "post": {
+        "operationId": "gif_search",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Gif search",
+        "tags": [
+          "gif"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/me/calendarEvents/privateMeeting/schedulingService/create": {
+      "post": {
+        "operationId": "meeting_create_now",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Meeting create now",
+        "tags": [
+          "meeting"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/userSettings/blocklist": {
+      "get": {
+        "operationId": "blocklist_get",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Blocklist get",
+        "tags": [
+          "blocklist"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/userSettings/blocklist/manage": {
+      "post": {
+        "operationId": "blocklist_manage",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Blocklist manage",
+        "tags": [
+          "blocklist"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/userSettings/breakthroughlist": {
+      "get": {
+        "operationId": "breakthroughlist_get",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Breakthroughlist get",
+        "tags": [
+          "breakthroughlist"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/userSettings/breakthroughlist/manage": {
+      "post": {
+        "operationId": "breakthroughlist_manage",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Breakthroughlist manage",
+        "tags": [
+          "breakthroughlist"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/users/fetchShortProfile": {
+      "post": {
+        "externalDocs": {
+          "description": "IronTeams protocol notes",
+          "url": "https://github.com/MohamedEslam04/teams-in-rust/blob/dev/docs/protocol.md#profiles-and-avatars"
+        },
+        "operationId": "profile_fetch_short",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Profile fetch short",
+        "tags": [
+          "profile"
+        ],
+        "x-observed": false,
+        "x-reads": [
+          "value",
+          "value[].mri",
+          "value[].displayName",
+          "value[].email"
+        ]
+      }
+    },
+    "/api/mt/{region}/beta/users/languageAccountSettings": {
+      "patch": {
+        "operationId": "settings_set_language_account",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Settings set language account",
+        "tags": [
+          "settings"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/users/searchV2": {
+      "post": {
+        "operationId": "people_search_mt",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "People search mt",
+        "tags": [
+          "people"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/users/tenants": {
+      "get": {
+        "operationId": "tenant_list",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Tenant list",
+        "tags": [
+          "tenant"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/users/useraggregatesettings": {
+      "post": {
+        "operationId": "settings_get_aggregate",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Settings get aggregate",
+        "tags": [
+          "settings"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/usersettings/{user}/callredirectionsettings": {
+      "post": {
+        "operationId": "call_settings_set_redirection",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The user part of the path.",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Call settings set redirection",
+        "tags": [
+          "call"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/usersettings/{user}/delegate": {
+      "post": {
+        "operationId": "call_settings_add_delegate",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The user part of the path.",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Call settings add delegate",
+        "tags": [
+          "call"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/usersettings/{user}/delegate/{delegate}": {
+      "delete": {
+        "operationId": "call_settings_remove_delegate",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The user part of the path.",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The delegate part of the path.",
+            "in": "path",
+            "name": "delegate",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Call settings remove delegate",
+        "tags": [
+          "call"
+        ],
+        "x-observed": false
+      },
+      "patch": {
+        "operationId": "call_settings_update_delegate",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The user part of the path.",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The delegate part of the path.",
+            "in": "path",
+            "name": "delegate",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Call settings update delegate",
+        "tags": [
+          "call"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/mt/{region}/beta/usersettings/{user}/voicemailsettings": {
+      "post": {
+        "operationId": "call_settings_set_voicemail",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The user part of the path.",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Call settings set voicemail",
+        "tags": [
+          "call"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/v1/groups.json": {
+      "get": {
+        "operationId": "engage_list_communities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.yammer.com"
+          }
+        ],
+        "summary": "Engage list communities",
+        "tags": [
+          "engage"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/v1/messages.json": {
+      "post": {
+        "operationId": "engage_create_message",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.yammer.com"
+          }
+        ],
+        "summary": "Engage create message",
+        "tags": [
+          "engage"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/v1/messages/from_user/{user}.json": {
+      "get": {
+        "operationId": "engage_get_user_posts",
+        "parameters": [
+          {
+            "description": "The user part of the path.",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.yammer.com"
+          }
+        ],
+        "summary": "Engage get user posts",
+        "tags": [
+          "engage"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/v1/messages/in_group/{community}.json": {
+      "get": {
+        "operationId": "engage_get_community_feed",
+        "parameters": [
+          {
+            "description": "The community part of the path.",
+            "in": "path",
+            "name": "community",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.yammer.com"
+          }
+        ],
+        "summary": "Engage get community feed",
+        "tags": [
+          "engage"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/v1/messages/liked_by/current.json": {
+      "delete": {
+        "operationId": "engage_unlike_message",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.yammer.com"
+          }
+        ],
+        "summary": "Engage unlike message",
+        "tags": [
+          "engage"
+        ],
+        "x-observed": false
+      },
+      "post": {
+        "operationId": "engage_like_message",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.yammer.com"
+          }
+        ],
+        "summary": "Engage like message",
+        "tags": [
+          "engage"
+        ],
+        "x-observed": false
+      }
+    },
+    "/api/v1/users/by_email.json": {
+      "get": {
+        "operationId": "engage_get_user",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.yammer.com"
+          }
+        ],
+        "summary": "Engage get user",
+        "tags": [
+          "engage"
+        ],
+        "x-observed": false
+      }
+    },
+    "/graphql": {
+      "post": {
+        "operationId": "engage_query_graphql",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://engage.cloud.microsoft"
+          }
+        ],
+        "summary": "Engage query graphql",
+        "tags": [
+          "engage"
+        ],
+        "x-observed": false
+      }
+    },
+    "/providers/Microsoft.ProcessSimple/environments": {
+      "get": {
+        "operationId": "flow_list_environments",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.flow.microsoft.com"
+          }
+        ],
+        "summary": "Flow list environments",
+        "tags": [
+          "flow"
+        ],
+        "x-observed": false
+      }
+    },
+    "/providers/Microsoft.ProcessSimple/environments/{environment}/flows": {
+      "get": {
+        "operationId": "flow_list",
+        "parameters": [
+          {
+            "description": "The environment part of the path.",
+            "in": "path",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.flow.microsoft.com"
+          }
+        ],
+        "summary": "Flow list",
+        "tags": [
+          "flow"
+        ],
+        "x-observed": false
+      }
+    },
+    "/providers/Microsoft.ProcessSimple/environments/{environment}/flows/{flow}/runs": {
+      "get": {
+        "operationId": "flow_list_runs",
+        "parameters": [
+          {
+            "description": "The environment part of the path.",
+            "in": "path",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The flow part of the path.",
+            "in": "path",
+            "name": "flow",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.flow.microsoft.com"
+          }
+        ],
+        "summary": "Flow list runs",
+        "tags": [
+          "flow"
+        ],
+        "x-observed": false
+      }
+    },
+    "/registrar/prod/V2/registrations": {
+      "post": {
+        "operationId": "trouter_register",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          }
+        ],
+        "summary": "Trouter register",
+        "tags": [
+          "trouter"
+        ],
+        "x-observed": false
+      }
+    },
+    "/ups/{geo}/v1/presence/getpresence/": {
+      "post": {
+        "externalDocs": {
+          "description": "IronTeams protocol notes",
+          "url": "https://github.com/MohamedEslam04/teams-in-rust/blob/dev/docs/protocol.md#presence-read"
+        },
+        "operationId": "presence_get",
+        "parameters": [
+          {
+            "description": "The geo part of the path.",
+            "in": "path",
+            "name": "geo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.cloud.microsoft"
+          },
+          {
+            "url": "https://presence.teams.live.com"
+          }
+        ],
+        "summary": "Presence get",
+        "tags": [
+          "presence"
+        ],
+        "x-enums": {
+          "[].presence.availability": [
+            "Available",
+            "AvailableIdle",
+            "Away",
+            "BeRightBack",
+            "Busy",
+            "BusyIdle",
+            "DoNotDisturb",
+            "Offline",
+            "PresenceUnknown"
+          ]
+        },
+        "x-observed": false,
+        "x-reads": [
+          "[].mri",
+          "[].presence",
+          "[].presence.availability",
+          "[].presence.activity"
+        ]
+      }
+    },
+    "/v1/objects/": {
+      "post": {
+        "externalDocs": {
+          "description": "IronTeams protocol notes",
+          "url": "https://github.com/MohamedEslam04/teams-in-rust/blob/dev/docs/protocol.md#ams"
+        },
+        "operationId": "ams_create_object",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://as-prod.asyncgw.teams.microsoft.com"
+          }
+        ],
+        "summary": "Ams create object",
+        "tags": [
+          "ams"
+        ],
+        "x-observed": false,
+        "x-reads": [
+          "id"
+        ]
+      }
+    },
+    "/v1/threads/{thread}": {
+      "get": {
+        "operationId": "thread_get",
+        "parameters": [
+          {
+            "description": "The thread part of the path.",
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Thread get",
+        "tags": [
+          "thread"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/threads/{thread}/consumptionhorizons": {
+      "get": {
+        "operationId": "thread_get_consumption_horizons",
+        "parameters": [
+          {
+            "description": "The thread part of the path.",
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Thread get consumption horizons",
+        "tags": [
+          "thread"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/threads/{thread}/members": {
+      "get": {
+        "operationId": "thread_list_members",
+        "parameters": [
+          {
+            "description": "The thread part of the path.",
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Thread list members",
+        "tags": [
+          "thread"
+        ],
+        "x-observed": false
+      },
+      "put": {
+        "operationId": "thread_add_members",
+        "parameters": [
+          {
+            "description": "The thread part of the path.",
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Thread add members",
+        "tags": [
+          "thread"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/threads/{thread}/members/{member}": {
+      "delete": {
+        "operationId": "thread_remove_member",
+        "parameters": [
+          {
+            "description": "The thread part of the path.",
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The member part of the path.",
+            "in": "path",
+            "name": "member",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Thread remove member",
+        "tags": [
+          "thread"
+        ],
+        "x-observed": false
+      },
+      "put": {
+        "operationId": "thread_set_member",
+        "parameters": [
+          {
+            "description": "The thread part of the path.",
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The member part of the path.",
+            "in": "path",
+            "name": "member",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Thread set member",
+        "tags": [
+          "thread"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/threads/{thread}/properties": {
+      "put": {
+        "operationId": "thread_set_property",
+        "parameters": [
+          {
+            "description": "The thread part of the path.",
+            "in": "path",
+            "name": "thread",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Thread set property",
+        "tags": [
+          "thread"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/users/ME/conversations": {
+      "get": {
+        "externalDocs": {
+          "description": "IronTeams protocol notes",
+          "url": "https://github.com/MohamedEslam04/teams-in-rust/blob/dev/docs/protocol.md#chat-service"
+        },
+        "operationId": "conversation_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Conversation list",
+        "tags": [
+          "conversation"
+        ],
+        "x-enums": {
+          "conversations[].threadProperties.threadType": [
+            "chat",
+            "meeting",
+            "space",
+            "topic",
+            "streamofnotes"
+          ]
+        },
+        "x-observed": false,
+        "x-reads": [
+          "conversations",
+          "conversations[].id",
+          "conversations[].threadProperties.threadType",
+          "conversations[].threadProperties.topic",
+          "conversations[].lastMessage.id",
+          "conversations[].lastMessage.from",
+          "conversations[].lastMessage.composetime",
+          "conversations[].lastMessage.messagetype",
+          "conversations[].lastMessage.content",
+          "conversations[].properties.consumptionhorizon"
+        ]
+      }
+    },
+    "/v1/users/ME/conversations/{conversation}": {
+      "get": {
+        "operationId": "conversation_get",
+        "parameters": [
+          {
+            "description": "The conversation part of the path.",
+            "in": "path",
+            "name": "conversation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Conversation get",
+        "tags": [
+          "conversation"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/users/ME/conversations/{conversation}/messages": {
+      "get": {
+        "externalDocs": {
+          "description": "IronTeams protocol notes",
+          "url": "https://github.com/MohamedEslam04/teams-in-rust/blob/dev/docs/protocol.md#chat-service"
+        },
+        "operationId": "message_list",
+        "parameters": [
+          {
+            "description": "The conversation part of the path.",
+            "in": "path",
+            "name": "conversation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Message list",
+        "tags": [
+          "message"
+        ],
+        "x-observed": false,
+        "x-reads": [
+          "messages",
+          "messages[].id",
+          "messages[].from",
+          "messages[].composetime",
+          "messages[].messagetype",
+          "messages[].content",
+          "messages[].conversationLink",
+          "_metadata.backwardLink"
+        ]
+      },
+      "post": {
+        "externalDocs": {
+          "description": "IronTeams protocol notes",
+          "url": "https://github.com/MohamedEslam04/teams-in-rust/blob/dev/docs/protocol.md#chat-service"
+        },
+        "operationId": "message_send",
+        "parameters": [
+          {
+            "description": "The conversation part of the path.",
+            "in": "path",
+            "name": "conversation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Message send",
+        "tags": [
+          "message"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/users/ME/conversations/{conversation}/messages/forward": {
+      "post": {
+        "operationId": "message_forward",
+        "parameters": [
+          {
+            "description": "The conversation part of the path.",
+            "in": "path",
+            "name": "conversation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Message forward",
+        "tags": [
+          "message"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/users/ME/conversations/{conversation}/messages/{message}": {
+      "delete": {
+        "operationId": "message_delete",
+        "parameters": [
+          {
+            "description": "The conversation part of the path.",
+            "in": "path",
+            "name": "conversation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The message part of the path.",
+            "in": "path",
+            "name": "message",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Message delete",
+        "tags": [
+          "message"
+        ],
+        "x-observed": false
+      },
+      "put": {
+        "operationId": "message_edit",
+        "parameters": [
+          {
+            "description": "The conversation part of the path.",
+            "in": "path",
+            "name": "conversation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The message part of the path.",
+            "in": "path",
+            "name": "message",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Message edit",
+        "tags": [
+          "message"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/users/ME/conversations/{conversation}/messages/{message}/properties": {
+      "delete": {
+        "operationId": "message_delete_property",
+        "parameters": [
+          {
+            "description": "The conversation part of the path.",
+            "in": "path",
+            "name": "conversation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The message part of the path.",
+            "in": "path",
+            "name": "message",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Message delete property",
+        "tags": [
+          "message"
+        ],
+        "x-observed": false
+      },
+      "put": {
+        "operationId": "message_set_property",
+        "parameters": [
+          {
+            "description": "The conversation part of the path.",
+            "in": "path",
+            "name": "conversation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The message part of the path.",
+            "in": "path",
+            "name": "message",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Message set property",
+        "tags": [
+          "message"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/users/ME/conversations/{conversation}/properties": {
+      "put": {
+        "operationId": "conversation_set_property",
+        "parameters": [
+          {
+            "description": "The conversation part of the path.",
+            "in": "path",
+            "name": "conversation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Conversation set property",
+        "tags": [
+          "conversation"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/users/ME/conversations/{conversation}/rcmetadata/{root}": {
+      "put": {
+        "operationId": "conversation_set_rcmetadata",
+        "parameters": [
+          {
+            "description": "The conversation part of the path.",
+            "in": "path",
+            "name": "conversation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The root part of the path.",
+            "in": "path",
+            "name": "root",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Conversation set rcmetadata",
+        "tags": [
+          "conversation"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/users/ME/drafts": {
+      "get": {
+        "operationId": "draft_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Draft list",
+        "tags": [
+          "draft"
+        ],
+        "x-observed": false
+      },
+      "post": {
+        "operationId": "draft_create",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Draft create",
+        "tags": [
+          "draft"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/users/ME/drafts/{draft}": {
+      "delete": {
+        "operationId": "draft_delete",
+        "parameters": [
+          {
+            "description": "The draft part of the path.",
+            "in": "path",
+            "name": "draft",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "Draft delete",
+        "tags": [
+          "draft"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v1/users/ME/properties": {
+      "get": {
+        "operationId": "user_get_properties",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "User get properties",
+        "tags": [
+          "user"
+        ],
+        "x-observed": false
+      },
+      "put": {
+        "operationId": "user_set_property",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://{region}.ng.msg.teams.microsoft.com",
+            "variables": {
+              "region": {
+                "default": "amer",
+                "description": "The region part of the host."
+              }
+            }
+          },
+          {
+            "url": "https://msgapi.teams.live.com"
+          }
+        ],
+        "summary": "User set property",
+        "tags": [
+          "user"
+        ],
+        "x-observed": false
+      }
+    },
+    "/v4/a": {
+      "post": {
+        "externalDocs": {
+          "description": "IronTeams protocol notes",
+          "url": "https://github.com/MohamedEslam04/teams-in-rust/blob/dev/docs/protocol.md#trouter"
+        },
+        "operationId": "trouter_allocate",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://go.trouter.teams.microsoft.com"
+          }
+        ],
+        "summary": "Trouter allocate",
+        "tags": [
+          "trouter"
+        ],
+        "x-observed": false,
+        "x-reads": [
+          "socketio",
+          "surl",
+          "ccid",
+          "connectparams"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "ams"
+    },
+    {
+      "name": "blocklist"
+    },
+    {
+      "name": "breakthroughlist"
+    },
+    {
+      "name": "call"
+    },
+    {
+      "name": "conversation"
+    },
+    {
+      "name": "csa"
+    },
+    {
+      "name": "draft"
+    },
+    {
+      "name": "engage"
+    },
+    {
+      "name": "flow"
+    },
+    {
+      "name": "gif"
+    },
+    {
+      "name": "meeting"
+    },
+    {
+      "name": "message"
+    },
+    {
+      "name": "people"
+    },
+    {
+      "name": "presence"
+    },
+    {
+      "name": "profile"
+    },
+    {
+      "name": "recap"
+    },
+    {
+      "name": "settings"
+    },
+    {
+      "name": "tag"
+    },
+    {
+      "name": "tenant"
+    },
+    {
+      "name": "thread"
+    },
+    {
+      "name": "trouter"
+    },
+    {
+      "name": "user"
+    }
+  ]
+}
