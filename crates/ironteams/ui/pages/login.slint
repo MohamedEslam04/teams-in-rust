@@ -138,12 +138,16 @@ export component LoginView inherits Rectangle {
     in property <bool> personal-account;
     // The code screen's "Use a personal account (Teams free)" link.
     in property <bool> personal-link: true;
+    // The account signing in is a personal (Teams free) one: its screens offer the way back to a
+    // work or school account, which would otherwise be unreachable from here.
+    in property <bool> personal-active;
     callback copy-code();
     callback copy-report();
     callback open-url(string);
     callback retry();
     callback sign-in-browser();
     callback sign-in-personal();
+    callback sign-in-work();
     // The technical details of the error screen are open.
     property <bool> details-open: false;
     // What "Show details" shows and "Copy details" copies: the policy report, else the raw error.
@@ -237,6 +241,20 @@ export component LoginView inherits Rectangle {
             spacing: 8px;
             Text { text: @tr("Finish signing in in the browser window that opened."); color: Theme.fg-muted; horizontal-alignment: center; wrap: word-wrap; }
             Text { text: @tr("IronTeams goes on by itself. Closing that window cancels the sign-in."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; wrap: word-wrap; }
+            if root.personal-active: HorizontalLayout {
+                alignment: center;
+                padding-top: 8px;
+                Text {
+                    text: @tr("Use a work or school account instead");
+                    color: wt.has-hover ? Theme.accent-strong : Theme.accent;
+                    font-size: 12px * Theme.font-scale;
+                    horizontal-alignment: center;
+                    accessible-role: button;
+                    accessible-label: self.text;
+                    accessible-action-default => { root.sign-in-work(); }
+                    wt := TouchArea { mouse-cursor: pointer; clicked => { root.sign-in-work(); } }
+                }
+            }
         }
         // A plain headline and sentence; what Microsoft returned (codes, trace ids) is only under
         // "Show details", with a button that copies it for the IT administrator.
@@ -282,10 +300,15 @@ export component LoginView inherits Rectangle {
                         main: !root.browser-first && !root.personal-account;
                         clicked => { root.retry(); }
                     }
-                    bb := LoginButton {
+                    // A personal account always signs in with the browser; its way out is a work one.
+                    if !root.personal-active: bb := LoginButton {
                         label: @tr("Sign in with the browser");
                         main: root.browser-first;
                         clicked => { root.sign-in-browser(); }
+                    }
+                    if root.personal-active: LoginButton {
+                        label: @tr("Use a work or school account");
+                        clicked => { root.sign-in-work(); }
                     }
                 }
                 if root.details != "": HorizontalLayout {

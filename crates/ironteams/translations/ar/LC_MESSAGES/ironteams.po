@@ -5276,6 +5276,12 @@ msgstr "إخفاء لوحة الاتصال"
 msgid "Use a personal account (Teams free)"
 msgstr "استخدام حساب شخصي (Teams المجاني)"
 
+msgid "Use a work or school account instead"
+msgstr "استخدام حساب عمل أو مؤسسة تعليمية بدلًا من ذلك"
+
+msgid "Use a work or school account"
+msgstr "استخدام حساب عمل أو مؤسسة تعليمية"
+
 msgid "Sign in with a Teams (free) account"
 msgstr "تسجيل الدخول بحساب Teams (المجاني)"
 

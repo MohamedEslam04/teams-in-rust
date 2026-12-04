@@ -96,6 +96,47 @@ fn the_browser_sign_in_is_offered_on_the_code_and_error_screens() {
     assert_eq!(picked.get(), 2);
 }
 
+/// A personal account's sign-in (its window, and its error screen) offers the way back to a work
+/// account: without it, a personal account whose sign-in cannot finish kept the app on its
+/// sign-in screen, across restarts too.
+#[test]
+fn a_personal_sign_in_offers_a_work_account_on_its_window_and_error_screens() {
+    let app = new_window();
+    app.window().set_size(LogicalSize::new(1200., 800.));
+    app.show().unwrap();
+    let picked = std::rc::Rc::new(std::cell::Cell::new(0));
+    let p = picked.clone();
+    app.on_sign_in_work(move || p.set(p.get() + 1));
+
+    // A work account's browser sign-in has no such link.
+    app.set_login_state("browser".into());
+    frames(600);
+    assert!(find_label(&app, "Use a work or school account instead").is_empty());
+
+    app.set_login_personal_active(true);
+    frames(100);
+    let link = find_label(&app, "Use a work or school account instead");
+    assert_eq!(
+        link.len(),
+        1,
+        "the personal sign-in window screen offers a work account"
+    );
+    link[0].mock_single_click(PointerEventButton::Left);
+    frames(100);
+    assert_eq!(picked.get(), 1);
+
+    // Its error screen: a work account instead of the work browser sign-in.
+    app.set_login_error("Sign-in failed: the window was closed".into());
+    app.set_login_state("error".into());
+    frames(100);
+    assert!(find_label(&app, "Sign in with the browser").is_empty());
+    let button = find_label(&app, "Use a work or school account");
+    assert_eq!(button.len(), 1);
+    button[0].mock_single_click(PointerEventButton::Left);
+    frames(100);
+    assert_eq!(picked.get(), 2);
+}
+
 /// A personal account can be picked up front (a link on the code screen) and from the error
 /// screen, where it is offered only when the work sign-in refused a personal Microsoft account.
 #[test]

@@ -160,6 +160,77 @@ pub fn use_personal_account(cfg: &mut session::Config) -> session::Result<()> {
     cfg.switch_account(&label)
 }
 
+/// The user's "Use a work or school account" on a personal account's sign-in screen, until
+/// `main::sign_in` takes it. Without it, a personal account whose sign-in cannot finish would
+/// keep the app on its sign-in screen across restarts.
+static WORK_PICKED: AtomicBool = AtomicBool::new(false);
+/// Wakes a personal sign-in or the error screen when a work account is picked.
+static WORK_PICKED_NOW: Notify = Notify::const_new();
+
+/// "Use a work or school account". Called on the UI thread.
+pub fn pick_work() {
+    tracing::info!("sign-in: a work account was picked");
+    WORK_PICKED.store(true, Ordering::SeqCst);
+    WORK_PICKED_NOW.notify_waiters();
+}
+
+/// A sign-in that stopped because the user picked a work account while a personal one's waited;
+/// the next start takes the pick (`take_work_pick`).
+#[derive(Debug)]
+pub struct WorkPicked;
+
+impl std::fmt::Display for WorkPicked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a work account was picked")
+    }
+}
+
+impl std::error::Error for WorkPicked {}
+
+/// Takes the work pick: true once per pick.
+pub fn take_work_pick() -> bool {
+    WORK_PICKED.swap(false, Ordering::SeqCst)
+}
+
+/// Drops a work pick made before the error screen showed.
+pub fn forget_work_pick() {
+    WORK_PICKED.store(false, Ordering::SeqCst);
+}
+
+/// Resolves once a work account is picked (at once when it already was).
+pub async fn work_picked() {
+    let notified = WORK_PICKED_NOW.notified();
+    tokio::pin!(notified);
+    notified.as_mut().enable();
+    if WORK_PICKED.load(Ordering::SeqCst) {
+        return;
+    }
+    notified.await;
+}
+
+/// Makes a work account the active one: the most recently used work account in the list (its
+/// stored session, if any, starts it), else a new one that signs in from scratch.
+pub fn use_work_account(cfg: &mut session::Config) -> session::Result<()> {
+    let existing = cfg
+        .accounts
+        .iter()
+        .filter(|a| !a.is_personal())
+        .max_by_key(|a| a.last_used_ms.unwrap_or(0))
+        .map(|a| a.label.clone());
+    if let Some(label) = existing {
+        return cfg.switch_account(&label);
+    }
+    let mut label = "work".to_string();
+    let mut n = 1;
+    while cfg.account_by_label(&label).is_some() {
+        n += 1;
+        label = format!("work-{n}");
+    }
+    cfg.add_account(&label)?;
+    session::allow_account_tokens(&label);
+    cfg.switch_account(&label)
+}
+
 /// Resolves once the browser is picked (at once when it already was).
 pub async fn browser_picked() {
     let notified = PICKED_NOW.notified();
@@ -419,6 +490,34 @@ mod tests {
         std::fs::create_dir_all(&adding).unwrap();
         forget_adding_profile(data);
         assert!(!adding.exists());
+    }
+
+    #[test]
+    fn a_work_pick_goes_back_to_the_last_work_account_or_adds_one() {
+        let mut cfg = session::Config::default();
+        cfg.normalize();
+        cfg.add_account("office").unwrap();
+        cfg.add_personal_account("personal").unwrap();
+        use_personal_account(&mut cfg).unwrap();
+        assert!(cfg.is_personal());
+        use_work_account(&mut cfg).unwrap();
+        assert!(!cfg.is_personal());
+        assert!(
+            ["default", "office"].contains(&cfg.account.as_str()),
+            "{}",
+            cfg.account
+        );
+
+        // Only a personal account: a new work one, which signs in from scratch.
+        let mut only = session::Config::default();
+        only.normalize();
+        only.add_personal_account("personal").unwrap();
+        only.switch_account("personal").unwrap();
+        only.remove_account("default").unwrap();
+        assert!(only.accounts.iter().all(|a| a.is_personal()));
+        use_work_account(&mut only).unwrap();
+        assert!(!only.is_personal());
+        assert_eq!(only.account, "work");
     }
 
     #[test]

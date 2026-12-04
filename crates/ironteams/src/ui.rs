@@ -741,6 +741,7 @@ impl UiHandle {
     pub fn account_kind(&self, personal: bool) {
         self.run(move |w| {
             w.global::<AccountStore>().set_personal(personal);
+            w.set_login_personal_active(personal);
             if personal {
                 w.global::<DirectCallStore>().set_available(false);
             }
