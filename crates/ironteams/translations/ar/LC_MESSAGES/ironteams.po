@@ -3505,6 +3505,42 @@ msgstr "بيانات التشخيص"
 msgid "IronTeams sends no diagnostic data. Report a problem (in About) writes a redacted bundle on this computer."
 msgstr "لا يرسل IronTeams أي بيانات تشخيص. الإبلاغ عن مشكلة (في «حول») يكتب حزمة منقّحة على هذا الكمبيوتر."
 
+msgid "Problem reports"
+msgstr "تقارير المشكلات"
+
+msgid "Send problem reports"
+msgstr "إرسال تقارير المشكلات"
+
+msgid "When a Microsoft service stops sending something IronTeams reads, send a short report. It has no message text, no names and no account identifiers. See exactly what was sent under Reports sent."
+msgstr "عندما توقف إحدى خدمات Microsoft إرسال شيء يقرأه IronTeams، يُرسَل تقرير قصير. لا يحتوي على نص رسائل ولا أسماء ولا معرّفات حسابات. يمكنك رؤية ما أُرسل بالضبط ضمن «التقارير المرسلة»."
+
+msgid "Reports sent"
+msgstr "التقارير المرسلة"
+
+msgid "Every report that was sent, exactly as it was sent."
+msgstr "كل تقرير أُرسل، تمامًا كما أُرسل."
+
+msgid "Problem reports are on. They go to the IronTeams issue tracker."
+msgstr "تقارير المشكلات مفعّلة. تذهب إلى متتبّع مشكلات IronTeams."
+
+msgid "Back to Privacy"
+msgstr "العودة إلى الخصوصية"
+
+msgid "The newest 200 reports, exactly as they were sent. A report has no message text, no names and no account identifiers."
+msgstr "أحدث 200 تقرير، تمامًا كما أُرسلت. لا يحتوي التقرير على نص رسائل ولا أسماء ولا معرّفات حسابات."
+
+msgid "No reports sent"
+msgstr "لم يُرسل أي تقرير"
+
+msgid "Not sent"
+msgstr "لم يُرسل"
+
+msgid "Not accepted ({})"
+msgstr "لم يُقبل ({})"
+
+msgid "Report sent {}"
+msgstr "تقرير أُرسل {}"
+
 msgid "Pause notifications"
 msgstr "إيقاف الإشعارات مؤقتًا"
 

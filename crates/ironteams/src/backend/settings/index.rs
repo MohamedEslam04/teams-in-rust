@@ -158,6 +158,16 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ("privacy", "Priority access", "do not disturb dnd vip"),
     ("privacy", "Diagnostic data", "telemetry"),
     (
+        "privacy",
+        "Send problem reports",
+        "problem report bug api change telemetry diagnostic data send issue tracker",
+    ),
+    (
+        "privacy",
+        "Reports sent",
+        "problem report sent history what was sent see",
+    ),
+    (
         "notifications",
         "Pause notifications",
         "mute quiet do not disturb hour tomorrow duration",

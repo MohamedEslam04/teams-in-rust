@@ -47,6 +47,9 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             if arg == "storage" {
                 open_storage(w, shared);
             }
+            if arg == "reports-sent" {
+                push_reports_sent(w, &shared.borrow());
+            }
             if arg == "speech" {
                 open_speech(w, shared);
             }
@@ -932,6 +935,15 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
         "beta-updates" => {
             let mut c = shared.borrow_mut();
             c.local.general.beta_updates = bit(arg);
+            let r = c.local.save_general();
+            push_local(w, &c);
+            saved(w, r);
+        }
+        // Settings > Privacy "Send problem reports". Off by default; every window re-reads the
+        // file before it sends, so the change reaches the other account windows too.
+        "problem-reports" => {
+            let mut c = shared.borrow_mut();
+            c.local.general.send_problem_reports = bit(arg);
             let r = c.local.save_general();
             push_local(w, &c);
             saved(w, r);

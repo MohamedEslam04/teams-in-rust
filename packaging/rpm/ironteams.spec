@@ -55,8 +55,9 @@ Recommends:     gstreamer1-plugins-good
 
 %description
 IronTeams is a small, fast Linux client for Microsoft Teams chat, channels, activity, calendar and
-files, built with Rust and Slint. It does not embed a browser and collects no telemetry: the
-"Report a problem" action writes a local, redacted file and never uploads it. It is not
+files, built with Rust and Slint. It does not embed a browser and sends nothing unless you turn on
+problem reports in Settings > Privacy. The "Report a problem" action writes a local, redacted file
+and never uploads it. It is not
 affiliated with or endorsed by Microsoft.
 
 %prep

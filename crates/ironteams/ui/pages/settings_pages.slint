@@ -680,9 +680,27 @@ export component PrivacyPage inherits SettingsSections {
         }
     }
     SettingsSection {
+        title: @tr("Problem reports");
+        SettingsSwitchRow {
+            label: @tr("Send problem reports");
+            description: @tr("When a Microsoft service stops sending something IronTeams reads, send a short report. It has no message text, no names and no account identifiers. See exactly what was sent under Reports sent.");
+            checked: SettingsStore.problem-reports;
+            toggled(on) => { SettingsStore.command("problem-reports", on ? "1" : "0"); }
+        }
+        SettingsButtonRow {
+            description: @tr("Every report that was sent, exactly as it was sent.");
+            button-label: @tr("Reports sent");
+            clicked => { SettingsStore.page = "reports-sent"; SettingsStore.command("page", "reports-sent"); }
+        }
+    }
+    SettingsSection {
         title: @tr("Diagnostic data");
         SettingsBlock {
-            SettingsNote { text: @tr("IronTeams sends no diagnostic data. Report a problem (in About) writes a redacted bundle on this computer."); }
+            SettingsNote {
+                text: SettingsStore.problem-reports
+                    ? @tr("Problem reports are on. They go to the IronTeams issue tracker.")
+                    : @tr("IronTeams sends no diagnostic data. Report a problem (in About) writes a redacted bundle on this computer.");
+            }
         }
     }
     if SettingsStore.privacy-status != "": PageNote { text: SettingsStore.privacy-status; }

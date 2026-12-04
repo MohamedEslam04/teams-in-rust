@@ -34,6 +34,10 @@ export struct STheme { id: string, name: string, kind: string, nav: color, conte
 export struct SBaseRow { hex: string, colour: color, l: float, c: float, h: float }
 export struct SPairRow { fg: string, bg: string, ratio: string, min: string }
 export struct SAdjusted { token: string, picked: color, drawn: color }
+// One entry of "Reports sent" (Privacy > Problem reports): the time it was sent, the status
+// (the HTTP code as text, or `not_sent`), whether the service took it, and the report as it was
+// sent, as formatted JSON.
+export struct ReportSentRow { when: string, status: string, delivered: bool, json: string }
 
 export global SettingsStore {
     // --- the page ---
@@ -444,6 +448,11 @@ export global SettingsStore {
     // Self-updates, for copies Velopack installed (`self-update`); others keep the opt-in check.
     in-out property <bool> self-update: false;
     in-out property <bool> beta-updates: false;
+    // Privacy > Problem reports: send a short report when a Microsoft service changes something
+    // IronTeams reads. Off until the user turns it on. `reports-sent` is what "Reports sent" lists
+    // (newest first, at most 200), read when that page opens.
+    in-out property <bool> problem-reports: false;
+    in property <[ReportSentRow]> reports-sent;
     // A downloaded update waits for "Restart to update" (or the next quit).
     in-out property <bool> update-ready: false;
     // The download shown in the top bar: -1 shows nothing, 0 to 100 is the percent. It follows the

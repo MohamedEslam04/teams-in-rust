@@ -441,6 +441,10 @@ pub struct GeneralPrefs {
     /// Automatic updates also take pre-releases (`v1.2.0-beta.1`). Off until the user turns it on.
     #[serde(deserialize_with = "lenient")]
     pub beta_updates: bool,
+    /// Send a short problem report when a Microsoft service stops sending something IronTeams
+    /// reads (docs/designs/api-drift-phases-2-4.md). Off until the user turns it on.
+    #[serde(deserialize_with = "lenient")]
+    pub send_problem_reports: bool,
     /// Message notifications show the sender's photo.
     #[serde(deserialize_with = "lenient")]
     pub banner_photo: bool,
@@ -523,6 +527,7 @@ impl Default for GeneralPrefs {
             check_updates: true,
             auto_update: true,
             beta_updates: false,
+            send_problem_reports: false,
             banner_photo: true,
             banner_actions: true,
             notification_style: NotificationStyle::Cards,
@@ -632,6 +637,19 @@ mod tests {
         assert!(p.beta_updates && p.auto_update);
         let p: GeneralPrefs = serde_json::from_str(r#"{"beta_updates":"yes"}"#).unwrap();
         assert!(!p.beta_updates);
+    }
+
+    #[test]
+    fn problem_reports_are_off_unless_the_file_turns_them_on() {
+        assert!(!GeneralPrefs::default().send_problem_reports);
+        // A file from before the switch existed.
+        let old = r#"{"language":"ar","beta_updates":true}"#;
+        let p: GeneralPrefs = serde_json::from_str(old).unwrap();
+        assert!(!p.send_problem_reports);
+        let p: GeneralPrefs = serde_json::from_str(r#"{"send_problem_reports":true}"#).unwrap();
+        assert!(p.send_problem_reports);
+        let p: GeneralPrefs = serde_json::from_str(r#"{"send_problem_reports":"yes"}"#).unwrap();
+        assert!(!p.send_problem_reports, "nonsense reads as off");
     }
 
     #[test]
@@ -1099,6 +1117,7 @@ mod tests {
             check_updates: true,
             auto_update: true,
             beta_updates: true,
+            send_problem_reports: true,
             banner_photo: false,
             banner_actions: true,
             notification_style: NotificationStyle::System,
