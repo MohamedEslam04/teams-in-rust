@@ -37,3 +37,8 @@ pub fn baseline(endpoint: Endpoint) -> Option<&'static Shape> {
 pub fn baseline_file(id: &str) -> Option<&'static Baseline> {
     parsed().get(id)
 }
+
+/// Every committed baseline file, in no particular order.
+pub fn all() -> Vec<Baseline> {
+    parsed().values().cloned().collect()
+}

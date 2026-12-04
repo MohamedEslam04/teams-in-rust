@@ -7,6 +7,11 @@
 //! `<dir>/<id>.json` in the baseline format (`always` and kinds, no counts). It reads files only:
 //! no sign-in, no network. A file whose shape did not change is left alone, so its
 //! `first_observed` stays; the maintainer reviews the diff and commits it.
+//!
+//! Then it reads every `*.json` baseline in the folder back and writes `<dir>/../openapi.json`
+//! (`api/openapi.json` by default) with `teams_proto::openapi`, so the reference is built from the
+//! baselines just written and not from the ones embedded in this binary. `scripts/drift-pr.sh`
+//! commits both.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -16,6 +21,7 @@ use anyhow::{Context, Result, bail};
 use session::Paths;
 use teams_proto::drift::{Baseline, Observed, Shape};
 use teams_proto::endpoints::Endpoint;
+use teams_proto::openapi;
 use teams_proto::time::{iso_utc, now_ms};
 
 pub const USAGE: &str =
@@ -69,7 +75,44 @@ pub fn run(paths: &Paths, args: &[String]) -> Result<()> {
             paths.data_dir.join("drift").display()
         );
     }
+    let reference = write_openapi(&to)?;
+    println!("openapi   {}", reference.display());
     Ok(())
+}
+
+/// Writes `<to>/../openapi.json`, built from the `*.json` baselines in `to`, and returns its path.
+/// The text is the one `tests/openapi.rs` compares `api/openapi.json` with.
+fn write_openapi(to: &Path) -> Result<PathBuf> {
+    let mut files: Vec<PathBuf> = fs::read_dir(to)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|x| x == "json"))
+        .collect();
+    files.sort();
+    let mut baselines = Vec::new();
+    for file in &files {
+        let bytes = fs::read(file).with_context(|| format!("read {}", file.display()))?;
+        let baseline: Baseline = serde_json::from_slice(&bytes)
+            .with_context(|| format!("{} is not a baseline", file.display()))?;
+        if file.file_stem().and_then(|s| s.to_str()) != Some(baseline.endpoint.as_str()) {
+            bail!(
+                "{} holds the baseline of {}: the file is named after its endpoint",
+                file.display(),
+                baseline.endpoint
+            );
+        }
+        baselines.push(baseline);
+    }
+    let folder = to.parent().unwrap_or(Path::new(""));
+    let target = folder.join("openapi.json");
+    if !folder.as_os_str().is_empty() {
+        fs::create_dir_all(folder).with_context(|| format!("create {}", folder.display()))?;
+    }
+    fs::write(&target, openapi::render(&baselines))
+        .with_context(|| format!("write {}", target.display()))?;
+    Ok(target)
 }
 
 /// The folder given with `--to`, or the default.
@@ -356,5 +399,61 @@ mod tests {
         );
         assert_eq!(report.unwrap(), Report::default());
         assert!(!tmp.path().join("b").exists());
+    }
+
+    #[test]
+    fn the_reference_is_built_from_the_baseline_files_next_to_it() {
+        let tmp = Scratch::new();
+        let root = tmp.path().join("drift");
+        let to = tmp.path().join("api").join("baselines");
+        observe(&root, "work", "conversation_list", &[json!({"a": 1})]);
+        export(&root, &to, "2026-12-10", &all).unwrap();
+        // Not a baseline file: another extension is left alone.
+        fs::write(to.join("notes.txt"), "not json").unwrap();
+
+        let written = write_openapi(&to).unwrap();
+        assert_eq!(written, tmp.path().join("api").join("openapi.json"));
+        let text = fs::read_to_string(&written).unwrap();
+        assert!(text.ends_with("}\n"));
+        assert_eq!(text, openapi::render(&[read(&to, "conversation_list")]));
+        let doc: Value = serde_json::from_str(&text).unwrap();
+        let op = &doc["paths"]["/v1/users/ME/conversations"]["get"];
+        assert_eq!(op["x-observed"], json!(true));
+        assert_eq!(op["x-first-observed"], "2026-12-10");
+        // An endpoint without a baseline file stays unobserved, whatever this binary embeds.
+        let other = &doc["paths"]["/v1/users/ME/conversations/{conversation}/messages"]["get"];
+        assert_eq!(other["x-observed"], json!(false));
+    }
+
+    #[test]
+    fn no_baselines_still_give_a_reference() {
+        let tmp = Scratch::new();
+        let to = tmp.path().join("baselines");
+        let written = write_openapi(&to).unwrap();
+        assert_eq!(written, tmp.path().join("openapi.json"));
+        assert_eq!(fs::read_to_string(written).unwrap(), openapi::render(&[]));
+    }
+
+    #[test]
+    fn a_baseline_file_that_is_wrong_stops_the_reference() {
+        let tmp = Scratch::new();
+        let to = tmp.path().join("baselines");
+        fs::create_dir_all(&to).unwrap();
+        fs::write(to.join("conversation_list.json"), "nope").unwrap();
+        let e = write_openapi(&to).unwrap_err().to_string();
+        assert!(e.contains("is not a baseline"), "{e}");
+
+        // A baseline under another endpoint's name.
+        let root = tmp.path().join("drift");
+        observe(&root, "work", "conversation_list", &[json!({"a": 1})]);
+        let other = tmp.path().join("other");
+        export(&root, &other, "2026-12-10", &all).unwrap();
+        fs::rename(
+            other.join("conversation_list.json"),
+            other.join("message_list.json"),
+        )
+        .unwrap();
+        let e = write_openapi(&other).unwrap_err().to_string();
+        assert!(e.contains("named after its endpoint"), "{e}");
     }
 }
