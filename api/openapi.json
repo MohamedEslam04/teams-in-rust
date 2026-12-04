@@ -1587,6 +1587,43 @@
         "x-observed": false
       }
     },
+    "/search/api/v1/suggestions": {
+      "post": {
+        "externalDocs": {
+          "description": "IronTeams protocol notes",
+          "url": "https://github.com/MohamedEslam04/teams-in-rust/blob/dev/docs/protocol.md#people-search"
+        },
+        "operationId": "people_search_substrate",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://substrate.office.com"
+          }
+        ],
+        "summary": "People search substrate",
+        "tags": [
+          "people"
+        ],
+        "x-observed": false,
+        "x-reads": [
+          "Groups",
+          "Groups[].Suggestions",
+          "Groups[].Suggestions[].MRI",
+          "Groups[].Suggestions[].ExternalDirectoryObjectId",
+          "Groups[].Suggestions[].DisplayName",
+          "Groups[].Suggestions[].EmailAddresses"
+        ]
+      }
+    },
     "/ups/{geo}/v1/presence/getpresence/": {
       "post": {
         "externalDocs": {
