@@ -4,7 +4,7 @@
 Settings UI controller parts: a single command dispatcher for every SettingsStore command (`command.rs`), injectable side-effect seams (`hooks.rs`), wiring into the AppWindow (`install.rs`), command-handler helpers (`misc.rs`), pushing prefs/theme/server data/accounts into Slint (`push.rs`), the account switch by relaunch (`switch.rs`) and the update check and self-update flow (`updates.rs`).
 
 Files:
-- `command.rs`: Single `command(shared, window, name, arg)` dispatcher for every SettingsStore command (appearance, general, a11y, notifications/privacy dry runs, devices, sounds, accounts, updates, focus/quiet hours, profile status, sign-out, report), U+001F-separated args.
+- `command.rs`: Single `command(shared, window, name, arg)` dispatcher for every SettingsStore command (appearance, general, a11y, notifications/privacy dry runs, devices, sounds, accounts, updates, focus/quiet hours, profile status, sign-out, report; `problem-reports` saves `general.send_problem_reports`; opening the `reports-sent` page calls `push_reports_sent`), U+001F-separated args.
 - `hooks.rs`: Injectable side-effect seams: Autostart (desktop entry), Hooks (notification, open_url, restart, relaunch, sign-out, `add_account`: `Fn(AddKind) -> AddSession` with `AddProgress` reports, report, device enumeration, sounds, mic, update check, quit), SettingsEnv with real `system()` wiring.
 - `install.rs`: Wires Settings into the AppWindow: loads Local prefs, builds the shared Ctl, registers SettingsStore.on_command, banner/activity callbacks, update checks and portal watcher; also show_focus, focus_slug, bit helpers.
 - `misc.rs`: Helpers for command handlers: notice/saved, Teams write (write_or_plan/dry_run), request_load throttle, background device listing, mic test timer, sound file picker, account cache removal, license/report/sign-out completions.
@@ -44,6 +44,7 @@ Files:
 - `[install.rs:install]` pub fn(&AppWindow, Option<UnboundedSender<Cmd>>, SettingsEnv); loads prefs, builds Ctl, registers callbacks (tests use custom env)
 - `[push.rs:push_perms]` pub(super) fn(&AppWindow, &Ctl); app permission rows from server asks + local grants
 - `[install.rs:show_focus]` pub fn(&AppWindow, until_ms: Option<i64>); sets focus_on/focus_end_kind/focus_end_time on SettingsStore
+- `[push.rs:push_reports_sent]` pub(super) fn(&AppWindow,&Ctl); reads `backend::reports::sent_log::read_all(env.paths.data_dir)` and sets `SettingsStore.reports-sent` rows (`ReportSentRow` {when `YYYY-MM-DD HH:MM UTC`, status = HTTP code or `not_sent`, delivered, json pretty}); `push_local` also pushes `problem-reports`
 - `[push.rs:push_server]` pub(super) fn(&AppWindow, &Ctl); notifications, privacy, blocked/priority, status text, dry runs, profile, perms
 - `[install.rs:focus_slug]` pub(super) fn(FocusDuration)->&'static str (1h/2h/tomorrow/manual)
 - `[push.rs:config]` pub(super) fn(&Ctl) -> Option<session::Config>; loads config via env.paths, logs warn on error

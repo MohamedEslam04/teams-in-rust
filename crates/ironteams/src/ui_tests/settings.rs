@@ -4493,3 +4493,100 @@ fn add_account_in_the_menu_opens_the_chooser_again_after_a_finished_sign_in() {
     assert_eq!(store(app).get_add_state(), "");
     control(app, "Personal account (Teams free)");
 }
+
+#[test]
+fn the_problem_reports_switch_is_off_until_turned_on_and_is_saved() {
+    let home = Home::new("problem-reports-switch");
+    let dir = home.paths().config_dir;
+    let ui = window(home);
+    let app = &ui.app;
+    open_page(app, "privacy");
+    tall_window(app);
+    assert!(!checked(app, "Send problem reports"));
+    assert!(!store(app).get_problem_reports());
+    assert!(!Local::load(&dir).general.send_problem_reports);
+    press(app, "Send problem reports");
+    assert!(store(app).get_problem_reports());
+    assert!(Local::load(&dir).general.send_problem_reports);
+    assert_eq!(store(app).get_notice().as_str(), "Saved.");
+
+    press(app, "Send problem reports");
+    assert!(!store(app).get_problem_reports());
+    assert!(!Local::load(&dir).general.send_problem_reports);
+
+    // The list is one press away, with the switch on or off.
+    press(app, "Reports sent");
+    assert_eq!(store(app).get_page(), "reports-sent");
+}
+
+#[test]
+fn reports_sent_lists_every_report_newest_first_and_marks_one_that_was_not_sent() {
+    use crate::backend::reports::report::ProblemReport;
+    use crate::backend::reports::sent_log::{Entry, SentLog, Status};
+    use slint::Model;
+
+    let home = Home::new("reports-sent");
+    let data = home.paths().data_dir;
+    let ui = window(home);
+    let app = &ui.app;
+    let report = |path: &str| ProblemReport {
+        v: 1,
+        install: "0123456789abcdef0123456789abcdef".into(),
+        app_version: "0.2.7".into(),
+        os: "linux".into(),
+        account_kind: "work".into(),
+        endpoint: "conversation_list".into(),
+        path: path.into(),
+        change: "missing".into(),
+        from: None,
+        to: None,
+    };
+
+    // Nothing sent yet.
+    open_page(app, "reports-sent");
+    tall_window(app);
+    assert_eq!(value_of(app, "Settings page"), "Reports sent");
+    assert_eq!(store(app).get_reports_sent().row_count(), 0);
+
+    // One delivered report from one account window and one that never got an answer from another.
+    SentLog::new(&data, "work").append(&Entry {
+        sent_at: "2026-12-10T08:00:00Z".into(),
+        status: Status::Http(202),
+        report: report("conversations[].id"),
+    });
+    SentLog::new(&data, "personal").append(&Entry {
+        sent_at: "2026-12-10T09:30:00Z".into(),
+        status: Status::NotSent,
+        report: report("conversations[].topic"),
+    });
+    open_page(app, "reports-sent");
+    tall_window(app);
+
+    let rows = store(app).get_reports_sent();
+    assert_eq!(rows.row_count(), 2);
+    let newest = rows.row_data(0).unwrap();
+    assert_eq!(newest.when.as_str(), "2026-12-10 09:30 UTC");
+    assert_eq!(newest.status.as_str(), "not_sent");
+    assert!(!newest.delivered);
+    assert!(newest.json.contains("\"path\": \"conversations[].topic\""));
+    let oldest = rows.row_data(1).unwrap();
+    assert_eq!(oldest.status.as_str(), "202");
+    assert!(oldest.delivered);
+    assert!(oldest.json.contains("\"endpoint\": \"conversation_list\""));
+
+    // The page says which is which, and the two are not worded alike.
+    let described = |label: &str| {
+        ElementHandle::find_by_accessible_label(app, label)
+            .next()
+            .unwrap_or_else(|| panic!("no entry labelled {label:?}"))
+            .accessible_description()
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert_eq!(described("Report sent 2026-12-10 09:30 UTC"), "Not sent");
+    assert_eq!(described("Report sent 2026-12-10 08:00 UTC"), "Sent");
+
+    // Back goes to Privacy.
+    press(app, "Back to Privacy");
+    assert_eq!(store(app).get_page(), "privacy");
+}

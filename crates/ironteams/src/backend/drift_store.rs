@@ -12,6 +12,9 @@
 //!   ([`Observed`]), written every 10 minutes and at exit. `ironteams-cli drift export` merges
 //!   these files of every account into the committed baselines.
 //!
+//! The sink also hands each difference to `reports::sender`, which sends a problem report when
+//! the user turned that on (Settings > Privacy).
+//!
 //! No value from an answer is ever written: an event holds the endpoint id, the kind, a path and
 //! the change; a shape holds field names and value kinds.
 //!
@@ -29,6 +32,7 @@ use teams_proto::drift::{self, DriftEvent, Observed, Shape};
 use teams_proto::endpoints::Endpoint;
 use teams_proto::time::{iso_utc, now_ms};
 
+use super::reports;
 use super::util::private_open_options;
 
 const EVENTS: &str = "events.jsonl";
@@ -78,9 +82,12 @@ pub fn start(data_dir: &Path, account: &str, account_kind: &'static str) {
     if STORE.set(Store::new(dir, account_kind)).is_err() {
         return;
     }
+    reports::sender::init(data_dir, &dir_name(account));
     drift::set_sink(Box::new(|event| {
         if let Some(store) = STORE.get() {
             store.append(event, &iso_utc(now_ms()));
+            // Only when the user turned problem reports on; it starts a task and returns.
+            reports::sender::on_drift(event, store.account_kind);
         }
     }));
     tokio::spawn(async {

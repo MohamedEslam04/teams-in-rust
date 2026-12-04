@@ -255,6 +255,7 @@ fn system_info(app_version: &str) -> String {
         "IRONTEAMS_RENDERER",
         "IRONTEAMS_LOG",
         "IRONTEAMS_DRIFT",
+        "IRONTEAMS_REPORTS_URL",
         "LANG",
     ] {
         out.push_str(&format!(
@@ -504,6 +505,7 @@ mod tests {
         assert!(s.starts_with("ironteams 1.2.3\n"));
         assert!(s.contains("IRONTEAMS_HOME is "));
         assert!(s.contains("IRONTEAMS_DRIFT="));
+        assert!(s.contains("IRONTEAMS_REPORTS_URL="));
         assert!(!s.contains(&std::env::var("HOME").unwrap_or_else(|_| "/nonexistent".into())));
     }
 

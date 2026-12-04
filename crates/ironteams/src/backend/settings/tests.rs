@@ -527,6 +527,17 @@ fn the_graphics_setting_is_found_on_the_general_page() {
 }
 
 #[test]
+fn problem_reports_are_found_on_the_privacy_page() {
+    for q in ["problem reports", "reports sent", "telemetry"] {
+        assert!(
+            find(q).iter().any(|f| f.page == "privacy"
+                && (f.label == "Send problem reports" || f.label == "Reports sent")),
+            "{q}"
+        );
+    }
+}
+
+#[test]
 fn the_chats_page_is_listed_after_general_and_its_settings_are_found() {
     assert_eq!(page_title("chats"), "Chats and channels");
     let keys: Vec<_> = PAGES.iter().map(|(k, _)| *k).collect();

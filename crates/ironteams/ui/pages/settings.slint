@@ -11,6 +11,7 @@ import { SNavItem, SRadio } from "../molecules/settings_widgets.slint";
 import { SettingsLinkRow, SettingsMetrics, SettingsNote, SettingsSection } from "../molecules/settings_kit.slint";
 import { Space } from "../tokens/space.slint";
 import { ShortcutsPage } from "settings_shortcuts.slint";
+import { ReportsSentPage } from "settings_reports_sent.slint";
 import { AboutPage, AccessibilityPage, AccountsPage, AppearancePage, CallsSettingsPage, ChatsPage, DevicesPage, FilesPage, GeneralPage, NotificationsPage, PermissionsPage, PrivacyPage, SpeechPage, StoragePage } from "settings_pages.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Field, FieldVariant } from "../atoms/field.slint";
@@ -22,7 +23,7 @@ import { DateTimeField } from "../molecules/date_time_field.slint";
 import { DatePick } from "../stores/pick_store.slint";
 import { ImportThemeLayer, RenameThemeLayer, ThemeEditorLayer, ThemeTileMenuLayer } from "../organisms/theme_editor.slint";
 
-export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SEntry, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted } from "../stores/settings_store.slint";
+export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SEntry, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted, ReportSentRow } from "../stores/settings_store.slint";
 
 export component SettingsPage inherits Rectangle {
     background: Theme.main;
@@ -141,7 +142,7 @@ export component SettingsPage inherits Rectangle {
                     ]: SNavItem {
                         label: p.label;
                         icon: p.icon;
-                        active: SettingsStore.query == "" && SettingsStore.page == p.key;
+                        active: SettingsStore.query == "" && (SettingsStore.page == p.key || (p.key == "privacy" && SettingsStore.page == "reports-sent"));
                         clicked => { SettingsStore.query = ""; find-input.text = ""; SettingsStore.page = p.key; SettingsStore.command("page", p.key); }
                     }
                     Rectangle { vertical-stretch: 1; }
@@ -182,7 +183,7 @@ export component SettingsPage inherits Rectangle {
                             }
                             if SettingsStore.query == "": Text {
                                 horizontal-alignment: Theme.start-align;
-                                text: SettingsStore.page == "general" ? @tr("General") : SettingsStore.page == "chats" ? @tr("Chats and channels") : SettingsStore.page == "accounts" ? @tr("Accounts and orgs") : SettingsStore.page == "privacy" ? @tr("Privacy") : SettingsStore.page == "notifications" ? @tr("Notifications and activity") : SettingsStore.page == "appearance" ? @tr("Appearance") : SettingsStore.page == "accessibility" ? @tr("Accessibility") : SettingsStore.page == "shortcuts" ? @tr("Keyboard shortcuts") : SettingsStore.page == "devices" ? @tr("Devices") : SettingsStore.page == "calls" ? @tr("Calls") : SettingsStore.page == "files" ? @tr("Files and links") : SettingsStore.page == "storage" ? @tr("Storage") : SettingsStore.page == "speech" ? @tr("Speech to text") : SettingsStore.page == "permissions" ? @tr("App permissions") : @tr("About");
+                                text: SettingsStore.page == "general" ? @tr("General") : SettingsStore.page == "chats" ? @tr("Chats and channels") : SettingsStore.page == "accounts" ? @tr("Accounts and orgs") : SettingsStore.page == "privacy" ? @tr("Privacy") : SettingsStore.page == "reports-sent" ? @tr("Reports sent") : SettingsStore.page == "notifications" ? @tr("Notifications and activity") : SettingsStore.page == "appearance" ? @tr("Appearance") : SettingsStore.page == "accessibility" ? @tr("Accessibility") : SettingsStore.page == "shortcuts" ? @tr("Keyboard shortcuts") : SettingsStore.page == "devices" ? @tr("Devices") : SettingsStore.page == "calls" ? @tr("Calls") : SettingsStore.page == "files" ? @tr("Files and links") : SettingsStore.page == "storage" ? @tr("Storage") : SettingsStore.page == "speech" ? @tr("Speech to text") : SettingsStore.page == "permissions" ? @tr("App permissions") : @tr("About");
                                 color: Theme.fg;
                                 font-size: Theme.font-title;
                                 font-weight: 700;
@@ -198,6 +199,7 @@ export component SettingsPage inherits Rectangle {
                             }
                             if SettingsStore.query == "" && SettingsStore.page == "accounts": AccountsPage { }
                             if SettingsStore.query == "" && SettingsStore.page == "privacy": PrivacyPage { }
+                            if SettingsStore.query == "" && SettingsStore.page == "reports-sent": ReportsSentPage { }
                             if SettingsStore.query == "" && SettingsStore.page == "notifications": NotificationsPage { }
                             if SettingsStore.query == "" && SettingsStore.page == "appearance": AppearancePage { }
                             if SettingsStore.query == "" && SettingsStore.page == "accessibility": AccessibilityPage { }

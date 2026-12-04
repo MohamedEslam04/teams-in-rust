@@ -14,7 +14,8 @@
       and files. It is built with Rust and Slint and does not embed a browser.
     </p>
     <p>
-      It is not affiliated with or endorsed by Microsoft. IronTeams collects no telemetry: the
+      It is not affiliated with or endorsed by Microsoft. IronTeams sends nothing unless you
+      turn on problem reports in Settings &gt; Privacy (see docs/privacy.md in the repository). The
       "Report a problem" action writes a local, redacted file and never uploads it.
     </p>
   </description>

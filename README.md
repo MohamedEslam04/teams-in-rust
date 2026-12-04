@@ -598,8 +598,9 @@ evicts the oldest files across all accounts; removing an account deletes only it
 
 ### Report a problem
 
-IronTeams collects no telemetry and never uploads anything. If something breaks, write a local
-bundle and attach it to an issue yourself after reading it:
+IronTeams sends nothing unless you turn on problem reports in Settings > Privacy (see
+[docs/privacy.md](docs/privacy.md)). If something breaks, write a local bundle and attach it to an
+issue yourself after reading it:
 
 ```sh
 ironteams --report-problem              # also in the launcher's right-click menu

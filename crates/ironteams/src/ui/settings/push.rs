@@ -367,6 +367,30 @@ pub(super) fn push_rail(w: &AppWindow, rail: &appearance::RailPrefs) {
     a.set_auto_collapse(rail.auto_collapse);
 }
 
+/// Pushes the "Reports sent" list: the newest 200 reports of every account window, as they were
+/// sent. Reads files, so it runs when that page opens, not with every preference.
+pub(super) fn push_reports_sent(w: &AppWindow, c: &Ctl) {
+    let rows: Vec<ReportSentRow> =
+        crate::backend::reports::sent_log::read_all(&c.env.paths.data_dir)
+            .into_iter()
+            .map(|e| ReportSentRow {
+                when: s(sent_time(&e.sent_at)),
+                status: s(e.status.text()),
+                delivered: e.status.delivered(),
+                json: s(serde_json::to_string_pretty(&e.report).unwrap_or_default()),
+            })
+            .collect();
+    w.global::<SettingsStore>().set_reports_sent(model(rows));
+}
+
+/// `2026-12-10T08:00:00Z` as `2026-12-10 08:00 UTC`: the record keeps UTC.
+fn sent_time(iso: &str) -> String {
+    match (iso.get(..10), iso.get(11..16)) {
+        (Some(date), Some(time)) => format!("{date} {time} UTC"),
+        _ => iso.to_owned(),
+    }
+}
+
 /// Pushes every local preference into `SettingsStore`.
 pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     push_rail(w, &c.local.rail);
@@ -414,6 +438,7 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     g.set_renderer_restart(crate::renderer::wanted(gp.renderer) != started.wanted);
     g.set_self_update(c.env.hooks.updates.is_some());
     g.set_beta_updates(gp.beta_updates);
+    g.set_problem_reports(gp.send_problem_reports);
     g.set_banner_photo(gp.banner_photo);
     g.set_notification_style(s(match gp.notification_style {
         appearance::NotificationStyle::Cards => "cards",

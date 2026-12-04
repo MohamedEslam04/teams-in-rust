@@ -1,0 +1,74 @@
+// The "Reports sent" page of Settings (reached from Privacy > Problem reports): every problem
+// report this computer sent, newest first, exactly as it was sent, with its time and what the
+// service answered. A report that could not be delivered is marked "Not sent". The rows come
+// from `SettingsStore.reports-sent` (src/ui/settings/push.rs); nothing here changes anything.
+import { Theme } from "../tokens/theme.slint";
+import { Space } from "../tokens/space.slint";
+import { SettingsStore, ReportSentRow } from "../stores/settings_store.slint";
+import { SettingsBlock, SettingsNote, SettingsSection, SettingsSections } from "../molecules/settings_kit.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+
+// One report: when it was sent, how it went, and the report itself in a monospace box. The look
+// is in the children (the box, the status text), not on the row itself.
+component ReportEntry inherits SettingsBlock {
+    in property <ReportSentRow> r;
+    property <string> status-text: root.r.delivered ? @tr("Sent")
+        : root.r.status == "not_sent" ? @tr("Not sent")
+        : @tr("Not accepted ({})", root.r.status);
+    accessible-role: text;
+    accessible-label: @tr("Report sent {}", root.r.when);
+    accessible-description: root.status-text;
+    HorizontalLayout {
+        spacing: Space.s;
+        Text {
+            horizontal-alignment: Theme.start-align;
+            text: root.r.when;
+            color: Theme.fg;
+            font-size: Theme.font-body;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-alignment: Theme.start-align;
+            text: root.status-text;
+            color: root.r.delivered ? Theme.success : Theme.danger-text;
+            font-size: Theme.font-body;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    Rectangle {
+        height: json.preferred-height + 12px;
+        border-radius: 4px;
+        background: Theme.surface;
+        json := Text {
+            x: 8px;
+            width: parent.width - 16px;
+            text: root.r.json;
+            color: Theme.fg-muted;
+            font-size: Theme.font-small;
+            font-family: Theme.font-code;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component ReportsSentPage inherits SettingsSections {
+    HorizontalLayout {
+        alignment: Theme.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+        Button {
+            variant: ButtonVariant.settings;
+            label: @tr("Back to Privacy");
+            clicked => { SettingsStore.page = "privacy"; SettingsStore.command("page", "privacy"); }
+        }
+    }
+    SettingsSection {
+        title: @tr("Reports sent");
+        description: @tr("The newest 200 reports, exactly as they were sent. A report has no message text, no names and no account identifiers.");
+        if SettingsStore.reports-sent.length == 0: SettingsBlock {
+            SettingsNote { text: @tr("No reports sent"); }
+        }
+        for row in SettingsStore.reports-sent: ReportEntry { r: row; }
+    }
+}
