@@ -144,7 +144,7 @@ fn every_http_request_goes_through_reqlog() {
 fn endpoint_probe_only_in_cli() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     // Spelled in two parts so that this file does not name it.
-    let needle = format!("Endpoint::{}", "Probe");
+    let needle = concat!("Endpoint::", "Probe");
     let mut found = Vec::new();
     let mut scanned = 0;
     for entry in fs::read_dir(&crates).expect("read crates/") {
@@ -159,7 +159,7 @@ fn endpoint_probe_only_in_cli() {
             }
             let text = fs::read_to_string(&f).unwrap();
             scanned += 1;
-            for n in lines_with(&text, &needle, |_| true) {
+            for n in lines_with(&text, needle, |_| true) {
                 found.push(format!(
                     "{}:{n}",
                     f.strip_prefix(&crates).unwrap_or(&f).display()
