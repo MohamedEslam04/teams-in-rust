@@ -489,6 +489,9 @@
           "csa"
         ],
         "x-observed": false,
+        "x-parser": [
+          "crates/teams-proto/src/teams.rs"
+        ],
         "x-reads": [
           "teams",
           "teams[].id",
@@ -816,6 +819,9 @@
           "profile"
         ],
         "x-observed": false,
+        "x-parser": [
+          "crates/teams-proto/src/mt.rs"
+        ],
         "x-reads": [
           "value",
           "value[].mri",
@@ -1614,6 +1620,9 @@
           "people"
         ],
         "x-observed": false,
+        "x-parser": [
+          "crates/teams-proto/src/people.rs"
+        ],
         "x-reads": [
           "Groups",
           "Groups[].Suggestions",
@@ -1681,6 +1690,9 @@
           ]
         },
         "x-observed": false,
+        "x-parser": [
+          "crates/teams-proto/src/presence.rs"
+        ],
         "x-reads": [
           "[].mri",
           "[].presence",
@@ -1716,6 +1728,9 @@
           "ams"
         ],
         "x-observed": false,
+        "x-parser": [
+          "crates/teams-proto/src/ams.rs"
+        ],
         "x-reads": [
           "id"
         ]
@@ -2095,6 +2110,9 @@
           ]
         },
         "x-observed": false,
+        "x-parser": [
+          "crates/teams-proto/src/model.rs"
+        ],
         "x-reads": [
           "conversations",
           "conversations[].id",
@@ -2201,6 +2219,10 @@
           "message"
         ],
         "x-observed": false,
+        "x-parser": [
+          "crates/teams-proto/src/model.rs",
+          "crates/calling/src/history.rs"
+        ],
         "x-reads": [
           "messages",
           "messages[].id",
@@ -2820,6 +2842,10 @@
           "trouter"
         ],
         "x-observed": false,
+        "x-parser": [
+          "crates/teams-proto/src/trouter.rs",
+          "crates/calling/src/ngc_trouter.rs"
+        ],
         "x-reads": [
           "socketio",
           "surl",
