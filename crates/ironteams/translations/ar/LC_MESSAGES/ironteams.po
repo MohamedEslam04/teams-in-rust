@@ -5836,6 +5836,12 @@ msgstr "{} قريبًا في Teams (المجاني)"
 msgid "Teams free has it, but IronTeams does not do it for a personal account yet. Chats work now."
 msgstr "يتوفر هذا في Teams المجاني، لكن IronTeams لا يدعمه للحساب الشخصي بعد. الدردشات تعمل الآن."
 
+msgid "This account has no calendar in this organization"
+msgstr "لا يوجد تقويم لهذا الحساب في هذه المؤسسة"
+
+msgid "Your account in this organization has no mailbox, so there are no events to show or create here. Chats and calls still work."
+msgstr "ليس لحسابك في هذه المؤسسة صندوق بريد، لذلك لا توجد أحداث لعرضها أو إنشائها هنا. الدردشات والمكالمات تعمل كالمعتاد."
+
 msgid "AI access: resume"
 msgstr "وصول الذكاء الاصطناعي: استئناف"
 

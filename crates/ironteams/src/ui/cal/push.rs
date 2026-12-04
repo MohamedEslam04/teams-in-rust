@@ -7,6 +7,7 @@ pub(super) fn set(w: &AppWindow, d: CalData) {
     s.set_day_count(d.day_count as i32);
     s.set_scale(d.scale as i32);
     s.set_status(d.status.into());
+    s.set_no_mailbox(d.no_mailbox);
     s.set_days(model(
         d.days
             .into_iter()

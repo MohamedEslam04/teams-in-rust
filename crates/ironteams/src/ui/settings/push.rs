@@ -724,6 +724,7 @@ fn push_oof(g: &SettingsStore<'_>, oof: Option<&Oof>) {
     match oof {
         Some(Oof::Read(r)) => {
             let now = teams_proto::time::now_ms();
+            g.set_oof_absent(false);
             g.set_oof_blocked(false);
             g.set_me_oof(s(st::oof_line(r, now, expiry::at_label)));
             g.set_me_oof_note(s(if r.active_at(now) {
@@ -740,7 +741,15 @@ fn push_oof(g: &SettingsStore<'_>, oof: Option<&Oof>) {
                 g.set_oof_end(s(r.end_ms.map(expiry::wall_text).unwrap_or_default()));
             }
         }
+        Some(Oof::Absent) => {
+            // No automatic replies on this account: the menu row is left out.
+            g.set_oof_absent(true);
+            g.set_oof_open(false);
+            g.set_me_oof(s(""));
+            g.set_me_oof_note(s(""));
+        }
         Some(Oof::Unavailable(why)) => {
+            g.set_oof_absent(false);
             g.set_oof_blocked(true);
             g.set_me_oof(s(""));
             g.set_me_oof_note(s(""));

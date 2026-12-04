@@ -121,8 +121,22 @@ impl Engine {
         }
     }
 
+    /// Logs a failed read of the calendar's extras. True when it says the account has no mailbox
+    /// here (`note_no_mailbox`): the other reads would only say it again.
+    fn calendar_meta_failed(&self, what: &str, err: &teams_proto::Error) -> bool {
+        if err.is_no_mailbox() {
+            self.note_no_mailbox();
+            return true;
+        }
+        tracing::warn!(%err, "could not {what}");
+        false
+    }
+
     /// Loads the calendars, categories and mailbox work hours once the app is online.
     pub(in super::super) async fn load_calendar_meta(self: Arc<Self>) {
+        if self.calendar_no_mailbox() {
+            return;
+        }
         match calendars(&self.client).await {
             Ok(list) => {
                 let mut s = self.cal.lock();
@@ -132,11 +146,13 @@ impl Engine {
                 s.calendars.retain(|c| c.id.starts_with("person:"));
                 s.calendars.extend(list);
             }
-            Err(err) => tracing::warn!(%err, "could not list calendars"),
+            Err(err) if self.calendar_meta_failed("list calendars", &err) => return,
+            Err(_) => {}
         }
         match categories(&self.client).await {
             Ok(list) => self.cal.lock().categories = list.into_iter().map(|c| c.name).collect(),
-            Err(err) => tracing::warn!(%err, "could not read categories"),
+            Err(err) if self.calendar_meta_failed("read categories", &err) => return,
+            Err(_) => {}
         }
         // Graph's `/me/mailboxSettings` first (the data layer falls back by itself).
         match mailbox_settings(&self.client).await {
@@ -148,7 +164,8 @@ impl Engine {
                 ));
             }
             Ok(_) => {}
-            Err(err) => tracing::warn!(%err, "could not read mailbox settings"),
+            Err(err) if self.calendar_meta_failed("read mailbox settings", &err) => return,
+            Err(_) => {}
         }
         match supported_time_zones(&self.client, false).await {
             Ok(list) => {
@@ -157,7 +174,8 @@ impl Engine {
                     .map(|z| (z.alias, z.display_name))
                     .collect()
             }
-            Err(err) => tracing::warn!(%err, "could not list time zones"),
+            Err(err) if self.calendar_meta_failed("list time zones", &err) => return,
+            Err(_) => {}
         }
         self.push_calendar();
     }

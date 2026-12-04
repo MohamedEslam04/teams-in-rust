@@ -895,6 +895,33 @@ fn a_mailbox_that_refuses_the_automatic_replies_says_so_instead_of_offering_the_
     );
 }
 
+/// A guest with no mailbox in the organization (or a Teams free account) has no automatic
+/// replies: the row is left out of the profile menu, not shown greyed out.
+#[test]
+fn an_account_with_no_automatic_replies_is_not_offered_the_row() {
+    use crate::backend::settings::Oof;
+    let ui = window_with(Home::new("oof-absent").with_accounts(), None, false);
+    let app = &ui.app;
+    app.window().set_size(LogicalSize::new(1200., 2600.));
+    press(app, "Profile menu");
+    let offered = |app: &AppWindow| {
+        settle_tree();
+        ElementHandle::find_by_accessible_label(app, "Schedule out of office")
+            .next()
+            .is_some()
+    };
+    UiHandle::new(app.as_weak()).settings_server(ServerData {
+        oof: Oof::Read(::calendar::AutoReplies::default()),
+        ..Default::default()
+    });
+    assert!(offered(app), "an account with a mailbox has the row");
+    UiHandle::new(app.as_weak()).settings_server(ServerData {
+        oof: Oof::Absent,
+        ..Default::default()
+    });
+    assert!(!offered(app));
+}
+
 #[test]
 fn the_profile_menu_changes_and_removes_the_photo_and_shows_it() {
     use crate::backend::settings::SettingsCmd;

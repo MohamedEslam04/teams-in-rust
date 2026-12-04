@@ -18,6 +18,12 @@ use ::calendar::{
     Calendar, CalendarInfo, Date, Event, EventCache, EventDetail, EventFilter, Rsvp, View, Weekday,
 };
 use grid::DAY_MS;
+
+/// Whether `err` is the account's "no mailbox here" answer (`teams_proto::Error::is_no_mailbox`).
+pub(super) fn is_no_mailbox(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<teams_proto::Error>()
+        .is_some_and(teams_proto::Error::is_no_mailbox)
+}
 pub use grid::{CalData, Ctx};
 #[cfg(test)]
 pub use grid::{DEFAULT_PREFS, Prefs, build, build_split, parse_view};
@@ -397,6 +403,10 @@ struct Inner {
     dismissed: HashSet<Key>,
     banner: Option<Key>,
     status: String,
+    /// The account has no mailbox in this organization (a guest Exchange does not host:
+    /// Graph answers 404 `MailboxNotEnabledForRESTAPI`). The sync stops for the session and the
+    /// page shows an empty state (`Engine::note_no_mailbox`).
+    no_mailbox: bool,
     last: Option<CalData>,
 
     filter: EventFilter,
@@ -492,6 +502,7 @@ impl CalState {
             dismissed: HashSet::new(),
             banner: None,
             status: String::new(),
+            no_mailbox: false,
             last: None,
             filter: EventFilter::default(),
             settings: cfg.calendar_settings.clone(),
@@ -803,7 +814,13 @@ impl Inner {
                 it.look.color = *c;
             }
         }
-        data.status = self.status.clone();
+        data.no_mailbox = self.no_mailbox;
+        // The empty state says it; a sync note over an empty page would be noise.
+        data.status = if self.no_mailbox {
+            String::new()
+        } else {
+            self.status.clone()
+        };
         data
     }
 
@@ -955,11 +972,37 @@ impl Engine {
         (events, s.window.is_some())
     }
 
+    /// This account has no mailbox in this organization (`note_no_mailbox`).
+    pub(super) fn calendar_no_mailbox(&self) -> bool {
+        self.cal.lock().no_mailbox
+    }
+
+    /// Records that this account has no mailbox here: a guest the organization's Exchange does not
+    /// host answers every calendar, categories, mailbox settings and automatic replies call with
+    /// 404 `MailboxNotEnabledForRESTAPI`. The calendar sync and the other mailbox reads stop for
+    /// the session, the Calendar page shows an empty state and the automatic replies are not
+    /// offered. Logged once.
+    pub(super) fn note_no_mailbox(&self) {
+        let first = !std::mem::replace(&mut self.cal.lock().no_mailbox, true);
+        if first {
+            tracing::info!("calendar: this account has no mailbox in this organization");
+        }
+        self.push_calendar();
+    }
+
     pub(super) fn start_calendar(self: &Arc<Self>) {
         let e = self.clone();
         tokio::spawn(async move {
             loop {
+                if e.calendar_no_mailbox() {
+                    break;
+                }
                 if let Err(err) = e.sync_calendar().await {
+                    // No mailbox here: asking again never helps, so the sync stops for good.
+                    if is_no_mailbox(&err) {
+                        e.note_no_mailbox();
+                        break;
+                    }
                     tracing::warn!(%err, "calendar sync failed");
                 }
                 // Every 2 minutes in sight, every 10 out of it (`visibility`).
@@ -1197,7 +1240,9 @@ impl Engine {
                 Ok(())
             }
             Err(err) => {
-                s.status = "Couldn't sync the calendar".into();
+                if !err.is_no_mailbox() {
+                    s.status = "Couldn't sync the calendar".into();
+                }
                 drop(s);
                 self.push_calendar();
                 Err(err.into())
@@ -1240,7 +1285,7 @@ impl Engine {
         let want = {
             let s = self.cal.lock();
             let want = s.wanted();
-            if s.covered(want) {
+            if s.no_mailbox || s.covered(want) {
                 return Ok(());
             }
             want
@@ -1307,9 +1352,13 @@ impl Engine {
             self.persist_calendar();
         }
         if let Err(err) = self.ensure_calendar_range().await {
-            tracing::warn!(%err, "calendar range load failed");
-            self.cal.lock().status = "Couldn't load these dates".into();
-            self.push_calendar();
+            if is_no_mailbox(&err) {
+                self.note_no_mailbox();
+            } else {
+                tracing::warn!(%err, "calendar range load failed");
+                self.cal.lock().status = "Couldn't load these dates".into();
+                self.push_calendar();
+            }
         }
         Ok(())
     }
@@ -1534,6 +1583,34 @@ mod tests {
 
     fn state(cfg: session::Config) -> CalState {
         CalState::new(&cfg)
+    }
+
+    /// Seen live on a guest the organization's Exchange does not host: every calendar call
+    /// answers 404 `MailboxNotEnabledForRESTAPI`. The page then shows an empty state, not a sync
+    /// note over an empty grid.
+    #[test]
+    fn an_account_without_a_mailbox_has_an_empty_state_and_no_sync_note() {
+        let who = anyhow::Error::from(teams_proto::Error::status(
+            "calendar view",
+            404,
+            r#"{"error":{"code":"MailboxNotEnabledForRESTAPI","message":"The mailbox is either inactive, soft-deleted, or is hosted on-premise."}}"#,
+        ));
+        assert!(is_no_mailbox(&who));
+        assert!(!is_no_mailbox(&anyhow::Error::from(
+            teams_proto::Error::status("calendar view", 500, "")
+        )));
+        assert!(!is_no_mailbox(&anyhow::anyhow!("no route")));
+
+        let s = state(session::Config::default());
+        let mut g = s.lock();
+        g.status = "Couldn't sync the calendar".into();
+        let normal = g.data(0);
+        assert!(!normal.no_mailbox);
+        assert_eq!(normal.status, "Couldn't sync the calendar");
+        g.no_mailbox = true;
+        let d = g.data(0);
+        assert!(d.no_mailbox);
+        assert_eq!(d.status, "");
     }
 
     #[test]
