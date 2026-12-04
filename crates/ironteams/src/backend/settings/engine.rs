@@ -125,9 +125,12 @@ impl Engine {
             )
             .ok()?;
         let languages = languages
-            .inspect_err(
-                |e| tracing::warn!(%e, "settings: could not read the translator languages"),
-            )
+            .inspect_err(|e| match e {
+                teams_proto::Error::NotForPersonal => {
+                    tracing::debug!("settings: no translator languages for a Teams (free) account")
+                }
+                e => tracing::warn!(%e, "settings: could not read the translator languages"),
+            })
             .unwrap_or_default();
         Some(Translation {
             settings,
@@ -355,6 +358,10 @@ impl Engine {
                     d.me_activity = Some(p.activity);
                     d.me_work_location = p.work_location;
                 }
+            }
+            // Teams free has no status to read yet: nothing the page should report.
+            Err(teams_proto::Error::NotForPersonal) => {
+                tracing::debug!("settings: no status to read for a Teams (free) account");
             }
             Err(e) => err("your status", &e),
         }
