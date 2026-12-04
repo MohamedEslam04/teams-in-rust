@@ -18,7 +18,7 @@
 //! AADSTS9002327), and such a refresh token lasts a day at most.
 
 use crate::auth::{self, PollOutcome, SkypeToken, TokenResponse};
-use crate::client_info::USER_AGENT;
+use crate::client_info::{CLIENT_VERSION, USER_AGENT};
 use crate::error::{Error, Result};
 use crate::logsafe;
 use crate::reqlog::Req;
@@ -347,14 +347,30 @@ pub fn parse_authz(body: &str) -> Result<SkypeToken> {
     })
 }
 
-/// Exchanges a Teams free access token for a skypetoken, with the headers of the work exchange.
+/// The headers the Teams free web app sends with its skypetoken exchange, besides the bearer
+/// token. Without `x-ms-client-type` the exchange answers 400 "Client-Type header missing or
+/// invalid"; the web app sends "web" there when its configuration names no other client type.
+fn authz_headers() -> [(&'static str, &'static str); 7] {
+    [
+        ("User-Agent", USER_AGENT),
+        ("Accept", "application/json; ver=1.0"),
+        ("Origin", ORIGIN),
+        ("x-ms-client-type", "web"),
+        ("x-ms-client-version", CLIENT_VERSION),
+        ("ms-teams-authz-type", "ExplicitLogin"),
+        ("claimsChallengeCapable", "true"),
+    ]
+}
+
+/// Exchanges a Teams free access token for a skypetoken, with the headers of the web app.
 pub(crate) async fn skypetoken(http: &reqwest::Client, access_token: &str) -> Result<SkypeToken> {
-    let req = http
+    let mut req = http
         .post(AUTHZ_URL)
-        .header("User-Agent", USER_AGENT)
         .header("Authorization", format!("Bearer {access_token}"))
-        .header("Accept", "application/json; ver=1.0")
         .header("Content-Length", "0");
+    for (name, value) in authz_headers() {
+        req = req.header(name, value);
+    }
     let mut rq = Req::begin_str(&Method::POST, AUTHZ_URL, 1);
     let resp = rq.send(req).await?;
     let status = resp.status().as_u16();
@@ -378,6 +394,16 @@ pub(crate) async fn skypetoken(http: &reqwest::Client, access_token: &str) -> Re
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn the_skypetoken_exchange_names_the_web_client_type() {
+        let h = authz_headers();
+        let get = |n: &str| h.iter().find(|(k, _)| *k == n).map(|(_, v)| *v);
+        assert_eq!(get("x-ms-client-type"), Some("web"));
+        assert_eq!(get("Origin"), Some(ORIGIN));
+        assert_eq!(get("ms-teams-authz-type"), Some("ExplicitLogin"));
+        assert_eq!(get("x-ms-client-version"), Some(CLIENT_VERSION));
+    }
 
     fn sign_in() -> SignIn {
         SignIn::with("STATE-1", "VERIFIER-abc_123", WEB_REDIRECT)
