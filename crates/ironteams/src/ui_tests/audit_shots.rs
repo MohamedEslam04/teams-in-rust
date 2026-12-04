@@ -523,8 +523,26 @@ fn close_popups(app: &AppWindow) {
 }
 
 /// Back to the chat view with nothing open over it.
+/// Applies an appearance setting the way Settings does (`theme light`, `high-contrast on`).
+fn look(app: &AppWindow, name: &str, value: &str) {
+    app.global::<SettingsStore>()
+        .invoke_command(name.into(), value.into());
+}
+
 fn reset(app: &AppWindow) {
     close_popups(app);
+    // The dark theme, without high contrast, unless a scene changed it.
+    let theme = app.global::<crate::Theme>();
+    if theme.get_high_contrast() {
+        look(app, "high-contrast", "off");
+    }
+    if !theme.get_dark() {
+        look(app, "theme", "dark");
+    }
+    app.set_login_error_kind("".into());
+    app.set_login_browser_first(false);
+    app.set_login_personal_account(false);
+    app.set_login_personal_active(false);
     let s = app.global::<CallStore>();
     s.set_menu("".into());
     s.set_panel("".into());
@@ -631,15 +649,51 @@ fn scenes() -> Vec<Scene> {
         scene("login-browser", true, |s| {
             s.app.set_login_state("browser".into())
         }),
-        scene("login-personal-browser", false, |s| {
-            s.app.set_login_state("personal-browser".into())
-        }),
         scene("login-error", true, |s| {
             s.app.set_login_error("AADSTS50076: Due to a configuration change made by your administrator, or because you moved to a new location, you must use multi-factor authentication to access '5e3ce6c0-2b1f-4285-8d4b-75ee78787346'. Trace ID: 0b3c1a52-8f3e-4b0a-9c1d-2e4f5a6b7c8d Correlation ID: 1f2e3d4c-5b6a-7980-1a2b-3c4d5e6f7a8b Timestamp: 2026-12-03 09:41:12Z".into());
             s.app.set_login_report(
                 "ironteams 0.2.4 linux x86_64\nstep: token exchange\nhttp 400 invalid_grant\n"
                     .into(),
             );
+            s.app.set_login_state("error".into());
+        }),
+        // The sign-in screens in the light theme and in high contrast (`reset` gives the dark
+        // theme back), a personal account's window step and an error with its details open.
+        scene("login-code-light", true, |s| {
+            look(s.app, "theme", "light");
+            s.app.set_user_code("ABCD-EFGH".into());
+            s.app
+                .set_verify_url("https://microsoft.com/devicelogin".into());
+            s.app.set_login_state("code".into());
+        }),
+        scene("login-browser-personal-light", true, |s| {
+            look(s.app, "theme", "light");
+            s.app.set_login_personal_active(true);
+            s.app.set_login_state("browser".into());
+        }),
+        scene("login-error-details-light", true, |s| {
+            look(s.app, "theme", "light");
+            s.app.set_login_error("AADSTS50076: Due to a configuration change made by your administrator, or because you moved to a new location, you must use multi-factor authentication to access '5e3ce6c0-2b1f-4285-8d4b-75ee78787346'. Trace ID: 0b3c1a52-8f3e-4b0a-9c1d-2e4f5a6b7c8d Correlation ID: 1f2e3d4c-5b6a-7980-1a2b-3c4d5e6f7a8b Timestamp: 2026-12-03 09:41:12Z".into());
+            s.app.set_login_error_kind("blocked-browser".into());
+            s.app.set_login_state("error".into());
+            warm_settle(s);
+            ElementHandle::find_by_element_id(s.app, "LoginView::dt")
+                .next()
+                .expect("Show details")
+                .mock_single_click(PointerEventButton::Left);
+        }),
+        scene("login-code-hc", false, |s| {
+            look(s.app, "high-contrast", "on");
+            s.app.set_user_code("ABCD-EFGH".into());
+            s.app
+                .set_verify_url("https://microsoft.com/devicelogin".into());
+            s.app.set_login_state("code".into());
+        }),
+        scene("login-error-personal-hc", false, |s| {
+            look(s.app, "high-contrast", "on");
+            s.app
+                .set_login_error("AADSTS50020: personal account".into());
+            s.app.set_login_personal_account(true);
             s.app.set_login_state("error".into());
         }),
         // ---- Main shell: chat ----

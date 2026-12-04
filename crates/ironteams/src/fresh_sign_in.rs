@@ -30,6 +30,12 @@ const WAIT: Duration = Duration::from_secs(10 * 60);
 /// window closes (and before it opens, in case a crash left one), so no cookie outlives the
 /// sign-in: the refresh token in the keyring stays the only credential.
 const PROFILE_DIR: &str = "sign-in-profile";
+/// The personal (Teams free) sign-in windows' profiles, one per account under the data folder.
+/// Unlike [`PROFILE_DIR`] they are kept: the Teams free client is a single-page app, whose
+/// refresh token lasts a day at most, so the sign-in comes back daily, and the Microsoft account
+/// cookies kept here let it finish by itself (or with one click) instead of asking for the
+/// password again. Removing the account deletes its profile.
+pub const PERSONAL_PROFILES_DIR: &str = "personal-sign-in";
 
 /// How a fresh sign-in runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,6 +160,77 @@ pub fn use_personal_account(cfg: &mut session::Config) -> session::Result<()> {
     cfg.switch_account(&label)
 }
 
+/// The user's "Use a work or school account" on a personal account's sign-in screen, until
+/// `main::sign_in` takes it. Without it, a personal account whose sign-in cannot finish would
+/// keep the app on its sign-in screen across restarts.
+static WORK_PICKED: AtomicBool = AtomicBool::new(false);
+/// Wakes a personal sign-in or the error screen when a work account is picked.
+static WORK_PICKED_NOW: Notify = Notify::const_new();
+
+/// "Use a work or school account". Called on the UI thread.
+pub fn pick_work() {
+    tracing::info!("sign-in: a work account was picked");
+    WORK_PICKED.store(true, Ordering::SeqCst);
+    WORK_PICKED_NOW.notify_waiters();
+}
+
+/// A sign-in that stopped because the user picked a work account while a personal one's waited;
+/// the next start takes the pick (`take_work_pick`).
+#[derive(Debug)]
+pub struct WorkPicked;
+
+impl std::fmt::Display for WorkPicked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a work account was picked")
+    }
+}
+
+impl std::error::Error for WorkPicked {}
+
+/// Takes the work pick: true once per pick.
+pub fn take_work_pick() -> bool {
+    WORK_PICKED.swap(false, Ordering::SeqCst)
+}
+
+/// Drops a work pick made before the error screen showed.
+pub fn forget_work_pick() {
+    WORK_PICKED.store(false, Ordering::SeqCst);
+}
+
+/// Resolves once a work account is picked (at once when it already was).
+pub async fn work_picked() {
+    let notified = WORK_PICKED_NOW.notified();
+    tokio::pin!(notified);
+    notified.as_mut().enable();
+    if WORK_PICKED.load(Ordering::SeqCst) {
+        return;
+    }
+    notified.await;
+}
+
+/// Makes a work account the active one: the most recently used work account in the list (its
+/// stored session, if any, starts it), else a new one that signs in from scratch.
+pub fn use_work_account(cfg: &mut session::Config) -> session::Result<()> {
+    let existing = cfg
+        .accounts
+        .iter()
+        .filter(|a| !a.is_personal())
+        .max_by_key(|a| a.last_used_ms.unwrap_or(0))
+        .map(|a| a.label.clone());
+    if let Some(label) = existing {
+        return cfg.switch_account(&label);
+    }
+    let mut label = "work".to_string();
+    let mut n = 1;
+    while cfg.account_by_label(&label).is_some() {
+        n += 1;
+        label = format!("work-{n}");
+    }
+    cfg.add_account(&label)?;
+    session::allow_account_tokens(&label);
+    cfg.switch_account(&label)
+}
+
 /// Resolves once the browser is picked (at once when it already was).
 pub async fn browser_picked() {
     let notified = PICKED_NOW.notified();
@@ -231,18 +308,112 @@ pub async fn browser_client(
     Ok(Client::sign_in_browser(&sign_in, &cfg.epid, &redirected).await?)
 }
 
+/// The personal-account (Teams free) sign-in: Microsoft's page in a browser window of its own,
+/// whose redirect to the Teams free web app is caught before that page loads (the only redirect
+/// Microsoft accepts for the client, see `teams_proto::personal`). `label` names the account, so
+/// its window keeps its own cookies; `opening` runs just before the window opens.
+pub async fn personal_client(
+    cfg: &session::Config,
+    label: &str,
+    opening: impl FnOnce(),
+) -> anyhow::Result<Client> {
+    let sign_in = teams_proto::personal::SignIn::new()?;
+    let profile = personal_profile(&session::Paths::new()?.data_dir, label);
+    opening();
+    tracing::info!("personal sign-in: opening the browser window");
+    let redirected = open_and_capture(
+        &sign_in.authorize_url(),
+        teams_proto::personal::WEB_REDIRECT,
+        &profile,
+    )
+    .await?;
+    tracing::info!("personal sign-in: the browser came back, redeeming the code");
+    Ok(Client::sign_in_personal(&sign_in, &cfg.epid, &redirected).await?)
+}
+
+/// The profile "Add account" signs a personal account in with, before its label is known (it
+/// comes from who signed in); [`adopt_personal_profile`] then gives it to the account.
+pub const ADDING_PROFILE: &str = "adding";
+
+/// Deletes the profile of a personal account sign-in that has not started yet: what an earlier,
+/// unfinished "Add account" left would sign the next person in as the previous one.
+pub fn forget_adding_profile(data_dir: &Path) {
+    remove_dir(&personal_profile(data_dir, ADDING_PROFILE));
+}
+
+/// Gives the "Add account" sign-in profile to the account `label` it signed in, replacing any
+/// it had. A failure only costs the next daily sign-in its saved cookies.
+pub fn adopt_personal_profile(data_dir: &Path, label: &str) {
+    let from = personal_profile(data_dir, ADDING_PROFILE);
+    let to = personal_profile(data_dir, label);
+    if from == to {
+        return;
+    }
+    remove_dir(&to);
+    if let Err(err) = std::fs::rename(&from, &to) {
+        tracing::warn!(%err, "personal sign-in: the new account's browser profile was not kept");
+        remove_dir(&from);
+    }
+}
+
+/// Deletes the kept browser profile of the removed personal account `label`.
+pub fn forget_personal_profile(data_dir: &Path, label: &str) {
+    remove_dir(&personal_profile(data_dir, label));
+}
+
+fn remove_dir(dir: &Path) {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => tracing::debug!("sign-in: a browser profile was deleted"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => tracing::warn!(%err, "sign-in: a browser profile could not be deleted"),
+    }
+}
+
+/// The kept browser profile of the personal account `label` (see [`PERSONAL_PROFILES_DIR`]).
+/// Only the label's letters, digits, `-` and `_` name the folder, so a label cannot reach
+/// outside it.
+pub fn personal_profile(data_dir: &Path, label: &str) -> PathBuf {
+    let safe: String = label
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let safe = if safe.is_empty() {
+        "_".to_owned()
+    } else {
+        safe
+    };
+    data_dir.join(PERSONAL_PROFILES_DIR).join(safe)
+}
+
 /// Opens the sign-in page and returns the address it redirected to (it carries the code).
 async fn capture(sign_in: &BrowserSignIn, profile: &Path) -> anyhow::Result<String> {
     forget_profile(profile).await;
+    open_and_capture(
+        &sign_in.authorize_url(),
+        teams_proto::client_info::NATIVE_CLIENT_REDIRECT,
+        profile,
+    )
+    .await
+}
+
+/// Opens `url` in a sign-in window with `profile` and returns the first address under `redirect`
+/// it went to (the page itself is never loaded).
+async fn open_and_capture(url: &str, redirect: &str, profile: &Path) -> anyhow::Result<String> {
     let mut opts = webhost::WebOptions::new(profile);
     opts.saved_browser = crate::support::quiet::load_prefs()
         .browser_path
         .filter(|p| !p.is_empty())
         .map(PathBuf::from);
     opts.size = Some((520, 700));
-    opts.capture = Some(teams_proto::client_info::NATIVE_CLIENT_REDIRECT.into());
+    opts.capture = Some(redirect.into());
     tracing::info!("sign-in: opening the browser window");
-    let win = webhost::open(&sign_in.authorize_url(), opts).await?;
+    let win = webhost::open(url, opts).await?;
     let got = tokio::time::timeout(WAIT, win.captured()).await;
     win.close().await;
     match got {
@@ -275,6 +446,79 @@ async fn forget_profile(profile: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_personal_account_keeps_a_profile_of_its_own_inside_the_data_folder() {
+        let data = Path::new("/data");
+        assert_eq!(
+            personal_profile(data, "personal"),
+            Path::new("/data/personal-sign-in/personal")
+        );
+        assert_eq!(
+            personal_profile(data, "../../etc"),
+            Path::new("/data/personal-sign-in/______etc")
+        );
+        assert_eq!(
+            personal_profile(data, ""),
+            Path::new("/data/personal-sign-in/_")
+        );
+        assert_ne!(personal_profile(data, "a"), personal_profile(data, "b"));
+    }
+
+    #[test]
+    fn the_add_account_profile_goes_to_the_account_and_a_removed_account_loses_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let adding = personal_profile(data, ADDING_PROFILE);
+        std::fs::create_dir_all(adding.join("Default")).unwrap();
+        std::fs::write(adding.join("Default/Cookies"), b"new").unwrap();
+        let old = personal_profile(data, "personal");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("stale"), b"old").unwrap();
+        adopt_personal_profile(data, "personal");
+        assert!(!adding.exists());
+        assert_eq!(std::fs::read(old.join("Default/Cookies")).unwrap(), b"new");
+        assert!(
+            !old.join("stale").exists(),
+            "the account's old profile is replaced"
+        );
+        forget_personal_profile(data, "personal");
+        assert!(!old.exists());
+        // Nothing to adopt or forget is fine.
+        adopt_personal_profile(data, "personal");
+        forget_personal_profile(data, "nobody");
+        std::fs::create_dir_all(&adding).unwrap();
+        forget_adding_profile(data);
+        assert!(!adding.exists());
+    }
+
+    #[test]
+    fn a_work_pick_goes_back_to_the_last_work_account_or_adds_one() {
+        let mut cfg = session::Config::default();
+        cfg.normalize();
+        cfg.add_account("office").unwrap();
+        cfg.add_personal_account("personal").unwrap();
+        use_personal_account(&mut cfg).unwrap();
+        assert!(cfg.is_personal());
+        use_work_account(&mut cfg).unwrap();
+        assert!(!cfg.is_personal());
+        assert!(
+            ["default", "office"].contains(&cfg.account.as_str()),
+            "{}",
+            cfg.account
+        );
+
+        // Only a personal account: a new work one, which signs in from scratch.
+        let mut only = session::Config::default();
+        only.normalize();
+        only.add_personal_account("personal").unwrap();
+        only.switch_account("personal").unwrap();
+        only.remove_account("default").unwrap();
+        assert!(only.accounts.iter().all(|a| a.is_personal()));
+        use_work_account(&mut only).unwrap();
+        assert!(!only.is_personal());
+        assert_eq!(only.account, "work");
+    }
 
     #[test]
     fn the_device_code_is_the_default() {

@@ -430,11 +430,9 @@ export component SharePicker inherits Rectangle {
         }
         // The options below are kept for the next start. "Include computer sound" is also in the
         // Sharing options menu (ShareMenu) while we share; it is sent only while sharing.
-        MenuItem { c: root.c; variant: MenuItemVariant.list;
+        if CallStore.computer-sound-supported: MenuItem { c: root.c; variant: MenuItemVariant.list;
             label: @tr("Include computer sound");
             checked: CallStore.computer-sound;
-            enabled: CallStore.computer-sound-supported;
-            note: CallStore.computer-sound-supported ? "" : @tr("Not available on this system yet (Linux only)");
             clicked => { CallStore.command("computer-sound", CallStore.computer-sound ? "off" : "on"); }
         }
         MenuItem { c: root.c; variant: MenuItemVariant.list;
@@ -462,12 +460,10 @@ export component ShareMenu inherits Rectangle {
     card := VerticalLayout {
         padding: 6px;
         spacing: 2px;
-        // Checked and greyed as the parity rows are; the note says why it is off.
-        MenuItem { c: root.c; variant: MenuItemVariant.parity;
+        // Only where the computer sound can be captured: no greyed-out row elsewhere.
+        if CallStore.computer-sound-supported: MenuItem { c: root.c; variant: MenuItemVariant.parity;
             label: @tr("Include computer sound");
             checked: CallStore.computer-sound;
-            enabled: CallStore.computer-sound-supported;
-            note: CallStore.computer-sound-supported ? "" : @tr("Not available on this system yet (Linux only)");
             clicked => { CallStore.command("computer-sound", CallStore.computer-sound ? "off" : "on"); }
         }
         if CallStore.control-mode == "controlled": MenuItem { c: root.c; variant: MenuItemVariant.share;

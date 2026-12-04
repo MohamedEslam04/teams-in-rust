@@ -333,20 +333,20 @@ impl Client {
         .await
     }
 
-    /// Signs a personal Microsoft account (Teams free) in: binds a loopback listener, calls
-    /// `on_url` once with the Microsoft sign-in page to open in the browser, waits for the browser
-    /// to come back with a code and redeems it (see [`personal`]). The session's tenant is
-    /// [`personal::TENANT`], which is how the client and the stored session know the kind.
-    pub async fn sign_in_personal(epid: &str, on_url: impl FnOnce(&str)) -> Result<Client> {
+    /// Finishes a personal Microsoft account (Teams free) sign-in: takes the code from the address
+    /// the sign-in page of [`personal::SignIn::authorize_url`] redirected to and redeems it (see
+    /// [`personal`]). The client is a single-page app, so the redemption carries its `Origin` from
+    /// the start. The session's tenant is [`personal::TENANT`], which is how the client and the
+    /// stored session know the kind.
+    pub async fn sign_in_personal(
+        sign_in: &personal::SignIn,
+        epid: &str,
+        redirected: &str,
+    ) -> Result<Client> {
         let http = build_http()?;
-        let (listener, port) = personal::bind_loopback()?;
-        let sign_in = personal::SignIn::new(port)?;
-        tracing::info!(port, "personal sign-in: waiting for the browser");
-        on_url(&sign_in.authorize_url());
-        let query = personal::wait_for_redirect(listener, personal::SIGN_IN_WAIT).await?;
-        let code = sign_in.code_from_query(&query)?;
+        let code = sign_in.code_from_redirect(redirected)?;
         let (tok, origin) =
-            personal::token_request(&http, &sign_in.exchange_form(&code), false).await?;
+            personal::token_request(&http, &sign_in.exchange_form(&code), true).await?;
         let refresh_token = tok
             .refresh_token
             .ok_or_else(|| Error::Auth("sign-in returned no refresh token".into()))?;
@@ -455,7 +455,9 @@ impl Client {
             geo: None,
             region: None,
             cache: TokenCache::default(),
-            personal_origin: false,
+            // The Teams free client is a single-page app: its refresh tokens are redeemed with
+            // the web app's origin, so the first refresh carries it instead of being refused.
+            personal_origin: personal::is_personal_tenant(&session.tenant),
             personal_mt_refused: false,
         };
         Client {

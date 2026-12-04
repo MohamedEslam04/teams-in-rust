@@ -170,7 +170,7 @@ export component AppWindow inherits Window {
     changed width => { AppsStore.window-width = root.width; }
 
     // --- state set from Rust ---
-    in property <string> login-state: "checking"; // checking | code | browser | personal-browser | error | ready
+    in property <string> login-state: "checking"; // checking | code | browser | error | ready
     in property <string> user-code;
     in property <string> verify-url;
     in property <string> login-error;
@@ -186,6 +186,8 @@ export component AppWindow inherits Window {
     in property <bool> login-personal-account;
     // "Use a personal account (Teams free)" on the code screen; hidden while an account that
     // already runs signs in again.
+    // The account signing in is a personal one: the sign-in screens offer a work account.
+    in property <bool> login-personal-active;
     in property <bool> login-personal-link: true;
     // The sign-in splash is still on screen (it fades out over the main UI).
     out property <bool> splash-shown: splash.shown;
@@ -445,6 +447,7 @@ export component AppWindow inherits Window {
     // "Use a personal account (Teams free)" on the code screen, "Sign in with a Teams (free)
     // account" on the error screen.
     callback sign-in-personal();
+    callback sign-in-work();
     callback select-chat(string);
     callback select-channel(string, string);
     callback toggle-team(int);
@@ -695,12 +698,14 @@ export component AppWindow inherits Window {
         browser-first: root.login-browser-first;
         personal-account: root.login-personal-account;
         personal-link: root.login-personal-link;
+        personal-active: root.login-personal-active;
         copy-code => { root.copy-code(); }
         copy-report => { root.copy-login-report(); }
         open-url(u) => { root.open-url(u); }
         retry => { root.retry-login(); }
         sign-in-browser => { root.sign-in-browser(); }
         sign-in-personal => { root.sign-in-personal(); }
+        sign-in-work => { root.sign-in-work(); }
     }
 
     if root.login-state == "ready": win-keys := AppKeys {
