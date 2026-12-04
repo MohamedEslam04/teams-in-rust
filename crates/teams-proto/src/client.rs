@@ -73,6 +73,23 @@ struct State {
     /// Personal account: the middle tier refused a profile picture (401), so no other one is
     /// asked for in this run: each would be refused the same way.
     personal_avatars_refused: bool,
+    /// Personal account: where profile pictures are read ([`personal::image_service`]); empty
+    /// until the first refresh.
+    image_service: String,
+    /// Personal account: the picture cookie of the current skypetoken. Kept in memory only.
+    image_cookie: ImageCookie,
+}
+
+/// The cookie the Teams free picture service wants with every picture
+/// ([`personal::image_cookie_request`]). Never printed, logged or saved.
+#[derive(Clone, PartialEq)]
+enum ImageCookie {
+    /// Not asked for since the last skypetoken.
+    Unknown,
+    /// The `Cookie` header value.
+    Have(String),
+    /// Asked for and not given: not asked again until the next skypetoken.
+    Failed,
 }
 
 /// Request body for [`Client::request_raw_as`].
@@ -100,6 +117,8 @@ pub struct Client {
     /// ([`personal::is_personal_tenant`]). Fixed for the client's life.
     personal: bool,
     state: Arc<Mutex<State>>,
+    /// Held while the picture cookie is asked for, so pictures drawn together ask once.
+    image_cookie_setup: Arc<Mutex<()>>,
 }
 
 /// Installs the rustls crypto provider once (both reqwest and the websocket use rustls). It is
@@ -423,6 +442,86 @@ impl Client {
         !std::mem::replace(&mut self.state.lock().await.personal_avatars_refused, true)
     }
 
+    /// Where a personal account reads profile pictures: the picture service of the last refresh,
+    /// or the middle tier before one.
+    pub(crate) async fn image_service(&self) -> String {
+        let st = self.state.lock().await;
+        if st.image_service.is_empty() {
+            st.middle_tier.clone()
+        } else {
+            st.image_service.clone()
+        }
+    }
+
+    /// The `Cookie` header for a personal account's pictures: asked for once per skypetoken
+    /// ([`personal::image_cookie_request`]), then kept in memory. `refused` is a cookie a picture
+    /// was just refused with: it is dropped and a new one asked for, unless another picture did
+    /// that already. `None` when the service gives none.
+    pub(crate) async fn image_cookie(&self, refused: Option<&str>) -> Option<String> {
+        let _setup = self.image_cookie_setup.lock().await;
+        {
+            let mut st = self.state.lock().await;
+            if let Some(old) = refused
+                && st.image_cookie == ImageCookie::Have(old.to_owned())
+            {
+                st.image_cookie = ImageCookie::Unknown;
+            }
+            match &st.image_cookie {
+                ImageCookie::Have(c) => return Some(c.clone()),
+                ImageCookie::Failed => return None,
+                ImageCookie::Unknown => {}
+            }
+        }
+        let got = self.ask_image_cookie().await;
+        self.state.lock().await.image_cookie = match &got {
+            Some(c) => ImageCookie::Have(c.clone()),
+            None => ImageCookie::Failed,
+        };
+        got
+    }
+
+    /// Sends the web app's picture cookie request. Logs its outcome once (status and cookie
+    /// count only).
+    async fn ask_image_cookie(&self) -> Option<String> {
+        let id = uuid::Uuid::new_v4().to_string();
+        let (url, headers) = personal::image_cookie_request(&self.image_service().await, &id);
+        let parsed = Url::parse(&url).ok()?;
+        // The tokens go to the Teams free middle tier only.
+        if !self.personal || backend_of_personal(&parsed) != Backend::TeamsApi {
+            return None;
+        }
+        self.ensure_fresh().await.ok()?;
+        let tokens = self.tokens().await;
+        if tokens.spaces.is_none() {
+            return None;
+        }
+        let mut req = self.http.post(parsed.clone()).header("Content-Length", "0");
+        for (k, v) in self.headers_for(&parsed, &tokens) {
+            req = req.header(k, v);
+        }
+        for (k, v) in headers {
+            req = req.header(k, v);
+        }
+        let mut rq = Req::begin(&Method::POST, &parsed, 1);
+        let resp = match rq.send(req).await {
+            Ok(resp) => resp,
+            Err(e) => {
+                tracing::info!(err = %logsafe::text(&e.to_string()), "personal account: picture cookie not asked");
+                return None;
+            }
+        };
+        let status = resp.status().as_u16();
+        let cookie = personal::cookie_header(resp.headers());
+        let _ = rq.bytes(resp).await;
+        let count = cookie.as_deref().map_or(0, |c| c.split("; ").count());
+        tracing::info!(
+            status,
+            cookies = count,
+            "personal account: picture cookie asked"
+        );
+        cookie.filter(|_| (200..300).contains(&status))
+    }
+
     /// Resumes a session from a stored refresh token.
     pub async fn resume(session: Session) -> Result<Client> {
         Self::connect(build_http()?, session).await
@@ -488,6 +587,8 @@ impl Client {
             personal_origin: personal::is_personal_tenant(&session.tenant),
             personal_mt_refused: false,
             personal_avatars_refused: false,
+            image_service: String::new(),
+            image_cookie: ImageCookie::Unknown,
         };
         Client {
             http,
@@ -495,6 +596,7 @@ impl Client {
             tenant: session.tenant,
             epid: session.epid,
             state: Arc::new(Mutex::new(state)),
+            image_cookie_setup: Arc::default(),
         }
     }
 
@@ -515,6 +617,8 @@ impl Client {
             personal_origin: false,
             personal_mt_refused: false,
             personal_avatars_refused: false,
+            image_service: String::new(),
+            image_cookie: ImageCookie::Unknown,
         };
         Ok(Client {
             http: build_http()?,
@@ -522,6 +626,7 @@ impl Client {
             epid: epid.into(),
             personal: false,
             state: Arc::new(Mutex::new(state)),
+            image_cookie_setup: Arc::default(),
         })
     }
 
@@ -692,6 +797,24 @@ impl Client {
         st.mcp_service = None;
         st.geo = None;
         st.region = sky.region;
+        let image_service = personal::image_service(sky.image_service.as_deref());
+        if st.image_service != image_service {
+            let host = |u: &str| {
+                Url::parse(u)
+                    .ok()
+                    .and_then(|u| u.host_str().map(str::to_owned))
+                    .unwrap_or_default()
+            };
+            // Hosts only: a path can carry a partition, never a token.
+            tracing::info!(
+                host = %host(image_service.as_str()),
+                named = ?sky.image_service.as_deref().map(host),
+                "personal account: picture service"
+            );
+            st.image_service = image_service;
+        }
+        // A new skypetoken: the picture cookie is asked for again with it.
+        st.image_cookie = ImageCookie::Unknown;
         tracing::info!(chat_service = %st.chat_service, middle_tier = st.tokens.spaces.is_some(), ttl_s = min_s, "personal account tokens refreshed");
         Ok(())
     }
@@ -1331,11 +1454,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_picture_cookie_is_kept_until_it_is_refused() {
+        let c = signed_in_personal(true).await;
+        c.state.lock().await.image_cookie = ImageCookie::Have("a=1".into());
+        assert_eq!(c.image_cookie(None).await.as_deref(), Some("a=1"));
+        // Another cookie than the one held was refused: the held one stays.
+        assert_eq!(c.image_cookie(Some("old=0")).await.as_deref(), Some("a=1"));
+        // A service that gave none is not asked again until the next skypetoken.
+        c.state.lock().await.image_cookie = ImageCookie::Failed;
+        assert_eq!(c.image_cookie(None).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_work_client_never_asks_for_the_picture_cookie() {
+        let c = Client::restore(session("organizations")).unwrap();
+        assert_eq!(c.ask_image_cookie().await, None);
+    }
+
+    #[tokio::test]
     async fn a_personal_client_stops_asking_for_pictures_once_refused() {
         let c = signed_in_personal(true).await;
         assert!(c.refuse_avatars().await, "the first refusal is news");
         assert!(!c.refuse_avatars().await, "a second one is not");
-        let e = c.avatar("8:live:me", "8:live:other").await.unwrap_err();
+        let e = c
+            .avatar("8:live:me", "8:live:other", "Other")
+            .await
+            .unwrap_err();
         assert!(matches!(e, Error::NotForPersonal), "{e}");
     }
 
@@ -1654,6 +1798,7 @@ mod tests {
             presence: String::new(),
             mcp_service: None,
             groups_service: None,
+            image_service: None,
             geo: None,
             region: None,
         }

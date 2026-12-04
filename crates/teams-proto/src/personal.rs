@@ -342,9 +342,66 @@ pub fn parse_authz(body: &str) -> Result<SkypeToken> {
         presence: PRESENCE.into(),
         mcp_service: None,
         groups_service: None,
+        image_service: gtms_url(gtms.and_then(|g| g.get("mtImageService"))),
         geo: None,
         region: v.get("region").and_then(Value::as_str).map(str::to_owned),
     })
+}
+
+/// The picture service of a personal session: `regionGtms.mtImageService` (`named`) when it is
+/// on the Teams free middle tier, the only place its tokens go
+/// ([`crate::http::backend_of_personal`]); else [`MIDDLE_TIER`], where the web app's middle-tier
+/// requests go.
+pub fn image_service(named: Option<&str>) -> String {
+    named
+        .filter(|u| {
+            Url::parse(u).is_ok_and(|u| {
+                crate::http::backend_of_personal(&u) == crate::http::Backend::TeamsApi
+            })
+        })
+        .map(|u| u.trim_end_matches('/').to_owned())
+        .unwrap_or_else(|| MIDDLE_TIER.into())
+}
+
+/// `POST <image service>/beta/imageauth/cookie`: the Teams free web app's request for the cookie
+/// its `<img>` tags load profile pictures with (`persistTokenToAMS`, middle-tier case, while its
+/// `life` config keeps `enableProfilePicturesWithObjectId` off). It carries the middle-tier
+/// bearer, the skypetoken (`requireSkypetokenForMT`), no body, and these headers; `id` is one
+/// fresh UUID for the three request ids.
+pub fn image_cookie_request(
+    image_service: &str,
+    id: &str,
+) -> (String, [(&'static str, String); 5]) {
+    (
+        format!(
+            "{}/beta/imageauth/cookie",
+            image_service.trim_end_matches('/')
+        ),
+        [
+            ("Content-Type", "application/x-www-form-urlencoded".into()),
+            ("RequestId", id.into()),
+            ("CorrelationId", id.into()),
+            ("TransactionId", id.into()),
+            ("x-ms-client-type", "web".into()),
+        ],
+    )
+}
+
+/// The `Cookie` header that sends back what the `Set-Cookie` headers of `headers` set: each
+/// cookie's `name=value`, without its attributes. `None` when they set none.
+pub fn cookie_header(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    let pairs: Vec<&str> = headers
+        .get_all(reqwest::header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .filter_map(|v| v.split(';').next())
+        .map(str::trim)
+        .filter(|p| {
+            p.split_once('=')
+                .is_some_and(|(name, _)| !name.trim().is_empty())
+        })
+        .collect();
+    (!pairs.is_empty()).then(|| pairs.join("; "))
 }
 
 /// The headers the Teams free web app sends with its skypetoken exchange, besides the bearer
@@ -394,6 +451,75 @@ pub(crate) async fn skypetoken(http: &reqwest::Client, access_token: &str) -> Re
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn the_picture_service_is_the_named_one_only_on_the_teams_free_middle_tier() {
+        assert_eq!(
+            image_service(Some("https://teams.live.com/api/mt/part/amer-01/")),
+            "https://teams.live.com/api/mt/part/amer-01"
+        );
+        for other in [
+            None,
+            Some("https://teams.microsoft.com/api/mt/emea"),
+            Some("https://evil.example/api/mt"),
+            Some("https://teams.live.com/api/chatsvc/consumer"),
+            Some("http://teams.live.com/api/mt"),
+            Some("not a url"),
+        ] {
+            assert_eq!(image_service(other), MIDDLE_TIER, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn the_authz_answer_names_the_picture_service() {
+        let sky = parse_authz(
+            r#"{"tokens":{"skypeToken":"T","expiresIn":3600},"regionGtms":{"mtImageService":{"endpointUrl":"https://teams.live.com/api/mt/"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            sky.image_service.as_deref(),
+            Some("https://teams.live.com/api/mt")
+        );
+        let sky = parse_authz(r#"{"tokens":{"skypeToken":"T"}}"#).unwrap();
+        assert_eq!(sky.image_service, None);
+    }
+
+    #[test]
+    fn the_picture_cookie_request_is_the_web_apps() {
+        let (url, headers) = image_cookie_request("https://teams.live.com/api/mt/", "ID-1");
+        assert_eq!(url, "https://teams.live.com/api/mt/beta/imageauth/cookie");
+        let get = |n: &str| {
+            headers
+                .iter()
+                .find(|(k, _)| *k == n)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(get("x-ms-client-type"), Some("web"));
+        assert_eq!(
+            get("Content-Type"),
+            Some("application/x-www-form-urlencoded")
+        );
+        for id in ["RequestId", "CorrelationId", "TransactionId"] {
+            assert_eq!(get(id), Some("ID-1"), "{id}");
+        }
+    }
+
+    #[test]
+    fn the_cookie_header_keeps_each_name_and_value_only() {
+        use reqwest::header::{HeaderMap, HeaderValue, SET_COOKIE};
+        let mut h = HeaderMap::new();
+        assert_eq!(cookie_header(&h), None);
+        h.append(
+            SET_COOKIE,
+            HeaderValue::from_static("authtoken=abc=; path=/; secure; HttpOnly"),
+        );
+        h.append(SET_COOKIE, HeaderValue::from_static("other=1; Max-Age=60"));
+        h.append(SET_COOKIE, HeaderValue::from_static("=nameless; path=/"));
+        assert_eq!(
+            cookie_header(&h).as_deref(),
+            Some("authtoken=abc=; other=1")
+        );
+    }
 
     #[test]
     fn the_skypetoken_exchange_names_the_web_client_type() {

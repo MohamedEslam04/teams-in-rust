@@ -603,10 +603,10 @@ impl Engine {
             (v.seq, v.photo.clone(), v.gallery.get(v.index).cloned())
         };
         let e = self.clone();
-        if let Some((mri, _)) = photo {
+        if let Some((mri, name)) = photo {
             tokio::spawn(async move {
                 let size = teams_proto::mt::AVATAR_PREVIEW_SIZE;
-                match e.client.avatar_sized(&e.me, &mri, size).await {
+                match e.client.avatar_sized(&e.me, &mri, &name, size).await {
                     Ok(bytes) => {
                         let content_type = teams_proto::photo::photo_content_type(&bytes)
                             .unwrap_or("image/jpeg")
