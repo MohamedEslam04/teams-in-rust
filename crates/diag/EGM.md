@@ -9,7 +9,7 @@ IronTeams diagnostics: a "Report a problem" feature that writes a local `.tar.gz
 - `default_output_dir() -> PathBuf` (Downloads, else home, else `.`) [bundle.rs:default_output_dir].
 - `report_from_args(paths: &Paths, app_version: &str, args: &[String]) -> Result<PathBuf, Error>` for `[--log FILE]... [--out PATH]` [bundle.rs:report_from_args].
 - `write_bundle(paths: &Paths, app_version: &str, extra_logs: &[PathBuf], out: &Path) -> Result<PathBuf, Error>` [bundle.rs:write_bundle].
-- `write_bundle_with(paths: &Paths, app_version: &str, extra_logs: &[PathBuf], sections: &[(&str, String)], out: &Path) -> Result<PathBuf, Error>` and `report_from_args_with(paths, app_version, args, sections)`: the same, plus one archive entry `<name>` per `(name, text)` section (the desktop app passes `("mcp.txt", mcp::bundle_text(..))` and `("speech.txt", stt::summary::bundle_text(..))`); the old functions call them with `&[]` [bundle.rs].
+- `write_bundle_with(paths: &Paths, app_version: &str, extra_logs: &[PathBuf], sections: &[(&str, String)], out: &Path) -> Result<PathBuf, Error>` and `report_from_args_with(paths, app_version, args, sections)`: the same, plus one archive entry `<name>` per `(name, text)` section (the desktop app passes `("mcp.txt", mcp::bundle_text(..))`, `("speech.txt", stt::summary::bundle_text(..))` and `("drift.txt", drift_store::bundle_text(..))`); the old functions call them with `&[]` [bundle.rs].
 - `redact(text: &str) -> String` [redact.rs:redact].
 - `default_file_name()` is `pub` in `bundle.rs` but not re-exported.
 
@@ -28,7 +28,7 @@ IronTeams diagnostics: a "Report a problem" feature that writes a local `.tar.gz
 ## Side Effects
 - Writes the `.tar.gz` bundle (created or truncated) [bundle.rs:write_bundle].
 - Reads `<config_dir>/config.json`, `<data_dir>/logs/*`, caller-supplied log files and the two OS release files [bundle.rs].
-- Reads env vars via `compat` (`XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`, `IRONTEAMS_RENDERER`, `IRONTEAMS_LOG`, `LANG` values; `WAYLAND_DISPLAY`, `DISPLAY`, `FLATPAK_ID`, `IRONTEAMS_HOME`, `IRONTEAMS_DEMO` presence only) [bundle.rs:system_info].
+- Reads env vars via `compat` (`XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`, `IRONTEAMS_RENDERER`, `IRONTEAMS_LOG`, `IRONTEAMS_DRIFT`, `LANG` values; `WAYLAND_DISPLAY`, `DISPLAY`, `FLATPAK_ID`, `IRONTEAMS_HOME`, `IRONTEAMS_DEMO` presence only) [bundle.rs:system_info].
 - Reads the local clock and user directories; compiles regexes once in a `LazyLock` [bundle.rs, redact.rs:RULES].
 - No network, no keyring; logs through `tracing` (see Logging).
 

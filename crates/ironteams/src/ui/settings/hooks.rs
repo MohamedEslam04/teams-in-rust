@@ -261,7 +261,14 @@ impl SettingsEnv {
                         &report_paths,
                         env!("CARGO_PKG_VERSION"),
                         &[],
-                        &[("mcp.txt", mcp_section), ("speech.txt", speech_section)],
+                        &[
+                            ("mcp.txt", mcp_section),
+                            ("speech.txt", speech_section),
+                            (
+                                "drift.txt",
+                                crate::backend::drift_store::bundle_text(&report_paths.data_dir),
+                            ),
+                        ],
                     )
                     .map(|p| p.display().to_string())
                     .map_err(|e| e.to_string())
