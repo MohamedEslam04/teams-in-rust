@@ -37,6 +37,7 @@
 //! ironteams-cli diag [--log F] [--out P]  write a local, redacted problem-report bundle (nothing is uploaded)
 //! ironteams-cli accounts [tenants|use <label>|add <label>|remove <label>|org <tenant-id|home>]
 //!                                 several accounts and organizations (list and tenants are read-only)
+//! ironteams-cli drift export [--to api/baselines]  merge the API shapes the app observed (all accounts) into baseline files; reads files only
 //! ironteams-cli preview-file <path>|--find <ext>|--local <file> [--page N] [--width W] [--out F.png]
 //!                                 render a PDF or Office page to PNG (read-only; prints sizes, not names)
 //! ironteams-cli devices [audio|cameras|test-sound|mic-level]  list sound devices and cameras; test-sound plays a tone, mic-level shows the mic level
@@ -56,6 +57,7 @@ mod call;
 mod chatx;
 mod delivery;
 mod devices;
+mod drift;
 mod drive;
 mod find;
 mod images;
@@ -548,6 +550,8 @@ async fn main() -> Result<()> {
             );
         }
         Some("accounts") => accounts::run(&paths, &args[1..]).await?,
+        // Reads the observed API shapes the app saved; no sign-in.
+        Some("drift") => drift::run(&paths, &args[1..])?,
         Some("web") => web::run(&paths, &args[1..]).await?,
         Some("devices") => devices::run(&args[1..])?,
         Some("appearance") => appearance::run(&args[1..]).await?,
