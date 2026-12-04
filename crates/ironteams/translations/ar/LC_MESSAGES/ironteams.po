@@ -3373,11 +3373,6 @@ msgstr "الرسائل باللغات التي تضيفها هنا لا تُعر
 msgid "Add a language…"
 msgstr "إضافة لغة…"
 
-# Settings > General: spell check languages, leaving a meeting, the keyboard; the call window's
-# "Leave the meeting?" card.
-msgid "Spell check languages"
-msgstr "لغات التدقيق الإملائي"
-
 msgid "Choose up to three. Each word is checked in the chosen languages written in its alphabet."
 msgstr "اختر ما يصل إلى ثلاث لغات. تُدقَّق كل كلمة باللغات المختارة التي تُكتب بحروفها."
 
@@ -3386,9 +3381,6 @@ msgstr "لا توجد قواميس إملائية مثبّتة على هذا ا�
 
 msgid "Add a spell check language"
 msgstr "إضافة لغة للتدقيق الإملائي"
-
-msgid "Ask me to confirm when I leave a meeting"
-msgstr "اطلب مني التأكيد عند مغادرة اجتماع"
 
 msgid "Leave asks once more before you leave a meeting."
 msgstr "يسألك زر المغادرة مرة أخرى قبل أن تغادر الاجتماع."
@@ -3401,9 +3393,6 @@ msgstr "يستخدم IronTeams اختصارات لوحة المفاتيح الخ
 
 msgid "See keyboard shortcuts"
 msgstr "عرض اختصارات لوحة المفاتيح"
-
-msgid "Use Enter or Spacebar to show content"
-msgstr "استخدام Enter أو مفتاح المسافة لإظهار المحتوى"
 
 msgid "On: the arrow keys move through the chat list, the teams list and Activity, and Enter or Space opens the selected item. Off: the arrow keys open each item as they reach it."
 msgstr "عند التشغيل: تتنقل مفاتيح الأسهم في قائمة الدردشات وقائمة الفرق والنشاط، ويفتح Enter أو مفتاح المسافة العنصر المحدد. عند الإيقاف: تفتح مفاتيح الأسهم كل عنصر عند الوصول إليه."
