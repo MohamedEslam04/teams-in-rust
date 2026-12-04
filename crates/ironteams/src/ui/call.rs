@@ -98,7 +98,7 @@ fn set(w: &AppWindow, d: CallData, photos: HashMap<String, Pixels>) {
     s.set_can_share(d.can_share);
     s.set_sharing(d.sharing);
     s.set_computer_sound(d.computer_sound);
-    s.set_computer_sound_supported(cfg!(target_os = "linux"));
+    s.set_computer_sound_supported(calling::audio::COMPUTER_SOUND_SUPPORTED);
     s.set_can_camera(d.can_camera);
     s.set_camera(d.camera);
     if !d.camera {

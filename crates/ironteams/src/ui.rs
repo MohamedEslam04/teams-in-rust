@@ -735,22 +735,13 @@ impl UiHandle {
         self.run(|w| w.set_login_state("browser".into()));
     }
 
-    /// The sign-in screen of a personal (Teams free) account: the Microsoft sign-in page is open
-    /// in the browser, and `url` opens it again.
-    pub fn login_personal_browser(&self, url: String) {
-        self.run(move |w| {
-            w.set_user_code("".into());
-            w.set_verify_url(url.into());
-            w.set_login_state("personal-browser".into());
-        });
-    }
-
     /// Tells the window which kind of account runs. A personal (Teams free) one hides what Teams
     /// free lacks, shows "coming soon" for what IronTeams has not built for it yet, and has no
     /// call buttons.
     pub fn account_kind(&self, personal: bool) {
         self.run(move |w| {
             w.global::<AccountStore>().set_personal(personal);
+            w.set_login_personal_active(personal);
             if personal {
                 w.global::<DirectCallStore>().set_available(false);
             }

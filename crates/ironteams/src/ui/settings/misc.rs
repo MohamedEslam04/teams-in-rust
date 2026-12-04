@@ -203,6 +203,7 @@ pub(super) fn with_server_note(c: &Ctl) -> Option<(String, NotificationSettings)
 /// organisation), its transcripts files, and its message cache, each unless the account that is
 /// active afterwards uses the same file (removing the only account leaves a fresh `default`).
 pub(super) fn remove_account_cache(paths: &session::Paths, removed: &session::Account) {
+    crate::fresh_sign_in::forget_personal_profile(&paths.data_dir, &removed.label);
     let now = paths.load_config().ok();
     let active = now.as_ref().map(|c| c.active_token_key());
     crate::backend::remove_account_dirs(&paths.cache_dir, &removed.label, active.as_deref());
