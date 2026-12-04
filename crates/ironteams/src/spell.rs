@@ -237,6 +237,8 @@ fn skip_case(word: &str) -> bool {
 }
 
 impl Speller {
+    /// An English and an Arabic dictionary (tests).
+    #[cfg(test)]
     pub fn new(english: Option<Dictionary>, arabic: Option<Dictionary>) -> Speller {
         let dicts = english
             .map(|d| (Script::Latin, d))
