@@ -502,9 +502,7 @@ impl Client {
         }
         self.ensure_fresh().await.ok()?;
         let tokens = self.tokens().await;
-        if tokens.spaces.is_none() {
-            return None;
-        }
+        tokens.spaces.as_ref()?;
         let mut req = self.http.post(parsed.clone()).header("Content-Length", "0");
         for (k, v) in self.headers_for(&parsed, &tokens) {
             req = req.header(k, v);
