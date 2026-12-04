@@ -1,4 +1,6 @@
 // The pre-join screen: the meeting, who joins, camera and mic, the audio devices, Join now.
+// Join now and Cancel sit in a footer that never scrolls away; the options above scroll when the
+// window is short. A wide window shows the preview and the audio options side by side, as Teams.
 import { Theme } from "../tokens/theme.slint";
 import { Icon } from "../atoms/widgets.slint";
 import { CallStore } from "../stores/call_store.slint";
@@ -10,74 +12,147 @@ import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Switch, SwitchVariant } from "../atoms/check.slint";
 import { RadioRow } from "../atoms/radio_row.slint";
 import { Tokens } from "../tokens/types.slint";
+import { ScrollView } from "std-widgets.slint";
+
+// The preview, who joins, and the camera and mic switches under it.
+component PreJoinMedia inherits VerticalLayout {
+    in property <Tokens> c: Theme.call;
+    spacing: 12px;
+    VideoPreview { c: root.c; }
+    HorizontalLayout {
+        spacing: 12px;
+        Text {
+            text: @tr("Join as {}", CallStore.my-name);
+            color: root.c.fg;
+            font-size: 13px * Theme.font-scale;
+            vertical-alignment: center;
+            horizontal-alignment: Theme.start-align;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Button { c: root.c; variant: ButtonVariant.call;
+            icon: CallStore.prejoin-camera ? @image-url("../icons/video.svg") : @image-url("../icons/video-off.svg");
+            label: @tr("Camera");
+            checkable: true;
+            active: CallStore.prejoin-camera;
+            enabled: CallStore.camera-available;
+            tip: CallStore.camera-available ? "" : @tr("Video isn't available yet");
+            clicked => { CallStore.command("prejoin-camera", CallStore.prejoin-camera ? "off" : "on"); }
+        }
+        if CallStore.prejoin-audio: VerticalLayout {
+            alignment: center;
+            Switch { c: root.c; variant: SwitchVariant.icon; width: self.natural-width; icon: CallStore.prejoin-mic ? @image-url("../icons/mic.svg") : @image-url("../icons/mic-off.svg"); label: CallStore.prejoin-mic ? @tr("Mic on") : @tr("Mic off"); accessible-label: @tr("Microphone"); checked: CallStore.prejoin-mic; toggled => { CallStore.command("prejoin-mic", CallStore.prejoin-mic ? "off" : "on"); } }
+        }
+    }
+}
+
+// Teams' audio choices and the devices. Phone and Room audio need a phone bridge and a Teams
+// Room, which IronTeams cannot use, so they are shown but not offered.
+component PreJoinAudio inherits VerticalLayout {
+    in property <Tokens> c: Theme.call;
+    spacing: 12px;
+    VerticalLayout {
+        RadioRow { c: root.c; label: @tr("Computer audio"); selected: CallStore.prejoin-audio; picked => { CallStore.command("prejoin-audio", "computer"); } }
+        RadioRow { c: root.c; label: @tr("Phone audio"); enabled: false; tip: @tr("Phone audio isn't available yet"); }
+        RadioRow { c: root.c; label: @tr("Room audio"); enabled: false; tip: @tr("Room audio isn't available yet"); }
+        RadioRow { c: root.c; label: @tr("Don't use audio"); selected: !CallStore.prejoin-audio; picked => { CallStore.command("prejoin-audio", "none"); } }
+    }
+    if CallStore.prejoin-audio: DeviceSettings { c: root.c; prefix: "prejoin"; }
+}
 
 export component PreJoin inherits Rectangle {
     in property <Tokens> c: Theme.call;
     background: root.c.bg;
+    // Side by side when both columns get a useful width.
+    property <bool> wide: root.width >= 820px;
+    property <length> column: root.wide ? min(920px, root.width - 64px) : min(560px, root.width - 32px);
     VerticalLayout {
-        alignment: center;
-        HorizontalLayout {
-            alignment: center;
+        sv := ScrollView {
+            content-width: self.width;
+            vertical-stretch: 1;
             VerticalLayout {
-                width: min(560px, root.width - 32px);
-                spacing: 14px;
-                Text {
-                    text: "Choose your video and audio options";
-                    color: root.c.fg-muted;
-                    font-size: 13px * Theme.font-scale;
-                }
-                Text {
-                    text: CallStore.title;
-                    color: root.c.fg;
-                    font-size: 20px * Theme.font-scale;
-                    font-weight: 600;
-                    wrap: word-wrap;
-                }
-                VideoPreview { c: root.c; }
-                Text {
-                    text: "Join as " + CallStore.my-name;
-                    color: root.c.fg;
-                    font-size: 13px * Theme.font-scale;
-                    overflow: elide;
-                }
-                // Teams' audio choices. Phone and Room audio need a phone bridge and a Teams Room,
-                // which IronTeams cannot use, so they are shown but not offered.
-                VerticalLayout {
-                    RadioRow { c: root.c; label: "Computer audio"; selected: CallStore.prejoin-audio; picked => { CallStore.command("prejoin-audio", "computer"); } }
-                    RadioRow { c: root.c; label: "Phone audio"; enabled: false; tip: "Phone audio isn't available yet"; }
-                    RadioRow { c: root.c; label: "Room audio"; enabled: false; tip: "Room audio isn't available yet"; }
-                    RadioRow { c: root.c; label: "Don't use audio"; selected: !CallStore.prejoin-audio; picked => { CallStore.command("prejoin-audio", "none"); } }
-                }
+                width: parent.width;
+                min-height: sv.visible-height;
+                alignment: center;
+                padding-top: 20px;
+                padding-bottom: 20px;
                 HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    Button { c: root.c; variant: ButtonVariant.call;
-                        icon: CallStore.prejoin-camera ? @image-url("../icons/video.svg") : @image-url("../icons/video-off.svg");
-                        label: "Camera";
-                        checkable: true;
-                        active: CallStore.prejoin-camera;
-                        enabled: CallStore.camera-available;
-                        tip: CallStore.camera-available ? "" : "Video isn't available yet";
-                        clicked => { CallStore.command("prejoin-camera", CallStore.prejoin-camera ? "off" : "on"); }
+                    alignment: center;
+                    VerticalLayout {
+                        width: root.column;
+                        spacing: 16px;
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text {
+                                text: @tr("Choose your video and audio options");
+                                color: root.c.fg-muted;
+                                font-size: 13px * Theme.font-scale;
+                                horizontal-alignment: Theme.start-align;
+                            }
+                            Text {
+                                text: CallStore.title;
+                                color: root.c.fg;
+                                font-size: 20px * Theme.font-scale;
+                                font-weight: 600;
+                                wrap: word-wrap;
+                                // Two lines at most: a long meeting title ends in "…".
+                                max-height: 2 * 27px * Theme.font-scale;
+                                overflow: elide;
+                                horizontal-alignment: Theme.start-align;
+                            }
+                        }
+                        if root.wide: HorizontalLayout {
+                            spacing: 32px;
+                            alignment: stretch;
+                            PreJoinMedia { c: root.c; horizontal-stretch: 1; }
+                            VerticalLayout {
+                                width: 340px;
+                                alignment: start;
+                                PreJoinAudio { c: root.c; }
+                            }
+                        }
+                        if !root.wide: VerticalLayout {
+                            spacing: 16px;
+                            PreJoinMedia { c: root.c; }
+                            PreJoinAudio { c: root.c; }
+                        }
                     }
-                    if CallStore.prejoin-audio: Switch { c: root.c; variant: SwitchVariant.icon; width: self.natural-width; icon: CallStore.prejoin-mic ? @image-url("../icons/mic.svg") : @image-url("../icons/mic-off.svg"); label: CallStore.prejoin-mic ? "Mic on" : "Mic off"; accessible-label: "Microphone"; checked: CallStore.prejoin-mic; toggled => { CallStore.command("prejoin-mic", CallStore.prejoin-mic ? "off" : "on"); } }
                 }
-                if CallStore.prejoin-audio: DeviceSettings { c: root.c; prefix: "prejoin"; }
-                if CallStore.error != "": Text {
+            }
+        }
+        // Always on screen: the error, Cancel and Join now.
+        Rectangle {
+            height: footer.preferred-height;
+            background: root.c.bg;
+            Rectangle { y: 0; height: 1px; background: root.c.border; }
+            footer := HorizontalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                padding-left: max(16px, (root.width - root.column) / 2);
+                padding-right: max(16px, (root.width - root.column) / 2);
+                spacing: 8px;
+                Text {
                     text: CallStore.error;
                     color: root.c.danger;
                     font-size: 13px * Theme.font-scale;
                     wrap: word-wrap;
+                    max-height: 3 * 18px * Theme.font-scale;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-alignment: Theme.start-align;
+                    horizontal-stretch: 1;
                 }
-                HorizontalLayout {
-                    alignment: end;
-                    spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
                     Button { c: root.c; variant: ButtonVariant.action;
-                        label: "Cancel";
+                        label: @tr("Cancel");
                         clicked => { CallStore.command("cancel", ""); }
                     }
+                }
+                VerticalLayout {
+                    alignment: center;
                     Button { c: root.c; variant: ButtonVariant.action;
-                        label: "Join now";
+                        label: @tr("Join now");
                         primary: true;
                         clicked => { CallStore.command("join-now", ""); }
                     }

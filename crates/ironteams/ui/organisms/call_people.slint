@@ -25,9 +25,9 @@ component PersonRow inherits Rectangle {
     accessible-role: list-item;
     accessible-action-default => { if root.p.id != "" { CallStore.command("person-card", root.p.id); } }
     accessible-label: CallStore.tagged-name(root.p);
-    accessible-description: (root.p.lobby ? "In lobby" : root.p.held ? "On hold" : root.p.muted ? "Muted" : "Unmuted")
-        + (root.p.hand ? ", hand raised" : "")
-        + (root.p.role != "" ? ", " + root.p.role : "");
+    accessible-description: (root.p.lobby ? @tr("In lobby") : root.p.held ? @tr("On hold") : root.p.muted ? @tr("Muted") : @tr("Unmuted"))
+        + (root.p.hand ? @tr(", hand raised") : "")
+        + (root.p.role == "organizer" ? @tr(", organizer") : root.p.role == "presenter" ? @tr(", presenter") : root.p.role != "" ? ", " + root.p.role : "");
     // Under the layout, so the Admit button and the photo take their own clicks.
     row-touch := TouchArea {
         enabled: root.p.id != "";
@@ -55,13 +55,13 @@ component PersonRow inherits Rectangle {
             alignment: center;
             horizontal-stretch: 1;
             Text {
-                text: CallStore.tagged-name(root.p) + (root.p.me ? " (You)" : "");
+                text: root.p.me ? @tr("{} (You)", CallStore.tagged-name(root.p)) : CallStore.tagged-name(root.p);
                 color: root.c.fg;
                 font-size: 13px * Theme.font-scale;
                 overflow: elide;
             }
             if root.p.role == "organizer" || root.p.role == "presenter": Text {
-                text: root.p.role == "organizer" ? "Organizer" : "Presenter";
+                text: root.p.role == "organizer" ? @tr("Organizer") : @tr("Presenter");
                 color: root.c.fg-subtle;
                 font-size: 11px * Theme.font-scale;
                 overflow: elide;
@@ -72,7 +72,7 @@ component PersonRow inherits Rectangle {
             font-size: 18px;
             vertical-alignment: center;
             accessible-role: text;
-            accessible-label: root.p.name + "'s reaction: " + root.p.reaction-name;
+            accessible-label: @tr("{}'s reaction: {}", root.p.name, root.p.reaction-name);
         }
         if root.p.hand: Icon {
             c: root.c;
@@ -84,16 +84,16 @@ component PersonRow inherits Rectangle {
         if root.p.lobby && CallStore.can-moderate: VerticalLayout {
             alignment: center;
             Button { c: root.c; variant: ButtonVariant.toolbar;
-                accessible-label: "Deny " + CallStore.tagged-name(root.p);
-                label: "Deny";
+                accessible-label: @tr("Deny {}", CallStore.tagged-name(root.p));
+                label: @tr("Deny");
                 clicked => { CallStore.command("mod-deny", root.p.id); }
             }
         }
         if root.p.lobby && CallStore.can-admit: VerticalLayout {
             alignment: center;
             Button { c: root.c; variant: ButtonVariant.solid;
-                accessible-label: "Admit " + CallStore.tagged-name(root.p);
-                label: "Admit";
+                accessible-label: @tr("Admit {}", CallStore.tagged-name(root.p));
+                label: @tr("Admit");
                 clicked => { CallStore.command("admit", root.p.id); }
             }
         }
@@ -168,13 +168,14 @@ component PanelHeader inherits HorizontalLayout {
         font-size: 15px * Theme.font-scale;
         font-weight: 600;
         vertical-alignment: center;
+        horizontal-alignment: Theme.start-align;
         horizontal-stretch: 1;
         overflow: elide;
     }
     IconButton {
         c: root.c;
         icon: @image-url("../icons/close.svg");
-        tooltip: "Close " + root.title;
+        tooltip: @tr("Close {}", root.title);
         size: 28px;
         clicked => { CallStore.panel = ""; }
     }
@@ -268,10 +269,10 @@ export component PeoplePanel inherits Rectangle {
     VerticalLayout {
         padding: 12px;
         spacing: 8px;
-        PanelHeader { c: root.c; title: "People"; }
+        PanelHeader { c: root.c; title: @tr("People"); }
         PeopleSearch {
             c: root.c;
-            placeholder: "Type a name";
+            placeholder: @tr("Type a name");
             picked(f) => { CallStore.command("invite", f.id); }
             edited(text) => { CallStore.command("people-filter", text); }
         }
@@ -287,7 +288,7 @@ export component PeoplePanel inherits Rectangle {
         if CallStore.can-share-invite: FlexButton {
             c: root.c;
             variant: ButtonVariant.toolbar;
-            label: root.copied ? "Link copied" : "Share invite";
+            label: root.copied ? @tr("Link copied") : @tr("Share invite");
             clicked => {
                 root.copied = true;
                 CallStore.command("share-invite", "");
@@ -297,7 +298,7 @@ export component PeoplePanel inherits Rectangle {
             alignment: start;
             spacing: 6px;
             Button { c: root.c; variant: ButtonVariant.toolbar;
-                label: "Mute all";
+                label: @tr("Mute all");
                 clicked => {
                     if CallStore.can-organize {
                         root.no-unmute = false;
@@ -309,14 +310,14 @@ export component PeoplePanel inherits Rectangle {
             }
             // Only while someone else's hand is up, as in Teams.
             if CallStore.hands-up: Button { c: root.c; variant: ButtonVariant.toolbar;
-                label: "Lower all hands";
+                label: @tr("Lower all hands");
                 clicked => { CallStore.command("mod-lower-hands", ""); }
             }
         }
         if CallStore.can-moderate && root.mute-asking: VerticalLayout {
             spacing: 6px;
             Text {
-                text: "Mute everyone else in the meeting?";
+                text: @tr("Mute everyone else in the meeting?");
                 color: root.c.fg;
                 font-size: 13px * Theme.font-scale;
                 wrap: word-wrap;
@@ -324,7 +325,7 @@ export component PeoplePanel inherits Rectangle {
                 accessible-label: self.text;
             }
             Switch { c: root.c; variant: SwitchVariant.row;
-                label: "Don't allow attendees to unmute";
+                label: @tr("Don't allow attendees to unmute");
                 checked: root.no-unmute;
                 toggled(on) => { root.no-unmute = on; }
             }
@@ -332,7 +333,7 @@ export component PeoplePanel inherits Rectangle {
                 alignment: start;
                 spacing: 6px;
                 Button { c: root.c; variant: ButtonVariant.toolbar;
-                    label: "Mute everyone";
+                    label: @tr("Mute everyone");
                     clicked => {
                         CallStore.command("mod-mute-all", "");
                         if root.no-unmute { CallStore.command("mod-no-unmute", ""); }
@@ -340,7 +341,7 @@ export component PeoplePanel inherits Rectangle {
                     }
                 }
                 Button { c: root.c; variant: ButtonVariant.toolbar;
-                    label: "Cancel";
+                    label: @tr("Cancel");
                     clicked => { root.mute-asking = false; }
                 }
             }
@@ -349,12 +350,12 @@ export component PeoplePanel inherits Rectangle {
         if CallStore.can-organize: HorizontalLayout {
             alignment: start;
             Button { c: root.c; variant: ButtonVariant.toolbar;
-                label: CallStore.locked ? "Unlock meeting" : "Lock meeting";
+                label: CallStore.locked ? @tr("Unlock meeting") : @tr("Lock meeting");
                 clicked => { CallStore.command("mod-lock", CallStore.locked ? "off" : "on"); }
             }
         }
         if CallStore.locked: Text {
-            text: "The meeting is locked: nobody else can join.";
+            text: @tr("The meeting is locked: nobody else can join.");
             color: root.c.fg-subtle;
             font-size: 12px * Theme.font-scale;
             wrap: word-wrap;
@@ -369,7 +370,7 @@ export component PeoplePanel inherits Rectangle {
                 spacing: 0px;
                 SectionHeader {
                     c: root.c;
-                    label: (CallStore.kind == "direct" ? "Currently in this call (" : "In this meeting (") + CallStore.in-call + ")";
+                    label: CallStore.kind == "direct" ? @tr("Currently in this call ({})", CallStore.in-call) : @tr("In this meeting ({})", CallStore.in-call);
                     expanded <=> root.meeting-open;
                 }
                 if root.meeting-open: VerticalLayout {
@@ -382,7 +383,7 @@ export component PeoplePanel inherits Rectangle {
                     padding-left: 10px;
                     spacing: 8px;
                     Text {
-                        text: "Waiting in lobby (" + CallStore.in-lobby + ")";
+                        text: @tr("Waiting in lobby ({})", CallStore.in-lobby);
                         color: root.c.fg-muted;
                         font-size: 12px * Theme.font-scale;
                         font-weight: 600;
@@ -393,7 +394,7 @@ export component PeoplePanel inherits Rectangle {
                     if CallStore.can-admit: VerticalLayout {
                         alignment: end;
                         Button { c: root.c; variant: ButtonVariant.solid;
-                            label: "Admit all";
+                            label: @tr("Admit all");
                             clicked => { CallStore.command("admit-all", ""); }
                         }
                     }
@@ -403,7 +404,7 @@ export component PeoplePanel inherits Rectangle {
                 }
                 if CallStore.invited.length > 0: SectionHeader {
                     c: root.c;
-                    label: "Others invited (" + CallStore.invited.length + ")";
+                    label: @tr("Others invited ({})", CallStore.invited.length);
                     expanded <=> root.invited-open;
                 }
                 if CallStore.invited.length > 0 && root.invited-open: VerticalLayout {
@@ -413,7 +414,7 @@ export component PeoplePanel inherits Rectangle {
                 }
                 if CallStore.chat-people.length > 0: SectionHeader {
                     c: root.c;
-                    label: "People added to the chat (" + CallStore.chat-people.length + ")";
+                    label: @tr("People added to the chat ({})", CallStore.chat-people.length);
                     expanded <=> root.chat-open;
                 }
                 if CallStore.chat-people.length > 0 && root.chat-open: VerticalLayout {
@@ -437,7 +438,7 @@ export component MorePanel inherits Rectangle {
     VerticalLayout {
         padding: 12px;
         spacing: 12px;
-        PanelHeader { c: root.c; title: "More"; }
+        PanelHeader { c: root.c; title: @tr("More"); }
         // Taller than a short window: the panel scrolls, and an open device list with it.
         ScrollView {
             // As wide as the panel, not as wide as the widest row's natural width (that one is
@@ -452,29 +453,29 @@ export component MorePanel inherits Rectangle {
                     spacing: 4px;
                     Button { c: root.c; variant: ButtonVariant.call;
                         icon: @image-url("../icons/people.svg");
-                        label: "People";
+                        label: @tr("People");
                         checkable: true;
                         clicked => { CallStore.panel = "people"; }
                     }
                     Button { c: root.c; variant: ButtonVariant.call;
                         icon: @image-url("../icons/hand.svg");
-                        label: CallStore.hand ? "Lower" : "Raise";
+                        label: CallStore.hand ? @tr("Lower") : @tr("Raise");
                         checkable: true;
                         active: CallStore.hand;
                         clicked => { CallStore.command("hand", ""); }
                     }
                     Button { c: root.c; variant: ButtonVariant.call;
                         icon: @image-url("../icons/grid.svg");
-                        label: "View";
-                        tip: "Gallery, speaker or focus on content";
+                        label: @tr("View");
+                        tip: @tr("Gallery, speaker or focus on content");
                         active: CallStore.menu == "view";
                         clicked => { CallStore.menu = CallStore.menu == "view" ? "" : "view"; }
                     }
                     Button { c: root.c; variant: ButtonVariant.call;
                         icon: @image-url("../icons/emoji.svg");
-                        label: "React";
+                        label: @tr("React");
                         enabled: CallStore.phase == "connected";
-                        tip: CallStore.phase == "connected" ? "Send a reaction" : "Reactions work once you're in the meeting";
+                        tip: CallStore.phase == "connected" ? @tr("Send a reaction") : @tr("Reactions work once you're in the meeting");
                         active: CallStore.menu == "react";
                         clicked => { CallStore.menu = CallStore.menu == "react" ? "" : "react"; }
                     }
@@ -484,17 +485,17 @@ export component MorePanel inherits Rectangle {
                     spacing: 4px;
                     Button { c: root.c; variant: ButtonVariant.call;
                         icon: @image-url("../icons/pause.svg");
-                        label: CallStore.held ? "Resume" : "Hold";
+                        label: CallStore.held ? @tr("Resume") : @tr("Hold");
                         checkable: true;
                         active: CallStore.held;
-                        tip: CallStore.held ? "Take the call off hold" : "Put the call on hold";
+                        tip: CallStore.held ? @tr("Take the call off hold") : @tr("Put the call on hold");
                         clicked => { CallStore.command("hold", ""); }
                     }
                     Button { c: root.c; variant: ButtonVariant.call;
                         icon: @image-url("../icons/forward.svg");
-                        label: "Transfer";
+                        label: @tr("Transfer");
                         active: CallStore.menu == "transfer";
-                        tip: "Transfer the call to someone else";
+                        tip: @tr("Transfer the call to someone else");
                         clicked => {
                             if CallStore.menu == "transfer" {
                                 CallStore.menu = "";
@@ -505,82 +506,79 @@ export component MorePanel inherits Rectangle {
                         }
                     }
                 }
-                Heading { c: root.c; variant: HeadingVariant.caption; text: "Record and transcribe"; }
-                HorizontalLayout {
-                    alignment: start;
+                Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Record and transcribe"); }
+                // Stacked, full width: side by side they ran out of the panel.
+                VerticalLayout {
                     spacing: 8px;
-                    Button { c: root.c; variant: ButtonVariant.action;
-                        label: CallStore.recording ? "Stop recording" : "Start recording";
+                    FlexButton { c: root.c; variant: ButtonVariant.action;
+                        label: CallStore.recording ? @tr("Stop recording") : @tr("Start recording");
                         clicked => { CallStore.command("recording", CallStore.recording ? "stop" : "start"); }
                     }
-                    Button { c: root.c; variant: ButtonVariant.action;
-                        label: CallStore.transcribing ? "Stop transcription" : "Start transcription";
+                    FlexButton { c: root.c; variant: ButtonVariant.action;
+                        label: CallStore.transcribing ? @tr("Stop transcription") : @tr("Start transcription");
                         clicked => { CallStore.command("transcription", CallStore.transcribing ? "stop" : "start"); }
                     }
                 }
-                Heading { c: root.c; variant: HeadingVariant.caption; text: "Language and speech"; }
+                Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Language and speech"); }
                 Switch { c: root.c; variant: SwitchVariant.row;
-                    label: "Show live captions";
+                    label: @tr("Show live captions");
                     checked: CallStore.captions;
                     toggled => { CallStore.command("captions", CallStore.captions ? "off" : "on"); }
                 }
                 // The meeting's spoken language (one for everyone) and our own translation.
                 if CallStore.captions: DevicePicker {
                     c: root.c;
-                    caption: "Spoken language";
+                    caption: @tr("Spoken language");
                     key: "caption-language";
                     options: CallStore.spoken-languages;
                     current: CallStore.spoken-language;
                     picked(i) => { CallStore.command("caption-language", "" + i); }
                 }
                 if CallStore.captions && !CallStore.can-set-caption-language: Text {
-                    text: "While the meeting is transcribed, only the organizer or whoever started the transcription can change its spoken language.";
+                    text: @tr("While the meeting is transcribed, only the organizer or whoever started the transcription can change its spoken language.");
                     color: root.c.fg-subtle;
                     font-size: 12px * Theme.font-scale;
                     wrap: word-wrap;
                 }
                 if CallStore.captions: DevicePicker {
                     c: root.c;
-                    caption: "Translate captions to";
+                    caption: @tr("Translate captions to");
                     key: "caption-translation";
                     options: CallStore.caption-translations;
                     current: CallStore.caption-translation;
                     picked(i) => { CallStore.command("caption-translation", "" + i); }
                 }
                 // The meeting's apps (Whiteboard, Polls, Q&A, Notes/Loop): their own panel.
-                if CallStore.kind == "meeting": Heading { c: root.c; variant: HeadingVariant.caption; text: "Apps"; }
+                if CallStore.kind == "meeting": Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Apps"); }
                 if CallStore.kind == "meeting": HorizontalLayout {
-                    alignment: start;
-                    Button { c: root.c; variant: ButtonVariant.action;
-                        label: "Meeting apps";
-                        tip: "Whiteboard, polls, Q&A, notes and the meeting's other apps";
+                    FlexButton { c: root.c; variant: ButtonVariant.action;
+                        label: @tr("Meeting apps");
+                        tip: @tr("Whiteboard, polls, Q&A, notes and the meeting's other apps");
                         clicked => {
                             CallStore.panel = "apps";
                             AppsStore.command("meeting-apps", CallStore.chat-id);
                         }
                     }
                 }
-                Heading { c: root.c; variant: HeadingVariant.caption; text: "Video"; }
+                Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Video"); }
                 HorizontalLayout {
-                    alignment: start;
-                    Button { c: root.c; variant: ButtonVariant.action;
-                        label: "Video effects";
+                    FlexButton { c: root.c; variant: ButtonVariant.action;
+                        label: @tr("Video effects");
                         clicked => { VideoFxStore.open = true; }
                     }
                 }
-                Heading { c: root.c; variant: HeadingVariant.caption; text: "Call health"; }
+                Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Call health"); }
                 HorizontalLayout {
-                    alignment: start;
-                    Button { c: root.c; variant: ButtonVariant.action;
-                        label: "Call health";
-                        tip: "Network, audio and video quality of this call";
+                    FlexButton { c: root.c; variant: ButtonVariant.action;
+                        label: @tr("Call health");
+                        tip: @tr("Network, audio and video quality of this call");
                         clicked => { CallStore.panel = "health"; }
                     }
                 }
-                Heading { c: root.c; variant: HeadingVariant.caption; text: "Device settings"; }
+                Heading { c: root.c; variant: HeadingVariant.caption; text: @tr("Device settings"); }
                 DeviceSettings { c: root.c; prefix: "more"; }
                 Text {
-                    text: "Echo cancellation, noise suppression and automatic gain are on.";
+                    text: @tr("Echo cancellation, noise suppression and automatic gain are on.");
                     color: root.c.fg-subtle;
                     font-size: 12px * Theme.font-scale;
                     wrap: word-wrap;

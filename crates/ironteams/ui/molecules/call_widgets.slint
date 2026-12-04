@@ -116,7 +116,7 @@ export component DeviceSettings inherits VerticalLayout {
     spacing: 12px;
     DevicePicker {
         c: root.c;
-        caption: "Microphone";
+        caption: @tr("Microphone");
         key: root.prefix + "-mic";
         options: CallStore.mics;
         current: CallStore.mic;
@@ -124,7 +124,7 @@ export component DeviceSettings inherits VerticalLayout {
     }
     DevicePicker {
         c: root.c;
-        caption: "Speaker";
+        caption: @tr("Speaker");
         key: root.prefix + "-speaker";
         options: CallStore.speakers;
         current: CallStore.speaker;
@@ -133,7 +133,7 @@ export component DeviceSettings inherits VerticalLayout {
     // The camera, where video is chosen (not the mic button's audio dropdown).
     if root.prefix != "card": DevicePicker {
         c: root.c;
-        caption: "Camera";
+        caption: @tr("Camera");
         key: root.prefix + "-camera";
         options: VideoFxStore.cameras;
         current: VideoFxStore.camera;

@@ -18,6 +18,10 @@ component RatingChoice inherits Rectangle {
     in property <bool> picked;
     callback clicked();
     height: 84px;
+    // Both choices share the row equally, whatever their labels.
+    min-width: 96px;
+    preferred-width: 96px;
+    horizontal-stretch: 1;
     border-radius: 8px;
     border-width: root.picked ? 2px : 1px;
     border-color: root.picked ? root.c.accent : root.c.border;
@@ -169,23 +173,23 @@ export component CallFeedback inherits Rectangle {
     // The category whose issues are listed: audio | video | screenshare.
     in-out property <string> category: "audio";
     // Every issue, grouped by category, and which boxes are ticked (same order).
-    property <[{category: string, text: string}]> all: [
-        {category: "audio", text: "I couldn't hear any sound"},
-        {category: "audio", text: "Other people couldn't hear me"},
-        {category: "audio", text: "I heard echo or noise"},
-        {category: "audio", text: "Volume was low"},
-        {category: "audio", text: "The sound kept cutting out"},
-        {category: "audio", text: "Speech was distorted"},
-        {category: "video", text: "I couldn't see any video"},
-        {category: "video", text: "Other people couldn't see my video"},
-        {category: "video", text: "Video was blurry"},
-        {category: "video", text: "Video kept freezing"},
-        {category: "video", text: "Video and audio were out of sync"},
-        {category: "screenshare", text: "I couldn't see any presented content"},
-        {category: "screenshare", text: "The presentation stopped unexpectedly"},
-        {category: "screenshare", text: "The image quality of the presented content was poor"},
-        {category: "screenshare", text: "There was a long delay in the presented content"},
-        {category: "screenshare", text: "The presenter's content kept freezing"}
+    property <[{category: string, text: string, label: string}]> all: [
+        {category: "audio", text: "I couldn't hear any sound", label: @tr("I couldn't hear any sound")},
+        {category: "audio", text: "Other people couldn't hear me", label: @tr("Other people couldn't hear me")},
+        {category: "audio", text: "I heard echo or noise", label: @tr("I heard echo or noise")},
+        {category: "audio", text: "Volume was low", label: @tr("Volume was low")},
+        {category: "audio", text: "The sound kept cutting out", label: @tr("The sound kept cutting out")},
+        {category: "audio", text: "Speech was distorted", label: @tr("Speech was distorted")},
+        {category: "video", text: "I couldn't see any video", label: @tr("I couldn't see any video")},
+        {category: "video", text: "Other people couldn't see my video", label: @tr("Other people couldn't see my video")},
+        {category: "video", text: "Video was blurry", label: @tr("Video was blurry")},
+        {category: "video", text: "Video kept freezing", label: @tr("Video kept freezing")},
+        {category: "video", text: "Video and audio were out of sync", label: @tr("Video and audio were out of sync")},
+        {category: "screenshare", text: "I couldn't see any presented content", label: @tr("I couldn't see any presented content")},
+        {category: "screenshare", text: "The presentation stopped unexpectedly", label: @tr("The presentation stopped unexpectedly")},
+        {category: "screenshare", text: "The image quality of the presented content was poor", label: @tr("The image quality of the presented content was poor")},
+        {category: "screenshare", text: "There was a long delay in the presented content", label: @tr("There was a long delay in the presented content")},
+        {category: "screenshare", text: "The presenter's content kept freezing", label: @tr("The presenter's content kept freezing")}
     ];
     in-out property <[bool]> sel: [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false];
     // The ticked boxes, one `category=issue` line each, each led by a newline.
@@ -212,7 +216,7 @@ export component CallFeedback inherits Rectangle {
     TouchArea { }
     card := Rectangle {
         width: min(460px, parent.width - 32px);
-        height: content.preferred-height + 40px;
+        height: content.preferred-height;
         x: (parent.width - self.width) / 2;
         y: max(8px, (parent.height - self.height) / 2);
         border-radius: 8px;
@@ -225,25 +229,26 @@ export component CallFeedback inherits Rectangle {
             padding: 20px;
             spacing: 14px;
             Text {
-                text: "How was the call quality?";
+                text: @tr("How was the call quality?");
                 color: root.c.fg;
                 font-size: 18px * Theme.font-scale;
                 font-weight: 600;
-                horizontal-alignment: center;
+                horizontal-alignment: Theme.start-align;
+                wrap: word-wrap;
             }
             HorizontalLayout {
                 spacing: 12px;
                 RatingChoice {
                     c: root.c;
                     emoji: "👎";
-                    label: "Had issues";
+                    label: @tr("Had issues");
                     picked: root.rating == "issues";
                     clicked => { root.rating = "issues"; }
                 }
                 RatingChoice {
                     c: root.c;
                     emoji: "👍";
-                    label: "Good";
+                    label: @tr("Good");
                     picked: root.rating == "good";
                     clicked => { root.rating = "good"; }
                 }
@@ -254,19 +259,19 @@ export component CallFeedback inherits Rectangle {
                     alignment: start;
                     CategoryTab {
                         c: root.c;
-                        label: "Audio";
+                        label: @tr("Audio");
                         picked: root.category == "audio";
                         clicked => { root.category = "audio"; }
                     }
                     CategoryTab {
                         c: root.c;
-                        label: "Video";
+                        label: @tr("Video");
                         picked: root.category == "video";
                         clicked => { root.category = "video"; }
                     }
                     CategoryTab {
                         c: root.c;
-                        label: "Screenshare";
+                        label: @tr("Screenshare");
                         picked: root.category == "screenshare";
                         clicked => { root.category = "screenshare"; }
                     }
@@ -279,7 +284,7 @@ export component CallFeedback inherits Rectangle {
                     for issue[i] in root.all: VerticalLayout {
                         if issue.category == root.category: IssueRow {
                             c: root.c;
-                            text: issue.text;
+                            text: issue.label;
                             on: root.sel[i];
                             toggled => { root.sel[i] = !root.sel[i]; }
                         }
@@ -287,22 +292,23 @@ export component CallFeedback inherits Rectangle {
                 }
             }
             Text {
-                text: "Your answer is kept on this device only. IronTeams doesn't send it to Microsoft.";
+                text: @tr("Your answer is kept on this device only. IronTeams doesn't send it to Microsoft.");
                 color: root.c.fg-subtle;
-                font-size: 11px * Theme.font-scale;
+                font-size: 12px * Theme.font-scale;
                 wrap: word-wrap;
+                horizontal-alignment: Theme.start-align;
             }
             HorizontalLayout {
                 alignment: end;
                 spacing: 8px;
                 FeedbackButton {
                     c: root.c;
-                    label: "Dismiss";
+                    label: @tr("Dismiss");
                     clicked => { root.dismissed(); }
                 }
                 FeedbackButton {
                     c: root.c;
-                    label: "Send feedback";
+                    label: @tr("Send feedback");
                     primary: true;
                     enabled: root.rating != "";
                     clicked => { root.sent(root.rating == "good" ? "good" : "issues" + root.picked); }

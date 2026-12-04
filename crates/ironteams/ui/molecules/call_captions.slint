@@ -33,8 +33,9 @@ component CaptionLine inherits Rectangle {
 
 export component CaptionStrip inherits Rectangle {
     height: lines.preferred-height;
-    border-radius: 6px;
-    background: Fixed.black-c0;
+    border-radius: 8px;
+    // Opaque enough that a tile's avatar or name under it never shows through the words.
+    background: Fixed.black-c0.with-alpha(0.92);
     lines := VerticalLayout {
         padding: 10px;
         padding-left: 14px;
@@ -48,7 +49,7 @@ export component CaptionStrip inherits Rectangle {
             overflow: elide;
         }
         if CallStore.caption-lines.length == 0: Text {
-            text: "Waiting for someone to speak…";
+            text: @tr("Waiting for someone to speak…");
             color: Fixed.white-b0;
             font-size: 13px * Theme.font-scale;
         }

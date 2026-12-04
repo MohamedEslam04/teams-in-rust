@@ -51,7 +51,19 @@ export global DirectCallStore {
 
     // The outgoing status as shown: Rust sets it in English, the translated ones are mapped here.
     pure public function outgoing-status-text(status: string) -> string {
-        return status == "Forwarded to voicemail" ? @tr("Forwarded to voicemail") : status;
+        return status == "Calling…" ? @tr("Calling…")
+            : status == "Ringing…" ? @tr("Ringing…")
+            : status == "Forwarded to voicemail" ? @tr("Forwarded to voicemail")
+            : status == "Connected" ? @tr("Connected")
+            : status == "Cancelled" ? @tr("Cancelled")
+            : status == "Declined" ? @tr("Declined")
+            : status == "No answer" ? @tr("No answer")
+            : status == "Call ended" ? @tr("Call ended")
+            : status;
+    }
+    // The incoming status as shown ("Connecting…" after Accept, else a failure from Rust).
+    pure public function incoming-status-text(status: string) -> string {
+        return status == "Connecting…" ? @tr("Connecting…") : status;
     }
 }
 
@@ -65,25 +77,31 @@ export component CallRoundButton inherits VerticalLayout {
     callback clicked();
     spacing: 6px;
     alignment: start;
-    btn := Rectangle {
-        width: 48px;
-        height: 48px;
-        border-radius: 24px;
-        background: touch.has-hover ? root.tone.brighter(0.15) : root.tone;
-        accessible-role: button;
-        accessible-label: root.label;
-        accessible-description: root.note;
-        accessible-action-default => { root.clicked(); }
-        Icon { c: root.c; source: root.icon; tint: Fixed.white; width: 22px; height: 22px; }
-        touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    // The circle sits centred over its label (a fixed-width child of a vertical layout would
+    // otherwise hug the start edge).
+    HorizontalLayout {
+        alignment: center;
+        btn := Rectangle {
+            width: 48px;
+            height: 48px;
+            border-radius: 24px;
+            background: touch.has-hover ? root.tone.brighter(0.15) : root.tone;
+            accessible-role: button;
+            accessible-label: root.label;
+            accessible-description: root.note;
+            accessible-action-default => { root.clicked(); }
+            Icon { c: root.c; source: root.icon; tint: Fixed.white; width: 22px; height: 22px; }
+            touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+        }
     }
     Text {
         text: root.label;
         color: root.c.fg-muted;
-        font-size: 11px * Theme.font-scale;
+        font-size: 12px * Theme.font-scale;
         horizontal-alignment: center;
-        width: 72px;
+        width: 84px;
         wrap: word-wrap;
+        accessible-role: none;
     }
 }
 
@@ -98,7 +116,7 @@ export component CallIncoming inherits Rectangle {
     drop-shadow-blur: 24px;
     drop-shadow-color: Fixed.black-b0;
     accessible-role: groupbox;
-    accessible-label: "Incoming call from " + DirectCallStore.incoming-name;
+    accessible-label: @tr("Incoming call from {}", DirectCallStore.incoming-name);
 
     // Clicks on the toast stay on it.
     TouchArea { }
@@ -129,9 +147,9 @@ export component CallIncoming inherits Rectangle {
                     accessible-label: DirectCallStore.incoming-name;
                 }
                 Text {
-                    text: DirectCallStore.incoming-status != "" ? DirectCallStore.incoming-status
-                        : DirectCallStore.incoming-waiting ? "Incoming call · You're in a call"
-                        : DirectCallStore.incoming-video ? "Incoming video call" : "Incoming call";
+                    text: DirectCallStore.incoming-status != "" ? DirectCallStore.incoming-status-text(DirectCallStore.incoming-status)
+                        : DirectCallStore.incoming-waiting ? @tr("Incoming call · You're in a call")
+                        : DirectCallStore.incoming-video ? @tr("Incoming video call") : @tr("Incoming call");
                     color: root.c.fg-muted;
                     font-size: 13px * Theme.font-scale;
                     wrap: word-wrap;
@@ -145,23 +163,23 @@ export component CallIncoming inherits Rectangle {
             CallRoundButton {
                 c: root.c;
                 icon: @image-url("../icons/call-direct.svg");
-                label: "Hold and accept";
-                note: "Puts your current call on hold";
+                label: @tr("Hold and accept");
+                note: @tr("Puts your current call on hold");
                 tone: Fixed.call-accept;
                 clicked => { DirectCallStore.command("hold-accept", ""); }
             }
             CallRoundButton {
                 c: root.c;
                 icon: @image-url("../icons/call-direct.svg");
-                label: "End and accept";
-                note: "Ends your current call";
+                label: @tr("End and accept");
+                note: @tr("Ends your current call");
                 tone: Fixed.call-decline;
                 clicked => { DirectCallStore.command("end-accept", ""); }
             }
             CallRoundButton {
                 c: root.c;
                 icon: @image-url("../icons/call-direct-end.svg");
-                label: "Decline";
+                label: @tr("Decline");
                 tone: root.c.danger;
                 clicked => { DirectCallStore.command("decline", ""); }
             }
@@ -171,28 +189,28 @@ export component CallIncoming inherits Rectangle {
             CallRoundButton {
                 c: root.c;
                 icon: @image-url("../icons/video.svg");
-                label: "Accept with video";
-                note: CallStore.camera-available ? "" : "Video isn't available yet: answers with audio";
+                label: @tr("Accept with video");
+                note: CallStore.camera-available ? "" : @tr("Video isn't available yet: answers with audio");
                 tone: Fixed.call-accept;
                 clicked => { DirectCallStore.command("accept-video", ""); }
             }
             CallRoundButton {
                 c: root.c;
                 icon: @image-url("../icons/call-direct.svg");
-                label: "Accept with audio";
+                label: @tr("Accept with audio");
                 tone: Fixed.call-accept;
                 clicked => { DirectCallStore.command("accept-audio", ""); }
             }
             CallRoundButton {
                 c: root.c;
                 icon: @image-url("../icons/call-direct-end.svg");
-                label: "Decline";
+                label: @tr("Decline");
                 tone: root.c.danger;
                 clicked => { DirectCallStore.command("decline", ""); }
             }
         }
         if DirectCallStore.incoming-status == "" && !DirectCallStore.incoming-waiting && !CallStore.camera-available: Text {
-            text: "Video isn't available yet: Accept with video answers with audio.";
+            text: @tr("Video isn't available yet: Accept with video answers with audio.");
             color: root.c.fg-subtle;
             font-size: 11px * Theme.font-scale;
             wrap: word-wrap;

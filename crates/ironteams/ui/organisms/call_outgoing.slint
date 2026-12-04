@@ -100,7 +100,7 @@ export component CallHeaderButtons inherits Rectangle {
         HeaderCallButton {
             c: root.c;
             icon: @image-url("../icons/call-direct.svg");
-            label: "Audio call";
+            label: @tr("Audio call");
             clicked => { DirectCallStore.command("dial", root.chat-id); }
         }
         HeaderCallButton {
@@ -108,7 +108,7 @@ export component CallHeaderButtons inherits Rectangle {
             width: 20px;
             icon: @image-url("../icons/chevron-down.svg");
             icon-size: 12px;
-            label: "Call options";
+            label: @tr("Call options");
             clicked => { call-popup.show(); }
         }
     }
@@ -128,9 +128,9 @@ export component CallHeaderButtons inherits Rectangle {
                 CallChoice {
                     c: root.c;
                     icon: @image-url("../icons/video.svg");
-                    label: "Video call";
+                    label: @tr("Video call");
                     // With the camera switched off (IRONTEAMS_CAMERA=0) it calls with audio.
-                    note: CallStore.camera-available ? "" : "Video isn't available: calls with audio";
+                    note: CallStore.camera-available ? "" : @tr("Video isn't available: calls with audio");
                     keys: "Alt+Shift+V";
                     clicked => {
                         DirectCallStore.command("dial-video", root.chat-id);
@@ -140,7 +140,7 @@ export component CallHeaderButtons inherits Rectangle {
                 CallChoice {
                     c: root.c;
                     icon: @image-url("../icons/call-direct.svg");
-                    label: "Audio call";
+                    label: @tr("Audio call");
                     keys: "Alt+Shift+A";
                     clicked => {
                         DirectCallStore.command("dial", root.chat-id);
@@ -160,69 +160,110 @@ export component CallPersonButton inherits Rectangle {
     border-radius: 4px;
     background: touch.has-hover ? root.c.surface-hover : root.c.surface-hover;
     accessible-role: button;
-    accessible-label: "Call";
+    accessible-label: @tr("Call");
     accessible-action-default => { DirectCallStore.command("dial-person", root.mri); }
-    Text { text: "Call"; color: root.c.fg; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    Text { text: @tr("Call"); color: root.c.fg; font-size: 13px * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
     touch := TouchArea { mouse-cursor: pointer; clicked => { DirectCallStore.command("dial-person", root.mri); } }
 }
 
 // The ringing screen of an outgoing call: covers the window until the call connects or ends.
+// Like Teams': the call stage's own background (nothing of the chat shows through), the callee's
+// avatar with a ring that pulses while it rings, the name (two lines at most), the status and
+// Cancel, all on one centred column.
 export component CallOutgoing inherits Rectangle {
     in property <Tokens> c: Theme.call;
-    background: Fixed.black-c0;
+    background: root.c.bg;
     accessible-role: groupbox;
-    accessible-label: "Outgoing call to " + DirectCallStore.outgoing-name;
+    accessible-label: @tr("Outgoing call to {}", DirectCallStore.outgoing-name);
+    // The column is never wider than this, so a long name wraps instead of running edge to edge.
+    property <length> column: min(520px, root.width - 48px);
+    property <length> avatar: root.height < 420px ? 72px : 96px;
+    // The ring's pulse: on while the call rings, toggled by the timer.
+    property <bool> pulse: false;
 
     // The window below takes no clicks while the call rings.
     TouchArea { }
 
+    Timer {
+        interval: 1200ms;
+        running: !DirectCallStore.outgoing-over && root.visible;
+        triggered => { root.pulse = !root.pulse; }
+    }
+
     VerticalLayout {
         alignment: center;
-        spacing: 18px;
+        spacing: 0px;
         HorizontalLayout {
             alignment: center;
-            Avatar {
-                c: root.c;
-                initials: DirectCallStore.outgoing-initials;
-                tone: DirectCallStore.outgoing-color;
-                img: DirectCallStore.outgoing-avatar;
-                has-img: DirectCallStore.outgoing-has-avatar;
-                size: 96px;
+            Rectangle {
+                width: root.avatar + 40px;
+                height: self.width;
+                // The pulsing ring around the avatar.
+                Rectangle {
+                    width: root.pulse && !DirectCallStore.outgoing-over ? parent.width : root.avatar + 8px;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    border-width: 2px;
+                    border-color: root.c.accent;
+                    opacity: root.pulse && !DirectCallStore.outgoing-over ? 0 : (DirectCallStore.outgoing-over ? 0 : 0.6);
+                    animate width, opacity { duration: 1100ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+                }
+                Avatar {
+                    c: root.c;
+                    initials: DirectCallStore.outgoing-initials;
+                    tone: DirectCallStore.outgoing-color;
+                    img: DirectCallStore.outgoing-avatar;
+                    has-img: DirectCallStore.outgoing-has-avatar;
+                    size: root.avatar;
+                }
             }
-        }
-        Text {
-            text: DirectCallStore.outgoing-name;
-            color: Fixed.white;
-            font-size: 22px * Theme.font-scale;
-            font-weight: 700;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-            accessible-role: text;
-            accessible-label: self.text;
-        }
-        Text {
-            text: DirectCallStore.outgoing-status-text(DirectCallStore.outgoing-status);
-            color: Fixed.call-subtle-fg;
-            font-size: 14px * Theme.font-scale;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-            accessible-role: text;
-            accessible-label: self.text;
         }
         HorizontalLayout {
             alignment: center;
             padding-top: 12px;
+            Text {
+                width: root.column;
+                // Two lines at most; a longer name ends in "…".
+                max-height: 2 * 30px * Theme.font-scale;
+                text: DirectCallStore.outgoing-name;
+                color: root.c.fg;
+                font-size: 22px * Theme.font-scale;
+                font-weight: 700;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                overflow: elide;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 6px;
+            Text {
+                width: root.column;
+                text: DirectCallStore.outgoing-status-text(DirectCallStore.outgoing-status);
+                color: root.c.fg-muted;
+                font-size: 14px * Theme.font-scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 32px;
             if !DirectCallStore.outgoing-over: CallRoundButton {
                 c: root.c;
                 icon: @image-url("../icons/call-direct-end.svg");
-                label: "Cancel";
+                label: @tr("Cancel");
                 tone: root.c.danger;
                 clicked => { DirectCallStore.command("cancel", ""); }
             }
             if DirectCallStore.outgoing-over: CallRoundButton {
                 c: root.c;
                 icon: @image-url("../icons/close.svg");
-                label: "Close";
+                label: @tr("Close");
                 tone: Fixed.call-neutral;
                 clicked => { DirectCallStore.command("close", ""); }
             }
