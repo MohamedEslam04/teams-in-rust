@@ -4108,6 +4108,9 @@ msgstr "لا توجد مكالمات لعرضها"
 msgid "No voicemail"
 msgstr "لا يوجد بريد صوتي"
 
+msgid "Voicemail isn't available for this account in this organization"
+msgstr "البريد الصوتي غير متاح لهذا الحساب في هذه المؤسسة"
+
 msgid "No transcript"
 msgstr "لا يوجد نص"
 

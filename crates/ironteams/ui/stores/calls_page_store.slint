@@ -52,6 +52,8 @@ export global CallsPageStore {
     in property <bool> loading;
     in property <string> error;
     in property <string> voicemail-error;
+    // This account has no mailbox in this organization, so there is no voicemail to read.
+    in property <bool> voicemail-unavailable;
     // The search box holds a phone number: in E.164 when it reads as one (else as typed).
     in property <string> dial;
     // The account can call numbers (a work account whose tenant has not refused one).

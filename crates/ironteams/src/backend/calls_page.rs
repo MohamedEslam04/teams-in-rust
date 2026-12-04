@@ -160,6 +160,8 @@ pub struct CallsData {
     pub error: String,
     /// Why voicemail could not be read (empty when it was).
     pub voicemail_error: String,
+    /// This account has no mailbox here, so there is no voicemail (`Engine::note_no_mailbox`).
+    pub voicemail_unavailable: bool,
 }
 
 #[derive(Default)]
@@ -182,6 +184,12 @@ pub struct State {
     loading: bool,
     error: String,
     voicemail_error: String,
+}
+
+/// Whether reading voicemail failed because the account has no mailbox in this organization
+/// (`teams_proto::Error::is_no_mailbox`): there is no voicemail to show, which is not an error.
+fn voicemail_no_mailbox(err: &calling::Error) -> bool {
+    matches!(err, calling::Error::Proto(e) if e.is_no_mailbox())
 }
 
 /// Whether `r` belongs under `filter`.
@@ -499,6 +507,7 @@ impl Engine {
                 loading: s.loading,
                 error: s.error.clone(),
                 voicemail_error: s.voicemail_error.clone(),
+                voicemail_unavailable: self.calendar_no_mailbox(),
                 filter,
             }
         };
@@ -626,10 +635,21 @@ impl Engine {
             self.push_calls_page();
             return;
         }
+        // A guest with no mailbox here has no voicemail to read (`Engine::note_no_mailbox`).
+        let no_mailbox = self.calendar_no_mailbox();
         let (history, voicemail) = tokio::join!(
             calling::history::call_history(&self.client, HISTORY_LIMIT),
-            calling::voicemail::voicemails(&self.client, VOICEMAIL_LIMIT),
+            async {
+                if no_mailbox {
+                    Ok(Vec::new())
+                } else {
+                    calling::voicemail::voicemails(&self.client, VOICEMAIL_LIMIT).await
+                }
+            },
         );
+        if matches!(&voicemail, Err(e) if voicemail_no_mailbox(e)) {
+            self.note_no_mailbox();
+        }
         {
             let mut s = self.calls_state();
             s.loading = false;
@@ -646,6 +666,10 @@ impl Engine {
             match voicemail {
                 Ok(v) => {
                     s.voicemails = v;
+                    s.voicemail_error.clear();
+                }
+                Err(e) if voicemail_no_mailbox(&e) => {
+                    s.voicemails.clear();
                     s.voicemail_error.clear();
                 }
                 Err(e) => {
@@ -834,6 +858,22 @@ fn fxhash(s: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seen live on a guest the organization's Exchange does not host (2026-12-04): reading
+    /// voicemail answered 404 `MailboxNotEnabledForRESTAPI`. That is "no voicemail here", not an
+    /// error to show; any other failure still is.
+    #[test]
+    fn a_missing_mailbox_is_not_a_voicemail_error() {
+        let no_mailbox = calling::Error::Proto(teams_proto::Error::status(
+            "voicemail",
+            404,
+            r#"{"error":{"code":"MailboxNotEnabledForRESTAPI","message":"The mailbox is either inactive, soft-deleted, or is hosted on-premise."}}"#,
+        ));
+        assert!(voicemail_no_mailbox(&no_mailbox));
+        let missing = calling::Error::Proto(teams_proto::Error::status("voicemail", 404, "{}"));
+        assert!(!voicemail_no_mailbox(&missing));
+        assert!(!voicemail_no_mailbox(&calling::Error::Protocol("x".into())));
+    }
 
     fn rec(id: &str, dir: CallDirection, outcome: CallOutcome) -> CallRecord {
         CallRecord {

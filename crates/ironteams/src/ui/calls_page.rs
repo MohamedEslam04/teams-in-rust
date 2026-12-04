@@ -83,6 +83,7 @@ fn set(w: &AppWindow, d: CallsData) {
     s.set_loading(d.loading);
     s.set_error(d.error.into());
     s.set_voicemail_error(d.voicemail_error.into());
+    s.set_voicemail_unavailable(d.voicemail_unavailable);
 }
 
 impl UiHandle {

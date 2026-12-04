@@ -467,13 +467,22 @@ export component CallsPage inherits Rectangle {
                 height: 40px;
                 vertical-alignment: center;
             }
-            if !CallsPageStore.loading && CallsPageStore.filter == "voicemail" && CallsPageStore.voicemail-error == "" && CallsPageStore.voicemails.length == 0: Text {
+            if !CallsPageStore.loading && CallsPageStore.filter == "voicemail" && CallsPageStore.voicemail-error == "" && !CallsPageStore.voicemail-unavailable && CallsPageStore.voicemails.length == 0: Text {
                 text: @tr("No voicemail");
                 color: Theme.fg-muted;
                 font-size: 13px * Theme.font-scale;
                 horizontal-alignment: center;
                 height: 40px;
                 vertical-alignment: center;
+            }
+            if !CallsPageStore.loading && CallsPageStore.filter == "voicemail" && CallsPageStore.voicemail-unavailable: Text {
+                text: @tr("Voicemail isn't available for this account in this organization");
+                color: Theme.fg-muted;
+                font-size: 13px * Theme.font-scale;
+                horizontal-alignment: center;
+                height: 40px;
+                vertical-alignment: center;
+                wrap: word-wrap;
             }
             if CallsPageStore.filter != "voicemail": ListView {
                 vertical-stretch: 1;
