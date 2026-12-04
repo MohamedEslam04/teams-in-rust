@@ -497,6 +497,18 @@ endpoints! {
         path: "/api/mt/{region}/beta/usersettings/{user}/delegate/{delegate}"
     },
 
+    // ---- Presence ----
+
+    /// `POST .../v1/presence/getpresence/`: the availability of a list of people. Sent with
+    /// `Client::request_as` (the presence audience), not `json`, so `presence.rs` hands the
+    /// answer to `drift::observe` itself. The work host serves it under `/ups/{geo}` (the
+    /// regional unified presence service); the consumer host has no such prefix.
+    PresenceGet {
+        id: "presence_get", method: Post,
+        hosts: &["teams.microsoft.com", "teams.cloud.microsoft", "presence.teams.live.com"],
+        path: "/ups/{geo}/v1/presence/getpresence/"
+    },
+
     // ---- Real-time push ----
 
     /// `POST /v4/a`: allocates a trouter connection (chat and calling).

@@ -13,6 +13,7 @@
 use crate::broker::Audience;
 use crate::client::Client;
 use crate::client_info::CLIENT_VERSION;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -276,6 +277,7 @@ impl Client {
                 )
                 .await?;
             out.extend(parse_presence(&v));
+            crate::drift::observe(Endpoint::PresenceGet, &v);
         }
         Ok(out)
     }
