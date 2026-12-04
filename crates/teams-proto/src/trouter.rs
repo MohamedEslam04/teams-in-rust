@@ -5,6 +5,7 @@
 
 use crate::client::Client;
 use crate::client_info::{CLIENT_VERSION, TROUTER_TCCV, USER_AGENT};
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::linklog::{Link, close_note};
 use crate::model::{Event, events_from_payload, presence_events};
@@ -216,7 +217,7 @@ async fn allocate(client: &Client) -> Result<Allocation> {
         enc(client.epid())
     );
     let v = client
-        .json("trouter_alloc", reqwest::Method::POST, &url, None)
+        .json(Endpoint::TrouterAllocate, reqwest::Method::POST, &url, None)
         .await?;
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
     Ok(Allocation {
@@ -288,7 +289,7 @@ async fn register(client: &Client, surl: &str) -> Result<()> {
         let body = registration_body(app, template, &path, &reg_id);
         client
             .json(
-                "trouter_register",
+                Endpoint::TrouterRegister,
                 reqwest::Method::POST,
                 "https://teams.microsoft.com/registrar/prod/V2/registrations",
                 Some(&body),

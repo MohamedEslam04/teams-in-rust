@@ -7,6 +7,7 @@
 
 use crate::chatsvc::send_body;
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -102,7 +103,7 @@ impl Client {
         let cmid = crate::time::now_ms().to_string();
         let body = schedule_body(conversation_id, html, display_name, &cmid, send_at_ms);
         let url = self.drafts_url().await;
-        self.json("schedule message", Method::POST, &url, Some(&body))
+        self.json(Endpoint::DraftCreate, Method::POST, &url, Some(&body))
             .await?;
         Ok(cmid)
     }
@@ -114,7 +115,7 @@ impl Client {
             self.drafts_url().await
         );
         let v = self
-            .json("scheduled messages", Method::GET, &url, None)
+            .json(Endpoint::DraftList, Method::GET, &url, None)
             .await?;
         Ok(parse_scheduled(&v))
     }
@@ -126,7 +127,7 @@ impl Client {
             self.drafts_url().await,
             crate::chatsvc::encode_conversation(id)
         );
-        self.json("cancel scheduled", Method::DELETE, &url, None)
+        self.json(Endpoint::DraftDelete, Method::DELETE, &url, None)
             .await
             .map(|_| ())
     }

@@ -1,6 +1,7 @@
 //! Middle tier: the organizations (tenants) the signed-in account belongs to.
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use reqwest::Method;
 use serde_json::Value;
@@ -62,7 +63,7 @@ impl Client {
         let mt = self.middle_tier().await;
         let v = self
             .json(
-                "tenants",
+                Endpoint::TenantList,
                 Method::GET,
                 &format!("{mt}/beta/users/tenants"),
                 None,

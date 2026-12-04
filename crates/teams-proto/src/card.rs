@@ -8,6 +8,7 @@
 use crate::broker::Audience;
 use crate::client::Client;
 use crate::client_info::TEAMS_ORIGIN;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use reqwest::Method;
 use serde_json::Value;
@@ -196,14 +197,14 @@ impl Client {
         let (user_url, manager_url) = (directory_user_url(oid), directory_manager_url(oid));
         let (user, manager) = tokio::join!(
             self.json_as(
-                "directory user",
+                Endpoint::Graph("directory user"),
                 &Audience::Graph,
                 Method::GET,
                 &user_url,
                 None
             ),
             self.json_as(
-                "directory manager",
+                Endpoint::Graph("directory manager"),
                 &Audience::Graph,
                 Method::GET,
                 &manager_url,
@@ -222,14 +223,14 @@ impl Client {
         let (manager_url, reports_url) = (org_manager_url(oid), direct_reports_url(oid));
         let (manager, reports) = tokio::join!(
             self.json_as(
-                "org manager",
+                Endpoint::Graph("org manager"),
                 &Audience::Graph,
                 Method::GET,
                 &manager_url,
                 None
             ),
             self.json_as(
-                "direct reports",
+                Endpoint::Graph("direct reports"),
                 &Audience::Graph,
                 Method::GET,
                 &reports_url,

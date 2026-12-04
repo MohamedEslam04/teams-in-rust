@@ -1,6 +1,7 @@
 //! AMS (Azure Media Services for Skype): inline image download and upload.
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -225,7 +226,12 @@ impl Client {
         perms.insert(conversation_id.to_string(), json!(["read"]));
         let body = json!({"type": kind, "permissions": perms, "filename": filename, "sharingMode": "Inline"});
         let v = self
-            .json("ams_create", Method::POST, AMS_UPLOAD, Some(&body))
+            .json(
+                Endpoint::AmsCreateObject,
+                Method::POST,
+                AMS_UPLOAD,
+                Some(&body),
+            )
             .await?;
         let id = v
             .get("id")

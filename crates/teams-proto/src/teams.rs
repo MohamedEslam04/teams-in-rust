@@ -8,6 +8,7 @@
 
 use crate::broker::Audience;
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::people::anchor_mailbox;
 use crate::time::{now_ms, parse_iso_ms};
@@ -975,7 +976,9 @@ impl Client {
             self.chat_service().await,
             enc(channel_id)
         );
-        let v = self.json("channel thread", Method::GET, &url, None).await?;
+        let v = self
+            .json(Endpoint::ThreadGet, Method::GET, &url, None)
+            .await?;
         v.pointer("/properties/substrateGroupId")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
@@ -990,9 +993,14 @@ impl Client {
             self.chat_service().await,
             enc(conversation)
         );
-        self.json("conversation property", Method::PUT, &url, Some(body))
-            .await
-            .map(|_| ())
+        self.json(
+            Endpoint::ConversationSetProperty,
+            Method::PUT,
+            &url,
+            Some(body),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// `PUT` of one thread property (`archivalLevel`, `channelSettings`).
@@ -1002,7 +1010,7 @@ impl Client {
             self.chat_service().await,
             enc(thread)
         );
-        self.json("thread property", Method::PUT, &url, Some(body))
+        self.json(Endpoint::ThreadSetProperty, Method::PUT, &url, Some(body))
             .await
             .map(|_| ())
     }
@@ -1011,7 +1019,9 @@ impl Client {
 
     /// Every team and channel we belong to, with visibility, pin and mute state.
     pub async fn teams_and_channels(&self) -> Result<Vec<TeamEntry>> {
-        let v = self.json("teams", Method::GET, CSA_V3_ME, None).await?;
+        let v = self
+            .json(Endpoint::CsaGetTeams, Method::GET, CSA_V3_ME, None)
+            .await?;
         Ok(parse_teams(&v))
     }
 
@@ -1181,7 +1191,7 @@ impl Client {
                 enc(&me)
             );
             self.json(
-                "channel interest",
+                Endpoint::ThreadSetMember,
                 Method::PUT,
                 &url,
                 Some(&interest_body(shown, now_ms())),
@@ -1225,7 +1235,7 @@ impl Client {
     pub async fn pinned_channels(&self) -> Result<PinnedChannels> {
         let v = self
             .json(
-                "pinned channels",
+                Endpoint::CsaGetPinnedChannels,
                 Method::GET,
                 &format!("{CSA_V1}/teams/users/me/pinnedChannels"),
                 None,
@@ -1333,7 +1343,9 @@ impl Client {
             self.chat_service().await,
             enc(team_thread_id)
         );
-        let v = self.json("team settings", Method::GET, &url, None).await?;
+        let v = self
+            .json(Endpoint::ThreadGet, Method::GET, &url, None)
+            .await?;
         v.pointer("/properties/spaceAdminSettings")
             .and_then(Value::as_str)
             .map(serde_json::from_str)
@@ -1560,7 +1572,9 @@ impl Client {
             self.chat_service().await,
             enc(channel_id)
         );
-        let v = self.json("moderation", Method::GET, &url, None).await?;
+        let v = self
+            .json(Endpoint::ThreadGet, Method::GET, &url, None)
+            .await?;
         Ok(parse_moderation(&v).unwrap_or_default())
     }
 
@@ -1583,7 +1597,9 @@ impl Client {
             self.chat_service().await,
             enc(thread_id)
         );
-        let v = self.json("roster", Method::GET, &url, None).await?;
+        let v = self
+            .json(Endpoint::ThreadListMembers, Method::GET, &url, None)
+            .await?;
         Ok(parse_members(&v))
     }
 
@@ -1710,7 +1726,7 @@ impl Client {
             enc(channel_id)
         );
         let v = self
-            .json("channel notifications", Method::GET, &url, None)
+            .json(Endpoint::ConversationGet, Method::GET, &url, None)
             .await?;
         Ok(parse_notify(&v).unwrap_or_default())
     }

@@ -2,6 +2,7 @@
 //! `Microsoft Teams Chat Files`, give the chat members access, then post a message whose
 //! `properties.files` points at the item.
 
+use crate::endpoints::Endpoint;
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -187,7 +188,7 @@ impl Client {
             let body = json!({"item": {"@microsoft.graph.conflictBehavior": "rename"}});
             let s = self
                 .json(
-                    "upload_session",
+                    Endpoint::Graph("upload_session"),
                     Method::POST,
                     &session_url(name),
                     Some(&body),
@@ -207,7 +208,9 @@ impl Client {
         let url = format!(
             "https://graph.microsoft.com/v1.0/me/drive/items/{id}?$select=id,name,webUrl,sharepointIds"
         );
-        let full = self.json("drive_item", Method::GET, &url, None).await?;
+        let full = self
+            .json(Endpoint::Graph("drive_item"), Method::GET, &url, None)
+            .await?;
         uploaded_from_item(&full)
     }
 
@@ -231,9 +234,14 @@ impl Client {
             "sendInvitation": false,
             "roles": ["write"],
         });
-        self.json("file_share", Method::POST, &url, Some(&body))
-            .await
-            .map(|_| ())
+        self.json(
+            Endpoint::Graph("file_share"),
+            Method::POST,
+            &url,
+            Some(&body),
+        )
+        .await
+        .map(|_| ())
     }
 }
 

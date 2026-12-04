@@ -7,6 +7,7 @@
 
 use crate::broker::Audience;
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::time::parse_iso_ms;
 use reqwest::Method;
@@ -360,7 +361,7 @@ impl Client {
     pub async fn communities(&self) -> Result<Vec<Community>> {
         let v = self
             .json_as(
-                "communities",
+                Endpoint::EngageListCommunities,
                 &Audience::Yammer,
                 Method::GET,
                 &format!("{YAMMER_V1}/groups.json?mine=1"),
@@ -383,7 +384,13 @@ impl Client {
             url.push_str(&format!("&older_than={o}"));
         }
         let v = self
-            .json_as("community feed", &Audience::Yammer, Method::GET, &url, None)
+            .json_as(
+                Endpoint::EngageGetCommunityFeed,
+                &Audience::Yammer,
+                Method::GET,
+                &url,
+                None,
+            )
             .await?;
         Ok(parse_feed(&v))
     }
@@ -393,7 +400,7 @@ impl Client {
     pub async fn engage_user(&self, email: &str) -> Result<Option<EngageUser>> {
         let v = self
             .json_as(
-                "engage user",
+                Endpoint::EngageGetUser,
                 &Audience::Yammer,
                 Method::GET,
                 &engage_user_url(email),
@@ -407,7 +414,7 @@ impl Client {
     pub async fn engage_user_posts(&self, user_id: u64, limit: u32) -> Result<Vec<EngagePost>> {
         let v = self
             .json_as(
-                "engage user posts",
+                Endpoint::EngageGetUserPosts,
                 &Audience::Yammer,
                 Method::GET,
                 &engage_user_posts_url(user_id, limit),
@@ -417,9 +424,9 @@ impl Client {
         Ok(parse_feed(&v))
     }
 
-    async fn engage_write(&self, context: &'static str, w: EngageWrite) -> Result<Value> {
+    async fn engage_write(&self, endpoint: Endpoint, w: EngageWrite) -> Result<Value> {
         self.json_as(
-            context,
+            endpoint,
             &Audience::Yammer,
             w.method,
             &w.url,
@@ -432,7 +439,10 @@ impl Client {
     /// the answer lists it.
     pub async fn community_post(&self, community_id: u64, text: &str) -> Result<Vec<EngagePost>> {
         let v = self
-            .engage_write("community post", post_write(community_id, text)?)
+            .engage_write(
+                Endpoint::EngageCreateMessage,
+                post_write(community_id, text)?,
+            )
             .await?;
         Ok(parse_feed(&v))
     }
@@ -441,14 +451,22 @@ impl Client {
     /// it.
     pub async fn community_reply(&self, replied_to: u64, text: &str) -> Result<Vec<EngagePost>> {
         let v = self
-            .engage_write("community reply", reply_write(replied_to, text)?)
+            .engage_write(
+                Endpoint::EngageCreateMessage,
+                reply_write(replied_to, text)?,
+            )
             .await?;
         Ok(parse_feed(&v))
     }
 
     /// Likes or unlikes a message (UNVERIFIED).
     pub async fn engage_like(&self, message_id: u64, like: bool) -> Result<()> {
-        self.engage_write("engage like", like_write(message_id, like))
+        let endpoint = if like {
+            Endpoint::EngageLikeMessage
+        } else {
+            Endpoint::EngageUnlikeMessage
+        };
+        self.engage_write(endpoint, like_write(message_id, like))
             .await
             .map(drop)
     }
@@ -457,7 +475,7 @@ impl Client {
     pub async fn storyline_settings(&self) -> Result<StorylineSettings> {
         let v = self
             .json_as(
-                "storyline settings",
+                Endpoint::EngageQueryGraphql,
                 &Audience::Engage,
                 Method::POST,
                 ENGAGE_GRAPHQL,
@@ -481,7 +499,7 @@ impl Client {
         }
         let v = self
             .json_as(
-                "storyline post",
+                Endpoint::EngageCreateMessage,
                 &Audience::Yammer,
                 Method::POST,
                 &format!("{YAMMER_V1}/messages.json"),

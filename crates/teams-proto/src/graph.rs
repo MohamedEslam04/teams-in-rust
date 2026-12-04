@@ -4,6 +4,7 @@
 
 use crate::broker::Audience;
 use crate::client::{Client, RawBody};
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use reqwest::Method;
 use serde_json::Value;
@@ -136,7 +137,13 @@ impl Client {
     pub async fn group_mail(&self, group_id: &str) -> Result<String> {
         let url = graph_url(&["groups", group_id], "$select=mail");
         let v = self
-            .json_as("group mail", &Audience::Graph, Method::GET, &url, None)
+            .json_as(
+                Endpoint::Graph("group mail"),
+                &Audience::Graph,
+                Method::GET,
+                &url,
+                None,
+            )
             .await?;
         str_of(&v, "mail").ok_or_else(|| Error::Protocol("the team has no mailbox address".into()))
     }
@@ -154,7 +161,13 @@ impl Client {
         for _ in 0..max_pages {
             let Some(u) = next.take() else { break };
             let page = self
-                .json_as(context, &Audience::Graph, Method::GET, &u, None)
+                .json_as(
+                    Endpoint::Graph(context),
+                    &Audience::Graph,
+                    Method::GET,
+                    &u,
+                    None,
+                )
                 .await?;
             out.extend(values(&page).iter().cloned());
             next = page["@odata.nextLink"].as_str().map(str::to_owned);

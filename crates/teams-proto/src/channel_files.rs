@@ -8,6 +8,7 @@
 //! a chat, shared with the other members first.
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::files::{
     SIMPLE_UPLOAD_MAX, UploadedFile, encode_path_segment, files_property, member_object_id,
@@ -82,7 +83,9 @@ impl Client {
             &["teams", group_id, "channels", channel_id, "filesFolder"],
             "",
         );
-        let v = self.json("files folder", Method::GET, &url, None).await?;
+        let v = self
+            .json(Endpoint::Graph("files folder"), Method::GET, &url, None)
+            .await?;
         parse_files_folder(&v)
             .ok_or_else(|| Error::Protocol("the channel's files folder has no drive".into()))
     }
@@ -106,7 +109,9 @@ impl Client {
             &["drives", drive_id, "items", item_id],
             "$select=id,name,webUrl,sharepointIds",
         );
-        let full = self.json("drive item", Method::GET, &url, None).await?;
+        let full = self
+            .json(Endpoint::Graph("drive item"), Method::GET, &url, None)
+            .await?;
         uploaded_from_item(&full)
     }
 
@@ -124,7 +129,7 @@ impl Client {
             let body = json!({"item": {"@microsoft.graph.conflictBehavior": "rename"}});
             let s = self
                 .json(
-                    "upload_session",
+                    Endpoint::Graph("upload_session"),
                     Method::POST,
                     &session_url(folder, name),
                     Some(&body),
@@ -172,9 +177,14 @@ impl Client {
     /// Deletes a drive item (used to remove a test upload).
     pub async fn delete_drive_item(&self, drive_id: &str, item_id: &str) -> Result<()> {
         let url = graph_url(&["drives", drive_id, "items", item_id], "");
-        self.json("delete drive item", Method::DELETE, &url, None)
-            .await
-            .map(|_| ())
+        self.json(
+            Endpoint::Graph("delete drive item"),
+            Method::DELETE,
+            &url,
+            None,
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Posts a file that already lives in OneDrive or SharePoint ("Attach cloud files"). In a
@@ -235,9 +245,14 @@ impl Client {
             "sendInvitation": false,
             "roles": ["write"],
         });
-        self.json("file_share", Method::POST, &url, Some(&body))
-            .await
-            .map(|_| ())
+        self.json(
+            Endpoint::Graph("file_share"),
+            Method::POST,
+            &url,
+            Some(&body),
+        )
+        .await
+        .map(|_| ())
     }
 }
 

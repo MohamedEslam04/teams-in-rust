@@ -5,6 +5,7 @@
 //! tag uses the mri `tag:<tagId>`.
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::mentions::{Mention, MentionKind};
 use crate::teams::CSA_V1;
@@ -179,7 +180,9 @@ impl Client {
             "tags?tagType=Team&includeTeamTagSettings=true",
         );
         Ok(parse_tags(
-            &self.json("tags", Method::GET, &url, None).await?,
+            &self
+                .json(Endpoint::TagList, Method::GET, &url, None)
+                .await?,
         ))
     }
 
@@ -187,7 +190,9 @@ impl Client {
     pub async fn all_tags(&self) -> Result<Vec<TeamTags>> {
         let url = format!("{CSA_V1}/teams/users/me/teams/tagCards?tagType=Team&pageSize=500");
         Ok(parse_tag_cards(
-            &self.json("tag cards", Method::GET, &url, None).await?,
+            &self
+                .json(Endpoint::TagListCards, Method::GET, &url, None)
+                .await?,
         ))
     }
 
@@ -202,7 +207,7 @@ impl Client {
         let url = Self::tags_url(team_thread_id, "tags");
         let v = self
             .json(
-                "create tag",
+                Endpoint::TagCreate,
                 Method::POST,
                 &url,
                 Some(&create_tag_body(name, description, members)),
@@ -246,7 +251,7 @@ impl Client {
     /// Deletes a tag.
     pub async fn delete_tag(&self, team_thread_id: &str, tag_id: &str) -> Result<()> {
         let url = Self::tags_url(team_thread_id, &format!("tags/{}", enc(tag_id)));
-        self.json("delete tag", Method::DELETE, &url, None)
+        self.json(Endpoint::TagDelete, Method::DELETE, &url, None)
             .await
             .map(|_| ())
     }
@@ -257,7 +262,9 @@ impl Client {
             team_thread_id,
             &format!("tags/{}/members?pageSize=200", enc(tag_id)),
         );
-        let v = self.json("tag members", Method::GET, &url, None).await?;
+        let v = self
+            .json(Endpoint::TagListMembers, Method::GET, &url, None)
+            .await?;
         Ok(parse_tag_members(&v))
     }
 
@@ -270,7 +277,7 @@ impl Client {
     ) -> Result<()> {
         let url = Self::tags_url(team_thread_id, "memberTags?tagType=Team&action=add");
         self.json(
-            "add to tags",
+            Endpoint::TagUpdateMembers,
             Method::POST,
             &url,
             Some(&add_to_tags_body(members, tag_names)),
@@ -288,7 +295,7 @@ impl Client {
     ) -> Result<()> {
         let url = Self::tags_url(team_thread_id, "memberTags?tagType=Team&action=delete");
         self.json(
-            "remove from tags",
+            Endpoint::TagUpdateMembers,
             Method::POST,
             &url,
             Some(&remove_from_tags_body(members, tag_ids)),

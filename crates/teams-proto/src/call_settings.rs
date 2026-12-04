@@ -37,6 +37,7 @@
 //! Nothing here sends a write: [`plan`] returns a [`PlannedRequest`].
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::user_settings::PlannedRequest;
 use reqwest::Method;
@@ -533,6 +534,7 @@ impl VoiceSettings {
 /// The read: `POST {mt}/beta/users/useraggregatesettings` for the voice settings.
 pub fn read_request(middle_tier: &str) -> PlannedRequest {
     PlannedRequest {
+        endpoint: Endpoint::SettingsGetAggregate,
         method: Method::POST,
         url: format!("{middle_tier}/beta/users/useraggregatesettings"),
         body: Some(json!({ "voiceAdminSettings": true })),
@@ -596,7 +598,7 @@ impl Client {
     pub async fn call_settings(&self) -> Result<VoiceSettings> {
         let r = read_request(&self.middle_tier().await);
         let v = self
-            .json("call settings", r.method, &r.url, r.body.as_ref())
+            .json(r.endpoint, r.method, &r.url, r.body.as_ref())
             .await?;
         parse(&v)
     }
@@ -861,6 +863,7 @@ pub fn plan(
         | Change::GroupRemove(_) => {
             let body = redirection_body(&s.redirection, change)?;
             Ok(PlannedRequest {
+                endpoint: Endpoint::CallSettingsSetRedirection,
                 method: Method::POST,
                 url: format!("{base}/callredirectionsettings"),
                 body: Some(body),
@@ -876,6 +879,7 @@ pub fn plan(
                 "Teams did not send your voicemail settings, so they can't change here.".to_owned()
             })?;
             Ok(PlannedRequest {
+                endpoint: Endpoint::CallSettingsSetVoicemail,
                 method: Method::POST,
                 url: format!("{base}/voicemailsettings"),
                 body: Some(voicemail_body(vm, change)?),
@@ -894,6 +898,7 @@ pub fn plan(
                 return Err("This person is already your delegate.".into());
             }
             Ok(PlannedRequest {
+                endpoint: Endpoint::CallSettingsAddDelegate,
                 method: Method::POST,
                 url: format!("{base}/delegate"),
                 body: Some(json!({
@@ -908,6 +913,7 @@ pub fn plan(
                 return Err("This person is not your delegate.".into());
             }
             Ok(PlannedRequest {
+                endpoint: Endpoint::CallSettingsRemoveDelegate,
                 method: Method::DELETE,
                 url: format!("{base}/delegate/{mri}"),
                 body: None,
@@ -927,6 +933,7 @@ pub fn plan(
             }
             allowed.insert(perm.wire().into(), json!(on));
             Ok(PlannedRequest {
+                endpoint: Endpoint::CallSettingsUpdateDelegate,
                 method: Method::PATCH,
                 url: format!("{base}/delegate/{mri}"),
                 body: Some(json!({"isActive": d.active, "allowedActions": allowed})),

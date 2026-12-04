@@ -3,6 +3,7 @@
 
 use reqwest::Method;
 use serde_json::{Value, json};
+use teams_proto::endpoints::Endpoint;
 use teams_proto::meeting_options::MeetingRef;
 use teams_proto::{Client, Error, Result};
 
@@ -118,7 +119,7 @@ pub async fn meet_now(client: &Client, subject: &str) -> Result<MeetNow> {
     );
     let v = client
         .json(
-            "meet now",
+            Endpoint::MeetingCreateNow,
             Method::POST,
             &url,
             Some(&meet_now_body(subject)),

@@ -7,6 +7,7 @@
 
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::Result;
 use crate::mentions::{Mention, mentions_property};
 use crate::time::now_ms;
@@ -235,7 +236,7 @@ impl Client {
     pub async fn create_mail_draft(&self, subject: &str, html: &str) -> Result<String> {
         let v = self
             .json_as(
-                "outlook draft",
+                Endpoint::Graph("outlook draft"),
                 &crate::broker::Audience::Graph,
                 Method::POST,
                 "https://graph.microsoft.com/v1.0/me/messages",
@@ -255,9 +256,14 @@ impl Client {
 
     async fn put_conv_prop(&self, conversation_id: &str, name: &str, body: Value) -> Result<()> {
         let url = self.conv_props_url(conversation_id, name).await;
-        self.json("conversation property", Method::PUT, &url, Some(&body))
-            .await
-            .map(|_| ())
+        self.json(
+            Endpoint::ConversationSetProperty,
+            Method::PUT,
+            &url,
+            Some(&body),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Forwards up to five messages of `source` to each target, with an optional note.
@@ -297,7 +303,7 @@ impl Client {
             mentions,
         );
         let v = self
-            .json("forward", Method::POST, &url, Some(&body))
+            .json(Endpoint::MessageForward, Method::POST, &url, Some(&body))
             .await?;
         Ok(parse_forwarded(&v))
     }
@@ -321,9 +327,14 @@ impl Client {
             .map(Value::from)
             .unwrap_or_else(|_| Value::from(message_id));
         let body = json!({"s": if saved { 1 } else { 0 }, "mid": mid});
-        self.json("save", Method::PUT, &url, Some(&body))
-            .await
-            .map(|_| ())
+        self.json(
+            Endpoint::ConversationSetRcmetadata,
+            Method::PUT,
+            &url,
+            Some(&body),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Messages the user saved, newest first.
@@ -332,7 +343,9 @@ impl Client {
             "{}/v1/users/ME/conversations/48%3Asaved/messages?view=msnp24Equivalent&pageSize=200&startTime=1",
             self.chat_service().await
         );
-        let v = self.json("saved", Method::GET, &url, None).await?;
+        let v = self
+            .json(Endpoint::MessageList, Method::GET, &url, None)
+            .await?;
         let mut out = parse_saved(&v);
         out.sort_by_key(|s| std::cmp::Reverse(s.saved_ms));
         Ok(out)
@@ -341,7 +354,9 @@ impl Client {
     /// Messages pinned for everyone in a chat.
     pub async fn pinned(&self, chat_id: &str) -> Result<Vec<PinnedMessage>> {
         let url = format!("{CSA_V1}/chats/{}/pinbar", encode_conversation(chat_id));
-        let v = self.json("pinbar", Method::GET, &url, None).await?;
+        let v = self
+            .json(Endpoint::CsaGetPinbar, Method::GET, &url, None)
+            .await?;
         Ok(parse_pinbar(&v))
     }
 
@@ -358,9 +373,13 @@ impl Client {
                 .unwrap_or_default()
         };
         let url = format!("{CSA_V1}/chats/{}/pinbar", encode_conversation(chat_id));
-        let method = if pinned { Method::POST } else { Method::DELETE };
+        let (endpoint, method) = if pinned {
+            (Endpoint::CsaPinMessage, Method::POST)
+        } else {
+            (Endpoint::CsaUnpinMessage, Method::DELETE)
+        };
         let body = pinbar_body(chat_id, message_id, &folder, pinned);
-        self.json("pin", method, &url, Some(&body))
+        self.json(endpoint, method, &url, Some(&body))
             .await
             .map(|_| ())
     }

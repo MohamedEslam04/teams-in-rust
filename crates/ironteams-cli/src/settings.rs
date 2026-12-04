@@ -248,7 +248,7 @@ pub async fn run(client: &Client, args: &[String]) -> Result<()> {
             for list in [ContactList::Blocked, ContactList::Priority] {
                 let req = us::list_request(&client.middle_tier().await, list);
                 let v = client
-                    .json("contact list", req.method, &req.url, None)
+                    .json(req.endpoint, req.method, &req.url, None)
                     .await?;
                 println!("{list:?}: {}", shape(&v));
             }

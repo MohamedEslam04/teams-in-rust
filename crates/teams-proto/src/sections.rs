@@ -26,6 +26,7 @@
 //! `ReorderItems`) is not sent: IronTeams has no drag and drop yet.
 
 use crate::client::Client;
+use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -434,7 +435,7 @@ impl Client {
     pub async fn conversation_folders(&self) -> Result<Folders> {
         let v = self
             .json(
-                "conversation folders",
+                Endpoint::CsaGetConversationFolders,
                 Method::GET,
                 &format!("{BASE}?{QUERY}"),
                 None,
