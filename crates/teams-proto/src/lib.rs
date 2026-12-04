@@ -43,6 +43,7 @@ pub mod mentions;
 pub mod model;
 pub mod mt;
 pub mod onenote;
+pub mod openapi;
 pub mod people;
 pub mod personal;
 pub mod photo;

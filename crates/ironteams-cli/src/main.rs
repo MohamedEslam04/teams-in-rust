@@ -37,7 +37,8 @@
 //! ironteams-cli diag [--log F] [--out P]  write a local, redacted problem-report bundle (nothing is uploaded)
 //! ironteams-cli accounts [tenants|use <label>|add <label>|remove <label>|org <tenant-id|home>]
 //!                                 several accounts and organizations (list and tenants are read-only)
-//! ironteams-cli drift export [--to api/baselines]  merge the API shapes the app observed (all accounts) into baseline files; reads files only
+//! ironteams-cli drift export [--to api/baselines]  merge the API shapes the app observed (all accounts) into baseline files and write api/openapi.json from them; reads files only
+//! ironteams-cli --version             print the version and the commit this binary was built from
 //! ironteams-cli preview-file <path>|--find <ext>|--local <file> [--page N] [--width W] [--out F.png]
 //!                                 render a PDF or Office page to PNG (read-only; prints sizes, not names)
 //! ironteams-cli devices [audio|cameras|test-sound|mic-level]  list sound devices and cameras; test-sound plays a tone, mic-level shows the mic level
@@ -509,8 +510,23 @@ async fn calendar_check(client: &Client, args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// `ironteams-cli 0.0.0 (3f9c0a12)`: the package version and the commit this binary was built
+/// from (`unknown` for a build without git).
+fn version_line() -> String {
+    format!(
+        "ironteams-cli {} ({})",
+        env!("CARGO_PKG_VERSION"),
+        env!("IRONTEAMS_GIT_SHA")
+    )
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
+    // The commit comes from build.rs; `scripts/drift-pr.sh` reads it.
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("{}", version_line());
+        return Ok(());
+    }
     // reqwest has no TLS provider of its own; install the app's (ring) before any client.
     teams_proto::client::install_crypto_provider();
     tracing_subscriber::fmt()
@@ -1322,4 +1338,22 @@ async fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_version_line_names_the_package_and_the_commit() {
+        let line = version_line();
+        let rest = line.strip_prefix("ironteams-cli ").expect("the name first");
+        let (version, sha) = rest.split_once(" (").expect("the commit in parentheses");
+        assert_eq!(version, env!("CARGO_PKG_VERSION"));
+        let sha = sha.strip_suffix(')').expect("a closing parenthesis");
+        assert!(
+            !sha.is_empty() && !sha.contains(char::is_whitespace),
+            "{sha:?}"
+        );
+    }
 }

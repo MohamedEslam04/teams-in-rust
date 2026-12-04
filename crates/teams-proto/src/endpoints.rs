@@ -60,6 +60,9 @@ pub struct EndpointSpec {
     pub export: bool,
     /// An anchor in `docs/protocol.md` or `docs/protocol-calls.md`.
     pub doc: Option<&'static str>,
+    /// The source files that parse this endpoint's answer, paths from the repository root. They
+    /// are listed in the reference as `x-parser`; empty when not filled in.
+    pub parser: &'static [&'static str],
 }
 
 /// One step of a `reads` path.
@@ -163,11 +166,12 @@ macro_rules! endpoints {
                 method: $method:ident,
                 hosts: $hosts:expr,
                 path: $path:literal
-                // The optional fields, in this order: `reads`, `enums`, `export`, `doc`.
+                // The optional fields, in this order: `reads`, `enums`, `export`, `doc`, `parser`.
                 $(, reads: $reads:expr)?
                 $(, enums: $enums:expr)?
                 $(, export: $export:expr)?
                 $(, doc: $doc:literal)?
+                $(, parser: $parser:expr)?
                 $(,)?
             }
         ),+ $(,)?
@@ -204,6 +208,7 @@ macro_rules! endpoints {
                                 enums: or_default!(&[]; $($enums)?),
                                 export: or_default!(false; $($export)?),
                                 doc: or_default!(None; $(Some($doc))?),
+                                parser: or_default!(&[]; $($parser)?),
                             };
                             Some(&SPEC)
                         }
@@ -252,7 +257,8 @@ endpoints! {
             &["chat", "meeting", "space", "topic", "streamofnotes"],
         )],
         export: true,
-        doc: "protocol.md#chat-service"
+        doc: "protocol.md#chat-service",
+        parser: &["crates/teams-proto/src/model.rs"],
     },
     /// `GET /v1/users/ME/conversations/{conversation}`: one conversation and its properties (a
     /// chat, a channel, the activity feed).
@@ -295,7 +301,8 @@ endpoints! {
             "_metadata.backwardLink",
         ],
         export: true,
-        doc: "protocol.md#chat-service"
+        doc: "protocol.md#chat-service",
+        parser: &["crates/teams-proto/src/model.rs", "crates/calling/src/history.rs"],
     },
     /// `POST .../{conversation}/messages`: every kind of message we post (text, mentions, cards,
     /// quote replies, files, voice, video clips, typing indicators).
@@ -435,7 +442,8 @@ endpoints! {
             "teams[].channels[].isGeneral",
         ],
         export: true,
-        doc: "protocol.md#csa-teams-list"
+        doc: "protocol.md#csa-teams-list",
+        parser: &["crates/teams-proto/src/teams.rs"],
     },
     /// `GET .../teams/users/me/conversationFolders`: the sections of the chat list.
     CsaGetConversationFolders {
@@ -513,7 +521,8 @@ endpoints! {
             "value[].email",
         ],
         export: true,
-        doc: "protocol.md#profiles-and-avatars"
+        doc: "protocol.md#profiles-and-avatars",
+        parser: &["crates/teams-proto/src/mt.rs"],
     },
     /// `POST .../beta/users/searchV2`: the middle tier's people search.
     PeopleSearchMt {
@@ -540,7 +549,8 @@ endpoints! {
             "Groups[].Suggestions[].EmailAddresses",
         ],
         export: true,
-        doc: "protocol.md#people-search"
+        doc: "protocol.md#people-search",
+        parser: &["crates/teams-proto/src/people.rs"],
     },
     /// `POST .../beta/commands/com.microsoft.teamspace.inputextension.giphy/execute`.
     GifSearch {
@@ -645,7 +655,8 @@ endpoints! {
             ],
         )],
         export: true,
-        doc: "protocol.md#presence-read"
+        doc: "protocol.md#presence-read",
+        parser: &["crates/teams-proto/src/presence.rs"],
     },
 
     // ---- Real-time push ----
@@ -657,7 +668,8 @@ endpoints! {
         // `trouter::allocate` and `calling::ngc_trouter::allocate`.
         reads: &["socketio", "surl", "ccid", "connectparams"],
         export: true,
-        doc: "protocol.md#trouter"
+        doc: "protocol.md#trouter",
+        parser: &["crates/teams-proto/src/trouter.rs", "crates/calling/src/ngc_trouter.rs"],
     },
     /// `POST /registrar/prod/V2/registrations`: registers an endpoint for push (chat and
     /// calling).
@@ -675,7 +687,8 @@ endpoints! {
         // `ams::upload_object`: the id of the object it then uploads the bytes to.
         reads: &["id"],
         export: true,
-        doc: "protocol.md#ams"
+        doc: "protocol.md#ams",
+        parser: &["crates/teams-proto/src/ams.rs"],
     },
 
     // ---- Viva Engage ----
