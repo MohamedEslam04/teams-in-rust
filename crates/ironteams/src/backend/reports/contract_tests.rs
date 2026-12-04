@@ -45,7 +45,7 @@ fn spec_of(id: &str) -> Option<&'static EndpointSpec> {
 
 /// Whether `path` is one of the endpoint's `reads` or `enums` paths.
 fn is_known_path(spec: &EndpointSpec, path: &str) -> bool {
-    spec.reads.iter().any(|p| *p == path) || spec.enums.iter().any(|(p, _)| *p == path)
+    spec.reads.contains(&path) || spec.enums.iter().any(|(p, _)| *p == path)
 }
 
 /// A report for `change` at `path` of `endpoint`, with the machine-dependent fields pinned.
