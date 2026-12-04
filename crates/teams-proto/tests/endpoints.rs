@@ -230,3 +230,20 @@ fn doc_anchors_exist_in_the_protocol_notes() {
         );
     }
 }
+
+#[test]
+fn parser_files_exist() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut listed = 0;
+    for s in specs() {
+        for file in s.parser {
+            listed += 1;
+            assert!(
+                root.join(file).is_file(),
+                "{}: parser file {file:?} does not exist (path from the repository root)",
+                s.id
+            );
+        }
+    }
+    assert!(listed > 0, "no endpoint lists its parser files");
+}

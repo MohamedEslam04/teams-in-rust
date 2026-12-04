@@ -56,27 +56,50 @@ drift endpoint=conversation_list kind=breaking path=conversations[].lastMessage 
 Any other difference (a new field, an optional field missing) is logged at `debug` level. A file
 here that is not valid JSON fails the build with its name; an empty or missing folder is fine.
 
-### Making or updating a baseline
+### Refreshing baselines
 
 1. Use a test build for a while with each account kind, loading the endpoints you care about.
    The app keeps the merged shapes it saw in `<data_dir>/drift/<account>/observed/`.
-2. Run `ironteams-cli drift export` (it reads those files only and needs no sign-in). It writes
-   `api/baselines/<id>.json` for the `export: true` endpoints and prints which files were added,
-   changed or left unchanged.
-3. Review the diff (no key may look like an id or a name) and commit it. CI checks every file:
-   it must name a known `export: true` endpoint, no key may be id-like, and every `reads` path of
-   the endpoint must exist in it.
+2. Build `ironteams-cli` from a commit that is not older than `origin/dev` (CI's test build has
+   one), then run `scripts/drift-pr.sh` from your checkout. It needs `git`, `gh` and
+   `ironteams-cli` (set `IRONTEAMS_CLI`, or put it on `PATH`). It:
+   - warns when `ironteams-cli --version` shows a commit that is older than `origin/dev` (for the
+     files that decide the output), or none, and asks before it goes on;
+   - makes a worktree of `origin/dev` in a temporary folder and runs
+     `ironteams-cli drift export --to <worktree>/api/baselines` there. That writes
+     `api/baselines/<id>.json` for the `export: true` endpoints and `api/openapi.json`, built from
+     the baseline files it just wrote;
+   - stops when nothing changed; otherwise commits to `feat/baselines-<date>-<time>`, pushes and
+     opens a PR into `dev` with `gh`.
+3. Review the PR (no key may look like an id or a name) and merge it. CI checks every file: it
+   must name a known `export: true` endpoint, no key may be id-like, every `reads` path of the
+   endpoint must exist in it, and `api/openapi.json` must be the file the generator writes.
+
+To look at the result without a PR, run `ironteams-cli drift export` yourself (it reads files
+only and needs no sign-in): it prints which baseline files were added, changed or left unchanged,
+and the path of the `openapi.json` it wrote next to the baselines folder.
+
+### Fallback: CI artifact
+
+If the CLI is stale or not at hand, the OpenAPI test fails in CI (`check` job). CI then uploads
+`target/api-regen/` as the artifact `api-regen`, kept for 14 days. Download it with
+`gh run download <run> -n api-regen -D <folder>`, copy only `openapi.json` to `api/openapi.json`,
+then commit and push. Do not copy anything else from the artifact (it can also hold test
+fixtures that are committed by hand elsewhere).
 
 ## OpenAPI reference: `api/openapi.json`
 
-A test in `crates/teams-proto/tests/openapi.rs` builds an OpenAPI 3.1 document from the endpoint
-registry plus the baselines: one path per endpoint, `<region>` host parts as server variables,
+`teams_proto::openapi::document` (`crates/teams-proto/src/openapi.rs`) builds an OpenAPI 3.1
+document from the endpoint registry plus the baselines. `ironteams-cli drift export` calls it with
+the baseline files it wrote, and `crates/teams-proto/tests/openapi.rs` calls it with the embedded
+ones. The document has: one path per endpoint, `<region>` host parts as server variables,
 `{x}` path segments as parameters, the baseline as the response schema (`always` becomes
 `required`), and `x-first-observed`, `x-reads` and a link to `docs/protocol.md`. Endpoints
 without a baseline get an empty schema and `x-observed: false`. Microsoft Graph is not
 described again; see Microsoft's own description in `microsoftgraph/msgraph-metadata`.
 
-Also in the file: `x-enums` (the values the app knows for a field it matches on), `tags` (the
+Also in the file: `x-parser` (the source files that parse the answer, paths from the repository
+root, only for an endpoint that lists them; the registry's `parser` field), `x-enums` (the values the app knows for a field it matches on), `tags` (the
 area of the endpoint, the first word of its id) and, for an endpoint with a `doc` anchor, an
 `externalDocs` link to that section of the protocol notes. A host such as
 `<region>.ng.msg.teams.microsoft.com` is an operation `servers` entry with the variable `region`;
@@ -85,8 +108,8 @@ path. Until a baseline is committed for an endpoint (they need a manual run with
 personal account), its operation has `x-observed: false` and an empty response schema.
 
 The test writes the document to `target/api-regen/openapi.json` and fails when the committed
-`api/openapi.json` differs. Nobody needs a local build to update it: when the test fails in CI,
-download the `target/api-regen/` artifact of the run and commit its `openapi.json`.
+`api/openapi.json` differs. `scripts/drift-pr.sh` commits the file together with the baselines; for
+any other change that moves it (a new endpoint, `reads` or `parser`), see "Fallback: CI artifact".
 
 ### Opening it in Postman
 
