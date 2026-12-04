@@ -229,6 +229,18 @@ fn refused_for_personal(url: &Url) -> bool {
     backend_of_personal(url) == Backend::Other && backend_of(url) != Backend::Other
 }
 
+/// True when `url` is a Teams free call that its service refuses for every personal account (seen
+/// live 2026-12-04): the scheduled drafts (`/v1/users/ME/drafts` answers 501 "feature not
+/// flighted"). Like [`refused_for_personal`] it is never sent; the caller gets
+/// [`Error::NotForPersonal`].
+fn unsupported_for_personal(url: &Url) -> bool {
+    let path = url.path();
+    match backend_of_personal(url) {
+        Backend::ChatService => path.contains("/v1/users/ME/drafts"),
+        _ => false,
+    }
+}
+
 /// [`auth::refresh`] with an optional `claims` request parameter (conditional access).
 async fn mint_with_claims(
     http: &reqwest::Client,
@@ -383,7 +395,7 @@ impl Client {
     /// True when this is a personal account and `url` is a work Teams service: the request is not
     /// sent at all (it would go without credentials, answer 401 and start a token refresh).
     fn refuses(&self, url: &Url) -> bool {
-        self.personal && refused_for_personal(url)
+        self.personal && (refused_for_personal(url) || unsupported_for_personal(url))
     }
 
     /// True when this is a personal account whose middle-tier token was not minted (refused, or
@@ -1208,6 +1220,32 @@ mod tests {
         ] {
             assert!(!refused_for_personal(&u(ok)), "{ok}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_personal_client_sends_no_call_its_service_refuses_for_every_account() {
+        let c = Client::restore(session("consumers")).unwrap();
+        for (method, url) in [
+            (
+                Method::GET,
+                "https://msgapi.teams.live.com/v1/users/ME/drafts?view=msnp24Equivalent&pageSize=200",
+            ),
+            (
+                Method::POST,
+                "https://msgapi.teams.live.com/v1/users/ME/drafts",
+            ),
+        ] {
+            let e = c.request(method, url, None, &[]).await.unwrap_err();
+            assert!(matches!(e, Error::NotForPersonal), "{url}: {e}");
+        }
+        // The same paths are the work account's to use, and the other Teams free calls stay.
+        let u = |s: &str| Url::parse(s).unwrap();
+        assert!(!unsupported_for_personal(&u(
+            "https://emea.ng.msg.teams.microsoft.com/v1/users/ME/drafts"
+        )));
+        assert!(!unsupported_for_personal(&u(
+            "https://msgapi.teams.live.com/v1/users/ME/conversations"
+        )));
     }
 
     #[tokio::test]
