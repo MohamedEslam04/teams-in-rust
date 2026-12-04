@@ -114,6 +114,37 @@ fn log_of(log: &Rc<RefCell<Vec<(String, String)>>>) -> Vec<String> {
         .collect()
 }
 
+/// The pickers' own helpers (people lists, days, clock texts); the app wires them at start-up.
+fn with_pickers(app: &AppWindow) {
+    crate::ui::pickers::wire(app);
+}
+
+/// Clicks the text box with this label, types into it and presses Enter (which takes the text).
+fn type_into(app: &AppWindow, label: &str, text: &str) {
+    // A list that just closed (the one under the field above) is gone from the tree first.
+    let settle = || {
+        for _ in 0..3 {
+            testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+        }
+    };
+    settle();
+    let input = ElementHandle::find_by_accessible_label(app, label)
+        .find(|e| e.accessible_role() == Some(testing::AccessibleRole::TextInput))
+        .unwrap_or_else(|| panic!("no text box labelled {label}"));
+    click(&input);
+    let press = |text: slint::SharedString| {
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+    };
+    for ch in text.chars() {
+        press(ch.to_string().into());
+    }
+    press(slint::platform::Key::Return.into());
+    settle();
+}
+
 fn invitation(response: &str) -> Event {
     ev(
         "Invite",

@@ -57,6 +57,26 @@ export component OneDriveView inherits Rectangle {
         DriveStore.prompt-text2 = "https://";
         DriveStore.dialog = "prompt";
     }
+    // The name (and address) of the prompt are checked here, under their boxes; the dialog closes
+    // only when they can be sent.
+    property <string> name-error;
+    property <string> url-error;
+    function submit-prompt() {
+        root.name-error = DriveStore.check-name(DriveStore.prompt-text) == "empty" ? @tr("Type a name.")
+            : DriveStore.check-name(DriveStore.prompt-text) == "chars" ? @tr("A name can't have any of these: \" * : < > ? / \\ |")
+            : DriveStore.check-name(DriveStore.prompt-text) == "ends" ? @tr("A name can't end with a space or a dot.")
+            : DriveStore.check-name(DriveStore.prompt-text) == "reserved" ? @tr("OneDrive keeps this name for itself. Pick another.")
+            : "";
+        root.url-error = DriveStore.prompt-kind != "new-link" ? ""
+            : DriveStore.check-url(DriveStore.prompt-text2) == "empty" ? @tr("Paste or type the web address.")
+            : DriveStore.check-url(DriveStore.prompt-text2) == "bad" ? @tr("This is not a web address. It looks like https://contoso.com/page.")
+            : "";
+        if root.name-error != "" || root.url-error != "" {
+            return;
+        }
+        DriveStore.dialog = "";
+        DriveStore.command(DriveStore.prompt-kind, DriveStore.prompt-kind == "new-link" ? DriveStore.prompt-text + "\n" + DriveStore.fix-url(DriveStore.prompt-text2) : DriveStore.prompt-text);
+    }
     function close-dialog() {
         DriveStore.dialog = "";
         DriveStore.command("dialog-close", "");
@@ -75,7 +95,7 @@ export component OneDriveView inherits Rectangle {
                 alignment: start;
                 Rectangle {
                     height: 40px;
-                    if !root.narrow: Text { x: 6px; text: "OneDrive"; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                    if !root.narrow: Text { x: 6px; text: @tr("OneDrive"); color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
                 }
                 for n in [
                     {key: "home", label: @tr("Home"), icon: @image-url("../icons/home.svg")},
@@ -487,14 +507,16 @@ export component OneDriveView inherits Rectangle {
             title: DriveStore.prompt-title;
             x: (parent.width - self.width) / 2;
             y: max(8px, (parent.height - self.height) / 2 - 60px);
-            height: DriveStore.prompt-kind == "new-link" ? 214px : 164px;
+            height: (DriveStore.prompt-kind == "new-link" ? 252px : 200px) + (root.name-error != "" ? 20px : 0px) + (root.url-error != "" ? 20px : 0px);
             close => { root.close-dialog(); }
+            Text { text: DriveStore.prompt-kind == "new-link" ? @tr("Name") : (DriveStore.prompt-kind == "new-folder" ? @tr("Folder name") : @tr("New name")); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
             Rectangle {
                 height: 34px;
                 border-radius: 4px;
                 background: Theme.panel;
                 border-width: 1px;
-                border-color: name-input.has-focus ? Theme.accent : Theme.border;
+                border-color: root.name-error != "" ? Theme.danger : (name-input.has-focus ? Theme.accent : Theme.border);
+                clip: true;
                 name-input := TextInput {
                     x: 10px;
                     width: parent.width - 20px;
@@ -503,23 +525,30 @@ export component OneDriveView inherits Rectangle {
                     font-size: 13px * Theme.font-scale;
                     single-line: true;
                     vertical-alignment: center;
+                    horizontal-alignment: Theme.start-align;
                     accessible-role: text-input;
-                    accessible-label: @tr("Name");
+                    accessible-label: DriveStore.prompt-kind == "new-folder" ? @tr("Folder name") : @tr("Name");
                     init => { self.focus(); self.select-all(); }
+                    edited => { root.name-error = ""; }
                     accepted => {
-                        if DriveStore.prompt-kind != "new-link" {
-                            DriveStore.dialog = "";
-                            DriveStore.command(DriveStore.prompt-kind, self.text);
+                        if DriveStore.prompt-kind == "new-link" {
+                            address-input.focus();
+                        } else {
+                            root.submit-prompt();
                         }
                     }
                 }
             }
-            if DriveStore.prompt-kind == "new-link": Rectangle {
-                height: 34px;
+            if root.name-error != "": Text { text: root.name-error; color: Theme.danger-text; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; overflow: elide; accessible-role: text; }
+            Text { visible: DriveStore.prompt-kind == "new-link"; height: DriveStore.prompt-kind == "new-link" ? self.preferred-height : 0px; text: @tr("Web address"); color: Theme.fg-muted; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; }
+            Rectangle {
+                visible: DriveStore.prompt-kind == "new-link";
+                height: DriveStore.prompt-kind == "new-link" ? 34px : 0px;
                 border-radius: 4px;
                 background: Theme.panel;
                 border-width: 1px;
-                border-color: address-input.has-focus ? Theme.accent : Theme.border;
+                border-color: root.url-error != "" ? Theme.danger : (address-input.has-focus ? Theme.accent : Theme.border);
+                clip: true;
                 address-input := TextInput {
                     x: 10px;
                     width: parent.width - 20px;
@@ -530,26 +559,27 @@ export component OneDriveView inherits Rectangle {
                     vertical-alignment: center;
                     accessible-role: text-input;
                     accessible-label: @tr("Web address");
-                    accepted => {
-                        DriveStore.dialog = "";
-                        DriveStore.command("new-link", DriveStore.prompt-text + "\n" + self.text);
-                    }
+                    edited => { root.url-error = ""; }
+                    accepted => { root.submit-prompt(); }
+                }
+                if DriveStore.prompt-text2 == "": Text {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    text: "https://";
+                    color: Theme.fg-subtle;
+                    font-size: 13px * Theme.font-scale;
+                    vertical-alignment: center;
+                    accessible-role: none;
                 }
             }
+            if root.url-error != "": Text { text: root.url-error; color: Theme.danger-text; font-size: 12px * Theme.font-scale; horizontal-alignment: Theme.start-align; overflow: elide; accessible-role: text; }
             HorizontalLayout {
                 height: 34px;
                 spacing: 8px;
-                alignment: end;
+                alignment: Theme.rtl ? LayoutAlignment.start : LayoutAlignment.end;
+                if Theme.rtl: Button { variant: ButtonVariant.flat; label: @tr("OK"); primary: true; clicked => { root.submit-prompt(); } }
                 Button { variant: ButtonVariant.flat; label: @tr("Cancel"); clicked => { root.close-dialog(); } }
-                Button { variant: ButtonVariant.flat;
-                    label: @tr("OK");
-                    primary: true;
-                    enabled: DriveStore.prompt-text != "" && (DriveStore.prompt-kind != "new-link" || DriveStore.prompt-text2 != "");
-                    clicked => {
-                        DriveStore.dialog = "";
-                        DriveStore.command(DriveStore.prompt-kind, DriveStore.prompt-kind == "new-link" ? DriveStore.prompt-text + "\n" + DriveStore.prompt-text2 : DriveStore.prompt-text);
-                    }
-                }
+                if !Theme.rtl: Button { variant: ButtonVariant.flat; label: @tr("OK"); primary: true; clicked => { root.submit-prompt(); } }
             }
         }
         if DriveStore.dialog == "confirm": DialogFrame {
@@ -558,7 +588,7 @@ export component OneDriveView inherits Rectangle {
             y: max(8px, (parent.height - self.height) / 2 - 60px);
             height: 150px;
             close => { root.close-dialog(); }
-            Text { text: DriveStore.sel-count == 1 ? @tr("This removes 1 item for good. You cannot get them back.") : @tr("This removes {} items for good. You cannot get them back.", DriveStore.sel-count); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+            Text { text: DriveStore.sel-count == 1 ? @tr("This removes 1 item for good. You cannot get it back.") : @tr("This removes {} items for good. You cannot get them back.", DriveStore.sel-count); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
             HorizontalLayout {
                 height: 34px;
                 spacing: 8px;
@@ -610,7 +640,7 @@ export component OneDriveView inherits Rectangle {
                         height: 44px;
                         accessible-role: list-item;
                         accessible-label: @tr("Version {}", v.id);
-                        accessible-description: v.when + ", " + v.by + ", " + v.size;
+                        accessible-description: @tr("{}, {}, {}", v.when, v.by, v.size);
                         HorizontalLayout {
                             padding-left: 6px;
                             spacing: 10px;

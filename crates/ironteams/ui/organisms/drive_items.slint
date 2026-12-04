@@ -23,7 +23,7 @@ export component DriveListRow inherits Rectangle {
     accessible-role: list-item;
     accessible-label: root.r.header ? @tr("Group {}", root.r.name) : root.r.name;
     accessible-item-selected: root.r.selected;
-    accessible-description: root.r.header ? "" : (root.r.is-folder ? @tr("Folder") + ", " : "") + root.r.modified + ", " + root.r.modified-by + ", " + root.r.size;
+    accessible-description: root.r.header ? "" : (root.r.is-folder ? @tr("Folder, {}, {}, {}", root.r.modified, root.r.modified-by, root.r.size) : @tr("{}, {}, {}", root.r.modified, root.r.modified-by, root.r.size));
     if root.r.header: Text {
         x: 14px;
         text: root.r.name;

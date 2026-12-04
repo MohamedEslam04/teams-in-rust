@@ -450,31 +450,35 @@ fn a_status_ends_after_the_chosen_duration_and_a_bad_custom_time_is_refused() {
     let ms = teams_proto::time::parse_iso_ms(&until).unwrap();
     assert!((ms - (teams_proto::time::now_ms() + 3_600_000)).abs() < 60_000);
 
-    // A custom time in the past is refused with words and nothing is sent.
+    // Custom: the day starts as today and the time is typed or picked, never written in a format.
+    // A time that has passed is refused under the time box and nothing is sent.
     press(app, "Profile menu");
     press(app, "Set status");
     press(app, "Duration");
     press(app, "Reset status after: Custom");
-    control(app, "Reset at").set_accessible_value("2000-01-01 10:00");
+    type_status_time(app, "00:00");
     press(app, "Busy");
     assert!(rx.try_recv().is_err());
+    settle_tree();
     assert!(
-        store(app).get_notice().contains("future"),
-        "{}",
-        store(app).get_notice()
+        ElementHandle::find_by_accessible_label(app, "Pick a time in the future.")
+            .next()
+            .is_some(),
+        "the box says why"
     );
-    // A time ahead goes out as a UTC time (the flyouts stayed open after the refusal).
-    control(app, "Reset at").set_accessible_value("2099-12-31 17:30");
+    // A time ahead goes out as a UTC time (the flyouts stayed open after the refusal): the last
+    // minute of today, unless the test runs at that very minute.
+    type_status_time(app, "23:59");
     press(app, "Do not disturb");
     let Ok(Cmd::Settings(SettingsCmd::SetStatus(status, Some(until)))) = rx.try_recv() else {
         panic!("a custom end");
     };
     assert_eq!(status, "DoNotDisturb");
+    let ms = teams_proto::time::parse_iso_ms(&until).unwrap();
+    let now = teams_proto::time::now_ms();
     assert!(
-        ["2099-12-30T", "2099-12-31T", "2100-01-01T"]
-            .iter()
-            .any(|d| until.starts_with(d)),
-        "{until}"
+        ms > now && ms <= now + 26 * 3_600_000,
+        "{until} is later today"
     );
     assert!(until.ends_with('Z'));
 
@@ -486,6 +490,16 @@ fn a_status_ends_after_the_chosen_duration_and_a_bad_custom_time_is_refused() {
         rx.try_recv(),
         Ok(Cmd::Settings(SettingsCmd::SetStatus(s, None))) if s.is_empty()
     ));
+}
+
+/// Types a time into the time box of the status flyout's custom end and presses Enter, which
+/// takes it (the day box beside it starts as today).
+fn type_status_time(app: &AppWindow, time: &str) {
+    let input = control(app, "Reset status at: time");
+    click(&input);
+    input.set_accessible_value(time);
+    enter(app);
+    settle_tree();
 }
 
 fn settle_tree() {
@@ -1037,19 +1051,38 @@ fn pausing_notifications_takes_a_duration_instead_of_a_plain_switch() {
         "8:00 in the morning"
     );
 
-    // Custom: a box and a button; a time in the past is refused.
+    // Custom: a day from the calendar (today to start with) and a time; nothing is typed in a
+    // format. A time that is not a time is refused under the field and nothing is sent.
     press(app, "Pause notifications: Custom");
-    control(app, "Pause until").set_accessible_value("2000-01-01 10:00");
     let before = store(app).get_dry_runs().row_count();
+    let time = control(app, "Pause until: time");
+    click(&time);
+    time.set_accessible_value("late");
     press(app, "Pause notifications until then");
     assert_eq!(store(app).get_dry_runs().row_count(), before);
-    assert!(store(app).get_notice().contains("future"));
-    control(app, "Pause until").set_accessible_value("2099-12-31 17:30");
-    press(app, "Pause notifications until then");
     assert!(
-        newest().contains("2099-12-3") || newest().contains("2100-01-01"),
-        "{}",
-        newest()
+        ElementHandle::find_by_accessible_label(app, "Not a time. Try 9:30 AM or 21:30.")
+            .next()
+            .is_some(),
+        "the field says why"
+    );
+    // The last minute of today is in the future (unless the test runs at that very minute).
+    time.set_accessible_value("23:59");
+    press(app, "Pause notifications until then");
+    let until = pause_time(&newest());
+    assert!(until > now, "{}", newest());
+    // A time that has passed today is refused by the engine under the field, not at the page's
+    // bottom (a pause that was sent closed the custom box, so it is opened again).
+    press(app, "Pause notifications: Custom");
+    let time = control(app, "Pause until: time");
+    click(&time);
+    time.set_accessible_value("00:00");
+    press(app, "Pause notifications until then");
+    settle_tree();
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Pick a time in the future.")
+            .next()
+            .is_some()
     );
 
     // Off ends the pause: the request has no pause time.

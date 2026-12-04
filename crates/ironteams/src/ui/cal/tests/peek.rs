@@ -102,6 +102,7 @@ fn cancel_forward_and_delete_ask_first_and_send_what_was_typed() {
             "attendees": [{"emailAddress": {"name": "Bob", "address": "bob@contoso.com"}, "type": "required", "status": {"response": "none"}}]}),
     );
     let app = app(View::WorkWeek, std::slice::from_ref(&mine));
+    with_pickers(&app);
     let log = commands(&app);
     let store = app.global::<CalStore>();
     show_peek(&app, &mine);
@@ -125,6 +126,11 @@ fn cancel_forward_and_delete_ask_first_and_send_what_was_typed() {
     click(&button(&app, "…"));
     click(&button(&app, "Forward"));
     assert_eq!(store.get_prompt_kind(), "forward");
+    // The people are picked, not typed into a box: with nobody picked nothing is sent and the
+    // dialog says so under the picker.
+    click(&button(&app, "Forward"));
+    assert_eq!(store.get_prompt_error(), "Pick at least one person.");
+    assert_eq!(log_of(&log).len(), 1, "nothing is sent without a person");
     store.set_prompt_text1("a@x.com, b@x.com".into());
     store.set_prompt_text2("Please join".into());
     click(&button(&app, "Forward"));
@@ -192,15 +198,35 @@ fn show_as_and_category_are_changed_from_the_peek() {
 fn proposing_a_new_time_asks_for_the_times_and_whether_to_decline() {
     let e = invitation("notResponded");
     let app = app(View::WorkWeek, std::slice::from_ref(&e));
+    with_pickers(&app);
     let log = commands(&app);
     let store = app.global::<CalStore>();
     show_peek(&app, &e);
     click(&button(&app, "Propose new time"));
     assert_eq!(store.get_prompt_kind(), "propose");
-    store.set_prompt_text1("2026-11-19 14:00".into());
-    store.set_prompt_text2("15:00".into());
+
+    // The day and the times are picked, not typed in a fixed format: with no time picked yet
+    // nothing is sent and the dialog says so.
     click(&button(&app, "Send proposal"));
-    assert_eq!(log_of(&log), ["propose 2026-11-19 14:00|15:00|0"]);
+    assert_eq!(store.get_prompt_error(), "Pick the new day and start time.");
+    assert!(log.borrow().is_empty());
+
+    // The day after today (the day starts as today), then a start and an end.
+    let picks = app.global::<crate::DatePick>();
+    let day = picks.invoke_add_days(picks.invoke_today(), 1);
+    ElementHandle::find_by_accessible_label(&app, "Day after")
+        .next()
+        .expect("the day field's next-day button")
+        .invoke_accessible_default_action();
+    type_into(&app, "New start: time", "14:00");
+    type_into(&app, "New end: time", "15:00");
+    let (start, end) = (
+        picks.invoke_time_label(14 * 60),
+        picks.invoke_time_label(15 * 60),
+    );
+    click(&button(&app, "Send proposal"));
+    assert_eq!(store.get_prompt_error(), "");
+    assert_eq!(log_of(&log), [format!("propose {day} {start}|{end}|0")]);
 }
 
 #[test]

@@ -43,6 +43,23 @@ pub fn set_from(prefs: &GeneralPrefs) {
     set_time_zone(prefs.time_zone.as_deref());
 }
 
+/// The IANA names of the zones a person can pick (regions with cities: `Africa/Cairo`), for the
+/// time zone picker of Settings.
+pub fn zone_names() -> impl Iterator<Item = &'static str> {
+    chrono_tz::TZ_VARIANTS
+        .iter()
+        .map(|z| z.name())
+        .filter(|n| n.contains('/') && !n.starts_with("Etc/") && !n.starts_with("SystemV/"))
+}
+
+/// The offset from UTC of `zone` at `ms`, in minutes.
+pub fn zone_offset_min(zone: Tz, ms: i64) -> i32 {
+    use chrono::Offset;
+    zone.timestamp_millis_opt(ms)
+        .single()
+        .map_or(0, |t| t.offset().fix().local_minus_utc() / 60)
+}
+
 /// The chosen time zone, none when following the system.
 pub fn time_zone() -> Option<Tz> {
     *ZONE.read().unwrap_or_else(|e| e.into_inner())

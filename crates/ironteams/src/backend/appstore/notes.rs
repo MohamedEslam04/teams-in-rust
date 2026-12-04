@@ -227,13 +227,19 @@ impl Lists {
     }
 }
 
-/// How a dialog field is labelled: the column name, with the format a typed value needs.
+/// How a dialog field is labelled: the column name. The control says the rest (a Yes / No
+/// choice, a calendar, a number box), so nothing has to be typed in a format.
 fn column_label(c: &Column) -> String {
+    c.display_name.clone()
+}
+
+/// The control a column's field gets in the dialog (`FormData::kinds`).
+fn column_kind(c: &Column) -> &'static str {
     match c.kind.as_str() {
-        "boolean" => format!("{} (yes or no)", c.display_name),
-        "dateTime" => format!("{} (2026-11-25)", c.display_name),
-        "number" => format!("{} (a number)", c.display_name),
-        _ => c.display_name.clone(),
+        "boolean" => "boolean",
+        "dateTime" => "dateTime",
+        "number" | "currency" => "number",
+        _ => "text",
     }
 }
 
@@ -600,14 +606,16 @@ impl Engine {
                 None
             } else {
                 let existing = item.and_then(|id| l.items.iter().find(|i| i.id == id));
-                let fields: Vec<(String, String)> = l
-                    .form_columns()
-                    .into_iter()
+                let columns = l.form_columns();
+                let fields: Vec<(String, String)> = columns
+                    .iter()
                     .map(|c| {
                         let text = existing.map(|i| column_text(c, i)).unwrap_or_default();
                         (column_label(c), text)
                     })
                     .collect();
+                let kinds: Vec<String> =
+                    columns.iter().map(|c| column_kind(c).to_owned()).collect();
                 let title = l
                     .lists
                     .iter()
@@ -625,6 +633,7 @@ impl Engine {
                     form::confirm(format!("New item in {title}"), String::new(), "Add", false)
                 };
                 spec.fields = fields;
+                spec.kinds = kinds;
                 Some(spec)
             }
         };

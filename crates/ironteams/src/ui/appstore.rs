@@ -260,6 +260,10 @@ fn set_form(w: &AppWindow, d: FormData) {
     s.set_form_label1(field(0).0.into());
     s.set_form_label2(field(1).0.into());
     s.set_form_label3(field(2).0.into());
+    let kind = |i: usize| d.kinds.get(i).cloned().unwrap_or_else(|| "text".into());
+    s.set_form_kind1(kind(0).into());
+    s.set_form_kind2(kind(1).into());
+    s.set_form_kind3(kind(2).into());
     // A refresh (a choice picked, an error shown) must keep what the user typed.
     if d.fresh {
         s.set_form_text1(field(0).1.into());

@@ -599,3 +599,14 @@ mod tests {
         assert_eq!(color_for("a"), color_for("a"));
     }
 }
+
+/// One suggestion of a shared people picker (`PersonPicker`): the person's MRI, name, email and
+/// the second line (job title, else email).
+#[derive(Clone, Default)]
+pub struct PickData {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+    pub detail: String,
+    pub avatar: Option<Pixels>,
+}

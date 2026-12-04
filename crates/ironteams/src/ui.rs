@@ -57,6 +57,7 @@ pub(crate) mod motion;
 mod ongoing_call;
 mod palette;
 mod people;
+pub(crate) mod pickers;
 pub(crate) mod popout;
 mod remind;
 pub(crate) mod row_fingerprint;
@@ -705,6 +706,8 @@ pub fn install_local(window: &AppWindow) {
     find::wire(window);
     message_toast::install_local(window);
     crate::msg_select::wire(window);
+    pickers::wire(window);
+    drive::wire_checks(window);
     window.set_picker_items(picker_model("", window.get_skin_tone()));
     let weak = window.as_weak();
     window.on_picker_search(move |q| {

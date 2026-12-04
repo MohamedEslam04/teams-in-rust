@@ -1003,6 +1003,7 @@ fn main() -> anyhow::Result<()> {
             }
         });
     }
+    ui::pickers::install(&window, tx.clone());
     {
         let tx = tx.clone();
         window.global::<PeopleStore>().on_command(move |name, arg| {

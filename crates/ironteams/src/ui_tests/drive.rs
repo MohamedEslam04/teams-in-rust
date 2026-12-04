@@ -808,8 +808,12 @@ fn the_new_menu_offers_visio_notebook_forms_and_link() {
     assert_eq!(d.store().get_prompt_kind(), "new-link");
     assert!(d.has_label("Web address"));
     type_text(&d.h.app, "Wiki");
-    d.click_label("Web address");
-    // The address starts as "https://".
+    // The name box has the focus when the dialog opens; the address box is clicked (the caption
+    // over it has the same label). The address starts as "https://".
+    ElementHandle::find_by_accessible_label(&d.h.app, "Web address")
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::TextInput))
+        .expect("the address box")
+        .mock_single_click(PointerEventButton::Left);
     type_text(&d.h.app, "wiki.example/home");
     d.click_label("OK");
     assert!(

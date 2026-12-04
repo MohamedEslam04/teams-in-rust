@@ -11,6 +11,8 @@ pub enum PeopleCmd {
     NewChatOpen,
     NewChatClose,
     NewChatQuery(String),
+    /// A shared people picker searched (`PersonPicker`): `box\u{1f}text`.
+    PickQuery(String),
     NewChatAdd(String),
     NewChatRemove(String),
     NewChatName(String),
@@ -65,6 +67,7 @@ impl PeopleCmd {
             "new-chat-open" => PeopleCmd::NewChatOpen,
             "new-chat-close" => PeopleCmd::NewChatClose,
             "new-chat-query" => PeopleCmd::NewChatQuery(a),
+            "pick-query" => PeopleCmd::PickQuery(a),
             "new-chat-add" => PeopleCmd::NewChatAdd(a),
             "new-chat-remove" => PeopleCmd::NewChatRemove(a),
             "new-chat-name" => PeopleCmd::NewChatName(a),

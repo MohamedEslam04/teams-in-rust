@@ -18,7 +18,7 @@ export component DriveFilePicker inherits Rectangle {
     in property <[string]> crumbs;
     in property <bool> loading;
     in property <bool> can-choose;
-    in property <string> choose-label: "Select";
+    in property <string> choose-label: @tr("Select");
     callback open(string);
     callback crumb(int);
     callback pick(string);
@@ -43,7 +43,7 @@ export component DriveFilePicker inherits Rectangle {
                     border-radius: 4px;
                     background: pt.has-hover && i < root.crumbs.length - 1 ? Theme.surface-hover : transparent;
                     accessible-role: button;
-                    accessible-label: "Picker location " + c;
+                    accessible-label: @tr("Picker location {}", c);
                     pc := Text { x: 6px; text: c; color: i == root.crumbs.length - 1 ? Theme.fg : Theme.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
                     pt := TouchArea { enabled: i < root.crumbs.length - 1; mouse-cursor: pointer; clicked => { root.crumb(i); } }
                 }
@@ -59,7 +59,7 @@ export component DriveFilePicker inherits Rectangle {
                     height: 34px;
                     background: r.selected ? Theme.selected : (pr.has-hover ? Theme.surface-hover : transparent);
                     accessible-role: list-item;
-                    accessible-label: (r.is-folder ? "Folder " : "File ") + r.name;
+                    accessible-label: r.is-folder ? @tr("Folder {}", r.name) : @tr("File {}", r.name);
                     accessible-item-selected: r.selected;
                     HorizontalLayout {
                         padding-left: 10px;
@@ -75,14 +75,14 @@ export component DriveFilePicker inherits Rectangle {
                     }
                 }
             }
-            if root.loading: SkeletonList { count: 6; avatar: 22px; row-height: 34px; label: "Loading..."; }
-            if !root.loading && root.rows.length == 0: Text { text: "Nothing here"; color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+            if root.loading: SkeletonList { count: 6; avatar: 22px; row-height: 34px; label: @tr("Loading..."); }
+            if !root.loading && root.rows.length == 0: Text { text: @tr("Nothing here"); color: Theme.fg-subtle; font-size: 13px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
         }
         HorizontalLayout {
             height: 34px;
             spacing: 8px;
             alignment: end;
-            Button { variant: ButtonVariant.flat; label: "Cancel"; clicked => { root.cancel(); } }
+            Button { variant: ButtonVariant.flat; label: @tr("Cancel"); clicked => { root.cancel(); } }
             Button { variant: ButtonVariant.flat; label: root.choose-label; primary: true; enabled: root.can-choose; clicked => { root.choose(); } }
         }
     }

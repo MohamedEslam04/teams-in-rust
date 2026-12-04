@@ -18,12 +18,12 @@ use super::*;
 use crate::backend::{Ctx, DEFAULT_PREFS, build};
 use crate::ui::settings::install;
 use crate::{
-    ActivityRow, AppCard, AppsStore, CalStore, CallAbsent, CallCaption, CallChatStore, CallFound,
-    CallHealthRow, CallHealthStore, CallHistoryItem, CallPerson, CallStore, CallsPageStore,
-    ChannelRow, ChannelStore, ChatHeaderStore, ChatRow, DirectCallStore, DriveRow, DriveStore,
-    MeetingAppRow, MeetingAppsStore, MeetingOptionsStore, MessageToastStore, PaletteStore,
-    PeopleStore, PersonItem, PostItem, SettingsStore, TeamRow, ToastCard, TopBarStore,
-    VideoFxStore,
+    ActivityRow, AppCard, AppsStore, CalForm, CalStore, CallAbsent, CallCaption, CallChatStore,
+    CallFound, CallHealthRow, CallHealthStore, CallHistoryItem, CallPerson, CallStore,
+    CallsPageStore, ChannelRow, ChannelStore, ChatHeaderStore, ChatRow, DirectCallStore, DriveRow,
+    DriveStore, MeetingAppRow, MeetingAppsStore, MeetingOptionsStore, MessageToastStore,
+    PaletteStore, PeopleStore, PersonItem, PostItem, SettingsStore, TeamRow, ToastCard,
+    TopBarStore, VideoFxStore,
 };
 use serde_json::json;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -582,6 +582,9 @@ fn reset(app: &AppWindow) {
     app.global::<MessageToastStore>()
         .set_toasts(ModelRc::default());
     app.global::<CalStore>().invoke_close_all();
+    app.global::<CalForm>().set_open(false);
+    app.global::<DriveStore>().set_dialog("".into());
+    app.global::<AppsStore>().set_form_title("".into());
     app.set_menu_open(false);
     app.set_forward_open(false);
     app.set_shortcuts_open(false);
@@ -940,6 +943,85 @@ fn scenes() -> Vec<Scene> {
                 "".into(),
                 "Start meeting".into(),
             );
+        }),
+        // Area C: the forms with the shared pickers, and a refusal shown where it belongs.
+        scene("dlg-event-form", true, |s| {
+            calendar(s.app, ::calendar::View::Day(1));
+            let f = s.app.global::<CalForm>();
+            f.set_heading("New event".into());
+            f.set_subject(LONG_MEETING.into());
+            f.set_required(
+                format!(
+                    "Ada Lovelace <ada@contoso.com>, {LONG_NAME} <{LONG_EMAIL}>, sara@contoso.com"
+                )
+                .into(),
+            );
+            f.set_start_date("2026-11-18".into());
+            f.set_start_time("9:30 AM".into());
+            f.set_end_date("2026-11-18".into());
+            f.set_end_time("9:00 AM".into());
+            f.set_error("The end is before the start".into());
+            f.set_error_field("end-before".into());
+            f.set_open(true);
+        }),
+        scene("dlg-calendar-forward", true, |s| {
+            calendar(s.app, ::calendar::View::Day(1));
+            let c = s.app.global::<CalStore>();
+            c.invoke_ask(
+                "forward".into(),
+                "Forward".into(),
+                "Send this event to people who are not invited yet.".into(),
+                "To".into(),
+                "Message (optional)".into(),
+                "".into(),
+                "Forward".into(),
+            );
+            c.set_prompt_text1(
+                format!("Ada Lovelace <ada@contoso.com>, {AR_NAME} <m@contoso.com>").into(),
+            );
+        }),
+        scene("dlg-calendar-propose", true, |s| {
+            calendar(s.app, ::calendar::View::Day(1));
+            s.app.global::<CalStore>().invoke_ask(
+                "propose".into(),
+                "Propose a new time".into(),
+                "Suggest another time to Ada Lovelace.".into(),
+                "New start".into(),
+                "New end".into(),
+                "Decline the meeting instead of tentative".into(),
+                "Send proposal".into(),
+            );
+        }),
+        scene("dlg-onedrive-new-link", true, |s| {
+            s.app.set_view("onedrive".into());
+            let d = s.app.global::<DriveStore>();
+            d.set_prompt_kind("new-link".into());
+            d.set_prompt_title("New link".into());
+            d.set_prompt_text("Plan?".into());
+            d.set_prompt_text2("not a link".into());
+            d.set_dialog("prompt".into());
+            warm_settle(s);
+            // OK shows why the dialog stays open.
+            if let Some(ok) = ElementHandle::find_by_accessible_label(s.app, "OK").find(|e| {
+                e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button)
+            }) {
+                ok.invoke_accessible_default_action();
+            }
+        }),
+        scene("dlg-lists-item", true, |s| {
+            let a = s.app.global::<AppsStore>();
+            a.set_form_body("".into());
+            a.set_form_label1("Title".into());
+            a.set_form_kind1("text".into());
+            a.set_form_text1(LONG_MEETING.into());
+            a.set_form_label2("Done".into());
+            a.set_form_kind2("boolean".into());
+            a.set_form_text2("yes".into());
+            a.set_form_label3("Due".into());
+            a.set_form_kind3("dateTime".into());
+            a.set_form_text3("2026-11-25".into());
+            a.set_form_confirm("Add".into());
+            a.set_form_title("New item in Launch tasks".into());
         }),
         scene("dlg-message-toasts", true, |s| {
             open_chat(s.app);

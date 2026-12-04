@@ -47,8 +47,16 @@ export global SettingsStore {
     in-out property <string> target;
     in-out property <length> target-y: -1px;
     in-out property <[SFind]> found;
-    // A short message at the bottom of the page (saved, dry run, errors).
+    // A short message at the bottom of the page (saved, dry run).
     in-out property <string> notice;
+    // A refusal that belongs to one box (a call target that matched several people, a time that
+    // is not a time): which box (`field-error-key`) and why. The box shows it under itself.
+    in-out property <string> field-error-key;
+    in-out property <string> field-error;
+    // Time zones for the picker of General: the matches of a search (v: the IANA name, l:
+    // "(UTC+02:00) Cairo, Africa"), and how a saved name reads (src/ui/pickers.rs).
+    pure callback zone-matches(string) -> [SOption];
+    pure callback zone-label(string) -> string;
     // Teams writes that were only planned, newest first (`METHOD url` and the body).
     in-out property <[string]> dry-runs;
 
