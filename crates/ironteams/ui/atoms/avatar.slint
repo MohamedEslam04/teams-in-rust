@@ -2,6 +2,7 @@
 import { Fixed } from "../tokens/fixed.slint";
 import { AvatarTile, Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
+import { Motion } from "../tokens/motion.slint";
 import { Icon } from "widgets.slint";
 
 // Teams availability as a small dot: green, red, amber, or a grey ring for Offline (and an
@@ -21,6 +22,9 @@ export component PresenceDot inherits Rectangle {
         : (p == "Busy" || p == "BusyIdle" || p == "DoNotDisturb") ? root.c.presence-busy
         : (p == "BeRightBack" || p == "Away") ? root.c.presence-away
         : root.c.surface;
+    // A change of availability eases (200 ms). A row of a scrolling list that is given another
+    // person takes the colour at once, so scrolling animates nothing.
+    animate background { duration: Motion.scrolling ? 0ms : Motion.normal; }
     accessible-role: image;
     accessible-label: @tr("Presence");
     accessible-value: root.presence;

@@ -1,6 +1,6 @@
 //! Motion and loading polish through the testing backend: the typing indicator (text, visibility
 //! and expiry), the dots on a chat row, the shimmer skeletons that go when the content is there,
-//! Sending to Sent under my message, and Reduce motion switching the animations off.
+//! Sending to Sent under my message, and Settings > Accessibility > Animations switching them off.
 
 use super::*;
 use crate::backend::typing::Typing;
@@ -199,10 +199,18 @@ fn reduce_motion_turns_every_timing_off() {
     assert!(m.get_quick() > 0 && m.get_fast() > 0 && m.get_normal() > 0);
     assert!(m.get_pop_from() < 1.0, "menus grow from 0.97");
 
+    assert!(m.get_enter() > 0 && m.get_emphasis() > 0);
+    assert!(m.get_rise() > 0.0, "views and cards rise into place");
+    assert!(m.get_press() < 1.0 && m.get_pop_small() < 1.0);
+
     app.global::<Theme>().set_reduced_motion(true);
     assert!(!m.get_running());
     assert_eq!((m.get_quick(), m.get_fast(), m.get_normal()), (0, 0, 0));
+    assert_eq!((m.get_enter(), m.get_emphasis()), (0, 0));
     assert_eq!(m.get_pop_from(), 1.0, "no growing");
+    assert_eq!(m.get_pop_small(), 1.0, "no growing");
+    assert_eq!(m.get_press(), 1.0, "a press does not shrink a button");
+    assert_eq!(m.get_rise(), 0.0, "nothing rises");
 
     // The indicator is there at once, with no fade.
     crate::ui::motion::set_typing(&app, &["Mia".to_string()], &[]);
@@ -218,4 +226,43 @@ fn with_animations_on_the_indicator_starts_hidden_and_grows() {
     pass(200);
     let end = indicator(&app).size().height;
     assert!(start < end, "it grew from {start} to {end}");
+}
+
+/// Settings > Accessibility > Animations is the saved "Reduce motion" turned around: On is
+/// reduced motion "off", Off is "on", Follow the system stays "auto". The choice reaches `Theme`
+/// and `Motion` at once.
+#[test]
+fn the_animations_setting_maps_onto_reduced_motion() {
+    use super::settings::{Home, checked, control, open_page, store, window};
+    let ui = window(Home::new("animations"));
+    let app = &ui.app;
+    open_page(app, "accessibility");
+    let m = app.global::<Motion>();
+    let theme = app.global::<Theme>();
+    assert_eq!(store(app).get_reduced_motion().as_str(), "auto");
+    assert!(checked(app, "Animations: Follow the system"));
+    assert!(m.get_running(), "the system did not ask for less motion");
+
+    control(app, "Animations: Off").invoke_accessible_default_action();
+    assert_eq!(store(app).get_reduced_motion().as_str(), "on");
+    assert!(theme.get_reduced_motion());
+    assert!(!m.get_running());
+    assert_eq!(m.get_enter(), 0);
+    assert!(checked(app, "Animations: Off"));
+    assert!(!checked(app, "Animations: On"));
+    assert!(
+        store(app).get_a11y_shown().contains("animations off"),
+        "{}",
+        store(app).get_a11y_shown()
+    );
+
+    control(app, "Animations: On").invoke_accessible_default_action();
+    assert_eq!(store(app).get_reduced_motion().as_str(), "off");
+    assert!(!theme.get_reduced_motion());
+    assert!(m.get_running());
+    assert!(checked(app, "Animations: On"));
+
+    control(app, "Animations: Follow the system").invoke_accessible_default_action();
+    assert_eq!(store(app).get_reduced_motion().as_str(), "auto");
+    assert!(!theme.get_reduced_motion());
 }

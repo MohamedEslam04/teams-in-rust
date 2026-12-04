@@ -8,6 +8,7 @@
 import { Fixed } from "../tokens/fixed.slint";
 import { Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
+import { Motion, PopIn } from "../tokens/motion.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
 import { Icon } from "widgets.slint";
 
@@ -38,12 +39,17 @@ export component CheckBox inherits Rectangle {
     background: root.round ? (root.checked ? Fixed.badge-ok-bg : transparent)
         : root.checked ? root.c.accent-strong
         : root.drive ? root.c.panel : transparent;
+    // The box fills (150 ms) and its mark pops in, so a tick reads as done.
+    animate background, border-color { duration: Motion.fast; }
     accessible-role: checkbox;
     accessible-label: root.label;
     accessible-checkable: root.variant == CheckBoxVariant.square;
     accessible-checked: root.checked;
     accessible-action-default => { root.toggled(!root.checked); }
-    if root.variant == CheckBoxVariant.square && root.checked: Icon { c: root.c; source: @image-url("../icons/check.svg"); width: 14px; height: 14px; tint: root.c.on-accent; }
+    if root.variant == CheckBoxVariant.square && root.checked: PopIn {
+        from-scale: Motion.pop-small;
+        Icon { c: root.c; source: @image-url("../icons/check.svg"); width: 14px; height: 14px; tint: root.c.on-accent; }
+    }
     if root.round: Text { text: root.checked ? "✓" : ""; color: Fixed.badge-ok-fg; font-size: 11px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
     if root.drive: Text { text: root.checked ? "✓" : ""; color: root.c.on-accent; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
     TouchArea {
@@ -94,8 +100,15 @@ export component Check inherits Rectangle {
         border-width: 1px;
         border-color: root.checked ? (root.toolbar ? root.tone : root.c.accent) : root.c.border;
         background: root.checked ? (root.toolbar ? root.tone : root.c.accent-strong) : transparent;
-        if root.checked && !root.toolbar: Icon { c: root.c; source: @image-url("../icons/check.svg"); tint: root.c.on-accent; width: 14px; height: 14px; }
-        if root.checked && root.toolbar: Text { text: "✓"; color: Fixed.white; font-size: 12px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+        animate background, border-color { duration: Motion.fast; }
+        if root.checked && !root.toolbar: PopIn {
+            from-scale: Motion.pop-small;
+            Icon { c: root.c; source: @image-url("../icons/check.svg"); tint: root.c.on-accent; width: 14px; height: 14px; }
+        }
+        if root.checked && root.toolbar: PopIn {
+            from-scale: Motion.pop-small;
+            Text { text: "✓"; color: Fixed.white; font-size: 12px * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+        }
     }
     col := VerticalLayout {
         x: root.text-x;
@@ -152,6 +165,7 @@ export component Switch inherits Rectangle {
     out property <length> natural-width: lbl.preferred-width + 90px;
     border-radius: root.with-icon ? 6px : root.settings ? 0px : 4px;
     background: !root.settings && touch.has-hover ? root.c.surface-hover : transparent;
+    animate background { duration: Motion.quick; }
     // Opened by a Find result: tells the page where this row is.
     Timer {
         running: root.settings && root.label != "" && root.label == SettingsStore.target;
@@ -224,6 +238,8 @@ export component Switch inherits Rectangle {
         border-color: root.settings ? root.c.fg-muted : (root.checked ? root.c.accent-strong : root.c.border);
         background: root.settings ? (root.checked ? (root.enabled ? root.c.accent-strong : root.c.fg-subtle) : transparent)
             : (root.checked ? root.c.accent-strong : root.c.surface-hover);
+        // The track fills as the knob slides across (150 ms, decelerating).
+        animate background, border-color { duration: Motion.fast; }
         Rectangle {
             x: root.settings ? (root.checked ? parent.width - self.width - 4px : 4px) : (root.checked ? parent.width - 15px : 3px);
             y: root.settings ? 4px : 3px;
@@ -231,7 +247,7 @@ export component Switch inherits Rectangle {
             height: 12px;
             border-radius: 6px;
             background: root.settings && !root.checked ? root.c.fg-muted : root.c.on-accent;
-            animate x { duration: root.settings && !Theme.reduced-motion ? 120ms : 0ms; }
+            animate x { duration: Motion.fast; easing: ease-out-quart; }
         }
     }
     touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.flip(); } }
@@ -251,6 +267,7 @@ export component SwitchTrack inherits Rectangle {
     border-width: root.checked && root.enabled ? 0px : 1px;
     border-color: !root.enabled ? root.c.fg-subtle : root.hovered ? root.c.fg : root.c.fg-muted;
     background: !root.checked ? transparent : !root.enabled ? root.c.surface-hover : root.hovered ? root.c.accent : root.c.accent-strong;
+    animate background, border-color { duration: Motion.fast; }
     accessible-role: none;
     Rectangle {
         x: root.checked ? parent.width - self.width - 4px : 4px;
@@ -259,6 +276,7 @@ export component SwitchTrack inherits Rectangle {
         height: 12px;
         border-radius: 6px;
         background: !root.enabled ? root.c.fg-subtle : root.checked ? root.c.on-accent : root.hovered ? root.c.fg : root.c.fg-muted;
-        animate x { duration: Theme.reduced-motion ? 0ms : 120ms; }
+        animate x { duration: Motion.fast; easing: ease-out-quart; }
+        animate background { duration: Motion.fast; }
     }
 }

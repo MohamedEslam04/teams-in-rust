@@ -80,9 +80,7 @@ export component MenuItem inherits Rectangle {
     border-radius: root.variant == MenuItemVariant.share ? 3px : 4px;
     opacity: root.variant == MenuItemVariant.drive && !root.enabled ? 0.4 : 1.0;
     background: touch.has-hover && (root.enabled || !(root.guarded || root.variant == MenuItemVariant.drive)) ? root.c.surface-hover : transparent;
-    animate background {
-        duration: root.variant == MenuItemVariant.plain || root.variant == MenuItemVariant.card || root.variant == MenuItemVariant.list ? Motion.quick : 0ms;
-    }
+    animate background { duration: Motion.quick; }
     accessible-role: button;
     accessible-label: root.variant == MenuItemVariant.format && root.hint != "" ? root.hint : root.label;
     accessible-description: root.variant == MenuItemVariant.header ? root.keys
@@ -183,6 +181,16 @@ export component MenuFrame inherits Rectangle {
     border-color: root.c.border;
     drop-shadow-blur: root.card ? 16px : 8px;
     drop-shadow-color: root.card ? Fixed.black-a0 : Fixed.black-60;
+    // It fades in and grows from 0.97 (150 ms) each time it opens.
+    property <bool> shown: Theme.reduced-motion;
+    opacity: root.shown ? 1.0 : 0.0;
+    transform-scale: root.shown ? 1.0 : Motion.pop-from;
+    animate opacity, transform-scale { duration: Motion.fast; easing: ease-out-quart; }
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
 }
 
 // The app screens' popup menu card: `menu-width` wide, its rows in a column, as tall as they are.
@@ -197,6 +205,16 @@ export component MenuColumn inherits Rectangle {
     border-color: root.c.border;
     drop-shadow-blur: 12px;
     drop-shadow-color: Fixed.black-90;
+    // It fades in and grows from 0.97 (150 ms) each time it opens.
+    property <bool> shown: Theme.reduced-motion;
+    opacity: root.shown ? 1.0 : 0.0;
+    transform-scale: root.shown ? 1.0 : Motion.pop-from;
+    animate opacity, transform-scale { duration: Motion.fast; easing: ease-out-quart; }
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
     TouchArea { }
     inner := VerticalLayout {
         padding: 6px;

@@ -2,6 +2,7 @@
 // entries), the Store button and "…", and the overlays they open: the right click menu, the
 // "View more apps" flyout and the confirm and input dialog of the app screens.
 import { Theme } from "../tokens/theme.slint";
+import { Motion } from "../tokens/motion.slint";
 import { Icon, IconButton } from "../atoms/widgets.slint";
 import { AppsStore, RailApp } from "../stores/apps_store.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
@@ -46,6 +47,10 @@ component RailEntry inherits Rectangle {
         y: 12px;
         border-radius: 2px;
         background: root.active ? root.c.accent : transparent;
+        // Grows in from its middle as the app opens (150 ms), as the fixed entries' bar.
+        transform-scale-y: root.active || !Motion.running ? 1.0 : 0.3;
+        animate background { duration: Motion.fast; }
+        animate transform-scale-y { duration: Motion.fast; easing: ease-out-quart; }
     }
     Rectangle {
         y: root.dragging ? root.dy : 0px;

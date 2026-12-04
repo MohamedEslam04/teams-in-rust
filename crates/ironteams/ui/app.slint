@@ -82,7 +82,7 @@ import { SendStore, ScheduledList } from "organisms/composer_send.slint";
 import { ChatHeaderStore, HeaderMoreButton, RemoveHistoryConfirm } from "organisms/chat_header.slint";
 import { StorylineView } from "pages/storyline.slint";
 import { TopBarStore, TopSearch, SearchDropdown, NavButtons, MoreButton, MoreMenu } from "organisms/topbar.slint";
-import { Motion, PopIn, SkeletonMessages, Spinner, TypingIndicator } from "tokens/motion.slint";
+import { Motion, PopIn, SkeletonMessages, Spinner, TypingIndicator, Veil } from "tokens/motion.slint";
 import { MessageToasts, MessageToastStore } from "organisms/message_toast.slint";
 export { MessageToastStore, ToastCard, CardHost } from "organisms/message_toast.slint";
 
@@ -880,6 +880,15 @@ export component AppWindow inherits Window {
                                 dismiss-banner => { root.dismiss-banner(); }
                                 area-width: parent.width;
                             }
+                            // Another chat or channel: its header, messages and box fade in where the
+                            // last one was (250 ms). Nothing moves, so the message list keeps its place.
+                            Veil {
+                                z: 45;
+                                width: parent.width;
+                                height: parent.height;
+                                key: root.current-id;
+                                tint: Theme.main;
+                            }
                             if root.current-id != "" && !root.teams-no-channel: VerticalLayout {
                                 // Header. When it is narrow (half a laptop screen), participants, find,
                                 // details and Schedule a meeting move into the … menu so the name stays readable.
@@ -1275,6 +1284,14 @@ export component AppWindow inherits Window {
                         RemindStore.command("refresh", "");
                     }
                     dismiss-banner => { root.dismiss-banner(); }
+                }
+                // Another app on the rail: the new page (or the chat and its list) fades in over
+                // 250 ms where the old one was (see `Veil`).
+                Veil {
+                    width: parent.width;
+                    height: parent.height;
+                    key: root.view;
+                    tint: Theme.main;
                 }
             }
         }

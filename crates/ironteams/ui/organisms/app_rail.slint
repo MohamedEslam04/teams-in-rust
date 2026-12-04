@@ -31,6 +31,7 @@ export component AppRail inherits Rectangle {
             // Named here, so the entry keeps its name when the label under the icon is gone.
             accessible-role: text;
             accessible-label: RailItems.label(item.key);
+            // The bar beside the open app grows in from its middle as the app opens (150 ms).
             Rectangle {
                 x: 0;
                 width: 3px;
@@ -38,6 +39,9 @@ export component AppRail inherits Rectangle {
                 y: 12px;
                 border-radius: 2px;
                 background: root.view == item.key ? root.c.accent : transparent;
+                transform-scale-y: root.view == item.key || !Motion.running ? 1.0 : 0.3;
+                animate background { duration: Motion.fast; }
+                animate transform-scale-y { duration: Motion.fast; easing: ease-out-quart; }
             }
             VerticalLayout {
                 y: 0px;
@@ -45,7 +49,7 @@ export component AppRail inherits Rectangle {
                 alignment: center;
                 spacing: 2px;
                 Icon { c: root.c; source: RailItems.icon(item.key); tint: root.view == item.key || rt.has-hover ? root.c.accent : root.c.fg-muted; animate tint { duration: Motion.quick; } width: 22px; height: 22px; x: (parent.width - 22px) / 2; }
-                if !AppsStore.icons-only: Text { accessible-role: none; text: RailItems.label(item.key); color: root.view == item.key ? root.c.accent : root.c.fg-muted; font-size: 10px * Theme.font-scale; horizontal-alignment: center; overflow: elide; }
+                if !AppsStore.icons-only: Text { accessible-role: none; text: RailItems.label(item.key); color: root.view == item.key ? root.c.accent : root.c.fg-muted; animate color { duration: Motion.quick; } font-size: 10px * Theme.font-scale; horizontal-alignment: center; overflow: elide; }
             }
             if ri.badge-count > 0: PopIn {
                 from-scale: Theme.reduced-motion ? 1.0 : 0.3;
