@@ -1212,6 +1212,49 @@ impl Client {
         self.bytes_ending_at(url, extra, max_bytes, |_| true).await
     }
 
+    /// A Teams free picture fetched the way the web app's `<img>` loads it: with the picture
+    /// cookie alone, no bearer token or skypetoken (the live service answered 401 to the picture
+    /// with those headers, cookie included).
+    pub(crate) async fn bytes_with_cookie_only(
+        &self,
+        url: &str,
+        cookie: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>> {
+        let parsed = match Url::parse(url) {
+            Ok(parsed) => parsed,
+            Err(e) => return Err(self.bad_url(&e, None).await),
+        };
+        if self.refuses(&parsed) {
+            return Err(Error::NotForPersonal);
+        }
+        let req = self
+            .http
+            .get(parsed.clone())
+            .header("User-Agent", crate::client_info::USER_AGENT)
+            .header(
+                "Accept",
+                "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            )
+            .header("Referer", "https://teams.live.com/")
+            .header("Cookie", cookie);
+        let mut rq = Req::begin(&Method::GET, &parsed, 1);
+        let resp = rq.send(req).await?;
+        let status = resp.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(Error::status("download", status, ""));
+        }
+        let too_large = || Error::Protocol(format!("{DOWNLOAD_TOO_LARGE} {max_bytes} bytes"));
+        if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
+            return Err(too_large());
+        }
+        let data = rq.bytes(resp).await?;
+        if data.len() > max_bytes {
+            return Err(too_large());
+        }
+        Ok(data)
+    }
+
     /// [`Client::bytes`] for a caller that takes an answer only from an address `ends_at`
     /// accepts: an answer that redirects brought from anywhere else is an error, and its body is
     /// never read. An answer whose stated length is over `max_bytes` is refused before its body

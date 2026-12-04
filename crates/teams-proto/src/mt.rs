@@ -143,8 +143,18 @@ impl Client {
         got
     }
 
-    /// A personal account's picture download, with its picture cookie when it has one.
+    /// A personal account's picture download. With a picture cookie it is first asked for the
+    /// way the web app's `<img>` asks, with the cookie alone; refused that way, it is asked once
+    /// more with the session's headers and the cookie.
     async fn picture(&self, url: &str, cookie: Option<&str>) -> Result<Vec<u8>> {
+        if let Some(c) = cookie {
+            match self.bytes_with_cookie_only(url, c, AVATAR_MAX_BYTES).await {
+                Err(e) if refuses_every_picture(&e) => {
+                    tracing::debug!(%e, "personal account: picture refused with the cookie alone");
+                }
+                got => return got,
+            }
+        }
         let extra: Vec<(&str, String)> = cookie
             .map(|c| ("Cookie", c.to_owned()))
             .into_iter()
