@@ -239,6 +239,14 @@ jobs:
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/ci-tests/cgroup.procs >/dev/null
           cargo test --workspace --no-run --timings
+      # The Rust that Slint generates from ui/ is most of the GUI crate's compile time and memory
+      # (196 MB on 2026-12-04, from about 45k lines of .slint). A component whose root element has
+      # `opacity`, `visible`, a shadow or an `animate` on a built-in property is inlined at every
+      # use instead of being generated once, so this number jumps when one gains such a binding.
+      - name: Generated UI code size
+        run: |
+          f=$(find target/debug/build -path '*ironteams*' -name app.rs -printf '%s %p\n' | sort -n | tail -1 | cut -d' ' -f2)
+          echo "generated UI code: $(numfmt --to=iec < <(wc -c < "$f"))B, $(wc -l < "$f") lines, $(grep -c 'struct Inner' "$f") sub-components"
       - name: Run the tests
         timeout-minutes: 15
         run: |
