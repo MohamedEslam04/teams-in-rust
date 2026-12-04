@@ -16,7 +16,7 @@ pub mod ops;
 pub mod package;
 pub mod share;
 
-pub use api::ItemRef;
+pub use api::{ItemRef, is_no_onedrive};
 pub use around::{Recording, channel_recordings, meeting_recordings, recordings, sync_help};
 pub use bin::{BinItem, delete_forever, recycle_bin, restore};
 pub use browse::{

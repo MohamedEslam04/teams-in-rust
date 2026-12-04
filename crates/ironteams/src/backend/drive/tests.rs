@@ -1,6 +1,52 @@
 use super::*;
 
 #[test]
+fn a_401_that_survived_the_refresh_is_no_onedrive() {
+    let refused = anyhow::Error::from(teams_proto::Error::status("following", 401, "{}"));
+    assert!(is_no_onedrive(&refused));
+    let throttled = anyhow::Error::from(teams_proto::Error::status("following", 429, "{}"));
+    assert!(!is_no_onedrive(&throttled));
+    assert!(!is_no_onedrive(&anyhow::anyhow!("no route")));
+}
+
+/// A guest the organization gives no OneDrive: once Graph refused its drive, its own sections are
+/// empty at once. The client here has no network, so a request would be an error, not an empty
+/// list.
+#[test]
+fn a_guest_with_no_onedrive_gets_empty_own_sections_without_a_request() {
+    i_slint_backend_testing::init_no_event_loop();
+    let window = crate::AppWindow::new().unwrap();
+    let ui = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(&window));
+    let e = Engine::new(
+        teams_proto::Client::offline("test").unwrap(),
+        store::Store::open_in_memory().unwrap(),
+        session::Config::default(),
+        ui,
+        "8:me".into(),
+        "Me".into(),
+    );
+    assert!(!e.drive_no_onedrive());
+    e.note_no_onedrive();
+    e.note_no_onedrive();
+    assert!(e.drive_no_onedrive());
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let root = vec![Crumb {
+        name: "My files".into(),
+        drive_id: String::new(),
+        item_id: "root".into(),
+    }];
+    for section in [Section::Favorites, Section::MyFiles, Section::Bin] {
+        let (items, next) = rt
+            .block_on(e.drive_fetch(&section, &root, &[], None))
+            .unwrap();
+        assert!(items.is_empty() && next.is_none());
+    }
+}
+
+#[test]
 fn the_files_setting_decides_where_office_files_open() {
     use super::super::settings::OpenFilesIn::*;
     for kind in [FileKind::Word, FileKind::Excel, FileKind::PowerPoint] {

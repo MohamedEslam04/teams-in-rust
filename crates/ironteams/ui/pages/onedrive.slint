@@ -396,7 +396,7 @@ export component OneDriveView inherits Rectangle {
                 }
                 if DriveStore.loading && DriveStore.rows.length == 0: SkeletonList { y: 8px; count: 9; avatar: 28px; row-height: 44px; label: @tr("Loading..."); }
                 if !DriveStore.loading && DriveStore.rows.length == 0: Text {
-                    text: DriveStore.filter != "" ? @tr("No files match the filter") : (root.bin ? @tr("The recycle bin is empty") : @tr("Nothing here yet"));
+                    text: DriveStore.filter != "" ? @tr("No files match the filter") : (DriveStore.no-onedrive ? @tr("This account has no OneDrive in this organization") : (root.bin ? @tr("The recycle bin is empty") : @tr("Nothing here yet")));
                     color: Theme.fg-subtle;
                     font-size: 14px * Theme.font-scale;
                     horizontal-alignment: center;

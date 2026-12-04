@@ -1705,6 +1705,9 @@ msgstr "سلة المحذوفات فارغة"
 msgid "Nothing here yet"
 msgstr "لا يوجد شيء هنا بعد"
 
+msgid "This account has no OneDrive in this organization"
+msgstr "هذا الحساب ليس لديه OneDrive في هذه المؤسسة"
+
 msgid "1 item"
 msgstr "عنصر واحد"
 

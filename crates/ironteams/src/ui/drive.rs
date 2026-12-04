@@ -118,6 +118,7 @@ pub(crate) fn set(w: &AppWindow, d: DriveData) {
     }
     s.set_status(d.status.into());
     s.set_loading(d.loading);
+    s.set_no_onedrive(d.no_onedrive);
     s.set_more(d.more);
     s.set_sel_count(d.selection.count as i32);
     s.set_sel_name(d.selection.name.into());

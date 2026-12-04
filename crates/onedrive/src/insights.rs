@@ -387,7 +387,18 @@ pub async fn insights(client: &Client, kind: InsightKind, top: u32) -> Vec<Insig
     {
         Ok(v) => parse_insights(&v, kind),
         Err(e) => {
-            tracing::warn!(?kind, err = %crate::api::err_kind(&e), "onedrive: insights list unavailable, showing none");
+            // A refusal or a missing list is how a guest with no OneDrive answers: not a fault.
+            if matches!(
+                &e,
+                Error::Status {
+                    status: 401 | 403 | 404,
+                    ..
+                }
+            ) {
+                tracing::debug!(?kind, err = %crate::api::err_kind(&e), "onedrive: insights list unavailable, showing none");
+            } else {
+                tracing::warn!(?kind, err = %crate::api::err_kind(&e), "onedrive: insights list unavailable, showing none");
+            }
             Vec::new()
         }
     }

@@ -21,12 +21,23 @@ impl Engine {
         }
         let cards = self.clone();
         tokio::spawn(async move { cards.drive_load_cards().await });
-        if let Ok(p) = browse::following(&self.client).await {
-            self.drive.lock().unwrap().s.favorites = p.items.into_iter().map(|i| i.id).collect();
-            self.drive_push();
+        match browse::following(&self.client).await {
+            Ok(p) => {
+                self.drive.lock().unwrap().s.favorites =
+                    p.items.into_iter().map(|i| i.id).collect();
+                self.drive_push();
+            }
+            Err(err) if onedrive::is_no_onedrive(&err) => self.note_no_onedrive(),
+            Err(_) => {}
         }
         let mut libs = Vec::new();
-        if let Ok(sites) = browse::followed_sites(&self.client).await {
+        // A guest with no OneDrive is refused the followed sites too: do not ask again.
+        let sites = if self.drive_no_onedrive() {
+            Ok(Vec::new())
+        } else {
+            browse::followed_sites(&self.client).await
+        };
+        if let Ok(sites) = sites {
             for site in sites.into_iter().take(12) {
                 if let Ok(drives) = browse::site_drives(&self.client, &site.id).await
                     && let Some(d) = drives.into_iter().next()
@@ -40,6 +51,21 @@ impl Engine {
         }
         self.drive.lock().unwrap().s.libraries = libs;
         self.drive_push();
+    }
+
+    /// Graph refused this account's own drive after a token refresh (`onedrive::is_no_onedrive`):
+    /// the account has no OneDrive in this organization. Its own sections are empty from now on
+    /// and are not asked for again (that only mints a token per try). Logged once.
+    pub(super) fn note_no_onedrive(&self) {
+        let first = !std::mem::replace(&mut self.drive.lock().unwrap().s.no_onedrive, true);
+        if first {
+            tracing::info!("onedrive: this account has no OneDrive in this organization");
+        }
+        self.drive_push();
+    }
+
+    pub(super) fn drive_no_onedrive(&self) -> bool {
+        self.drive.lock().unwrap().s.no_onedrive
     }
 
     pub(super) async fn drive_go(self: &Arc<Self>, section: Section) -> anyhow::Result<()> {
@@ -66,7 +92,11 @@ impl Engine {
                 d.s.libraries.clone(),
             )
         };
-        let result = self.drive_fetch(&section, &trail, &libs, None).await;
+        let mut result = self.drive_fetch(&section, &trail, &libs, None).await;
+        if matches!(&result, Err(err) if section.uses_own_drive() && is_no_onedrive(err)) {
+            self.note_no_onedrive();
+            result = Ok((Vec::new(), None));
+        }
         let used = {
             let mut d = self.drive.lock().unwrap();
             match result {
@@ -185,6 +215,13 @@ impl Engine {
         libs: &[Library],
         next: Option<&str>,
     ) -> anyhow::Result<(Vec<DriveItem>, Option<String>)> {
+        // No OneDrive here (`note_no_onedrive`): its own sections are empty, and Home is Search's.
+        if section.uses_own_drive() && self.drive_no_onedrive() {
+            return match section {
+                Section::Home => Ok((browse::recent_in_search(&self.client).await?, None)),
+                _ => Ok((Vec::new(), None)),
+            };
+        }
         // The People lists work the same online and in the demo (`drive_people` knows which).
         match section {
             Section::People => return Ok((people_items(&self.drive_people().await?), None)),
@@ -322,6 +359,8 @@ impl Engine {
     pub(super) async fn drive_load_cards(self: Arc<Self>) {
         let found = if self.drive_offline() {
             crate::demo::drive_for_you(now_ms())
+        } else if self.drive_no_onedrive() {
+            return;
         } else {
             match insights::for_you(&self.client, MAX_CARDS).await {
                 Ok(c) => c,
