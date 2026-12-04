@@ -231,12 +231,14 @@ fn refused_for_personal(url: &Url) -> bool {
 
 /// True when `url` is a Teams free call that its service refuses for every personal account (seen
 /// live 2026-12-04): the scheduled drafts (`/v1/users/ME/drafts` answers 501 "feature not
-/// flighted"). Like [`refused_for_personal`] it is never sent; the caller gets
+/// flighted") and the priority access list (`breakthroughlist`, and its `manage` write, answers
+/// 405 "MethodNotAllowed"). Like [`refused_for_personal`] it is never sent; the caller gets
 /// [`Error::NotForPersonal`].
 fn unsupported_for_personal(url: &Url) -> bool {
     let path = url.path();
     match backend_of_personal(url) {
         Backend::ChatService => path.contains("/v1/users/ME/drafts"),
+        Backend::TeamsApi => path.contains("/beta/userSettings/breakthroughlist"),
         _ => false,
     }
 }
@@ -1234,6 +1236,14 @@ mod tests {
                 Method::POST,
                 "https://msgapi.teams.live.com/v1/users/ME/drafts",
             ),
+            (
+                Method::GET,
+                "https://teams.live.com/api/mt/beta/userSettings/breakthroughlist",
+            ),
+            (
+                Method::POST,
+                "https://teams.live.com/api/mt/beta/userSettings/breakthroughlist/manage",
+            ),
         ] {
             let e = c.request(method, url, None, &[]).await.unwrap_err();
             assert!(matches!(e, Error::NotForPersonal), "{url}: {e}");
@@ -1245,6 +1255,9 @@ mod tests {
         )));
         assert!(!unsupported_for_personal(&u(
             "https://msgapi.teams.live.com/v1/users/ME/conversations"
+        )));
+        assert!(!unsupported_for_personal(&u(
+            "https://teams.live.com/api/mt/beta/userSettings/blocklist"
         )));
     }
 

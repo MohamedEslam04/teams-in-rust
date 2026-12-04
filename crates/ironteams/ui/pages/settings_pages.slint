@@ -7,6 +7,7 @@
 import { Theme } from "../tokens/theme.slint";
 import { Space } from "../tokens/space.slint";
 import { SettingsStore, SOption, SNotify } from "../stores/settings_store.slint";
+import { AccountStore } from "../stores/account_store.slint";
 import { EmojiItem } from "../tokens/types.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { SRadio, SRadioList, ThemeTile, ThemeTileMetrics } from "../molecules/settings_widgets.slint";
@@ -667,7 +668,8 @@ export component PrivacyPage inherits SettingsSections {
             act => { SettingsStore.command("unblock", p.mri); }
         }
     }
-    SettingsSection {
+    // Teams free has no priority access list: the section is left out, not greyed out.
+    if !AccountStore.personal: SettingsSection {
         title: @tr("Priority access");
         description: @tr("People who can reach you when you are set to Do not disturb.");
         if SettingsStore.priority.length == 0: SettingsBlock {

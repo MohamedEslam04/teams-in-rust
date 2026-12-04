@@ -2008,6 +2008,32 @@ fn sound_switches_and_meeting_chats_build_the_teams_write() {
     assert!(first.contains("Off"), "{first}");
 }
 
+/// Teams free has no priority access list (its service answers 405): the section is left out of
+/// Privacy, not shown greyed out. A work account keeps it.
+#[test]
+fn a_teams_free_account_has_no_priority_access_section() {
+    let ui = window(Home::new("privacy"));
+    let app = &ui.app;
+    open_page(app, "privacy");
+    let mut d = server(PrivacySettings::default());
+    d.priority = vec![("8:orgid:priority-1".into(), "Priority Person".into())];
+    UiHandle::new(app.as_weak()).settings_server(d);
+    let shown = |app: &AppWindow| {
+        settle_tree();
+        ElementHandle::find_by_accessible_label(app, "Remove Priority Person").count() > 0
+    };
+    assert!(shown(app), "a work account lists its priority people");
+    app.global::<crate::AccountStore>().set_personal(true);
+    assert!(!shown(app), "Teams free leaves the section out");
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Nobody has priority access.")
+            .next()
+            .is_none()
+    );
+    app.global::<crate::AccountStore>().set_personal(false);
+    assert!(shown(app));
+}
+
 #[test]
 fn privacy_toggle_plans_a_dry_run_and_changes_nothing() {
     let ui = window(Home::new("privacy"));

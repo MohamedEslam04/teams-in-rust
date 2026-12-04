@@ -257,6 +257,9 @@ impl Engine {
             return d;
         }
         let me = vec![self.me.clone()];
+        // Teams free has no priority access list (its service answers 405): not asked, not
+        // shown (the Privacy page leaves the section out).
+        let personal = c.is_personal();
         let (
             props,
             blocked,
@@ -271,7 +274,13 @@ impl Engine {
         ) = tokio::join!(
             us::properties(c),
             us::contacts(c, ContactList::Blocked),
-            us::contacts(c, ContactList::Priority),
+            async {
+                if personal {
+                    Ok(Vec::new())
+                } else {
+                    us::contacts(c, ContactList::Priority).await
+                }
+            },
             c.tenants(),
             c.profiles(&me),
             c.get_presence(&me),
