@@ -172,9 +172,13 @@ component ChatItem inherits Rectangle {
     callback leave();
     // One line (the title) when the previews are off, as in Teams' compact list.
     height: ListStore.show-previews ? 56px : 40px;
-    border-radius: 4px;
-    background: selected ? root.c.selected : (t.has-hover ? root.c.surface-hover : transparent);
-    animate background { duration: Motion.quick; }
+    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole row into every list instead of sharing one (ui/README.md, "Shared components").
+    Rectangle {
+        border-radius: 4px;
+        background: root.selected ? root.c.selected : (t.has-hover ? root.c.surface-hover : transparent);
+        animate background { duration: Motion.quick; }
+    }
     Rectangle {
         visible: root.in-view;
         HorizontalLayout {

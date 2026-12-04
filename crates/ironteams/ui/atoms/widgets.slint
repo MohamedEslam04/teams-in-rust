@@ -22,12 +22,16 @@ export component IconButton inherits Rectangle {
     callback clicked();
     width: size;
     height: size;
-    border-radius: 4px;
-    background: touch.has-hover || active ? root.c.surface-hover : transparent;
-    animate background { duration: Motion.quick; }
     accessible-role: button;
     accessible-label: root.tooltip;
     accessible-action-default => { root.clicked(); }
+    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole button into every screen instead of sharing one (ui/README.md, "Shared components").
+    Rectangle {
+        border-radius: 4px;
+        background: touch.has-hover || root.active ? root.c.surface-hover : transparent;
+        animate background { duration: Motion.quick; }
+    }
     Icon {
         c: root.c;
         source: root.icon;
@@ -59,14 +63,18 @@ export component SectionHeader inherits Rectangle {
     in property <string> more-label;
     callback more-clicked();
     height: 32px;
-    border-radius: 4px;
-    background: touch.has-hover ? root.c.surface-hover : transparent;
-    animate background { duration: Motion.quick; }
     accessible-role: button;
     accessible-label: root.label;
     accessible-expandable: true;
     accessible-expanded: root.expanded;
     accessible-action-default => { Motion.toggled = true; root.expanded = !root.expanded; }
+    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole header into every screen instead of sharing one (ui/README.md, "Shared components").
+    Rectangle {
+        border-radius: 4px;
+        background: touch.has-hover ? root.c.surface-hover : transparent;
+        animate background { duration: Motion.quick; }
+    }
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
@@ -171,14 +179,18 @@ export component AddReactionChip inherits Rectangle {
     callback clicked();
     height: 24px;
     width: 32px;
-    border-radius: 12px;
-    border-width: 1px;
-    border-color: root.c.border;
-    background: touch.has-hover ? root.c.surface-hover : root.c.surface;
-    animate background { duration: Motion.quick; }
     accessible-role: button;
     accessible-label: @tr("Add reaction");
     accessible-action-default => { root.clicked(); }
+    // The fill is a child, not the root: a root with an animated colour makes Slint copy the
+    // whole chip into every screen instead of sharing one (ui/README.md, "Shared components").
+    Rectangle {
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: root.c.border;
+        background: touch.has-hover ? root.c.surface-hover : root.c.surface;
+        animate background { duration: Motion.quick; }
+    }
     Icon {
         c: root.c;
         source: @image-url("../icons/emoji-add.svg");
