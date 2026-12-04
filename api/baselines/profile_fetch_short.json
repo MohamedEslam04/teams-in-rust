@@ -1,0 +1,114 @@
+{
+  "endpoint": "profile_fetch_short",
+  "first_observed": "2026-12-04",
+  "shape": {
+    "kinds": [
+      "object"
+    ],
+    "fields": {
+      "type": {
+        "always": true,
+        "kinds": [
+          "string"
+        ]
+      },
+      "value": {
+        "always": true,
+        "kinds": [
+          "array"
+        ],
+        "items": {
+          "kinds": [
+            "object"
+          ],
+          "fields": {
+            "displayName": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "email": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "givenName": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "homeMri": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "homeTenantId": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "isShortProfile": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "mri": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "objectId": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "surname": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "tenantName": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "type": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "userPrincipalName": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "userState": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "userType": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}
