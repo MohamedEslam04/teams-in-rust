@@ -31,23 +31,32 @@ free" badge.
 
 The device code does not work for a personal account with the Teams audience (Microsoft refuses
 first-party consent through it, spike result). So a personal account signs in with the
-authorization code flow and PKCE on a loopback redirect, with the Teams free web client
-`4b3e8f46-56d3-427f-b1e2-d239b2ea6bca`:
+authorization code flow and PKCE, with the Teams free web client
+`4b3e8f46-56d3-427f-b1e2-d239b2ea6bca`. That client is a single-page app: Microsoft accepts only
+its own redirect, `https://teams.live.com/v2`. A loopback `http://localhost:<port>/` is refused on
+the sign-in page ("The provided value for the input parameter 'redirect_uri' is not valid", seen
+live 2026-12-04, which is why 0.2.5's sign-in failed); `/v2`, `/v2/` and `/v2/auth` pass that
+check (an unauthenticated probe, no account involved).
 
-1. IronTeams listens on `127.0.0.1:<port the system picks>` and opens
-   `https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize` in the browser with
-   `response_type=code`, `redirect_uri=http://localhost:<port>/`, the scope
-   `https://auth.fl.teams.microsoft.com/teams.auth.readwrite offline_access openid`, an S256
-   challenge and a random `state`. The login screen says to sign in in the browser and can open
-   the page again.
-2. The browser comes back to the loopback address with `code` and `state`. IronTeams checks the
-   state, shows "Signed in. You can close this tab", and redeems the code at
+1. IronTeams opens `https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize` in a
+   Chromium `--app` window of the web host, the same way as the work browser sign-in, with
+   `response_type=code`, `response_mode=query`, `redirect_uri=https://teams.live.com/v2`, the
+   scope `https://auth.fl.teams.microsoft.com/teams.auth.readwrite offline_access openid`, an S256
+   challenge and a random `state`. The login screen (or Accounts in Settings) says to finish in
+   that window; closing it cancels.
+2. When Microsoft redirects to `https://teams.live.com/v2?code=…&state=…`, the window takes that
+   request over DevTools before the Teams page loads, so the page never sees or spends the code.
+   IronTeams checks the address and the state, closes the window and redeems the code at
    `…/consumers/oauth2/v2.0/token` with the verifier.
-3. Each token request goes first without an `Origin` header. Only when Microsoft answers with the
-   single-page-app refusal (AADSTS9002327) is it sent once more, with
-   `Origin: https://teams.live.com`; the next request starts with whatever worked. A request is
-   never sent more than twice: every refused token request counts against the account.
-4. The refresh token goes to the system keyring, like a work account's.
+3. Every token request of a personal account carries `Origin: https://teams.live.com` from the
+   start (a single-page app's code and refresh token are refused without it, AADSTS9002327). On
+   that refusal alone a request is sent once more; never more than twice, because every refused
+   token request counts against the account.
+4. The refresh token goes to the system keyring, like a work account's. A single-page app's
+   refresh token lasts a day at most, so the sign-in comes back about once a day. The window
+   keeps each personal account's own browser profile (`<data>/personal-sign-in/<label>`, deleted
+   with the account), so Microsoft remembers the account and that sign-in finishes by itself or
+   with one click.
 
 The sign-in waits 10 minutes for the browser. The code, the verifier and the state are never
 logged.
@@ -124,12 +133,13 @@ sign-in" email, stop and note it here. Do not script or repeat the sign-in.
 
 1. Install the CI build of this branch. Settings › Accounts › **Personal account (Teams free)**,
    then **Switch now** once it is added.
-2. The Microsoft page opens in the browser (the Accounts page shows the progress). Sign in with the
-   personal account. Expected: the tab says "Signed in. You can close this tab", IronTeams goes on
-   to the chat list.
-   - If the browser shows an error page about the redirect address (AADSTS50011), the loopback
-     redirect is not registered for this client: record the code; that is a NO-GO for this
-     sign-in path.
+2. The Microsoft page opens in a small IronTeams sign-in window (the Accounts page shows the
+   progress). Sign in with the personal account. Expected: the window closes by itself and
+   IronTeams goes on to the chat list.
+   - If the window shows an error page about the redirect address, record its text: the
+     registered redirect has changed.
+   - The next day, the session's refresh token has run out: the sign-in window opens again and
+     should finish by itself (or with one click on the account).
 3. The chat list shows your Teams free chats. Open one: its messages load.
 4. Send a message from IronTeams; check it arrives in the Teams free app or teams.live.com.
 5. Send a message to it from the other side; it shows in IronTeams within about 20 seconds.

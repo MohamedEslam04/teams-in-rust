@@ -169,7 +169,7 @@ export component LoginView inherits Rectangle {
         padding-right: 24px;
         HorizontalLayout {
             alignment: center;
-            SplashLogo { pulsing: root.state == "checking" || root.state == "browser" || root.state == "personal-browser"; leaving: root.done; }
+            SplashLogo { pulsing: root.state == "checking" || root.state == "browser"; leaving: root.done; }
         }
         Text { text: "IronTeams"; color: Theme.fg; font-size: 28px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; accessible-role: none; }
         if root.state == "checking": Text { text: @tr("Signing in…"); color: Theme.fg-muted; horizontal-alignment: center; }
@@ -237,26 +237,6 @@ export component LoginView inherits Rectangle {
             spacing: 8px;
             Text { text: @tr("Finish signing in in the browser window that opened."); color: Theme.fg-muted; horizontal-alignment: center; wrap: word-wrap; }
             Text { text: @tr("IronTeams goes on by itself. Closing that window cancels the sign-in."); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; wrap: word-wrap; }
-        }
-        // A personal (Teams free) account signs in in the browser, which comes back to IronTeams.
-        if root.state == "personal-browser": VerticalLayout {
-            spacing: 12px;
-            Text { text: @tr("Sign in with your personal Microsoft account (Teams free) in the browser."); color: Theme.fg-muted; horizontal-alignment: center; wrap: word-wrap; }
-            HorizontalLayout {
-                alignment: center;
-                Rectangle {
-                    width: open-text.preferred-width + 32px;
-                    height: 36px;
-                    border-radius: 6px;
-                    background: ob.has-hover ? Theme.accent : Theme.accent-strong;
-                    accessible-role: button;
-                    accessible-label: open-text.text;
-                    accessible-action-default => { root.open-url(root.verify-url); }
-                    open-text := Text { text: @tr("Open the sign-in page again"); color: Theme.on-accent; font-weight: 600; accessible-role: none; }
-                    ob := TouchArea { mouse-cursor: pointer; clicked => { root.open-url(root.verify-url); } }
-                }
-            }
-            Text { text: @tr("Waiting for the browser to come back to IronTeams…"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; horizontal-alignment: center; wrap: word-wrap; }
         }
         // A plain headline and sentence; what Microsoft returned (codes, trace ids) is only under
         // "Show details", with a button that copies it for the IT administrator.

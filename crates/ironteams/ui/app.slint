@@ -170,7 +170,7 @@ export component AppWindow inherits Window {
     changed width => { AppsStore.window-width = root.width; }
 
     // --- state set from Rust ---
-    in property <string> login-state: "checking"; // checking | code | browser | personal-browser | error | ready
+    in property <string> login-state: "checking"; // checking | code | browser | error | ready
     in property <string> user-code;
     in property <string> verify-url;
     in property <string> login-error;

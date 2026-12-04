@@ -452,17 +452,10 @@ async fn sign_in_fresh(ui: &UiHandle, cfg: &session::Config) -> anyhow::Result<C
     }
 }
 
-/// The personal-account sign-in: the Microsoft sign-in page opens in the browser, which comes
-/// back to IronTeams on a loopback address. The login screen says so and can open the page again.
+/// The personal-account sign-in: the Microsoft sign-in page opens in a browser window of
+/// IronTeams's own, which closes once Microsoft sends the code back. The login screen says so.
 async fn personal_sign_in(ui: &UiHandle, cfg: &session::Config) -> anyhow::Result<Client> {
-    let ui2 = ui.clone();
-    let client = Client::sign_in_personal(&cfg.epid, move |url| {
-        if let Err(err) = external::open(url) {
-            tracing::warn!(%err, "personal sign-in: the browser did not open");
-        }
-        ui2.login_personal_browser(url.to_string());
-    })
-    .await?;
+    let client = fresh_sign_in::personal_client(cfg, &cfg.account, || ui.login_browser()).await?;
     ui.login_checking();
     Ok(client)
 }

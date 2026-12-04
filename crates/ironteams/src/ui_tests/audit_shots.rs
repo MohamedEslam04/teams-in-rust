@@ -631,9 +631,6 @@ fn scenes() -> Vec<Scene> {
         scene("login-browser", true, |s| {
             s.app.set_login_state("browser".into())
         }),
-        scene("login-personal-browser", false, |s| {
-            s.app.set_login_state("personal-browser".into())
-        }),
         scene("login-error", true, |s| {
             s.app.set_login_error("AADSTS50076: Due to a configuration change made by your administrator, or because you moved to a new location, you must use multi-factor authentication to access '5e3ce6c0-2b1f-4285-8d4b-75ee78787346'. Trace ID: 0b3c1a52-8f3e-4b0a-9c1d-2e4f5a6b7c8d Correlation ID: 1f2e3d4c-5b6a-7980-1a2b-3c4d5e6f7a8b Timestamp: 2026-12-03 09:41:12Z".into());
             s.app.set_login_report(
