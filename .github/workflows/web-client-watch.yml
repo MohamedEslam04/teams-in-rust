@@ -1,0 +1,34 @@
+# Nightly check of the public Teams web clients (teams.live.com, teams.microsoft.com): when one reports
+# a build newer than CLIENT_VERSION in crates/teams-proto/src/client_info.rs, one issue is opened (and
+# kept up to date); when both match again, it is closed. Signs in to nothing: it reads the public
+# landing page only. How the build is read: docs/spikes/web-client-version.md.
+name: Web client watch
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+concurrency:
+  group: web-client-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read the web client builds
+        run: scripts/ci/web-client-version.sh | tee web-client-results.jsonl
+      - name: Create, update or close the issue
+        run: |
+          gh label create web-client --force \
+            --description "Teams web client is newer than CLIENT_VERSION" --color BFD4F2
+          scripts/ci/web-client-issue.sh web-client-results.jsonl
