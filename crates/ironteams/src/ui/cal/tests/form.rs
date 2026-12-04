@@ -43,7 +43,7 @@ fn the_recurrence_picker_builds_the_pattern_interval_and_end() {
     click(&button(&app, "Weekly"));
     click(&button(&app, "Mon"));
     click(&button(&app, "Wed"));
-    click(&button(&app, "After occurrences"));
+    click(&button(&app, "After a number of times"));
     let g = app.global::<CalForm>();
     g.set_interval("2".into());
     g.set_end_value("6".into());
@@ -63,7 +63,7 @@ fn the_recurrence_picker_builds_the_pattern_interval_and_end() {
 
     // Every weekday, ending on a date; picking Never clears it.
     click(&button(&app, "Every weekday"));
-    click(&button(&app, "On date"));
+    click(&button(&app, "On a day"));
     g.set_end_value("2027-01-29".into());
     click(&button(&app, "Save"));
     let r = submitted(&mut rx)
