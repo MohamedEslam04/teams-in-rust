@@ -535,7 +535,7 @@ has been tried on real Windows or macOS hardware yet.
 | Voice messages: encode | ffmpeg (a one-click download when it is missing) | Media Foundation (tested in CI), else ffmpeg | AudioToolbox (tested in CI) |
 | Voice messages: transcripts | on a click, Whisper on the CPU or a Vulkan GPU, or ElevenLabs with your key (beta) | on a click, Whisper on the CPU or a Vulkan GPU, or ElevenLabs with your key (beta) | on a click, Whisper on the CPU or Metal, or ElevenLabs with your key (beta) |
 | Call audio | works | compile-only | compile-only |
-| Include computer sound (sharing) | sound server monitor through `parec` | not yet (shown disabled) | not yet (shown disabled) |
+| Include computer sound (sharing) | sound server monitor through `parec` | not yet (the row is hidden) | not yet (the row is hidden) |
 | Camera | Camera portal / V4L2 through GStreamer | compile-only: GStreamer `mfvideosrc`, needs the GStreamer runtime | compile-only: GStreamer `avfvideosrc`, needs the GStreamer runtime |
 | Screen sharing | ScreenCast portal through GStreamer | compile-only: main screen via `d3d11screencapturesrc`, no picker, needs GStreamer | compile-only: main screen via `avfvideosrc`, no picker, needs GStreamer |
 | Remote control of a share | RemoteDesktop portal | not yet (the call window says so) | not yet (the call window says so) |
