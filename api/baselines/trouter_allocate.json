@@ -1,0 +1,115 @@
+{
+  "endpoint": "trouter_allocate",
+  "first_observed": "2026-12-04",
+  "shape": {
+    "kinds": [
+      "object"
+    ],
+    "fields": {
+      "ccid": {
+        "always": true,
+        "kinds": [
+          "string"
+        ]
+      },
+      "connectparams": {
+        "always": true,
+        "kinds": [
+          "object"
+        ],
+        "fields": {
+          "issuer": {
+            "always": true,
+            "kinds": [
+              "string"
+            ]
+          },
+          "scae": {
+            "always": true,
+            "kinds": [
+              "string"
+            ]
+          },
+          "se": {
+            "always": true,
+            "kinds": [
+              "string"
+            ]
+          },
+          "sig": {
+            "always": true,
+            "kinds": [
+              "string"
+            ]
+          },
+          "sp": {
+            "always": true,
+            "kinds": [
+              "string"
+            ]
+          },
+          "sr": {
+            "always": true,
+            "kinds": [
+              "string"
+            ]
+          },
+          "st": {
+            "always": true,
+            "kinds": [
+              "string"
+            ]
+          }
+        }
+      },
+      "curlb": {
+        "always": true,
+        "kinds": [
+          "string"
+        ]
+      },
+      "healthUrl": {
+        "always": true,
+        "kinds": [
+          "string"
+        ]
+      },
+      "id": {
+        "always": true,
+        "kinds": [
+          "string"
+        ]
+      },
+      "registrarUrl": {
+        "always": true,
+        "kinds": [
+          "string"
+        ]
+      },
+      "socketio": {
+        "always": true,
+        "kinds": [
+          "string"
+        ]
+      },
+      "surl": {
+        "always": true,
+        "kinds": [
+          "string"
+        ]
+      },
+      "ttl": {
+        "always": true,
+        "kinds": [
+          "string"
+        ]
+      },
+      "url": {
+        "always": true,
+        "kinds": [
+          "string"
+        ]
+      }
+    }
+  }
+}

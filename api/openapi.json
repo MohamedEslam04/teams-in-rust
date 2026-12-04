@@ -473,10 +473,3012 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "properties": {
+                    "chats": {
+                      "items": {
+                        "properties": {
+                          "addedBy": {
+                            "type": "string"
+                          },
+                          "addedByTenantId": {
+                            "type": "string"
+                          },
+                          "alerts": {
+                            "type": "boolean"
+                          },
+                          "chatSubType": {
+                            "type": "number"
+                          },
+                          "chatType": {
+                            "type": "string"
+                          },
+                          "clearHistoryTime": {
+                            "type": "string"
+                          },
+                          "consumptionHorizon": {
+                            "properties": {
+                              "clientMessageId": {
+                                "type": "string"
+                              },
+                              "originalArrivalTime": {
+                                "type": "number"
+                              },
+                              "timeStamp": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "clientMessageId",
+                              "originalArrivalTime",
+                              "timeStamp"
+                            ],
+                            "type": [
+                              "null",
+                              "object"
+                            ]
+                          },
+                          "conversationBlockedAt": {
+                            "type": "number"
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "creator": {
+                            "type": "string"
+                          },
+                          "draftVersion": {
+                            "type": "number"
+                          },
+                          "extensionDefinition": {
+                            "properties": {
+                              "tabsEtag": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "updatedTime": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "tabsEtag",
+                              "updatedTime"
+                            ],
+                            "type": "object"
+                          },
+                          "fileReferences": {
+                            "additionalProperties": {
+                              "properties": {
+                                "createdAt": {
+                                  "type": "number"
+                                },
+                                "creator": {
+                                  "type": "string"
+                                },
+                                "driveId": {
+                                  "type": "string"
+                                },
+                                "fileReferenceId": {
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "provisioningStatus": {
+                                  "type": "string"
+                                },
+                                "subType": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string"
+                                },
+                                "uri": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "createdAt",
+                                "creator",
+                                "driveId",
+                                "fileReferenceId",
+                                "id",
+                                "provisioningStatus",
+                                "subType",
+                                "type",
+                                "uri"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "object"
+                          },
+                          "hasImpersonation": {
+                            "type": "string"
+                          },
+                          "hasTranscript": {
+                            "type": "boolean"
+                          },
+                          "hidden": {
+                            "type": "boolean"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "identityMaskEnabled": {
+                            "type": "boolean"
+                          },
+                          "importState": {
+                            "type": "string"
+                          },
+                          "interopConversationStatus": {
+                            "type": "string"
+                          },
+                          "interopType": {
+                            "type": "number"
+                          },
+                          "isConversationDeleted": {
+                            "type": "boolean"
+                          },
+                          "isDisabled": {
+                            "type": "boolean"
+                          },
+                          "isEmptyConversation": {
+                            "type": "boolean"
+                          },
+                          "isExternal": {
+                            "type": "boolean"
+                          },
+                          "isGapDetectionEnabled": {
+                            "type": "boolean"
+                          },
+                          "isHighImportance": {
+                            "type": "boolean"
+                          },
+                          "isLastMessageFromMe": {
+                            "type": "boolean"
+                          },
+                          "isLiveChatEnabled": {
+                            "type": "boolean"
+                          },
+                          "isMessagingDisabled": {
+                            "type": "boolean"
+                          },
+                          "isMigrated": {
+                            "type": "boolean"
+                          },
+                          "isMuted": {
+                            "type": "boolean"
+                          },
+                          "isOneOnOne": {
+                            "type": "boolean"
+                          },
+                          "isRead": {
+                            "type": "boolean"
+                          },
+                          "isSmsThread": {
+                            "type": "boolean"
+                          },
+                          "isSticky": {
+                            "type": "boolean"
+                          },
+                          "lastImportantMessageTime": {
+                            "type": "string"
+                          },
+                          "lastJoinAt": {
+                            "type": "string"
+                          },
+                          "lastL2MessageIdNFS": {
+                            "type": "number"
+                          },
+                          "lastLeaveAt": {
+                            "type": "string"
+                          },
+                          "lastMessage": {
+                            "properties": {
+                              "clientMessageId": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "composeTime": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "containerId": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "content": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "from": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "fromDisplayNameInToken": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "fromFamilyNameInToken": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "fromGivenNameInToken": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "id": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "imDisplayName": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "isEscalationToNewPerson": {
+                                "type": "boolean"
+                              },
+                              "messageType": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "originalArrivalTime": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "parentMessageId": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "sequenceId": {
+                                "type": "number"
+                              },
+                              "threadType": {
+                                "type": "null"
+                              },
+                              "type": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "version": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "clientMessageId",
+                              "composeTime",
+                              "containerId",
+                              "content",
+                              "from",
+                              "fromDisplayNameInToken",
+                              "fromFamilyNameInToken",
+                              "fromGivenNameInToken",
+                              "id",
+                              "imDisplayName",
+                              "isEscalationToNewPerson",
+                              "messageType",
+                              "originalArrivalTime",
+                              "parentMessageId",
+                              "sequenceId",
+                              "threadType",
+                              "type",
+                              "version"
+                            ],
+                            "type": "object"
+                          },
+                          "lastRcMetadataVersion": {
+                            "type": "number"
+                          },
+                          "lastUrgentMessageTime": {
+                            "type": "string"
+                          },
+                          "meetingContent": {
+                            "properties": {
+                              "recording": {
+                                "properties": {
+                                  "lastUpdatedAt": {
+                                    "type": "string"
+                                  },
+                                  "recordingMessageIds": {
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "lastUpdatedAt",
+                                  "recordingMessageIds"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "meetingInformation": {
+                            "properties": {
+                              "appointmentType": {
+                                "type": "number"
+                              },
+                              "coOrganizerIds": {
+                                "type": "array"
+                              },
+                              "enableMultiLingualMeeting": {
+                                "type": "boolean"
+                              },
+                              "endTime": {
+                                "type": "string"
+                              },
+                              "eventRecurrencePattern": {
+                                "properties": {
+                                  "daily": {
+                                    "properties": {
+                                      "interval": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "interval"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "patternType": {
+                                    "type": "number"
+                                  },
+                                  "weekly": {
+                                    "properties": {
+                                      "daysOfTheWeek": {
+                                        "items": {
+                                          "type": "number"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "interval": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "daysOfTheWeek",
+                                      "interval"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "patternType"
+                                ],
+                                "type": "object"
+                              },
+                              "eventRecurrenceRange": {
+                                "properties": {
+                                  "endDate": {
+                                    "type": "string"
+                                  },
+                                  "startDate": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "endDate",
+                                  "startDate"
+                                ],
+                                "type": "object"
+                              },
+                              "exchangeId": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "groupCopilotDetails": {
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "enabled"
+                                ],
+                                "type": "object"
+                              },
+                              "iCalUid": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "isCancelled": {
+                                "type": "boolean"
+                              },
+                              "isCopyRestrictionEnforced": {
+                                "type": "boolean"
+                              },
+                              "location": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "meetingData": {
+                                "properties": {
+                                  "meetingCode": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "meetingCode"
+                                ],
+                                "type": "object"
+                              },
+                              "meetingJoinUrl": {
+                                "type": "string"
+                              },
+                              "meetingType": {
+                                "type": "number"
+                              },
+                              "organizerId": {
+                                "type": "string"
+                              },
+                              "scenario": {
+                                "type": "string"
+                              },
+                              "startTime": {
+                                "type": "string"
+                              },
+                              "subject": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "tenantId": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "appointmentType",
+                              "coOrganizerIds",
+                              "enableMultiLingualMeeting",
+                              "endTime",
+                              "exchangeId",
+                              "iCalUid",
+                              "isCancelled",
+                              "isCopyRestrictionEnforced",
+                              "location",
+                              "meetingType",
+                              "organizerId",
+                              "scenario",
+                              "startTime",
+                              "subject"
+                            ],
+                            "type": "object"
+                          },
+                          "meetingObjectsConfig": {
+                            "properties": {
+                              "configurations": {
+                                "properties": {
+                                  "transcriptConfig": {
+                                    "properties": {
+                                      "hasTranscript": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "hasTranscript"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "transcriptConfig"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "configurations"
+                            ],
+                            "type": "object"
+                          },
+                          "meetingPolicy": {
+                            "type": "string"
+                          },
+                          "members": {
+                            "items": {
+                              "properties": {
+                                "friendlyName": {
+                                  "type": "string"
+                                },
+                                "isIdentityMasked": {
+                                  "type": "boolean"
+                                },
+                                "isMuted": {
+                                  "type": "boolean"
+                                },
+                                "mri": {
+                                  "type": "string"
+                                },
+                                "objectId": {
+                                  "type": "string"
+                                },
+                                "role": {
+                                  "type": "string"
+                                },
+                                "shareHistoryTime": {
+                                  "type": "string"
+                                },
+                                "tenantId": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "isIdentityMasked",
+                                "isMuted",
+                                "mri",
+                                "objectId",
+                                "role"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ongoingCallChatEnforcement": {
+                            "type": "string"
+                          },
+                          "picture": {
+                            "type": "string"
+                          },
+                          "pinnedItems": {
+                            "items": {
+                              "properties": {
+                                "itemId": {
+                                  "type": "string"
+                                },
+                                "itemType": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "itemId",
+                                "itemType"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "productContext": {
+                            "type": "string"
+                          },
+                          "quickReplyAugmentation": {
+                            "properties": {
+                              "suggestedActivities": {
+                                "items": {
+                                  "properties": {
+                                    "conversation": {
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "isGroup": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "isGroup"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "from": {
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "name"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "replyToId": {
+                                      "type": "string"
+                                    },
+                                    "suggestedActions": {
+                                      "properties": {
+                                        "actions": {
+                                          "items": {
+                                            "properties": {
+                                              "channelData": {
+                                                "properties": {
+                                                  "device": {
+                                                    "type": "string"
+                                                  },
+                                                  "id": {
+                                                    "type": "string"
+                                                  },
+                                                  "targetMessageId": {
+                                                    "type": "string"
+                                                  },
+                                                  "type": {
+                                                    "type": "string"
+                                                  },
+                                                  "utcTime": {
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "device",
+                                                  "id",
+                                                  "targetMessageId",
+                                                  "type",
+                                                  "utcTime"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              "title": {
+                                                "type": "string"
+                                              },
+                                              "type": {
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "channelData",
+                                              "title",
+                                              "type",
+                                              "value"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": [
+                                        "actions"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "timestamp": {
+                                      "type": "string"
+                                    },
+                                    "type": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "conversation",
+                                    "from",
+                                    "id",
+                                    "replyToId",
+                                    "suggestedActions",
+                                    "timestamp",
+                                    "type"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "suggestedActivities"
+                            ],
+                            "type": "object"
+                          },
+                          "relationshipState": {
+                            "properties": {
+                              "hasImpersonation": {
+                                "type": "string"
+                              },
+                              "inQuarantine": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "inQuarantine"
+                            ],
+                            "type": "object"
+                          },
+                          "retentionHorizon": {
+                            "type": "null"
+                          },
+                          "retentionHorizonV2": {
+                            "type": "null"
+                          },
+                          "rosterVersion": {
+                            "type": "number"
+                          },
+                          "shareHistoryFromTime": {
+                            "type": "string"
+                          },
+                          "templateType": {
+                            "type": "string"
+                          },
+                          "tenantId": {
+                            "type": "string"
+                          },
+                          "threadType": {
+                            "type": "string"
+                          },
+                          "threadVersion": {
+                            "type": "number"
+                          },
+                          "title": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "userConsumptionHorizon": {
+                            "properties": {
+                              "clientMessageId": {
+                                "type": "string"
+                              },
+                              "originalArrivalTime": {
+                                "type": "number"
+                              },
+                              "timeStamp": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "clientMessageId",
+                              "originalArrivalTime",
+                              "timeStamp"
+                            ],
+                            "type": "object"
+                          },
+                          "userMeetingInfo": {
+                            "properties": {
+                              "rsvpStatus": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "rsvpStatus"
+                            ],
+                            "type": "object"
+                          },
+                          "version": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "addedBy",
+                          "addedByTenantId",
+                          "chatSubType",
+                          "chatType",
+                          "consumptionHorizon",
+                          "conversationBlockedAt",
+                          "hasTranscript",
+                          "hidden",
+                          "id",
+                          "identityMaskEnabled",
+                          "importState",
+                          "interopConversationStatus",
+                          "interopType",
+                          "isConversationDeleted",
+                          "isDisabled",
+                          "isEmptyConversation",
+                          "isExternal",
+                          "isGapDetectionEnabled",
+                          "isHighImportance",
+                          "isLastMessageFromMe",
+                          "isLiveChatEnabled",
+                          "isMigrated",
+                          "isOneOnOne",
+                          "isRead",
+                          "isSmsThread",
+                          "isSticky",
+                          "lastJoinAt",
+                          "lastL2MessageIdNFS",
+                          "lastMessage",
+                          "meetingPolicy",
+                          "members",
+                          "retentionHorizon",
+                          "retentionHorizonV2",
+                          "rosterVersion",
+                          "tenantId",
+                          "threadType",
+                          "threadVersion",
+                          "title",
+                          "version"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "conversationFolders": {
+                      "properties": {
+                        "conversationFolderOrder": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "conversationFolders": {
+                          "items": {
+                            "properties": {
+                              "conversationFolderItems": {
+                                "items": {
+                                  "properties": {
+                                    "conversationId": {
+                                      "type": "string"
+                                    },
+                                    "createdTime": {
+                                      "type": "number"
+                                    },
+                                    "firstNavAt": {
+                                      "type": "number"
+                                    },
+                                    "firstSeenAt": {
+                                      "type": "number"
+                                    },
+                                    "itemType": {
+                                      "type": "string"
+                                    },
+                                    "lastUpdatedTime": {
+                                      "type": "number"
+                                    },
+                                    "threadType": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "conversationId",
+                                    "createdTime",
+                                    "lastUpdatedTime"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "createdTime": {
+                                "type": "number"
+                              },
+                              "folderType": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "isDeleted": {
+                                "type": "boolean"
+                              },
+                              "isExpanded": {
+                                "type": "boolean"
+                              },
+                              "isHierarchicalViewEnabled": {
+                                "type": "boolean"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "sortType": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "number"
+                              },
+                              "viewType": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "conversationFolderItems",
+                              "createdTime",
+                              "folderType",
+                              "id",
+                              "isDeleted",
+                              "isExpanded",
+                              "name",
+                              "sortType",
+                              "version"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "folderHierarchyVersion": {
+                          "type": "number"
+                        },
+                        "isPartialResponse": {
+                          "type": "boolean"
+                        },
+                        "lastEngageDeletionSyncToken": {
+                          "type": "string"
+                        },
+                        "migratedEngageCommunities": {
+                          "type": "boolean"
+                        },
+                        "migratedPinnedToFavorites": {
+                          "type": "boolean"
+                        },
+                        "supportedSlicesMetadata": {
+                          "properties": {
+                            "commonSliceHierarchyVersion": {
+                              "type": "number"
+                            },
+                            "isEnabled": {
+                              "type": "boolean"
+                            },
+                            "slicesMetadata": {
+                              "properties": {
+                                "slice-activities-mentions": {
+                                  "properties": {
+                                    "currentReleaseVersion": {
+                                      "type": "number"
+                                    },
+                                    "defaultGesture": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "isEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "supportedGestures": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "currentReleaseVersion",
+                                    "defaultGesture",
+                                    "id",
+                                    "isEnabled",
+                                    "supportedGestures"
+                                  ],
+                                  "type": "object"
+                                },
+                                "slice-activities-mentions-group": {
+                                  "properties": {
+                                    "currentReleaseVersion": {
+                                      "type": "number"
+                                    },
+                                    "defaultGesture": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "isEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "supportedGestures": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "currentReleaseVersion",
+                                    "defaultGesture",
+                                    "id",
+                                    "isEnabled",
+                                    "supportedGestures"
+                                  ],
+                                  "type": "object"
+                                },
+                                "slice-activities-mentions-tag": {
+                                  "properties": {
+                                    "currentReleaseVersion": {
+                                      "type": "number"
+                                    },
+                                    "defaultGesture": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "isEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "supportedGestures": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "currentReleaseVersion",
+                                    "defaultGesture",
+                                    "id",
+                                    "isEnabled",
+                                    "supportedGestures"
+                                  ],
+                                  "type": "object"
+                                },
+                                "slice-activities-replies": {
+                                  "properties": {
+                                    "currentReleaseVersion": {
+                                      "type": "number"
+                                    },
+                                    "defaultGesture": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "isEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "supportedGestures": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "currentReleaseVersion",
+                                    "defaultGesture",
+                                    "id",
+                                    "isEnabled",
+                                    "supportedGestures"
+                                  ],
+                                  "type": "object"
+                                },
+                                "slice-discover": {
+                                  "properties": {
+                                    "currentReleaseVersion": {
+                                      "type": "number"
+                                    },
+                                    "defaultGesture": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "isEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "supportedGestures": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "currentReleaseVersion",
+                                    "defaultGesture",
+                                    "id",
+                                    "isEnabled",
+                                    "supportedGestures"
+                                  ],
+                                  "type": "object"
+                                },
+                                "slice-drafts": {
+                                  "properties": {
+                                    "currentReleaseVersion": {
+                                      "type": "number"
+                                    },
+                                    "defaultGesture": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "isEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "supportedGestures": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "currentReleaseVersion",
+                                    "defaultGesture",
+                                    "id",
+                                    "isEnabled",
+                                    "supportedGestures"
+                                  ],
+                                  "type": "object"
+                                },
+                                "slice-reminders": {
+                                  "properties": {
+                                    "currentReleaseVersion": {
+                                      "type": "number"
+                                    },
+                                    "defaultGesture": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "isEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "supportedGestures": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "currentReleaseVersion",
+                                    "defaultGesture",
+                                    "id",
+                                    "isEnabled",
+                                    "supportedGestures"
+                                  ],
+                                  "type": "object"
+                                },
+                                "slice-saved": {
+                                  "properties": {
+                                    "currentReleaseVersion": {
+                                      "type": "number"
+                                    },
+                                    "defaultGesture": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "isEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "supportedGestures": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "currentReleaseVersion",
+                                    "defaultGesture",
+                                    "id",
+                                    "isEnabled",
+                                    "supportedGestures"
+                                  ],
+                                  "type": "object"
+                                },
+                                "slice-vip": {
+                                  "properties": {
+                                    "currentReleaseVersion": {
+                                      "type": "number"
+                                    },
+                                    "defaultGesture": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "isEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "supportedGestures": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "currentReleaseVersion",
+                                    "defaultGesture",
+                                    "id",
+                                    "isEnabled",
+                                    "supportedGestures"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "slice-activities-mentions",
+                                "slice-activities-mentions-group",
+                                "slice-activities-mentions-tag",
+                                "slice-activities-replies",
+                                "slice-discover",
+                                "slice-drafts",
+                                "slice-reminders",
+                                "slice-saved",
+                                "slice-vip"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "commonSliceHierarchyVersion",
+                            "isEnabled",
+                            "slicesMetadata"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "conversationFolderOrder",
+                        "conversationFolders",
+                        "folderHierarchyVersion",
+                        "isPartialResponse",
+                        "lastEngageDeletionSyncToken",
+                        "migratedEngageCommunities",
+                        "migratedPinnedToFavorites",
+                        "supportedSlicesMetadata"
+                      ],
+                      "type": "object"
+                    },
+                    "engageCommunities": {
+                      "type": "array"
+                    },
+                    "metadata": {
+                      "properties": {
+                        "coldBootTime": {
+                          "type": "number"
+                        },
+                        "forwardSyncToken": {
+                          "type": "null"
+                        },
+                        "hasMoreChats": {
+                          "type": "boolean"
+                        },
+                        "isPartialData": {
+                          "type": "boolean"
+                        },
+                        "syncToken": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "coldBootTime",
+                        "forwardSyncToken",
+                        "hasMoreChats",
+                        "isPartialData",
+                        "syncToken"
+                      ],
+                      "type": "object"
+                    },
+                    "privateFeeds": {
+                      "items": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "isEmptyConversation": {
+                            "type": "boolean"
+                          },
+                          "lastMessage": {
+                            "properties": {
+                              "clientMessageId": {
+                                "type": "string"
+                              },
+                              "composeTime": {
+                                "type": "string"
+                              },
+                              "containerId": {
+                                "type": "string"
+                              },
+                              "content": {
+                                "type": "string"
+                              },
+                              "from": {
+                                "type": "string"
+                              },
+                              "fromDisplayNameInToken": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "fromFamilyNameInToken": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "fromGivenNameInToken": {
+                                "type": [
+                                  "null",
+                                  "string"
+                                ]
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "imDisplayName": {
+                                "type": "string"
+                              },
+                              "isEscalationToNewPerson": {
+                                "type": "boolean"
+                              },
+                              "messageType": {
+                                "type": "string"
+                              },
+                              "originalArrivalTime": {
+                                "type": "string"
+                              },
+                              "parentMessageId": {
+                                "type": "string"
+                              },
+                              "sequenceId": {
+                                "type": "number"
+                              },
+                              "threadType": {
+                                "type": "null"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "clientMessageId",
+                              "composeTime",
+                              "containerId",
+                              "content",
+                              "from",
+                              "fromDisplayNameInToken",
+                              "fromFamilyNameInToken",
+                              "fromGivenNameInToken",
+                              "id",
+                              "imDisplayName",
+                              "isEscalationToNewPerson",
+                              "messageType",
+                              "originalArrivalTime",
+                              "parentMessageId",
+                              "sequenceId",
+                              "threadType",
+                              "type",
+                              "version"
+                            ],
+                            "type": "object"
+                          },
+                          "members": {
+                            "items": {
+                              "properties": {
+                                "isIdentityMasked": {
+                                  "type": "boolean"
+                                },
+                                "isMuted": {
+                                  "type": "boolean"
+                                },
+                                "mri": {
+                                  "type": "string"
+                                },
+                                "objectId": {
+                                  "type": "string"
+                                },
+                                "role": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "isIdentityMasked",
+                                "isMuted",
+                                "mri",
+                                "objectId",
+                                "role"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "messages": {
+                            "type": "string"
+                          },
+                          "pinnedItems": {
+                            "type": "array"
+                          },
+                          "properties": {
+                            "properties": {
+                              "addedBy": {
+                                "type": "string"
+                              },
+                              "addedByTenantId": {
+                                "type": "string"
+                              },
+                              "consumptionHorizonBookmark": {
+                                "type": "string"
+                              },
+                              "consumptionhorizon": {
+                                "type": "string"
+                              },
+                              "isemptyconversation": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "isemptyconversation"
+                            ],
+                            "type": "object"
+                          },
+                          "streamType": {
+                            "type": "string"
+                          },
+                          "targetLink": {
+                            "type": "string"
+                          },
+                          "tenantId": {
+                            "type": "string"
+                          },
+                          "threadType": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "isEmptyConversation",
+                          "lastMessage",
+                          "messages",
+                          "properties",
+                          "streamType",
+                          "targetLink",
+                          "threadType",
+                          "type",
+                          "version"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "teams": {
+                      "items": {
+                        "properties": {
+                          "accessType": {
+                            "type": "number"
+                          },
+                          "archivalLevel": {
+                            "type": "string"
+                          },
+                          "channelOnlyMember": {
+                            "type": "boolean"
+                          },
+                          "channels": {
+                            "items": {
+                              "properties": {
+                                "alerts": {
+                                  "type": "boolean"
+                                },
+                                "archivalLevel": {
+                                  "type": "string"
+                                },
+                                "channelNotificationSettings": {
+                                  "type": "string"
+                                },
+                                "channelOnlyMember": {
+                                  "type": "boolean"
+                                },
+                                "channelSettings": {
+                                  "properties": {
+                                    "channelBotsPostPermissions": {
+                                      "type": "number"
+                                    },
+                                    "channelConnectorsPostPermissions": {
+                                      "type": "number"
+                                    },
+                                    "channelPinPostPermissions": {
+                                      "type": "number"
+                                    },
+                                    "channelPostPermissions": {
+                                      "type": "number"
+                                    },
+                                    "channelReplyPermissions": {
+                                      "type": "number"
+                                    },
+                                    "guestSettings": {
+                                      "properties": {
+                                        "adminDeleteEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "channelMention": {
+                                          "type": "boolean"
+                                        },
+                                        "createIntegration": {
+                                          "type": "boolean"
+                                        },
+                                        "createTab": {
+                                          "type": "boolean"
+                                        },
+                                        "customMemesEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "deleteEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "deleteIntegration": {
+                                          "type": "boolean"
+                                        },
+                                        "deleteTab": {
+                                          "type": "boolean"
+                                        },
+                                        "editChannelTopic": {
+                                          "type": "boolean"
+                                        },
+                                        "editEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "enableAndDisableApps": {
+                                          "type": "boolean"
+                                        },
+                                        "giphyEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "giphyRating": {
+                                          "type": "number"
+                                        },
+                                        "installApp": {
+                                          "type": "boolean"
+                                        },
+                                        "stickersEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "teamMemesEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "teamMention": {
+                                          "type": "boolean"
+                                        },
+                                        "uninstallApp": {
+                                          "type": "boolean"
+                                        },
+                                        "updateIntegration": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "adminDeleteEnabled",
+                                        "channelMention",
+                                        "createIntegration",
+                                        "createTab",
+                                        "customMemesEnabled",
+                                        "deleteEnabled",
+                                        "deleteIntegration",
+                                        "deleteTab",
+                                        "editChannelTopic",
+                                        "editEnabled",
+                                        "enableAndDisableApps",
+                                        "giphyEnabled",
+                                        "giphyRating",
+                                        "installApp",
+                                        "stickersEnabled",
+                                        "teamMemesEnabled",
+                                        "teamMention",
+                                        "uninstallApp",
+                                        "updateIntegration"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "memberSettings": {
+                                      "properties": {
+                                        "adminDeleteEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "channelMention": {
+                                          "type": "boolean"
+                                        },
+                                        "createIntegration": {
+                                          "type": "boolean"
+                                        },
+                                        "createTab": {
+                                          "type": "boolean"
+                                        },
+                                        "customMemesEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "deleteEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "deleteIntegration": {
+                                          "type": "boolean"
+                                        },
+                                        "deleteTab": {
+                                          "type": "boolean"
+                                        },
+                                        "editChannelTopic": {
+                                          "type": "boolean"
+                                        },
+                                        "editEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "enableAndDisableApps": {
+                                          "type": "boolean"
+                                        },
+                                        "giphyEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "giphyRating": {
+                                          "type": "number"
+                                        },
+                                        "installApp": {
+                                          "type": "boolean"
+                                        },
+                                        "stickersEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "teamMemesEnabled": {
+                                          "type": "boolean"
+                                        },
+                                        "teamMention": {
+                                          "type": "boolean"
+                                        },
+                                        "uninstallApp": {
+                                          "type": "boolean"
+                                        },
+                                        "updateIntegration": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "adminDeleteEnabled",
+                                        "channelMention",
+                                        "createIntegration",
+                                        "createTab",
+                                        "customMemesEnabled",
+                                        "deleteEnabled",
+                                        "deleteIntegration",
+                                        "deleteTab",
+                                        "editChannelTopic",
+                                        "editEnabled",
+                                        "enableAndDisableApps",
+                                        "giphyEnabled",
+                                        "giphyRating",
+                                        "installApp",
+                                        "stickersEnabled",
+                                        "teamMemesEnabled",
+                                        "teamMention",
+                                        "uninstallApp",
+                                        "updateIntegration"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "channelBotsPostPermissions",
+                                    "channelConnectorsPostPermissions",
+                                    "channelPinPostPermissions",
+                                    "channelPostPermissions",
+                                    "channelReplyPermissions",
+                                    "guestSettings",
+                                    "memberSettings"
+                                  ],
+                                  "type": "object"
+                                },
+                                "channelType": {
+                                  "type": "number"
+                                },
+                                "connectorProfiles": {
+                                  "items": {
+                                    "properties": {
+                                      "avatarUrl": {
+                                        "type": "string"
+                                      },
+                                      "connectorType": {
+                                        "type": "string"
+                                      },
+                                      "displayName": {
+                                        "type": "string"
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "incomingUrl": {
+                                        "type": "null"
+                                      }
+                                    },
+                                    "required": [
+                                      "avatarUrl",
+                                      "connectorType",
+                                      "displayName",
+                                      "id",
+                                      "incomingUrl"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "consumptionHorizon": {
+                                  "properties": {
+                                    "clientMessageId": {
+                                      "type": "string"
+                                    },
+                                    "originalArrivalTime": {
+                                      "type": "number"
+                                    },
+                                    "timeStamp": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "clientMessageId",
+                                    "originalArrivalTime",
+                                    "timeStamp"
+                                  ],
+                                  "type": "object"
+                                },
+                                "creationTime": {
+                                  "type": "string"
+                                },
+                                "creator": {
+                                  "type": "string"
+                                },
+                                "csaV1": {
+                                  "type": "boolean"
+                                },
+                                "defaultFileSettings": {
+                                  "properties": {
+                                    "documentLibraryId": {
+                                      "type": "string"
+                                    },
+                                    "filesRelativePath": {
+                                      "type": "string"
+                                    },
+                                    "sharepointRootLibrary": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "filesRelativePath"
+                                  ],
+                                  "type": "object"
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "displayName": {
+                                  "type": "string"
+                                },
+                                "explicitlyAdded": {
+                                  "type": "boolean"
+                                },
+                                "extensionDefinition": {
+                                  "properties": {
+                                    "tabsEtag": {
+                                      "type": "null"
+                                    },
+                                    "updatedTime": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "tabsEtag",
+                                    "updatedTime"
+                                  ],
+                                  "type": "object"
+                                },
+                                "followAllRc": {
+                                  "type": "string"
+                                },
+                                "groupId": {
+                                  "type": "string"
+                                },
+                                "guestSettings": {
+                                  "properties": {
+                                    "adminDeleteEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "channelMention": {
+                                      "type": "boolean"
+                                    },
+                                    "createIntegration": {
+                                      "type": "boolean"
+                                    },
+                                    "createTab": {
+                                      "type": "boolean"
+                                    },
+                                    "customMemesEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "deleteEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "deleteIntegration": {
+                                      "type": "boolean"
+                                    },
+                                    "deleteTab": {
+                                      "type": "boolean"
+                                    },
+                                    "editChannelTopic": {
+                                      "type": "boolean"
+                                    },
+                                    "editEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "enableAndDisableApps": {
+                                      "type": "boolean"
+                                    },
+                                    "giphyEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "giphyRating": {
+                                      "type": "number"
+                                    },
+                                    "installApp": {
+                                      "type": "boolean"
+                                    },
+                                    "stickersEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "teamMemesEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "teamMention": {
+                                      "type": "boolean"
+                                    },
+                                    "uninstallApp": {
+                                      "type": "boolean"
+                                    },
+                                    "updateIntegration": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "adminDeleteEnabled",
+                                    "channelMention",
+                                    "createIntegration",
+                                    "createTab",
+                                    "customMemesEnabled",
+                                    "deleteEnabled",
+                                    "deleteIntegration",
+                                    "deleteTab",
+                                    "editChannelTopic",
+                                    "editEnabled",
+                                    "enableAndDisableApps",
+                                    "giphyEnabled",
+                                    "giphyRating",
+                                    "installApp",
+                                    "stickersEnabled",
+                                    "teamMemesEnabled",
+                                    "teamMention",
+                                    "uninstallApp",
+                                    "updateIntegration"
+                                  ],
+                                  "type": "object"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "interest": {
+                                  "type": "string"
+                                },
+                                "interestCountMap": {
+                                  "type": "string"
+                                },
+                                "isArchived": {
+                                  "type": "boolean"
+                                },
+                                "isDeleted": {
+                                  "type": "boolean"
+                                },
+                                "isEmptyConversation": {
+                                  "type": "boolean"
+                                },
+                                "isFavorite": {
+                                  "type": "boolean"
+                                },
+                                "isFavoriteByDefault": {
+                                  "type": "boolean"
+                                },
+                                "isFollowed": {
+                                  "type": "boolean"
+                                },
+                                "isGapDetectionEnabled": {
+                                  "type": "boolean"
+                                },
+                                "isGeneral": {
+                                  "type": "boolean"
+                                },
+                                "isImportantMessageRead": {
+                                  "type": "boolean"
+                                },
+                                "isMember": {
+                                  "type": "boolean"
+                                },
+                                "isMessageRead": {
+                                  "type": "boolean"
+                                },
+                                "isModerator": {
+                                  "type": "boolean"
+                                },
+                                "isMuted": {
+                                  "type": "boolean"
+                                },
+                                "isPinned": {
+                                  "type": "boolean"
+                                },
+                                "isShared": {
+                                  "type": "boolean"
+                                },
+                                "lastJoinAt": {
+                                  "type": "string"
+                                },
+                                "lastL1Message": {
+                                  "properties": {
+                                    "clientMessageId": {
+                                      "type": "string"
+                                    },
+                                    "lastL1MessageId": {
+                                      "type": "string"
+                                    },
+                                    "messageType": {
+                                      "type": "string"
+                                    },
+                                    "originalArrivalTime": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "clientMessageId",
+                                    "lastL1MessageId",
+                                    "messageType",
+                                    "originalArrivalTime"
+                                  ],
+                                  "type": "object"
+                                },
+                                "lastL2MessageIdNFS": {
+                                  "type": "number"
+                                },
+                                "lastLeaveAt": {
+                                  "type": "string"
+                                },
+                                "lastMessage": {
+                                  "properties": {
+                                    "clientMessageId": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "composeTime": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "containerId": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "content": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "from": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "fromDisplayNameInToken": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "fromFamilyNameInToken": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "fromGivenNameInToken": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "id": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "imDisplayName": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "isEscalationToNewPerson": {
+                                      "type": "boolean"
+                                    },
+                                    "l1SequenceId": {
+                                      "type": "number"
+                                    },
+                                    "messageType": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "originalArrivalTime": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "parentMessageId": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "sequenceId": {
+                                      "type": "number"
+                                    },
+                                    "threadType": {
+                                      "type": "null"
+                                    },
+                                    "type": {
+                                      "type": [
+                                        "null",
+                                        "string"
+                                      ]
+                                    },
+                                    "version": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "clientMessageId",
+                                    "composeTime",
+                                    "containerId",
+                                    "content",
+                                    "from",
+                                    "fromDisplayNameInToken",
+                                    "fromFamilyNameInToken",
+                                    "fromGivenNameInToken",
+                                    "id",
+                                    "imDisplayName",
+                                    "isEscalationToNewPerson",
+                                    "messageType",
+                                    "originalArrivalTime",
+                                    "parentMessageId",
+                                    "sequenceId",
+                                    "threadType",
+                                    "type",
+                                    "version"
+                                  ],
+                                  "type": "object"
+                                },
+                                "lastRcMetadataVersion": {
+                                  "type": "number"
+                                },
+                                "lastTimeFavorited": {
+                                  "type": "string"
+                                },
+                                "memberRole": {
+                                  "type": "number"
+                                },
+                                "memberRoleString": {
+                                  "type": "string"
+                                },
+                                "memberSettings": {
+                                  "properties": {
+                                    "adminDeleteEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "channelMention": {
+                                      "type": "boolean"
+                                    },
+                                    "createIntegration": {
+                                      "type": "boolean"
+                                    },
+                                    "createTab": {
+                                      "type": "boolean"
+                                    },
+                                    "customMemesEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "deleteEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "deleteIntegration": {
+                                      "type": "boolean"
+                                    },
+                                    "deleteTab": {
+                                      "type": "boolean"
+                                    },
+                                    "editChannelTopic": {
+                                      "type": "boolean"
+                                    },
+                                    "editEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "enableAndDisableApps": {
+                                      "type": "boolean"
+                                    },
+                                    "giphyEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "giphyRating": {
+                                      "type": "number"
+                                    },
+                                    "installApp": {
+                                      "type": "boolean"
+                                    },
+                                    "stickersEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "teamMemesEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "teamMention": {
+                                      "type": "boolean"
+                                    },
+                                    "uninstallApp": {
+                                      "type": "boolean"
+                                    },
+                                    "updateIntegration": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "adminDeleteEnabled",
+                                    "channelMention",
+                                    "createIntegration",
+                                    "createTab",
+                                    "customMemesEnabled",
+                                    "deleteEnabled",
+                                    "deleteIntegration",
+                                    "deleteTab",
+                                    "editChannelTopic",
+                                    "editEnabled",
+                                    "enableAndDisableApps",
+                                    "giphyEnabled",
+                                    "giphyRating",
+                                    "installApp",
+                                    "stickersEnabled",
+                                    "teamMemesEnabled",
+                                    "teamMention",
+                                    "uninstallApp",
+                                    "updateIntegration"
+                                  ],
+                                  "type": "object"
+                                },
+                                "membershipExpiry": {
+                                  "type": "number"
+                                },
+                                "membershipSummary": {
+                                  "properties": {
+                                    "adminRoleCount": {
+                                      "type": "number"
+                                    },
+                                    "botCount": {
+                                      "type": "number"
+                                    },
+                                    "explicitlyAddedCount": {
+                                      "type": "number"
+                                    },
+                                    "mutedMembersCount": {
+                                      "type": "number"
+                                    },
+                                    "totalMemberCount": {
+                                      "type": "number"
+                                    },
+                                    "userRoleCount": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "adminRoleCount",
+                                    "botCount",
+                                    "explicitlyAddedCount",
+                                    "mutedMembersCount",
+                                    "totalMemberCount",
+                                    "userRoleCount"
+                                  ],
+                                  "type": "object"
+                                },
+                                "membershipVersion": {
+                                  "type": "number"
+                                },
+                                "modality": {
+                                  "type": "string"
+                                },
+                                "parentTeamId": {
+                                  "type": "string"
+                                },
+                                "rclch": {
+                                  "properties": {
+                                    "clientMessageId": {
+                                      "type": "string"
+                                    },
+                                    "originalArrivalTime": {
+                                      "type": "number"
+                                    },
+                                    "timeStamp": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "clientMessageId",
+                                    "originalArrivalTime",
+                                    "timeStamp"
+                                  ],
+                                  "type": "object"
+                                },
+                                "shareWithParentSpaces": {
+                                  "properties": {
+                                    "linkedSpaceInfoItems": {
+                                      "items": {
+                                        "properties": {
+                                          "linkState": {
+                                            "type": "number"
+                                          },
+                                          "role": {
+                                            "type": "number"
+                                          },
+                                          "spaceThreadId": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "linkState",
+                                          "role",
+                                          "spaceThreadId"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "linkedSpaceInfoItems"
+                                  ],
+                                  "type": "object"
+                                },
+                                "sharepointSiteUrl": {
+                                  "type": "string"
+                                },
+                                "substrateGroupId": {
+                                  "type": "string"
+                                },
+                                "tabs": {
+                                  "items": {
+                                    "properties": {
+                                      "definitionId": {
+                                        "type": "string"
+                                      },
+                                      "directive": {
+                                        "type": "string"
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "order": {
+                                        "type": "number"
+                                      },
+                                      "replyChainId": {
+                                        "type": "number"
+                                      },
+                                      "settings": {
+                                        "properties": {
+                                          "componentUrl": {
+                                            "type": "string"
+                                          },
+                                          "dateAdded": {
+                                            "type": "string"
+                                          },
+                                          "entityId": {
+                                            "type": "string"
+                                          },
+                                          "isLieChannelPageTab": {
+                                            "type": "boolean"
+                                          },
+                                          "isTabNameSynced": {
+                                            "type": "boolean"
+                                          },
+                                          "subtype": {
+                                            "type": "string"
+                                          },
+                                          "url": {
+                                            "type": "string"
+                                          },
+                                          "websiteUrl": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      "tabType": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "definitionId",
+                                      "directive",
+                                      "id",
+                                      "name",
+                                      "order",
+                                      "replyChainId",
+                                      "settings",
+                                      "tabType"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "tenantId": {
+                                  "type": "string"
+                                },
+                                "threadSchemaVersion": {
+                                  "type": "string"
+                                },
+                                "threadSubType": {
+                                  "type": "string"
+                                },
+                                "threadType": {
+                                  "type": "string"
+                                },
+                                "threadVersion": {
+                                  "type": "number"
+                                },
+                                "userConsumptionHorizon": {
+                                  "properties": {
+                                    "clientMessageId": {
+                                      "type": "string"
+                                    },
+                                    "originalArrivalTime": {
+                                      "type": "number"
+                                    },
+                                    "timeStamp": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "clientMessageId",
+                                    "originalArrivalTime",
+                                    "timeStamp"
+                                  ],
+                                  "type": "object"
+                                },
+                                "version": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "channelOnlyMember",
+                                "channelType",
+                                "displayName",
+                                "explicitlyAdded",
+                                "id",
+                                "isArchived",
+                                "isDeleted",
+                                "isEmptyConversation",
+                                "isFavorite",
+                                "isFavoriteByDefault",
+                                "isFollowed",
+                                "isGapDetectionEnabled",
+                                "isGeneral",
+                                "isImportantMessageRead",
+                                "isMember",
+                                "isMessageRead",
+                                "isModerator",
+                                "isMuted",
+                                "isPinned",
+                                "isShared",
+                                "lastL2MessageIdNFS",
+                                "memberRole",
+                                "membershipExpiry",
+                                "membershipVersion",
+                                "parentTeamId",
+                                "threadSubType",
+                                "threadType",
+                                "threadVersion",
+                                "version"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "classification": {
+                            "type": "null"
+                          },
+                          "conversationVersion": {
+                            "type": "null"
+                          },
+                          "creator": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "type": "string"
+                          },
+                          "dynamicMembership": {
+                            "type": "boolean"
+                          },
+                          "extensionDefinition": {
+                            "properties": {
+                              "tabsEtag": {
+                                "type": "null"
+                              },
+                              "updatedTime": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "tabsEtag",
+                              "updatedTime"
+                            ],
+                            "type": "object"
+                          },
+                          "guestUsersCategory": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "interest": {
+                            "type": "string"
+                          },
+                          "isArchived": {
+                            "type": "boolean"
+                          },
+                          "isCollapsed": {
+                            "type": "boolean"
+                          },
+                          "isCreator": {
+                            "type": "boolean"
+                          },
+                          "isDeleted": {
+                            "type": "boolean"
+                          },
+                          "isEmptyConversation": {
+                            "type": "boolean"
+                          },
+                          "isFavorite": {
+                            "type": "boolean"
+                          },
+                          "isFollowed": {
+                            "type": "boolean"
+                          },
+                          "isGeneralChannelFavorite": {
+                            "type": "boolean"
+                          },
+                          "isTeamLocked": {
+                            "type": "boolean"
+                          },
+                          "isTenantWide": {
+                            "type": "boolean"
+                          },
+                          "isUnlockMembershipSyncRequired": {
+                            "type": "boolean"
+                          },
+                          "isUserMuted": {
+                            "type": "boolean"
+                          },
+                          "joiningenabled": {
+                            "type": "string"
+                          },
+                          "lastJoinAt": {
+                            "type": "string"
+                          },
+                          "lastTimeFavorited": {
+                            "type": "string"
+                          },
+                          "maximumMemberLimitExceeded": {
+                            "type": "boolean"
+                          },
+                          "memberRole": {
+                            "type": "number"
+                          },
+                          "memberRoleString": {
+                            "type": "string"
+                          },
+                          "membershipExpiry": {
+                            "type": "number"
+                          },
+                          "membershipSummary": {
+                            "properties": {
+                              "adminRoleCount": {
+                                "type": "number"
+                              },
+                              "botCount": {
+                                "type": "number"
+                              },
+                              "guestRoleCount": {
+                                "type": "number"
+                              },
+                              "mutedMembersCount": {
+                                "type": "number"
+                              },
+                              "totalMemberCount": {
+                                "type": "number"
+                              },
+                              "userRoleCount": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "adminRoleCount",
+                              "botCount",
+                              "mutedMembersCount",
+                              "totalMemberCount",
+                              "userRoleCount"
+                            ],
+                            "type": "object"
+                          },
+                          "membershipVersion": {
+                            "type": "number"
+                          },
+                          "pictureETag": {
+                            "type": "string"
+                          },
+                          "rosterVersion": {
+                            "type": "number"
+                          },
+                          "smtpAddress": {
+                            "type": "string"
+                          },
+                          "spaceTypes": {
+                            "type": "string"
+                          },
+                          "teamGuestSettings": {
+                            "additionalProperties": {
+                              "type": "null"
+                            },
+                            "properties": {
+                              "addDisplayContent": {
+                                "type": "boolean"
+                              },
+                              "adminDeleteEnabled": {
+                                "type": "boolean"
+                              },
+                              "allowChOwnToAddExtMemToOAC": {
+                                "type": "null"
+                              },
+                              "allowChOwnToAddExtMemToPAC": {
+                                "type": "null"
+                              },
+                              "allowChOwnToConvertChannel": {
+                                "type": "null"
+                              },
+                              "allowChOwnToShareOACWithTeams": {
+                                "type": "null"
+                              },
+                              "allowChOwnToSharePACWithTeams": {
+                                "type": "null"
+                              },
+                              "channelMention": {
+                                "type": "boolean"
+                              },
+                              "createIntegration": {
+                                "type": "boolean"
+                              },
+                              "createTab": {
+                                "type": "boolean"
+                              },
+                              "createTopic": {
+                                "type": "boolean"
+                              },
+                              "customMemesEnabled": {
+                                "type": "boolean"
+                              },
+                              "deleteEnabled": {
+                                "type": "boolean"
+                              },
+                              "deleteIntegration": {
+                                "type": "boolean"
+                              },
+                              "deleteTab": {
+                                "type": "boolean"
+                              },
+                              "deleteTopic": {
+                                "type": "boolean"
+                              },
+                              "editChannelTopic": {
+                                "type": "boolean"
+                              },
+                              "editEnabled": {
+                                "type": "boolean"
+                              },
+                              "generalChannelPosting": {
+                                "type": "number"
+                              },
+                              "giphyEnabled": {
+                                "type": "boolean"
+                              },
+                              "giphyRating": {
+                                "type": "number"
+                              },
+                              "installApp": {
+                                "type": "boolean"
+                              },
+                              "isPrivateChannelCreationEnabled": {
+                                "type": "boolean"
+                              },
+                              "isSharedChannelCreationEnabled": {
+                                "type": "boolean"
+                              },
+                              "messageThreadingEnabled": {
+                                "type": "boolean"
+                              },
+                              "removeDisplayContent": {
+                                "type": "boolean"
+                              },
+                              "stickersEnabled": {
+                                "type": "boolean"
+                              },
+                              "teamMemesEnabled": {
+                                "type": "boolean"
+                              },
+                              "teamMention": {
+                                "type": "boolean"
+                              },
+                              "uninstallApp": {
+                                "type": "boolean"
+                              },
+                              "updateIntegration": {
+                                "type": "boolean"
+                              },
+                              "updateTopic": {
+                                "type": "boolean"
+                              },
+                              "uploadCustomApp": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "addDisplayContent",
+                              "adminDeleteEnabled",
+                              "allowChOwnToAddExtMemToOAC",
+                              "allowChOwnToAddExtMemToPAC",
+                              "allowChOwnToConvertChannel",
+                              "allowChOwnToShareOACWithTeams",
+                              "allowChOwnToSharePACWithTeams",
+                              "channelMention",
+                              "createIntegration",
+                              "createTab",
+                              "createTopic",
+                              "customMemesEnabled",
+                              "deleteEnabled",
+                              "deleteIntegration",
+                              "deleteTab",
+                              "deleteTopic",
+                              "editChannelTopic",
+                              "editEnabled",
+                              "generalChannelPosting",
+                              "giphyEnabled",
+                              "giphyRating",
+                              "installApp",
+                              "isPrivateChannelCreationEnabled",
+                              "isSharedChannelCreationEnabled",
+                              "messageThreadingEnabled",
+                              "removeDisplayContent",
+                              "stickersEnabled",
+                              "teamMemesEnabled",
+                              "teamMention",
+                              "uninstallApp",
+                              "updateIntegration",
+                              "updateTopic",
+                              "uploadCustomApp"
+                            ],
+                            "type": "object"
+                          },
+                          "teamSettings": {
+                            "additionalProperties": {
+                              "type": "null"
+                            },
+                            "properties": {
+                              "addDisplayContent": {
+                                "type": "boolean"
+                              },
+                              "adminDeleteEnabled": {
+                                "type": "boolean"
+                              },
+                              "allowChOwnToAddExtMemToOAC": {
+                                "type": "null"
+                              },
+                              "allowChOwnToAddExtMemToPAC": {
+                                "type": "null"
+                              },
+                              "allowChOwnToConvertChannel": {
+                                "type": "null"
+                              },
+                              "allowChOwnToShareOACWithTeams": {
+                                "type": "null"
+                              },
+                              "allowChOwnToSharePACWithTeams": {
+                                "type": "null"
+                              },
+                              "channelMention": {
+                                "type": "boolean"
+                              },
+                              "createIntegration": {
+                                "type": "boolean"
+                              },
+                              "createTab": {
+                                "type": "boolean"
+                              },
+                              "createTopic": {
+                                "type": "boolean"
+                              },
+                              "customMemesEnabled": {
+                                "type": "boolean"
+                              },
+                              "deleteEnabled": {
+                                "type": "boolean"
+                              },
+                              "deleteIntegration": {
+                                "type": "boolean"
+                              },
+                              "deleteTab": {
+                                "type": "boolean"
+                              },
+                              "deleteTopic": {
+                                "type": "boolean"
+                              },
+                              "editChannelTopic": {
+                                "type": "boolean"
+                              },
+                              "editEnabled": {
+                                "type": "boolean"
+                              },
+                              "generalChannelPosting": {
+                                "type": "number"
+                              },
+                              "giphyEnabled": {
+                                "type": "boolean"
+                              },
+                              "giphyRating": {
+                                "type": "number"
+                              },
+                              "installApp": {
+                                "type": "boolean"
+                              },
+                              "isPrivateChannelCreationEnabled": {
+                                "type": "boolean"
+                              },
+                              "isSharedChannelCreationEnabled": {
+                                "type": "boolean"
+                              },
+                              "messageThreadingEnabled": {
+                                "type": "boolean"
+                              },
+                              "removeDisplayContent": {
+                                "type": "boolean"
+                              },
+                              "stickersEnabled": {
+                                "type": "boolean"
+                              },
+                              "teamMemesEnabled": {
+                                "type": "boolean"
+                              },
+                              "teamMention": {
+                                "type": "boolean"
+                              },
+                              "uninstallApp": {
+                                "type": "boolean"
+                              },
+                              "updateIntegration": {
+                                "type": "boolean"
+                              },
+                              "updateTopic": {
+                                "type": "boolean"
+                              },
+                              "uploadCustomApp": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "addDisplayContent",
+                              "adminDeleteEnabled",
+                              "allowChOwnToAddExtMemToOAC",
+                              "allowChOwnToAddExtMemToPAC",
+                              "allowChOwnToConvertChannel",
+                              "allowChOwnToShareOACWithTeams",
+                              "allowChOwnToSharePACWithTeams",
+                              "channelMention",
+                              "createIntegration",
+                              "createTab",
+                              "createTopic",
+                              "customMemesEnabled",
+                              "deleteEnabled",
+                              "deleteIntegration",
+                              "deleteTab",
+                              "deleteTopic",
+                              "editChannelTopic",
+                              "editEnabled",
+                              "generalChannelPosting",
+                              "giphyEnabled",
+                              "giphyRating",
+                              "installApp",
+                              "isPrivateChannelCreationEnabled",
+                              "isSharedChannelCreationEnabled",
+                              "messageThreadingEnabled",
+                              "removeDisplayContent",
+                              "stickersEnabled",
+                              "teamMemesEnabled",
+                              "teamMention",
+                              "uninstallApp",
+                              "updateIntegration",
+                              "updateTopic",
+                              "uploadCustomApp"
+                            ],
+                            "type": "object"
+                          },
+                          "teamSiteInformation": {
+                            "properties": {
+                              "groupId": {
+                                "type": "string"
+                              },
+                              "isOneNoteProvisioned": {
+                                "type": "boolean"
+                              },
+                              "notebookId": {
+                                "type": "string"
+                              },
+                              "sharepointSiteUrl": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "groupId",
+                              "isOneNoteProvisioned",
+                              "notebookId",
+                              "sharepointSiteUrl"
+                            ],
+                            "type": "object"
+                          },
+                          "teamStatus": {
+                            "properties": {
+                              "exchangeTeamCreationStatus": {
+                                "type": "number"
+                              },
+                              "sharePointSiteCreationStatus": {
+                                "type": "number"
+                              },
+                              "teamNotebookCreationStatus": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "exchangeTeamCreationStatus",
+                              "sharePointSiteCreationStatus",
+                              "teamNotebookCreationStatus"
+                            ],
+                            "type": "object"
+                          },
+                          "teamType": {
+                            "type": "number"
+                          },
+                          "tenantId": {
+                            "type": "string"
+                          },
+                          "threadSchemaVersion": {
+                            "type": "string"
+                          },
+                          "threadVersion": {
+                            "type": "string"
+                          },
+                          "topicsVersion": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "accessType",
+                          "channelOnlyMember",
+                          "channels",
+                          "classification",
+                          "conversationVersion",
+                          "creator",
+                          "description",
+                          "displayName",
+                          "dynamicMembership",
+                          "guestUsersCategory",
+                          "id",
+                          "isArchived",
+                          "isCollapsed",
+                          "isCreator",
+                          "isDeleted",
+                          "isEmptyConversation",
+                          "isFavorite",
+                          "isFollowed",
+                          "isGeneralChannelFavorite",
+                          "isTeamLocked",
+                          "isTenantWide",
+                          "isUnlockMembershipSyncRequired",
+                          "isUserMuted",
+                          "joiningenabled",
+                          "lastJoinAt",
+                          "maximumMemberLimitExceeded",
+                          "memberRole",
+                          "memberRoleString",
+                          "membershipExpiry",
+                          "membershipSummary",
+                          "membershipVersion",
+                          "pictureETag",
+                          "rosterVersion",
+                          "smtpAddress",
+                          "teamGuestSettings",
+                          "teamSettings",
+                          "teamSiteInformation",
+                          "teamStatus",
+                          "teamType",
+                          "tenantId",
+                          "threadSchemaVersion",
+                          "threadVersion",
+                          "topicsVersion"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "users": {
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "chats",
+                    "conversationFolders",
+                    "engageCommunities",
+                    "metadata",
+                    "privateFeeds",
+                    "teams",
+                    "users"
+                  ],
+                  "type": "object"
+                }
               }
             },
-            "description": "A successful answer. Its shape has not been observed yet."
+            "description": "The observed shape of a successful answer."
           }
         },
         "servers": [
@@ -488,7 +3490,8 @@
         "tags": [
           "csa"
         ],
-        "x-observed": false,
+        "x-first-observed": "2026-12-04",
+        "x-observed": true,
         "x-parser": [
           "crates/teams-proto/src/teams.rs"
         ],
@@ -800,10 +3803,82 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "items": {
+                        "properties": {
+                          "displayName": {
+                            "type": "string"
+                          },
+                          "email": {
+                            "type": "string"
+                          },
+                          "givenName": {
+                            "type": "string"
+                          },
+                          "homeMri": {
+                            "type": "string"
+                          },
+                          "homeTenantId": {
+                            "type": "string"
+                          },
+                          "isShortProfile": {
+                            "type": "boolean"
+                          },
+                          "mri": {
+                            "type": "string"
+                          },
+                          "objectId": {
+                            "type": "string"
+                          },
+                          "surname": {
+                            "type": "string"
+                          },
+                          "tenantName": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "userPrincipalName": {
+                            "type": "string"
+                          },
+                          "userState": {
+                            "type": "string"
+                          },
+                          "userType": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "displayName",
+                          "email",
+                          "isShortProfile",
+                          "mri",
+                          "objectId",
+                          "tenantName",
+                          "type",
+                          "userPrincipalName",
+                          "userType"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "type": "object"
+                }
               }
             },
-            "description": "A successful answer. Its shape has not been observed yet."
+            "description": "The observed shape of a successful answer."
           }
         },
         "servers": [
@@ -818,7 +3893,8 @@
         "tags": [
           "profile"
         ],
-        "x-observed": false,
+        "x-first-observed": "2026-12-04",
+        "x-observed": true,
         "x-parser": [
           "crates/teams-proto/src/mt.rs"
         ],
@@ -1655,10 +4731,120 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "properties": {
+                      "etag": {
+                        "type": "string"
+                      },
+                      "etagMatch": {
+                        "type": "boolean"
+                      },
+                      "mri": {
+                        "type": "string"
+                      },
+                      "presence": {
+                        "properties": {
+                          "activity": {
+                            "type": "string"
+                          },
+                          "availability": {
+                            "type": "string"
+                          },
+                          "calendarData": {
+                            "properties": {
+                              "isOutOfOffice": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "isOutOfOffice"
+                            ],
+                            "type": "object"
+                          },
+                          "capabilities": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "deviceType": {
+                            "type": "string"
+                          },
+                          "forcedAvailability": {
+                            "properties": {
+                              "activity": {
+                                "type": "string"
+                              },
+                              "availability": {
+                                "type": "string"
+                              },
+                              "expiry": {
+                                "type": "string"
+                              },
+                              "publishTime": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "activity",
+                              "availability",
+                              "expiry",
+                              "publishTime"
+                            ],
+                            "type": "object"
+                          },
+                          "lastActiveTime": {
+                            "type": "string"
+                          },
+                          "note": {
+                            "properties": {
+                              "expiry": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "publishTime": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "expiry",
+                              "message",
+                              "publishTime"
+                            ],
+                            "type": "object"
+                          },
+                          "sourceNetwork": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "activity",
+                          "availability",
+                          "sourceNetwork"
+                        ],
+                        "type": "object"
+                      },
+                      "status": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "etag",
+                      "etagMatch",
+                      "mri",
+                      "presence",
+                      "status"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
               }
             },
-            "description": "A successful answer. Its shape has not been observed yet."
+            "description": "The observed shape of a successful answer."
           }
         },
         "servers": [
@@ -1689,7 +4875,8 @@
             "PresenceUnknown"
           ]
         },
-        "x-observed": false,
+        "x-first-observed": "2026-12-04",
+        "x-observed": true,
         "x-parser": [
           "crates/teams-proto/src/presence.rs"
         ],
@@ -2076,10 +5263,444 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "properties": {
+                    "_metadata": {
+                      "properties": {
+                        "backwardLink": {
+                          "type": "string"
+                        },
+                        "forwardLink": {
+                          "type": "string"
+                        },
+                        "syncState": {
+                          "type": "string"
+                        },
+                        "totalCount": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "forwardLink",
+                        "syncState",
+                        "totalCount"
+                      ],
+                      "type": "object"
+                    },
+                    "conversations": {
+                      "items": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "lastL1Message": {
+                            "properties": {
+                              "clientMessageId": {
+                                "type": "string"
+                              },
+                              "lastL1MessageId": {
+                                "type": "string"
+                              },
+                              "messageType": {
+                                "type": "string"
+                              },
+                              "originalArrivalTime": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "clientMessageId",
+                              "lastL1MessageId",
+                              "messageType",
+                              "originalArrivalTime"
+                            ],
+                            "type": "object"
+                          },
+                          "lastL2MessageIdNFS": {
+                            "type": "string"
+                          },
+                          "lastMessage": {
+                            "properties": {
+                              "clientmessageid": {
+                                "type": "string"
+                              },
+                              "composetime": {
+                                "type": "string"
+                              },
+                              "content": {
+                                "type": "string"
+                              },
+                              "conversationLink": {
+                                "type": "string"
+                              },
+                              "conversationid": {
+                                "type": "string"
+                              },
+                              "from": {
+                                "type": "string"
+                              },
+                              "fromDisplayNameInToken": {
+                                "type": "string"
+                              },
+                              "fromFamilyNameInToken": {
+                                "type": "string"
+                              },
+                              "fromGivenNameInToken": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "imdisplayname": {
+                                "type": "string"
+                              },
+                              "l1SequenceId": {
+                                "type": "number"
+                              },
+                              "messagetype": {
+                                "type": "string"
+                              },
+                              "originalarrivaltime": {
+                                "type": "string"
+                              },
+                              "rootMessageId": {
+                                "type": "string"
+                              },
+                              "s2spartnername": {
+                                "type": "string"
+                              },
+                              "sequenceId": {
+                                "type": "number"
+                              },
+                              "skypeeditedid": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "lastRcMetadataVersion": {
+                            "type": "number"
+                          },
+                          "lastUpdatedMessageId": {
+                            "type": "number"
+                          },
+                          "lastUpdatedMessageVersion": {
+                            "type": "number"
+                          },
+                          "memberProperties": {
+                            "properties": {
+                              "channelOnlyMember": {
+                                "type": "boolean"
+                              },
+                              "explicitlyAdded": {
+                                "type": "boolean"
+                              },
+                              "interest": {
+                                "type": "string"
+                              },
+                              "isFollowing": {
+                                "type": "boolean"
+                              },
+                              "isIdentityMasked": {
+                                "type": "boolean"
+                              },
+                              "isReader": {
+                                "type": "boolean"
+                              },
+                              "memberExpirationTime": {
+                                "type": "number"
+                              },
+                              "relationshipState": {
+                                "properties": {
+                                  "hasImpersonation": {
+                                    "type": "string"
+                                  },
+                                  "inQuarantine": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "inQuarantine"
+                                ],
+                                "type": "object"
+                              },
+                              "role": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "isReader",
+                              "memberExpirationTime",
+                              "role"
+                            ],
+                            "type": "object"
+                          },
+                          "messages": {
+                            "type": "string"
+                          },
+                          "properties": {
+                            "properties": {
+                              "addedBy": {
+                                "type": "string"
+                              },
+                              "addedByTenantId": {
+                                "type": "string"
+                              },
+                              "alerts": {
+                                "type": "string"
+                              },
+                              "channelNotificationSettings": {
+                                "type": "string"
+                              },
+                              "clearHistoryTime": {
+                                "type": "string"
+                              },
+                              "collapsed": {
+                                "type": "string"
+                              },
+                              "consumptionHorizonBookmark": {
+                                "type": "string"
+                              },
+                              "consumptionhorizon": {
+                                "type": "string"
+                              },
+                              "draftVersion": {
+                                "type": "number"
+                              },
+                              "favorite": {
+                                "type": "string"
+                              },
+                              "followAllRc": {
+                                "type": "string"
+                              },
+                              "hasImpersonation": {
+                                "type": "string"
+                              },
+                              "isGeneralChannelFavorite": {
+                                "type": "string"
+                              },
+                              "isemptyconversation": {
+                                "type": "string"
+                              },
+                              "isfollowed": {
+                                "type": "string"
+                              },
+                              "ispinned": {
+                                "type": "string"
+                              },
+                              "lastTimeFavorited": {
+                                "type": "string"
+                              },
+                              "lastimportantimreceivedtime": {
+                                "type": "string"
+                              },
+                              "lastimreceivedtime": {
+                                "type": "string"
+                              },
+                              "lasturgentimreceivedtime": {
+                                "type": "string"
+                              },
+                              "meetingInfo": {
+                                "type": "string"
+                              },
+                              "quickReplyAugmentation": {
+                                "type": "string"
+                              },
+                              "rclch": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "isemptyconversation"
+                            ],
+                            "type": "object"
+                          },
+                          "targetLink": {
+                            "type": "string"
+                          },
+                          "threadProperties": {
+                            "properties": {
+                              "archivalLevel": {
+                                "type": "string"
+                              },
+                              "chatModalityType": {
+                                "type": "string"
+                              },
+                              "consumerGroupId": {
+                                "type": "string"
+                              },
+                              "createdat": {
+                                "type": "string"
+                              },
+                              "deleteTime": {
+                                "type": "string"
+                              },
+                              "gapDetectionEnabled": {
+                                "type": "string"
+                              },
+                              "groupId": {
+                                "type": "string"
+                              },
+                              "hidden": {
+                                "type": "string"
+                              },
+                              "interestCountMap": {
+                                "type": "string"
+                              },
+                              "isCreator": {
+                                "type": "boolean"
+                              },
+                              "isRgBackedThread": {
+                                "type": "boolean"
+                              },
+                              "isStickyThread": {
+                                "type": "string"
+                              },
+                              "isdeleted": {
+                                "type": "boolean"
+                              },
+                              "lastDeletedAt": {
+                                "type": "number"
+                              },
+                              "lastRestoredAt": {
+                                "type": "number"
+                              },
+                              "lastSequenceId": {
+                                "type": "string"
+                              },
+                              "lastjoinat": {
+                                "type": "string"
+                              },
+                              "lastleaveat": {
+                                "type": "string"
+                              },
+                              "meetingChatPolicy": {
+                                "type": "string"
+                              },
+                              "ongoingCallChatEnforcement": {
+                                "type": "string"
+                              },
+                              "originalThreadId": {
+                                "type": "string"
+                              },
+                              "parentSpaces": {
+                                "type": "string"
+                              },
+                              "picture": {
+                                "type": "string"
+                              },
+                              "privacy": {
+                                "type": "string"
+                              },
+                              "productContext": {
+                                "type": "string"
+                              },
+                              "productThreadType": {
+                                "type": "string"
+                              },
+                              "rosterSummary": {
+                                "type": "string"
+                              },
+                              "rosterVersion": {
+                                "type": "number"
+                              },
+                              "sharepointSiteUrl": {
+                                "type": "string"
+                              },
+                              "spaceId": {
+                                "type": "string"
+                              },
+                              "spaceThreadTopic": {
+                                "type": "string"
+                              },
+                              "spaceType": {
+                                "type": "string"
+                              },
+                              "spaceTypes": {
+                                "type": "string"
+                              },
+                              "substrateGroupId": {
+                                "type": "string"
+                              },
+                              "tenantid": {
+                                "type": "string"
+                              },
+                              "threadSubType": {
+                                "type": "string"
+                              },
+                              "threadType": {
+                                "type": "string"
+                              },
+                              "topic": {
+                                "type": "string"
+                              },
+                              "topicThreadTopic": {
+                                "type": "string"
+                              },
+                              "topics": {
+                                "type": "string"
+                              },
+                              "topicsVersion": {
+                                "type": "string"
+                              },
+                              "uniquerosterthread": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "gapDetectionEnabled",
+                              "isCreator",
+                              "lastjoinat",
+                              "productThreadType",
+                              "rosterVersion",
+                              "threadType",
+                              "version"
+                            ],
+                            "type": "object"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "lastMessage",
+                          "lastUpdatedMessageId",
+                          "lastUpdatedMessageVersion",
+                          "memberProperties",
+                          "messages",
+                          "properties",
+                          "targetLink",
+                          "threadProperties",
+                          "type",
+                          "version"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "_metadata",
+                    "conversations"
+                  ],
+                  "type": "object"
+                }
               }
             },
-            "description": "A successful answer. Its shape has not been observed yet."
+            "description": "The observed shape of a successful answer."
           }
         },
         "servers": [
@@ -2109,7 +5730,8 @@
             "streamofnotes"
           ]
         },
-        "x-observed": false,
+        "x-first-observed": "2026-12-04",
+        "x-observed": true,
         "x-parser": [
           "crates/teams-proto/src/model.rs"
         ],
@@ -2194,10 +5816,436 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "properties": {
+                    "_metadata": {
+                      "properties": {
+                        "backwardLink": {
+                          "type": "string"
+                        },
+                        "lastCompleteSegmentEndTime": {
+                          "type": "number"
+                        },
+                        "lastCompleteSegmentStartTime": {
+                          "type": "number"
+                        },
+                        "syncState": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "lastCompleteSegmentEndTime",
+                        "lastCompleteSegmentStartTime",
+                        "syncState"
+                      ],
+                      "type": "object"
+                    },
+                    "messages": {
+                      "items": {
+                        "properties": {
+                          "amsreferences": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "annotationsSummary": {
+                            "type": "object"
+                          },
+                          "clientmessageid": {
+                            "type": "string"
+                          },
+                          "clumpId": {
+                            "type": "string"
+                          },
+                          "composetime": {
+                            "type": "string"
+                          },
+                          "content": {
+                            "type": "string"
+                          },
+                          "contenttype": {
+                            "type": "string"
+                          },
+                          "conversationLink": {
+                            "type": "string"
+                          },
+                          "conversationid": {
+                            "type": "string"
+                          },
+                          "from": {
+                            "type": "string"
+                          },
+                          "fromDisplayNameInToken": {
+                            "type": "string"
+                          },
+                          "fromFamilyNameInToken": {
+                            "type": "string"
+                          },
+                          "fromGivenNameInToken": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "imdisplayname": {
+                            "type": "string"
+                          },
+                          "messagetype": {
+                            "type": "string"
+                          },
+                          "originalarrivaltime": {
+                            "type": "string"
+                          },
+                          "origincontextid": {
+                            "type": "string"
+                          },
+                          "prioritizeImDisplayName": {
+                            "type": "boolean"
+                          },
+                          "properties": {
+                            "properties": {
+                              "activity": {
+                                "properties": {
+                                  "activityContext": {
+                                    "properties": {
+                                      "AggregationId": {
+                                        "type": "string"
+                                      },
+                                      "ClumpId": {
+                                        "type": "string"
+                                      },
+                                      "ClumpTitle": {
+                                        "type": "string"
+                                      },
+                                      "ClumpType": {
+                                        "type": "string"
+                                      },
+                                      "EntitlementSearchLocations": {
+                                        "type": "string"
+                                      },
+                                      "IncomingMSCV": {
+                                        "type": "string"
+                                      },
+                                      "WebhookCorrelationId": {
+                                        "type": "string"
+                                      },
+                                      "activityProcessingLatency": {
+                                        "type": "string"
+                                      },
+                                      "activityVersion": {
+                                        "type": "string"
+                                      },
+                                      "attributedToActor": {
+                                        "type": "string"
+                                      },
+                                      "attributedToActorId": {
+                                        "type": "string"
+                                      },
+                                      "callModalities": {
+                                        "type": "string"
+                                      },
+                                      "chatModalityType": {
+                                        "type": "string"
+                                      },
+                                      "displayBanner": {
+                                        "type": "string"
+                                      },
+                                      "displayBannerV2": {
+                                        "type": "string"
+                                      },
+                                      "followType": {
+                                        "type": "string"
+                                      },
+                                      "heart": {
+                                        "type": "string"
+                                      },
+                                      "laugh": {
+                                        "type": "string"
+                                      },
+                                      "location": {
+                                        "type": "string"
+                                      },
+                                      "parentMessagePreview": {
+                                        "type": "string"
+                                      },
+                                      "parentMessageSubject": {
+                                        "type": "string"
+                                      },
+                                      "parentMessageUserId": {
+                                        "type": "string"
+                                      },
+                                      "parentMessageUserImDisplayName": {
+                                        "type": "string"
+                                      },
+                                      "partnerAppId": {
+                                        "type": "string"
+                                      },
+                                      "repliesCount": {
+                                        "type": "string"
+                                      },
+                                      "teamsAppId": {
+                                        "type": "string"
+                                      },
+                                      "templateParameters": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "ClumpType",
+                                      "activityProcessingLatency",
+                                      "activityVersion"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "activityId": {
+                                    "type": "number"
+                                  },
+                                  "activitySubtype": {
+                                    "type": "string"
+                                  },
+                                  "activityTimestamp": {
+                                    "type": "string"
+                                  },
+                                  "activityType": {
+                                    "type": "string"
+                                  },
+                                  "count": {
+                                    "type": "string"
+                                  },
+                                  "customTapAction": {
+                                    "type": "string"
+                                  },
+                                  "messagePreview": {
+                                    "type": "string"
+                                  },
+                                  "messagePreviewTemplateOption": {
+                                    "type": "string"
+                                  },
+                                  "sourceAppDisplayName": {
+                                    "type": "string"
+                                  },
+                                  "sourceMessageId": {
+                                    "type": "number"
+                                  },
+                                  "sourceMessageVersion": {
+                                    "type": "number"
+                                  },
+                                  "sourceReplyChainId": {
+                                    "type": "number"
+                                  },
+                                  "sourceThreadId": {
+                                    "type": "string"
+                                  },
+                                  "sourceThreadIsPrivateChannel": {
+                                    "type": "string"
+                                  },
+                                  "sourceThreadRosterNonBotMemberCount": {
+                                    "type": "number"
+                                  },
+                                  "sourceThreadTopic": {
+                                    "type": "string"
+                                  },
+                                  "sourceThreadType": {
+                                    "type": "string"
+                                  },
+                                  "sourceUserId": {
+                                    "type": "string"
+                                  },
+                                  "sourceUserImDisplayName": {
+                                    "type": "string"
+                                  },
+                                  "targetThreadId": {
+                                    "type": "string"
+                                  },
+                                  "targetUserId": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "activityContext",
+                                  "activityId",
+                                  "activitySubtype",
+                                  "activityTimestamp",
+                                  "activityType",
+                                  "messagePreview",
+                                  "messagePreviewTemplateOption",
+                                  "sourceMessageId",
+                                  "sourceThreadId",
+                                  "sourceThreadIsPrivateChannel",
+                                  "sourceUserId",
+                                  "targetUserId"
+                                ],
+                                "type": "object"
+                              },
+                              "cards": {
+                                "type": "string"
+                              },
+                              "deletetime": {
+                                "type": "number"
+                              },
+                              "edittime": {
+                                "type": "number"
+                              },
+                              "emotions": {
+                                "items": {
+                                  "properties": {
+                                    "key": {
+                                      "type": "string"
+                                    },
+                                    "users": {
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "key",
+                                    "users"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "files": {
+                                "type": "string"
+                              },
+                              "formatVariant": {
+                                "type": "string"
+                              },
+                              "forwardTemplateId": {
+                                "type": "string"
+                              },
+                              "hardDeleteReason": {
+                                "type": "string"
+                              },
+                              "hardDeleteTime": {
+                                "type": "number"
+                              },
+                              "importance": {
+                                "type": "string"
+                              },
+                              "isread": {
+                                "type": [
+                                  "boolean",
+                                  "string"
+                                ]
+                              },
+                              "languageStamp": {
+                                "type": "string"
+                              },
+                              "links": {
+                                "type": "string"
+                              },
+                              "mentions": {
+                                "type": "string"
+                              },
+                              "messageUpdatePolicyValue": {
+                                "type": "number"
+                              },
+                              "originalMessageContext": {
+                                "properties": {
+                                  "messageId": {
+                                    "type": "number"
+                                  },
+                                  "messageType": {
+                                    "type": "string"
+                                  },
+                                  "originalSender": {
+                                    "type": "string"
+                                  },
+                                  "originalSentTime": {
+                                    "type": "string"
+                                  },
+                                  "originalThreadId": {
+                                    "type": "string"
+                                  },
+                                  "threadType": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "messageId",
+                                  "messageType",
+                                  "originalSender",
+                                  "originalSentTime",
+                                  "originalThreadId",
+                                  "threadType"
+                                ],
+                                "type": "object"
+                              },
+                              "qtdMsgs": {
+                                "type": "string"
+                              },
+                              "s2spartnername": {
+                                "type": "string"
+                              },
+                              "skipfanouttobots": {
+                                "type": "boolean"
+                              },
+                              "skypeguid": {
+                                "type": "string"
+                              },
+                              "views": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "rootMessageId": {
+                            "type": "string"
+                          },
+                          "s2spartnername": {
+                            "type": "string"
+                          },
+                          "secondaryReferenceId": {
+                            "type": "string"
+                          },
+                          "sequenceId": {
+                            "type": "number"
+                          },
+                          "skypeeditedid": {
+                            "type": "string"
+                          },
+                          "skypeguid": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "composetime",
+                          "content",
+                          "conversationLink",
+                          "conversationid",
+                          "from",
+                          "id",
+                          "messagetype",
+                          "originalarrivaltime",
+                          "sequenceId",
+                          "type",
+                          "version"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "tenantId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "_metadata",
+                    "messages",
+                    "tenantId"
+                  ],
+                  "type": "object"
+                }
               }
             },
-            "description": "A successful answer. Its shape has not been observed yet."
+            "description": "The observed shape of a successful answer."
           }
         },
         "servers": [
@@ -2218,7 +6266,8 @@
         "tags": [
           "message"
         ],
-        "x-observed": false,
+        "x-first-observed": "2026-12-04",
+        "x-observed": true,
         "x-parser": [
           "crates/teams-proto/src/model.rs",
           "crates/calling/src/history.rs"
@@ -2826,10 +6875,88 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "properties": {
+                    "ccid": {
+                      "type": "string"
+                    },
+                    "connectparams": {
+                      "properties": {
+                        "issuer": {
+                          "type": "string"
+                        },
+                        "scae": {
+                          "type": "string"
+                        },
+                        "se": {
+                          "type": "string"
+                        },
+                        "sig": {
+                          "type": "string"
+                        },
+                        "sp": {
+                          "type": "string"
+                        },
+                        "sr": {
+                          "type": "string"
+                        },
+                        "st": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "issuer",
+                        "scae",
+                        "se",
+                        "sig",
+                        "sp",
+                        "sr",
+                        "st"
+                      ],
+                      "type": "object"
+                    },
+                    "curlb": {
+                      "type": "string"
+                    },
+                    "healthUrl": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "registrarUrl": {
+                      "type": "string"
+                    },
+                    "socketio": {
+                      "type": "string"
+                    },
+                    "surl": {
+                      "type": "string"
+                    },
+                    "ttl": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ccid",
+                    "connectparams",
+                    "curlb",
+                    "healthUrl",
+                    "id",
+                    "registrarUrl",
+                    "socketio",
+                    "surl",
+                    "ttl",
+                    "url"
+                  ],
+                  "type": "object"
+                }
               }
             },
-            "description": "A successful answer. Its shape has not been observed yet."
+            "description": "The observed shape of a successful answer."
           }
         },
         "servers": [
@@ -2841,7 +6968,8 @@
         "tags": [
           "trouter"
         ],
-        "x-observed": false,
+        "x-first-observed": "2026-12-04",
+        "x-observed": true,
         "x-parser": [
           "crates/teams-proto/src/trouter.rs",
           "crates/calling/src/ngc_trouter.rs"
