@@ -1,11 +1,29 @@
 //! Pure helpers: time labels, previews, message-row mapping, image decoding.
 
+use std::fs::OpenOptions;
+
 use crate::data::Pixels;
 use appearance::formats::{self, Tz};
 use chrono::Datelike;
 use serde_json::json;
 use store::{ConvKind, MessageRow};
 use teams_proto::model::{ConversationKind, Message};
+
+/// Options for a file only the user can read (mode 0600 on unix; elsewhere the profile folder's
+/// own access rules apply).
+pub(crate) fn private_open_options() -> OpenOptions {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut options = OpenOptions::new();
+        options.mode(0o600);
+        options
+    }
+    #[cfg(not(unix))]
+    {
+        OpenOptions::new()
+    }
+}
 
 pub(super) fn kind_from(k: ConversationKind) -> Option<ConvKind> {
     Some(match k {
