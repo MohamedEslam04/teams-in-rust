@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.4
+Version:        0.2.5
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -121,6 +121,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Fri Dec 04 2026 IronTeams contributors - 0.2.5-1
+- 0.2.5: the whole UI reviewed and fixed (call screens, chat, settings and dialogs: no overflow, centred buttons, Arabic everywhere, pickers and inline checks instead of free text), an Accounts and orgs list with every account in every organization and a window per account, animations everywhere with an Animations setting to turn them off, the pre-join mic and camera start as you last left them, confirm before leaving a meeting, Enter or Space to open lists with arrow-key navigation, up to three spell check languages, a work guest's own id in each organization, a much faster and lighter build
+
 * Thu Dec 03 2026 IronTeams contributors - 0.2.4-1
 - 0.2.4: Teams (free) personal accounts (sign in from the login screen or add from Settings), Add account runs a real sign-in, breakout rooms, a dial pad with keypad tones, Loop components and Viva Engage posting, meeting apps (Whiteboard, Polls, Q&A, Notes), favorited hidden channels show in Favorites, hidden channels and teams reachable from the Teams list
 
