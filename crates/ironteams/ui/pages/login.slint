@@ -113,6 +113,8 @@ component LoginButton inherits Rectangle {
         font-weight: root.main ? 600 : 400;
         horizontal-alignment: center;
         vertical-alignment: center;
+        // The button carries the label; the text would announce it a second time.
+        accessible-role: none;
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
