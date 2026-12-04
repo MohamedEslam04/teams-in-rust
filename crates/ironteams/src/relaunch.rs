@@ -131,8 +131,39 @@ pub fn command(
     for var in OPEN_VARS {
         cmd.env_remove(var);
     }
+    no_inherited_fds(&mut cmd);
     cmd
 }
+
+/// The new process gets stdin, stdout and stderr and no other file descriptor of this one.
+///
+/// An AppImage's runtime stays alive, its image mounted, until every copy of the keep-alive
+/// pipe it handed this process is closed, and that pipe is not close-on-exec. A relaunch or a
+/// window of its own that inherited it kept the old runtime (about 17 MB) alive for as long as the
+/// new process ran, one more on every account switch. The descriptors are only marked
+/// close-on-exec in the child, so this process keeps its own copy and its runtime its mount.
+/// A kernel without `close_range` (before 5.11) leaves them as they were.
+#[cfg(target_os = "linux")]
+fn no_inherited_fds(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: the closure only makes one system call, which is async-signal-safe, and touches no
+    // memory of the parent: it is sound between fork and exec.
+    unsafe {
+        cmd.pre_exec(|| {
+            let first: libc::c_uint = 3;
+            libc::syscall(
+                libc::SYS_close_range,
+                first,
+                libc::c_uint::MAX,
+                libc::CLOSE_RANGE_CLOEXEC,
+            );
+            Ok(())
+        });
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn no_inherited_fds(_cmd: &mut Command) {}
 
 /// Ends `main`: releases the instance and, when a relaunch was requested, starts the new process.
 /// `data_dir` is `None` in demo mode, which has no crash-loop marker.
@@ -399,6 +430,29 @@ mod tests {
                 link
             ]
         );
+    }
+
+    /// The AppImage runtime's keep-alive pipe is not close-on-exec: a relaunched process that
+    /// inherited it kept the old runtime alive (one leftover runtime per account switch).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_new_process_inherits_no_descriptor_beyond_stdio() {
+        let mut fds: [libc::c_int; 2] = [0; 2];
+        // SAFETY: `fds` has room for the two descriptors pipe writes.
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        let mut cmd = command(None, "/bin/sh".into(), &req(false, None), None);
+        cmd.arg("-c")
+            .arg(format!("test -e /proc/self/fd/{}", fds[1]));
+        let inherited = cmd.status().expect("sh runs").success();
+        // This process keeps its own copy.
+        // SAFETY: fcntl on a descriptor this test owns.
+        assert!(unsafe { libc::fcntl(fds[1], libc::F_GETFD) } >= 0);
+        // SAFETY: closing the two descriptors this test opened.
+        unsafe {
+            libc::close(fds[0]);
+            libc::close(fds[1]);
+        }
+        assert!(!inherited, "the child saw the write end of the pipe");
     }
 
     #[test]
