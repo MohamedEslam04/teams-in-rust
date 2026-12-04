@@ -1,0 +1,88 @@
+# The API drift report Worker (worker/, docs/designs/api-drift-phases-2-4.md §3): type check and
+# tests on every change to it or to what it is built from (api/openapi.json, the report fixtures),
+# shellcheck of the drift scripts, and a deploy from dev once the tests pass.
+name: Worker
+
+on:
+  push:
+    branches: [dev, 'feat/**', 'fix/**']
+    paths:
+      - 'worker/**'
+      - 'api/openapi.json'
+      - 'api/reports/**'
+      - 'scripts/**'
+      - '.github/workflows/worker.yml'
+  pull_request:
+    paths:
+      - 'worker/**'
+      - 'api/openapi.json'
+      - 'api/reports/**'
+      - 'scripts/**'
+      - '.github/workflows/worker.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx vitest run
+
+  shellcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # Only the scripts that exist: scripts/canary-issue.sh arrives with the canary (PR E).
+      - name: shellcheck
+        run: |
+          files=()
+          for f in scripts/drift-pr.sh scripts/canary-issue.sh; do
+            if [ -f "$f" ]; then files+=("$f"); fi
+          done
+          if [ "${#files[@]}" -eq 0 ]; then echo "no drift scripts yet"; exit 0; fi
+          shellcheck --version
+          shellcheck "${files[@]}"
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: [test, shellcheck]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One deploy at a time; a newer one waits instead of cancelling a deploy half way.
+    concurrency:
+      group: worker-deploy
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+      - run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

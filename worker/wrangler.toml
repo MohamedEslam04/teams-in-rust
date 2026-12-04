@@ -1,0 +1,36 @@
+# The API drift report Worker (docs/designs/api-drift-phases-2-4.md §3).
+# Secrets (never here): GITHUB_APP_ID, GITHUB_INSTALLATION_ID, GITHUB_APP_PRIVATE_KEY.
+name = "ironteams-drift"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# The Worker logs only the key and the answer code, and Workers Logs stay off.
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "ISSUES"
+class_name = "Issues"
+
+# The Workers free plan only has SQLite-backed Durable Objects.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Issues"]
+
+# Short-lived counters per install id and per IP. The IP is never stored.
+[[ratelimits]]
+name = "RL_INSTALL"
+namespace_id = "4101"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "RL_IP"
+namespace_id = "4102"
+simple = { limit = 30, period = 60 }
+
+[vars]
+ACCEPT_REPORTS = "true"
+# "0.0.0-0" is the lowest semver, so no version is below it (pre-releases sort below their release).
+MIN_APP_VERSION = "0.0.0-0"
+NEW_ISSUES_PER_DAY = "10"
+REPO = "MohamedEslam04/teams-in-rust"

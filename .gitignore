@@ -14,3 +14,6 @@ packaging/flatpak/.flatpak-builder/
 .claude/*-target/
 
 __pycache__/
+# The drift report Worker (worker/)
+worker/node_modules/
+worker/.wrangler/
