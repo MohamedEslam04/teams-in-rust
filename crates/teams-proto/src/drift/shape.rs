@@ -460,13 +460,19 @@ impl From<BaselineFile> for Baseline {
 /// keys such as `type`).
 pub struct Printer<'a> {
     /// Whether the string value of a key is shown as it is.
-    pub keep: &'a dyn Fn(&str) -> bool,
+    pub keep: &'a KeepFn<'a>,
     /// How many items of an array are shown.
     pub items: usize,
     /// [`Printer::value`] only: the text for an http(s) URL string (`graph.microsoft.com`), or
     /// `None` when it is not one. Without it a URL is a string like any other.
-    pub url_host: Option<&'a dyn Fn(&str) -> Option<String>>,
+    pub url_host: Option<&'a UrlHostFn<'a>>,
 }
+
+/// [`Printer::keep`]: whether the string value of a key is shown.
+pub type KeepFn<'a> = dyn Fn(&str) -> bool + 'a;
+
+/// [`Printer::url_host`]: the text for an http(s) URL string, `None` when it is not one.
+pub type UrlHostFn<'a> = dyn Fn(&str) -> Option<String> + 'a;
 
 impl Printer<'_> {
     /// The value with its data replaced: a kept string as it is, a URL as `<url host>`, any
