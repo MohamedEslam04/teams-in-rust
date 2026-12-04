@@ -1,0 +1,758 @@
+{
+  "endpoint": "conversation_list",
+  "first_observed": "2026-12-04",
+  "shape": {
+    "kinds": [
+      "object"
+    ],
+    "fields": {
+      "_metadata": {
+        "always": true,
+        "kinds": [
+          "object"
+        ],
+        "fields": {
+          "backwardLink": {
+            "always": false,
+            "kinds": [
+              "string"
+            ]
+          },
+          "forwardLink": {
+            "always": true,
+            "kinds": [
+              "string"
+            ]
+          },
+          "syncState": {
+            "always": true,
+            "kinds": [
+              "string"
+            ]
+          },
+          "totalCount": {
+            "always": true,
+            "kinds": [
+              "number"
+            ]
+          }
+        }
+      },
+      "conversations": {
+        "always": true,
+        "kinds": [
+          "array"
+        ],
+        "items": {
+          "kinds": [
+            "object"
+          ],
+          "fields": {
+            "id": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "lastL1Message": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "clientMessageId": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "lastL1MessageId": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "messageType": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "originalArrivalTime": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                }
+              }
+            },
+            "lastL2MessageIdNFS": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "lastMessage": {
+              "always": true,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "clientmessageid": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "composetime": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "content": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "conversationLink": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "conversationid": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "from": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "fromDisplayNameInToken": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "fromFamilyNameInToken": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "fromGivenNameInToken": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "id": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "imdisplayname": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "l1SequenceId": {
+                  "always": false,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "messagetype": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "originalarrivaltime": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "rootMessageId": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "s2spartnername": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "sequenceId": {
+                  "always": false,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "skypeeditedid": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "type": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "version": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "lastRcMetadataVersion": {
+              "always": false,
+              "kinds": [
+                "number"
+              ]
+            },
+            "lastUpdatedMessageId": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "lastUpdatedMessageVersion": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "memberProperties": {
+              "always": true,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "channelOnlyMember": {
+                  "always": false,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "explicitlyAdded": {
+                  "always": false,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "interest": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "isFollowing": {
+                  "always": false,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "isIdentityMasked": {
+                  "always": false,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "isReader": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "memberExpirationTime": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "relationshipState": {
+                  "always": false,
+                  "kinds": [
+                    "object"
+                  ],
+                  "fields": {
+                    "hasImpersonation": {
+                      "always": false,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "inQuarantine": {
+                      "always": true,
+                      "kinds": [
+                        "bool"
+                      ]
+                    }
+                  }
+                },
+                "role": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "messages": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "properties": {
+              "always": true,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "addedBy": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "addedByTenantId": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "alerts": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "channelNotificationSettings": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "clearHistoryTime": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "collapsed": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "consumptionHorizonBookmark": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "consumptionhorizon": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "draftVersion": {
+                  "always": false,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "favorite": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "followAllRc": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "hasImpersonation": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "isGeneralChannelFavorite": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "isemptyconversation": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "isfollowed": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "ispinned": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "lastTimeFavorited": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "lastimportantimreceivedtime": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "lastimreceivedtime": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "lasturgentimreceivedtime": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "meetingInfo": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "quickReplyAugmentation": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "rclch": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "targetLink": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "threadProperties": {
+              "always": true,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "archivalLevel": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "chatModalityType": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "consumerGroupId": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "createdat": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "deleteTime": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "gapDetectionEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "groupId": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "hidden": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "interestCountMap": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "isCreator": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "isRgBackedThread": {
+                  "always": false,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "isStickyThread": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "isdeleted": {
+                  "always": false,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "lastDeletedAt": {
+                  "always": false,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "lastRestoredAt": {
+                  "always": false,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "lastSequenceId": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "lastjoinat": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "lastleaveat": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "meetingChatPolicy": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "ongoingCallChatEnforcement": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "originalThreadId": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "parentSpaces": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "picture": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "privacy": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "productContext": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "productThreadType": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "rosterSummary": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "rosterVersion": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "sharepointSiteUrl": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "spaceId": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "spaceThreadTopic": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "spaceType": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "spaceTypes": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "substrateGroupId": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "tenantid": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "threadSubType": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "threadType": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "topic": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "topicThreadTopic": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "topics": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "topicsVersion": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "uniquerosterthread": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "version": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "type": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "version": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

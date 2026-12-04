@@ -1,0 +1,4255 @@
+{
+  "endpoint": "csa_get_teams",
+  "first_observed": "2026-12-04",
+  "shape": {
+    "kinds": [
+      "object"
+    ],
+    "fields": {
+      "chats": {
+        "always": true,
+        "kinds": [
+          "array"
+        ],
+        "items": {
+          "kinds": [
+            "object"
+          ],
+          "fields": {
+            "addedBy": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "addedByTenantId": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "alerts": {
+              "always": false,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "chatSubType": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "chatType": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "clearHistoryTime": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "consumptionHorizon": {
+              "always": true,
+              "kinds": [
+                "null",
+                "object"
+              ],
+              "fields": {
+                "clientMessageId": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "originalArrivalTime": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "timeStamp": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                }
+              }
+            },
+            "conversationBlockedAt": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "createdAt": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "creator": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "draftVersion": {
+              "always": false,
+              "kinds": [
+                "number"
+              ]
+            },
+            "extensionDefinition": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "tabsEtag": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "updatedTime": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "fileReferences": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "<key>": {
+                  "always": false,
+                  "kinds": [
+                    "object"
+                  ],
+                  "fields": {
+                    "createdAt": {
+                      "always": true,
+                      "kinds": [
+                        "number"
+                      ]
+                    },
+                    "creator": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "driveId": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "fileReferenceId": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "id": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "provisioningStatus": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "subType": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "type": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "uri": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "hasImpersonation": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "hasTranscript": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "hidden": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "id": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "identityMaskEnabled": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "importState": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "interopConversationStatus": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "interopType": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "isConversationDeleted": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isDisabled": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isEmptyConversation": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isExternal": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isGapDetectionEnabled": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isHighImportance": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isLastMessageFromMe": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isLiveChatEnabled": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isMessagingDisabled": {
+              "always": false,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isMigrated": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isMuted": {
+              "always": false,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isOneOnOne": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isRead": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isSmsThread": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isSticky": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "lastImportantMessageTime": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "lastJoinAt": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "lastL2MessageIdNFS": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "lastLeaveAt": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "lastMessage": {
+              "always": true,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "clientMessageId": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "composeTime": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "containerId": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "content": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "from": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "fromDisplayNameInToken": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "fromFamilyNameInToken": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "fromGivenNameInToken": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "id": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "imDisplayName": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "isEscalationToNewPerson": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "messageType": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "originalArrivalTime": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "parentMessageId": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "sequenceId": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "threadType": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "type": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "version": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                }
+              }
+            },
+            "lastRcMetadataVersion": {
+              "always": false,
+              "kinds": [
+                "number"
+              ]
+            },
+            "lastUrgentMessageTime": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "meetingContent": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "recording": {
+                  "always": false,
+                  "kinds": [
+                    "object"
+                  ],
+                  "fields": {
+                    "lastUpdatedAt": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "recordingMessageIds": {
+                      "always": true,
+                      "kinds": [
+                        "array"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "meetingInformation": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "appointmentType": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "coOrganizerIds": {
+                  "always": true,
+                  "kinds": [
+                    "array"
+                  ]
+                },
+                "enableMultiLingualMeeting": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "endTime": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "eventRecurrencePattern": {
+                  "always": false,
+                  "kinds": [
+                    "object"
+                  ],
+                  "fields": {
+                    "daily": {
+                      "always": false,
+                      "kinds": [
+                        "object"
+                      ],
+                      "fields": {
+                        "interval": {
+                          "always": true,
+                          "kinds": [
+                            "number"
+                          ]
+                        }
+                      }
+                    },
+                    "patternType": {
+                      "always": true,
+                      "kinds": [
+                        "number"
+                      ]
+                    },
+                    "weekly": {
+                      "always": false,
+                      "kinds": [
+                        "object"
+                      ],
+                      "fields": {
+                        "daysOfTheWeek": {
+                          "always": true,
+                          "kinds": [
+                            "array"
+                          ],
+                          "items": {
+                            "kinds": [
+                              "number"
+                            ]
+                          }
+                        },
+                        "interval": {
+                          "always": true,
+                          "kinds": [
+                            "number"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "eventRecurrenceRange": {
+                  "always": false,
+                  "kinds": [
+                    "object"
+                  ],
+                  "fields": {
+                    "endDate": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "startDate": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    }
+                  }
+                },
+                "exchangeId": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "groupCopilotDetails": {
+                  "always": false,
+                  "kinds": [
+                    "object"
+                  ],
+                  "fields": {
+                    "enabled": {
+                      "always": true,
+                      "kinds": [
+                        "bool"
+                      ]
+                    }
+                  }
+                },
+                "iCalUid": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "isCancelled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "isCopyRestrictionEnforced": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "location": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "meetingData": {
+                  "always": false,
+                  "kinds": [
+                    "object"
+                  ],
+                  "fields": {
+                    "meetingCode": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    }
+                  }
+                },
+                "meetingJoinUrl": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "meetingType": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "organizerId": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "scenario": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "startTime": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "subject": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "tenantId": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "meetingObjectsConfig": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "configurations": {
+                  "always": true,
+                  "kinds": [
+                    "object"
+                  ],
+                  "fields": {
+                    "transcriptConfig": {
+                      "always": true,
+                      "kinds": [
+                        "object"
+                      ],
+                      "fields": {
+                        "hasTranscript": {
+                          "always": true,
+                          "kinds": [
+                            "bool"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "meetingPolicy": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "members": {
+              "always": true,
+              "kinds": [
+                "array"
+              ],
+              "items": {
+                "kinds": [
+                  "object"
+                ],
+                "fields": {
+                  "friendlyName": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "isIdentityMasked": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isMuted": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "mri": {
+                    "always": true,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "objectId": {
+                    "always": true,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "role": {
+                    "always": true,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "shareHistoryTime": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "tenantId": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  }
+                }
+              }
+            },
+            "ongoingCallChatEnforcement": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "picture": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "pinnedItems": {
+              "always": false,
+              "kinds": [
+                "array"
+              ],
+              "items": {
+                "kinds": [
+                  "object"
+                ],
+                "fields": {
+                  "itemId": {
+                    "always": true,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "itemType": {
+                    "always": true,
+                    "kinds": [
+                      "string"
+                    ]
+                  }
+                }
+              }
+            },
+            "productContext": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "quickReplyAugmentation": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "suggestedActivities": {
+                  "always": true,
+                  "kinds": [
+                    "array"
+                  ],
+                  "items": {
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "conversation": {
+                        "always": true,
+                        "kinds": [
+                          "object"
+                        ],
+                        "fields": {
+                          "id": {
+                            "always": true,
+                            "kinds": [
+                              "string"
+                            ]
+                          },
+                          "isGroup": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          }
+                        }
+                      },
+                      "from": {
+                        "always": true,
+                        "kinds": [
+                          "object"
+                        ],
+                        "fields": {
+                          "id": {
+                            "always": true,
+                            "kinds": [
+                              "string"
+                            ]
+                          },
+                          "name": {
+                            "always": true,
+                            "kinds": [
+                              "string"
+                            ]
+                          }
+                        }
+                      },
+                      "id": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "replyToId": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "suggestedActions": {
+                        "always": true,
+                        "kinds": [
+                          "object"
+                        ],
+                        "fields": {
+                          "actions": {
+                            "always": true,
+                            "kinds": [
+                              "array"
+                            ],
+                            "items": {
+                              "kinds": [
+                                "object"
+                              ],
+                              "fields": {
+                                "channelData": {
+                                  "always": true,
+                                  "kinds": [
+                                    "object"
+                                  ],
+                                  "fields": {
+                                    "device": {
+                                      "always": true,
+                                      "kinds": [
+                                        "string"
+                                      ]
+                                    },
+                                    "id": {
+                                      "always": true,
+                                      "kinds": [
+                                        "string"
+                                      ]
+                                    },
+                                    "targetMessageId": {
+                                      "always": true,
+                                      "kinds": [
+                                        "string"
+                                      ]
+                                    },
+                                    "type": {
+                                      "always": true,
+                                      "kinds": [
+                                        "string"
+                                      ]
+                                    },
+                                    "utcTime": {
+                                      "always": true,
+                                      "kinds": [
+                                        "string"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "title": {
+                                  "always": true,
+                                  "kinds": [
+                                    "string"
+                                  ]
+                                },
+                                "type": {
+                                  "always": true,
+                                  "kinds": [
+                                    "string"
+                                  ]
+                                },
+                                "value": {
+                                  "always": true,
+                                  "kinds": [
+                                    "string"
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "timestamp": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "type": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "relationshipState": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "hasImpersonation": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "inQuarantine": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                }
+              }
+            },
+            "retentionHorizon": {
+              "always": true,
+              "kinds": [
+                "null"
+              ]
+            },
+            "retentionHorizonV2": {
+              "always": true,
+              "kinds": [
+                "null"
+              ]
+            },
+            "rosterVersion": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "shareHistoryFromTime": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "templateType": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "tenantId": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "threadType": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "threadVersion": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "title": {
+              "always": true,
+              "kinds": [
+                "null",
+                "string"
+              ]
+            },
+            "userConsumptionHorizon": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "clientMessageId": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "originalArrivalTime": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "timeStamp": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                }
+              }
+            },
+            "userMeetingInfo": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "rsvpStatus": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "version": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            }
+          }
+        }
+      },
+      "conversationFolders": {
+        "always": true,
+        "kinds": [
+          "object"
+        ],
+        "fields": {
+          "conversationFolderOrder": {
+            "always": true,
+            "kinds": [
+              "array"
+            ],
+            "items": {
+              "kinds": [
+                "string"
+              ]
+            }
+          },
+          "conversationFolders": {
+            "always": true,
+            "kinds": [
+              "array"
+            ],
+            "items": {
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "conversationFolderItems": {
+                  "always": true,
+                  "kinds": [
+                    "array"
+                  ],
+                  "items": {
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "conversationId": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "createdTime": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "firstNavAt": {
+                        "always": false,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "firstSeenAt": {
+                        "always": false,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "itemType": {
+                        "always": false,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "lastUpdatedTime": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "threadType": {
+                        "always": false,
+                        "kinds": [
+                          "string"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "createdTime": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "folderType": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "id": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "isDeleted": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "isExpanded": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "isHierarchicalViewEnabled": {
+                  "always": false,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "name": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "sortType": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "version": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "viewType": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            }
+          },
+          "folderHierarchyVersion": {
+            "always": true,
+            "kinds": [
+              "number"
+            ]
+          },
+          "isPartialResponse": {
+            "always": true,
+            "kinds": [
+              "bool"
+            ]
+          },
+          "lastEngageDeletionSyncToken": {
+            "always": true,
+            "kinds": [
+              "string"
+            ]
+          },
+          "migratedEngageCommunities": {
+            "always": true,
+            "kinds": [
+              "bool"
+            ]
+          },
+          "migratedPinnedToFavorites": {
+            "always": true,
+            "kinds": [
+              "bool"
+            ]
+          },
+          "supportedSlicesMetadata": {
+            "always": true,
+            "kinds": [
+              "object"
+            ],
+            "fields": {
+              "commonSliceHierarchyVersion": {
+                "always": true,
+                "kinds": [
+                  "number"
+                ]
+              },
+              "isEnabled": {
+                "always": true,
+                "kinds": [
+                  "bool"
+                ]
+              },
+              "slicesMetadata": {
+                "always": true,
+                "kinds": [
+                  "object"
+                ],
+                "fields": {
+                  "slice-activities-mentions": {
+                    "always": true,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "currentReleaseVersion": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "defaultGesture": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "id": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "isEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "supportedGestures": {
+                        "always": true,
+                        "kinds": [
+                          "array"
+                        ],
+                        "items": {
+                          "kinds": [
+                            "string"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "slice-activities-mentions-group": {
+                    "always": true,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "currentReleaseVersion": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "defaultGesture": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "id": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "isEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "supportedGestures": {
+                        "always": true,
+                        "kinds": [
+                          "array"
+                        ],
+                        "items": {
+                          "kinds": [
+                            "string"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "slice-activities-mentions-tag": {
+                    "always": true,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "currentReleaseVersion": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "defaultGesture": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "id": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "isEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "supportedGestures": {
+                        "always": true,
+                        "kinds": [
+                          "array"
+                        ],
+                        "items": {
+                          "kinds": [
+                            "string"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "slice-activities-replies": {
+                    "always": true,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "currentReleaseVersion": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "defaultGesture": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "id": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "isEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "supportedGestures": {
+                        "always": true,
+                        "kinds": [
+                          "array"
+                        ],
+                        "items": {
+                          "kinds": [
+                            "string"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "slice-discover": {
+                    "always": true,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "currentReleaseVersion": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "defaultGesture": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "id": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "isEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "supportedGestures": {
+                        "always": true,
+                        "kinds": [
+                          "array"
+                        ],
+                        "items": {
+                          "kinds": [
+                            "string"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "slice-drafts": {
+                    "always": true,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "currentReleaseVersion": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "defaultGesture": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "id": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "isEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "supportedGestures": {
+                        "always": true,
+                        "kinds": [
+                          "array"
+                        ],
+                        "items": {
+                          "kinds": [
+                            "string"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "slice-reminders": {
+                    "always": true,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "currentReleaseVersion": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "defaultGesture": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "id": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "isEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "supportedGestures": {
+                        "always": true,
+                        "kinds": [
+                          "array"
+                        ],
+                        "items": {
+                          "kinds": [
+                            "string"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "slice-saved": {
+                    "always": true,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "currentReleaseVersion": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "defaultGesture": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "id": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "isEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "supportedGestures": {
+                        "always": true,
+                        "kinds": [
+                          "array"
+                        ],
+                        "items": {
+                          "kinds": [
+                            "string"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "slice-vip": {
+                    "always": true,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "currentReleaseVersion": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "defaultGesture": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "id": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "isEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "supportedGestures": {
+                        "always": true,
+                        "kinds": [
+                          "array"
+                        ],
+                        "items": {
+                          "kinds": [
+                            "string"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "engageCommunities": {
+        "always": true,
+        "kinds": [
+          "array"
+        ]
+      },
+      "metadata": {
+        "always": true,
+        "kinds": [
+          "object"
+        ],
+        "fields": {
+          "coldBootTime": {
+            "always": true,
+            "kinds": [
+              "number"
+            ]
+          },
+          "forwardSyncToken": {
+            "always": true,
+            "kinds": [
+              "null"
+            ]
+          },
+          "hasMoreChats": {
+            "always": true,
+            "kinds": [
+              "bool"
+            ]
+          },
+          "isPartialData": {
+            "always": true,
+            "kinds": [
+              "bool"
+            ]
+          },
+          "syncToken": {
+            "always": true,
+            "kinds": [
+              "string"
+            ]
+          }
+        }
+      },
+      "privateFeeds": {
+        "always": true,
+        "kinds": [
+          "array"
+        ],
+        "items": {
+          "kinds": [
+            "object"
+          ],
+          "fields": {
+            "id": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "isEmptyConversation": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "lastMessage": {
+              "always": true,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "clientMessageId": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "composeTime": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "containerId": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "content": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "from": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "fromDisplayNameInToken": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "fromFamilyNameInToken": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "fromGivenNameInToken": {
+                  "always": true,
+                  "kinds": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "id": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "imDisplayName": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "isEscalationToNewPerson": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "messageType": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "originalArrivalTime": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "parentMessageId": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "sequenceId": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "threadType": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "type": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "version": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                }
+              }
+            },
+            "members": {
+              "always": false,
+              "kinds": [
+                "array"
+              ],
+              "items": {
+                "kinds": [
+                  "object"
+                ],
+                "fields": {
+                  "isIdentityMasked": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isMuted": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "mri": {
+                    "always": true,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "objectId": {
+                    "always": true,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "role": {
+                    "always": true,
+                    "kinds": [
+                      "string"
+                    ]
+                  }
+                }
+              }
+            },
+            "messages": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "pinnedItems": {
+              "always": false,
+              "kinds": [
+                "array"
+              ]
+            },
+            "properties": {
+              "always": true,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "addedBy": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "addedByTenantId": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "consumptionHorizonBookmark": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "consumptionhorizon": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "isemptyconversation": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "streamType": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "targetLink": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "tenantId": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "threadType": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "type": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "version": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            }
+          }
+        }
+      },
+      "teams": {
+        "always": true,
+        "kinds": [
+          "array"
+        ],
+        "items": {
+          "kinds": [
+            "object"
+          ],
+          "fields": {
+            "accessType": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "archivalLevel": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "channelOnlyMember": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "channels": {
+              "always": true,
+              "kinds": [
+                "array"
+              ],
+              "items": {
+                "kinds": [
+                  "object"
+                ],
+                "fields": {
+                  "alerts": {
+                    "always": false,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "archivalLevel": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "channelNotificationSettings": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "channelOnlyMember": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "channelSettings": {
+                    "always": false,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "channelBotsPostPermissions": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "channelConnectorsPostPermissions": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "channelPinPostPermissions": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "channelPostPermissions": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "channelReplyPermissions": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "guestSettings": {
+                        "always": true,
+                        "kinds": [
+                          "object"
+                        ],
+                        "fields": {
+                          "adminDeleteEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "channelMention": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "createIntegration": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "createTab": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "customMemesEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "deleteEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "deleteIntegration": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "deleteTab": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "editChannelTopic": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "editEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "enableAndDisableApps": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "giphyEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "giphyRating": {
+                            "always": true,
+                            "kinds": [
+                              "number"
+                            ]
+                          },
+                          "installApp": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "stickersEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "teamMemesEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "teamMention": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "uninstallApp": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "updateIntegration": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          }
+                        }
+                      },
+                      "memberSettings": {
+                        "always": true,
+                        "kinds": [
+                          "object"
+                        ],
+                        "fields": {
+                          "adminDeleteEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "channelMention": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "createIntegration": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "createTab": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "customMemesEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "deleteEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "deleteIntegration": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "deleteTab": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "editChannelTopic": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "editEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "enableAndDisableApps": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "giphyEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "giphyRating": {
+                            "always": true,
+                            "kinds": [
+                              "number"
+                            ]
+                          },
+                          "installApp": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "stickersEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "teamMemesEnabled": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "teamMention": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "uninstallApp": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          },
+                          "updateIntegration": {
+                            "always": true,
+                            "kinds": [
+                              "bool"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "channelType": {
+                    "always": true,
+                    "kinds": [
+                      "number"
+                    ]
+                  },
+                  "connectorProfiles": {
+                    "always": false,
+                    "kinds": [
+                      "array"
+                    ],
+                    "items": {
+                      "kinds": [
+                        "object"
+                      ],
+                      "fields": {
+                        "avatarUrl": {
+                          "always": true,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "connectorType": {
+                          "always": true,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "displayName": {
+                          "always": true,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "id": {
+                          "always": true,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "incomingUrl": {
+                          "always": true,
+                          "kinds": [
+                            "null"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "consumptionHorizon": {
+                    "always": false,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "clientMessageId": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "originalArrivalTime": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "timeStamp": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      }
+                    }
+                  },
+                  "creationTime": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "creator": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "csaV1": {
+                    "always": false,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "defaultFileSettings": {
+                    "always": false,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "documentLibraryId": {
+                        "always": false,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "filesRelativePath": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "sharepointRootLibrary": {
+                        "always": false,
+                        "kinds": [
+                          "string"
+                        ]
+                      }
+                    }
+                  },
+                  "description": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "displayName": {
+                    "always": true,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "explicitlyAdded": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "extensionDefinition": {
+                    "always": false,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "tabsEtag": {
+                        "always": true,
+                        "kinds": [
+                          "null"
+                        ]
+                      },
+                      "updatedTime": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      }
+                    }
+                  },
+                  "followAllRc": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "groupId": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "guestSettings": {
+                    "always": false,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "adminDeleteEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "channelMention": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "createIntegration": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "createTab": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "customMemesEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "deleteEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "deleteIntegration": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "deleteTab": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "editChannelTopic": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "editEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "enableAndDisableApps": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "giphyEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "giphyRating": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "installApp": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "stickersEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "teamMemesEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "teamMention": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "uninstallApp": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "updateIntegration": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      }
+                    }
+                  },
+                  "id": {
+                    "always": true,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "interest": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "interestCountMap": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "isArchived": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isDeleted": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isEmptyConversation": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isFavorite": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isFavoriteByDefault": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isFollowed": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isGapDetectionEnabled": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isGeneral": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isImportantMessageRead": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isMember": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isMessageRead": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isModerator": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isMuted": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isPinned": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "isShared": {
+                    "always": true,
+                    "kinds": [
+                      "bool"
+                    ]
+                  },
+                  "lastJoinAt": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "lastL1Message": {
+                    "always": false,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "clientMessageId": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "lastL1MessageId": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "messageType": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "originalArrivalTime": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      }
+                    }
+                  },
+                  "lastL2MessageIdNFS": {
+                    "always": true,
+                    "kinds": [
+                      "number"
+                    ]
+                  },
+                  "lastLeaveAt": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "lastMessage": {
+                    "always": false,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "clientMessageId": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "composeTime": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "containerId": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "content": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "from": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "fromDisplayNameInToken": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "fromFamilyNameInToken": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "fromGivenNameInToken": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "id": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "imDisplayName": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "isEscalationToNewPerson": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "l1SequenceId": {
+                        "always": false,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "messageType": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "originalArrivalTime": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "parentMessageId": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "sequenceId": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "threadType": {
+                        "always": true,
+                        "kinds": [
+                          "null"
+                        ]
+                      },
+                      "type": {
+                        "always": true,
+                        "kinds": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "version": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      }
+                    }
+                  },
+                  "lastRcMetadataVersion": {
+                    "always": false,
+                    "kinds": [
+                      "number"
+                    ]
+                  },
+                  "lastTimeFavorited": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "memberRole": {
+                    "always": true,
+                    "kinds": [
+                      "number"
+                    ]
+                  },
+                  "memberRoleString": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "memberSettings": {
+                    "always": false,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "adminDeleteEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "channelMention": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "createIntegration": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "createTab": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "customMemesEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "deleteEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "deleteIntegration": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "deleteTab": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "editChannelTopic": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "editEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "enableAndDisableApps": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "giphyEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "giphyRating": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "installApp": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "stickersEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "teamMemesEnabled": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "teamMention": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "uninstallApp": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      },
+                      "updateIntegration": {
+                        "always": true,
+                        "kinds": [
+                          "bool"
+                        ]
+                      }
+                    }
+                  },
+                  "membershipExpiry": {
+                    "always": true,
+                    "kinds": [
+                      "number"
+                    ]
+                  },
+                  "membershipSummary": {
+                    "always": false,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "adminRoleCount": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "botCount": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "explicitlyAddedCount": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "mutedMembersCount": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "totalMemberCount": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "userRoleCount": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      }
+                    }
+                  },
+                  "membershipVersion": {
+                    "always": true,
+                    "kinds": [
+                      "number"
+                    ]
+                  },
+                  "modality": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "parentTeamId": {
+                    "always": true,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "rclch": {
+                    "always": false,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "clientMessageId": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "originalArrivalTime": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "timeStamp": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      }
+                    }
+                  },
+                  "shareWithParentSpaces": {
+                    "always": false,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "linkedSpaceInfoItems": {
+                        "always": true,
+                        "kinds": [
+                          "array"
+                        ],
+                        "items": {
+                          "kinds": [
+                            "object"
+                          ],
+                          "fields": {
+                            "linkState": {
+                              "always": true,
+                              "kinds": [
+                                "number"
+                              ]
+                            },
+                            "role": {
+                              "always": true,
+                              "kinds": [
+                                "number"
+                              ]
+                            },
+                            "spaceThreadId": {
+                              "always": true,
+                              "kinds": [
+                                "string"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "sharepointSiteUrl": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "substrateGroupId": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "tabs": {
+                    "always": false,
+                    "kinds": [
+                      "array"
+                    ],
+                    "items": {
+                      "kinds": [
+                        "object"
+                      ],
+                      "fields": {
+                        "definitionId": {
+                          "always": true,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "directive": {
+                          "always": true,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "id": {
+                          "always": true,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "name": {
+                          "always": true,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "order": {
+                          "always": true,
+                          "kinds": [
+                            "number"
+                          ]
+                        },
+                        "replyChainId": {
+                          "always": true,
+                          "kinds": [
+                            "number"
+                          ]
+                        },
+                        "settings": {
+                          "always": true,
+                          "kinds": [
+                            "object"
+                          ],
+                          "fields": {
+                            "componentUrl": {
+                              "always": false,
+                              "kinds": [
+                                "string"
+                              ]
+                            },
+                            "dateAdded": {
+                              "always": false,
+                              "kinds": [
+                                "string"
+                              ]
+                            },
+                            "entityId": {
+                              "always": false,
+                              "kinds": [
+                                "string"
+                              ]
+                            },
+                            "isLieChannelPageTab": {
+                              "always": false,
+                              "kinds": [
+                                "bool"
+                              ]
+                            },
+                            "isTabNameSynced": {
+                              "always": false,
+                              "kinds": [
+                                "bool"
+                              ]
+                            },
+                            "subtype": {
+                              "always": false,
+                              "kinds": [
+                                "string"
+                              ]
+                            },
+                            "url": {
+                              "always": false,
+                              "kinds": [
+                                "string"
+                              ]
+                            },
+                            "websiteUrl": {
+                              "always": false,
+                              "kinds": [
+                                "string"
+                              ]
+                            }
+                          }
+                        },
+                        "tabType": {
+                          "always": true,
+                          "kinds": [
+                            "string"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "tenantId": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "threadSchemaVersion": {
+                    "always": false,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "threadSubType": {
+                    "always": true,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "threadType": {
+                    "always": true,
+                    "kinds": [
+                      "string"
+                    ]
+                  },
+                  "threadVersion": {
+                    "always": true,
+                    "kinds": [
+                      "number"
+                    ]
+                  },
+                  "userConsumptionHorizon": {
+                    "always": false,
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "clientMessageId": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "originalArrivalTime": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      },
+                      "timeStamp": {
+                        "always": true,
+                        "kinds": [
+                          "number"
+                        ]
+                      }
+                    }
+                  },
+                  "version": {
+                    "always": true,
+                    "kinds": [
+                      "number"
+                    ]
+                  }
+                }
+              }
+            },
+            "classification": {
+              "always": true,
+              "kinds": [
+                "null"
+              ]
+            },
+            "conversationVersion": {
+              "always": true,
+              "kinds": [
+                "null"
+              ]
+            },
+            "creator": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "description": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "displayName": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "dynamicMembership": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "extensionDefinition": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "tabsEtag": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "updatedTime": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "guestUsersCategory": {
+              "always": true,
+              "kinds": [
+                "null",
+                "string"
+              ]
+            },
+            "id": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "interest": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "isArchived": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isCollapsed": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isCreator": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isDeleted": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isEmptyConversation": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isFavorite": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isFollowed": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isGeneralChannelFavorite": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isTeamLocked": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isTenantWide": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isUnlockMembershipSyncRequired": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "isUserMuted": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "joiningenabled": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "lastJoinAt": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "lastTimeFavorited": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "maximumMemberLimitExceeded": {
+              "always": true,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "memberRole": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "memberRoleString": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "membershipExpiry": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "membershipSummary": {
+              "always": true,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "adminRoleCount": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "botCount": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "guestRoleCount": {
+                  "always": false,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "mutedMembersCount": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "totalMemberCount": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "userRoleCount": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                }
+              }
+            },
+            "membershipVersion": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "pictureETag": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "rosterVersion": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "smtpAddress": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "spaceTypes": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "teamGuestSettings": {
+              "always": true,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "<key>": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "addDisplayContent": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "adminDeleteEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "allowChOwnToAddExtMemToOAC": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "allowChOwnToAddExtMemToPAC": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "allowChOwnToConvertChannel": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "allowChOwnToShareOACWithTeams": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "allowChOwnToSharePACWithTeams": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "channelMention": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "createIntegration": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "createTab": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "createTopic": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "customMemesEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "deleteEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "deleteIntegration": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "deleteTab": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "deleteTopic": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "editChannelTopic": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "editEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "generalChannelPosting": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "giphyEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "giphyRating": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "installApp": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "isPrivateChannelCreationEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "isSharedChannelCreationEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "messageThreadingEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "removeDisplayContent": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "stickersEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "teamMemesEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "teamMention": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "uninstallApp": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "updateIntegration": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "updateTopic": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "uploadCustomApp": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                }
+              }
+            },
+            "teamSettings": {
+              "always": true,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "<key>": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "addDisplayContent": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "adminDeleteEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "allowChOwnToAddExtMemToOAC": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "allowChOwnToAddExtMemToPAC": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "allowChOwnToConvertChannel": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "allowChOwnToShareOACWithTeams": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "allowChOwnToSharePACWithTeams": {
+                  "always": true,
+                  "kinds": [
+                    "null"
+                  ]
+                },
+                "channelMention": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "createIntegration": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "createTab": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "createTopic": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "customMemesEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "deleteEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "deleteIntegration": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "deleteTab": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "deleteTopic": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "editChannelTopic": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "editEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "generalChannelPosting": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "giphyEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "giphyRating": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "installApp": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "isPrivateChannelCreationEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "isSharedChannelCreationEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "messageThreadingEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "removeDisplayContent": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "stickersEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "teamMemesEnabled": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "teamMention": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "uninstallApp": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "updateIntegration": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "updateTopic": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "uploadCustomApp": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                }
+              }
+            },
+            "teamSiteInformation": {
+              "always": true,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "groupId": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "isOneNoteProvisioned": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "notebookId": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "sharepointSiteUrl": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "teamStatus": {
+              "always": true,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "exchangeTeamCreationStatus": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "sharePointSiteCreationStatus": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "teamNotebookCreationStatus": {
+                  "always": true,
+                  "kinds": [
+                    "number"
+                  ]
+                }
+              }
+            },
+            "teamType": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "tenantId": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "threadSchemaVersion": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "threadVersion": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "topicsVersion": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            }
+          }
+        }
+      },
+      "users": {
+        "always": true,
+        "kinds": [
+          "array"
+        ]
+      }
+    }
+  }
+}

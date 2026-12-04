@@ -1,0 +1,725 @@
+{
+  "endpoint": "message_list",
+  "first_observed": "2026-12-04",
+  "shape": {
+    "kinds": [
+      "object"
+    ],
+    "fields": {
+      "_metadata": {
+        "always": true,
+        "kinds": [
+          "object"
+        ],
+        "fields": {
+          "backwardLink": {
+            "always": false,
+            "kinds": [
+              "string"
+            ]
+          },
+          "lastCompleteSegmentEndTime": {
+            "always": true,
+            "kinds": [
+              "number"
+            ]
+          },
+          "lastCompleteSegmentStartTime": {
+            "always": true,
+            "kinds": [
+              "number"
+            ]
+          },
+          "syncState": {
+            "always": true,
+            "kinds": [
+              "string"
+            ]
+          }
+        }
+      },
+      "messages": {
+        "always": true,
+        "kinds": [
+          "array"
+        ],
+        "items": {
+          "kinds": [
+            "object"
+          ],
+          "fields": {
+            "amsreferences": {
+              "always": false,
+              "kinds": [
+                "array"
+              ],
+              "items": {
+                "kinds": [
+                  "string"
+                ]
+              }
+            },
+            "annotationsSummary": {
+              "always": false,
+              "kinds": [
+                "object"
+              ]
+            },
+            "clientmessageid": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "clumpId": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "composetime": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "content": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "contenttype": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "conversationLink": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "conversationid": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "from": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "fromDisplayNameInToken": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "fromFamilyNameInToken": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "fromGivenNameInToken": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "id": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "imdisplayname": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "messagetype": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "originalarrivaltime": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "origincontextid": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "prioritizeImDisplayName": {
+              "always": false,
+              "kinds": [
+                "bool"
+              ]
+            },
+            "properties": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "activity": {
+                  "always": false,
+                  "kinds": [
+                    "object"
+                  ],
+                  "fields": {
+                    "activityContext": {
+                      "always": true,
+                      "kinds": [
+                        "object"
+                      ],
+                      "fields": {
+                        "AggregationId": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "ClumpId": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "ClumpTitle": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "ClumpType": {
+                          "always": true,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "EntitlementSearchLocations": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "IncomingMSCV": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "WebhookCorrelationId": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "activityProcessingLatency": {
+                          "always": true,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "activityVersion": {
+                          "always": true,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "attributedToActor": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "attributedToActorId": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "callModalities": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "chatModalityType": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "displayBanner": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "displayBannerV2": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "followType": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "heart": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "laugh": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "location": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "parentMessagePreview": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "parentMessageSubject": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "parentMessageUserId": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "parentMessageUserImDisplayName": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "partnerAppId": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "repliesCount": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "teamsAppId": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        },
+                        "templateParameters": {
+                          "always": false,
+                          "kinds": [
+                            "string"
+                          ]
+                        }
+                      }
+                    },
+                    "activityId": {
+                      "always": true,
+                      "kinds": [
+                        "number"
+                      ]
+                    },
+                    "activitySubtype": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "activityTimestamp": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "activityType": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "count": {
+                      "always": false,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "customTapAction": {
+                      "always": false,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "messagePreview": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "messagePreviewTemplateOption": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "sourceAppDisplayName": {
+                      "always": false,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "sourceMessageId": {
+                      "always": true,
+                      "kinds": [
+                        "number"
+                      ]
+                    },
+                    "sourceMessageVersion": {
+                      "always": false,
+                      "kinds": [
+                        "number"
+                      ]
+                    },
+                    "sourceReplyChainId": {
+                      "always": false,
+                      "kinds": [
+                        "number"
+                      ]
+                    },
+                    "sourceThreadId": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "sourceThreadIsPrivateChannel": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "sourceThreadRosterNonBotMemberCount": {
+                      "always": false,
+                      "kinds": [
+                        "number"
+                      ]
+                    },
+                    "sourceThreadTopic": {
+                      "always": false,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "sourceThreadType": {
+                      "always": false,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "sourceUserId": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "sourceUserImDisplayName": {
+                      "always": false,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "targetThreadId": {
+                      "always": false,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "targetUserId": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    }
+                  }
+                },
+                "cards": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "deletetime": {
+                  "always": false,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "edittime": {
+                  "always": false,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "emotions": {
+                  "always": false,
+                  "kinds": [
+                    "array"
+                  ],
+                  "items": {
+                    "kinds": [
+                      "object"
+                    ],
+                    "fields": {
+                      "key": {
+                        "always": true,
+                        "kinds": [
+                          "string"
+                        ]
+                      },
+                      "users": {
+                        "always": true,
+                        "kinds": [
+                          "array"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "files": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "formatVariant": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "forwardTemplateId": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "hardDeleteReason": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "hardDeleteTime": {
+                  "always": false,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "importance": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "isread": {
+                  "always": false,
+                  "kinds": [
+                    "bool",
+                    "string"
+                  ]
+                },
+                "languageStamp": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "links": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "mentions": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "messageUpdatePolicyValue": {
+                  "always": false,
+                  "kinds": [
+                    "number"
+                  ]
+                },
+                "originalMessageContext": {
+                  "always": false,
+                  "kinds": [
+                    "object"
+                  ],
+                  "fields": {
+                    "messageId": {
+                      "always": true,
+                      "kinds": [
+                        "number"
+                      ]
+                    },
+                    "messageType": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "originalSender": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "originalSentTime": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "originalThreadId": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    },
+                    "threadType": {
+                      "always": true,
+                      "kinds": [
+                        "string"
+                      ]
+                    }
+                  }
+                },
+                "qtdMsgs": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "s2spartnername": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "skipfanouttobots": {
+                  "always": false,
+                  "kinds": [
+                    "bool"
+                  ]
+                },
+                "skypeguid": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "views": {
+                  "always": false,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "rootMessageId": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "s2spartnername": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "secondaryReferenceId": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "sequenceId": {
+              "always": true,
+              "kinds": [
+                "number"
+              ]
+            },
+            "skypeeditedid": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "skypeguid": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "type": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "version": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            }
+          }
+        }
+      },
+      "tenantId": {
+        "always": true,
+        "kinds": [
+          "string"
+        ]
+      }
+    }
+  }
+}

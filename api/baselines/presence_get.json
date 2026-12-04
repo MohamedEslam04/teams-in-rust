@@ -1,0 +1,161 @@
+{
+  "endpoint": "presence_get",
+  "first_observed": "2026-12-04",
+  "shape": {
+    "kinds": [
+      "array"
+    ],
+    "items": {
+      "kinds": [
+        "object"
+      ],
+      "fields": {
+        "etag": {
+          "always": true,
+          "kinds": [
+            "string"
+          ]
+        },
+        "etagMatch": {
+          "always": true,
+          "kinds": [
+            "bool"
+          ]
+        },
+        "mri": {
+          "always": true,
+          "kinds": [
+            "string"
+          ]
+        },
+        "presence": {
+          "always": true,
+          "kinds": [
+            "object"
+          ],
+          "fields": {
+            "activity": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "availability": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            },
+            "calendarData": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "isOutOfOffice": {
+                  "always": true,
+                  "kinds": [
+                    "bool"
+                  ]
+                }
+              }
+            },
+            "capabilities": {
+              "always": false,
+              "kinds": [
+                "array"
+              ],
+              "items": {
+                "kinds": [
+                  "string"
+                ]
+              }
+            },
+            "deviceType": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "forcedAvailability": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "activity": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "availability": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "expiry": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "publishTime": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "lastActiveTime": {
+              "always": false,
+              "kinds": [
+                "string"
+              ]
+            },
+            "note": {
+              "always": false,
+              "kinds": [
+                "object"
+              ],
+              "fields": {
+                "expiry": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "message": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                },
+                "publishTime": {
+                  "always": true,
+                  "kinds": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "sourceNetwork": {
+              "always": true,
+              "kinds": [
+                "string"
+              ]
+            }
+          }
+        },
+        "status": {
+          "always": true,
+          "kinds": [
+            "number"
+          ]
+        }
+      }
+    }
+  }
+}
