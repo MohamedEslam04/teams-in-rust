@@ -149,7 +149,7 @@ import { DrivePickerLayer, SectionDialogLayer, RemindLayer, MeetingOptionsLayer,
 import { AiAccessStore } from "organisms/ai_access.slint";
 export { WebParityStore } from "organisms/web_parity.slint";
 export { AppsStore, TasksStore, FlowsStore, NotesStore, ListsStore, RecapsStore, AppCard, AppNav, RailApp, RailFixed, PermRow, AppRow, BoardColumn, TableRow } from "stores/apps_store.slint";
-export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted } from "pages/settings.slint";
+export { SettingsStore, SOption, SToggle, SNotify, SPerson, SAccount, STheme, SOrg, SEntry, SDevice, SAppPerm, SFind, SBaseRow, SPairRow, SAdjusted } from "pages/settings.slint";
 export { TopBarStore, TopRow } from "organisms/topbar.slint";
 
 export component AppWindow inherits Window {
@@ -391,7 +391,10 @@ export component AppWindow inherits Window {
     in property <string> activity-highlight;
     // Unread Activity items plus unread chats, like Teams; shown in the window title.
     out property <int> badge-total: root.activity-unread + root.chats-unread;
-    out property <string> window-title: root.badge-total > 0 ? "(" + root.badge-total + ") IronTeams" : "IronTeams";
+    // Which account and organization this window runs, when more than one is signed in
+    // (support/account_tag.rs): windows open side by side can be told apart.
+    in property <string> account-tag;
+    out property <string> window-title: (root.badge-total > 0 ? "(" + root.badge-total + ") IronTeams" : "IronTeams") + (root.account-tag != "" ? " — " + root.account-tag : "");
     in-out property <bool> enter-sends: true;
     // Ctrl+. shows the shortcut list; Ctrl+Shift+X makes the composer taller (plan chat 5.9).
     in-out property <bool> shortcuts-open: false;

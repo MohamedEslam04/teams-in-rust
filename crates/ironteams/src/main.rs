@@ -661,14 +661,15 @@ fn main() -> anyhow::Result<()> {
         unsafe { std::env::set_var("IRONTEAMS_DEMO", "1") };
         unsafe { std::env::set_var("IRONTEAMS_CALL_DEMO", "1") };
     }
-    // One IronTeams per data folder: a second launch asks the running one to raise its window
-    // and exits, or waits while the old process of an account switch lets go. Before anything
+    // One IronTeams window per account (`instance::account_dir`): a second launch for an account
+    // that runs asks its window to come forward and exits, or waits while the old process of an
+    // account switch lets go. Another account can open next to it (`--account <x> --window`). Before anything
     // reads the config, the store or the keyring. The log is not up yet; `lock_error` is
     // reported once it is.
     // A Teams link in the arguments (`ironteams msteams:/l/...`, what the desktop passes for a
     // `msteams:` link): the running instance is handed it, or this one opens it once it is up.
     let link = args.iter().find(|a| teams_link::is_link_arg(a)).cloned();
-    let (mut single, lock_error) = match single_instance(link.as_deref()) {
+    let (mut single, lock_error) = match single_instance(link.as_deref(), &args) {
         Ok(Some(instance::Acquired::Activated)) => return Ok(()),
         Ok(Some(instance::Acquired::Primary(held))) => (Some(held), None),
         Ok(None) => (None, None),
@@ -701,6 +702,13 @@ fn main() -> anyhow::Result<()> {
         && let Ok(paths) = session::Paths::new()
     {
         relaunch::apply_args(&paths, &args);
+        // Which account this window runs, in its title, tray entry and notifications.
+        if let Ok(cfg) = paths.load_config() {
+            support::account_tag::set(support::account_tag::of(
+                &cfg,
+                session::window_account().is_some(),
+            ));
+        }
     }
     // `--reset-theme`: the default theme choice, no theme for the active account, the call theme
     // as the app's and no fonts, before any window reads them (custom themes stay). After the
@@ -732,26 +740,31 @@ fn main() -> anyhow::Result<()> {
         .ok()
         .filter(|_| compat::var_os("IRONTEAMS_DEMO").is_none())
         .map(|paths| {
-            let version = env!("CARGO_PKG_VERSION");
-            match updater::backup::on_start(&paths, version) {
-                Ok(updater::backup::Outcome::Nothing) => {}
-                Ok(done) => tracing::info!(?done, "data of the previous version saved"),
-                Err(e) => tracing::warn!(error = %e, "could not back up the data"),
-            }
-            updater::guard::start(&paths.data_dir, version);
-            // Before the engine: the cache older versions shared between accounts moves into
-            // the active account's folder (a rename; nothing is deleted if it fails). After the
-            // instance lock, so two processes never move it at once, and after `apply_args`, so
-            // the account a relaunch named is the one it moves into.
-            if let Ok(cfg) = paths.load_config() {
-                backend::migrate_shared_cache(&paths.cache_dir, &cfg.active_token_key());
-            }
-            // The old MCP allowlist enables nothing in the new model: it moves away, and the
-            // engine tells the user once (backend::mcp_access).
-            match mcp::migrate_legacy_allowlist(&paths.config_dir) {
-                Ok(Some(labels)) => backend::set_migrated(labels),
-                Ok(None) => {}
-                Err(e) => tracing::warn!(error = %e, "could not move the old MCP allowlist"),
+            // A window of its own ("Open in new window") starts next to the main window, which
+            // has done all of this for this version already: two processes must not back up,
+            // count or move the shared data at once.
+            if session::window_account().is_none() {
+                let version = env!("CARGO_PKG_VERSION");
+                match updater::backup::on_start(&paths, version) {
+                    Ok(updater::backup::Outcome::Nothing) => {}
+                    Ok(done) => tracing::info!(?done, "data of the previous version saved"),
+                    Err(e) => tracing::warn!(error = %e, "could not back up the data"),
+                }
+                updater::guard::start(&paths.data_dir, version);
+                // Before the engine: the cache older versions shared between accounts moves into
+                // the active account's folder (a rename; nothing is deleted if it fails). After the
+                // instance lock, so two processes never move it at once, and after `apply_args`, so
+                // the account a relaunch named is the one it moves into.
+                if let Ok(cfg) = paths.load_config() {
+                    backend::migrate_shared_cache(&paths.cache_dir, &cfg.active_token_key());
+                }
+                // The old MCP allowlist enables nothing in the new model: it moves away, and the
+                // engine tells the user once (backend::mcp_access).
+                match mcp::migrate_legacy_allowlist(&paths.config_dir) {
+                    Ok(Some(labels)) => backend::set_migrated(labels),
+                    Ok(None) => {}
+                    Err(e) => tracing::warn!(error = %e, "could not move the old MCP allowlist"),
+                }
             }
             paths.data_dir
         });
@@ -776,6 +789,7 @@ fn main() -> anyhow::Result<()> {
     calling::video::portal::set_host_app_id(APP_ID);
 
     let window = AppWindow::new()?;
+    window.set_account_tag(support::account_tag::get().into());
     composer::wire(&window);
     if let Ok(view) = compat::var("IRONTEAMS_VIEW") {
         window.set_view(view.into());
@@ -1291,15 +1305,24 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Takes the lock of the data folder (see `instance`), or hands `link` (a Teams link the launch was
-/// given) to its owner. `None` in demo mode, which runs next to
-/// the real app and never touches its data.
-fn single_instance(link: Option<&str>) -> std::io::Result<Option<instance::Acquired>> {
+/// Takes the lock of the account this start runs (see `instance`), or hands `link` (a Teams link
+/// the launch was given) to the window that runs it. `None` in demo mode, which runs next to the
+/// real app and never touches its data.
+fn single_instance(
+    link: Option<&str>,
+    args: &[String],
+) -> std::io::Result<Option<instance::Acquired>> {
     if compat::var_os("IRONTEAMS_DEMO").is_some() {
         return Ok(None);
     }
     let paths = session::Paths::new().map_err(|e| std::io::Error::other(e.to_string()))?;
-    instance::acquire(&paths.data_dir, instance::WAIT, link).map(Some)
+    let label = relaunch::start_label(&paths, args);
+    instance::acquire(
+        &instance::account_dir(&paths.data_dir, &label),
+        instance::WAIT,
+        link,
+    )
+    .map(Some)
 }
 
 #[cfg(test)]

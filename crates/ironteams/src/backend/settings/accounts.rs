@@ -76,6 +76,149 @@ pub fn org_rows(cfg: &session::Config, live: Option<&[Tenant]>) -> Vec<OrgRow> {
         .collect()
 }
 
+/// One entry of "Accounts and orgs" (the profile menu and Settings > Accounts), as Teams lists
+/// them: an account in one organization (its home or one it is a guest of), or a personal
+/// account's own entry. Picking one switches to that account, that organization, or both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryRow {
+    pub label: String,
+    /// The tenant segment the switch takes (`label@tenant`): the organization's tenant id, or
+    /// `consumers` for a personal account's own entry. `None` for a work account whose
+    /// organizations were never read (the switch keeps its last one).
+    pub tenant: Option<String>,
+    /// The organization's name; "" for a personal account's own entry and for a work account
+    /// whose organizations are not known yet (the account's name shows instead).
+    pub org: String,
+    /// The account's name ("" when not known yet) and sign-in email ("" likewise).
+    pub name: String,
+    pub email: String,
+    /// The personal account's own entry (Teams free): the person's picture or initials.
+    pub personal: bool,
+    /// An organization the account is a guest of: "(Guest)" after its name.
+    pub guest: bool,
+    /// The account and organization this window runs.
+    pub active: bool,
+    /// Unread chats, where the other-accounts listeners (or the count saved at quit) know it.
+    pub unread: u32,
+}
+
+/// The organizations to list for `a`: `live` (read from Teams in this run, for the active
+/// account) wins over the list saved in the config. A personal account lists only those it is a
+/// guest of, never its own tenant; a guest invitation not accepted yet is left out.
+fn orgs_of(a: &session::Account, live: Option<&[Tenant]>) -> Vec<session::OrgRef> {
+    let orgs: Vec<session::OrgRef> = match live {
+        Some(t) => t
+            .iter()
+            .filter(|t| t.invitation_redeemed)
+            .map(session::OrgRef::from)
+            .collect(),
+        None => a.orgs.clone(),
+    };
+    orgs.into_iter()
+        .filter(|o| !teams_proto::personal::is_personal_tenant(&o.tenant_id))
+        .map(|o| session::OrgRef {
+            is_home: o.is_home && !a.is_personal(),
+            ..o
+        })
+        .collect()
+}
+
+/// Whether an account that works in `tenant` is in the entry for `entry` (`None`: its home or
+/// personal entry). The home entry also holds `organizations` and the home tenant id.
+fn in_entry(tenant: &str, entry: Option<&session::OrgRef>, personal: bool) -> bool {
+    match entry {
+        None if personal => teams_proto::personal::is_personal_tenant(tenant),
+        None => tenant == teams_proto::client_info::DEFAULT_TENANT,
+        Some(o) if o.is_home => {
+            tenant == o.tenant_id || tenant == teams_proto::client_info::DEFAULT_TENANT
+        }
+        Some(o) => tenant == o.tenant_id,
+    }
+}
+
+/// The flat list of "Accounts and orgs": for each usable account in the config's order, its home
+/// entry (a personal account's own entry, or a work account's home organization) and then the
+/// organizations it is a guest of, by name. The active account's organizations come from `live`
+/// when Teams was read in this run. Unread counts: none on the active entry; another
+/// organization of the active account has its listener's; another account has its listener's (or
+/// the count it saved at quit) on the entry it would open on.
+pub fn entry_rows(
+    cfg: &session::Config,
+    live: Option<&[Tenant]>,
+    badges: &[crate::backend::other_accounts::Badge],
+) -> Vec<EntryRow> {
+    use crate::backend::other_accounts as others;
+    let mut cfg = cfg.clone();
+    cfg.sync_active();
+    let mut out = Vec::new();
+    for a in cfg.usable_accounts() {
+        let is_active = a.label == cfg.account;
+        let mut orgs = orgs_of(a, live.filter(|_| is_active));
+        orgs.sort_by(|x, y| {
+            y.is_home
+                .cmp(&x.is_home)
+                .then_with(|| x.name.to_lowercase().cmp(&y.name.to_lowercase()))
+        });
+        // The home entry: the personal account's own one, or the work home organization (an
+        // entry with no organization name until the list was read).
+        let has_home = orgs.iter().any(|o| o.is_home);
+        let mut entries: Vec<Option<session::OrgRef>> = Vec::new();
+        if a.is_personal() || !has_home {
+            entries.push(None);
+        }
+        entries.extend(orgs.into_iter().map(Some));
+        // An organization it works in that is not in the list (not read yet) still shows.
+        if !entries
+            .iter()
+            .any(|e| in_entry(&a.tenant, e.as_ref(), a.is_personal()))
+        {
+            entries.push(Some(session::OrgRef {
+                tenant_id: a.tenant.clone(),
+                name: String::new(),
+                is_home: false,
+            }));
+        }
+        for e in entries {
+            let current = in_entry(&a.tenant, e.as_ref(), a.is_personal());
+            let active = is_active && current;
+            let unread = match (&e, is_active) {
+                _ if active => 0,
+                (Some(o), true) => others::org_unread(badges, &o.tenant_id),
+                (_, true) => 0,
+                (_, false) if current => {
+                    others::account_unread(badges, &a.label, a.last_unread.unwrap_or(0))
+                }
+                (_, false) => 0,
+            };
+            let (tenant, org, guest) = match &e {
+                None if a.is_personal() => (
+                    Some(teams_proto::personal::TENANT.to_owned()),
+                    String::new(),
+                    false,
+                ),
+                None => (None, String::new(), false),
+                Some(o) => (
+                    Some(o.tenant_id.clone()),
+                    o.name.clone(),
+                    !o.is_home && !o.name.is_empty(),
+                ),
+            };
+            out.push(EntryRow {
+                label: a.label.clone(),
+                tenant,
+                org,
+                name: a.display_name.clone().unwrap_or_default(),
+                email: a.upn.clone().unwrap_or_default(),
+                personal: a.is_personal() && e.is_none(),
+                guest,
+                active,
+                unread,
+            });
+        }
+    }
+    out
+}
+
 // ---------------------------------------------------------------------------------------------
 // What the engine reads from Teams.
 

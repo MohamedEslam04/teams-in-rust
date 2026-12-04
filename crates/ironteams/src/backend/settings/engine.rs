@@ -222,6 +222,28 @@ impl Engine {
             .unwrap_or_else(|| mri.rsplit(':').next().unwrap_or(mri).to_string())
     }
 
+    /// Saves the organizations Teams listed for this account in the config, so "Accounts and
+    /// orgs" lists them for this account in every window and after a switch. A guest invitation
+    /// not accepted yet is left out. For a personal account the list comes from the Teams free
+    /// middle tier (UNVERIFIED, docs/accounts/orgs.md); a refusal there leaves the saved list.
+    fn remember_orgs(&self, tenants: &[Tenant]) {
+        let Some(paths) = self.cache_paths() else {
+            return;
+        };
+        let label = self.config().account;
+        let orgs: Vec<session::OrgRef> = tenants
+            .iter()
+            .filter(|t| t.invitation_redeemed)
+            .map(session::OrgRef::from)
+            .collect();
+        let count = orgs.len();
+        match paths.update_config(|c| Ok(c.set_account_orgs(&label, orgs))) {
+            Ok(true) => tracing::info!(orgs = count, "settings: organizations saved"),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(error = %e, "settings: organizations not saved"),
+        }
+    }
+
     pub(super) async fn settings_read(self: &Arc<Self>) -> ServerData {
         let c = &self.client;
         let mut d = ServerData {
@@ -290,7 +312,10 @@ impl Engine {
             Err(e) => err("priority access", &e),
         }
         match tenants {
-            Ok(t) => d.tenants = Some(t),
+            Ok(t) => {
+                self.remember_orgs(&t);
+                d.tenants = Some(t);
+            }
             Err(e) => err("your organizations", &e),
         }
         match profile {

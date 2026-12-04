@@ -39,8 +39,8 @@ use crate::backend::sounds::{self, Kind as SoundKind};
 use crate::update_check::{self, Release};
 use crate::updater::{self, Event, Phase};
 use crate::{
-    AppWindow, AppsStore, RailFixed, SAccount, SAdjusted, SAppPerm, SBaseRow, SDevice, SFind,
-    SNotify, SOption, SOrg, SPairRow, SPerson, STheme, SToggle, SettingsStore, Theme,
+    AppWindow, AppsStore, RailFixed, SAccount, SAdjusted, SAppPerm, SBaseRow, SDevice, SEntry,
+    SFind, SNotify, SOption, SOrg, SPairRow, SPerson, STheme, SToggle, SettingsStore, Theme,
 };
 use app_store::DevicePermission;
 use appearance::{Density, MessageStyle, PortalChange, PortalSettings, Rgb};

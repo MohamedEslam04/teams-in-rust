@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 pub mod window_state;
 
@@ -24,6 +24,25 @@ const LEGACY_SERVICE: &str = "kelma";
 /// One writer at a time for `config.json` inside this process: every read-modify-write of the
 /// file ([`Paths::update_config`], [`Paths::save_app_prefs`]) holds it.
 static CONFIG_LOCK: Mutex<()> = Mutex::new(());
+
+/// The account this process runs in a window of its own ("Open in new window"), set once at
+/// start ([`set_window_account`]). `None` for the usual process, which runs the account the
+/// config names.
+static WINDOW_ACCOUNT: OnceLock<String> = OnceLock::new();
+
+/// Makes this process run the account `label` without making it the config's active account:
+/// every [`Paths::load_config`] of this process then has `label` active, and every save keeps the
+/// active account that is on disk (the main window's). Set once, before anything reads the
+/// config; false when it was already set.
+pub fn set_window_account(label: &str) -> bool {
+    WINDOW_ACCOUNT.set(label.to_owned()).is_ok()
+}
+
+/// The account of this process's own window, when it was started as one
+/// ([`set_window_account`]).
+pub fn window_account() -> Option<&'static str> {
+    WINDOW_ACCOUNT.get().map(String::as_str)
+}
 
 /// Account labels whose tokens were removed (sign-out, remove account). While a label is in
 /// here, [`persist_in`] does not write its token back: the engine saves the rotated token every
@@ -191,8 +210,10 @@ pub enum AccountKind {
     /// An Entra work or school account (also a guest in another organization).
     #[default]
     Work,
-    /// A personal Microsoft account (Teams free). Its tenant is
-    /// [`teams_proto::personal::TENANT`]; it has no organizations.
+    /// A personal Microsoft account (Teams free). Its own tenant is
+    /// [`teams_proto::personal::TENANT`]. It can also be a guest in a work organization (invited by
+    /// its email): its `orgs` then list those, and its `tenant` is a guest tenant id while it
+    /// works there (docs/accounts/orgs.md).
     Personal,
     /// A kind this build does not understand, with the value found in the file.
     Unknown(String),
@@ -470,12 +491,18 @@ impl Config {
         self.account_by_label(&self.account)
     }
 
-    /// True when the active account is a personal (Teams free) one.
+    /// True when the active account runs as a personal (Teams free) one: a personal account in
+    /// its own tenant. A personal account working in an organization it is a guest of runs as a
+    /// work account there (the work sign-in and services of that tenant).
     pub fn is_personal(&self) -> bool {
-        self.active_account().map_or_else(
-            || teams_proto::personal::is_personal_tenant(&self.tenant),
-            Account::is_personal,
-        )
+        let personal_tenant = teams_proto::personal::is_personal_tenant(&self.tenant);
+        self.active_account()
+            .map_or(personal_tenant, |a| a.is_personal() && personal_tenant)
+    }
+
+    /// True when the active account is a personal Microsoft account, in whichever tenant it works.
+    pub fn is_personal_account(&self) -> bool {
+        self.active_account().is_some_and(Account::is_personal)
     }
 
     /// Adds a signed-out account with its own endpoint id. It does not become active.
@@ -580,17 +607,40 @@ impl Config {
     }
 
     /// Picks the tenant the active account works in (`organizations`, a home or a guest tenant
-    /// id). Tokens for it are minted by the next sign-in or refresh.
+    /// id). Tokens for it are minted by the next sign-in or refresh. A personal account works in
+    /// its own tenant ([`teams_proto::personal::TENANT`]) or in an organization it is a guest of;
+    /// it has no `organizations` home, and a work account never takes the personal tenant.
     pub fn switch_tenant(&mut self, tenant: &str) -> Result<()> {
         if tenant.is_empty() {
             return Err(Error::Account("empty tenant".into()));
         }
-        if self.is_personal() {
-            return Err(Error::Account(
-                "a personal account has no organizations".into(),
-            ));
-        }
+        let to_personal = teams_proto::personal::is_personal_tenant(tenant);
+        let tenant = if self.is_personal_account() {
+            if tenant == teams_proto::client_info::DEFAULT_TENANT {
+                return Err(Error::Account(
+                    "a personal account has no work home organization".into(),
+                ));
+            }
+            // The Microsoft account tenant id and `consumers` are the same place.
+            if to_personal {
+                teams_proto::personal::TENANT
+            } else {
+                tenant
+            }
+        } else {
+            if to_personal {
+                return Err(Error::Account(
+                    "a work account cannot use the personal tenant".into(),
+                ));
+            }
+            tenant
+        };
         self.sync_active();
+        // A personal account is someone else in each place (`8:live:…` in its own tenant, an
+        // `8:orgid:` guest in an organization): who it is there is read again at the next start.
+        if self.is_personal_account() && self.tenant != tenant {
+            self.self_mri = None;
+        }
         self.tenant = tenant.into();
         self.sync_active();
         tracing::info!(
@@ -603,17 +653,40 @@ impl Config {
 
     /// Remembers the organizations of the active account and its home tenant.
     pub fn set_orgs(&mut self, orgs: Vec<OrgRef>) {
-        self.sync_active();
-        if self.is_personal() {
-            return;
-        }
         let label = self.account.clone();
-        if let Some(a) = self.accounts.iter_mut().find(|a| a.label == label) {
+        self.set_account_orgs(&label, orgs);
+    }
+
+    /// Remembers the organizations of the account `label` (and a work account's home tenant). A
+    /// personal account keeps only the organizations it is a guest of: its own tenant is not an
+    /// organization and nothing is its work home. True when the list changed. An account of an
+    /// unknown kind is never rewritten.
+    pub fn set_account_orgs(&mut self, label: &str, orgs: Vec<OrgRef>) -> bool {
+        self.sync_active();
+        let Some(a) = self
+            .accounts
+            .iter_mut()
+            .find(|a| a.label == label && a.is_usable())
+        else {
+            return false;
+        };
+        let orgs: Vec<OrgRef> = if a.is_personal() {
+            orgs.into_iter()
+                .filter(|o| !teams_proto::personal::is_personal_tenant(&o.tenant_id))
+                .map(|o| OrgRef {
+                    is_home: false,
+                    ..o
+                })
+                .collect()
+        } else {
             if let Some(h) = orgs.iter().find(|o| o.is_home) {
                 a.home_tenant = Some(h.tenant_id.clone());
             }
-            a.orgs = orgs;
-        }
+            orgs
+        };
+        let changed = a.orgs != orgs;
+        a.orgs = orgs;
+        changed
     }
 
     fn home_tenant(&self) -> Option<&str> {
@@ -704,8 +777,39 @@ impl Paths {
         self.config_dir.join("config.json")
     }
 
-    /// Loads the config, creating a default one (with a fresh epid) if none exists.
+    /// Loads the config, creating a default one (with a fresh epid) if none exists. In a process
+    /// started for one account's own window ([`window_account`]) that account is the active one.
     pub fn load_config(&self) -> Result<Config> {
+        self.load_config_as(window_account())
+    }
+
+    /// [`Paths::load_config`] with the window's account given, so tests need no process-wide
+    /// state. An unknown or unusable `window` label leaves the config's own choice.
+    pub fn load_config_as(&self, window: Option<&str>) -> Result<Config> {
+        let mut c = self.read_config()?;
+        if let Some(label) = window
+            && c.account_by_label(label).is_some_and(Account::is_usable)
+        {
+            c.load_active(label);
+        }
+        Ok(c)
+    }
+
+    /// The config as it is on disk (the window's account not applied), without creating
+    /// anything; `None` when there is no config yet or it cannot be read.
+    pub fn config_on_disk(&self) -> Option<Config> {
+        let raw = std::fs::read_to_string(self.config_path()).ok()?;
+        let mut c: Config = serde_json::from_str(&raw).ok()?;
+        c.normalize();
+        Some(c)
+    }
+
+    /// The label of the active account as it is on disk ([`Paths::config_on_disk`]).
+    pub fn active_label_on_disk(&self) -> Option<String> {
+        self.config_on_disk().map(|c| c.account)
+    }
+
+    fn read_config(&self) -> Result<Config> {
         match std::fs::read_to_string(self.config_path()) {
             Ok(s) => {
                 // Only the category: the message can quote a value of the file.
@@ -747,12 +851,45 @@ impl Paths {
     /// Reads the config, lets `f` change it and saves it, all under the process-wide config
     /// lock, so two writers (Settings and the engine) cannot overwrite each other. Nothing is
     /// saved when `f` fails.
+    ///
+    /// Each window of IronTeams is its own process (one per account), so a lock file next to the
+    /// config (`config.lock`) also keeps the other processes out while the file is rewritten.
     pub fn update_config<T>(&self, f: impl FnOnce(&mut Config) -> Result<T>) -> Result<T> {
+        self.update_config_as(window_account(), f)
+    }
+
+    /// [`Paths::update_config`] with the window's account given (tests).
+    pub fn update_config_as<T>(
+        &self,
+        window: Option<&str>,
+        f: impl FnOnce(&mut Config) -> Result<T>,
+    ) -> Result<T> {
         let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut c = self.load_config()?;
+        let _file = self.lock_config_file();
+        let mut c = self.load_config_as(window)?;
         let out = f(&mut c)?;
-        self.save_config(&c)?;
+        self.write_logged(&c, window)?;
         Ok(out)
+    }
+
+    /// Takes the lock file shared by every IronTeams process; `None` (and no lock) when the
+    /// folder or the file system does not allow it.
+    fn lock_config_file(&self) -> Option<std::fs::File> {
+        std::fs::create_dir_all(&self.config_dir).ok()?;
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.config_dir.join("config.lock"))
+            .inspect_err(|e| tracing::debug!(err = %e, "session: no config lock file"))
+            .ok()?;
+        match file.lock() {
+            Ok(()) => Some(file),
+            Err(e) => {
+                tracing::debug!(err = %e, "session: the config lock is not available");
+                None
+            }
+        }
     }
 
     /// Saves the settings the running app edits (see [`Config::take_app_prefs`]) onto the file
@@ -765,8 +902,13 @@ impl Paths {
     }
 
     /// Saves the config atomically, after copying the legacy fields into the active account.
+    /// In a process of one account's own window the active account on disk stays as it is.
     pub fn save_config(&self, c: &Config) -> Result<()> {
-        let saved = self.write_config(c);
+        self.write_logged(c, window_account())
+    }
+
+    fn write_logged(&self, c: &Config, window: Option<&str>) -> Result<()> {
+        let saved = self.write_config(c, window);
         match &saved {
             Ok(()) => tracing::debug!("session: config.json saved"),
             Err(err) => tracing::warn!(%err, "session: saving config.json failed"),
@@ -774,9 +916,17 @@ impl Paths {
         saved
     }
 
-    fn write_config(&self, c: &Config) -> Result<()> {
+    fn write_config(&self, c: &Config, window: Option<&str>) -> Result<()> {
         let mut c = c.clone();
         c.sync_active();
+        // A window of its own leaves the main window's account active in the file.
+        if window.is_some()
+            && let Some(disk) = self.active_label_on_disk()
+            && disk != c.account
+            && c.account_by_label(&disk).is_some()
+        {
+            c.load_active(&disk);
+        }
         std::fs::create_dir_all(&self.config_dir)?;
         let tmp = self.config_path().with_extension("json.tmp");
         std::fs::write(&tmp, serde_json::to_string_pretty(&c)?)?;
@@ -1066,11 +1216,16 @@ pub fn forget_account_tokens(store: &dyn TokenStore, account: &Account) -> Resul
     let mut gone = revoked();
     gone.insert(account.label.clone());
     store.delete(&account.label)?;
+    // A personal account's own entry, also while it works in an organization it is a guest of.
+    let own = account
+        .is_personal()
+        .then_some(teams_proto::personal::TENANT);
     let tenants = account
         .orgs
         .iter()
         .map(|o| o.tenant_id.as_str())
-        .chain(std::iter::once(account.tenant.as_str()));
+        .chain(std::iter::once(account.tenant.as_str()))
+        .chain(own);
     for t in tenants {
         store.delete(&token_key(
             &account.label,
@@ -1142,8 +1297,12 @@ pub fn stored_session_in(
     let token = match store.get(&own)? {
         Some(t) => Some(t),
         // A personal account never starts from another entry: the plain label is a work
-        // account's home token (or nothing), and it must not reach the Teams free services.
-        None if own != c.account && !teams_proto::personal::is_personal_tenant(&c.tenant) => {
+        // account's home token (or nothing), and it must not reach the Teams free services; in an
+        // organization it is a guest of, its first sign-in there makes the entry.
+        None if own != c.account
+            && !teams_proto::personal::is_personal_tenant(&c.tenant)
+            && !c.is_personal_account() =>
+        {
             tracing::debug!(
                 acct = %short(&c.account),
                 "session: no token for this organization yet, starting from the home token"
@@ -2208,20 +2367,125 @@ mod tests {
         assert_eq!(c.tenant, "consumers");
         assert_eq!(c.active_token_key(), "home@consumers");
         assert_eq!(c.db_file_name(), "cache-home-consumers.sqlite");
-        // No organizations: a switch is refused and an org list is ignored.
-        assert!(c.switch_tenant("guest-1").is_err());
+        // No work home: `organizations` is refused, and its own tenant is no organization.
+        assert!(c.switch_tenant("organizations").is_err());
         c.set_orgs(vec![OrgRef {
-            tenant_id: "x".into(),
-            name: "X".into(),
+            tenant_id: MSA.into(),
+            name: "Microsoft accounts".into(),
             is_home: true,
         }]);
         assert!(c.active_account().unwrap().orgs.is_empty());
+        assert_eq!(c.active_account().unwrap().home_tenant, None);
         assert_eq!(c.tenant, "consumers");
         // The work account is as it was.
         c.switch_account("work").unwrap();
         assert!(!c.is_personal());
         assert_eq!(c.active_token_key(), "work");
         assert_eq!(c.db_file_name(), "cache-work.sqlite");
+    }
+
+    const MSA: &str = "9188040d-6c67-4c5b-b112-36a304b66dad";
+
+    #[test]
+    fn a_personal_account_can_work_in_an_organization_it_is_a_guest_of() {
+        let store = MemoryStore::default();
+        let mut c = config_with("work", vec![acct("work", None, Some(1))]);
+        c.add_personal_account("home").unwrap();
+        c.switch_account("home").unwrap();
+        // Its guest organizations are kept, never as a home, never its own tenant.
+        let changed = c.set_account_orgs(
+            "home",
+            vec![
+                OrgRef {
+                    tenant_id: "guest-1".into(),
+                    name: "Contoso".into(),
+                    is_home: true,
+                },
+                OrgRef {
+                    tenant_id: MSA.into(),
+                    name: "MSA".into(),
+                    is_home: false,
+                },
+            ],
+        );
+        assert!(changed);
+        let orgs = c.active_account().unwrap().orgs.clone();
+        assert_eq!(orgs.len(), 1);
+        assert_eq!(orgs[0].tenant_id, "guest-1");
+        assert!(!orgs[0].is_home);
+        assert!(!c.set_account_orgs("home", orgs), "the same list again");
+        // In the guest organization it runs as a work account there, with its own token entry
+        // and cache, and never starts from another entry. Who it is there is read again.
+        c.self_mri = Some("8:live:me".into());
+        c.switch_tenant("guest-1").unwrap();
+        assert_eq!(c.self_mri, None);
+        assert!(!c.is_personal());
+        assert!(c.is_personal_account());
+        assert_eq!(c.active_token_key(), "home@guest-1");
+        assert_eq!(c.db_file_name(), "cache-home-guest-1.sqlite");
+        store.set("home", "WORK-RT").unwrap();
+        store.set("home@consumers", "PERSONAL-RT").unwrap();
+        assert!(stored_session_in(&store, &c).unwrap().is_none());
+        store.set("home@guest-1", "GUEST-RT").unwrap();
+        let s = stored_session_in(&store, &c).unwrap().unwrap();
+        assert_eq!(
+            (s.refresh_token.as_str(), s.tenant.as_str()),
+            ("GUEST-RT", "guest-1")
+        );
+        // Back to the personal entry: by `consumers` or the Microsoft account tenant id.
+        c.switch_tenant(MSA).unwrap();
+        assert_eq!(c.tenant, "consumers");
+        assert!(c.is_personal());
+        c.switch_tenant("guest-1").unwrap();
+        // Removing it deletes the guest entry and its own one, wherever it is.
+        let home = c.account_by_label("home").unwrap().clone();
+        forget_account_tokens(&store, &home).unwrap();
+        assert!(store.keys().is_empty(), "{:?}", store.keys());
+        allow_account_tokens("home");
+        // A work account never takes the personal tenant.
+        c.switch_account("work").unwrap();
+        assert!(c.switch_tenant("consumers").is_err());
+        assert!(c.switch_tenant(MSA).is_err());
+    }
+
+    #[test]
+    fn a_window_of_its_own_runs_its_account_and_leaves_the_active_one_on_disk() {
+        let (_dir, p) = temp_paths("window");
+        let mut c = p.load_config().unwrap();
+        c.add_account("second").unwrap();
+        p.save_config(&c).unwrap();
+        assert_eq!(p.active_label_on_disk().as_deref(), Some("default"));
+
+        // The window of `second` sees `second` active.
+        let w = p.load_config_as(Some("second")).unwrap();
+        assert_eq!(w.account, "second");
+        // It switches its organization and saves: the file keeps `default` active and
+        // remembers the organization in `second`'s entry.
+        p.update_config_as(Some("second"), |c| c.switch_tenant("guest-1"))
+            .unwrap();
+        let disk = p.load_config_as(None).unwrap();
+        assert_eq!(disk.account, "default");
+        assert_eq!(disk.tenant, "organizations");
+        assert_eq!(disk.account_by_label("second").unwrap().tenant, "guest-1");
+        assert_eq!(p.load_config_as(Some("second")).unwrap().tenant, "guest-1");
+        // The main window's change in the meantime is not undone by the window's save.
+        p.update_config_as(None, |c| {
+            c.enter_sends = false;
+            Ok(())
+        })
+        .unwrap();
+        p.update_config_as(Some("second"), |c| {
+            c.skin_tone = 2;
+            Ok(())
+        })
+        .unwrap();
+        let disk = p.load_config_as(None).unwrap();
+        assert!(!disk.enter_sends);
+        assert_eq!(disk.skin_tone, 2);
+        assert_eq!(disk.account, "default");
+        // An unknown label is ignored: the config's own choice runs.
+        assert_eq!(p.load_config_as(Some("gone")).unwrap().account, "default");
+        assert!(p.config_dir.join("config.lock").exists());
     }
 
     #[test]

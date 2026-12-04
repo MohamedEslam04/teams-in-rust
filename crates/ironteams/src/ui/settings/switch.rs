@@ -64,13 +64,20 @@ fn start_open(
         return;
     }
     let tenant = match tenant {
-        Some(t) => {
+        // An organization of the account this window runs: nothing to do when it works there.
+        Some(t) if cfg.account == label => {
             let orgs = st::org_rows(&cfg, c.server.as_ref().and_then(|d| d.tenants.as_deref()));
-            if orgs.iter().any(|o| o.active && o.tenant == t) {
+            let home = cfg.active_account().and_then(|a| a.home_tenant.as_deref());
+            if orgs.iter().any(|o| o.active && o.tenant == t) || same_place(&cfg.tenant, t, home) {
                 return;
             }
             Some(t.to_owned())
         }
+        // Another account: its organization only when it does not already work there.
+        Some(t) => cfg
+            .account_by_label(&label)
+            .filter(|a| !same_place(&a.tenant, t, a.home_tenant.as_deref()))
+            .map(|_| t.to_owned()),
         None if cfg.account == label => return,
         None => None,
     };
@@ -109,6 +116,91 @@ fn start_open(
     if tx.send(Cmd::InFlight).is_err() {
         drop(c);
         answered(w, InFlight::default());
+    }
+}
+
+/// Whether an account that works in `current` is already in the organization `picked`: the same
+/// tenant, the home organization while it signs in to `organizations`, or a personal account's
+/// own tenant by either of its names.
+fn same_place(current: &str, picked: &str, home: Option<&str>) -> bool {
+    use teams_proto::personal::is_personal_tenant;
+    current == picked
+        || (current == teams_proto::client_info::DEFAULT_TENANT && home == Some(picked))
+        || (is_personal_tenant(current) && is_personal_tenant(picked))
+}
+
+/// "switch-entry" (`label`, `tenant` or "" for the account's last one): an entry of "Accounts
+/// and orgs". An account open in another window has that window brought forward instead.
+pub(super) fn entry(shared: &Shared, w: &AppWindow, label: &str, tenant: Option<&str>) {
+    let elsewhere = {
+        let c = shared.borrow();
+        let own = config(&c).is_some_and(|cfg| cfg.account == label);
+        !own && (c.env.hooks.window_open)(label)
+    };
+    if elsewhere {
+        focus(shared, w, label);
+        return;
+    }
+    start(shared, w, Some(label), tenant);
+}
+
+/// Brings the window of the account `label` forward, or says why it could not.
+fn focus(shared: &Shared, w: &AppWindow, label: &str) {
+    let g = w.global::<SettingsStore>();
+    let shown = (shared.borrow().env.hooks.focus_window)(label);
+    tracing::info!(account = %label, shown, "window: show the account's own window");
+    if shown {
+        g.set_profile_open(false);
+        g.set_accounts_status(s(""));
+    } else {
+        let text = "That account's window did not answer. Try again in a moment.";
+        g.set_accounts_status(s(text));
+        notice(w, text);
+    }
+}
+
+/// "open-window" (`label`, `tenant` or ""): "Open in new window". The account runs in an
+/// IronTeams window of its own, next to this one; the config's active account stays as it is.
+/// The account of this window has nothing to open, and one open elsewhere is shown instead.
+pub(super) fn open_window(shared: &Shared, w: &AppWindow, label: &str, tenant: Option<&str>) {
+    let g = w.global::<SettingsStore>();
+    let (usable, own, elsewhere) = {
+        let c = shared.borrow();
+        let Some(cfg) = config(&c) else { return };
+        let usable = cfg
+            .account_by_label(label)
+            .is_some_and(session::Account::is_usable);
+        let own = cfg.account == label;
+        (usable, own, !own && (c.env.hooks.window_open)(label))
+    };
+    if !usable {
+        g.set_accounts_status(s("That account is not in the list."));
+        return;
+    }
+    if own {
+        return;
+    }
+    if elsewhere {
+        focus(shared, w, label);
+        return;
+    }
+    let account = crate::relaunch::AccountArg {
+        label: label.to_owned(),
+        tenant: tenant.map(str::to_owned),
+    }
+    .to_string();
+    tracing::info!(account = %account, "window: open the account in a new window");
+    let r = (shared.borrow().env.hooks.open_window)(account);
+    match r {
+        Ok(()) => {
+            g.set_profile_open(false);
+            g.set_accounts_status(s(""));
+        }
+        Err(e) => {
+            let text = format!("Could not open a new window: {e}");
+            g.set_accounts_status(s(text.clone()));
+            notice(w, text);
+        }
     }
 }
 

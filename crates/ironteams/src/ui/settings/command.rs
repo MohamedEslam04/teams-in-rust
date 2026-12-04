@@ -741,6 +741,15 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
         // Relaunches on the choice, after asking when something would be cut short (`switch`).
         "switch-account" => switch::start(shared, w, Some(arg), None),
         "switch-org" => switch::start(shared, w, None, Some(arg)),
+        "switch-entry" | "open-window" => {
+            let label = parts.first().copied().unwrap_or_default();
+            let tenant = parts.get(1).copied().filter(|t| !t.is_empty());
+            if name == "switch-entry" {
+                switch::entry(shared, w, label, tenant);
+            } else {
+                switch::open_window(shared, w, label, tenant);
+            }
+        }
         "switch-confirm" => switch::confirm(shared, w),
         "switch-cancel" => switch::cancel(shared, w),
         // --- Updates (always on; only the beta channel is a choice; local) ---

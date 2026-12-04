@@ -14,6 +14,12 @@ export struct SPerson { mri: string, name: string }
 // `unread`: the unread total the account had when it last ran (0 when unknown).
 export struct SAccount { label: string, name: string, upn: string, active: bool, personal: bool, unread: int, initials: string, theme: string }
 export struct SOrg { tenant: string, name: string, home: bool, active: bool, unread: int }
+// One entry of "Accounts and orgs" (backend `entry_rows`): an account in one organization, or a
+// personal account's own entry. `tenant` is what the switch takes ("" keeps the account's last
+// one); `org` is "" for a personal entry or an organization not read yet (the name shows).
+// `elsewhere`: the account is open in another IronTeams window, so a click shows that window.
+// `own`: the entry belongs to the account of this window (no "Open in new window").
+export struct SEntry { label: string, tenant: string, org: string, name: string, email: string, initials: string, personal: bool, guest: bool, active: bool, unread: int, elsewhere: bool, own: bool }
 export struct SDevice { id: string, name: string }
 export struct SAppPerm { app: string, name: string, perms: [SToggle] }
 // A "Find in Settings" hit: the setting's label and the page that holds it.
@@ -362,6 +368,8 @@ export global SettingsStore {
     // --- Accounts and orgs (X2.1) ---
     in-out property <[SAccount]> accounts;
     in-out property <[SOrg]> orgs;
+    // "Accounts and orgs": every account in every organization, as one list.
+    in-out property <[SEntry]> entries;
     in-out property <string> accounts-status;
     // "Add account" (ui/settings/add.rs): "" the chooser | starting | code | browser | saving |
     // done | error. The code and the page to enter it at (or the browser step's page), the
