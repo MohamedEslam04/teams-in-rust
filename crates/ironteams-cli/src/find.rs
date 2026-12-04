@@ -4,30 +4,19 @@
 use anyhow::{Result, bail};
 use serde_json::Value;
 use teams_proto::Client;
+use teams_proto::drift::shape::Printer;
 use teams_proto::endpoints::Endpoint;
 use teams_proto::search::{SearchFilters, mentions_query};
 
 /// Key structure of a JSON value: types and lengths. Never prints values.
 fn shape(v: &Value, indent: usize, key: &str) {
-    let pad = " ".repeat(indent);
-    match v {
-        Value::Object(m) => {
-            println!("{pad}{key}: object({})", m.len());
-            for (k, x) in m {
-                shape(x, indent + 2, k);
-            }
-        }
-        Value::Array(a) => {
-            println!("{pad}{key}: array({})", a.len());
-            if let Some(f) = a.first() {
-                shape(f, indent + 2, "[0]");
-            }
-        }
-        Value::String(s) => println!("{pad}{key}: string({})", s.len()),
-        Value::Number(n) => println!("{pad}{key}: {n}"),
-        Value::Bool(b) => println!("{pad}{key}: {b}"),
-        Value::Null => println!("{pad}{key}: null"),
-    }
+    let never = |_: &str| false;
+    let printer = Printer {
+        keep: &never,
+        items: 1,
+        url_host: None,
+    };
+    print!("{}", printer.text(v, key, indent));
 }
 
 fn feed_url(chat_service: &str, conv: &str, n: &str) -> String {

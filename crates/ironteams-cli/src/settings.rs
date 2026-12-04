@@ -6,6 +6,7 @@
 
 use anyhow::{Context, Result, bail};
 use teams_proto::Client;
+use teams_proto::drift::shape::Printer;
 use teams_proto::user_settings::{
     self as us, Change, ContactList, Day, Delivery, Kind, MeetingChatMode, NotificationSettings,
     PlannedRequest, PrivacyFlag, QuietHours, Rsvp, SoundField,
@@ -205,21 +206,13 @@ fn print_ids(ids: &[String], show: bool) {
 
 /// Names and JSON types only, never values: for checking the shape of a live answer.
 fn shape(v: &serde_json::Value) -> String {
-    use serde_json::Value::*;
-    match v {
-        Null => "null".into(),
-        Bool(_) => "bool".into(),
-        Number(_) => "number".into(),
-        String(_) => "string".into(),
-        Array(a) => format!("array({})", a.len()),
-        Object(o) => format!(
-            "{{{}}}",
-            o.iter()
-                .map(|(k, v)| format!("{k}: {}", shape(v)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-    }
+    let never = |_: &str| false;
+    let printer = Printer {
+        keep: &never,
+        items: 0,
+        url_host: None,
+    };
+    printer.inline(v)
 }
 
 pub async fn run(client: &Client, args: &[String]) -> Result<()> {

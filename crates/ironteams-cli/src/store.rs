@@ -9,34 +9,22 @@ use reqwest::Method;
 use serde_json::Value;
 use teams_proto::Client;
 use teams_proto::broker::Audience;
+use teams_proto::drift::shape::Printer;
 
 /// Prints the shape of a JSON value: keys, array lengths and string lengths. String values are
 /// printed only for the keys named in `IRONTEAMS_SHOW` (comma separated).
 fn shape(v: &Value, indent: usize, key: &str) {
-    let pad = " ".repeat(indent);
-    match v {
-        Value::Object(m) => {
-            println!("{pad}{key}: object({})", m.len());
-            for (k, x) in m {
-                shape(x, indent + 2, k);
-            }
-        }
-        Value::Array(a) => {
-            println!("{pad}{key}: array({})", a.len());
-            if let Some(f) = a.first() {
-                shape(f, indent + 2, "[0]");
-            }
-        }
-        Value::String(s)
-            if compat::var("IRONTEAMS_SHOW").is_ok_and(|w| w.split(',').any(|k| k == key)) =>
-        {
-            println!("{pad}{key}: {s:?}")
-        }
-        Value::String(s) => println!("{pad}{key}: string({})", s.len()),
-        Value::Number(n) => println!("{pad}{key}: {n}"),
-        Value::Bool(b) => println!("{pad}{key}: {b}"),
-        Value::Null => println!("{pad}{key}: null"),
-    }
+    let show = compat::var("IRONTEAMS_SHOW").ok();
+    let keep = |k: &str| {
+        show.as_deref()
+            .is_some_and(|w| w.split(',').any(|s| s == k))
+    };
+    let printer = Printer {
+        keep: &keep,
+        items: 1,
+        url_host: None,
+    };
+    print!("{}", printer.text(v, key, indent));
 }
 
 /// `store probe <mt|teams|graph> <path or url>...`: GET (never anything else) and print shapes.
