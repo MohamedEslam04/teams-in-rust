@@ -636,9 +636,16 @@ impl Config {
             tenant
         };
         self.sync_active();
-        // A personal account is someone else in each place (`8:live:…` in its own tenant, an
-        // `8:orgid:` guest in an organization): who it is there is read again at the next start.
-        if self.is_personal_account() && self.tenant != tenant {
+        // Who the account is depends on the organization: a guest has its own `8:orgid:` id in
+        // each organization it joins, and a personal account is `8:live:…` in its own tenant.
+        // `organizations` and the home tenant id are the same place (the same id). Anywhere else
+        // it is read again at the next start, so own messages and mentions stay ours.
+        let home = self.active_account().and_then(|a| a.home_tenant.clone());
+        let is_home = |t: &str| {
+            !self.is_personal_account()
+                && (t == teams_proto::client_info::DEFAULT_TENANT || home.as_deref() == Some(t))
+        };
+        if self.tenant != tenant && !(is_home(&self.tenant) && is_home(tenant)) {
             self.self_mri = None;
         }
         self.tenant = tenant.into();
@@ -1705,6 +1712,40 @@ mod tests {
                 .refresh_token,
             "rt-work"
         );
+    }
+
+    #[test]
+    fn a_work_guest_is_read_again_in_each_organization_but_not_at_home() {
+        let mut c = old_config();
+        c.set_orgs(vec![
+            OrgRef {
+                tenant_id: "home-id".into(),
+                name: "Home".into(),
+                is_home: true,
+            },
+            OrgRef {
+                tenant_id: "guest-1".into(),
+                name: "Guest".into(),
+                is_home: false,
+            },
+        ]);
+        c.self_mri = Some("8:orgid:home-me".into());
+        // `organizations` and the home tenant id are the same organization: the same id.
+        c.switch_tenant("home-id").unwrap();
+        assert_eq!(c.self_mri.as_deref(), Some("8:orgid:home-me"));
+        c.switch_tenant("organizations").unwrap();
+        assert_eq!(c.self_mri.as_deref(), Some("8:orgid:home-me"));
+        // A guest has another id in the other organization.
+        c.switch_tenant("guest-1").unwrap();
+        assert_eq!(c.self_mri, None);
+        // And the home id is read again on the way back.
+        c.self_mri = Some("8:orgid:guest-me".into());
+        c.switch_tenant("organizations").unwrap();
+        assert_eq!(c.self_mri, None);
+        // The same tenant again changes nothing.
+        c.self_mri = Some("8:orgid:home-me".into());
+        c.switch_tenant("organizations").unwrap();
+        assert_eq!(c.self_mri.as_deref(), Some("8:orgid:home-me"));
     }
 
     #[test]
