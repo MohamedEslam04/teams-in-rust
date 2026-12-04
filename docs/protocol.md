@@ -5,6 +5,11 @@ and can change it at any time. IronTeams implements it in `crates/teams-proto`. 
 from [purple-teams](https://github.com/EionRobb/purple-teams) (GPL-3.0). The rest comes from
 observing a real work account.
 
+The same calls as a machine-readable reference (method, hosts, path, the shape of each observed
+answer, the fields IronTeams reads) are in [`api/openapi.json`](../api/openapi.json), generated from
+the endpoint registry (`crates/teams-proto/src/endpoints.rs`) and the baselines in `api/baselines/`;
+see [`api/README.md`](../api/README.md). This file holds the notes the reference links to.
+
 Status legend:
 - ✅ verified against a real account (date)
 - 🧪 unit-tested with fixtures only
@@ -24,6 +29,8 @@ Fixtures: `crates/teams-proto/src/*` tests hold sanitized JSON. Raw captures (`f
 
 The region matters. The test tenant is in `amer`, while purple-teams hardcodes `apac`. IronTeams takes
 the chat-service and middle-tier hosts from `regionGtms`.
+
+<a id="chat-service"></a>
 
 ## Chat service (`<chatService>` = `https://<region>.ng.msg.teams.microsoft.com`)
 
@@ -100,6 +107,38 @@ The response has `teams[].channels[]` and `chats[]` (`title`, `isOneOnOne`, `mem
 `hidden: true` is set on many active 1:1 chats, so it is not a visibility flag. Use
 `isConversationDeleted` instead.
 
+<a id="people-search"></a>
+
+## People search (`teams_proto::people`)
+
+The new-chat picker asks Substrate:
+`POST https://substrate.office.com/search/api/v1/suggestions?scenario=peoplepicker.newChat` with
+the Substrate audience token, the header `x-anchormailbox: Oid:<oid>@<tenant id>` and a body of one
+`EntityRequests` item (`EntityType: "People"`, `Query.QueryString`, `Size`, the wanted `Fields`, a
+`Filter` on `PeopleType` and `PeopleSubtype`, `Provenances: ["Mailbox","Directory"]`) plus `Cvid`,
+`LogicalId`, `AppName` and `Scenario.Name`. The answer is `Groups[].Suggestions[]`; IronTeams reads
+`MRI` (or `ExternalDirectoryObjectId`, giving `8:orgid:<oid>`), `DisplayName` (else `GivenName` and
+`Surname`), `EmailAddresses[0]` (else `UserPrincipalName`), `JobTitle` and `Department`, and drops
+an entry with neither id (a personal contact without a Teams account). When Substrate fails, the
+middle tier's `POST <middleTier>/beta/users/searchV2` answers instead (profiles as in
+[Profiles and avatars](#profiles-and-avatars)).
+
+<a id="presence-read"></a>
+
+## Presence read (`teams_proto::presence`)
+
+`POST <presence>/v1/presence/getpresence/` with `[{"mri":"8:orgid:<guid>"}, …]` (up to 200 MRIs a
+request). `<presence>` is the regional unified presence service from the skypetoken answer
+(`/ups/<geo>` on the work host); the token is the presence audience (`Audience::Presence`). The
+answer is an array with one entry per MRI: `{mri, presence{availability, activity, note{message,
+expiry}, calendarData{isOutOfOffice, outOfOfficeNote{message}}, workLocation}}`. `availability` is
+`Available`, `Busy`, `DoNotDisturb`, `BeRightBack`, `Away`, `Offline` or `PresenceUnknown`; the
+first two also come with an `Idle` suffix, which `Availability::from_wire` strips. A note that never
+expires has an `expiry` starting with `9999`. `PUT`s to the same service (`me/forceavailability/`,
+`me/publishnote`, `me/endpoints/`) are described in the sections on status and idle further down.
+
+<a id="profiles-and-avatars"></a>
+
 ## Profiles and avatars ✅
 
 - Profiles: `POST <middleTier>/beta/users/fetchShortProfile?…` with a JSON array of MRIs. The
@@ -122,6 +161,8 @@ The response has `teams[].channels[]` and `chats[]` (`title`, `isOneOnOne`, `mem
   the app's `.default` Graph token may read other users (`User.ReadBasic.All` covers neither phones
   nor the manager) is not known, so a refusal leaves those card rows hidden. The card shows no
   local time or time zone: no documented read gives another person's zone.
+
+<a id="ams"></a>
 
 ## AMS (images, voice) ✅
 
@@ -451,6 +492,8 @@ Live checks ran with `ironteams-cli find …` (counts and shapes only). Message 
 | `GET graph/v1.0/teams/<group id>/channels/<channel id>/filesFolder` | the channel's SharePoint folder: `id`, `parentReference.driveId`, `folder.childCount`. Its children are listed with `onedrive::children` | ✅ (the sandbox folder is empty) |
 | Discover (Teams' feed of popular posts from your teams) | no endpoint is documented here, in docs/research or in the reference clients. IronTeams's Discover quick view is built locally (`find/discover.rs`): the cached channel posts of the last 7 days, ranked by reactions (not counting `follow`) plus replies, and the view says so | — (no network) |
 
+<a id="trouter"></a>
+
 ## Real-time (trouter) ✅
 
 1. `POST go.trouter.teams.microsoft.com/v4/a?epid=<epid>` → `socketio`, `surl`, `ccid`, `connectparams`.
@@ -557,6 +600,8 @@ unit-tested only (not run), ❌ failed live.
 profile calls. Team and channel ids go in the path percent-encoded. `CSA` = the aggregator.
 `chat` = the chat service. `TID` = team thread id (`19:…@thread.tacv2`, also the id of its General
 channel), `GID` = the AAD group id (`teamSiteInformation.groupId`).
+
+<a id="csa-teams-list"></a>
 
 ### T1.1 List
 | Call | Notes | Live |

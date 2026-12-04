@@ -143,6 +143,17 @@ const CSA: &[&str] = &["teams.microsoft.com"];
 const TROUTER: &[&str] = &["go.trouter.teams.microsoft.com"];
 const YAMMER: &[&str] = &["api.yammer.com"];
 
+/// `or_default!(default; value)` is `value`, `or_default!(default;)` is `default`: the optional
+/// fields of an `endpoints!` entry.
+macro_rules! or_default {
+    ($default:expr;) => {
+        $default
+    };
+    ($default:expr; $value:expr) => {
+        $value
+    };
+}
+
 macro_rules! endpoints {
     (
         $(
@@ -151,7 +162,13 @@ macro_rules! endpoints {
                 id: $id:literal,
                 method: $method:ident,
                 hosts: $hosts:expr,
-                path: $path:literal $(,)?
+                path: $path:literal
+                // The optional fields, in this order: `reads`, `enums`, `export`, `doc`.
+                $(, reads: $reads:expr)?
+                $(, enums: $enums:expr)?
+                $(, export: $export:expr)?
+                $(, doc: $doc:literal)?
+                $(,)?
             }
         ),+ $(,)?
     ) => {
@@ -183,10 +200,10 @@ macro_rules! endpoints {
                                 method: HttpMethod::$method,
                                 hosts: $hosts,
                                 path: $path,
-                                reads: &[],
-                                enums: &[],
-                                export: false,
-                                doc: None,
+                                reads: or_default!(&[]; $($reads)?),
+                                enums: or_default!(&[]; $($enums)?),
+                                export: or_default!(false; $($export)?),
+                                doc: or_default!(None; $(Some($doc))?),
                             };
                             Some(&SPEC)
                         }
@@ -213,7 +230,29 @@ endpoints! {
     /// `GET /v1/users/ME/conversations`: the conversations active since a time.
     ConversationList {
         id: "conversation_list", method: Get, hosts: CHAT,
-        path: "/v1/users/ME/conversations"
+        path: "/v1/users/ME/conversations",
+        // `model::conversation_from_json`. Left out because only some conversations carry them:
+        // `properties.consumptionHorizonBookmark` (a manual "Mark as unread"),
+        // `properties.lastimreceivedtime` and `threadProperties.productThreadType`.
+        reads: &[
+            "conversations",
+            "conversations[].id",
+            "conversations[].threadProperties.threadType",
+            "conversations[].threadProperties.topic",
+            "conversations[].lastMessage.id",
+            "conversations[].lastMessage.from",
+            "conversations[].lastMessage.composetime",
+            "conversations[].lastMessage.messagetype",
+            "conversations[].lastMessage.content",
+            "conversations[].properties.consumptionhorizon",
+        ],
+        // The values of `conversation_kind`'s `threadType` and the chat-list sections.
+        enums: &[(
+            "conversations[].threadProperties.threadType",
+            &["chat", "meeting", "space", "topic", "streamofnotes"],
+        )],
+        export: true,
+        doc: "protocol.md#chat-service"
     },
     /// `GET /v1/users/ME/conversations/{conversation}`: one conversation and its properties (a
     /// chat, a channel, the activity feed).
@@ -240,13 +279,35 @@ endpoints! {
     /// (activity, mentions, saved, followed threads, call log).
     MessageList {
         id: "message_list", method: Get, hosts: CHAT,
-        path: "/v1/users/ME/conversations/{conversation}/messages"
+        path: "/v1/users/ME/conversations/{conversation}/messages",
+        // `model::message_from_json` for a conversation's history, plus the page link the call
+        // history follows (`calling::history`). The system feeds (activity, saved, followed
+        // threads) read more of `messages[].properties`; those paths vary by feed, so they are
+        // not listed. `properties.*` of a plain history page is optional for the same reason.
+        reads: &[
+            "messages",
+            "messages[].id",
+            "messages[].from",
+            "messages[].composetime",
+            "messages[].messagetype",
+            "messages[].content",
+            "messages[].conversationLink",
+            "_metadata.backwardLink",
+        ],
+        export: true,
+        doc: "protocol.md#chat-service"
     },
     /// `POST .../{conversation}/messages`: every kind of message we post (text, mentions, cards,
     /// quote replies, files, voice, video clips, typing indicators).
     MessageSend {
         id: "message_send", method: Post, hosts: CHAT,
-        path: "/v1/users/ME/conversations/{conversation}/messages"
+        path: "/v1/users/ME/conversations/{conversation}/messages",
+        // Not exported: every caller (text, mentions, cards, quote replies, files, voice, video
+        // clips, typing) drops the answer once it is 2xx, so the app reads nothing from it and
+        // there is nothing breaking to detect. `tests/baselines.rs` also asks every baselined
+        // endpoint for a non-empty `reads`, so it gets `export: true` only when the app starts
+        // reading a field of the answer. It stays declared for the reference and the error text.
+        doc: "protocol.md#chat-service"
     },
     /// `POST .../{conversation}/messages/forward`.
     MessageForward {
@@ -354,7 +415,27 @@ endpoints! {
     /// `GET /api/csa/api/v3/teams/users/me`: teams and channels with their list state.
     CsaGetTeams {
         id: "csa_get_teams", method: Get, hosts: CSA,
-        path: "/api/csa/api/v3/teams/users/me"
+        path: "/api/csa/api/v3/teams/users/me",
+        // `teams::parse_teams` and `parse_channel`. Left out because they are optional or of
+        // varying type: `description`, `smtpAddress`, `isTenantWide`, `isCollapsed`,
+        // `isArchived`, `isDeleted`, `isPinned`, `isMuted`, `isMember`, `isModerator`,
+        // `isShared`, `membershipType`, `creationTime`, and `channelType` (a number or a string).
+        reads: &[
+            "teams",
+            "teams[].id",
+            "teams[].displayName",
+            "teams[].isFavorite",
+            "teams[].memberRoleString",
+            "teams[].teamSiteInformation.groupId",
+            "teams[].membershipSummary.totalMemberCount",
+            "teams[].channels",
+            "teams[].channels[].id",
+            "teams[].channels[].displayName",
+            "teams[].channels[].isFavorite",
+            "teams[].channels[].isGeneral",
+        ],
+        export: true,
+        doc: "protocol.md#csa-teams-list"
     },
     /// `GET .../teams/users/me/conversationFolders`: the sections of the chat list.
     CsaGetConversationFolders {
@@ -422,12 +503,44 @@ endpoints! {
     /// `POST .../beta/users/fetchShortProfile`: display names for a list of MRIs.
     ProfileFetchShort {
         id: "profile_fetch_short", method: Post, hosts: MT,
-        path: "/api/mt/{region}/beta/users/fetchShortProfile"
+        path: "/api/mt/{region}/beta/users/fetchShortProfile",
+        // `mt::parse_profiles`. `jobTitle`, `department`, `userPrincipalName`, `userType` and
+        // `tenantId` are optional (and `searchV2` answers `resolvedUsers` instead of `value`).
+        reads: &[
+            "value",
+            "value[].mri",
+            "value[].displayName",
+            "value[].email",
+        ],
+        export: true,
+        doc: "protocol.md#profiles-and-avatars"
     },
     /// `POST .../beta/users/searchV2`: the middle tier's people search.
     PeopleSearchMt {
         id: "people_search_mt", method: Post, hosts: MT,
         path: "/api/mt/{region}/beta/users/searchV2"
+    },
+    /// `POST /search/api/v1/suggestions?scenario=peoplepicker.newChat`: the Substrate people
+    /// suggestions of the new-chat picker (the primary people search; `people_search_mt` is its
+    /// fallback). Sent with `request_as` (the Substrate audience), not `json`, so `people.rs` hands
+    /// the answer to `drift::observe` itself.
+    PeopleSearchSubstrate {
+        id: "people_search_substrate", method: Post, hosts: &["substrate.office.com"],
+        path: "/search/api/v1/suggestions",
+        // `people::parse_people_suggestions`. An entry needs an `MRI` or an
+        // `ExternalDirectoryObjectId` (the first is used when both are there). Left out because
+        // they are optional: `GivenName`, `Surname`, `JobTitle`, `Department`,
+        // `UserPrincipalName`.
+        reads: &[
+            "Groups",
+            "Groups[].Suggestions",
+            "Groups[].Suggestions[].MRI",
+            "Groups[].Suggestions[].ExternalDirectoryObjectId",
+            "Groups[].Suggestions[].DisplayName",
+            "Groups[].Suggestions[].EmailAddresses",
+        ],
+        export: true,
+        doc: "protocol.md#people-search"
     },
     /// `POST .../beta/commands/com.microsoft.teamspace.inputextension.giphy/execute`.
     GifSearch {
@@ -506,7 +619,33 @@ endpoints! {
     PresenceGet {
         id: "presence_get", method: Post,
         hosts: &["teams.microsoft.com", "teams.cloud.microsoft", "presence.teams.live.com"],
-        path: "/ups/{geo}/v1/presence/getpresence/"
+        path: "/ups/{geo}/v1/presence/getpresence/",
+        // `presence::parse_presence`. The note, the out-of-office flag and note and the work
+        // location are optional, and `workLocation` is a string or an object.
+        reads: &[
+            "[].mri",
+            "[].presence",
+            "[].presence.availability",
+            "[].presence.activity",
+        ],
+        // What `Availability::from_wire` knows (it strips a trailing `Idle`), and the value the
+        // service sends for a person it cannot resolve.
+        enums: &[(
+            "[].presence.availability",
+            &[
+                "Available",
+                "AvailableIdle",
+                "Away",
+                "BeRightBack",
+                "Busy",
+                "BusyIdle",
+                "DoNotDisturb",
+                "Offline",
+                "PresenceUnknown",
+            ],
+        )],
+        export: true,
+        doc: "protocol.md#presence-read"
     },
 
     // ---- Real-time push ----
@@ -514,7 +653,11 @@ endpoints! {
     /// `POST /v4/a`: allocates a trouter connection (chat and calling).
     TrouterAllocate {
         id: "trouter_allocate", method: Post, hosts: TROUTER,
-        path: "/v4/a"
+        path: "/v4/a",
+        // `trouter::allocate` and `calling::ngc_trouter::allocate`.
+        reads: &["socketio", "surl", "ccid", "connectparams"],
+        export: true,
+        doc: "protocol.md#trouter"
     },
     /// `POST /registrar/prod/V2/registrations`: registers an endpoint for push (chat and
     /// calling).
@@ -528,7 +671,11 @@ endpoints! {
     /// `POST /v1/objects/`: creates an upload object in the async media service.
     AmsCreateObject {
         id: "ams_create_object", method: Post, hosts: &["as-prod.asyncgw.teams.microsoft.com"],
-        path: "/v1/objects/"
+        path: "/v1/objects/",
+        // `ams::upload_object`: the id of the object it then uploads the bytes to.
+        reads: &["id"],
+        export: true,
+        doc: "protocol.md#ams"
     },
 
     // ---- Viva Engage ----

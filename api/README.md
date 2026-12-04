@@ -76,6 +76,14 @@ registry plus the baselines: one path per endpoint, `<region>` host parts as ser
 without a baseline get an empty schema and `x-observed: false`. Microsoft Graph is not
 described again; see Microsoft's own description in `microsoftgraph/msgraph-metadata`.
 
+Also in the file: `x-enums` (the values the app knows for a field it matches on), `tags` (the
+area of the endpoint, the first word of its id) and, for an endpoint with a `doc` anchor, an
+`externalDocs` link to that section of the protocol notes. A host such as
+`<region>.ng.msg.teams.microsoft.com` is an operation `servers` entry with the variable `region`;
+a `{region}` or `{geo}` in a path is a path parameter, because a server variable cannot fill a
+path. Until a baseline is committed for an endpoint (they need a manual run with a work and a
+personal account), its operation has `x-observed: false` and an empty response schema.
+
 The test writes the document to `target/api-regen/openapi.json` and fails when the committed
 `api/openapi.json` differs. Nobody needs a local build to update it: when the test fails in CI,
 download the `target/api-regen/` artifact of the run and commit its `openapi.json`.
