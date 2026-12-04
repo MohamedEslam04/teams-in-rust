@@ -1227,9 +1227,11 @@ export component AccessibilityPage inherits SettingsSections {
             value: SettingsStore.high-contrast;
             picked(v) => { SettingsStore.high-contrast = v; SettingsStore.command("high-contrast", v); }
         }
+        // Saved as "Reduce motion": animations On is reduced motion "off", Off is "on".
         SettingsChoiceRow {
-            label: @tr("Reduce motion");
-            options: [{v: "auto", l: @tr("Follow the system")}, {v: "on", l: @tr("On")}, {v: "off", l: @tr("Off")}];
+            label: @tr("Animations");
+            description: @tr("Turn off to save battery and CPU, or if motion bothers you.");
+            options: [{v: "auto", l: @tr("Follow the system")}, {v: "off", l: @tr("On")}, {v: "on", l: @tr("Off")}];
             value: SettingsStore.reduced-motion;
             picked(v) => { SettingsStore.reduced-motion = v; SettingsStore.command("reduced-motion", v); }
         }

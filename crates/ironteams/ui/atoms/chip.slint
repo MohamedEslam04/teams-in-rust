@@ -30,8 +30,7 @@ export component Pill inherits Rectangle {
     border-width: 1px;
     border-color: root.active ? root.c.accent : root.c.border;
     background: root.active ? root.c.accent-soft : (t.has-hover ? root.c.surface-hover : transparent);
-    animate background { duration: root.toggle ? 0ms : Motion.quick; }
-    animate border-color { duration: root.toggle ? 0ms : Motion.quick; }
+    animate background, border-color { duration: Motion.quick; }
     accessible-role: button;
     accessible-label: root.a11y-label != "" ? root.a11y-label : root.label;
     accessible-checked: root.toggle ? root.active : false;
@@ -92,6 +91,30 @@ export component CountBadge inherits Rectangle {
     width: max(16px, count-text.preferred-width + 8px);
     border-radius: 8px;
     background: root.c.unread-badge;
+    // It pops in when it appears (from 0.6, 150 ms), and pops once more when the count goes up.
+    property <bool> shown: Theme.reduced-motion;
+    property <bool> settled: true;
+    property <int> before: 0;
+    opacity: root.shown ? 1.0 : 0.0;
+    transform-scale: !root.shown ? Motion.pop-small : root.settled ? 1.0 : Motion.pop-from - 0.12;
+    animate opacity { duration: Motion.fast; easing: ease-out-quart; }
+    // Shrinking for the bump is at once, growing back eases.
+    animate transform-scale { duration: root.settled ? Motion.fast : 0ms; easing: ease-out-quart; }
+    init => { root.before = root.count; }
+    changed count => {
+        if Motion.running && root.shown && root.count > root.before {
+            root.settled = false;
+        }
+        root.before = root.count;
+    }
+    Timer {
+        interval: 16ms;
+        running: !root.shown || !root.settled;
+        triggered => {
+            root.shown = true;
+            root.settled = true;
+        }
+    }
     accessible-role: text;
     accessible-label: @tr("{} unread", root.count);
     count-text := Text {

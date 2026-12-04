@@ -1,6 +1,7 @@
 // The call stage: the video tiles and their menu, the shared content, the gallery pager and the
 // view menu.
 import { Theme } from "../tokens/theme.slint";
+import { Motion } from "../tokens/motion.slint";
 import { Icon } from "../atoms/widgets.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { CallStore, CallPerson } from "../stores/call_store.slint";
@@ -60,6 +61,15 @@ export component Tile inherits Rectangle {
     border-radius: 8px;
     clip: true;
     background: root.c.surface;
+    // A tile fades in (250 ms) when someone joins or a page of the gallery opens.
+    property <bool> shown: Theme.reduced-motion;
+    opacity: root.shown ? 1.0 : 0.0;
+    animate opacity { duration: Motion.enter; easing: ease-out-quart; }
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
     // Under everything: tells whether the pointer is over the tile, and takes a click on it.
     hover := TouchArea {
         enabled: root.menu-enabled;
@@ -210,8 +220,10 @@ export component Tile inherits Rectangle {
         width: root.width;
         height: root.height;
         border-radius: root.border-radius;
-        border-width: root.p.speaking || root.p.hand ? 2px : 0px;
-        border-color: root.c.accent;
+        // The outline glows in and out (300 ms) as the person starts and stops speaking.
+        border-width: 2px;
+        border-color: root.p.speaking || root.p.hand ? root.c.accent : root.c.accent.transparentize(1);
+        animate border-color { duration: Motion.emphasis; easing: ease-out; }
     }
 }
 

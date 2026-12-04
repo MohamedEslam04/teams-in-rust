@@ -3,6 +3,7 @@
 // the text and the link for the "no browser found" notice with its two buttons.
 import { IconButton } from "../atoms/widgets.slint";
 import { Theme } from "../tokens/theme.slint";
+import { Motion } from "../tokens/motion.slint";
 
 export component NoticeBanner inherits Rectangle {
     in property <string> banner;
@@ -26,7 +27,16 @@ export component NoticeBanner inherits Rectangle {
     // words in a narrow window.
     property <bool> two-lines: text-measure.preferred-width + root.extras-width > root.area-width - 40px;
     x: (root.area-width - self.width) / 2;
-    y: 70px;
+    // It slides down into place and fades in (250 ms) when it appears.
+    property <bool> shown: Theme.reduced-motion;
+    y: root.shown ? 70px : 70px - Motion.rise;
+    opacity: root.shown ? 1.0 : 0.0;
+    animate y, opacity { duration: Motion.enter; easing: ease-out-quart; }
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
     width: min(root.area-width - 40px, text-measure.preferred-width + root.extras-width);
     height: root.two-lines ? 52px : 36px;
     border-radius: 6px;

@@ -2,6 +2,7 @@
 // as wide as the list it sits in; the owner keeps which one is selected.
 import { Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
+import { Motion, PopIn } from "../tokens/motion.slint";
 
 export component RadioRow inherits Rectangle {
     in property <Tokens> c: Theme.content;
@@ -14,6 +15,7 @@ export component RadioRow inherits Rectangle {
     height: 32px;
     border-radius: 4px;
     background: touch.has-hover && root.enabled ? root.c.surface-hover : transparent;
+    animate background { duration: Motion.quick; }
     opacity: root.enabled ? 1.0 : 0.45;
     accessible-role: radio-button;
     accessible-label: root.label;
@@ -34,7 +36,10 @@ export component RadioRow inherits Rectangle {
                 border-radius: 8px;
                 border-width: 1.5px;
                 border-color: root.selected ? root.c.accent : root.c.fg-muted;
-                if root.selected: Rectangle {
+                animate border-color { duration: Motion.fast; }
+                // The dot of the choice just picked grows in.
+                if root.selected: PopIn {
+                    from-scale: Motion.pop-small;
                     width: 8px;
                     height: 8px;
                     border-radius: 4px;

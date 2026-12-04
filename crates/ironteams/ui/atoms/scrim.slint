@@ -1,4 +1,6 @@
 import { Fixed } from "../tokens/fixed.slint";
+import { Motion } from "../tokens/motion.slint";
+import { Theme } from "../tokens/theme.slint";
 // Covers what is behind a popover or a dialog and catches the clicks outside it.
 
 export enum ScrimVariant {
@@ -11,7 +13,15 @@ export enum ScrimVariant {
 export component Scrim inherits Rectangle {
     in property <ScrimVariant> variant: ScrimVariant.clear;
     callback dismissed();
-    background: root.variant == ScrimVariant.dim ? Fixed.black-99 : transparent;
+    // The dimming fades in (150 ms) as the dialog over it opens.
+    property <bool> shown: Theme.reduced-motion || root.variant != ScrimVariant.dim;
+    background: root.variant == ScrimVariant.dim && root.shown ? Fixed.black-99 : transparent;
+    animate background { duration: Motion.fast; }
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
     TouchArea { clicked => { root.dismissed(); } }
     @children
 }

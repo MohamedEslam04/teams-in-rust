@@ -7,6 +7,7 @@
 // Focus on content).
 // Reactions are drawn but disabled (no reaction API, crates/calling/src/signaling/controls.rs).
 import { Theme } from "../tokens/theme.slint";
+import { Motion } from "../tokens/motion.slint";
 import { CallStore, CallPerson, CallCaption, CallFound, CallVideo } from "../stores/call_store.slint";
 import { VideoFxStore } from "../stores/video_fx_store.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
@@ -106,7 +107,9 @@ component InCall inherits Rectangle {
         barwrap := Rectangle {
             clip: true;
             height: CallStore.fullscreen ? 0px : root.bar-h;
-            animate height { duration: 150ms; easing: ease; }
+            // The bar folds away and fades out together (150 ms); it comes back the same way.
+            opacity: CallStore.fullscreen ? 0.0 : 1.0;
+            animate height, opacity { duration: Motion.fast; easing: ease-out-quart; }
             bar := TopBar { c: root.c; fold: root.fold; x: 0; y: 0; width: parent.width; height: root.bar-h; open-chat => { root.open-chat(); } }
         }
         // A meeting on hold (call waiting) has the "On hold" bar instead, with its Resume.

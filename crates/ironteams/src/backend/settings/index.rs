@@ -191,7 +191,11 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
         "rail sidebar narrow icons",
     ),
     ("accessibility", "High contrast", "contrast"),
-    ("accessibility", "Reduce motion", "animation"),
+    (
+        "accessibility",
+        "Animations",
+        "animation motion reduce battery",
+    ),
     ("accessibility", "Larger text", "font size bigger"),
     (
         "accessibility",
