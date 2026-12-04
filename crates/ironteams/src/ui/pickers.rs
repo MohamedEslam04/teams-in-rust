@@ -8,7 +8,7 @@ use crate::backend::{Cmd, PeopleCmd};
 use crate::data::{PickData, color_for, initials};
 use crate::{AppWindow, DatePick, PersonPickStore, PickDay, PickPerson, SOption, SettingsStore};
 use appearance::formats;
-use chrono::{Datelike, Duration, Local, NaiveDate};
+use chrono::{Datelike, Duration, Local, NaiveDate, NaiveDateTime, Timelike};
 use slint::{ComponentHandle, ModelRc, SharedString};
 use teams_proto::call_settings::{Who, who};
 
@@ -194,6 +194,18 @@ pub fn today() -> NaiveDate {
     formats::local_now()
         .map(|t| t.date())
         .unwrap_or_else(|| Local::now().date_naive())
+}
+
+/// The first half-hour slot at least 30 minutes after `now` (minutes after midnight), on the next
+/// day past midnight: where a "Custom" end time starts, so it is never already past.
+pub fn soon_after(now: NaiveDateTime) -> (NaiveDate, i32) {
+    let ahead = (now.hour() * 60 + now.minute()) as i32 + 30;
+    let slot = (ahead + 29) / 30 * 30;
+    if slot >= 24 * 60 {
+        (now.date() + Duration::days(1), slot - 24 * 60)
+    } else {
+        (now.date(), slot)
+    }
 }
 
 /// "Fri, Dec 18, 2026", or "الجمعة، 18 ديسمبر 2026".
@@ -414,6 +426,11 @@ pub fn wire(window: &AppWindow) {
     d.on_time_of(|s| split_wall(&s).1.into());
     d.on_time_label(|m| formats::clock(m.clamp(0, 24 * 60 - 1)).into());
     d.on_parse_time(|s| crate::send_options::parse_time(&s).unwrap_or(-1));
+    d.on_soon(|| {
+        let now = formats::local_now().unwrap_or_else(|| Local::now().naive_local());
+        let (day, minutes) = soon_after(now);
+        format!("{} {}", iso(day), formats::clock(minutes)).into()
+    });
 
     let g = window.global::<SettingsStore>();
     g.on_zone_label(|n| zone_label(&n, chrono::Utc::now().timestamp_millis()).into());
@@ -562,6 +579,22 @@ mod tests {
         assert!(days.iter().filter(|d| d.2).count() == 1);
         assert_eq!(month_title_in(2026 * 12 + 11, false), "December 2026");
         assert_eq!(month_title_in(2026 * 12 + 11, true), "ديسمبر 2026");
+    }
+
+    #[test]
+    fn a_custom_end_starts_on_the_next_half_hour_at_least_30_minutes_ahead() {
+        let at = |h, m| {
+            NaiveDate::from_ymd_opt(2026, 12, 4)
+                .unwrap()
+                .and_hms_opt(h, m, 0)
+                .unwrap()
+        };
+        let d = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
+        assert_eq!(soon_after(at(9, 0)), (d, 9 * 60 + 30));
+        assert_eq!(soon_after(at(9, 1)), (d, 10 * 60));
+        assert_eq!(soon_after(at(9, 30)), (d, 10 * 60));
+        assert_eq!(soon_after(at(23, 10)), (d.succ_opt().unwrap(), 0));
+        assert_eq!(soon_after(at(23, 45)), (d.succ_opt().unwrap(), 30));
     }
 
     #[test]

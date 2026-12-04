@@ -249,7 +249,15 @@ export component DateTimeField inherits VerticalLayout {
                 horizontal-alignment: Theme.start-align;
                 accessible-role: text-input;
                 accessible-label: root.a11y-label != "" ? root.a11y-label + ": " + @tr("time") : @tr("Time");
-                edited => { root.time-error = ""; }
+                edited => {
+                    root.time-error = "";
+                    // A typed time that already reads as one counts at once: a click elsewhere
+                    // (a row that takes no focus) reads `time` before this box loses focus.
+                    if DatePick.parse-time(self.text) >= 0 {
+                        root.time = DatePick.time-label(DatePick.parse-time(self.text));
+                        root.changed(root.date, root.time);
+                    }
+                }
                 accepted => { root.commit-time(); root.times-open = false; }
                 changed has-focus => {
                     if self.has-focus {

@@ -988,7 +988,13 @@ export component ProfileMenu inherits Rectangle {
                 group: @tr("Reset status after");
                 label: d.l;
                 checked: SettingsStore.status-duration == d.v;
-                picked => { SettingsStore.status-duration = d.v; }
+                picked => {
+                    SettingsStore.status-duration = d.v;
+                    // Custom starts at a time that works (half an hour on), not an empty box.
+                    if d.v == "custom" && SettingsStore.status-custom == "" {
+                        SettingsStore.status-custom = DatePick.soon();
+                    }
+                }
             }
             if SettingsStore.status-duration == "custom": VerticalLayout {
                 spacing: 4px;

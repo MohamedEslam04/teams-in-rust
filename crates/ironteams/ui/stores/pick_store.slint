@@ -76,4 +76,7 @@ export global DatePick {
     // The clock of Settings for minutes after midnight, and minutes for a typed time (-1: none).
     pure callback time-label(int) -> string;
     pure callback parse-time(string) -> int;
+    // `2026-12-24 10:30`: the first half-hour at least 30 minutes from now, where a Custom end
+    // starts (never in the past). Not pure: it reads the clock, so call it from a handler.
+    callback soon() -> string;
 }
