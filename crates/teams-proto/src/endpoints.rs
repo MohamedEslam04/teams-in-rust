@@ -302,12 +302,11 @@ endpoints! {
     MessageSend {
         id: "message_send", method: Post, hosts: CHAT,
         path: "/v1/users/ME/conversations/{conversation}/messages",
-        // No `reads`: every caller (text, mentions, cards, quote replies, files, voice, video
-        // clips, typing) drops the answer once it is 2xx, so the app reads nothing from it. The
-        // shape is still worth a baseline for the reference. `tests/baselines.rs` asks every
-        // baselined endpoint for a non-empty `reads`, so a baseline of this one needs a path the
-        // app starts reading first.
-        export: true,
+        // Not exported: every caller (text, mentions, cards, quote replies, files, voice, video
+        // clips, typing) drops the answer once it is 2xx, so the app reads nothing from it and
+        // there is nothing breaking to detect. `tests/baselines.rs` also asks every baselined
+        // endpoint for a non-empty `reads`, so it gets `export: true` only when the app starts
+        // reading a field of the answer. It stays declared for the reference and the error text.
         doc: "protocol.md#chat-service"
     },
     /// `POST .../{conversation}/messages/forward`.
@@ -520,6 +519,28 @@ endpoints! {
     PeopleSearchMt {
         id: "people_search_mt", method: Post, hosts: MT,
         path: "/api/mt/{region}/beta/users/searchV2"
+    },
+    /// `POST /search/api/v1/suggestions?scenario=peoplepicker.newChat`: the Substrate people
+    /// suggestions of the new-chat picker (the primary people search; `people_search_mt` is its
+    /// fallback). Sent with `request_as` (the Substrate audience), not `json`, so `people.rs` hands
+    /// the answer to `drift::observe` itself.
+    PeopleSearchSubstrate {
+        id: "people_search_substrate", method: Post, hosts: &["substrate.office.com"],
+        path: "/search/api/v1/suggestions",
+        // `people::parse_people_suggestions`. An entry needs an `MRI` or an
+        // `ExternalDirectoryObjectId` (the first is used when both are there). Left out because
+        // they are optional: `GivenName`, `Surname`, `JobTitle`, `Department`,
+        // `UserPrincipalName`.
+        reads: &[
+            "Groups",
+            "Groups[].Suggestions",
+            "Groups[].Suggestions[].MRI",
+            "Groups[].Suggestions[].ExternalDirectoryObjectId",
+            "Groups[].Suggestions[].DisplayName",
+            "Groups[].Suggestions[].EmailAddresses",
+        ],
+        export: true,
+        doc: "protocol.md#people-search"
     },
     /// `POST .../beta/commands/com.microsoft.teamspace.inputextension.giphy/execute`.
     GifSearch {

@@ -107,6 +107,22 @@ The response has `teams[].channels[]` and `chats[]` (`title`, `isOneOnOne`, `mem
 `hidden: true` is set on many active 1:1 chats, so it is not a visibility flag. Use
 `isConversationDeleted` instead.
 
+<a id="people-search"></a>
+
+## People search (`teams_proto::people`)
+
+The new-chat picker asks Substrate:
+`POST https://substrate.office.com/search/api/v1/suggestions?scenario=peoplepicker.newChat` with
+the Substrate audience token, the header `x-anchormailbox: Oid:<oid>@<tenant id>` and a body of one
+`EntityRequests` item (`EntityType: "People"`, `Query.QueryString`, `Size`, the wanted `Fields`, a
+`Filter` on `PeopleType` and `PeopleSubtype`, `Provenances: ["Mailbox","Directory"]`) plus `Cvid`,
+`LogicalId`, `AppName` and `Scenario.Name`. The answer is `Groups[].Suggestions[]`; IronTeams reads
+`MRI` (or `ExternalDirectoryObjectId`, giving `8:orgid:<oid>`), `DisplayName` (else `GivenName` and
+`Surname`), `EmailAddresses[0]` (else `UserPrincipalName`), `JobTitle` and `Department`, and drops
+an entry with neither id (a personal contact without a Teams account). When Substrate fails, the
+middle tier's `POST <middleTier>/beta/users/searchV2` answers instead (profiles as in
+[Profiles and avatars](#profiles-and-avatars)).
+
 <a id="presence-read"></a>
 
 ## Presence read (`teams_proto::presence`)
