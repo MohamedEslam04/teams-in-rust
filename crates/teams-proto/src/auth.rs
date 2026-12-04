@@ -69,6 +69,9 @@ pub struct SkypeToken {
     /// The groups service base URL (`regionGtms.groupsServiceV2`) that holds a group chat's
     /// picture. Absent from some answers.
     pub groups_service: Option<String>,
+    /// The picture service (`regionGtms.mtImageService`) a personal (Teams free) session loads
+    /// profile pictures from, when the answer names one. The work sign-in does not read it.
+    pub image_service: Option<String>,
     /// The service geography (`emea`, `amer`, `apac`) named by the `regionGtms` hosts that carry
     /// one (see [`geo_of`]), for guessing the meeting content service when it is not named.
     pub geo: Option<String>,
@@ -454,6 +457,7 @@ pub fn parse_authz(body: &str) -> Result<SkypeToken> {
         presence,
         mcp_service,
         groups_service,
+        image_service: None,
         geo: geo_of(gtms),
         region,
     })

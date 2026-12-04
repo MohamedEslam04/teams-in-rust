@@ -316,7 +316,17 @@ impl Engine {
 
     /// Downloads a person's photo into the cache and the store, and marks the views showing it.
     async fn fetch_avatar(self: Arc<Self>, mri: String, size: u32) {
-        let fetched = self.client.avatar(&self.me, &mri).await;
+        // The name is only sent by a personal account, as the Teams free web app does.
+        let name = self
+            .store
+            .lock()
+            .unwrap()
+            .user(&mri)
+            .ok()
+            .flatten()
+            .map(|u| u.display_name)
+            .unwrap_or_default();
+        let fetched = self.client.avatar(&self.me, &mri, &name).await;
         // Not ready (before the first refresh of a cache-first start), a timeout, a dropped
         // connection: the empty entry of the lookup goes, so the next draw asks again instead of
         // the person showing initials for the whole run. A refusal (no photo: 404) keeps it.
