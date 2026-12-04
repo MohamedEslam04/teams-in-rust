@@ -262,7 +262,7 @@ export component TopBar inherits Rectangle {
                 icon: @image-url("../icons/call-end.svg");
                 label: @tr("Leave");
                 danger: true;
-                clicked => { CallStore.command("leave", ""); }
+                clicked => { CallStore.leave(); }
             }
             // An organizer may also end the meeting for everyone (the Leave menu).
             if CallStore.can-organize: Button { c: root.c; variant: ButtonVariant.call;
@@ -301,7 +301,7 @@ export component LeaveMenu inherits Rectangle {
             label: @tr("Leave");
             clicked => {
                 CallStore.menu = "";
-                CallStore.command("leave", "");
+                CallStore.leave();
             }
         }
         if !root.confirm: MenuItem { c: root.c; variant: MenuItemVariant.share;
@@ -326,6 +326,54 @@ export component LeaveMenu inherits Rectangle {
             }
         }
         if root.confirm: MenuItem { c: root.c; variant: MenuItemVariant.share;
+            label: @tr("Cancel");
+            clicked => { CallStore.menu = ""; }
+        }
+    }
+}
+
+// "Ask me to confirm when I leave a meeting" (Settings > General > Meetings): Leave in a meeting
+// opens this card first (`CallStore.leave()`); Leave leaves, Cancel or Esc keeps the meeting.
+export component LeaveConfirm inherits Rectangle {
+    in property <Tokens> c: Theme.call;
+    width: 260px;
+    height: card.preferred-height;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: root.c.border;
+    background: root.c.surface;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: Fixed.black-80;
+    accessible-role: list;
+    accessible-label: @tr("Leave the meeting?");
+    card := VerticalLayout {
+        padding: 6px;
+        spacing: 2px;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 4px;
+            padding-bottom: 4px;
+            Text {
+                text: @tr("Leave the meeting?");
+                color: root.c.fg;
+                font-size: 13px * Theme.font-scale;
+                font-weight: 600;
+                wrap: word-wrap;
+                horizontal-alignment: Theme.start-align;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+        yes := MenuItem { c: root.c; variant: MenuItemVariant.share;
+            label: @tr("Leave");
+            danger: true;
+            clicked => {
+                CallStore.menu = "";
+                CallStore.command("leave", "");
+            }
+        }
+        no := MenuItem { c: root.c; variant: MenuItemVariant.share;
             label: @tr("Cancel");
             clicked => { CallStore.menu = ""; }
         }

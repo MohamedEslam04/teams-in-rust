@@ -142,7 +142,7 @@ export component GeneralPage inherits SettingsSections {
         title: @tr("Writing");
         SettingsSwitchRow {
             label: @tr("Check spelling");
-            description: @tr("Underline misspelled words in the message box. Right-click a word for suggestions. Uses the English and Arabic Hunspell dictionaries installed on this computer.");
+            description: @tr("Underline misspelled words in the message box. Right-click a word for suggestions. Uses the spell check languages below.");
             checked: SettingsStore.check-spelling;
             toggled(on) => { SettingsStore.check-spelling = on; SettingsStore.command("check-spelling", on ? "1" : "0"); }
         }
@@ -179,7 +179,7 @@ export component GeneralPage inherits SettingsSections {
             SettingsNote { text: @tr("GPU graphics are not available here, using CPU"); }
         }
     }
-    // What IronTeams cannot do yet is greyed out, below the settings that work.
+    // Every row here works; what IronTeams cannot do is left out rather than shown greyed out.
     SettingsSection {
         title: @tr("Translation");
         description: @tr("These are your Teams account's translation settings, so a change here also applies in Teams. Translate a message from its … menu.");
@@ -215,23 +215,35 @@ export component GeneralPage inherits SettingsSections {
     }
     SettingsSection {
         title: @tr("Spell check languages");
-        SettingsBlock {
-            SettingsNote { text: @tr("IronTeams checks with the English and Arabic Hunspell dictionaries installed on this computer. Choosing up to three languages is not available yet."); }
+        description: SettingsStore.spell-installed ? @tr("Choose up to three. Each word is checked in the chosen languages written in its alphabet.") : "";
+        if !SettingsStore.spell-installed: SettingsBlock {
+            SettingsNote { text: @tr("No spelling dictionaries are installed on this computer. Install the spelling dictionary for your language from your system's software center (it is usually called hunspell and the language, for example hunspell-en-us), then open Settings again."); }
+        }
+        // The last language stays: spell check itself is switched off under Writing.
+        for p in SettingsStore.spell-languages: SettingsRow {
+            label: p.name;
+            if SettingsStore.spell-languages.length > 1: Button {
+                variant: ButtonVariant.settings;
+                label: @tr("Remove");
+                accessible-label: @tr("Remove {}", p.name);
+                clicked => { SettingsStore.command("spell-language-remove", p.mri); }
+            }
+        }
+        if SettingsStore.spell-choices.length > 0: FontChoiceRow {
+            label: @tr("Add a spell check language");
+            none-label: @tr("Add a language…");
+            families: SettingsStore.spell-choices;
+            value: "";
+            picked(v) => { if (v != "") { SettingsStore.command("spell-language-add", v); } }
         }
     }
     SettingsSection {
         title: @tr("Meetings");
         SettingsSwitchRow {
-            label: @tr("New meeting controls");
-            description: @tr("IronTeams's call window has one set of controls.");
-            enabled: false;
-            checked: true;
-        }
-        SettingsSwitchRow {
             label: @tr("Ask me to confirm when I leave a meeting");
-            description: @tr("Not available in IronTeams yet.");
-            enabled: false;
-            checked: false;
+            description: @tr("Leave asks once more before you leave a meeting.");
+            checked: SettingsStore.confirm-leave;
+            toggled(on) => { SettingsStore.confirm-leave = on; SettingsStore.command("confirm-leave", on ? "1" : "0"); }
         }
     }
     SettingsSection {
@@ -244,19 +256,16 @@ export component GeneralPage inherits SettingsSections {
     }
     SettingsSection {
         title: @tr("Keyboard");
-        SettingsChoiceRow {
-            label: @tr("Keyboard shortcuts");
-            description: @tr("IronTeams uses the Teams shortcuts (Ctrl+. lists them).");
-            options: [{v: "teams", l: @tr("Teams")}];
-            value: "teams";
-            enabled: false;
-            picked(v) => { }
+        SettingsButtonRow {
+            description: @tr("IronTeams uses the Teams keyboard shortcuts. Ctrl+. lists them anywhere in the app; you can also change them.");
+            button-label: @tr("See keyboard shortcuts");
+            clicked => { SettingsStore.show("shortcuts"); }
         }
         SettingsSwitchRow {
             label: @tr("Use Enter or Spacebar to show content");
-            description: @tr("Not available in IronTeams yet.");
-            enabled: false;
-            checked: false;
+            description: @tr("On: the arrow keys move through the chat list, the teams list and Activity, and Enter or Space opens the selected item. Off: the arrow keys open each item as they reach it.");
+            checked: SettingsStore.enter-shows;
+            toggled(on) => { SettingsStore.enter-shows = on; SettingsStore.command("enter-shows", on ? "1" : "0"); }
         }
     }
 }
@@ -1680,11 +1689,6 @@ export component CallsSettingsPage inherits SettingsSections {
             button: @tr("Save");
             enabled: SettingsStore.cs-state == "ready" && SettingsStore.cs-vm;
             set(t) => { SettingsStore.command("call-rule", SettingsStore.j3("vm-oof-greeting", "", t)); }
-        }
-        SettingsButtonRow {
-            description: @tr("Teams records a greeting by calling your voicemail, a call IronTeams can't place yet. Type a greeting above, or record one in Teams.");
-            button-label: @tr("Record a greeting");
-            button-enabled: false;
         }
     }
     if SettingsStore.dry-runs.length > 0: DryRuns { }

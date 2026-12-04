@@ -1,7 +1,7 @@
 // Keyboard shortcuts like Teams (plan chat 5.9): the Ctrl+. dialog and the Rust helpers behind the
 // window-level chords (src/shortcuts.rs). The chords themselves are routed in app.slint.
 import { Theme } from "../tokens/theme.slint";
-import { ChatRow, Msg } from "../tokens/types.slint";
+import { ChatRow, Msg, TeamRow } from "../tokens/types.slint";
 import { SectionRow } from "lists.slint";
 import { IconButton } from "../atoms/widgets.slint";
 import { ScrollView } from "std-widgets.slint";
@@ -21,6 +21,13 @@ export global ShortcutApi {
     pure callback catch-up-target(string, int, [ChatRow], [SectionRow], [ChatRow], [ChatRow]) -> string;
     // the lists -> [unread chats, of which mentions me]
     pure callback catch-up-counts([ChatRow], [SectionRow], [ChatRow], [ChatRow]) -> [int];
+    // The arrow keys in the lists (src/catch_up.rs). From a row, 1 = the next / -1 = the previous
+    // / 2 = the last / -2 = the first: the chat list as drawn (its lists and which parts are
+    // open: Favorites, Chats, Meetings, all meetings, Muted, all muted, Teams and channels) ->
+    // the chat or channel id, or "".
+    pure callback list-step(string, int, [ChatRow], [SectionRow], [ChatRow], [ChatRow], [bool]) -> string;
+    // The same in the teams list (0 = the row itself) -> [channel id, "Team › Channel"], or [].
+    pure callback teams-step(string, int, [TeamRow]) -> [string];
     // Shows a transient info notice.
     callback notify(string);
 }

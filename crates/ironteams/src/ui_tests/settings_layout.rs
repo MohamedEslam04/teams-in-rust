@@ -99,15 +99,17 @@ fn a_click_anywhere_on_a_switch_row_flips_that_switch_and_no_neighbour() {
 fn a_disabled_switch_row_ignores_clicks_and_keys() {
     let ui = window(Home::new("kit-disabled"));
     let app = &ui.app;
-    open_page(app, "general");
+    // Voicemail switches wait for Teams' call settings, which this window never reads.
+    open_page(app, "calls");
     tall(app, 1200.);
-    let row = control(app, "New meeting controls");
+    const OOF: &str = "Always play my out-of-office greeting";
+    let row = control(app, OOF);
     assert_eq!(row.accessible_enabled(), Some(false));
-    assert!(checked(app, "New meeting controls"));
+    let before = checked(app, OOF);
     let (l, t, r, b) = rect(&row);
     click_at(app, LogicalPosition::new((l + r) / 2., (t + b) / 2.));
     row.invoke_accessible_default_action();
-    assert!(checked(app, "New meeting controls"), "still on");
+    assert_eq!(checked(app, OOF), before, "unchanged");
 }
 
 #[test]

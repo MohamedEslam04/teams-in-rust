@@ -279,6 +279,8 @@ export global SettingsStore {
     in-out property <string> call-feedback: "sometimes"; // always | sometimes | never
     // "Keyboard shortcut to unmute": the call window sends `ptt down|up` on Ctrl+Space.
     in-out property <bool> push-to-talk: false;
+    // General > Meetings "Ask me to confirm when I leave a meeting" (`CallStore.leave()`).
+    in-out property <bool> confirm-leave: false;
     in-out property <string> ringtone: "default"; // default | a Teams ringtone | ironteams | chime | soft | pulse | custom
     // Teams' own sounds, from the table in `teams_assets` (the default first).
     in-out property <[SOption]> ringtone-originals;
@@ -412,6 +414,15 @@ export global SettingsStore {
     in-out property <string> notification-style: "cards";
     // Red underlines under misspelled words in the message box (General > Writing).
     in-out property <bool> check-spelling: true;
+    // General > Spell check languages: the dictionaries in use (`mri` the dictionary's file name,
+    // `name` its readable name), the installed ones that can still be added (by name; none once
+    // three are in use) and whether any dictionary is installed on this computer.
+    in-out property <[SPerson]> spell-languages;
+    in-out property <[string]> spell-choices;
+    in-out property <bool> spell-installed: true;
+    // General > Keyboard "Use Enter or Spacebar to show content": the arrow keys only select in
+    // the chat list, the teams list and Activity, and Enter or Space opens (off: they open).
+    in-out property <bool> enter-shows: false;
     // Teams' sound and preview switches, and which meeting chats notify (all | participated | none).
     in-out property <[SToggle]> notify-sounds;
     in-out property <string> meeting-chat;

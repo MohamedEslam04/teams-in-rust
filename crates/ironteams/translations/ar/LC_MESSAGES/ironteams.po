@@ -2363,8 +2363,8 @@ msgstr "إلى البريد الصوتي"
 msgid "Today"
 msgstr "اليوم"
 
-msgid "Underline misspelled words in the message box. Right-click a word for suggestions. Uses the English and Arabic Hunspell dictionaries installed on this computer."
-msgstr "وضع خط تحت الكلمات الخاطئة إملائيًا في مربع الرسالة. انقر بزر الماوس الأيمن على كلمة لعرض الاقتراحات. يستخدم قاموسَي Hunspell الإنجليزي والعربي المثبّتين على هذا الكمبيوتر."
+msgid "Underline misspelled words in the message box. Right-click a word for suggestions. Uses the spell check languages below."
+msgstr "وضع خط تحت الكلمات الخاطئة إملائيًا في مربع الرسالة. انقر بزر الماوس الأيمن على كلمة لعرض الاقتراحات. يستخدم لغات التدقيق الإملائي أدناه."
 
 msgid "Unfavorite"
 msgstr "إزالة من المفضلة"
@@ -3372,6 +3372,41 @@ msgstr "الرسائل باللغات التي تضيفها هنا لا تُعر
 
 msgid "Add a language…"
 msgstr "إضافة لغة…"
+
+# Settings > General: spell check languages, leaving a meeting, the keyboard; the call window's
+# "Leave the meeting?" card.
+msgid "Spell check languages"
+msgstr "لغات التدقيق الإملائي"
+
+msgid "Choose up to three. Each word is checked in the chosen languages written in its alphabet."
+msgstr "اختر ما يصل إلى ثلاث لغات. تُدقَّق كل كلمة باللغات المختارة التي تُكتب بحروفها."
+
+msgid "No spelling dictionaries are installed on this computer. Install the spelling dictionary for your language from your system's software center (it is usually called hunspell and the language, for example hunspell-en-us), then open Settings again."
+msgstr "لا توجد قواميس إملائية مثبّتة على هذا الكمبيوتر. ثبّت القاموس الإملائي للغتك من مركز البرامج في نظامك (يكون اسمه عادةً hunspell متبوعًا باللغة، مثل hunspell-en-us)، ثم افتح الإعدادات مرة أخرى."
+
+msgid "Add a spell check language"
+msgstr "إضافة لغة للتدقيق الإملائي"
+
+msgid "Ask me to confirm when I leave a meeting"
+msgstr "اطلب مني التأكيد عند مغادرة اجتماع"
+
+msgid "Leave asks once more before you leave a meeting."
+msgstr "يسألك زر المغادرة مرة أخرى قبل أن تغادر الاجتماع."
+
+msgid "Leave the meeting?"
+msgstr "هل تريد مغادرة الاجتماع؟"
+
+msgid "IronTeams uses the Teams keyboard shortcuts. Ctrl+. lists them anywhere in the app; you can also change them."
+msgstr "يستخدم IronTeams اختصارات لوحة المفاتيح الخاصة بـ Teams. يعرضها Ctrl+. في أي مكان في التطبيق، ويمكنك أيضًا تغييرها."
+
+msgid "See keyboard shortcuts"
+msgstr "عرض اختصارات لوحة المفاتيح"
+
+msgid "Use Enter or Spacebar to show content"
+msgstr "استخدام Enter أو مفتاح المسافة لإظهار المحتوى"
+
+msgid "On: the arrow keys move through the chat list, the teams list and Activity, and Enter or Space opens the selected item. Off: the arrow keys open each item as they reach it."
+msgstr "عند التشغيل: تتنقل مفاتيح الأسهم في قائمة الدردشات وقائمة الفرق والنشاط، ويفتح Enter أو مفتاح المسافة العنصر المحدد. عند الإيقاف: تفتح مفاتيح الأسهم كل عنصر عند الوصول إليه."
 
 msgid "System"
 msgstr "النظام"

@@ -3093,6 +3093,62 @@ fn in_call_keyboard_shortcuts_drive_the_call() {
     assert_eq!(c.phase(), "ended");
 }
 
+/// The "Leave the meeting?" card's Leave or Cancel.
+fn leave_card(c: &CallHarness, id: &str) -> Option<ElementHandle> {
+    ElementHandle::find_by_element_id(&c.h.app, &format!("LeaveConfirm::{id}")).next()
+}
+
+/// Settings > General > Meetings "Ask me to confirm when I leave a meeting": on, a meeting's Leave
+/// and Ctrl+Shift+H ask first; Cancel and Esc keep the meeting, the card's Leave leaves.
+#[test]
+fn with_confirm_leave_on_leaving_a_meeting_asks_first() {
+    let c = CallHarness::new();
+    c.connected();
+    c.h.app
+        .global::<crate::SettingsStore>()
+        .set_confirm_leave(true);
+
+    click(&c.button("Leave"));
+    assert!(c.shows("Leave the meeting?"));
+    assert_eq!(c.phase(), "connected", "nothing was left yet");
+    click(&leave_card(&c, "no").expect("Cancel"));
+    assert!(!c.shows("Leave the meeting?"));
+    assert_eq!(c.phase(), "connected");
+
+    let ctrl_shift = [Key::Control, Key::Shift];
+    call_chord(&c, &ctrl_shift, "h");
+    assert!(c.shows("Leave the meeting?"), "the chord asks too");
+    key(&c.h.app, Key::Escape, true);
+    key(&c.h.app, Key::Escape, false);
+    assert!(!c.shows("Leave the meeting?"));
+    assert_eq!(c.phase(), "connected");
+
+    call_chord(&c, &ctrl_shift, "h");
+    click(&leave_card(&c, "yes").expect("the card's Leave"));
+    assert_eq!(c.fake.calls().last().unwrap(), "leave");
+    assert_eq!(c.phase(), "ended");
+}
+
+/// Off (the default), Leave leaves at once; a call that is not a meeting never asks.
+#[test]
+fn leave_asks_only_for_a_meeting_with_the_setting_on() {
+    let c = CallHarness::new();
+    c.connected();
+    click(&c.button("Leave"));
+    assert!(leave_card(&c, "yes").is_none());
+    assert_eq!(c.phase(), "ended");
+
+    let c = CallHarness::new();
+    c.connected();
+    c.h.app
+        .global::<crate::SettingsStore>()
+        .set_confirm_leave(true);
+    cs(&c.h.app).set_kind("direct".into());
+    click(&c.button("Leave"));
+    assert!(leave_card(&c, "yes").is_none(), "only a meeting asks");
+    assert_eq!(c.phase(), "ended");
+}
+
 #[test]
 fn call_chords_fire_even_while_controlling_a_shared_screen() {
     // The shared-screen FocusScope forwards keys to the presenter, but only the Ctrl+Shift chords

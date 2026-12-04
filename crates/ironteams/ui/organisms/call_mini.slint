@@ -4,6 +4,7 @@ import { Icon } from "../atoms/widgets.slint";
 import { CallStore } from "../stores/call_store.slint";
 import { HeldBar } from "../molecules/call_held.slint";
 import { Tile } from "call_stage.slint";
+import { LeaveConfirm } from "call_top_bar.slint";
 import { Tokens } from "../tokens/types.slint";
 import { Fixed } from "../tokens/fixed.slint";
 
@@ -177,7 +178,7 @@ export component CallMini inherits Rectangle {
                 icon: @image-url("../icons/call-end.svg");
                 label: @tr("Leave");
                 danger: true;
-                clicked => { CallStore.command("leave", ""); }
+                clicked => { CallStore.leave(); }
             }
             // The ended card closes like the full call-ended screen's Close.
             if CallStore.phase == "ended": MiniButton {
@@ -189,5 +190,11 @@ export component CallMini inherits Rectangle {
         }
         if CallStore.held-name != "": HeldBar { c: root.c; compact: true; }
         MiniStage { c: root.c; vertical-stretch: 1; }
+    }
+    // "Leave the meeting?" over the floating call's stage (the call window is closed).
+    if CallStore.menu == "leave-confirm" && CallStore.in-call-phase(): LeaveConfirm {
+        c: root.c;
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 12px;
     }
 }

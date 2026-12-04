@@ -466,3 +466,49 @@ fn the_photo_of_a_feed_row_opens_its_actors_card() {
     ])));
     assert_eq!(ids(&app, "ActivityItem::photo-hover").len(), 1);
 }
+
+fn tap(app: &AppWindow, k: impl Into<SharedString>) {
+    let k = k.into();
+    key(app, k.clone(), true);
+    key(app, k, false);
+}
+
+/// The `select` lines of the log, in order.
+fn selects(log: &Log) -> Vec<String> {
+    log.borrow()
+        .iter()
+        .filter(|l| l.starts_with("select "))
+        .cloned()
+        .collect()
+}
+
+/// Settings > General > Keyboard "Use Enter or Spacebar to show content": off (the default), the
+/// arrow keys show each item as they reach it; on, they only select it and Enter or Space shows it.
+#[test]
+fn the_arrow_keys_show_activity_items_or_only_select_them() {
+    let (app, _state, log) = feed();
+    let ids: Vec<String> = app
+        .get_activity_items()
+        .iter()
+        .map(|r| format!("select {}", r.id))
+        .collect();
+    tap(&app, Key::DownArrow);
+    tap(&app, Key::DownArrow);
+    tap(&app, Key::UpArrow);
+    assert_eq!(
+        selects(&log),
+        [&ids[0], &ids[1], &ids[0]].map(String::clone)
+    );
+    tap(&app, Key::End);
+    assert_eq!(selects(&log).last(), ids.last());
+
+    app.global::<crate::SettingsStore>().set_enter_shows(true);
+    tap(&app, Key::Home);
+    tap(&app, Key::DownArrow);
+    assert_eq!(selects(&log).len(), 4, "the arrow keys only select");
+    tap(&app, Key::Return);
+    assert_eq!(selects(&log).last(), Some(&ids[1]));
+    tap(&app, Key::DownArrow);
+    tap(&app, " ");
+    assert_eq!(selects(&log).last(), Some(&ids[2]));
+}
