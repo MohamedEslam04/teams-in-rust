@@ -12,6 +12,7 @@ use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use reqwest::Method;
 use serde_json::Value;
+use std::sync::atomic::Ordering;
 
 /// What the profile card shows about a person.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -167,6 +168,13 @@ pub fn parse_direct_reports(v: &Value) -> Vec<OrgPerson> {
         .collect()
 }
 
+/// Whether the answers of the Delve regions, all tried, say it refuses the account: every one was
+/// 403 (a 404 or a 200 anywhere means a person Delve knows or does not, not a refusal). Seen live
+/// 2026-12-04 for a guest: 403 in `nam`, `eur` and `apc`, for each person card.
+fn delve_refuses(statuses: &[u16]) -> bool {
+    !statuses.is_empty() && statuses.iter().all(|s| *s == 403)
+}
+
 /// Loki host prefixes to try for a chat-service URL, the user's own region first.
 pub fn loki_prefixes(chat_service: &str) -> Vec<&'static str> {
     let host = url::Url::parse(chat_service)
@@ -274,8 +282,13 @@ impl Client {
 
     /// Work details from the Delve person card for an email address.
     pub async fn loki_details(&self, email: &str) -> Result<LokiDetails> {
+        // Every region answered 403 earlier: Delve refuses this account, and asking is no use.
+        if self.loki_refused.load(Ordering::Relaxed) {
+            return Err(Error::status("delve person", 403, "refused earlier"));
+        }
         let enc = url::form_urlencoded::byte_serialize(email.as_bytes()).collect::<String>();
         let mut last = Error::Protocol("no Delve host answered".into());
+        let mut statuses = Vec::new();
         for prefix in loki_prefixes(&self.chat_service().await) {
             let url = format!(
                 "https://{prefix}.loki.delve.office.com/api/v2/person?smtp={enc}&personaType=User&locale=en-gb"
@@ -293,12 +306,17 @@ impl Client {
                     ],
                 )
                 .await?;
+            statuses.push(status);
             match status {
                 200..=299 => return Ok(parse_loki_person(&serde_json::from_str(&text)?)),
                 // Wrong region: the service answers 403 or 404 on the others.
                 403 | 404 => last = Error::status("delve person", status, &text),
                 _ => return Err(Error::status("delve person", status, &text)),
             }
+        }
+        if delve_refuses(&statuses) {
+            tracing::info!("delve: refused in every region, not asked again in this run");
+            self.loki_refused.store(true, Ordering::Relaxed);
         }
         Err(last)
     }
@@ -308,6 +326,25 @@ impl Client {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn delve_refuses_when_every_region_said_403() {
+        assert!(delve_refuses(&[403, 403, 403]));
+        assert!(!delve_refuses(&[403, 404, 403]));
+        assert!(!delve_refuses(&[403, 200]));
+        assert!(!delve_refuses(&[]));
+    }
+
+    #[tokio::test]
+    async fn after_a_refusal_delve_is_not_asked_again() {
+        let client = Client::offline("test").unwrap();
+        client.loki_refused.store(true, Ordering::Relaxed);
+        // An offline client fails every request in some other way: a 403 here means none was tried.
+        match client.loki_details("a@b.example").await {
+            Err(Error::Status { status: 403, .. }) => {}
+            other => panic!("wanted the remembered refusal, got {other:?}"),
+        }
+    }
 
     #[test]
     fn parses_work_details_from_any_source() {

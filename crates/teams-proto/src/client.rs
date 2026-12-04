@@ -119,6 +119,9 @@ pub struct Client {
     state: Arc<Mutex<State>>,
     /// Held while the picture cookie is asked for, so pictures drawn together ask once.
     image_cookie_setup: Arc<Mutex<()>>,
+    /// Delve answered 403 in every region: it refuses this account (a guest, say), so no later
+    /// person card asks it in this run ([`Client::loki_details`]).
+    pub(crate) loki_refused: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Installs the rustls crypto provider once (both reqwest and the websocket use rustls). It is
@@ -597,6 +600,7 @@ impl Client {
             epid: session.epid,
             state: Arc::new(Mutex::new(state)),
             image_cookie_setup: Arc::default(),
+            loki_refused: Arc::default(),
         }
     }
 
@@ -627,6 +631,7 @@ impl Client {
             personal: false,
             state: Arc::new(Mutex::new(state)),
             image_cookie_setup: Arc::default(),
+            loki_refused: Arc::default(),
         })
     }
 
