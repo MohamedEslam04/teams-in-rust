@@ -57,6 +57,7 @@ fn spec(
         enums,
         export: false,
         doc: None,
+        parser: &[],
     }
 }
 
