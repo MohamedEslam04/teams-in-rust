@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.8
+Version:        0.2.9
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -122,6 +122,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Sat Dec 05 2026 IronTeams contributors - 0.2.9-1
+- 0.2.9: a channel's Workflows menu shows that channel's workflows, webhook workflows can copy their webhook link, and workflows can be renamed or deleted; Check for updates no longer hangs on a stalled connection and says when it could not check; a work account fetches its teams list once at start instead of three times; OneDrive suggestions show file type icons and their full text; search suggestions no longer overlap; Teams free hides what it does not have and names untitled group chats after their members
+
 * Sat Dec 05 2026 IronTeams contributors - 0.2.8-1
 - 0.2.8: Activity and a read-only Calendar on Teams free, and no Calls or OneDrive entries there (Teams free has neither), Teams free reads its settings less often and stops hitting a request limit, "Open in new window" on a guest organization opens that guest window and its title says Guest, closed account windows no longer stay behind as dead processes, IronTeams quits cleanly on SIGTERM, a switch of accounts no longer leaves the old AppImage runtime running, a test build no longer takes over the launcher of an installed release, and for a guest without a mailbox: no calendar warnings, the Calls page says voicemail is unavailable at once, OneDrive and Delve are asked only once, and more of their messages are in Arabic
 
