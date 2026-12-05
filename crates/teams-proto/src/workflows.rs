@@ -58,7 +58,28 @@ pub struct FlowTarget {
     pub channel_id: String,
 }
 
+/// A flow's name from any form of its id: the last path segment, so the resource path
+/// `/providers/…/environments/{env}/flows/{name}` and the bare `{name}` give the same. The case
+/// is kept (the flow's own requests use it).
+pub fn flow_name(id: &str) -> &str {
+    id.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+}
+
+/// The key that matches two forms of one flow's id: [`flow_name`] in lower case. The plain list
+/// and the channel-filtered list do not always name a flow the same way.
+pub fn flow_key(id: &str) -> String {
+    flow_name(id).to_ascii_lowercase()
+}
+
 impl Flow {
+    /// See [`flow_key`].
+    pub fn key(&self) -> String {
+        flow_key(&self.id)
+    }
+
     pub fn is_on(&self) -> bool {
         self.state == "Started"
     }
@@ -301,6 +322,9 @@ fn channel_filter(group_id: &str, channel_id: &str) -> String {
 ///   honoured the filter.
 /// - With no definitions in the answer, a `scoped` shorter than `all` means the server filtered.
 /// - Otherwise nothing can be said: `None`, and the caller shows every flow.
+///
+/// The ids are as `scoped` gives them, which need not be the form `all` uses: match them with
+/// [`flow_key`].
 pub fn channel_flow_ids(
     all: &[Flow],
     scoped: &[Flow],
@@ -642,7 +666,11 @@ mod tests {
         assert_eq!(flow_name(path), "AB12-cd34", "the name keeps its case");
         assert_eq!(flow_key(path), "ab12-cd34");
         assert_eq!(flow_key("ab12-CD34"), "ab12-cd34");
-        assert_eq!(flow_key("flows/ab12-cd34/"), "ab12-cd34", "a trailing slash");
+        assert_eq!(
+            flow_key("flows/ab12-cd34/"),
+            "ab12-cd34",
+            "a trailing slash"
+        );
         assert_eq!(flow_name("ab12-cd34"), "ab12-cd34");
         let mut f = bare("x", vec![]);
         f.id = path.into();

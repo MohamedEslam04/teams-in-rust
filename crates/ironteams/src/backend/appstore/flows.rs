@@ -11,8 +11,8 @@ use super::view::{FlowsData, Row, day, duration, moment};
 use crate::backend::Engine;
 use std::sync::Arc;
 use teams_proto::workflows::{
-    Flow, FlowEnvironment, FlowRun, channel_flow_ids, delete_request, rename_request, run_request,
-    start_request, stop_request,
+    Flow, FlowEnvironment, FlowRun, channel_flow_ids, delete_request, flow_key, flow_name,
+    rename_request, run_request, start_request, stop_request,
 };
 
 /// The channel the list was opened from.
@@ -22,8 +22,9 @@ struct Scope {
     channel: String,
     /// `Team › Channel`.
     name: String,
-    /// The flows that post to the channel. `None` until asked, or when it cannot be told (then
-    /// every flow is listed, with a note).
+    /// The flows that post to the channel, by [`flow_key`] (the scoped answer may name a flow
+    /// in another form than the plain list). `None` until asked, or when it cannot be told
+    /// (then every flow is listed, with a note).
     ids: Option<Vec<String>>,
     /// The channel's flows were asked for (answered or failed).
     checked: bool,
@@ -65,6 +66,74 @@ fn run_tone(status: &str) -> &'static str {
     }
 }
 
+/// How the channel's flows met the plain list (for the log): found by the same id, found only
+/// by [`flow_key`] (another id form or letter case), found only by name and creation time (a
+/// different id altogether), or missing and added from the scoped answer (their names).
+/// `odd_ids` are the scoped ids that did not match exactly, as the answer gave them (flow ids
+/// only, never a link).
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ScopeMatch {
+    exact: usize,
+    by_key: usize,
+    by_name: usize,
+    added: Vec<String>,
+    odd_ids: Vec<String>,
+}
+
+/// The listed flow that is `s` under a different id: the only one with its display name and
+/// creation time. Its key, or `None`.
+fn twin_key(flows: &[Flow], s: &Flow) -> Option<String> {
+    s.created_ms?;
+    let mut same = flows
+        .iter()
+        .filter(|f| f.display_name == s.display_name && f.created_ms == s.created_ms);
+    let one = same.next()?;
+    same.next().is_none().then(|| one.key())
+}
+
+/// Puts the channel's flows in the list. Each id of `ids` (from the scoped answer `scoped`, see
+/// `channel_flow_ids`) is matched to a flow of `flows` by its [`flow_key`], else by name and
+/// creation time ([`twin_key`]); a flow the plain list lacks (one shared with the user, say) is
+/// added from `scoped`, its id cut to [`flow_name`] so its runs and writes work. Returns the
+/// keys the list is narrowed by and how the ids matched.
+fn adopt_scope(
+    flows: &mut Vec<Flow>,
+    scoped: &[Flow],
+    ids: &[String],
+) -> (Vec<String>, ScopeMatch) {
+    let mut keys: Vec<String> = Vec::new();
+    let mut m = ScopeMatch::default();
+    for id in ids {
+        let key = flow_key(id);
+        let found = if flows.iter().any(|f| f.id == *id) {
+            m.exact += 1;
+            key
+        } else {
+            m.odd_ids.push(id.clone());
+            let theirs = scoped.iter().find(|f| f.key() == key);
+            if flows.iter().any(|f| f.key() == key) {
+                m.by_key += 1;
+                key
+            } else if let Some(twin) = theirs.and_then(|s| twin_key(flows, s)) {
+                m.by_name += 1;
+                twin
+            } else {
+                if let Some(s) = theirs {
+                    let mut add = s.clone();
+                    add.id = flow_name(&s.id).to_owned();
+                    m.added.push(add.id.clone());
+                    flows.push(add);
+                }
+                key
+            }
+        };
+        if !keys.contains(&found) {
+            keys.push(found);
+        }
+    }
+    (keys, m)
+}
+
 /// A flow with a button trigger can be run by hand.
 fn is_manual(f: &Flow) -> bool {
     matches!(f.trigger.as_deref(), Some("Button" | "Manual" | "Request"))
@@ -75,9 +144,11 @@ impl Flows {
     /// could tell which they are), else all of them.
     fn visible(&self) -> Vec<&Flow> {
         match &self.scope {
-            Some(Scope { ids: Some(ids), .. }) if !self.show_all => {
-                self.flows.iter().filter(|f| ids.contains(&f.id)).collect()
-            }
+            Some(Scope { ids: Some(ids), .. }) if !self.show_all => self
+                .flows
+                .iter()
+                .filter(|f| ids.contains(&f.key()))
+                .collect(),
             _ => self.flows.iter().collect(),
         }
     }
@@ -150,9 +221,20 @@ impl Flows {
         let status = if !self.status.is_empty() {
             self.status.clone()
         } else if self.loaded && !self.loading && visible.is_empty() {
-            match narrowed.filter(|_| !self.show_all) {
-                Some(name) => format!("No workflow posts to {name}."),
-                None => "You have no flows.".into(),
+            // "No workflow posts here" only when the channel's answer was empty; flows named
+            // there but not in the list are a mismatch, not an empty channel.
+            match self.scope.as_ref().filter(|_| !self.show_all) {
+                Some(Scope {
+                    ids: Some(ids),
+                    name,
+                    ..
+                }) if ids.is_empty() => format!("No workflow posts to {name}."),
+                Some(Scope {
+                    ids: Some(_), name, ..
+                }) => format!(
+                    "Could not show the workflows that post to {name}. Show all workflows to see them."
+                ),
+                _ => "You have no flows.".into(),
             }
         } else if let Some(s) = self
             .scope
@@ -283,24 +365,41 @@ impl Engine {
                 f.flows.clone(),
             )
         };
-        let scoped = self.src_flows_in_channel(&env, &group, &channel).await;
-        let ids = match scoped {
-            Ok(list) => channel_flow_ids(&all, &list, &group, &channel),
+        let (ids, scoped) = match self.src_flows_in_channel(&env, &group, &channel).await {
+            Ok(list) => (channel_flow_ids(&all, &list, &group, &channel), list),
             Err(e) => {
                 tracing::warn!(err = %e, "the workflows of a channel could not be asked for");
-                None
+                (None, Vec::new())
             }
         };
-        let f = &mut self.apps.lock().unwrap().flows;
-        if let Some(s) = f.scope.as_mut().filter(|s| s.channel == channel) {
-            tracing::info!(
-                flows = all.len(),
-                in_channel = ids.as_ref().map(Vec::len),
-                "channel workflows"
-            );
-            s.ids = ids;
-            s.checked = true;
-        }
+        let mut apps = self.apps.lock().unwrap();
+        let Flows { scope, flows, .. } = &mut apps.flows;
+        let Some(s) = scope.as_mut().filter(|s| s.channel == channel) else {
+            return;
+        };
+        let (keys, m) = match &ids {
+            Some(ids) => {
+                let (keys, m) = adopt_scope(flows, &scoped, ids);
+                (Some(keys), m)
+            }
+            None => (None, ScopeMatch::default()),
+        };
+        // by_key > 0: the scoped answer names a listed flow in another form (path or case);
+        // by_name > 0: under another id altogether; added > 0: it has a flow the plain list
+        // lacks. odd_ids are flow ids only (no link, no `sig`).
+        tracing::info!(
+            flows = all.len(),
+            scoped = scoped.len(),
+            in_channel = ids.as_ref().map(Vec::len),
+            exact = m.exact,
+            by_key = m.by_key,
+            by_name = m.by_name,
+            added = m.added.len(),
+            odd_ids = ?m.odd_ids,
+            "channel workflows"
+        );
+        s.ids = keys;
+        s.checked = true;
     }
 
     pub(super) async fn flows_enter(self: &Arc<Self>) -> anyhow::Result<()> {
@@ -525,7 +624,8 @@ impl Engine {
                     let fl = &mut self.apps.lock().unwrap().flows;
                     fl.flows.retain(|x| x.id != id);
                     if let Some(s) = fl.scope.as_mut() {
-                        s.ids.iter_mut().for_each(|ids| ids.retain(|x| x != id));
+                        let gone = flow_key(id);
+                        s.ids.iter_mut().for_each(|ids| ids.retain(|x| *x != gone));
                     }
                     fl.runs.clear();
                     fl.fix_selection()
@@ -782,6 +882,7 @@ mod tests {
             ScopeMatch {
                 exact: 0,
                 by_key: 2,
+                by_name: 0,
                 added: vec![],
                 odd_ids: vec![path.to_owned(), "FLOW-6".to_owned()],
             }
@@ -807,7 +908,9 @@ mod tests {
         };
         // flow-6 has the same id; flow-5 came back as a flow the plain list does not have.
         let path = "/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/Shared-9";
-        let scoped = scoped_answer(now, path, "flow-6");
+        let mut scoped = scoped_answer(now, path, "flow-6");
+        let shared = scoped.iter_mut().find(|f| f.id == path).unwrap();
+        shared.display_name = "Alerts shared with me".into();
         let ids = channel_flow_ids(&f.flows, &scoped, FLOW_GROUP, FLOW_CHANNEL).unwrap();
         let (keys, m) = adopt_scope(&mut f.flows, &scoped, &ids);
         assert_eq!(
@@ -815,6 +918,7 @@ mod tests {
             ScopeMatch {
                 exact: 1,
                 by_key: 0,
+                by_name: 0,
                 added: vec!["Shared-9".to_owned()],
                 odd_ids: vec![path.to_owned()],
             }
@@ -822,7 +926,7 @@ mod tests {
         assert_eq!(f.flows.len(), 7);
         let added = f.flows.last().unwrap();
         assert_eq!(added.id, "Shared-9", "its own requests use the bare name");
-        assert_eq!(added.display_name, "Send webhook alerts to Design");
+        assert_eq!(added.display_name, "Alerts shared with me");
         // Asking again (Refresh keeps the list) adds nothing twice.
         let (keys2, m2) = adopt_scope(&mut f.flows, &scoped, &ids);
         assert_eq!((keys2, f.flows.len()), (keys.clone(), 7));
@@ -833,6 +937,28 @@ mod tests {
         let shown: Vec<&str> = d.flows.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(shown, ["flow-6", "Shared-9"]);
         assert!(!d.status.starts_with("No workflow"), "{}", d.status);
+    }
+
+    #[test]
+    fn a_channel_flow_under_a_different_id_is_found_by_name_and_creation_time() {
+        use super::super::fixtures::{FLOW_CHANNEL, FLOW_GROUP};
+        let now = teams_proto::time::now_ms();
+        let mut f = Flows {
+            loaded: true,
+            flows: parse_flows(&super::super::fixtures::flows(now)),
+            ..Default::default()
+        };
+        // flow-5 came back under an id that shares nothing with the plain list's.
+        let scoped = scoped_answer(now, "0f0f0f0f-unrelated", "flow-6");
+        let ids = channel_flow_ids(&f.flows, &scoped, FLOW_GROUP, FLOW_CHANNEL).unwrap();
+        let (keys, m) = adopt_scope(&mut f.flows, &scoped, &ids);
+        assert_eq!((m.exact, m.by_key, m.by_name), (1, 0, 1));
+        assert!(m.added.is_empty(), "the listed flow is used, not a copy");
+        assert_eq!(f.flows.len(), 6);
+        scoped_to(&mut f, keys);
+        f.fix_selection();
+        let shown: Vec<String> = f.data().flows.into_iter().map(|r| r.id).collect();
+        assert_eq!(shown, ["flow-5", "flow-6"]);
     }
 
     #[test]
