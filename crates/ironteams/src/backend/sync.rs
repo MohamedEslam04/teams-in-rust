@@ -26,6 +26,29 @@ const PERSONAL_MEMBER_READS: usize = 20;
 /// How many pages [`Engine::fill_history_gaps`] reads per call.
 const GAP_PAGES: usize = 4;
 
+/// Where a channel sits: its team's id and name and its own name.
+type ChannelPlace = (String, String, String);
+
+/// The snapshot's chats by id and its channels' places by channel id.
+fn snapshot_maps(
+    snap: &teams_proto::csa::Snapshot,
+) -> (
+    HashMap<&str, &teams_proto::csa::ChatMeta>,
+    HashMap<String, ChannelPlace>,
+) {
+    let meta = snap.chats.iter().map(|c| (c.id.as_str(), c)).collect();
+    let mut channel_info = HashMap::new();
+    for t in &snap.teams {
+        for ch in &t.channels {
+            channel_info.insert(
+                ch.id.clone(),
+                (t.id.clone(), t.name.clone(), ch.name.clone()),
+            );
+        }
+    }
+    (meta, channel_info)
+}
+
 impl Engine {
     /// A Teams free account has no aggregator snapshot, so the chat list carries no member lists
     /// and an untitled group chat would stay "Group chat". Reads the members of each such chat
@@ -77,36 +100,20 @@ impl Engine {
         let snap = read.unwrap_or_default();
         self.remember_members(&snap.chats);
         self.lists_note_chats(&snap.chats);
-        let meta: HashMap<&str, &teams_proto::csa::ChatMeta> =
-            snap.chats.iter().map(|c| (c.id.as_str(), c)).collect();
-        let mut channel_info: HashMap<String, (String, String, String)> = HashMap::new();
-        for t in &snap.teams {
-            for ch in &t.channels {
-                channel_info.insert(
-                    ch.id.clone(),
-                    (t.id.clone(), t.name.clone(), ch.name.clone()),
-                );
-            }
-        }
+        let (meta, channel_info) = snapshot_maps(&snap);
 
         if personal {
             self.personal_group_members(&convs).await;
         }
 
-        // With the teams read, a channel they no longer list was deleted (or is in a team the
-        // user left): it leaves the Teams view instead of showing as "Channel".
-        let teams_known = !snap.teams.is_empty();
-
         // Resolve names we need for titles.
-        let mut wanted: Vec<String> = vec![];
-        for c in &convs {
-            let members = meta
-                .get(c.id.as_str())
-                .map(|m| m.members.clone())
-                .or_else(|| self.members_known(&c.id))
-                .unwrap_or_else(|| one_on_one_members(&c.id));
-            wanted.extend(members.into_iter().filter(|m| m != &self.me));
-        }
+        let members = self.sync_members(&convs, &meta);
+        let mut wanted: Vec<String> = members
+            .values()
+            .flatten()
+            .filter(|m| *m != &self.me)
+            .cloned()
+            .collect();
         wanted.sort();
         wanted.dedup();
         let missing = self.store.lock().unwrap().users_missing_profile(&wanted)?;
@@ -125,125 +132,7 @@ impl Engine {
             }
         }
 
-        {
-            let mut st = self.store.lock().unwrap();
-            for t in &snap.teams {
-                st.upsert_team(&TeamRow {
-                    id: t.id.clone(),
-                    name: t.name.clone(),
-                })?;
-            }
-            // Rows are collected and written in one transaction after the loop.
-            let mut rows = Vec::new();
-            let mut seen = HashSet::new();
-            for c in &convs {
-                let Some(kind) = kind_from(c.kind) else {
-                    continue;
-                };
-                if meta.get(c.id.as_str()).is_some_and(|m| m.hidden) {
-                    continue;
-                }
-                if !channel_listed(kind, teams_known, channel_info.contains_key(&c.id)) {
-                    continue;
-                }
-                seen.insert(c.id.clone());
-                let name_of = |mri: &str| st.user(mri).ok().flatten().map(|u| u.display_name);
-                let members = meta
-                    .get(c.id.as_str())
-                    .map(|m| m.members.clone())
-                    .or_else(|| self.members_known(&c.id))
-                    .unwrap_or_else(|| one_on_one_members(&c.id));
-                let others: Vec<String> = others_of(&members, &self.me)
-                    .into_iter()
-                    .filter_map(|m| name_of(m))
-                    .collect();
-                let others = if personal {
-                    super::account_gate::personal_title_names(
-                        others,
-                        c.last_message.as_ref(),
-                        &self.me,
-                    )
-                } else {
-                    others
-                };
-                let (team_id, team_name, channel_name) = channel_info
-                    .get(&c.id)
-                    .cloned()
-                    .map(|(a, b, cn)| (Some(a), Some(b), Some(cn)))
-                    .unwrap_or((None, None, None));
-                // The team list of the chat service (`listed`) names a channel best; then the
-                // aggregator snapshot, the chat's own title and the thread's topic.
-                let listed = self.channel_info(&c.id).map(|i| i.name);
-                let chat_title = meta.get(c.id.as_str()).and_then(|m| m.title.clone());
-                let title = match kind {
-                    ConvKind::Notes => format!("{} (You)", self.my_name),
-                    _ => stored_title(
-                        kind,
-                        &[
-                            listed.as_deref(),
-                            channel_name.as_deref(),
-                            chat_title.as_deref(),
-                            c.topic.as_deref(),
-                        ],
-                        &others,
-                    ),
-                };
-                let last = c
-                    .last_message
-                    .as_ref()
-                    .filter(|m| m.is_chat_content() || m.message_type.starts_with("RichText"));
-                let preview = last.map(|m| preview_of(m, &self.me)).unwrap_or_default();
-                // A manual "Mark as unread" is kept here; the server horizon does not know it.
-                let manual = st.unread_mark(&c.id)?;
-                // "Mark as unread" from another Teams client arrives as the server bookmark.
-                let manual = manual.or(c.unread_bookmark);
-                let unread = manual.is_some()
-                    || last.is_some_and(|m| {
-                        m.sender_mri != self.me && m.compose_ms > c.read_horizon_ms
-                    });
-                let existing = st.conversation(&c.id)?;
-                rows.push(ConversationRow {
-                    id: c.id.clone(),
-                    kind,
-                    title,
-                    team_id: team_id.or_else(|| existing.as_ref().and_then(|e| e.team_id.clone())),
-                    team_name: team_name
-                        .or_else(|| existing.as_ref().and_then(|e| e.team_name.clone())),
-                    last_activity_ms: c.last_activity_ms,
-                    last_preview: preview,
-                    unread,
-                    favorite: false,
-                    read_horizon_ms: manual.unwrap_or(c.read_horizon_ms),
-                });
-            }
-            st.upsert_conversations(&rows)?;
-            if teams_known {
-                for c in st.conversations(ConvFilter::Channels, 100_000)? {
-                    if !channel_info.contains_key(&c.id) {
-                        st.delete_conversation(&c.id)?;
-                    }
-                }
-            }
-            // Channels that had no recent activity still belong in the Teams view.
-            let mut quiet = Vec::new();
-            for (id, (tid, tname, cname)) in &channel_info {
-                if !seen.contains(id) && st.conversation(id)?.is_none() {
-                    quiet.push(ConversationRow {
-                        id: id.clone(),
-                        kind: ConvKind::Channel,
-                        title: cname.clone(),
-                        team_id: Some(tid.clone()),
-                        team_name: Some(tname.clone()),
-                        last_activity_ms: 0,
-                        last_preview: String::new(),
-                        unread: false,
-                        favorite: false,
-                        read_horizon_ms: 0,
-                    });
-                }
-            }
-            st.upsert_conversations(&quiet)?;
-        }
+        self.store_sync_rows(&convs, &snap, &meta, &channel_info, &members, personal)?;
         {
             let mut v = self.view.lock().unwrap();
             v.teams_order = snap.teams.iter().map(|t| t.id.clone()).collect();
@@ -264,6 +153,169 @@ impl Engine {
             self.fetch_latest(&id).await;
         }
         Ok(())
+    }
+
+    /// The members of each conversation: the aggregator snapshot's, else the ones read before
+    /// (`members_known`: a thread read, a Teams free chat), else the two of a 1:1 chat's id.
+    ///
+    /// Read before [`Engine::store_sync_rows`] locks the store: `members_known` locks it too, and
+    /// a second lock of the store on the thread that holds it never returns. 0.2.9 asked it inside
+    /// that lock, so the first sync of a work account (its channels are never in the snapshot's
+    /// chats) froze the async runtime: no members, no channel list, no team pictures.
+    fn sync_members(
+        &self,
+        convs: &[teams_proto::model::Conversation],
+        meta: &HashMap<&str, &teams_proto::csa::ChatMeta>,
+    ) -> HashMap<String, Vec<String>> {
+        convs
+            .iter()
+            .map(|c| {
+                let members = meta
+                    .get(c.id.as_str())
+                    .map(|m| m.members.clone())
+                    .or_else(|| self.members_known(&c.id))
+                    .unwrap_or_else(|| one_on_one_members(&c.id));
+                (c.id.clone(), members)
+            })
+            .collect()
+    }
+
+    /// Writes the synced teams and conversation rows, under one lock of the store. Nothing called
+    /// here may lock the store again ([`Engine::sync_members`]).
+    fn store_sync_rows(
+        &self,
+        convs: &[teams_proto::model::Conversation],
+        snap: &teams_proto::csa::Snapshot,
+        meta: &HashMap<&str, &teams_proto::csa::ChatMeta>,
+        channel_info: &HashMap<String, ChannelPlace>,
+        members: &HashMap<String, Vec<String>>,
+        personal: bool,
+    ) -> anyhow::Result<()> {
+        // With the teams read, a channel they no longer list was deleted (or is in a team the
+        // user left): it leaves the Teams view instead of showing as "Channel".
+        let teams_known = !snap.teams.is_empty();
+        let mut st = self.store.lock().unwrap();
+        for t in &snap.teams {
+            st.upsert_team(&TeamRow {
+                id: t.id.clone(),
+                name: t.name.clone(),
+            })?;
+        }
+        // Rows are collected and written in one transaction after the loop.
+        let mut rows = Vec::new();
+        let mut seen = HashSet::new();
+        for c in convs {
+            let Some(kind) = kind_from(c.kind) else {
+                continue;
+            };
+            if meta.get(c.id.as_str()).is_some_and(|m| m.hidden) {
+                continue;
+            }
+            if !channel_listed(kind, teams_known, channel_info.contains_key(&c.id)) {
+                continue;
+            }
+            seen.insert(c.id.clone());
+            let name_of = |mri: &str| st.user(mri).ok().flatten().map(|u| u.display_name);
+            let members: &[String] = members.get(&c.id).map_or(&[], Vec::as_slice);
+            let others: Vec<String> = others_of(members, &self.me)
+                .into_iter()
+                .filter_map(|m| name_of(m))
+                .collect();
+            let others = if personal {
+                super::account_gate::personal_title_names(others, c.last_message.as_ref(), &self.me)
+            } else {
+                others
+            };
+            let (team_id, team_name, channel_name) = channel_info
+                .get(&c.id)
+                .cloned()
+                .map(|(a, b, cn)| (Some(a), Some(b), Some(cn)))
+                .unwrap_or((None, None, None));
+            // The team list of the chat service (`listed`) names a channel best; then the
+            // aggregator snapshot, the chat's own title and the thread's topic.
+            let listed = self.channel_info(&c.id).map(|i| i.name);
+            let chat_title = meta.get(c.id.as_str()).and_then(|m| m.title.clone());
+            let title = match kind {
+                ConvKind::Notes => format!("{} (You)", self.my_name),
+                _ => stored_title(
+                    kind,
+                    &[
+                        listed.as_deref(),
+                        channel_name.as_deref(),
+                        chat_title.as_deref(),
+                        c.topic.as_deref(),
+                    ],
+                    &others,
+                ),
+            };
+            let last = c
+                .last_message
+                .as_ref()
+                .filter(|m| m.is_chat_content() || m.message_type.starts_with("RichText"));
+            let preview = last.map(|m| preview_of(m, &self.me)).unwrap_or_default();
+            // A manual "Mark as unread" is kept here; the server horizon does not know it.
+            let manual = st.unread_mark(&c.id)?;
+            // "Mark as unread" from another Teams client arrives as the server bookmark.
+            let manual = manual.or(c.unread_bookmark);
+            let unread = manual.is_some()
+                || last
+                    .is_some_and(|m| m.sender_mri != self.me && m.compose_ms > c.read_horizon_ms);
+            let existing = st.conversation(&c.id)?;
+            rows.push(ConversationRow {
+                id: c.id.clone(),
+                kind,
+                title,
+                team_id: team_id.or_else(|| existing.as_ref().and_then(|e| e.team_id.clone())),
+                team_name: team_name
+                    .or_else(|| existing.as_ref().and_then(|e| e.team_name.clone())),
+                last_activity_ms: c.last_activity_ms,
+                last_preview: preview,
+                unread,
+                favorite: false,
+                read_horizon_ms: manual.unwrap_or(c.read_horizon_ms),
+            });
+        }
+        st.upsert_conversations(&rows)?;
+        if teams_known {
+            for c in st.conversations(ConvFilter::Channels, 100_000)? {
+                if !channel_info.contains_key(&c.id) {
+                    st.delete_conversation(&c.id)?;
+                }
+            }
+        }
+        // Channels that had no recent activity still belong in the Teams view.
+        let mut quiet = Vec::new();
+        for (id, (tid, tname, cname)) in channel_info {
+            if !seen.contains(id) && st.conversation(id)?.is_none() {
+                quiet.push(ConversationRow {
+                    id: id.clone(),
+                    kind: ConvKind::Channel,
+                    title: cname.clone(),
+                    team_id: Some(tid.clone()),
+                    team_name: Some(tname.clone()),
+                    last_activity_ms: 0,
+                    last_preview: String::new(),
+                    unread: false,
+                    favorite: false,
+                    read_horizon_ms: 0,
+                });
+            }
+        }
+        st.upsert_conversations(&quiet)?;
+        Ok(())
+    }
+
+    /// [`Engine::sync`] without the network: writes the rows of `convs` and `snap` as the sync
+    /// does once it has read them.
+    #[cfg(test)]
+    pub(crate) fn test_store_sync_rows(
+        &self,
+        convs: &[teams_proto::model::Conversation],
+        snap: &teams_proto::csa::Snapshot,
+    ) -> anyhow::Result<()> {
+        let (meta, channel_info) = snapshot_maps(snap);
+        let members = self.sync_members(convs, &meta);
+        self.store_sync_rows(convs, snap, &meta, &channel_info, &members, false)
     }
 
     pub(super) async fn fetch_latest(self: &Arc<Self>, conv: &str) {
