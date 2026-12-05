@@ -34,7 +34,11 @@ pub(super) enum Subsystem {
 /// everything, as before.
 pub(super) fn starts(personal: bool, s: Subsystem) -> bool {
     use Subsystem::*;
-    !personal || matches!(s, CacheUpkeep | PeoplePresence | Reminders | Live | Activity)
+    !personal
+        || matches!(
+            s,
+            CacheUpkeep | PeoplePresence | Reminders | Live | Activity
+        )
 }
 
 /// The names a personal account's chat is titled with: the members' names when they are known,
@@ -129,6 +133,9 @@ mod tests {
     #[test]
     fn a_personal_account_starts_the_chat_parts_and_the_activity_feed() {
         let on: Vec<Subsystem> = ALL.into_iter().filter(|s| starts(true, *s)).collect();
-        assert_eq!(on, vec![CacheUpkeep, PeoplePresence, Reminders, Live, Activity]);
+        assert_eq!(
+            on,
+            vec![CacheUpkeep, PeoplePresence, Reminders, Live, Activity]
+        );
     }
 }
