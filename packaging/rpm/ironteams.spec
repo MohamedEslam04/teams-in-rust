@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.7
+Version:        0.2.8
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -122,6 +122,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Sat Dec 05 2026 IronTeams contributors - 0.2.8-1
+- 0.2.8: Activity and a read-only Calendar on Teams free, and no Calls or OneDrive entries there (Teams free has neither), Teams free reads its settings less often and stops hitting a request limit, "Open in new window" on a guest organization opens that guest window and its title says Guest, closed account windows no longer stay behind as dead processes, IronTeams quits cleanly on SIGTERM, a switch of accounts no longer leaves the old AppImage runtime running, a test build no longer takes over the launcher of an installed release, and for a guest without a mailbox: no calendar warnings, the Calls page says voicemail is unavailable at once, OneDrive and Delve are asked only once, and more of their messages are in Arabic
+
 * Fri Dec 04 2026 IronTeams contributors - 0.2.7-1
 - 0.2.7: signing in with a personal Microsoft account (Teams free) works again after Microsoft asked for the web client type, people's pictures on Teams free, Schedule message and priority access hidden where Teams free has none, a guest without a mailbox or OneDrive in an organization gets an empty Calendar and no error banners, opening or closing the Favorites section works again, fewer repeated lookups for a person's manager and Delve, the browser sign-in window closes faster
 
