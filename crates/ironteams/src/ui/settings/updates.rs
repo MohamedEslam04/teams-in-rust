@@ -309,12 +309,6 @@ pub(super) fn start_update(w: &AppWindow, c: &mut Ctl, back_to: Option<String>, 
     }
 }
 
-/// One step of the current update run reported back on the UI thread.
-pub(super) fn update_event(w: &AppWindow, c: &mut Ctl, e: Event) {
-    let generation = c.updater.generation();
-    update_event_for(w, c, generation, e);
-}
-
 /// One step of update run `generation`; a step of an earlier run is dropped.
 fn update_event_for(w: &AppWindow, c: &mut Ctl, generation: u64, e: Event) {
     let was_ready = c.updater.ready().is_some();
@@ -369,7 +363,9 @@ pub fn apply_update_on_quit() {
 #[cfg(test)]
 pub fn report_update_event(w: &AppWindow, e: Event) {
     if let Some(shared) = ctl() {
-        update_event(w, &mut shared.borrow_mut(), e);
+        let mut c = shared.borrow_mut();
+        let generation = c.updater.generation();
+        update_event_for(w, &mut c, generation, e);
     }
 }
 

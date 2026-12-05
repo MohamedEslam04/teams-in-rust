@@ -97,10 +97,10 @@ Files:
 - `[misc.rs:license_done]` pub(super) fn(&AppWindow,Result<(),String>); on Ok calls hooks.restart
 - `[updates.rs:install_self_update]` pub(super) fn(&AppWindow, &mut Ctl); startup: restore pending update, crash-loop banner, 30s due-timer
 - `[misc.rs:report_done]` pub(super) fn(&AppWindow,Result<String,String>); notice with report path
-- `[updates.rs:report_update_event]` pub fn(&AppWindow, Event), cfg(test) only; calls update_event on the shared Ctl as the background thread would, so a test can stop halfway through a download (the fake source runs inline and ends in Ready or Failed)
+- `[updates.rs:report_update_event]` pub fn(&AppWindow, Event), cfg(test) only; calls update_event_for (current generation) on the shared Ctl as the background thread would, so a test can stop halfway through a download (the fake source runs inline and ends in Ready or Failed)
 - `[misc.rs:signed_out]` pub(super) fn(&AppWindow,session::Result<()>); on Ok calls hooks.signed_out, else reopens profile with error
 - `[updates.rs:start_update]` pub(super) fn(&AppWindow, &mut Ctl, Option<String>, by_hand: bool); check+download (or rollback to given version) on a thread; by_hand (check-now, check-updates-menu) uses updater.begin_by_hand
-- `[updates.rs:update_event]` pub(super) fn(&AppWindow, &mut Ctl, Event); applies one event of the current run (the thread path uses update_event_for with the run generation, dropping events of an earlier run), then push_update; a downgrade that becomes ready triggers restart_to_update instead
+- `[updates.rs:update_event_for]` fn(&AppWindow, &mut Ctl, generation: u64, Event); applies one updater event through Core::event_for (an event of an earlier run is dropped), then push_update; a downgrade that becomes ready triggers restart_to_update instead
 - `[updates.rs:restart_to_update]` pub(super) fn(&AppWindow, &mut Ctl); apply_on_exit(true) then hooks.quit, else apply_failed and push_update (the top bar then shows Update failed). There is no ready banner: a ready update is the update-ready button in the top bar and on the About page
 - `[updates.rs:apply_update_on_quit]` pub fn(); called from main after event loop; hands a ready update to apply_on_exit(false)
 
