@@ -567,7 +567,10 @@ mod tests {
             media_type: m.into(),
             ..Default::default()
         };
-        assert_eq!(i("Excel", "").to_drive_item().mime, "application/vnd.ms-excel");
+        assert_eq!(
+            i("Excel", "").to_drive_item().mime,
+            "application/vnd.ms-excel"
+        );
         assert_eq!(i("Image", "").to_drive_item().mime, "image/*");
         assert_eq!(i("Visio", "").to_drive_item().mime, "");
         assert_eq!(i("Word", "text/x").to_drive_item().mime, "text/x");

@@ -377,7 +377,9 @@ impl Engine {
                             ThumbSource::Item(r) => {
                                 let t = browse::thumbnails(&client, &r)
                                     .await
-                                    .inspect_err(|err| tracing::debug!(%err, "thumbnail list failed"))
+                                    .inspect_err(
+                                        |err| tracing::debug!(%err, "thumbnail list failed"),
+                                    )
                                     .ok()?;
                                 t.large.or(t.medium).or(t.small)?
                             }
