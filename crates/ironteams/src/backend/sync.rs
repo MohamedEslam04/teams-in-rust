@@ -216,14 +216,8 @@ impl Engine {
             }
             seen.insert(c.id.clone());
             let name_of = |mri: &str| st.user(mri).ok().flatten().map(|u| u.display_name);
-            // 0.2.9, kept for one CI run to show the test catches it: locks the store again.
-            let members = meta
-                .get(c.id.as_str())
-                .map(|m| m.members.clone())
-                .or_else(|| self.members_known(&c.id))
-                .or_else(|| members.get(&c.id).cloned())
-                .unwrap_or_else(|| one_on_one_members(&c.id));
-            let others: Vec<String> = others_of(&members, &self.me)
+            let members: &[String] = members.get(&c.id).map_or(&[], Vec::as_slice);
+            let others: Vec<String> = others_of(members, &self.me)
                 .into_iter()
                 .filter_map(|m| name_of(m))
                 .collect();
