@@ -284,19 +284,55 @@ pub fn window_from_args(args: &[String]) -> bool {
     args.iter().any(|a| a == WINDOW_FLAG) && account_from_args(args).is_some()
 }
 
-/// The account this start runs, for its instance lock: the one `--account` names when the config
-/// has it and it is usable, else the config's active one (`None` when there is no config yet:
-/// the first start, which signs in as `default`). Reads the config without writing it.
-pub fn start_label(paths: &session::Paths, args: &[String]) -> String {
-    let disk = paths.config_on_disk();
-    let named = account_from_args(args).map(|a| a.label).filter(|l| {
-        disk.as_ref()
-            .and_then(|c| c.account_by_label(l))
+/// The window key of an account in a tenant: what names one IronTeams window, its instance lock
+/// and the argument its process starts with. The account's own place (the home organization, in
+/// either of its names, or a personal account's own tenant) is the plain `label`; an organization
+/// it is a guest of is `label@tenant`. So a personal account and the organization it is a guest of
+/// are two windows, and two entries that show the same organization name are told apart by the
+/// account and tenant behind them. `tenant` empty or `None` is the account's own current one.
+pub fn window_key(cfg: &session::Config, label: &str, tenant: Option<&str>) -> String {
+    // The legacy fields of the active account hold its newest tenant until they are synced.
+    let mut cfg = cfg.clone();
+    cfg.sync_active();
+    let account = cfg.account_by_label(label);
+    let tenant = tenant
+        .filter(|t| !t.is_empty())
+        .or_else(|| account.map(|a| a.tenant.as_str()));
+    let home = account.and_then(|a| a.home_tenant.as_deref());
+    match tenant {
+        Some(t)
+            if t != teams_proto::client_info::DEFAULT_TENANT
+                && Some(t) != home
+                && !teams_proto::personal::is_personal_tenant(t) =>
+        {
+            format!("{label}@{t}")
+        }
+        _ => label.to_owned(),
+    }
+}
+
+/// The argument a window of its own restarts with: its window key, `None` for the usual process.
+pub fn own_window_arg() -> Option<String> {
+    let label = session::window_account()?;
+    let cfg = session::Paths::new().ok()?.load_config().ok()?;
+    Some(window_key(&cfg, label, None))
+}
+
+/// The window key this start runs, for its instance lock: the account (and organization) the one
+/// `--account` names when the config has it and it is usable, else the config's active one (the
+/// first start, with no config yet, signs in as `default`). Reads the config without writing it.
+pub fn start_key(paths: &session::Paths, args: &[String]) -> String {
+    let Some(disk) = paths.config_on_disk() else {
+        return "default".into();
+    };
+    if let Some(arg) = account_from_args(args)
+        && disk
+            .account_by_label(&arg.label)
             .is_some_and(session::Account::is_usable)
-    });
-    named
-        .or_else(|| disk.map(|c| c.account))
-        .unwrap_or_else(|| "default".into())
+    {
+        return window_key(&disk, &arg.label, arg.tenant.as_deref());
+    }
+    window_key(&disk, &disk.account, Some(&disk.tenant))
 }
 
 /// What applying an `--account` argument to the config did.
@@ -502,7 +538,7 @@ mod tests {
     }
 
     #[test]
-    fn the_start_label_is_the_named_account_when_the_config_has_it() {
+    fn the_start_key_is_the_named_account_and_organization_when_the_config_has_it() {
         let dir = temp_dir("start-label");
         let paths = session::Paths {
             config_dir: dir.join("config"),
@@ -511,18 +547,80 @@ mod tests {
         };
         let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         // No config yet: the first start's `default`, and nothing is written.
-        assert_eq!(start_label(&paths, &a(&[])), "default");
+        assert_eq!(start_key(&paths, &a(&[])), "default");
         assert!(!dir.join("config").join("config.json").exists());
         paths
             .update_config_as(None, |c| c.add_account("second").map(drop))
             .unwrap();
-        assert_eq!(start_label(&paths, &a(&[])), "default");
+        assert_eq!(start_key(&paths, &a(&[])), "default");
+        // A guest organization is a window of its own, apart from the account's own one.
         assert_eq!(
-            start_label(&paths, &a(&["--account", "second@t", "--window"])),
+            start_key(&paths, &a(&["--account", "second@t", "--window"])),
+            "second@t"
+        );
+        assert_eq!(
+            start_key(&paths, &a(&["--account", "second", "--window"])),
             "second"
         );
-        assert_eq!(start_label(&paths, &a(&["--account=gone"])), "default");
+        assert_eq!(start_key(&paths, &a(&["--account=gone"])), "default");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn two_accounts_in_one_org() -> session::Config {
+        let mut cfg = session::Config::default();
+        cfg.normalize();
+        cfg.accounts[0].home_tenant = Some("velents".into());
+        cfg.add_personal_account("home").unwrap();
+        cfg
+    }
+
+    #[test]
+    fn a_guest_and_the_account_it_shares_an_organization_name_with_do_not_share_a_window_key() {
+        let cfg = two_accounts_in_one_org();
+        // The work account in its home organization, in either of its names.
+        assert_eq!(window_key(&cfg, "default", None), "default");
+        assert_eq!(window_key(&cfg, "default", Some("velents")), "default");
+        assert_eq!(
+            window_key(&cfg, "default", Some("organizations")),
+            "default"
+        );
+        // The personal account: its own tenant (by either name), and the same organization as a
+        // guest.
+        assert_eq!(window_key(&cfg, "home", Some("consumers")), "home");
+        assert_eq!(
+            window_key(&cfg, "home", Some(teams_proto::personal::MSA_TENANT_ID)),
+            "home"
+        );
+        let guest = window_key(&cfg, "home", Some("velents"));
+        assert_eq!(guest, "home@velents");
+        let keys = [
+            window_key(&cfg, "default", Some("velents")),
+            window_key(&cfg, "home", Some("consumers")),
+            guest,
+        ];
+        assert_eq!(
+            keys.iter().collect::<std::collections::BTreeSet<_>>().len(),
+            3,
+            "{keys:?}"
+        );
+    }
+
+    #[test]
+    fn no_tenant_is_the_accounts_own_current_one_and_the_key_parses_back() {
+        let mut cfg = two_accounts_in_one_org();
+        assert_eq!(window_key(&cfg, "home", None), "home");
+        assert_eq!(window_key(&cfg, "home", Some("")), "home");
+        cfg.switch_account("home").unwrap();
+        cfg.switch_tenant("velents").unwrap();
+        assert_eq!(window_key(&cfg, "home", None), "home@velents");
+        // The key is what an `--account` argument for it reads back as.
+        let arg = AccountArg::parse(&window_key(&cfg, "home", None)).unwrap();
+        assert_eq!(
+            (arg.label.as_str(), arg.tenant.as_deref()),
+            ("home", Some("velents"))
+        );
+        // An unknown account is just its label.
+        assert_eq!(window_key(&cfg, "gone", None), "gone");
     }
 
     #[test]

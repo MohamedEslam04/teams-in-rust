@@ -237,6 +237,26 @@ fn badge_counts_activity_plus_chats_in_rail_and_title() {
 }
 
 #[test]
+fn a_guest_window_says_guest_after_the_organization_and_a_work_window_does_not() {
+    let app = app_with_messages(vec![]);
+    app.set_account_tag("Velents Technologies Inc.".into());
+    assert_eq!(
+        app.get_window_title(),
+        "IronTeams — Velents Technologies Inc."
+    );
+    app.set_account_guest(true);
+    assert_eq!(
+        app.get_window_title(),
+        "IronTeams — Velents Technologies Inc. (Guest)"
+    );
+    app.set_chats_unread(2);
+    assert_eq!(
+        app.get_window_title(),
+        "(2) IronTeams — Velents Technologies Inc. (Guest)"
+    );
+}
+
+#[test]
 fn clicking_an_item_marks_it_read_and_opens_the_preview_on_the_source() {
     let (app, state, log) = feed();
     assert_eq!(app.get_activity_unread(), 3);

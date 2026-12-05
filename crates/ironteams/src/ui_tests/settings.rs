@@ -4522,6 +4522,17 @@ fn open_in_new_window_starts_the_account_beside_this_one_and_an_open_one_is_show
     press(app, "Show the window of Pat Example");
     assert_eq!(*ui.log.borrow(), ["focus home"]);
     assert_eq!(paths.load_config().unwrap().account, "default");
+    // The same account as a guest of an organization is another window: the window of its own
+    // tenant is not raised for it, and it still opens in a window of its own.
+    ui.log.borrow_mut().clear();
+    press(app, "Profile menu");
+    assert!(
+        ElementHandle::find_by_accessible_label(app, "Show the window of Example Org (Guest)")
+            .next()
+            .is_none()
+    );
+    press(app, "Open Example Org (Guest) in a new window");
+    assert_eq!(*ui.log.borrow(), ["open-window home@home-tenant"]);
     // The same from Settings > Accounts, where the entries are grouped under their account.
     open_page(app, "accounts");
     tall_window(app);

@@ -146,10 +146,12 @@ pub fn targets(cfg: &session::Config) -> Vec<Target> {
     out
 }
 
-/// Whether `t` waits while its account is open in a window of its own (`open` says which labels
-/// are): only another account can be; another organization of this window's account cannot.
-pub fn open_elsewhere(t: &Target, open: impl Fn(&str) -> bool) -> bool {
-    t.org.is_none() && open(&t.label)
+/// Whether `t` waits while its account is open in a window of its own (`open` says which window
+/// keys are, see `relaunch::window_key`; `cfg` has the account): only another account can be;
+/// another organization of this window's account cannot. The window of the account's own tenant
+/// is not the window of an organization it is a guest of.
+pub fn open_elsewhere(t: &Target, cfg: &session::Config, open: impl Fn(&str) -> bool) -> bool {
+    t.org.is_none() && open(&crate::relaunch::window_key(cfg, &t.label, Some(&t.tenant)))
 }
 
 /// A config whose active account is `t`'s, in `t`'s tenant: what `session::stored_session` and
@@ -476,9 +478,8 @@ async fn listen(
     tokio::time::sleep(delay).await;
     let (acct, org) = (short(&t.label), t.org.as_deref().map(short));
     tracing::info!(%acct, ?org, "other accounts: listener starting");
-    let open = move |label: &str| {
-        crate::instance::is_held(&crate::instance::account_dir(&data_dir, label))
-    };
+    let open =
+        move |key: &str| crate::instance::is_held(&crate::instance::account_dir(&data_dir, key));
     let reason = run(&t, &cfg, &open, &ui, &tx).await;
     tracing::info!(%acct, ?org, %reason, "other accounts: listener stopped");
     let _ = tx.send(Update {
@@ -532,7 +533,7 @@ async fn run(
             return "quitting".into();
         }
         // Its own window notifies for it: no poll, no badge here, until it closes.
-        if open_elsewhere(t, open) {
+        if open_elsewhere(t, cfg, open) {
             if last_unread.take().is_some() {
                 tracing::info!(%acct, "other accounts: open in its own window, waiting");
                 let _ = tx.send(Update {
@@ -814,16 +815,27 @@ mod tests {
             .unwrap()
             .orgs = vec![org("home-t", "Home", true), org("guest-t", "Guest", false)];
         let t = targets(&c);
-        let open = |label: &str| label == "other" || label == active;
+        let open = |key: &str| key == "other" || key == active;
         assert!(
-            open_elsewhere(&t[0], open),
+            open_elsewhere(&t[0], &c, open),
             "another account in its own window"
         );
         assert!(
-            !open_elsewhere(&t[1], open),
+            !open_elsewhere(&t[1], &c, open),
             "an org of this window's account"
         );
-        assert!(!open_elsewhere(&t[0], |_| false), "closed again: polled");
+        assert!(
+            !open_elsewhere(&t[0], &c, |_| false),
+            "closed again: polled"
+        );
+        // An account that works in a guest organization is the window of that organization, not
+        // of the account's own tenant.
+        let guest = Target {
+            tenant: "guest-t".into(),
+            ..t[0].clone()
+        };
+        assert!(open_elsewhere(&guest, &c, |key| key == "other@guest-t"));
+        assert!(!open_elsewhere(&guest, &c, |key| key == "other"));
     }
 
     #[test]

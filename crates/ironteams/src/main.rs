@@ -825,6 +825,7 @@ fn main() -> anyhow::Result<()> {
 
     let window = AppWindow::new()?;
     window.set_account_tag(support::account_tag::get().into());
+    window.set_account_guest(support::account_tag::is_guest());
     composer::wire(&window);
     if let Ok(view) = compat::var("IRONTEAMS_VIEW") {
         window.set_view(view.into());
@@ -1355,9 +1356,9 @@ fn single_instance(
         return Ok(None);
     }
     let paths = session::Paths::new().map_err(|e| std::io::Error::other(e.to_string()))?;
-    let label = relaunch::start_label(&paths, args);
+    let key = relaunch::start_key(&paths, args);
     instance::acquire(
-        &instance::account_dir(&paths.data_dir, &label),
+        &instance::account_dir(&paths.data_dir, &key),
         instance::WAIT,
         link,
     )
