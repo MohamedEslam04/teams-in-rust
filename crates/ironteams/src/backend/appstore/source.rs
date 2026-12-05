@@ -208,9 +208,9 @@ impl Engine {
         channel: &str,
     ) -> Res<Vec<Flow>> {
         if self.apps_offline() {
-            return Ok(teams_proto::workflows::parse_flows(&fx::flows_with_definitions(
-                now_ms(),
-            )));
+            return Ok(teams_proto::workflows::parse_flows(
+                &fx::flows_with_definitions(now_ms()),
+            ));
         }
         Ok(self.client.flows_in_channel(env, group, channel).await?)
     }
