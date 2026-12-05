@@ -3757,6 +3757,41 @@ fn a_failed_check_shows_nothing_in_the_top_bar() {
 }
 
 #[test]
+fn a_check_the_user_started_that_fails_says_so_in_about_and_can_be_retried() {
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    *src.fail_check.lock().unwrap() = true;
+    let ui = self_updating(Home::new("update-check-failed-by-hand"), &src);
+    let app = &ui.app;
+
+    store(app).invoke_command("check-now".into(), "".into());
+    assert!(store(app).get_update_check_failed());
+    assert_eq!(store(app).get_update_status().as_str(), "");
+    assert!(!store(app).get_update_checking(), "the button works again");
+    assert_eq!(update_chips(app), 0, "still nothing in the top bar");
+
+    // The top bar menu starts a check by hand too, and a good answer clears the line.
+    *src.fail_check.lock().unwrap() = false;
+    store(app).invoke_command("check-updates-menu".into(), "".into());
+    assert_eq!(src.calls().len(), 3, "the second click ran a check");
+    assert!(!store(app).get_update_check_failed());
+}
+
+#[test]
+fn an_automatic_check_that_fails_stays_silent() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-check-failed-auto"), &src);
+    let app = &ui.app;
+    // The updater's own schedule starts checks without a click (`begin`, not `begin_by_hand`).
+    crate::ui::settings::report_update_event(
+        app,
+        crate::updater::Event::Checked(Err("timed out".into())),
+    );
+    assert!(!store(app).get_update_check_failed());
+    assert!(!store(app).get_update_checking());
+    assert_eq!(update_chips(app), 0);
+}
+
+#[test]
 fn a_failed_apply_shows_update_failed() {
     let src = Arc::new(FakeSource::with_latest("999.1.0"));
     *src.fail_apply.lock().unwrap() = true;

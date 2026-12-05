@@ -148,7 +148,15 @@ pub(super) fn push_update(w: &AppWindow, c: &mut Ctl) {
     let g = w.global::<SettingsStore>();
     g.set_update_checking(c.updater.busy());
     g.set_update_ready(c.updater.ready().is_some());
-    g.set_update_status(s(update_line(&c.updater.phase)));
+    // A check the user started that failed or timed out says so (translated in the page, not here);
+    // an automatic one shows nothing.
+    let failed = c.updater.check_failed_by_hand();
+    g.set_update_check_failed(failed);
+    g.set_update_status(s(if failed {
+        String::new()
+    } else {
+        update_line(&c.updater.phase)
+    }));
     push_update_chip(w, c);
 }
 
@@ -189,8 +197,9 @@ fn push_update_chip(w: &AppWindow, c: &mut Ctl) {
             }
         }
         Phase::Failed => {
-            // A failed check shows nothing: only an update that got as far as a download (or the
-            // apply step, `restart_to_update`) did, and that is what `update_dl_since` records.
+            // A failed check shows nothing in the top bar (About says so when the user started
+            // it): only an update that got as far as a download (or the apply step,
+            // `restart_to_update`) shows, and that is what `update_dl_since` records.
             let attempted = c.update_dl_since.take().is_some();
             g.set_update_progress(-1);
             if attempted && !std::mem::replace(&mut c.update_failed_shown, true) {
@@ -247,7 +256,7 @@ pub(super) fn install_self_update(w: &AppWindow, c: &mut Ctl) {
                 let mut c = shared.borrow_mut();
                 let (auto, paused) = (c.local.general.auto_update, c.env.crash_loop.paused);
                 if c.updater.due(Instant::now(), auto, paused) {
-                    start_update(&w, &mut c, None);
+                    start_update(&w, &mut c, None, false);
                 }
             },
         );
@@ -257,20 +266,28 @@ pub(super) fn install_self_update(w: &AppWindow, c: &mut Ctl) {
 }
 
 /// Checks for an update and downloads it (or, with `back_to`, downloads that older version).
-/// Runs on a thread; inline in tests.
-pub(super) fn start_update(w: &AppWindow, c: &mut Ctl, back_to: Option<String>) {
+/// `by_hand`: the user asked for the check, so About says when it fails; an automatic one fails
+/// silently. Runs on a thread; inline in tests.
+pub(super) fn start_update(w: &AppWindow, c: &mut Ctl, back_to: Option<String>, by_hand: bool) {
     let Some(src) = c.env.hooks.updates.clone() else {
         return;
     };
-    if !c.updater.begin(Instant::now()) {
+    let now = Instant::now();
+    let begun = if by_hand {
+        c.updater.begin_by_hand(now)
+    } else {
+        c.updater.begin(now)
+    };
+    if !begun {
         push_update(w, c);
         return;
     }
+    let generation = c.updater.generation();
     push_update(w, c);
     let beta = c.local.general.beta_updates;
     let run = move |send: &dyn Fn(Event)| match &back_to {
         Some(v) => updater::run_rollback(src.as_ref(), v, send),
-        None => updater::run_cycle(src.as_ref(), beta, send),
+        None => updater::run_cycle(src.clone(), beta, send),
     };
     if c.env.background {
         let weak = w.as_weak();
@@ -278,7 +295,7 @@ pub(super) fn start_update(w: &AppWindow, c: &mut Ctl, back_to: Option<String>) 
             run(&|e: Event| {
                 let _ = weak.upgrade_in_event_loop(move |w| {
                     if let Some(shared) = ctl() {
-                        update_event(&w, &mut shared.borrow_mut(), e);
+                        update_event_for(&w, &mut shared.borrow_mut(), generation, e);
                     }
                 });
             })
@@ -287,15 +304,23 @@ pub(super) fn start_update(w: &AppWindow, c: &mut Ctl, back_to: Option<String>) 
         let events = RefCell::new(vec![]);
         run(&|e: Event| events.borrow_mut().push(e));
         for e in events.into_inner() {
-            update_event(w, c, e);
+            update_event_for(w, c, generation, e);
         }
     }
 }
 
-/// One step of an update reported back on the UI thread.
+/// One step of the current update run reported back on the UI thread.
 pub(super) fn update_event(w: &AppWindow, c: &mut Ctl, e: Event) {
+    let generation = c.updater.generation();
+    update_event_for(w, c, generation, e);
+}
+
+/// One step of update run `generation`; a step of an earlier run is dropped.
+fn update_event_for(w: &AppWindow, c: &mut Ctl, generation: u64, e: Event) {
     let was_ready = c.updater.ready().is_some();
-    c.updater.event(e);
+    if !c.updater.event_for(generation, e) {
+        return;
+    }
     if !was_ready && c.updater.ready().is_some_and(|f| f.downgrade) {
         // The user asked to go back: install the older version now.
         restart_to_update(w, c);

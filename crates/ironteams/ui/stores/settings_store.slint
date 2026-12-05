@@ -448,6 +448,9 @@ export global SettingsStore {
     in-out property <bool> update-checking: false;
     in-out property <bool> update-available: false;
     in-out property <string> update-status;
+    // A check the user started failed or timed out: About shows a translated line instead of
+    // `update-status` (an automatic check that fails stays silent).
+    in-out property <bool> update-check-failed: false;
     // Self-updates, for copies Velopack installed (`self-update`); others keep the opt-in check.
     in-out property <bool> self-update: false;
     in-out property <bool> beta-updates: false;

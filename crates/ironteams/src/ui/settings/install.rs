@@ -130,7 +130,7 @@ pub fn install(
                 }
             }
             BannerAction::GoBack(version) => {
-                start_update(&w, &mut banner_shared.borrow_mut(), Some(version))
+                start_update(&w, &mut banner_shared.borrow_mut(), Some(version), false)
             }
             BannerAction::DownloadFfmpeg => {
                 // The banner shows the progress from here on.

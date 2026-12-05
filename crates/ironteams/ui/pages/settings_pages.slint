@@ -1993,7 +1993,7 @@ export component AboutPage inherits SettingsSections {
             toggled(on) => { SettingsStore.command("beta-updates", on ? "1" : "0"); }
         }
         SettingsButtonRow {
-            description: SettingsStore.update-status;
+            description: SettingsStore.update-check-failed ? @tr("Couldn't check for updates. Try again later.") : SettingsStore.update-status;
             button-label: @tr("Check now");
             button-enabled: !SettingsStore.update-checking && !SettingsStore.update-ready;
             clicked => { SettingsStore.command("check-now", ""); }
