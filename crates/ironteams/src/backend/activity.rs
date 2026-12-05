@@ -420,6 +420,11 @@ impl Engine {
     /// Loads the newest feed items.
     /// The feed's read position comes with it, so items read in another client stop counting.
     pub(super) async fn activity_refresh(self: &Arc<Self>) -> anyhow::Result<()> {
+        // Teams free's Activity page says "coming soon": its feed is not read (the read position
+        // answered 404 "Conversation was not found").
+        if self.client.is_personal() {
+            return Ok(());
+        }
         let fetched = self.client.activity(FEED_PAGE).await?;
         let horizon = self.client.activity_read_horizon().await;
         let newest_item_ms = fetched.iter().map(|i| i.timestamp_ms).max().unwrap_or(0);

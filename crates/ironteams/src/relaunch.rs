@@ -201,7 +201,26 @@ pub fn open_window(account: &str) -> io::Result<()> {
     };
     let mut cmd = command(std::env::var_os("APPIMAGE"), exe, &request, bundle);
     cmd.stdin(Stdio::null());
-    cmd.spawn().map(drop)
+    let child = cmd.spawn()?;
+    // This process goes on, so it is the one that collects the window's exit.
+    drop(reap(child, account));
+    Ok(())
+}
+
+/// Waits for `child` on a thread of its own, so a window that was closed does not stay as a
+/// zombie (`<defunct>`, parented to this process) until this one exits. On Windows the wait
+/// closes the process handle. The thread ends with the child; the handle lets a test wait for
+/// it (`None` when the system gave no thread).
+fn reap(mut child: std::process::Child, account: &str) -> Option<std::thread::JoinHandle<()>> {
+    let pid = child.id();
+    let account = account.to_owned();
+    let spawned = std::thread::Builder::new()
+        .name("reap-window".into())
+        .spawn(move || match child.wait() {
+            Ok(status) => tracing::info!(pid, account = %account, %status, "window: process ended"),
+            Err(e) => tracing::warn!(pid, account = %account, error = %e, "window: wait failed"),
+        });
+    spawned.ok()
 }
 
 /// [`run_if_requested`] with the request and the spawner given, so tests need no process.
@@ -423,9 +442,23 @@ fn apply_window_arg(paths: &session::Paths, arg: &AccountArg) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::instance::{self, Acquired};
     use std::cell::RefCell;
     use std::time::Duration;
+
+    /// A window that ends is collected by its waiter: the pid is gone, no `<defunct>` entry.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reap_collects_an_exited_child() {
+        let child = Command::new("sh").args(["-c", "exit 0"]).spawn().unwrap();
+        let pid = child.id();
+        reap(child, "x").unwrap().join().unwrap();
+        assert!(
+            !Path::new(&format!("/proc/{pid}")).exists(),
+            "the child was left as a zombie"
+        );
+    }
 
     fn args_of(c: &Command) -> Vec<String> {
         c.get_args()

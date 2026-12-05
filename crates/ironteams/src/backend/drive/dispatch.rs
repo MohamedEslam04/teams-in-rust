@@ -38,6 +38,8 @@ impl Engine {
     pub(in super::super) async fn drive_cmd(self: &Arc<Self>, cmd: DriveCmd) -> anyhow::Result<()> {
         use DriveCmd::*;
         match cmd {
+            // Teams free's OneDrive page says "coming soon": Graph is a work-only service there.
+            Enter if self.client.is_personal() => {}
             Enter => {
                 let first = !std::mem::replace(&mut self.drive.lock().unwrap().entered, true);
                 if first {
