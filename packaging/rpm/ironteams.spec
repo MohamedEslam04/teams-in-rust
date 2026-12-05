@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.10
+Version:        0.2.11
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -122,6 +122,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Sat Dec 05 2026 IronTeams contributors - 0.2.11-1
+- 0.2.11: a channel's Workflows menu lists that channel's workflows again; copying a webhook link, renaming and deleting a workflow now say on the Workflows screen what happened, a delete shows it is working, and failures read in plain words
+
 * Sat Dec 05 2026 IronTeams contributors - 0.2.10-1
 - 0.2.10: fixes 0.2.9 freezing at the first sync of a work account (and of a Teams free account): channels show their team picture again, group chats their members' photos, and new messages and the chat list update again
 
