@@ -610,6 +610,31 @@ mod tests {
         assert_eq!(r.label(), "? ?");
     }
 
+    #[test]
+    fn a_flow_webhook_link_is_never_logged_with_its_signature_or_query() {
+        // The Power Automate API call that returns the link, and the link itself (a host that
+        // is not a service host: its path is not logged either).
+        let api = "https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple/environments/Default-0123456789abcdef/flows/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0/triggers/manual/listCallbackUrl?api-version=2016-11-01&sig=TOPSECRETSIG123";
+        let link = "https://prod-00.westus.logic.azure.com:443/workflows/0123456789abcdef/triggers/manual/paths/invoke?api-version=2016-06-01&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=TOPSECRETSIG123";
+        for url in [api, link] {
+            let r = Req::begin_str(&reqwest::Method::POST, url, 1);
+            let label = r.label();
+            assert!(
+                !label.contains("TOPSECRETSIG123")
+                    && !label.contains("sig")
+                    && !label.contains('?'),
+                "{label}"
+            );
+        }
+        let r = Req::begin_str(&reqwest::Method::POST, api, 1);
+        assert_eq!(
+            r.label(),
+            "api.flow.microsoft.com /providers/Microsoft.ProcessSimple/environments/..abcdef/flows/..d8e9f0/triggers/manual/listCallbackUrl"
+        );
+        let r = Req::begin_str(&reqwest::Method::POST, link, 1);
+        assert_eq!(r.label(), "prod-00.westus.logic.azure.com /<external>");
+    }
+
     #[tokio::test]
     async fn a_refused_connection_is_a_connect_error_without_the_address() {
         crate::client::install_crypto_provider();

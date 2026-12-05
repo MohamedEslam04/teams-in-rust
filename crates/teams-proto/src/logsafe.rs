@@ -14,6 +14,30 @@ pub fn url(url: &str) -> String {
     url[..end].to_owned()
 }
 
+/// Query keys whose value is a secret: a pre-signed link's signature (`sig`, the whole protection
+/// of a Power Automate webhook link or a SAS link) and the tokens.
+const SECRET_KEYS: [&str; 6] = ["sig", "signature", "token", "access_token", "code", "key"];
+
+/// `url` with the value of every secret query key ([`SECRET_KEYS`]) replaced by `<hidden>` and
+/// the fragment dropped; the rest of the query (`api-version`, `$top`) stays, so a logged request
+/// is still readable.
+pub fn redact_query(url: &str) -> String {
+    let url = url.split('#').next().unwrap_or_default();
+    let Some((head, query)) = url.split_once('?') else {
+        return url.to_owned();
+    };
+    let pairs: Vec<String> = query
+        .split('&')
+        .map(|pair| match pair.split_once('=') {
+            Some((k, _)) if SECRET_KEYS.contains(&k.to_ascii_lowercase().as_str()) => {
+                format!("{k}=<hidden>")
+            }
+            _ => pair.to_owned(),
+        })
+        .collect();
+    format!("{head}?{}", pairs.join("&"))
+}
+
 /// The path of a request for the log: words of the API (`conversations`, `messages`, `v1`,
 /// `beta`: a fixed list, see [`API_WORDS`]) stay, every other segment (an id, a conversation id,
 /// a file or folder name, a site, a user, even one of letters only) becomes
@@ -141,6 +165,7 @@ static API_WORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     usersettings notificationsettings channelsettings teamsettings sendat scheduled
     translate translation transcripts transcript recordings recording recap recaps
     receipts engage workflows flows environments providers agents entity entities
+    triggers manual listcallbackurl microsoft.processsimple
     userlanguageaccountsettings supportedtimezones languages
     releases latest download assets repos
     meetup-join meet
@@ -295,6 +320,19 @@ mod tests {
             url("https://a.example/p#only-fragment"),
             "https://a.example/p"
         );
+    }
+
+    #[test]
+    fn redact_query_hides_the_signature_and_keeps_the_rest() {
+        assert_eq!(
+            redact_query(
+                "https://a.example/x/invoke?api-version=2016-11-01&sp=%2Ftriggers&SIG=Zk3_secret&sv=1.0"
+            ),
+            "https://a.example/x/invoke?api-version=2016-11-01&sp=%2Ftriggers&SIG=<hidden>&sv=1.0"
+        );
+        assert_eq!(redact_query("https://a.example/x"), "https://a.example/x");
+        let cut = redact_query("https://a.example/x?sig=abc#sig=def");
+        assert!(!cut.contains("abc") && !cut.contains("def"), "{cut}");
     }
 
     #[test]

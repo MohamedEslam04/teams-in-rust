@@ -7,12 +7,18 @@
 //! (`POST …/flows/{flow}/triggers/manual/run`) is the request the maker portal's "Run" button is
 //! known to send, and the trigger name `manual` is the default of "Manually trigger a flow".
 //! None of them was sent against a real account.
+//!
+//! Also here: Delete and Rename (`DELETE` and `PATCH …/flows/{flow}`), the channel filter of the
+//! list (`operations/any(… teams.groupId … teams.channelId …)`, which the Teams web client sends;
+//! UNVERIFIED on this API version, so the answer is checked in the app too, see
+//! [`channel_flow_ids`]) and the webhook link of a webhook flow ([`WebhookLink`], a secret).
 
 use crate::broker::Audience;
-use crate::client::Client;
+use crate::client::{Client, RawBody};
 use crate::endpoints::Endpoint;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::graph::{Write, ms_of, str_of, values};
+use crate::logsafe;
 use reqwest::Method;
 use serde_json::Value;
 
@@ -39,11 +45,70 @@ pub struct Flow {
     /// The trigger kind (`Button`, `TeamsWebhook`, …) or its type (`Recurrence`, …).
     pub trigger: Option<String>,
     pub action_count: usize,
+    /// The channels the flow posts to, read from its definition. Empty when the answer did not
+    /// carry the definition (only a list asked with `$expand=definition` does).
+    pub targets: Vec<FlowTarget>,
+}
+
+/// A team (its group id) and one of its channels (the thread id) that a flow's Teams action
+/// posts to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlowTarget {
+    pub group_id: String,
+    pub channel_id: String,
 }
 
 impl Flow {
     pub fn is_on(&self) -> bool {
         self.state == "Started"
+    }
+
+    /// A flow that starts when something calls its link: the Teams webhook templates
+    /// (`TeamsWebhook`, `TeamsWebhookV2`) and "When an HTTP request is received" (`Http`).
+    pub fn is_webhook(&self) -> bool {
+        self.trigger
+            .as_deref()
+            .is_some_and(|k| k.starts_with("TeamsWebhook") || k == "Http")
+    }
+
+    /// Whether the flow's definition has an action that posts to this channel.
+    pub fn posts_to(&self, group_id: &str, channel_id: &str) -> bool {
+        self.targets.iter().any(|t| {
+            t.group_id.eq_ignore_ascii_case(group_id)
+                && t.channel_id.eq_ignore_ascii_case(channel_id)
+        })
+    }
+}
+
+/// The channels a flow definition posts to: every object that names a team and a channel the way
+/// the Teams connector's post actions do (`body/recipient/groupId` and `body/recipient/channelId`
+/// parameters, or a `body/recipient` object with `groupId` and `channelId`), at any depth.
+fn collect_targets(v: &Value, out: &mut Vec<FlowTarget>) {
+    match v {
+        Value::Object(m) => {
+            let pair = |g: Option<&Value>, c: Option<&Value>| {
+                Some(FlowTarget {
+                    group_id: g?.as_str()?.to_owned(),
+                    channel_id: c?.as_str()?.to_owned(),
+                })
+            };
+            let found = pair(
+                m.get("body/recipient/groupId"),
+                m.get("body/recipient/channelId"),
+            )
+            .or_else(|| {
+                let r = m.get("body/recipient")?;
+                pair(r.get("groupId"), r.get("channelId"))
+            });
+            if let Some(t) = found
+                && !out.contains(&t)
+            {
+                out.push(t);
+            }
+            m.values().for_each(|c| collect_targets(c, out));
+        }
+        Value::Array(a) => a.iter().for_each(|c| collect_targets(c, out)),
+        _ => {}
     }
 }
 
@@ -91,6 +156,11 @@ pub fn parse_flows(v: &Value) -> Vec<Flow> {
                 modified_ms: ms_of(p, "lastModifiedTime"),
                 trigger,
                 action_count: summary["actions"].as_array().map_or(0, Vec::len),
+                targets: {
+                    let mut t = Vec::new();
+                    collect_targets(&p["definition"], &mut t);
+                    t
+                },
             })
         })
         .collect()
@@ -122,12 +192,16 @@ fn url(path: &[&str], extra: &str) -> String {
     u.into()
 }
 
-fn flow_write(env: &str, flow: &str, tail: &[&str], body: Option<Value>) -> Write {
+fn flow_call(method: Method, env: &str, flow: &str, tail: &[&str], body: Option<Value>) -> Write {
     let mut path = vec!["environments", env, "flows", flow];
     path.extend(tail);
-    let mut w = Write::graph(Method::POST, url(&path, ""), body);
+    let mut w = Write::graph(method, url(&path, ""), body);
     w.audience = Audience::Flow;
     w
+}
+
+fn flow_write(env: &str, flow: &str, tail: &[&str], body: Option<Value>) -> Write {
+    flow_call(Method::POST, env, flow, tail, body)
 }
 
 /// Turns a flow on: `POST …/flows/{flow}/start`. UNVERIFIED, never sent live.
@@ -151,6 +225,103 @@ pub fn run_request(env: &str, flow: &str) -> Write {
     )
 }
 
+/// Deletes a flow: `DELETE …/flows/{flow}` (what the Workflows app's Delete sends). UNVERIFIED
+/// from this client id.
+pub fn delete_request(env: &str, flow: &str) -> Write {
+    flow_call(Method::DELETE, env, flow, &[], None)
+}
+
+/// Renames a flow: `PATCH …/flows/{flow}` with `{"properties": {"displayName": …}}` (the
+/// Workflows app's updateFlow). UNVERIFIED from this client id.
+pub fn rename_request(env: &str, flow: &str, name: &str) -> Write {
+    flow_call(
+        Method::PATCH,
+        env,
+        flow,
+        &[],
+        Some(serde_json::json!({"properties": {"displayName": name}})),
+    )
+}
+
+/// Asks for a webhook flow's link: `POST …/flows/{flow}/triggers/manual/listCallbackUrl`. The
+/// request carries nothing secret; its ANSWER does (see [`WebhookLink`]).
+pub fn callback_url_request(env: &str, flow: &str) -> Write {
+    flow_write(env, flow, &["triggers", "manual", "listCallbackUrl"], None)
+}
+
+/// The link that starts a webhook flow. Whoever holds it can start the flow (its `sig` is the
+/// whole protection), so it is a secret like a token: copy it to the clipboard and drop it. It
+/// has no `Display`, its `Debug` hides it, and nothing here logs it or keeps it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WebhookLink(String);
+
+impl std::fmt::Debug for WebhookLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WebhookLink(<hidden>)")
+    }
+}
+
+impl WebhookLink {
+    /// The link from the `listCallbackUrl` answer: `response.value`, or `value`. Only an https
+    /// link counts.
+    pub fn from_answer(v: &Value) -> Option<WebhookLink> {
+        let link = v["response"]["value"]
+            .as_str()
+            .or_else(|| v["value"].as_str())?;
+        link.starts_with("https://")
+            .then(|| WebhookLink(link.to_owned()))
+    }
+
+    /// Wraps a link (the demo and the tests use this).
+    pub fn new(link: &str) -> WebhookLink {
+        WebhookLink(link.to_owned())
+    }
+
+    /// The whole link, for the clipboard and nothing else.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+/// The OData filter of the flows that act in a channel, as the Teams web client sends it.
+fn channel_filter(group_id: &str, channel_id: &str) -> String {
+    let q = |s: &str| s.replace('\'', "''");
+    format!(
+        "&$filter=operations/any(operation: operation/teams.groupId eq '{}' and operation/teams.channelId eq '{}')&$expand=definition",
+        q(group_id),
+        q(channel_id)
+    )
+}
+
+/// The ids of the flows that post to a channel, from two answers: `all` (the user's whole list)
+/// and `scoped` (the list asked with the channel filter and the definitions).
+///
+/// - An empty `scoped` means no flow posts there.
+/// - A flow in `scoped` that carries its definition is judged by it, whether or not the server
+///   honoured the filter.
+/// - With no definitions in the answer, a `scoped` shorter than `all` means the server filtered.
+/// - Otherwise nothing can be said: `None`, and the caller shows every flow.
+pub fn channel_flow_ids(
+    all: &[Flow],
+    scoped: &[Flow],
+    group_id: &str,
+    channel_id: &str,
+) -> Option<Vec<String>> {
+    if scoped.is_empty() {
+        return Some(Vec::new());
+    }
+    if scoped.iter().any(|f| !f.targets.is_empty()) {
+        return Some(
+            scoped
+                .iter()
+                .filter(|f| f.posts_to(group_id, channel_id))
+                .map(|f| f.id.clone())
+                .collect(),
+        );
+    }
+    (scoped.len() < all.len()).then(|| scoped.iter().map(|f| f.id.clone()).collect())
+}
+
 impl Client {
     async fn flow_get(&self, endpoint: Endpoint, url: &str) -> Result<Value> {
         self.json_as(endpoint, &Audience::Flow, Method::GET, url, None)
@@ -167,8 +338,29 @@ impl Client {
 
     /// The flows the user owns or has access to in `environment`.
     pub async fn flows(&self, environment: &str) -> Result<Vec<Flow>> {
+        self.flows_from(url(&["environments", environment, "flows"], ""))
+            .await
+    }
+
+    /// The flows asked with the channel filter and their definitions (`targets` filled). Whether
+    /// this API version honours the filter is unverified: judge the answer with
+    /// [`channel_flow_ids`].
+    pub async fn flows_in_channel(
+        &self,
+        environment: &str,
+        group_id: &str,
+        channel_id: &str,
+    ) -> Result<Vec<Flow>> {
+        let u = url(
+            &["environments", environment, "flows"],
+            &channel_filter(group_id, channel_id),
+        );
+        self.flows_from(u).await
+    }
+
+    async fn flows_from(&self, first: String) -> Result<Vec<Flow>> {
         let mut out = Vec::new();
-        let mut next = Some(url(&["environments", environment, "flows"], ""));
+        let mut next = Some(first);
         for _ in 0..10 {
             let Some(u) = next.take() else { break };
             let v = self.flow_get(Endpoint::FlowList, &u).await?;
@@ -176,6 +368,23 @@ impl Client {
             next = str_of(&v, "nextLink");
         }
         Ok(out)
+    }
+
+    /// A webhook flow's link. The answer is read here and never goes through `json_as` (the
+    /// drift observer) or any log; a failure says only the status.
+    pub async fn flow_callback_url(&self, environment: &str, flow_id: &str) -> Result<WebhookLink> {
+        let w = callback_url_request(environment, flow_id);
+        let r = self
+            .request_raw_as(&w.audience, w.method.clone(), &w.url, RawBody::None, &[])
+            .await?;
+        let text = String::from_utf8_lossy(&r.body);
+        let label = Endpoint::FlowListCallbackUrl.label();
+        if !(200..300).contains(&r.status) {
+            return Err(Error::status(label, r.status, &logsafe::text(&text)));
+        }
+        let answer: Value = serde_json::from_str(&text)?;
+        WebhookLink::from_answer(&answer)
+            .ok_or_else(|| Error::status(label, r.status, "the answer has no link"))
     }
 
     /// The newest `top` runs of a flow, newest first.
@@ -262,6 +471,177 @@ mod tests {
         assert_eq!(
             run.body,
             crate::graph::WriteBody::Json(serde_json::json!({"inputs": {}}))
+        );
+    }
+
+    const LINK: &str = "https://prod-00.westus.logic.azure.com:443/workflows/w1/triggers/manual/paths/invoke?api-version=2016-06-01&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=TOPSECRETSIG123";
+
+    #[test]
+    fn delete_rename_and_the_link_request_use_the_flow_audience() {
+        let del = delete_request("Default-1", "f 1");
+        assert_eq!(del.method, Method::DELETE);
+        assert_eq!(del.audience, Audience::Flow);
+        assert_eq!(
+            del.describe(),
+            "DELETE https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple/environments/Default-1/flows/f%201?api-version=2016-11-01"
+        );
+        let ren = rename_request("e", "f", "Alerts \"A\"");
+        assert_eq!(ren.method, Method::PATCH);
+        assert_eq!(
+            ren.body,
+            crate::graph::WriteBody::Json(
+                serde_json::json!({"properties": {"displayName": "Alerts \"A\""}})
+            )
+        );
+        let link = callback_url_request("e", "f");
+        assert_eq!(link.method, Method::POST);
+        assert_eq!(
+            link.url,
+            "https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple/environments/e/flows/f/triggers/manual/listCallbackUrl?api-version=2016-11-01"
+        );
+        assert_eq!(link.body, crate::graph::WriteBody::None);
+    }
+
+    #[test]
+    fn a_webhook_link_is_read_from_the_answer_and_never_shown() {
+        let answer = json!({"response": {"value": LINK, "method": "POST",
+            "queries": {"sig": "TOPSECRETSIG123"}}});
+        let l = WebhookLink::from_answer(&answer).expect("link");
+        assert_eq!(l.expose(), LINK);
+        assert_eq!(
+            WebhookLink::from_answer(&json!({"value": LINK})),
+            Some(l.clone())
+        );
+        assert_eq!(format!("{l:?}"), "WebhookLink(<hidden>)");
+        assert!(!format!("{l:?}").contains("SECRET"));
+        // Not a link, or not https: nothing to copy.
+        assert_eq!(WebhookLink::from_answer(&json!({"response": {}})), None);
+        assert_eq!(
+            WebhookLink::from_answer(&json!({"value": "http://x.example/?sig=1"})),
+            None
+        );
+    }
+
+    #[test]
+    fn a_callback_link_is_never_in_a_log_line() {
+        // The request line (the app's `app write` log) and the reqlog label carry no signature.
+        let w = callback_url_request("Default-1", "flow-1");
+        assert!(!w.describe().contains("sig"));
+        // A write that did carry one (a pre-signed URL) is logged without it.
+        let mut signed = w.clone();
+        signed.url = LINK.to_owned();
+        let line = signed.describe();
+        assert!(!line.contains("TOPSECRETSIG123"), "{line}");
+        assert!(line.contains("sig=<hidden>") && line.contains("api-version=2016-06-01"));
+        // A server's error text that repeats the link is masked and cut by `logsafe::text`.
+        let said = logsafe::text(&format!("HTTP 400 for {LINK} please retry"));
+        assert!(
+            !said.contains("TOPSECRETSIG123") && !said.contains("sig="),
+            "{said}"
+        );
+        // The Debug text of an error never holds the link, and neither does the link's own.
+        assert!(!format!("{:?}", WebhookLink::new(LINK)).contains("TOPSECRETSIG123"));
+    }
+
+    #[test]
+    fn a_definition_names_the_channels_the_flow_posts_to() {
+        let flows = parse_flows(&json!({"value":[
+            {"name":"w1","properties":{"displayName":"Webhook","state":"Started",
+              "definitionSummary":{"triggers":[{"type":"Request","kind":"TeamsWebhookV2"}],"actions":[{}]},
+              "definition":{"actions":{"Post_card":{"type":"OpenApiConnection","inputs":{"parameters":{
+                  "poster":"Flow bot","location":"Channel",
+                  "body/recipient/groupId":"G-1","body/recipient/channelId":"19:chan@thread.tacv2"}}}}}}},
+            {"name":"w2","properties":{"displayName":"Nested","state":"Started",
+              "definitionSummary":{"triggers":[{"type":"Recurrence"}],"actions":[]},
+              "definition":{"actions":{"If":{"actions":{"Post":{"inputs":{"parameters":{
+                  "body/recipient":{"groupId":"g-2","channelId":"19:other@thread.tacv2"}}}}}}}}}},
+            {"name":"w3","properties":{"displayName":"No definition","state":"Stopped"}}]}));
+        assert!(
+            flows[0].posts_to("g-1", "19:CHAN@thread.tacv2"),
+            "case does not matter"
+        );
+        assert!(!flows[0].posts_to("g-1", "19:other@thread.tacv2"));
+        assert!(flows[1].posts_to("G-2", "19:other@thread.tacv2"));
+        assert!(flows[2].targets.is_empty() && !flows[2].posts_to("g-1", "x"));
+        assert!(flows[0].is_webhook() && !flows[1].is_webhook());
+    }
+
+    #[test]
+    fn webhook_triggers_are_the_teams_webhook_kinds_and_http() {
+        let f = |trigger: &str| Flow {
+            id: "f".into(),
+            display_name: String::new(),
+            state: "Started".into(),
+            created_ms: None,
+            modified_ms: None,
+            trigger: Some(trigger.into()),
+            action_count: 0,
+            targets: Vec::new(),
+        };
+        for kind in ["TeamsWebhook", "TeamsWebhookV2", "Http"] {
+            assert!(f(kind).is_webhook(), "{kind}");
+        }
+        for kind in [
+            "Button",
+            "Request",
+            "Recurrence",
+            "OpenApiConnectionWebhook",
+        ] {
+            assert!(!f(kind).is_webhook(), "{kind}");
+        }
+    }
+
+    fn bare(id: &str, targets: Vec<FlowTarget>) -> Flow {
+        Flow {
+            id: id.into(),
+            display_name: id.into(),
+            state: "Started".into(),
+            created_ms: None,
+            modified_ms: None,
+            trigger: None,
+            action_count: 0,
+            targets,
+        }
+    }
+
+    fn to(g: &str, c: &str) -> Vec<FlowTarget> {
+        vec![FlowTarget {
+            group_id: g.into(),
+            channel_id: c.into(),
+        }]
+    }
+
+    #[test]
+    fn the_channel_filter_is_judged_by_the_definitions_then_by_the_count() {
+        let all = [bare("a", vec![]), bare("b", vec![]), bare("c", vec![])];
+        // The server ignored the filter but sent the definitions: the app filters.
+        let scoped = [
+            bare("a", to("g", "c1")),
+            bare("b", to("g", "c2")),
+            bare("c", vec![]),
+        ];
+        assert_eq!(
+            channel_flow_ids(&all, &scoped, "g", "c1"),
+            Some(vec!["a".to_owned()])
+        );
+        // No definitions, but fewer flows than the whole list: the server filtered.
+        let scoped = [bare("b", vec![])];
+        assert_eq!(
+            channel_flow_ids(&all, &scoped, "g", "c1"),
+            Some(vec!["b".to_owned()])
+        );
+        // Nothing posts there.
+        assert_eq!(channel_flow_ids(&all, &[], "g", "c1"), Some(vec![]));
+        // No definitions and as many flows as the list: it cannot be told.
+        assert_eq!(channel_flow_ids(&all, &all, "g", "c1"), None);
+    }
+
+    #[test]
+    fn the_channel_filter_is_the_odata_filter_of_the_teams_client() {
+        let f = channel_filter("G-1", "19:o'brien@thread.tacv2");
+        assert_eq!(
+            f,
+            "&$filter=operations/any(operation: operation/teams.groupId eq 'G-1' and operation/teams.channelId eq '19:o''brien@thread.tacv2')&$expand=definition"
         );
     }
 
