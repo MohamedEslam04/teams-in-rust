@@ -465,7 +465,7 @@ impl Engine {
         self.ui.open_view(view.to_owned());
         match view {
             "planner" => self.tasks_enter().await?,
-            "workflows" => self.flows_enter().await?,
+            "workflows" => self.flows_enter_all().await?,
             "onenote" => self.notes_enter().await?,
             "lists" => self.lists_enter().await?,
             "recaps" => self.recaps_enter().await?,

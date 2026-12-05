@@ -1,5 +1,7 @@
-// Workflows: your flows and the run history of the selected one, with Run (a manual flow) and
-// Turn on or off for the selected flow.
+// Workflows: your flows and the run history of the selected one, with Run (a manual flow),
+// Turn on or off, Copy webhook link (a webhook flow), Rename and Delete for the selected flow.
+// Opened from a channel's More menu, the list shows that channel's flows first, with a button to
+// show all of them. A control that does not apply is not drawn.
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
 import { IconButton } from "../atoms/widgets.slint";
@@ -60,6 +62,24 @@ export component FlowsView inherits Rectangle {
                         IconButton { y: 12px; icon: @image-url("../icons/sync.svg"); tooltip: "Refresh flows"; clicked => { FlowsStore.command("flows-refresh", ""); } }
                     }
                 }
+                if FlowsStore.scope-name != "": Rectangle {
+                    height: 44px;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 8px;
+                        spacing: 8px;
+                        Text {
+                            text: FlowsStore.scope-mode == "all" ? @tr("All workflows") : @tr("In {}", FlowsStore.scope-name);
+                            color: Theme.fg-muted;
+                            font-size: 12px * Theme.font-scale;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if FlowsStore.scope-mode == "here": Button { variant: ButtonVariant.kit; y: 8px; label: @tr("Show all workflows"); clicked => { FlowsStore.command("flows-scope", "all"); } }
+                        if FlowsStore.scope-mode == "all": Button { variant: ButtonVariant.kit; y: 8px; label: @tr("Only this channel"); clicked => { FlowsStore.command("flows-scope", "here"); } }
+                    }
+                }
                 ScrollView {
                     vertical-stretch: 1;
                     VerticalLayout {
@@ -91,8 +111,20 @@ export component FlowsView inherits Rectangle {
                         overflow: elide;
                         horizontal-stretch: 1;
                     }
-                    Button { variant: ButtonVariant.kit; y: 12px; label: "Run"; primary: true; enabled: FlowsStore.can-run; clicked => { FlowsStore.command("flow-run", FlowsStore.selected-id); } }
-                    Button { variant: ButtonVariant.kit; y: 12px; label: FlowsStore.selected-on ? "Turn off" : "Turn on"; enabled: FlowsStore.can-toggle; clicked => { FlowsStore.command("flow-toggle", FlowsStore.selected-id); } }
+                    if FlowsStore.can-run: Button { variant: ButtonVariant.kit; y: 12px; label: "Run"; primary: true; clicked => { FlowsStore.command("flow-run", FlowsStore.selected-id); } }
+                    if FlowsStore.can-toggle: Button { variant: ButtonVariant.kit; y: 12px; label: FlowsStore.selected-on ? "Turn off" : "Turn on"; clicked => { FlowsStore.command("flow-toggle", FlowsStore.selected-id); } }
+                }
+            }
+            if FlowsStore.selected-id != "": Rectangle {
+                height: 44px;
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 16px;
+                    spacing: 8px;
+                    alignment: start;
+                    if FlowsStore.can-copy-link: Button { variant: ButtonVariant.kit; y: 6px; label: @tr("Copy webhook link"); clicked => { FlowsStore.command("flow-copy-link", FlowsStore.selected-id); } }
+                    Button { variant: ButtonVariant.kit; y: 6px; label: @tr("Rename flow"); clicked => { FlowsStore.command("flow-rename", FlowsStore.selected-id); } }
+                    Button { variant: ButtonVariant.kit; y: 6px; danger: true; label: @tr("Delete flow"); clicked => { FlowsStore.command("flow-delete", FlowsStore.selected-id); } }
                 }
             }
             KitNote { text: "Run starts a flow with a button trigger once. Turn on or off changes whether a flow runs on its trigger. Building flows is done in Power Automate."; text-size: 12px; }

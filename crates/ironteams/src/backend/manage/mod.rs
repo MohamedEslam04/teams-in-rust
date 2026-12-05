@@ -438,6 +438,18 @@ impl Engine {
         })
     }
 
+    /// The team's group id and `Team › Channel` of a channel of the list, for the channel's
+    /// Workflows (a flow names its channel by group id and channel id). `None` when the list does
+    /// not know the channel or its team has no group id.
+    pub(crate) fn channel_flow_scope(&self, channel_id: &str) -> Option<(String, String)> {
+        self.manage_state(|s| {
+            s.page
+                .channel(channel_id)
+                .filter(|(t, _)| !t.group_id.is_empty())
+                .map(|(t, c)| (t.group_id.clone(), format!("{} › {}", t.name, c.name)))
+        })
+    }
+
     /// A channel was shown or hidden from the chat list's Teams view: the page follows, so the
     /// two views of the team list agree on which channels are hidden.
     pub(super) fn manage_note_channel_shown(&self, id: &str, shown: bool) {

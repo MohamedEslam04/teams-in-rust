@@ -156,7 +156,7 @@ export component ChannelHeaderItems inherits VerticalLayout {
             if c.id == root.channel: MenuItem { c: root.c; variant: MenuItemVariant.parity; label: @tr("Get email address"); clicked => { root.done(); TeamsActions.open-dialog("email", t.id, c.id); } }
         }
     }
-    MenuItem { c: root.c; variant: MenuItemVariant.parity; label: @tr("Workflows"); clicked => { root.done(); FlowsStore.command("flows-enter", ""); } }
+    MenuItem { c: root.c; variant: MenuItemVariant.parity; label: @tr("Workflows"); clicked => { root.done(); FlowsStore.command("flows-channel", root.channel); } }
     for t in TeamsStore.all-teams: VerticalLayout {
         for c in t.channels: VerticalLayout {
             if c.id == root.channel && !c.general && (t.owner || c.owner): MenuItem { c: root.c; variant: MenuItemVariant.parity;

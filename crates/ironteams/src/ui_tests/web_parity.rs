@@ -243,7 +243,7 @@ fn a_channel_header_has_meet_now_shared_and_the_channel_more_menu() {
         );
     }
     click(&button(&h.app, "Workflows"));
-    assert_eq!(*flows.borrow(), ["flows-enter "]);
+    assert_eq!(*flows.borrow(), [format!("flows-channel {TECH}")]);
 }
 
 #[test]

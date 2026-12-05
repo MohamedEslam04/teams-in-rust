@@ -761,7 +761,7 @@ fn workflows_list_flows_with_their_run_history_and_run_or_switch_them_after_a_co
         .iter()
         .map(|r| (r.title.to_string(), r.badge.to_string()))
         .collect();
-    assert_eq!(flows.len(), 4);
+    assert_eq!(flows.len(), 6);
     assert_eq!(flows[0].1, "On");
     assert_eq!(flows[2].1, "Off");
     // The first flow is selected and its runs shown, newest first.
@@ -836,6 +836,200 @@ fn workflows_list_flows_with_their_run_history_and_run_or_switch_them_after_a_co
         "{:?}",
         a.log.borrow()
     );
+}
+
+#[test]
+fn a_webhook_flow_copies_its_link_without_showing_logging_or_keeping_it() {
+    let a = AppsHarness::open();
+    a.click("Workflows");
+    let f = a.h.app.global::<FlowsStore>();
+    // Its trigger reads as Webhook, whichever webhook kind the flow has.
+    let subtitles: Vec<String> = f
+        .get_flows()
+        .iter()
+        .map(|r| r.subtitle.to_string())
+        .collect();
+    assert_eq!(subtitles[4], "Webhook · 1 action");
+    assert_eq!(subtitles[5], "Webhook · 1 action");
+    // A flow that is not a webhook has no link, and the button is not drawn (not greyed out).
+    a.click("Send my weekly status");
+    assert!(!f.get_can_copy_link());
+    assert!(!a.has_label("Copy webhook link"));
+    a.click("Send webhook alerts to Design");
+    assert!(f.get_can_copy_link());
+    assert!(!f.get_can_run(), "a webhook flow is not run by hand");
+    assert!(
+        a.find("Run")
+            .into_iter()
+            .all(|e| e.accessible_role() != Some(AccessibleRole::Button)),
+        "Run is not drawn for it"
+    );
+    a.click("Copy webhook link");
+    assert_eq!(
+        a.sent(),
+        [
+            "POST https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/flow-5/triggers/manual/listCallbackUrl?api-version=2016-11-01"
+        ]
+    );
+    // It says that it is copied, and the link is nowhere: not in the banner, not in any text of
+    // the screen, not in what was sent.
+    assert_eq!(
+        a.banner(),
+        "Webhook link of Send webhook alerts to Design copied. Anyone who has it can start the flow."
+    );
+    let everything = format!(
+        "{} {} {} {:?} {:?}",
+        a.banner(),
+        f.get_status(),
+        a.store().get_form_title(),
+        a.sent(),
+        a.log.borrow()
+    );
+    assert!(
+        !everything.contains("DEMOSECRET")
+            && !everything.contains("sig=")
+            && !everything.contains("demo.invalid"),
+        "{everything}"
+    );
+    assert!(
+        a.h.engine.apps_opened().is_empty(),
+        "the link is not opened either"
+    );
+}
+
+#[test]
+fn a_flow_is_deleted_after_a_dialog_that_names_it_and_renamed_with_a_new_name() {
+    let a = AppsHarness::open();
+    a.click("Workflows");
+    let f = a.h.app.global::<FlowsStore>();
+    let s = a.store();
+    // Delete names the flow and asks first; Cancel sends nothing.
+    a.click("Copy a file to OneDrive");
+    a.click("Delete flow");
+    assert_eq!(s.get_form_title(), "Delete Copy a file to OneDrive?");
+    a.click("Cancel");
+    assert!(a.sent().is_empty());
+    assert_eq!(f.get_flows().row_count(), 6);
+    a.click("Delete flow");
+    a.click_last("Delete");
+    assert_eq!(
+        a.sent(),
+        [
+            "DELETE https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/flow-3?api-version=2016-11-01"
+        ]
+    );
+    assert_eq!(a.banner(), "Deleted Copy a file to OneDrive.");
+    let titles: Vec<String> = f.get_flows().iter().map(|r| r.title.to_string()).collect();
+    assert_eq!(titles.len(), 5);
+    assert!(!titles.contains(&"Copy a file to OneDrive".to_owned()));
+
+    // Rename starts from the name, needs a name, and sends only the new display name.
+    a.click("Send my weekly status");
+    a.click("Rename flow");
+    assert_eq!(s.get_form_title(), "Rename the flow");
+    assert_eq!(s.get_form_text1(), "Send my weekly status");
+    s.set_form_text1("   ".into());
+    a.click_last("Rename");
+    assert_eq!(s.get_form_error(), "The name cannot be empty.");
+    assert_eq!(a.sent().len(), 1);
+    s.set_form_text1("Send my Friday status".into());
+    a.click_last("Rename");
+    let sent = a.sent();
+    assert_eq!(
+        sent[1],
+        "PATCH https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/flow-4?api-version=2016-11-01 (json: properties)"
+    );
+    assert_eq!(a.banner(), "Renamed to Send my Friday status.");
+    let titles: Vec<String> = f.get_flows().iter().map(|r| r.title.to_string()).collect();
+    assert!(
+        titles.contains(&"Send my Friday status".to_owned()),
+        "{titles:?}"
+    );
+    assert!(!titles.contains(&"Send my weekly status".to_owned()));
+}
+
+/// A team with the demo group id and one channel, as the Teams list holds it.
+fn demo_team_entry() -> teams_proto::teams::TeamEntry {
+    use teams_proto::teams::{Access, ChannelEntry, ChannelKind, Role, TeamEntry};
+    TeamEntry {
+        id: "19:demoteam@thread.tacv2".into(),
+        group_id: "demo-group-1".into(),
+        name: "Design".into(),
+        description: String::new(),
+        access: Access::Private,
+        is_org_wide: false,
+        is_shown: true,
+        is_collapsed: false,
+        is_archived: false,
+        is_deleted: false,
+        role: Role::Member,
+        member_count: 3,
+        owner_count: 1,
+        email: String::new(),
+        channels: vec![ChannelEntry {
+            id: "19:demochannel@thread.tacv2".into(),
+            name: "Alerts".into(),
+            kind: ChannelKind::Standard,
+            is_general: false,
+            is_shown: true,
+            is_pinned: false,
+            is_muted: false,
+            is_archived: false,
+            is_deleted: false,
+            is_member: true,
+            is_moderator: false,
+            role: Role::Member,
+            created_ms: 0,
+        }],
+    }
+}
+
+#[test]
+fn a_channels_workflows_list_only_the_flows_that_post_to_it_with_a_way_to_show_all() {
+    let a = AppsHarness::open();
+    a.h.engine.manage_set_entries(vec![demo_team_entry()]);
+    let f = a.h.app.global::<FlowsStore>();
+    let titles = || -> Vec<String> { f.get_flows().iter().map(|r| r.title.to_string()).collect() };
+
+    a.send("flows-channel", "19:demochannel@thread.tacv2");
+    assert_eq!(a.view(), "workflows");
+    assert_eq!(
+        titles(),
+        ["Send webhook alerts to Design", "Old alerts to Design"],
+        "only the flows whose Teams action posts to this channel"
+    );
+    assert_eq!(f.get_scope_mode(), "here");
+    assert_eq!(f.get_scope_name(), "Design › Alerts");
+    assert_eq!(
+        f.get_selected_name(),
+        "Send webhook alerts to Design",
+        "the first is selected"
+    );
+    assert_eq!(f.get_runs().row_count(), 3, "and its run history shows");
+    assert!(a.has_label("Show all workflows"));
+    assert!(!a.has_label("Only this channel"));
+
+    // Show all, and back to this channel.
+    a.click("Show all workflows");
+    assert_eq!(titles().len(), 6);
+    assert_eq!(f.get_scope_mode(), "all");
+    assert!(a.has_label("Only this channel") && !a.has_label("Show all workflows"));
+    a.click("Only this channel");
+    assert_eq!(titles().len(), 2);
+
+    // A channel the Teams list does not know opens the whole list, with no channel line.
+    a.send("flows-channel", "19:unknown@thread.tacv2");
+    assert_eq!(titles().len(), 6);
+    assert_eq!(f.get_scope_mode(), "");
+    assert!(!a.has_label("Show all workflows"));
+
+    // The rail's Workflows shows every flow again, whatever channel was open before.
+    a.send("flows-channel", "19:demochannel@thread.tacv2");
+    assert_eq!(titles().len(), 2);
+    a.click("Workflows");
+    assert_eq!(titles().len(), 6);
+    assert_eq!(f.get_scope_mode(), "");
+    assert!(a.sent().is_empty(), "reading sends no change");
 }
 
 #[test]

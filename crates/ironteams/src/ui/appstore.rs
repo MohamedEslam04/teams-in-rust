@@ -210,6 +210,9 @@ fn set_flows(w: &AppWindow, d: FlowsData) {
     s.set_can_run(d.can_run);
     s.set_can_toggle(d.can_toggle);
     s.set_selected_on(d.selected_on);
+    s.set_can_copy_link(d.can_copy_link);
+    s.set_scope_mode(d.scope_mode.into());
+    s.set_scope_name(d.scope_name.into());
 }
 
 fn set_notes(w: &AppWindow, d: NotesData) {
