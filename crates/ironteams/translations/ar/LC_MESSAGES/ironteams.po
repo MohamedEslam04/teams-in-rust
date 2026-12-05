@@ -3798,6 +3798,9 @@ msgstr "جارٍ تنزيل IronTeams…"
 msgid "Check now"
 msgstr "التحقق الآن"
 
+msgid "Couldn't check for updates. Try again later."
+msgstr "تعذّر التحقق من التحديثات. حاول مرة أخرى لاحقًا."
+
 msgid "View release notes"
 msgstr "عرض ملاحظات الإصدار"
 
