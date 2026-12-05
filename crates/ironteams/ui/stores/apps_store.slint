@@ -263,6 +263,10 @@ export global FlowsStore {
     in property <string> selected-name;
     in property <string> selected-id;
     in property <string> status;
+    // Work the user waits for ("Deleting <name>…"), and what the last action came to; both empty
+    // when there is nothing to say.
+    in property <string> busy-text;
+    in property <string> notice;
     in property <bool> loading;
     in property <bool> can-run;
     in property <bool> can-toggle;

@@ -206,6 +206,8 @@ fn set_flows(w: &AppWindow, d: FlowsData) {
     s.set_selected_name(d.selected_name.into());
     s.set_selected_id(d.selected_id.into());
     s.set_status(d.status.into());
+    s.set_busy_text(d.busy.into());
+    s.set_notice(d.notice.into());
     s.set_loading(d.loading);
     s.set_can_run(d.can_run);
     s.set_can_toggle(d.can_toggle);

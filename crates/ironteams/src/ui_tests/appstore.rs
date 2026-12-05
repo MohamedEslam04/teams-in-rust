@@ -877,9 +877,15 @@ fn a_webhook_flow_copies_its_link_without_showing_logging_or_keeping_it() {
         a.banner(),
         "Webhook link of Send webhook alerts to Design copied. Anyone who has it can start the flow."
     );
+    // The Workflows screen covers the banner, so the screen carries the same note.
+    assert_eq!(
+        f.get_notice(),
+        "Webhook link of Send webhook alerts to Design copied. Anyone who has it can start the flow."
+    );
     let everything = format!(
-        "{} {} {} {:?} {:?}",
+        "{} {} {} {} {:?} {:?}",
         a.banner(),
+        f.get_notice(),
         f.get_status(),
         a.store().get_form_title(),
         a.sent(),
@@ -919,6 +925,10 @@ fn a_flow_is_deleted_after_a_dialog_that_names_it_and_renamed_with_a_new_name() 
         ]
     );
     assert_eq!(a.banner(), "Deleted Copy a file to OneDrive.");
+    // The dialog is gone, nothing is left "busy" and the screen says it was deleted.
+    assert_eq!(s.get_form_title(), "");
+    assert_eq!(f.get_busy_text(), "");
+    assert_eq!(f.get_notice(), "Deleted Copy a file to OneDrive.");
     let titles: Vec<String> = f.get_flows().iter().map(|r| r.title.to_string()).collect();
     assert_eq!(titles.len(), 5);
     assert!(!titles.contains(&"Copy a file to OneDrive".to_owned()));

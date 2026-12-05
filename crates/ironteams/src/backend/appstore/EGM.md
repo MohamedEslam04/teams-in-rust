@@ -34,7 +34,7 @@ Files:
 - `[mod.rs:AppsCmd]` pub use of cmd::AppsCmd
 - `[cmd.rs:AppsCmd::parse]` pub fn(name: &str, arg: &str) -> Option<AppsCmd>; None for an unknown command name
 - `[flows.rs:Flows]` pub struct (Default); Power Automate screen state held in Apps.flows; fields private
-- `[flows.rs:Flows::data]` pub fn(&self) -> FlowsData; view projection of the flows state (the visible flows, `can_copy_link`, `scope_mode` `here`/`all`/empty, `scope_name`)
+- `[flows.rs:Flows::data]` pub fn(&self) -> FlowsData; view projection of the flows state (the visible flows, `can_copy_link`, `scope_mode` `here`/`all`/empty, `scope_name`, `busy` = `Deleting <name>…` while the delete request is out, `notice` = what the last copy/rename/delete came to, cleared after 8 s; the Workflows screen covers the chat banner, so those outcomes are also shown as a note on the screen; a failed delete or rename shows plain words, the raw answer goes to the log)
 - `[manage/mod.rs:Engine::channel_flow_scope]` pub(crate) fn(&self, channel_id) -> Option<(group_id, "Team › Channel")>; None when the team list does not know the channel or its team has no group id (then Workflows opens unscoped)
 - `[cmd.rs:AppsCmd::FlowsChannel / FlowsScope / FlowCopyLink / FlowRename / FlowDelete]` commands `flows-channel <channel id>`, `flows-scope all|here`, `flow-copy-link`, `flow-rename`, `flow-delete`; the rail's Workflows (`flows_enter_all`) forgets the channel
 - `[form.rs:Form]` pub struct (Default); state of the confirm/input dialog held in Apps.form; fields private (the pending action enum `Pending` is pub(super))
