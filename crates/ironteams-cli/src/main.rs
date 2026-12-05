@@ -48,6 +48,8 @@
 //! ironteams-cli spike personal-login [--client office|azcli] [--out FILE]
 //!                                 Gate 0 spike: personal-account sign-in, skypetoken and chat list;
 //!                                 prints a redacted summary, stores no token (docs/spikes/personal-auth.md)
+//! ironteams-cli spike flows <token|connections|templates|template|create|delete>
+//!                                 throwaway probe: can our sign-in create a Power Automate webhook-alerts flow
 //! ```
 
 mod accounts;
@@ -572,7 +574,7 @@ async fn main() -> Result<()> {
         Some("devices") => devices::run(&args[1..])?,
         Some("appearance") => appearance::run(&args[1..]).await?,
         Some("tray-demo") => tray::run(&args[1..])?,
-        Some("spike") => spike::run(&args[1..]).await?,
+        Some("spike") => spike::run(&paths, &args[1..]).await?,
         Some("logout") => {
             let cfg = paths.load_config()?;
             session::delete_refresh_token(&cfg.account)?;

@@ -1464,9 +1464,596 @@ async fn personal_login(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-pub async fn run(args: &[String]) -> Result<()> {
+// ---------------------------------------------------------------------------------------------
+// `spike flows <step>`: can IronTeams' own sign-in create a "Send webhook alerts to a channel"
+// flow the way Power Automate does? Throwaway probe; no product code path changes. Tokens are
+// asked for and used here and never printed; webhook links (`sig=`) are redacted everywhere.
+// ---------------------------------------------------------------------------------------------
+
+const FLOWS_USAGE: &str = "ironteams-cli spike flows token | connections | templates | template <id> [<out file>] | \
+create <template id> <team group id> <channel id> <display name> [<override json file>] | delete <flow id>";
+
+const FLOW_API: &str = "https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple";
+const POWERAPPS_RESOURCE: &str = "https://service.powerapps.com/";
+/// The same resource without the trailing slash (the scope becomes `<resource>/.default`).
+const POWERAPPS_RESOURCE_BARE: &str = "https://service.powerapps.com";
+const POWERPLATFORM_RESOURCE: &str = "https://api.powerplatform.com";
+
+/// Replaces every `marker` plus the token characters after it with `replacement`
+/// (`keep_marker` keeps the marker in front of the replacement).
+fn redact_after(text: &str, marker: &str, keep_marker: bool, replacement: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find(marker) {
+        out.push_str(&rest[..i]);
+        if keep_marker {
+            out.push_str(marker);
+        }
+        out.push_str(replacement);
+        let tail = &rest[i + marker.len()..];
+        let end = tail
+            .find(|c: char| !(c.is_ascii_alphanumeric() || "-_%.~+/=".contains(c)))
+            .unwrap_or(tail.len());
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Text for the terminal or a file: webhook signatures and JWTs removed.
+fn safe(text: &str) -> String {
+    let t = redact_after(text, "sig=", true, "<redacted>");
+    let t = redact_after(&t, "sig\\u003d", true, "<redacted>");
+    redact_after(&t, "eyJ", false, "<jwt redacted>")
+}
+
+fn clip(text: &str, n: usize) -> String {
+    let t = safe(text).replace(['\n', '\r'], " ");
+    if t.chars().count() > n {
+        format!("{}…", t.chars().take(n).collect::<String>())
+    } else {
+        t
+    }
+}
+
+fn plain_id(s: &str) -> Result<&str> {
+    if !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    {
+        Ok(s)
+    } else {
+        bail!("not a plain id: {s:?}")
+    }
+}
+
+/// Which token a call carries.
+enum Who {
+    /// `Audience::Flow`, sent to api.flow.microsoft.com by the client itself.
+    Flow,
+    /// An app resource; the bearer is attached here, never printed.
+    App(&'static str),
+}
+
+struct Probe {
+    client: teams_proto::Client,
+    http: reqwest::Client,
+}
+
+impl Probe {
+    async fn call(
+        &self,
+        who: &Who,
+        method: reqwest::Method,
+        url: &str,
+        body: Option<&Value>,
+    ) -> Result<(u16, String)> {
+        match who {
+            Who::Flow => Ok(self
+                .client
+                .request_as(&teams_proto::broker::Audience::Flow, method, url, body, &[])
+                .await?),
+            Who::App(resource) => {
+                let parsed = url::Url::parse(url)?;
+                if parsed.scheme() != "https" {
+                    bail!("https only");
+                }
+                // Audience::App is built directly: the trailing-slash resource is refused by
+                // `Audience::app` but is the one Power Automate asks for.
+                let aud = teams_proto::broker::Audience::App((*resource).to_string());
+                let token = self.client.token_for(&aud).await?;
+                let mut rb = self
+                    .http
+                    .request(method, url)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Authorization", format!("Bearer {token}"));
+                if let Some(b) = body {
+                    rb = rb
+                        .header("Content-Type", "application/json")
+                        .body(b.to_string());
+                }
+                let ex = send(rb).await?;
+                Ok((ex.status, ex.body))
+            }
+        }
+    }
+
+    /// The first service.powerapps.com resource form that gets a token.
+    async fn powerapps(&self) -> Result<&'static str> {
+        let mut last = String::new();
+        for res in [POWERAPPS_RESOURCE, POWERAPPS_RESOURCE_BARE] {
+            match self
+                .client
+                .token_for(&teams_proto::broker::Audience::App(res.to_string()))
+                .await
+            {
+                Ok(_) => return Ok(res),
+                Err(e) => last = clip(&e.to_string(), 300),
+            }
+        }
+        bail!("no service.powerapps.com token: {last}")
+    }
+
+    /// The default Power Automate environment (name).
+    async fn environment(&self) -> Result<String> {
+        let envs = self.client.flow_environments().await?;
+        let e = envs
+            .iter()
+            .find(|e| e.is_default)
+            .or_else(|| envs.first())
+            .ok_or_else(|| anyhow::anyhow!("no Power Automate environment"))?;
+        println!("environment: {} ({})", e.name, e.display_name);
+        Ok(e.name.clone())
+    }
+
+    async fn connections(&self, env: &str) -> Result<(u16, Vec<Value>)> {
+        let url = format!(
+            "https://api.powerapps.com/providers/Microsoft.PowerApps/apis/shared_teams/connections?api-version=2016-11-01&$filter=environment%20eq%20%27{env}%27"
+        );
+        let res = self.powerapps().await?;
+        let (status, body) = self
+            .call(&Who::App(res), reqwest::Method::GET, &url, None)
+            .await?;
+        let list = serde_json::from_str::<Value>(&body)
+            .ok()
+            .and_then(|v| v["value"].as_array().cloned())
+            .unwrap_or_default();
+        if !(200..300).contains(&status) {
+            println!("  body: {}", clip(&body, 600));
+        }
+        Ok((status, list))
+    }
+
+    async fn template(&self, env: &str, id: &str) -> Result<(u16, String)> {
+        let url = format!(
+            "{FLOW_API}/environments/{env}/galleries/public/templates/{}?api-version=2016-11-01",
+            plain_id(id)?
+        );
+        self.call(&Who::Flow, reqwest::Method::GET, &url, None)
+            .await
+    }
+}
+
+/// The Power Platform API host of an environment named `Default-<tenant guid>`:
+/// `default<guid without dashes, last 2 chars after a dot>.environment.api.powerplatform.com`.
+fn powerplatform_host(env: &str) -> Option<String> {
+    let guid = env
+        .strip_prefix("Default-")?
+        .replace('-', "")
+        .to_lowercase();
+    if guid.len() != 32 || !guid.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let (head, tail) = guid.split_at(30);
+    Some(format!(
+        "default{head}.{tail}.environment.api.powerplatform.com"
+    ))
+}
+
+fn find_key<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+    match v {
+        Value::Object(m) => m
+            .get(key)
+            .or_else(|| m.values().find_map(|c| find_key(c, key))),
+        Value::Array(a) => a.iter().find_map(|c| find_key(c, key)),
+        _ => None,
+    }
+}
+
+/// The first object that has both `triggers` and `actions`: the workflow definition.
+fn find_definition(v: &Value) -> Option<&Value> {
+    match v {
+        Value::Object(m) => {
+            if m.contains_key("triggers") && m.contains_key("actions") {
+                return Some(v);
+            }
+            m.values().find_map(find_definition)
+        }
+        Value::Array(a) => a.iter().find_map(find_definition),
+        _ => None,
+    }
+}
+
+fn action_names(v: &Value, out: &mut Vec<String>) {
+    if let Some(m) = v["actions"].as_object() {
+        for (k, a) in m {
+            out.push(k.clone());
+            action_names(a, out);
+        }
+    }
+    for key in ["else", "default"] {
+        action_names(&v[key], out);
+    }
+    if let Some(m) = v["cases"].as_object() {
+        for c in m.values() {
+            action_names(c, out);
+        }
+    }
+}
+
+fn pretty(v: &Value) -> String {
+    safe(&serde_json::to_string_pretty(v).unwrap_or_default())
+}
+
+/// Keys only, to the given depth: the shape of a body without its values.
+fn outline(v: &Value, depth: usize, indent: usize, out: &mut String) {
+    if let Value::Object(m) = v {
+        for (k, c) in m {
+            out.push_str(&format!("{}{k}\n", "  ".repeat(indent)));
+            if depth > 0 {
+                outline(c, depth - 1, indent + 1, out);
+            }
+        }
+    }
+}
+
+/// Deep merge (JSON merge patch): objects merge, `null` deletes, anything else replaces.
+fn merge_patch(target: &mut Value, patch: &Value) {
+    if let Value::Object(p) = patch {
+        if !target.is_object() {
+            *target = json!({});
+        }
+        let t = target.as_object_mut().expect("object");
+        for (k, v) in p {
+            if v.is_null() {
+                t.remove(k);
+            } else {
+                merge_patch(t.entry(k.clone()).or_insert(Value::Null), v);
+            }
+        }
+    } else {
+        *target = patch.clone();
+    }
+}
+
+/// Sets `groupId` / `channelId` literals under `inputs` (GUESS: a placeholder, not an
+/// `@parameters(...)` expression). Returns how many it set.
+fn fill_inputs(v: &mut Value, team: &str, channel: &str, in_inputs: bool) -> usize {
+    let mut n = 0;
+    match v {
+        Value::Object(m) => {
+            for (k, c) in m.iter_mut() {
+                let target = match k.to_ascii_lowercase().as_str() {
+                    "groupid" | "teamid" => Some(team),
+                    "channelid" => Some(channel),
+                    _ => None,
+                };
+                let literal = in_inputs && c.as_str().is_some_and(|s| !s.starts_with('@'));
+                match target {
+                    Some(t) if literal => {
+                        *c = json!(t);
+                        n += 1;
+                    }
+                    _ => n += fill_inputs(c, team, channel, in_inputs || k == "inputs"),
+                }
+            }
+        }
+        Value::Array(a) => {
+            for c in a {
+                n += fill_inputs(c, team, channel, in_inputs);
+            }
+        }
+        _ => {}
+    }
+    n
+}
+
+async fn flows_token(p: &Probe) -> Result<()> {
+    for res in [
+        POWERAPPS_RESOURCE,
+        POWERAPPS_RESOURCE_BARE,
+        POWERPLATFORM_RESOURCE,
+    ] {
+        match p
+            .client
+            .token_for(&teams_proto::broker::Audience::App(res.to_string()))
+            .await
+        {
+            Ok(_) => println!("{res}: OK"),
+            Err(e) => println!("{res}: {}", clip(&e.to_string(), 500)),
+        }
+    }
+    match p
+        .client
+        .token_for(&teams_proto::broker::Audience::Flow)
+        .await
+    {
+        Ok(_) => println!("Audience::Flow (control): OK"),
+        Err(e) => println!("Audience::Flow (control): {}", clip(&e.to_string(), 500)),
+    }
+    Ok(())
+}
+
+async fn flows_connections(p: &Probe) -> Result<()> {
+    let env = p.environment().await?;
+    let (status, list) = p.connections(&env).await?;
+    println!(
+        "api.powerapps.com connections: HTTP {status}, {} connection(s)",
+        list.len()
+    );
+    for c in &list {
+        let pr = &c["properties"];
+        println!(
+            "  name={} displayName={} statuses={} environment={}",
+            c["name"].as_str().unwrap_or("?"),
+            clip(pr["displayName"].as_str().unwrap_or("?"), 80),
+            clip(&pr["statuses"].to_string(), 200),
+            pr["environment"]["name"].as_str().unwrap_or("?")
+        );
+    }
+    match powerplatform_host(&env) {
+        None => println!("power platform host: cannot derive from environment name {env}"),
+        Some(host) => {
+            println!("power platform host: {host}");
+            let url = format!("https://{host}/connectivity/connections?api-version=1");
+            for (label, resource) in [
+                ("api.powerplatform.com token", POWERPLATFORM_RESOURCE),
+                ("service.powerapps.com token", p.powerapps().await?),
+            ] {
+                match p
+                    .call(&Who::App(resource), reqwest::Method::GET, &url, None)
+                    .await
+                {
+                    Ok((s, _)) => println!("  connectivity/connections with {label}: HTTP {s}"),
+                    Err(e) => println!(
+                        "  connectivity/connections with {label}: {}",
+                        clip(&e.to_string(), 300)
+                    ),
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn flows_templates(p: &Probe) -> Result<()> {
+    let url = format!(
+        "{FLOW_API}/galleries/public/templates?api-version=2016-11-01&$search=webhook%20alerts&$top=10"
+    );
+    let (status, body) = p.call(&Who::Flow, reqwest::Method::GET, &url, None).await?;
+    println!("templates: HTTP {status}");
+    let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    match v["value"].as_array() {
+        Some(list) => {
+            for t in list {
+                println!(
+                    "  {}  {}",
+                    t["name"].as_str().unwrap_or("?"),
+                    clip(t["properties"]["displayName"].as_str().unwrap_or("?"), 120)
+                );
+            }
+        }
+        None => println!("  body: {}", clip(&body, 600)),
+    }
+    Ok(())
+}
+
+async fn flows_template(p: &Probe, id: &str, out: Option<&str>) -> Result<()> {
+    let env = p.environment().await?;
+    let (status, body) = p.template(&env, id).await?;
+    println!("template {id}: HTTP {status}");
+    let v: Value = match serde_json::from_str(&body) {
+        Ok(v) => v,
+        Err(_) => {
+            println!("  body: {}", clip(&body, 600));
+            return Ok(());
+        }
+    };
+    if let Some(path) = out {
+        std::fs::write(path, pretty(&v))?;
+        println!("saved the whole answer to {path}");
+    }
+    if !(200..300).contains(&status) {
+        println!("  body: {}", clip(&body, 800));
+        return Ok(());
+    }
+    let keys: Vec<&String> = v["properties"]
+        .as_object()
+        .map(|m| m.keys().collect())
+        .unwrap_or_default();
+    println!("properties keys: {keys:?}");
+    for key in ["connectionReferences", "connectionReferenceDefinitions"] {
+        if let Some(c) = find_key(&v, key) {
+            println!("{key}:\n{}", pretty(c));
+        }
+    }
+    match find_definition(&v) {
+        Some(def) => {
+            println!("definition parameters:\n{}", pretty(&def["parameters"]));
+            println!("definition triggers:\n{}", pretty(&def["triggers"]));
+            let mut names = Vec::new();
+            action_names(def, &mut names);
+            println!("action names: {names:?}");
+        }
+        None => println!("no definition (object with triggers + actions) found in the answer"),
+    }
+    Ok(())
+}
+
+async fn flows_create(p: &Probe, args: &[String]) -> Result<()> {
+    let [tid, team, channel, name, rest @ ..] = args else {
+        bail!(
+            "usage: ironteams-cli spike flows create <template id> <team group id> <channel id> <display name> [<override json file>]"
+        );
+    };
+    let env = p.environment().await?;
+    // 1. the template
+    let (ts, tbody) = p.template(&env, tid).await?;
+    println!("template: HTTP {ts}");
+    let tv: Value = serde_json::from_str(&tbody).unwrap_or(Value::Null);
+    let Some(def) = find_definition(&tv) else {
+        bail!(
+            "no definition in the template answer (HTTP {ts}): {}",
+            clip(&tbody, 400)
+        );
+    };
+    let mut def = def.clone();
+    // 2. the user's shared_teams connection
+    let (cs, conns) = p.connections(&env).await?;
+    println!("connections: HTTP {cs}, {} found", conns.len());
+    let connected = |c: &Value| {
+        c["properties"]["statuses"]
+            .as_array()
+            .is_some_and(|s| s.iter().any(|x| x["status"] == "Connected"))
+    };
+    let conn = conns
+        .iter()
+        .find(|c| connected(c))
+        .or_else(|| conns.first())
+        .ok_or_else(|| anyhow::anyhow!("no shared_teams connection to point the flow at"))?;
+    let conn_name = conn["name"].as_str().unwrap_or_default().to_string();
+    println!(
+        "using connection {conn_name} (connected: {})",
+        connected(conn)
+    );
+    // 3. fill the template parameters (GUESS: by name) and literal inputs
+    let mut filled = Vec::new();
+    if let Some(params) = def["parameters"].as_object_mut() {
+        for (k, param) in params.iter_mut() {
+            let lower = k.to_ascii_lowercase();
+            let val = if lower.contains("channel") {
+                Some(channel)
+            } else if lower.contains("team") || lower.contains("group") {
+                Some(team)
+            } else {
+                None
+            };
+            if let (Some(val), Some(obj)) = (val, param.as_object_mut()) {
+                obj.insert("defaultValue".into(), json!(val));
+                filled.push(k.clone());
+            }
+        }
+    }
+    let literal = fill_inputs(&mut def, team, channel, false);
+    println!("filled parameters {filled:?}, {literal} literal groupId/channelId input(s)");
+    // 4. connection references (GUESS: the template's own keys, else `shared_teams`)
+    let mut refs = find_key(&tv, "connectionReferences")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    if refs.is_empty() {
+        refs.insert("shared_teams".into(), json!({}));
+    }
+    let mut connection_refs = Map::new();
+    for (k, old) in refs {
+        let is_teams = k.contains("teams") || old.to_string().contains("shared_teams");
+        if is_teams {
+            connection_refs.insert(
+                k,
+                json!({
+                    "connectionName": conn_name,
+                    "source": "Invoker",
+                    "id": "/providers/Microsoft.PowerApps/apis/shared_teams",
+                    "tier": "NotSpecified"
+                }),
+            );
+        } else {
+            connection_refs.insert(k, old);
+        }
+    }
+    let mut body = json!({
+        "properties": {
+            "displayName": name,
+            "definition": def,
+            "connectionReferences": connection_refs,
+            "flowFailureAlertSubscribed": false,
+            "environment": {"name": env}
+        }
+    });
+    if let Some(path) = rest.first() {
+        let patch: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+        merge_patch(&mut body, &patch);
+        println!("merged override {path}");
+    }
+    let mut shape = String::new();
+    outline(&body, 3, 1, &mut shape);
+    println!("create body shape (keys only):\n{shape}");
+    // 5. the write
+    let url = format!(
+        "{FLOW_API}/environments/{}/flows?api-version=2016-11-01",
+        plain_id(&env)?
+    );
+    let (status, resp) = p
+        .call(&Who::Flow, reqwest::Method::POST, &url, Some(&body))
+        .await?;
+    println!("create: HTTP {status}");
+    let v: Value = serde_json::from_str(&resp).unwrap_or(Value::Null);
+    if (200..300).contains(&status) {
+        println!("  name (flow id): {}", v["name"].as_str().unwrap_or("?"));
+        println!(
+            "  properties.state: {}",
+            v["properties"]["state"].as_str().unwrap_or("?")
+        );
+    } else {
+        println!("  error body: {}", clip(&resp, 3000));
+    }
+    Ok(())
+}
+
+async fn flows_delete(p: &Probe, id: &str) -> Result<()> {
+    let env = p.environment().await?;
+    let url = format!(
+        "{FLOW_API}/environments/{}/flows/{}?api-version=2016-11-01",
+        plain_id(&env)?,
+        plain_id(id)?
+    );
+    let (status, body) = p
+        .call(&Who::Flow, reqwest::Method::DELETE, &url, None)
+        .await?;
+    println!("delete {id}: HTTP {status}");
+    if !(200..300).contains(&status) {
+        println!("  body: {}", clip(&body, 600));
+    }
+    Ok(())
+}
+
+async fn flows(paths: &session::Paths, args: &[String]) -> Result<()> {
+    let (client, _cfg) = crate::connect(paths).await?;
+    let http = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(60))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let p = Probe { client, http };
+    let need = |i: usize| {
+        args.get(i)
+            .ok_or_else(|| anyhow::anyhow!("usage: {FLOWS_USAGE}"))
+    };
+    match args.first().map(String::as_str) {
+        Some("token") => flows_token(&p).await,
+        Some("connections") => flows_connections(&p).await,
+        Some("templates") => flows_templates(&p).await,
+        Some("template") => flows_template(&p, need(1)?, args.get(2).map(String::as_str)).await,
+        Some("create") => flows_create(&p, &args[1..]).await,
+        Some("delete") => flows_delete(&p, need(1)?).await,
+        _ => bail!("usage: {FLOWS_USAGE}"),
+    }
+}
+
+pub async fn run(paths: &session::Paths, args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
         Some("personal-login") => personal_login(&args[1..]).await,
+        Some("flows") => flows(paths, &args[1..]).await,
         _ => bail!("usage: {USAGE}"),
     }
 }
