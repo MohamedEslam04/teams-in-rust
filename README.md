@@ -186,7 +186,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   rusty-teams protocol notes; not yet tried live in IronTeams, the browser page is the fallback).
 - **OneDrive:** browse, For you, Shared, People, Media and Meetings views, create and upload,
   share dialog, recycle bin and a native PDF and Office preview.
-- **Apps:** the app bar, the Store, Planner and To Do, Workflows, OneNote and Lists (read-only),
+- **Apps:** the app bar, the Store, Planner and To Do, Workflows (a channel's Workflows menu shows that channel's
+  workflows; copy a webhook workflow's link, rename or delete a workflow; the writes are unverified live), OneNote and Lists (read-only),
   a Viva Engage community feed (post, reply and like; the writes are unverified live), and app tabs in a web host window that only gets
   the camera, microphone, location, notifications and links you allowed the app. Microsoft's
   own apps (Whiteboard, Forms, Approvals, Loop) get the sign-in tokens Teams gives them, and an
@@ -716,4 +717,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 4ba394d9 ("chore(release): version 0.2.8", 2026-12-05)
+Docs synced to commit 4fd020ef ("chore(release): version 0.2.9", 2026-12-05)
