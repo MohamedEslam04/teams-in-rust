@@ -986,6 +986,9 @@ impl Engine {
         let first = !std::mem::replace(&mut self.cal.lock().no_mailbox, true);
         if first {
             tracing::info!("calendar: this account has no mailbox in this organization");
+            // The Calls page may be drawn already (the answer came from the calendar or the
+            // settings): its voicemail line must not wait for the next load.
+            self.ui.calls_voicemail_unavailable(true);
         }
         self.push_calendar();
     }

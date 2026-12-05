@@ -304,6 +304,21 @@ impl Client {
         if self.loki_refused.load(Ordering::Relaxed) {
             return Err(Error::status("delve person", 403, "refused earlier"));
         }
+        // Until Delve's answer to this account is known one card asks and the others wait for it,
+        // so a burst of cards sends one probe (3 regions at most), not one each.
+        let _probe = if self.loki_settled.load(Ordering::Relaxed) {
+            None
+        } else {
+            let probe = self.loki_probe.lock().await;
+            if self.loki_settled.load(Ordering::Relaxed) {
+                None
+            } else {
+                Some(probe)
+            }
+        };
+        if self.loki_refused.load(Ordering::Relaxed) {
+            return Err(Error::status("delve person", 403, "refused earlier"));
+        }
         let enc = url::form_urlencoded::byte_serialize(email.as_bytes()).collect::<String>();
         let mut last = Error::Protocol("no Delve host answered".into());
         let mut statuses = Vec::new();
@@ -325,6 +340,10 @@ impl Client {
                 )
                 .await?;
             statuses.push(status);
+            // Anything but a 403 is Delve answering this account: no refusal to wait for.
+            if status != 403 {
+                self.loki_settled.store(true, Ordering::Relaxed);
+            }
             match status {
                 200..=299 => return Ok(parse_loki_person(&serde_json::from_str(&text)?)),
                 // Wrong region: the service answers 403 or 404 on the others.
@@ -335,6 +354,7 @@ impl Client {
         if delve_refuses(&statuses) {
             tracing::info!("delve: refused in every region, not asked again in this run");
             self.loki_refused.store(true, Ordering::Relaxed);
+            self.loki_settled.store(true, Ordering::Relaxed);
         }
         Err(last)
     }
@@ -370,6 +390,30 @@ mod tests {
         assert!(!delve_refuses(&[403, 404, 403]));
         assert!(!delve_refuses(&[403, 200]));
         assert!(!delve_refuses(&[]));
+    }
+
+    /// Cards drawn together: while the first one probes Delve the others wait, and when the probe
+    /// ends in a refusal they send nothing. The offline client fails any request in another way,
+    /// so a 403 "refused earlier" proves the waiter never asked.
+    #[tokio::test]
+    async fn cards_drawn_together_share_one_delve_probe() {
+        let client = Client::offline("test").unwrap();
+        let probing = client.loki_probe.clone().lock_owned().await;
+        let waiter = {
+            let client = client.clone();
+            tokio::spawn(async move { client.loki_details("a@b.example").await })
+        };
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        assert!(!waiter.is_finished(), "the card waits for the probe");
+        client.loki_refused.store(true, Ordering::Relaxed);
+        client.loki_settled.store(true, Ordering::Relaxed);
+        drop(probing);
+        match waiter.await.unwrap() {
+            Err(Error::Status { status: 403, .. }) => {}
+            other => panic!("wanted the remembered refusal, got {other:?}"),
+        }
     }
 
     #[tokio::test]

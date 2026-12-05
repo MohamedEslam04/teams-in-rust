@@ -126,6 +126,11 @@ pub struct Client {
     /// Delve answered 403 in every region: it refuses this account (a guest, say), so no later
     /// person card asks it in this run ([`Client::loki_details`]).
     pub(crate) loki_refused: Arc<std::sync::atomic::AtomicBool>,
+    /// Held by the one person card that asks Delve first, until Delve's answer to this account is
+    /// known (`loki_settled`), so cards drawn together send one probe, not one each.
+    pub(crate) loki_probe: Arc<Mutex<()>>,
+    /// Delve's answer to this account is known: it answered a request, or refused in every region.
+    pub(crate) loki_settled: Arc<std::sync::atomic::AtomicBool>,
     /// Per person (directory id): whether Graph said they have no manager (404), kept for the run.
     /// The lock is held across the lookup, so lookups of one person made together send one request.
     pub(crate) no_manager: Arc<ManagerSlots>,
@@ -615,6 +620,8 @@ impl Client {
             state: Arc::new(Mutex::new(state)),
             image_cookie_setup: Arc::default(),
             loki_refused: Arc::default(),
+            loki_probe: Arc::default(),
+            loki_settled: Arc::default(),
             no_manager: Arc::default(),
             property_bag: Arc::default(),
         }
@@ -648,6 +655,8 @@ impl Client {
             state: Arc::new(Mutex::new(state)),
             image_cookie_setup: Arc::default(),
             loki_refused: Arc::default(),
+            loki_probe: Arc::default(),
+            loki_settled: Arc::default(),
             no_manager: Arc::default(),
             property_bag: Arc::default(),
         })
