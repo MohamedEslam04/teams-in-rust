@@ -586,3 +586,56 @@ fn a_group_chat_row_shows_its_members_photos_instead_of_the_glyph() {
     assert_eq!(h.app.get_current_tiles().row_count(), 3);
     assert_eq!(group_avatars(&h.app), 2, "the row and the header");
 }
+
+/// The sync writes its rows under one lock of the store. 0.2.9 asked `members_known`, which locks
+/// the store itself, inside that lock for every conversation the snapshot's chats do not list
+/// (every channel, a group chat known from a thread read): the second lock never returned, the
+/// async runtime froze at the first sync, and group chats kept the glyph and channels their
+/// initials (no members, no channel list, so no team picture).
+#[test]
+fn the_sync_writes_a_channel_and_an_unlisted_group_chat_without_locking_the_store_twice() {
+    use teams_proto::model::{Conversation, ConversationKind};
+    let h = Harness::new();
+    let group = "19:untitled_sync@thread.v2";
+    let channel = "19:quiet_sync@thread.tacv2";
+    let (ahmed, sara) = (demo_person(2), demo_person(3));
+    h.engine
+        .test_set_members(group, &[demo::ME, ahmed.as_str(), sara.as_str()]);
+    let conv = |id: &str, kind| Conversation {
+        id: id.into(),
+        kind,
+        topic: None,
+        last_message: None,
+        read_horizon_ms: 0,
+        last_activity_ms: 1_000,
+        unread_bookmark: None,
+    };
+    let convs = vec![
+        conv(group, ConversationKind::Group),
+        conv(channel, ConversationKind::Channel),
+    ];
+    // On a thread of its own, so a store locked twice fails the test instead of hanging it.
+    let engine = h.engine.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let written = engine.test_store_sync_rows(&convs, &teams_proto::csa::Snapshot::default());
+        let _ = tx.send(written.map_err(|e| e.to_string()));
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(20))
+        .expect("writing the synced rows locked the store twice and never returned")
+        .unwrap();
+
+    let title = h
+        .engine
+        .test_store(|st| st.conversation(group).unwrap().map(|c| c.title));
+    assert!(
+        title.as_deref().is_some_and(|t| t.contains("Ahmed")),
+        "titled from the members read before: {title:?}"
+    );
+    assert!(
+        h.engine
+            .test_store(|st| st.conversation(channel).unwrap())
+            .is_some(),
+        "the channel row is written"
+    );
+}
