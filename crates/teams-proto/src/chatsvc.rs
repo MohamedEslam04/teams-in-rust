@@ -347,10 +347,7 @@ impl Client {
 
     /// Our own MRI, e.g. `8:orgid:<guid>`.
     pub async fn self_mri(&self) -> Result<String> {
-        let url = format!("{}/v1/users/ME/properties", self.chat_service().await);
-        let v = self
-            .json(Endpoint::UserGetProperties, Method::GET, &url, None)
-            .await?;
+        let v = self.user_properties().await?;
         let name = v
             .get("skypeName")
             .and_then(Value::as_str)

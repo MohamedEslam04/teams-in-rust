@@ -100,10 +100,7 @@ impl Client {
 
     /// Whether our read receipts are on.
     pub async fn read_receipts_enabled(&self) -> Result<bool> {
-        let url = format!("{}/v1/users/ME/properties", self.chat_service().await);
-        let v = self
-            .json(Endpoint::UserGetProperties, Method::GET, &url, None)
-            .await?;
+        let v = self.user_properties().await?;
         Ok(parse_read_receipts_enabled(&v))
     }
 }

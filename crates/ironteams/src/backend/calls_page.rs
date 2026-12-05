@@ -529,6 +529,11 @@ impl Engine {
         let e = self.clone();
         match c {
             CallsCmd::Open => {
+                // Teams free's Calls page says "coming soon": nothing is read for it (the
+                // history answered 404 and voicemail is a work-only service).
+                if self.client.is_personal() {
+                    return Ok(None);
+                }
                 return Ok(in_order::rest(async move {
                     e.calls_page_load().await;
                     Ok(())
