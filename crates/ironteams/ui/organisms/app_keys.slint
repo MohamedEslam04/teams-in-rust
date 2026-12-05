@@ -1,6 +1,7 @@
 // The window's keyboard shortcuts (Teams' chords; the user can rebind them in Settings, see
 // src/shortcut_keys.rs and src/shortcuts.rs) and Esc. It holds the focus when no input has it,
 // and wraps the window's content (`@children`).
+import { AccountStore } from "../stores/account_store.slint";
 import { AppsStore } from "../stores/apps_store.slint";
 import { ChannelStore } from "channel_posts.slint";
 import { DictationStore } from "dictation.slint";
@@ -191,7 +192,7 @@ export component AppKeys inherits FocusScope {
         if a == "commands" { root.start-command(); }
         if a == "filter-unread" { root.filter = root.filter == "unread" ? "all" : "unread"; root.set-filter(root.filter); }
         if a == "filter-chats" { root.filter = root.filter == "chats" ? "all" : "chats"; root.set-filter(root.filter); }
-        if a == "filter-channels" { root.filter = root.filter == "channels" ? "all" : "channels"; root.set-filter(root.filter); }
+        if a == "filter-channels" && !AccountStore.personal { root.filter = root.filter == "channels" ? "all" : "channels"; root.set-filter(root.filter); }
         if a == "filter-clear" { root.filter = "all"; root.set-filter("all"); }
         // Alt+Shift+U: the Unreads view.
         if a == "unreads" {

@@ -80,6 +80,21 @@ fn listed(h: &Harness, id: &str) -> bool {
     h.chats().iter().any(|c| c.id == id)
 }
 
+/// Teams free has a read-only calendar, so its chat menu has no "Schedule a meeting".
+#[test]
+fn a_personal_account_has_no_schedule_a_meeting_in_the_chat_menu() {
+    let h = Harness::new();
+    h.select(BACKEND);
+    h.app.global::<crate::AccountStore>().set_personal(true);
+    open_more(&h.app);
+    let items = menu_items(&h.app);
+    assert!(
+        !items.contains(&"Schedule a meeting".to_string()),
+        "{items:?}"
+    );
+    assert!(items.contains(&"Share screen".to_string()), "{items:?}");
+}
+
 #[test]
 fn the_menu_has_the_teams_items_in_order() {
     let h = Harness::new();

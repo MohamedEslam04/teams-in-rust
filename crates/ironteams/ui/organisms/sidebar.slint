@@ -8,6 +8,7 @@ import { ChannelMenu, ItemMenu, ListStore, OptionRow, SectionHead, SortHeader } 
 import { CommunitiesSection } from "communities_section.slint";
 import { TeamMenuItems } from "team_menu.slint";
 import { TeamsStore } from "../stores/teams_store.slint";
+import { AccountStore } from "../stores/account_store.slint";
 import { PeopleStore, PersonHover } from "../molecules/people.slint";
 import { RemindStore } from "remind.slint";
 import { ChatTipLayer, ChatTipStore, QuickViewsSection } from "chat_list_extras.slint";
@@ -608,7 +609,8 @@ export component Sidebar inherits Rectangle {
                 spacing: 6px;
                 alignment: start;
                 Pill { c: root.c; label: @tr("Unread"); active: root.filter == "unread"; clicked => { root.filter = root.filter == "unread" ? "all" : "unread"; root.set-filter(root.filter); } }
-                Pill { c: root.c; label: @tr("Channels"); active: root.filter == "channels"; clicked => { root.filter = root.filter == "channels" ? "all" : "channels"; root.set-filter(root.filter); } }
+                // Teams free has no channels: no chip for them.
+                if !AccountStore.personal: Pill { c: root.c; label: @tr("Channels"); active: root.filter == "channels"; clicked => { root.filter = root.filter == "channels" ? "all" : "channels"; root.set-filter(root.filter); } }
                 Pill { c: root.c; label: @tr("Chats"); active: root.filter == "chats"; clicked => { root.filter = root.filter == "chats" ? "all" : "chats"; root.set-filter(root.filter); } }
             }
             HorizontalLayout {
@@ -783,8 +785,8 @@ export component Sidebar inherits Rectangle {
                             label: ListStore.muted-all ? @tr("Show less") : @tr("See all ({})", ListStore.muted-count);
                             clicked => { ListStore.muted-all = !ListStore.muted-all; }
                         }
-                        if !ListStore.combined && root.filter != "communities": SortHeader { c: root.c; label: @tr("Teams and channels"); target: "channels"; sort: ListStore.channels-sort; expanded <=> ListStore.channels-open; }
-                        if ListStore.channels-open && !ListStore.combined: Reveal { for c in root.chats-channels: ChatItem {
+                        if !ListStore.combined && root.filter != "communities" && !AccountStore.personal: SortHeader { c: root.c; label: @tr("Teams and channels"); target: "channels"; sort: ListStore.channels-sort; expanded <=> ListStore.channels-open; }
+                        if ListStore.channels-open && !ListStore.combined && !AccountStore.personal: Reveal { for c in root.chats-channels: ChatItem {
                             c: root.c;
                             data: c;
                             selected: c.id == root.current-id;
@@ -960,11 +962,11 @@ export component Sidebar inherits Rectangle {
                 MenuItem { c: Theme.content; variant: MenuItemVariant.parity; label: @tr("Customize view"); chevron: true; checked: root.customize-open; clicked => { root.customize-open = !root.customize-open; } }
                 if root.customize-open: OptionRow { c: Theme.content; label: @tr("Show message previews"); checked: ListStore.show-previews; clicked => { ListStore.command("option", "previews\u{9}" + (ListStore.show-previews ? "off" : "on")); } }
                 if root.customize-open: OptionRow { c: Theme.content; label: @tr("Show time stamps"); checked: ListStore.show-times; clicked => { ListStore.command("option", "times\u{9}" + (ListStore.show-times ? "off" : "on")); } }
-                if root.customize-open: OptionRow { c: Theme.content; label: @tr("Chats and channels together"); checked: ListStore.combined; clicked => { ListStore.command("option", "combined\u{9}" + (ListStore.combined ? "off" : "on")); } }
+                if root.customize-open && !AccountStore.personal: OptionRow { c: Theme.content; label: @tr("Chats and channels together"); checked: ListStore.combined; clicked => { ListStore.command("option", "combined\u{9}" + (ListStore.combined ? "off" : "on")); } }
                 if root.customize-open: OptionRow { c: Theme.content; label: @tr("Show Muted section"); checked: ListStore.muted-section; clicked => { ListStore.command("chat-section", "muted\u{9}" + (ListStore.muted-section ? "off" : "on")); } }
                 if root.customize-open: OptionRow { c: Theme.content; label: @tr("Show Meeting chats section"); checked: ListStore.meeting-section; clicked => { ListStore.command("chat-section", "meeting\u{9}" + (ListStore.meeting-section ? "off" : "on")); } }
                 Rectangle { height: 1px; background: Theme.content.border; }
-                MenuItem { c: Theme.content; variant: MenuItemVariant.parity; label: @tr("Your teams and channels"); clicked => { list-menu.close(); root.manage-teams(); } }
+                if !AccountStore.personal: MenuItem { c: Theme.content; variant: MenuItemVariant.parity; label: @tr("Your teams and channels"); clicked => { list-menu.close(); root.manage-teams(); } }
                 MenuItem { c: Theme.content; variant: MenuItemVariant.parity;
                     label: @tr("Your communities");
                     clicked => {

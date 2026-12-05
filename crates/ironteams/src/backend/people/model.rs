@@ -127,6 +127,9 @@ pub(super) struct NewChat {
 pub(in super::super) struct State {
     /// Member MRIs by chat (the aggregator snapshot or a thread fetch). Includes ourselves.
     pub(super) members: HashMap<String, Vec<String>>,
+    /// Personal account: the chats whose members were asked of the chat service for the title
+    /// (once each, so a refusal is not asked again at every sync).
+    pub(in super::super) members_asked: std::collections::HashSet<String>,
     /// Candidates of the last @mention query.
     pub(super) candidates: Vec<Entry>,
     /// Mentions picked in the composer for the draft.

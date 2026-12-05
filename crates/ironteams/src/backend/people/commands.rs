@@ -317,6 +317,23 @@ impl Engine {
         Vec::new()
     }
 
+    /// True the first time it is asked of `conv` (a Teams free chat's members are read once).
+    pub(in super::super) fn members_unasked(&self, conv: &str) -> bool {
+        self.people
+            .lock()
+            .unwrap()
+            .members_asked
+            .insert(conv.to_string())
+    }
+
+    pub(in super::super) fn remember_group_members(&self, conv: &str, members: Vec<String>) {
+        self.people
+            .lock()
+            .unwrap()
+            .members
+            .insert(conv.to_string(), members);
+    }
+
     pub(in super::super) fn members_known(&self, conv: &str) -> Option<Vec<String>> {
         if self.conv_kind(conv) == Some(ConvKind::OneOnOne) {
             return Some(one_on_one_members(conv));

@@ -292,6 +292,26 @@ pub(super) fn open_page(app: &AppWindow, page: &str) {
     store(app).invoke_show(page.into());
 }
 
+/// Teams free has no work location: its profile menu does not show the row (it takes no room).
+#[test]
+fn a_personal_account_has_no_work_location_row_in_the_profile_menu() {
+    let ui = window(Home::new("profile-personal").with_accounts());
+    let app = &ui.app;
+    let rows = |label: &str| {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+        ElementHandle::find_by_accessible_label(app, label)
+            .filter(|e| e.size().height > 0.)
+            .count()
+    };
+    press(app, "Profile menu");
+    assert_eq!(rows("Set work location"), 1, "work account");
+    app.global::<crate::AccountStore>().set_personal(true);
+    assert_eq!(rows("Set work location"), 0, "Teams free");
+    assert_eq!(rows("Set status message"), 1, "the others stay");
+    app.global::<crate::AccountStore>().set_personal(false);
+    assert_eq!(rows("Set work location"), 1, "work account again");
+}
+
 #[test]
 fn the_account_card_shows_who_is_signed_in_and_has_only_the_four_rows() {
     let ui = window(Home::new("profile").with_accounts());

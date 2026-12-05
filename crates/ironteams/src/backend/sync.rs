@@ -20,10 +20,40 @@ const HISTORY_RETRY: [std::time::Duration; 3] = [
     std::time::Duration::from_secs(60),
 ];
 
+/// How many untitled group chats of a Teams free account get their members read per sync.
+const PERSONAL_MEMBER_READS: usize = 20;
+
 /// How many pages [`Engine::fill_history_gaps`] reads per call.
 const GAP_PAGES: usize = 4;
 
 impl Engine {
+    /// A Teams free account has no aggregator snapshot, so the chat list carries no member lists
+    /// and an untitled group chat would stay "Group chat". Reads the members of each such chat
+    /// once from its thread (the chat service answers for Teams free too; a refusal is only
+    /// logged) and keeps them in `people.members`, where the title and the participants list read
+    /// them. At most [`PERSONAL_MEMBER_READS`] threads per sync.
+    async fn personal_group_members(&self, convs: &[teams_proto::model::Conversation]) {
+        let todo: Vec<&str> = convs
+            .iter()
+            .filter(|c| c.kind == teams_proto::model::ConversationKind::Group)
+            .filter(|c| c.topic.is_none())
+            .map(|c| c.id.as_str())
+            .filter(|id| self.members_known(id).is_none() && self.members_unasked(id))
+            .take(PERSONAL_MEMBER_READS)
+            .collect();
+        for id in todo {
+            match self.client.thread_members(id).await {
+                Ok((members, _)) if !members.is_empty() => {
+                    self.remember_group_members(id, members);
+                }
+                Ok(_) => tracing::debug!(chat = id, "personal group chat: no members listed"),
+                Err(e) => {
+                    tracing::debug!(chat = id, error = %e, "personal group chat: members not read")
+                }
+            }
+        }
+    }
+
     /// Fetches conversations, teams and names; writes them to the store.
     pub async fn sync(self: &Arc<Self>) -> anyhow::Result<()> {
         let personal = self.client.is_personal();
@@ -43,6 +73,10 @@ impl Engine {
             }
         }
 
+        if personal {
+            self.personal_group_members(&convs).await;
+        }
+
         // With the teams read, a channel they no longer list was deleted (or is in a team the
         // user left): it leaves the Teams view instead of showing as "Channel".
         let teams_known = !snap.teams.is_empty();
@@ -53,6 +87,7 @@ impl Engine {
             let members = meta
                 .get(c.id.as_str())
                 .map(|m| m.members.clone())
+                .or_else(|| self.members_known(&c.id))
                 .unwrap_or_else(|| one_on_one_members(&c.id));
             wanted.extend(members.into_iter().filter(|m| m != &self.me));
         }
@@ -100,6 +135,7 @@ impl Engine {
                 let members = meta
                     .get(c.id.as_str())
                     .map(|m| m.members.clone())
+                    .or_else(|| self.members_known(&c.id))
                     .unwrap_or_else(|| one_on_one_members(&c.id));
                 let others: Vec<String> = others_of(&members, &self.me)
                     .into_iter()

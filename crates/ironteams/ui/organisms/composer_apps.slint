@@ -8,6 +8,7 @@ import { Button, ButtonVariant } from "../atoms/button.slint";
 import { SearchBox } from "../atoms/search_box.slint";
 import { Fixed } from "../tokens/fixed.slint";
 import { CardRow } from "../tokens/types.slint";
+import { AccountStore } from "../stores/account_store.slint";
 import { CardView } from "../molecules/card_view.slint";
 
 // One line of the command list: an app's name (header) or one of its commands.
@@ -205,7 +206,7 @@ export component ComposerAppsOverlay inherits Rectangle {
                                 height: 28px;
                                 vertical-alignment: bottom;
                             }
-                            if root.meetings: CaRow {
+                            if root.meetings && !AccountStore.personal: CaRow {
                                 title: "Schedule a meeting";
                                 detail: "A Teams meeting with the people in this chat";
                                 clicked => {

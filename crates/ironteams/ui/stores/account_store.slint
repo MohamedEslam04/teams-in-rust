@@ -4,8 +4,8 @@ export global AccountStore {
     in property <bool> personal;
     // The app bar entries Teams free does not have: channels (Teams free has communities
     // instead), and Calls and OneDrive (its rail has neither: calls start from a chat, files
-    // live in chats).
+    // live in chats), and the app Store (the app service is work-only; its rail has no apps).
     pure public function hidden(key: string) -> bool {
-        root.personal && (key == "teams" || key == "calls" || key == "onedrive")
+        root.personal && (key == "teams" || key == "calls" || key == "onedrive" || key == "store")
     }
 }

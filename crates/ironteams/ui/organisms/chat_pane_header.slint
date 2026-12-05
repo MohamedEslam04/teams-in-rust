@@ -13,6 +13,7 @@ import { OngoingCallStrip } from "ongoing_call_strip.slint";
 import { AiAccessHeaderChip, AiAccessStore } from "ai_access.slint";
 import { ChatNoteStore } from "chat_note.slint";
 import { FindStore } from "../stores/find_store.slint";
+import { AccountStore } from "../stores/account_store.slint";
 import { HeaderMoreButton } from "chat_header.slint";
 import { Icon, IconButton } from "../atoms/widgets.slint";
 import { PeopleStore, PersonHover } from "../molecules/people.slint";
@@ -248,7 +249,7 @@ export component ChatPaneHeader inherits Rectangle {
                 FindStore.tab-add-open = true;
             }
         }
-        if root.thread-root == "" && !root.current-is-channel && !root.compact: IconButton {
+        if root.thread-root == "" && !root.current-is-channel && !root.compact && !AccountStore.personal: IconButton {
             icon: @image-url("../icons/calendar.svg");
             y: 14px;
             tooltip: @tr("Schedule a meeting");

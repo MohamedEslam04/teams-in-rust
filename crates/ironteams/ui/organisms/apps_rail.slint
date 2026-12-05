@@ -4,6 +4,7 @@
 import { Theme } from "../tokens/theme.slint";
 import { Motion } from "../tokens/motion.slint";
 import { Icon, IconButton } from "../atoms/widgets.slint";
+import { AccountStore } from "../stores/account_store.slint";
 import { AppsStore, RailApp } from "../stores/apps_store.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
 import { ScrollView } from "std-widgets.slint";
@@ -186,7 +187,7 @@ export component RailApps inherits Rectangle {
                 }
             }
         }
-        RailEntry {
+        if !AccountStore.hidden("store"): RailEntry {
             c: root.c;
             label: @tr("Store");
             glyph: @image-url("../icons/store.svg");

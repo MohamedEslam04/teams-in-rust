@@ -185,6 +185,20 @@ fn filters_narrow_the_list_and_toggle_off() {
     );
 }
 
+/// Teams free has no tags: its Activity has no "Tag mentions" filter, and the others stay.
+#[test]
+fn a_personal_account_has_no_tag_mentions_filter() {
+    let (app, _state, _log) = feed();
+    assert_eq!(by_id(&app, "ActivityView::f-tags").len(), 1, "work account");
+    app.global::<crate::AccountStore>().set_personal(true);
+    testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    assert!(by_id(&app, "ActivityView::f-tags").is_empty());
+    assert_eq!(by_id(&app, "ActivityView::f-unread").len(), 1);
+    assert_eq!(by_id(&app, "ActivityView::f-mentions").len(), 1);
+    app.global::<crate::AccountStore>().set_personal(false);
+    assert_eq!(by_id(&app, "ActivityView::f-tags").len(), 1);
+}
+
 #[test]
 fn filter_shortcuts_ctrl_alt_u_and_m() {
     let (app, _state, _log) = feed();
