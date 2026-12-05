@@ -89,6 +89,7 @@ Files:
 - `[load.rs:drive_thumbs]` At most MAX_THUMBS (48) grid tiles, fetched in batches of 4, 3 MiB download cap, decoded to 480x320; skipped entirely in demo mode
 - `[state.rs:State::set_listing]` after replacing items, selected is retained only for ids still present
 - `[chip.rs:free_path]` never overwrites: tries `name (n).ext` for n in 1..1000, falls back to the original path after that
+- `[load.rs:Engine::drive_own_probe]` pub(super) async fn(&self) -> Option<OwnedMutexGuard<()>>; until it is known whether the account has a OneDrive here (`own_known`, set by `drive_own_answered` or `note_no_onedrive`) the first of favorites, "For you" and an own-drive listing takes the guard and asks, the others wait and then ask or skip; an ask that ended without an answer passes the probe on. Home and Shared never prove a drive (they fall back to Search): `helpers::answers_for_own_drive`. A failed listing shows the fixed words "Couldn't load this list" (translated in `onedrive.slint`); the cause goes to the log
 - `[load.rs:drive_background_load]` At most 12 followed sites are scanned, first drive of each becomes a Library; cards load in a separate spawned task
 - `[state.rs:State::selectable]` Section::People is never selectable; select_only/toggle/select_all do nothing there
 - `[chip.rs:open_file_chip]` demo/offline mode always uses the browser path; any failure of open_chip_item falls back to the browser
