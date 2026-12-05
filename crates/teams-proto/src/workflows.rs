@@ -678,6 +678,18 @@ mod tests {
     }
 
     #[test]
+    fn a_flow_keeps_the_other_ids_the_answer_gives_it() {
+        let flows = parse_flows(&json!({"value":[
+            {"name":"WF-Entity-1",
+             "id":"/providers/Microsoft.ProcessSimple/environments/Default-1/flows/AB12-cd34",
+             "properties":{"displayName":"Alerts","workflowEntityId":"wf-entity-1"}},
+            {"name":"plain-2","properties":{"displayName":"Plain"}}]}));
+        assert_eq!(flows[0].id, "WF-Entity-1", "the id is still the name");
+        assert_eq!(flows[0].keys(), ["wf-entity-1", "ab12-cd34"]);
+        assert_eq!(flows[1].keys(), ["plain-2"]);
+    }
+
+    #[test]
     fn the_channel_filter_is_the_odata_filter_of_the_teams_client() {
         let f = channel_filter("G-1", "19:o'brien@thread.tacv2");
         assert_eq!(

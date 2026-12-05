@@ -948,13 +948,49 @@ mod tests {
             flows: parse_flows(&super::super::fixtures::flows(now)),
             ..Default::default()
         };
-        // flow-5 came back under an id that shares nothing with the plain list's.
-        let scoped = scoped_answer(now, "0f0f0f0f-unrelated", "flow-6");
+        // Both flows came back under ids that share nothing with the plain list's, and both
+        // carry the template's default name: the creation time tells them apart.
+        let same = "Send webhook alerts to Design";
+        f.flows[5].display_name = same.into();
+        let mut scoped = scoped_answer(now, "0f0f0f0f-a", "0f0f0f0f-b");
+        scoped.iter_mut().for_each(|s| s.display_name = same.into());
         let ids = channel_flow_ids(&f.flows, &scoped, FLOW_GROUP, FLOW_CHANNEL).unwrap();
         let (keys, m) = adopt_scope(&mut f.flows, &scoped, &ids);
-        assert_eq!((m.exact, m.by_key, m.by_name), (1, 0, 1));
-        assert!(m.added.is_empty(), "the listed flow is used, not a copy");
+        assert_eq!((m.exact, m.by_key, m.by_name), (0, 0, 2));
+        assert!(m.added.is_empty(), "the listed flows are used, not copies");
         assert_eq!(f.flows.len(), 6);
+        scoped_to(&mut f, keys);
+        f.fix_selection();
+        let shown: Vec<String> = f.data().flows.into_iter().map(|r| r.id).collect();
+        assert_eq!(shown, ["flow-5", "flow-6"]);
+    }
+
+    #[test]
+    fn a_channel_flow_is_found_by_another_id_its_answer_gives() {
+        use super::super::fixtures::{FLOW_CHANNEL, FLOW_GROUP, flows, flows_with_definitions};
+        let now = teams_proto::time::now_ms();
+        let mut f = Flows {
+            loaded: true,
+            flows: parse_flows(&flows(now)),
+            ..Default::default()
+        };
+        // The filtered answer names flow-5 by another id and gives its resource path too.
+        let mut v = flows_with_definitions(now);
+        let five = v["value"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|x| x["name"] == "flow-5")
+            .unwrap();
+        five["name"] = "WF-ENTITY-5".into();
+        five["id"] =
+            "/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/FLOW-5".into();
+        let scoped = parse_flows(&v);
+        let ids = channel_flow_ids(&f.flows, &scoped, FLOW_GROUP, FLOW_CHANNEL).unwrap();
+        assert_eq!(ids, ["WF-ENTITY-5", "flow-6"]);
+        let (keys, m) = adopt_scope(&mut f.flows, &scoped, &ids);
+        assert_eq!((m.exact, m.by_key, m.by_name), (1, 1, 0));
+        assert_eq!(m.odd_ids, ["WF-ENTITY-5"]);
         scoped_to(&mut f, keys);
         f.fix_selection();
         let shown: Vec<String> = f.data().flows.into_iter().map(|r| r.id).collect();
