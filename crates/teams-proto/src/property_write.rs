@@ -9,7 +9,7 @@
 
 use crate::client::Client;
 use crate::error::{Error, Result};
-use crate::user_settings::{PlannedRequest, properties, property_request};
+use crate::user_settings::{PlannedRequest, property_request};
 use serde_json::Value;
 
 /// What the answer to the write was, for the log: the HTTP status, or why there was none.
@@ -38,7 +38,7 @@ pub async fn merge_write(
     merge: impl FnOnce(&Value) -> Result<String>,
     landed: impl FnOnce(&Value) -> bool,
 ) -> Result<Value> {
-    let merged = merge(&properties(client).await?)?;
+    let merged = merge(&client.user_properties_fresh().await?)?;
     let planned = request(&client.chat_service().await, name, merged);
     let sent = client.send_planned(&planned).await;
     tracing::info!(
@@ -48,7 +48,7 @@ pub async fn merge_write(
         "user property written"
     );
     sent?;
-    let after = properties(client).await?;
+    let after = client.user_properties_fresh().await?;
     if !landed(&after) {
         tracing::warn!(
             property = name,

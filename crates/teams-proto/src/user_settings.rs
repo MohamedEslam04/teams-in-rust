@@ -685,12 +685,65 @@ pub fn check_manage_result(v: &Value) -> Result<()> {
     }
 }
 
-/// The `/v1/users/ME/properties` bag.
+/// How long one read of the property bag answers the reads after it. The chat service allows few
+/// reads of it: a Teams free account got 429 "API calls quota exceeded! 10Per30Minutes" live
+/// (2026-12-05), and one start alone asked it for the own MRI, the read receipts, the chat
+/// sections and the settings. A property this client writes drops the read at once.
+const PROPERTIES_FOR: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Whether a read of the bag is answered from the last one: younger than [`PROPERTIES_FOR`],
+/// unless the caller needs the bag as stored now.
+fn still_answers(read_at: std::time::Instant, now: std::time::Instant, fresh: bool) -> bool {
+    !fresh && now.saturating_duration_since(read_at) < PROPERTIES_FOR
+}
+
+impl Client {
+    /// The `/v1/users/ME/properties` bag, from the last read while it is younger than five
+    /// minutes. When the service refuses the read for its quota (429), an older read answers.
+    pub async fn user_properties(&self) -> Result<Value> {
+        self.read_properties(false).await
+    }
+
+    /// The bag as the account stores it now, for a write that merges into it: never an earlier
+    /// read.
+    pub async fn user_properties_fresh(&self) -> Result<Value> {
+        self.read_properties(true).await
+    }
+
+    async fn read_properties(&self, fresh: bool) -> Result<Value> {
+        let mut bag = self.property_bag.lock().await;
+        if let Some((at, v)) = &bag.read
+            && still_answers(*at, std::time::Instant::now(), fresh)
+        {
+            return Ok(v.clone());
+        }
+        let url = format!("{}/v1/users/ME/properties", self.chat_service().await);
+        match self
+            .json(Endpoint::UserGetProperties, Method::GET, &url, None)
+            .await
+        {
+            Ok(v) => {
+                bag.read = Some((std::time::Instant::now(), v.clone()));
+                Ok(v)
+            }
+            Err(Error::Status { status: 429, .. }) if !fresh && bag.read.is_some() => {
+                tracing::info!(
+                    "user properties: read refused for its quota, the last read answers"
+                );
+                Ok(bag
+                    .read
+                    .as_ref()
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_default())
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// The `/v1/users/ME/properties` bag ([`Client::user_properties`]).
 pub async fn properties(client: &Client) -> Result<Value> {
-    let url = format!("{}/v1/users/ME/properties", client.chat_service().await);
-    client
-        .json(Endpoint::UserGetProperties, Method::GET, &url, None)
-        .await
+    client.user_properties().await
 }
 
 pub async fn notifications(client: &Client) -> Result<NotificationSettings> {
@@ -826,6 +879,16 @@ mod tests {
 
     const CS: &str = "https://teams.microsoft.com/api/chatsvc/emea";
     const MT: &str = "https://teams.microsoft.com/api/mt/emea";
+
+    #[test]
+    fn a_property_bag_read_answers_for_five_minutes_unless_fresh_is_asked() {
+        let at = std::time::Instant::now();
+        let later = |s| at + std::time::Duration::from_secs(s);
+        assert!(still_answers(at, later(0), false));
+        assert!(still_answers(at, later(299), false));
+        assert!(!still_answers(at, later(300), false));
+        assert!(!still_answers(at, later(0), true));
+    }
 
     fn bag() -> Value {
         let personal = json!({

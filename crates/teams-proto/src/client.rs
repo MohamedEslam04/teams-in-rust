@@ -129,6 +129,15 @@ pub struct Client {
     /// Per person (directory id): whether Graph said they have no manager (404), kept for the run.
     /// The lock is held across the lookup, so lookups of one person made together send one request.
     pub(crate) no_manager: Arc<ManagerSlots>,
+    /// The `users/ME/properties` bag as last read ([`Client::user_properties`]). The lock is
+    /// held across the read, so reads made together send one request.
+    pub(crate) property_bag: Arc<Mutex<PropertyBag>>,
+}
+
+/// The last read of the `users/ME/properties` bag and when it answered.
+#[derive(Default)]
+pub(crate) struct PropertyBag {
+    pub(crate) read: Option<(std::time::Instant, Value)>,
 }
 
 /// Installs the rustls crypto provider once (both reqwest and the websocket use rustls). It is
@@ -607,6 +616,7 @@ impl Client {
             image_cookie_setup: Arc::default(),
             loki_refused: Arc::default(),
             no_manager: Arc::default(),
+            property_bag: Arc::default(),
         }
     }
 
@@ -639,6 +649,7 @@ impl Client {
             image_cookie_setup: Arc::default(),
             loki_refused: Arc::default(),
             no_manager: Arc::default(),
+            property_bag: Arc::default(),
         })
     }
 
@@ -1203,6 +1214,10 @@ impl Client {
                 &a.text,
                 a.retry_after,
             ));
+        }
+        // A property written: the bag read before it is out of date.
+        if endpoint == Endpoint::UserSetProperty {
+            self.property_bag.lock().await.read = None;
         }
         let text = a.text;
         if text.trim().is_empty() {
