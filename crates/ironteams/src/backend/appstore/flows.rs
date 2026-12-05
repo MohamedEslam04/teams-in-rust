@@ -43,6 +43,23 @@ pub struct Flows {
     scope: Option<Scope>,
     /// The user asked for every flow although the list was opened from a channel.
     show_all: bool,
+    /// Work the user is waiting for (`Deleting <name>…`); empty when nothing is out.
+    busy: String,
+    /// What the last action came to, shown on the screen for a few seconds (the banner of the
+    /// chat views is not on the app screens).
+    notice: String,
+}
+
+/// How long a [`Flows::notice`] stays on the screen.
+const NOTICE_SECS: u64 = 8;
+
+fn busy_delete_text(name: &str) -> String {
+    format!("Deleting {name}…")
+}
+
+/// The service's answer can be raw JSON (a live 500): it goes to the log, never to the screen.
+fn delete_failed_text(name: &str) -> String {
+    format!("Could not delete {name}. Try again later.")
 }
 
 /// `Button` as `Manual button`, `Recurrence` as `Scheduled`, a webhook trigger (`TeamsWebhook`,
@@ -280,6 +297,8 @@ impl Flows {
             selected_name: selected.map(|f| f.display_name.clone()).unwrap_or_default(),
             selected_id: selected.map(|f| f.id.clone()).unwrap_or_default(),
             status,
+            busy: self.busy.clone(),
+            notice: self.notice.clone(),
             loading: self.loading || self.runs_loading,
             can_run: selected.is_some_and(|f| f.is_on() && is_manual(f)),
             can_toggle: selected.is_some_and(|f| matches!(f.state.as_str(), "Started" | "Stopped")),
@@ -309,6 +328,22 @@ impl Engine {
     fn flows_edit(self: &Arc<Self>, f: impl FnOnce(&mut Flows)) {
         f(&mut self.apps.lock().unwrap().flows);
         self.flows_push();
+    }
+
+    /// Says what an action came to: in the banner (as the other app screens do) and as a note
+    /// on the Workflows screen, which covers the banner, for a few seconds.
+    fn flows_say(self: &Arc<Self>, text: String) {
+        self.ui.banner(text.clone());
+        self.flows_edit(|f| f.notice = text.clone());
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            let me = self.clone();
+            rt.spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(NOTICE_SECS)).await;
+                if me.apps.lock().unwrap().flows.notice == text {
+                    me.flows_edit(|f| f.notice.clear());
+                }
+            });
+        }
     }
 
     /// The rail's Workflows: every flow (a channel the list was opened from is forgotten).
@@ -633,12 +668,16 @@ impl Engine {
         let (f, env) = self
             .flow_target(id)
             .ok_or("This flow is not in the list.")?;
-        match self
+        // The answer takes seconds: the dialog goes away and the screen says what is going on.
+        self.form_close();
+        self.flows_edit(|fl| fl.busy = busy_delete_text(&f.display_name));
+        let sent = self
             .src_write("delete flow", delete_request(&env, id))
-            .await
-        {
+            .await;
+        self.flows_edit(|fl| fl.busy.clear());
+        match sent {
             Ok(()) => {
-                self.ui.banner(format!("Deleted {}.", f.display_name));
+                self.flows_say(format!("Deleted {}.", f.display_name));
                 let first = {
                     let fl = &mut self.apps.lock().unwrap().flows;
                     fl.flows.retain(|x| x.id != id);
@@ -656,8 +695,7 @@ impl Engine {
             }
             Err(err) => {
                 tracing::warn!(%err, "delete flow failed");
-                self.ui
-                    .banner(format!("Could not delete {}: {err}", f.display_name));
+                self.flows_say(delete_failed_text(&f.display_name));
             }
         }
         Ok(())
@@ -686,7 +724,7 @@ impl Engine {
             .await
         {
             Ok(()) => {
-                self.ui.banner(format!("Renamed to {name}."));
+                self.flows_say(format!("Renamed to {name}."));
                 self.flows_edit(|fl| {
                     if let Some(x) = fl.flows.iter_mut().find(|x| x.id == id) {
                         x.display_name = name;
@@ -697,8 +735,7 @@ impl Engine {
                 // The service's answer can be raw JSON (a live 500 `ArgumentNullException`):
                 // it goes to the log, the banner stays plain.
                 tracing::warn!(%err, "rename flow failed");
-                self.ui
-                    .banner("Could not rename the workflow. Try again later.".into());
+                self.flows_say("Could not rename the workflow. Try again later.".into());
             }
         }
         Ok(())
@@ -717,8 +754,8 @@ impl Engine {
             Ok(link) => link,
             Err(err) => {
                 tracing::warn!(%err, "webhook link failed");
-                self.ui.banner(format!(
-                    "Could not get the webhook link of {}: {err}",
+                self.flows_say(format!(
+                    "Could not get the webhook link of {}. Try again later.",
                     f.display_name
                 ));
                 return Ok(());
@@ -729,10 +766,10 @@ impl Engine {
             && let Err(e) = arboard::Clipboard::new().and_then(|mut c| c.set_text(link.expose()))
         {
             tracing::warn!(err = %e, "webhook link could not be copied");
-            self.ui.banner(format!("The link could not be copied: {e}"));
+            self.flows_say("The link could not be copied.".into());
             return Ok(());
         }
-        self.ui.banner(format!(
+        self.flows_say(format!(
             "Webhook link of {} copied. Anyone who has it can start the flow.",
             f.display_name
         ));
@@ -778,6 +815,34 @@ mod tests {
         assert!(
             !d.can_run && d.can_toggle && !d.selected_on,
             "off: turn on, no run"
+        );
+    }
+
+    #[test]
+    fn a_delete_in_flight_shows_its_busy_text_and_a_notice_shows_until_it_is_cleared() {
+        let now = teams_proto::time::now_ms();
+        let mut f = Flows {
+            loaded: true,
+            flows: parse_flows(&super::super::fixtures::flows(now)),
+            selected: Some("flow-3".into()),
+            ..Default::default()
+        };
+        let d = f.data();
+        assert_eq!((d.busy.as_str(), d.notice.as_str()), ("", ""));
+        f.busy = busy_delete_text("Copy a file to OneDrive");
+        f.notice = "Webhook link copied.".into();
+        let d = f.data();
+        assert_eq!(d.busy, "Deleting Copy a file to OneDrive…");
+        assert_eq!(d.notice, "Webhook link copied.");
+        // The flows stay listed while the request is out.
+        assert_eq!(d.flows.len(), 6);
+    }
+
+    #[test]
+    fn a_failed_delete_says_so_in_plain_words_without_the_answer() {
+        assert_eq!(
+            delete_failed_text("Copy a file to OneDrive"),
+            "Could not delete Copy a file to OneDrive. Try again later."
         );
     }
 

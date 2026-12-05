@@ -181,6 +181,10 @@ pub struct FlowsData {
     pub selected_name: String,
     pub selected_id: String,
     pub status: String,
+    /// Work the user waits for (`Deleting <name>…`); empty when nothing is out.
+    pub busy: String,
+    /// What the last action came to; empty when there is none.
+    pub notice: String,
     pub loading: bool,
     /// The selected flow can be run now (a manual trigger, turned on).
     pub can_run: bool,
