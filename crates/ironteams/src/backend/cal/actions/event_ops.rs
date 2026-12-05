@@ -26,7 +26,8 @@ impl Engine {
             loading: true,
             ..Default::default()
         });
-        if self.is_offline() {
+        // Offline, and on Teams free (no Graph details to read): what the list already has.
+        if self.is_offline() || self.client.is_personal() {
             self.ui.cal_detail(DetailData {
                 id: e.id.clone(),
                 body: e.body_preview.clone(),

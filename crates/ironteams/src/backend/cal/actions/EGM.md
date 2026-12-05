@@ -13,7 +13,7 @@ Files:
 ## Interface
 - `[dispatch.rs:Engine::calendar_action]` pub(in super::super) async fn(self: &Arc<Self>, cmd: CalCmd) -> anyhow::Result<()>; main CalCmd dispatcher (navigation/filter/saved-view variants fall through to a no-op, handled by calendar_cmd)
 - `[rooms_and_sharing.rs:Engine::my_working_hours]` pub(super) fn(&self) -> ::calendar::WorkingHours; Mon-Fri, settings/mailbox hours in local tz
-- `[dispatch.rs:Engine::load_calendar_meta]` pub(in super::super) async fn(self: Arc<Self>); loads calendars, categories, mailbox work hours and time zones, then push_calendar
+- `[dispatch.rs:Engine::load_calendar_meta]` pub(in super::super) async fn(self: Arc<Self>); loads calendars, categories, mailbox work hours and time zones, then push_calendar (nothing for a personal account, which has no Graph or Outlook calendar)
 - `[rooms_and_sharing.rs:Engine::cal_room_lists]` pub(super) async fn(self:&Arc<Self>); loads room lists, pushes RoomsPush via ui.cal_rooms, caches in cal.room_lists
 - `[dispatch.rs:Engine::cal_form_ticket]` pub(in crate::backend) fn(&self) -> u64; bumps form_seq and returns the ticket
 - `[rooms_and_sharing.rs:Engine::cal_rooms]` pub(super) async fn(&Arc<Self>, list_email:&str, slot:&SlotReq); rooms of a list with free/busy for the form slot

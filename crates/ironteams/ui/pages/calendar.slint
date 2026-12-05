@@ -232,7 +232,7 @@ component TimeGrid inherits Rectangle {
                     }
                 }
             }
-            TouchArea {
+            if !CalStore.read-only: TouchArea {
                 mouse-cursor: pointer;
                 accessible-role: button;
                 accessible-label: @tr("Work location for {}", d.iso);
@@ -300,7 +300,7 @@ component TimeGrid inherits Rectangle {
                 height: root.pph + 12px;
             }
             Rectangle { y: CalStore.work-end * root.pph / 60; height: parent.height - self.y; background: Fixed.black-30; }
-            TouchArea {
+            if !CalStore.read-only: TouchArea {
                 accessible-role: button;
                 accessible-label: @tr("New event on {}", d.iso);
                 double-clicked => {
@@ -344,7 +344,7 @@ component TimeGrid inherits Rectangle {
             y: b.start-min * root.pph / 60 + 1px;
             width: self.in-view ? (root.col-w - 8px) / b.lanes - 2px : 0px;
             height: max(b.dur-min * root.pph / 60 - 2px, 16px);
-            draggable: true;
+            draggable: !CalStore.read-only;
             title: b.title;
             organizer: b.organizer;
             time: b.time;
@@ -611,7 +611,7 @@ export component CalendarView inherits Rectangle {
                     alignment: start;
                     padding-top: 8px;
                     spacing: 6px;
-                    VerticalLayout {
+                    if !CalStore.read-only: VerticalLayout {
                         padding-left: 12px;
                         padding-right: 12px;
                         spacing: 6px;
@@ -623,7 +623,7 @@ export component CalendarView inherits Rectangle {
                         }
                     }
                     MiniMonth { }
-                    CalendarsList { }
+                    if !CalStore.read-only: CalendarsList { }
                     VerticalLayout {
                         padding-left: 12px;
                         padding-right: 12px;
@@ -664,7 +664,7 @@ export component CalendarView inherits Rectangle {
                     padding-right: toolbar.tight ? 12px : 16px;
                     spacing: toolbar.tight ? 4px : 8px;
                     if root.wide: IconButton { icon: @image-url("../icons/columns.svg"); y: 8px; tooltip: root.pane-hidden ? @tr("Show the calendar pane") : @tr("Hide the calendar pane"); active: root.pane-hidden; clicked => { root.pane-hidden = !root.pane-hidden; } }
-                    if root.narrow || root.pane-off: FlexButton { variant: ButtonVariant.toolbar; label: @tr("New ▾"); primary: true; y: 10px; max-width: self.natural-width; accessible-label: @tr("New event"); active: CalStore.popup == "new"; clicked => { CalStore.popup = CalStore.popup == "new" ? "" : "new"; } }
+                    if (root.narrow || root.pane-off) && !CalStore.read-only: FlexButton { variant: ButtonVariant.toolbar; label: @tr("New ▾"); primary: true; y: 10px; max-width: self.natural-width; accessible-label: @tr("New event"); active: CalStore.popup == "new"; clicked => { CalStore.popup = CalStore.popup == "new" ? "" : "new"; } }
                     Pill { label: @tr("Today"); y: 11px; clicked => { CalStore.command("today", ""); } }
                     IconButton { icon: @image-url("../icons/chevron-left.svg"); y: 8px; tooltip: @tr("Previous"); clicked => { CalStore.command("prev", ""); } }
                     IconButton { icon: @image-url("../icons/chevron-right.svg"); y: 8px; tooltip: @tr("Next"); clicked => { CalStore.command("next", ""); } }
@@ -703,7 +703,7 @@ export component CalendarView inherits Rectangle {
                         active: CalStore.popup == "view-pick";
                         clicked => { CalStore.popup = CalStore.popup == "view-pick" ? "" : "view-pick"; }
                     }
-                    if root.wide: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Meet now ▾"); accessible-label: @tr("Meet now menu"); y: 10px; max-width: self.natural-width; active: CalStore.popup == "meet"; clicked => { CalStore.popup = CalStore.popup == "meet" ? "" : "meet"; } }
+                    if root.wide && !CalStore.read-only: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Meet now ▾"); accessible-label: @tr("Meet now menu"); y: 10px; max-width: self.natural-width; active: CalStore.popup == "meet"; clicked => { CalStore.popup = CalStore.popup == "meet" ? "" : "meet"; } }
                     FlexButton { variant: ButtonVariant.toolbar; label: "⋯"; y: 10px; preferred-width: 36px; min-width: 36px; max-width: 36px; active: CalStore.popup == "more"; clicked => { CalStore.popup = CalStore.popup == "more" ? "" : "more"; } }
                 }
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }

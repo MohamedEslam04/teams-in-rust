@@ -127,10 +127,9 @@ fn a_calendar_without_a_mailbox_says_so_instead_of_showing_the_grid() {
 }
 
 /// A personal (Teams free) account: no Teams entry (Teams free has no channels), no Calls and no
-/// OneDrive entry (its app bar has neither), Activity opens, and Calendar, which IronTeams has not
-/// built for it yet, says "coming soon" instead of opening.
+/// OneDrive entry (its app bar has neither); Activity and Calendar open.
 #[test]
-fn a_personal_account_hides_teams_calls_and_onedrive_and_calendar_says_coming_soon() {
+fn a_personal_account_hides_teams_calls_and_onedrive_and_opens_activity_and_calendar() {
     let ui = window(Home::new("bar-personal"));
     let app = &ui.app;
     let says = |label: &str| {
@@ -151,25 +150,21 @@ fn a_personal_account_hides_teams_calls_and_onedrive_and_calendar_says_coming_so
         on_rail(app, "OneDrive").is_none(),
         "Teams free has no OneDrive"
     );
+    // The Calendar page is the grid (read-only), not a "coming soon" page.
     app.set_view("calendar".into());
-    assert!(says("Calendar is coming soon for Teams (free)"));
-    // Activity is built for it now: no "coming soon" in its place.
+    assert!(says("Pick dates"));
     app.set_view("activity".into());
-    assert!(!says("Activity is coming soon for Teams (free)"));
+    assert!(!says("Pick dates"));
     // A command or a restored page cannot open a page the account has not got.
     app.invoke_navigate("onedrive".into());
     assert_eq!(app.get_view().as_str(), "activity");
     app.invoke_navigate("calls".into());
     assert_eq!(app.get_view().as_str(), "activity");
-    app.set_view("chat".into());
-    assert!(!says("Calendar is coming soon for Teams (free)"));
     // A work account has all of them.
     app.global::<crate::AccountStore>().set_personal(false);
     assert_eq!(rail_labels(app, &FIXED), FIXED);
     assert!(on_rail(app, "Calls").is_some());
     assert!(on_rail(app, "OneDrive").is_some());
-    app.set_view("calendar".into());
-    assert!(!says("Calendar is coming soon for Teams (free)"));
 }
 
 #[test]

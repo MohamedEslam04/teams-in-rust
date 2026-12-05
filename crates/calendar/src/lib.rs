@@ -11,6 +11,7 @@ mod filter;
 mod graph;
 mod ics;
 mod layout;
+mod mt;
 mod new_event;
 mod permissions;
 mod proposals;
@@ -43,6 +44,7 @@ pub use filter::{EventFilter, EventKind, Recurrence as RecurrenceFilter, kind_of
 pub use graph::GraphRequest;
 pub use ics::to_ics;
 pub use layout::layout_columns;
+pub use mt::{mt_view_url, parse_mt_events};
 pub use new_event::{
     ChannelMeeting, NewEvent, Pattern, Person, Recurrence, RecurrenceEnd, Reminder, Sensitivity,
     WeekIndex,

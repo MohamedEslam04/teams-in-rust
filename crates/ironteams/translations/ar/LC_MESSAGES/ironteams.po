@@ -5872,12 +5872,6 @@ msgstr "عرض جهات الاتصال"
 msgid "Unknown: IronTeams can't read it yet"
 msgstr "غير معروف: لا يستطيع IronTeams قراءته بعد"
 
-msgid "{} is coming soon for Teams (free)"
-msgstr "{} قريبًا في Teams (المجاني)"
-
-msgid "Teams free has it, but IronTeams does not do it for a personal account yet. Chats work now."
-msgstr "يتوفر هذا في Teams المجاني، لكن IronTeams لا يدعمه للحساب الشخصي بعد. الدردشات تعمل الآن."
-
 msgid "This account has no calendar in this organization"
 msgstr "لا يوجد تقويم لهذا الحساب في هذه المؤسسة"
 

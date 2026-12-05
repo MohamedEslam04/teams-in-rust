@@ -115,7 +115,7 @@ Activity feed, and no channels. For a personal account IronTeams has:
 | Presence of others | read from `presence.teams.live.com` (UNVERIFIED host; a refusal is only logged) |
 | Own presence and status | coming soon |
 | Activity | built: the `48:notifications` feed on the Teams free chat service; a feed with no activity yet (404 `LocationLookupFailed`) is empty; Mentions come from the main feed (`48:mentions` answers 501); item shape UNVERIFIED live |
-| Calendar | in the app bar, showing "coming soon for Teams (free)" |
+| Calendar | built, read-only: the events of the shown dates from the middle tier (`GET /beta/me/calendarEvents`), with join links and the local reminders; no new event, answer, edit, Show as, categories, extra calendars, sharing or work location (Teams free has none of the Graph services behind them); item shape UNVERIFIED live (the test account has no events) |
 | Calls, OneDrive | hidden (Teams free has neither app: calls start from a chat, files live in chats) |
 | Call buttons in chats | off |
 | Teams and channels | hidden (Teams free has none) |
@@ -145,7 +145,7 @@ sign-in" email, stop and note it here. Do not script or repeat the sign-in.
 3. The chat list shows your Teams free chats. Open one: its messages load.
 4. Send a message from IronTeams; check it arrives in the Teams free app or teams.live.com.
 5. Send a message to it from the other side; it shows in IronTeams within about 20 seconds.
-6. The app bar has no Teams, Calls or OneDrive entry; Activity opens (empty until there is activity) and Calendar shows "coming soon".
+6. The app bar has no Teams, Calls or OneDrive entry; Activity opens (empty until there is activity) and Calendar shows the events, read-only.
 7. Quit and start IronTeams again: it opens without a new sign-in.
 8. After more than 24 hours, start it again: it still opens without a sign-in (the refresh-token
    lifetime of this client is the open question of the spike).
