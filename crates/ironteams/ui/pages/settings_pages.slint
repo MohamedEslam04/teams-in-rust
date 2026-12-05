@@ -1235,6 +1235,7 @@ export component AppearancePage inherits SettingsSections {
         description: @tr("Move the app bar's icons up or down and hide the ones you do not use. Chat always stays. Apps pinned from Teams are moved with a right click on their icon.");
         for f[i] in AppsStore.rail-fixed: SettingsOrderRow {
             label: RailItems.label(f.key);
+            collapsed: AccountStore.hidden(f.key);
             shown: f.shown;
             can-hide: !f.locked;
             first: i == 0;

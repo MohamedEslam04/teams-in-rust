@@ -63,8 +63,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
 - **Personal accounts (Teams free):** Settings › Accounts › Personal account (Teams free) adds a
   personal Microsoft account (or pick it on the login screen). It signs in in the browser (the Microsoft page comes back to
   IronTeams on a local address) and has its own keyring entry and chats. Its chat list, chats,
-  people's pictures, sending and receiving (new messages are polled every 20 seconds) work; Activity, Calendar, Calls
-  and OneDrive say "coming soon", and Teams (which Teams free does not have) is hidden, as are
+  people's pictures, sending and receiving (new messages are polled every 20 seconds) work, and so does Activity; Calendar
+  says "coming soon", and Teams, Calls and OneDrive (which Teams free does not have) are hidden, as are
   Schedule message and priority access. See [docs/accounts/personal.md](docs/accounts/personal.md).
   A guest in an organization that gives it no mailbox gets an empty Calendar and no out of office
   setting instead of errors, and one without OneDrive there is told so once.

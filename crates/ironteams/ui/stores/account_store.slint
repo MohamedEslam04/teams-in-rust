@@ -4,12 +4,13 @@
 export global AccountStore {
     in property <bool> personal;
     // The app bar entries Teams free does not have: channels (Teams free has communities
-    // instead).
+    // instead), and Calls and OneDrive (its rail has neither: calls start from a chat, files
+    // live in chats).
     pure public function hidden(key: string) -> bool {
-        root.personal && key == "teams"
+        root.personal && (key == "teams" || key == "calls" || key == "onedrive")
     }
     // The pages Teams free has that IronTeams has not built for a personal account yet.
     pure public function coming-soon(key: string) -> bool {
-        root.personal && (key == "activity" || key == "calendar" || key == "calls" || key == "onedrive")
+        root.personal && key == "calendar"
     }
 }
