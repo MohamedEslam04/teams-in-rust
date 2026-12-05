@@ -89,7 +89,7 @@ impl Insight {
             drive_id,
             name: self.title.clone(),
             is_folder: self.file_type == "Folder",
-            mime: self.media_type.clone(),
+            mime: self.mime(),
             modified_ms: self.when_ms,
             modified_by: self
                 .shared_by
@@ -99,6 +99,26 @@ impl Insight {
             web_url: self.web_url.clone(),
             ..Default::default()
         }
+    }
+
+    /// The media type, or one standing for the insight's `file_type` when Graph leaves it out:
+    /// titles often have no extension, so this is all that tells the file's kind.
+    fn mime(&self) -> String {
+        if !self.media_type.is_empty() {
+            return self.media_type.clone();
+        }
+        match self.file_type.to_ascii_lowercase().as_str() {
+            "word" => "application/msword",
+            "excel" => "application/vnd.ms-excel",
+            "powerpoint" => "application/vnd.ms-powerpoint",
+            "pdf" => "application/pdf",
+            "image" => "image/*",
+            "video" => "video/*",
+            "audio" => "audio/*",
+            "text" => "text/plain",
+            _ => "",
+        }
+        .into()
     }
 
     fn key(&self) -> String {
@@ -538,6 +558,19 @@ mod tests {
         );
         assert_eq!(d.modified_by, "Ada");
         assert!(d.mime.contains("wordprocessingml"));
+    }
+
+    #[test]
+    fn a_missing_media_type_comes_from_the_file_type() {
+        let i = |t: &str, m: &str| Insight {
+            file_type: t.into(),
+            media_type: m.into(),
+            ..Default::default()
+        };
+        assert_eq!(i("Excel", "").to_drive_item().mime, "application/vnd.ms-excel");
+        assert_eq!(i("Image", "").to_drive_item().mime, "image/*");
+        assert_eq!(i("Visio", "").to_drive_item().mime, "");
+        assert_eq!(i("Word", "text/x").to_drive_item().mime, "text/x");
     }
 
     #[test]

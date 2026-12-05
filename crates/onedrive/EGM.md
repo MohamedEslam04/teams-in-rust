@@ -26,7 +26,7 @@ Library crate (package `onedrive`, `publish = false`) giving IronTeams access to
 - `[src/ops.rs]` uploads never overwrite (`RENAME_ON_CONFLICT`, a numbered name on clash); `upload_file` uses a single PUT for small data and an upload session otherwise; `move_to` stays on the same drive; `copy_to` polls its monitor URL every 1 s at most 120 times and does not follow redirects on the pre-authenticated monitor client; `upload_folder` skips symbolic links, sorts entries, and aborts on any I/O error; `download` of a folder builds a zip in memory.
 - `[src/package.rs:zip_bytes]` every entry is deflated; `link_file` strips control characters from the URL; `DocKind::blank` returns an empty `Vec` for Markdown and Text.
 - `[src/share.rs:link_body]` an editable link cannot block download; `invite_body` always sets `requireSignIn = true`.
-- `[src/insights.rs:insights]` Graph errors are swallowed and yield an empty list (the insight endpoints are documented as deprecated); `for_you_cards` excludes shares by the user, requires a drive item, de-duplicates and stops at `max`; `people` falls back to `/me/drive/sharedWithMe` only when no insight sharers exist.
+- `[src/insights.rs:insights]` Graph errors are swallowed and yield an empty list (the insight endpoints are documented as deprecated); `Insight::to_drive_item` takes `mime` from `mediaType`, else one standing for `file_type` (titles have no extension); `for_you_cards` excludes shares by the user, requires a drive item, de-duplicates and stops at `max`; `people` falls back to `/me/drive/sharedWithMe` only when no insight sharers exist.
 - `[src/create.rs:plan]` is pure; the Forms case is only a constant URL because Forms has no Graph API for this client.
 
 ## Side Effects

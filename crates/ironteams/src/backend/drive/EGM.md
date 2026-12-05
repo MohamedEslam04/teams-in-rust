@@ -28,7 +28,7 @@ Files:
 - `[state.rs:Crumb]` pub struct {name, drive_id, item_id} breadcrumb folder
 - `[chip.rs:file_card_labels]` pub fn(url, ext, OpenFilesIn) -> (&'static str place, &'static str detail); place OneDrive|SharePoint|""
 - `[payloads.rs:VersionData]` pub struct {id, when, by, size, current}
-- `[state.rs:FileKind]` pub enum Folder|Word|Excel|PowerPoint|Pdf|Image|Video|Audio|Markdown|Text|Code|Archive|Other; of(&DriveItem) (by extension, then mime major type), as_str()
+- `[state.rs:FileKind]` pub enum Folder|Word|Excel|PowerPoint|Pdf|Image|Video|Audio|Markdown|Text|Code|Archive|Other; of(&DriveItem) (by extension, then mime: Office/PDF types, then major type; an insight title has no extension, so its mime tells the kind), as_str()
 - `[chip.rs:Engine::file_card_action]` pub(in crate::backend) async fn(&Arc<Self>, action: &str, url: &str) -> Result<()>; actions copy|web|download|share
 - `[payloads.rs:PickerData]` pub struct Default {purpose, title, folders_only, rows:Vec<RowData>, crumbs, loading, can_choose}
 - `[state.rs:Preview]` pub enum Image|Text|Markdown|Pages|Browser|Player; of(&DriveItem)->Preview (uses preview::can_convert for Office files)
@@ -63,7 +63,7 @@ Files:
 - `[load.rs:Engine::drive_fetch]` pub(super) async fn(&self, &Section, &[Crumb], &[Library], Option<&str>) -> Result<(Vec<DriveItem>, Option<String>)>
 - `[state.rs:DriveData]` pub struct everything pushed to UI: section,title,rows,cards,crumbs,quick,grid,sort,ascending,group,columns,type_filter,filter,status,loading,more,selection
 - `[dispatch.rs:Engine::drive_status]` pub(super) fn(&self, impl Into<String>); sets status line and pushes
-- `[load.rs:Engine::drive_thumbs]` pub(super) fn(&Arc<Self>); background thumbnail fetch for cards and grid tiles
+- `[load.rs:Engine::drive_thumbs]` pub(super) fn(&Arc<Self>); background thumbnail fetch for cards and grid tiles (a failed list or download is logged at DEBUG)
 - `[state.rs:State]` pub struct with all pub fields: section, trail, items, next_link, libraries, favorites:HashSet<String>, selected:Vec<String>, grid, sort, ascending, group:Option<SortKey>, columns, type_filter, filter, status, loading, generation:u64, thumbs:HashMap<String,Pixels>, cards:Vec<Card>; Default = Home, Name asc
 - `[dispatch.rs:Engine::drive_selection]` pub(super) fn(&self) -> Vec<DriveItem>
 - `[load.rs:Engine::drive_load_cards]` pub(super) async fn(Arc<Self>); For-you cards
