@@ -966,7 +966,7 @@ export component Sidebar inherits Rectangle {
                 if root.customize-open: OptionRow { c: Theme.content; label: @tr("Show Muted section"); checked: ListStore.muted-section; clicked => { ListStore.command("chat-section", "muted\u{9}" + (ListStore.muted-section ? "off" : "on")); } }
                 if root.customize-open: OptionRow { c: Theme.content; label: @tr("Show Meeting chats section"); checked: ListStore.meeting-section; clicked => { ListStore.command("chat-section", "meeting\u{9}" + (ListStore.meeting-section ? "off" : "on")); } }
                 Rectangle { height: 1px; background: Theme.content.border; }
-                if !AccountStore.personal: MenuItem { c: Theme.content; variant: MenuItemVariant.parity; label: @tr("Your teams and channels"); clicked => { list-menu.close(); root.manage-teams(); } }
+                MenuItem { c: Theme.content; variant: MenuItemVariant.parity; label: @tr("Your teams and channels"); height: AccountStore.personal ? 0px : 32px; visible: !AccountStore.personal; clicked => { list-menu.close(); root.manage-teams(); } }
                 MenuItem { c: Theme.content; variant: MenuItemVariant.parity;
                     label: @tr("Your communities");
                     clicked => {

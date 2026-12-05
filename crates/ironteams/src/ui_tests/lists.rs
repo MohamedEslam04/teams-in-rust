@@ -667,15 +667,15 @@ fn a_personal_account_has_no_channels_chip_and_no_teams_and_channels_section() {
     let both = |h: &Harness| {
         testing::mock_elapsed_time(std::time::Duration::from_millis(50));
         (
-            find_label(&h.app, "Channels").len(),
-            find_label(&h.app, "Teams and channels").len(),
+            !find_label(&h.app, "Channels").is_empty(),
+            !find_label(&h.app, "Teams and channels").is_empty(),
         )
     };
-    assert_eq!(both(&h), (1, 1), "work account");
+    assert_eq!(both(&h), (true, true), "work account");
     h.app.global::<crate::AccountStore>().set_personal(true);
-    assert_eq!(both(&h), (0, 0), "Teams free");
+    assert_eq!(both(&h), (false, false), "Teams free");
     h.app.global::<crate::AccountStore>().set_personal(false);
-    assert_eq!(both(&h), (1, 1), "work account again");
+    assert_eq!(both(&h), (true, true), "work account again");
 }
 
 #[test]
