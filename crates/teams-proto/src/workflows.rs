@@ -637,6 +637,19 @@ mod tests {
     }
 
     #[test]
+    fn a_flow_is_known_by_the_last_segment_of_its_id_whatever_the_case() {
+        let path = "/providers/Microsoft.ProcessSimple/environments/Default-1/flows/AB12-cd34";
+        assert_eq!(flow_name(path), "AB12-cd34", "the name keeps its case");
+        assert_eq!(flow_key(path), "ab12-cd34");
+        assert_eq!(flow_key("ab12-CD34"), "ab12-cd34");
+        assert_eq!(flow_key("flows/ab12-cd34/"), "ab12-cd34", "a trailing slash");
+        assert_eq!(flow_name("ab12-cd34"), "ab12-cd34");
+        let mut f = bare("x", vec![]);
+        f.id = path.into();
+        assert_eq!(f.key(), flow_key("AB12-CD34"));
+    }
+
+    #[test]
     fn the_channel_filter_is_the_odata_filter_of_the_teams_client() {
         let f = channel_filter("G-1", "19:o'brien@thread.tacv2");
         assert_eq!(

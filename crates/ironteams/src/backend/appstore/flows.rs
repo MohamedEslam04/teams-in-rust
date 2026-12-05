@@ -739,4 +739,121 @@ mod tests {
         f.scope = None;
         assert_eq!(f.data().scope_name, "");
     }
+
+    /// The channel's flows as a scoped answer gives them, with `flow-5` and `flow-6` renamed.
+    fn scoped_answer(now: i64, five: &str, six: &str) -> Vec<Flow> {
+        let mut scoped = parse_flows(&super::super::fixtures::flows_with_definitions(now));
+        for f in &mut scoped {
+            match f.id.as_str() {
+                "flow-5" => f.id = five.into(),
+                "flow-6" => f.id = six.into(),
+                _ => {}
+            }
+        }
+        scoped
+    }
+
+    fn scoped_to(f: &mut Flows, keys: Vec<String>) {
+        f.scope = Some(Scope {
+            group: super::super::fixtures::FLOW_GROUP.into(),
+            channel: super::super::fixtures::FLOW_CHANNEL.into(),
+            name: "Design › Alerts".into(),
+            ids: Some(keys),
+            checked: true,
+        });
+    }
+
+    #[test]
+    fn a_channel_flow_named_by_its_path_or_in_another_case_is_listed() {
+        use super::super::fixtures::{FLOW_CHANNEL, FLOW_GROUP};
+        let now = teams_proto::time::now_ms();
+        let mut f = Flows {
+            loaded: true,
+            flows: parse_flows(&super::super::fixtures::flows(now)),
+            ..Default::default()
+        };
+        let path = "/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/flow-5";
+        let scoped = scoped_answer(now, path, "FLOW-6");
+        let ids = channel_flow_ids(&f.flows, &scoped, FLOW_GROUP, FLOW_CHANNEL).unwrap();
+        assert_eq!(ids, [path, "FLOW-6"]);
+        let (keys, m) = adopt_scope(&mut f.flows, &scoped, &ids);
+        assert_eq!(
+            m,
+            ScopeMatch {
+                exact: 0,
+                by_key: 2,
+                added: vec![],
+                odd_ids: vec![path.to_owned(), "FLOW-6".to_owned()],
+            }
+        );
+        assert_eq!(f.flows.len(), 6, "nothing added: both are in the list");
+        scoped_to(&mut f, keys);
+        assert_eq!(f.fix_selection().as_deref(), Some("flow-5"));
+        let d = f.data();
+        let shown: Vec<&str> = d.flows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(shown, ["flow-5", "flow-6"], "the plain list's ids are kept");
+        assert_eq!(d.scope_mode, "here");
+        assert!(!d.status.starts_with("No workflow"), "{}", d.status);
+    }
+
+    #[test]
+    fn a_channel_flow_missing_from_the_plain_list_is_added_to_it() {
+        use super::super::fixtures::{FLOW_CHANNEL, FLOW_GROUP};
+        let now = teams_proto::time::now_ms();
+        let mut f = Flows {
+            loaded: true,
+            flows: parse_flows(&super::super::fixtures::flows(now)),
+            ..Default::default()
+        };
+        // flow-6 has the same id; flow-5 came back as a flow the plain list does not have.
+        let path = "/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/Shared-9";
+        let scoped = scoped_answer(now, path, "flow-6");
+        let ids = channel_flow_ids(&f.flows, &scoped, FLOW_GROUP, FLOW_CHANNEL).unwrap();
+        let (keys, m) = adopt_scope(&mut f.flows, &scoped, &ids);
+        assert_eq!(
+            m,
+            ScopeMatch {
+                exact: 1,
+                by_key: 0,
+                added: vec!["Shared-9".to_owned()],
+                odd_ids: vec![path.to_owned()],
+            }
+        );
+        assert_eq!(f.flows.len(), 7);
+        let added = f.flows.last().unwrap();
+        assert_eq!(added.id, "Shared-9", "its own requests use the bare name");
+        assert_eq!(added.display_name, "Send webhook alerts to Design");
+        // Asking again (Refresh keeps the list) adds nothing twice.
+        let (keys2, m2) = adopt_scope(&mut f.flows, &scoped, &ids);
+        assert_eq!((keys2, f.flows.len()), (keys.clone(), 7));
+        assert_eq!((m2.exact, m2.by_key, m2.added.len()), (1, 1, 0));
+        scoped_to(&mut f, keys);
+        f.fix_selection();
+        let d = f.data();
+        let shown: Vec<&str> = d.flows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(shown, ["flow-6", "Shared-9"]);
+        assert!(!d.status.starts_with("No workflow"), "{}", d.status);
+    }
+
+    #[test]
+    fn no_workflow_posts_here_only_for_an_empty_scoped_answer() {
+        let now = teams_proto::time::now_ms();
+        let mut f = Flows {
+            loaded: true,
+            flows: parse_flows(&super::super::fixtures::flows(now)),
+            ..Default::default()
+        };
+        // Flows were named but none of them can be shown: not "no workflow posts here".
+        scoped_to(&mut f, vec!["gone-1".into()]);
+        f.fix_selection();
+        let d = f.data();
+        assert!(d.flows.is_empty());
+        assert_eq!(
+            d.status,
+            "Could not show the workflows that post to Design › Alerts. Show all workflows to see them."
+        );
+        assert_eq!(d.scope_mode, "here", "Show all stays available");
+        scoped_to(&mut f, vec![]);
+        assert_eq!(f.data().status, "No workflow posts to Design › Alerts.");
+    }
 }
