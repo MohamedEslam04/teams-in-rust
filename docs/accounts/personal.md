@@ -174,4 +174,4 @@ row in the table above from UNVERIFIED to verified with that date.
 
 Not run yet.
 
-Docs synced to commit db689d54 ("feat(ironteams): sign in and run a Teams (free) account", 2026-12-03), for the personal-account work only.
+Docs synced to commit 95e6783a ("fix(teams-free): hide the controls a Teams free account cannot use, name untitled group chats", 2026-12-05), for the personal-account work only.
