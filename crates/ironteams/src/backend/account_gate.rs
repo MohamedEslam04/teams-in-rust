@@ -1,7 +1,8 @@
 //! What the engine starts for each kind of account. A personal (Teams free) account starts only
 //! what IronTeams speaks for Teams free today: the chats (the live loop polls the chat service for
 //! it, `teams_proto::trouter::poll`), the Activity feed (`48:notifications`, also on the chat
-//! service), the cache upkeep, the local reminders and people presence
+//! service), the read-only calendar (the Teams middle tier, `calendar::Calendar::view_personal`),
+//! the cache upkeep, the local reminders and people presence
 //! (its Teams free host is UNVERIFIED; a refusal is only logged). Every other subsystem talks to
 //! work-only services: for a personal account its requests would fail at once
 //! (`teams_proto::Error::NotForPersonal`), so they are not started at all
@@ -37,7 +38,7 @@ pub(super) fn starts(personal: bool, s: Subsystem) -> bool {
     !personal
         || matches!(
             s,
-            CacheUpkeep | PeoplePresence | Reminders | Live | Activity
+            CacheUpkeep | PeoplePresence | Reminders | Live | Calendar | Activity
         )
 }
 
@@ -131,11 +132,18 @@ mod tests {
     }
 
     #[test]
-    fn a_personal_account_starts_the_chat_parts_and_the_activity_feed() {
+    fn a_personal_account_starts_the_chat_parts_the_calendar_and_the_activity_feed() {
         let on: Vec<Subsystem> = ALL.into_iter().filter(|s| starts(true, *s)).collect();
         assert_eq!(
             on,
-            vec![CacheUpkeep, PeoplePresence, Reminders, Live, Activity]
+            vec![
+                CacheUpkeep,
+                PeoplePresence,
+                Reminders,
+                Live,
+                Calendar,
+                Activity
+            ]
         );
     }
 }

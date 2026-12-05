@@ -130,19 +130,21 @@ export component ViewsPanel inherits MenuFrame { variant: MenuFrameVariant.card;
 export component CalendarMoreMenu inherits MenuFrame { variant: MenuFrameVariant.card;
     // The toolbar has no room for its Meet now button: its two choices are here.
     in property <bool> meet: false;
+    // A read-only (Teams free) calendar keeps the two local choices: print and export.
+    property <bool> ro: CalStore.read-only;
     width: 240px;
-    height: (7 + (root.meet ? 2 : 0)) * 30px + 8px;
+    height: (root.ro ? 2 : 7 + (root.meet ? 2 : 0)) * 30px + 8px;
     VerticalLayout {
         padding: 4px;
-        if root.meet: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Meet now"); clicked => { CalStore.popup = ""; CalStore.ask("meet-now", @tr("Meet now"), @tr("Starts a Teams meeting right away and gives you the link."), @tr("Meeting title (optional)"), "", "", @tr("Start meeting")); } }
-        if root.meet: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Join with a meeting ID"); clicked => { CalStore.popup = ""; CalStore.ask("join-id", @tr("Join with a meeting ID"), @tr("Type the meeting ID and the passcode from the invitation, or paste a meeting link."), @tr("Meeting ID or link"), @tr("Passcode"), "", @tr("Join")); } }
-        MenuItem { variant: MenuItemVariant.calendar; label: @tr("Share calendar…"); clicked => { CalStore.popup = ""; CalStore.command("share-open", ""); } }
+        if root.meet && !root.ro: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Meet now"); clicked => { CalStore.popup = ""; CalStore.ask("meet-now", @tr("Meet now"), @tr("Starts a Teams meeting right away and gives you the link."), @tr("Meeting title (optional)"), "", "", @tr("Start meeting")); } }
+        if root.meet && !root.ro: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Join with a meeting ID"); clicked => { CalStore.popup = ""; CalStore.ask("join-id", @tr("Join with a meeting ID"), @tr("Type the meeting ID and the passcode from the invitation, or paste a meeting link."), @tr("Meeting ID or link"), @tr("Passcode"), "", @tr("Join")); } }
+        if !root.ro: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Share calendar…"); clicked => { CalStore.popup = ""; CalStore.command("share-open", ""); } }
         MenuItem { variant: MenuItemVariant.calendar; label: @tr("Print to PDF"); clicked => { CalStore.popup = ""; CalStore.command("print-pdf", ""); } }
         MenuItem { variant: MenuItemVariant.calendar; label: @tr("Export visible range (.ics)"); clicked => { CalStore.popup = ""; CalStore.command("export-ics", ""); } }
-        MenuItem { variant: MenuItemVariant.calendar; label: @tr("Calendar settings…"); clicked => { CalStore.popup = ""; CalStore.modal = "settings"; } }
-        MenuItem { variant: MenuItemVariant.calendar; label: @tr("Today: work from office"); hint: @tr("unverified"); clicked => { CalStore.popup = ""; CalStore.command("work-location", "today|office"); } }
-        MenuItem { variant: MenuItemVariant.calendar; label: @tr("Today: work remotely"); hint: @tr("unverified"); clicked => { CalStore.popup = ""; CalStore.command("work-location", "today|remote"); } }
-        MenuItem { variant: MenuItemVariant.calendar; label: @tr("Today: clear work location"); hint: @tr("unverified"); clicked => { CalStore.popup = ""; CalStore.command("work-location", "today|unset"); } }
+        if !root.ro: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Calendar settings…"); clicked => { CalStore.popup = ""; CalStore.modal = "settings"; } }
+        if !root.ro: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Today: work from office"); hint: @tr("unverified"); clicked => { CalStore.popup = ""; CalStore.command("work-location", "today|office"); } }
+        if !root.ro: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Today: work remotely"); hint: @tr("unverified"); clicked => { CalStore.popup = ""; CalStore.command("work-location", "today|remote"); } }
+        if !root.ro: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Today: clear work location"); hint: @tr("unverified"); clicked => { CalStore.popup = ""; CalStore.command("work-location", "today|unset"); } }
     }
 }
 

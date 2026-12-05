@@ -25,7 +25,7 @@ component EventActions inherits VerticalLayout {
         alignment: start;
         FlexButton { variant: ButtonVariant.toolbar; label: @tr("Join"); primary: true; clicked => { CalStore.command("join-event", ""); } }
         FlexButton { variant: ButtonVariant.toolbar; label: "▾"; active: CalStore.peek-menu == "join"; preferred-width: 34px; min-width: 34px; clicked => { CalStore.peek-menu = CalStore.peek-menu == "join" ? "" : "join"; } }
-        FlexButton { variant: ButtonVariant.toolbar; label: @tr("Chat"); clicked => { CalStore.command("chat", ""); } }
+        if !CalStore.read-only || CalStore.peek.meeting-chat != "": FlexButton { variant: ButtonVariant.toolbar; label: @tr("Chat"); clicked => { CalStore.command("chat", ""); } }
     }
     if CalStore.peek-menu == "join": MenuFrame { variant: MenuFrameVariant.card;
         height: 66px;
@@ -53,8 +53,8 @@ component EventActions inherits VerticalLayout {
     HorizontalLayout {
         spacing: 6px;
         alignment: start;
-        FlexButton { variant: ButtonVariant.toolbar; label: @tr("Show as: {}", CalFmt.show-as-label(CalStore.peek.show-as)) + " ▾"; active: CalStore.peek-menu == "showas"; clicked => { CalStore.peek-menu = CalStore.peek-menu == "showas" ? "" : "showas"; } }
-        FlexButton { variant: ButtonVariant.toolbar; label: CalStore.peek.category == "" ? @tr("Category") + " ▾" : CalStore.peek.category + " ▾"; active: CalStore.peek-menu == "category"; clicked => { CalStore.peek-menu = CalStore.peek-menu == "category" ? "" : "category"; } }
+        if !CalStore.read-only: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Show as: {}", CalFmt.show-as-label(CalStore.peek.show-as)) + " ▾"; active: CalStore.peek-menu == "showas"; clicked => { CalStore.peek-menu = CalStore.peek-menu == "showas" ? "" : "showas"; } }
+        if !CalStore.read-only: FlexButton { variant: ButtonVariant.toolbar; label: CalStore.peek.category == "" ? @tr("Category") + " ▾" : CalStore.peek.category + " ▾"; active: CalStore.peek-menu == "category"; clicked => { CalStore.peek-menu = CalStore.peek-menu == "category" ? "" : "category"; } }
         FlexButton { variant: ButtonVariant.toolbar; label: "…"; preferred-width: 40px; min-width: 40px; active: CalStore.peek-menu == "more"; clicked => { CalStore.peek-menu = CalStore.peek-menu == "more" ? "" : "more"; } }
         if !root.full: FlexButton { variant: ButtonVariant.toolbar; label: @tr("Open"); clicked => { CalStore.command("full", ""); } }
     }
@@ -82,8 +82,8 @@ component EventActions inherits VerticalLayout {
             padding: 4px;
             if CalStore.peek.can-edit: MenuItem { variant: MenuItemVariant.calendar; label: CalStore.peek.recurring ? @tr("Edit this occurrence") : @tr("Edit"); clicked => { CalStore.peek-menu = ""; CalStore.command("edit", ""); } }
             if CalStore.peek.can-edit && CalStore.peek.recurring: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Edit series"); clicked => { CalStore.peek-menu = ""; CalStore.command("edit-series", ""); } }
-            MenuItem { variant: MenuItemVariant.calendar; label: @tr("Duplicate"); clicked => { CalStore.peek-menu = ""; CalStore.command("duplicate", ""); } }
-            MenuItem { variant: MenuItemVariant.calendar; label: @tr("Forward"); clicked => { CalStore.ask("forward", @tr("Forward"), @tr("Send this event to people who are not invited yet."), @tr("To"), @tr("Message (optional)"), "", @tr("Forward")); } }
+            if !CalStore.read-only: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Duplicate"); clicked => { CalStore.peek-menu = ""; CalStore.command("duplicate", ""); } }
+            if !CalStore.read-only: MenuItem { variant: MenuItemVariant.calendar; label: @tr("Forward"); clicked => { CalStore.ask("forward", @tr("Forward"), @tr("Send this event to people who are not invited yet."), @tr("To"), @tr("Message (optional)"), "", @tr("Forward")); } }
             MenuItem { variant: MenuItemVariant.calendar; label: @tr("Export as .ics"); clicked => { CalStore.peek-menu = ""; CalStore.command("export-event", ""); } }
             if CalStore.peek.notes-url != "": MenuItem { variant: MenuItemVariant.calendar; label: @tr("Meeting notes"); hint: "↗"; clicked => { CalStore.peek-menu = ""; CalStore.command("meeting-link", "notes"); } }
             if CalStore.peek.recap-url != "": MenuItem { variant: MenuItemVariant.calendar; label: @tr("Recap"); hint: "↗"; clicked => { CalStore.peek-menu = ""; CalStore.command("meeting-link", "recap"); } }

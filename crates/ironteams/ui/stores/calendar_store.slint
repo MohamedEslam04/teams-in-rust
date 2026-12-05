@@ -4,6 +4,7 @@
 
 import { Theme } from "../tokens/theme.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { AccountStore } from "account_store.slint";
 export struct CalDay { iso: string, label: string, number: int, today: bool, weekend: bool, pin: string }
 
 export struct CalBlock {
@@ -137,6 +138,9 @@ export global CalStore {
     // This account has no mailbox in this organization (a guest it does not host): the page
     // shows an empty state, not the grid.
     in property <bool> no-mailbox;
+    // A Teams free calendar is read-only: nothing that writes (new event, answer, edit, calendars,
+    // work location, settings) is offered, as those are Graph and Outlook services.
+    out property <bool> read-only: AccountStore.personal;
     // The events of the shown days are being read (grey blocks hold their place).
     in property <bool> loading;
     in property <string> join-text;

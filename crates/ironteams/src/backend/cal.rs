@@ -1194,9 +1194,52 @@ impl Engine {
     /// Loads what the view needs, then the delta window; applies Graph's changes, then fetches
     /// the series masters its occurrences need.
     async fn sync_calendar(self: &Arc<Self>) -> anyhow::Result<()> {
+        if self.client.is_personal() {
+            return self.sync_calendar_personal().await;
+        }
         self.sync_calendar_delta().await?;
         self.fetch_missing_masters().await;
         Ok(())
+    }
+
+    /// Teams free has no delta: the window is read again (`Calendar::view_personal`), and the
+    /// events it no longer lists were deleted meanwhile (`EventCache::apply_full`).
+    async fn sync_calendar_personal(self: &Arc<Self>) -> anyhow::Result<()> {
+        self.ensure_calendar_range().await?;
+        let window = {
+            let mut s = self.cal.lock();
+            let today = grid::local_midnight_ms(today(), &local_offset);
+            let want = (today - PAST_DAYS * DAY_MS, today + FUTURE_DAYS * DAY_MS);
+            // The window follows today; a week of drift is cheap to ignore.
+            if s.window.is_none_or(|w| (w.0 - want.0).abs() > 7 * DAY_MS) {
+                s.window = None;
+            }
+            s.window.unwrap_or(want)
+        };
+        let result = Calendar::view_personal(&self.client, window.0, window.1).await;
+        let mut s = self.cal.lock();
+        match result {
+            Ok(events) => {
+                let changes = events
+                    .into_iter()
+                    .map(::calendar::EventChange::Upsert)
+                    .collect();
+                s.cache.apply_full(window.0, window.1, changes);
+                s.window = Some(window);
+                s.status.clear();
+                tracing::info!(events = s.cache.len(), "calendar synced");
+                drop(s);
+                self.push_calendar();
+                self.save_calendar_soon();
+                Ok(())
+            }
+            Err(err) => {
+                s.status = "Couldn't sync the calendar".into();
+                drop(s);
+                self.push_calendar();
+                Err(err.into())
+            }
+        }
     }
 
     async fn sync_calendar_delta(self: &Arc<Self>) -> anyhow::Result<()> {
@@ -1297,7 +1340,11 @@ impl Engine {
             return Ok(());
         }
         self.ui.calendar_loading(true);
-        let events = Calendar::view(&self.client, want.0, want.1).await;
+        let events = if self.client.is_personal() {
+            Calendar::view_personal(&self.client, want.0, want.1).await
+        } else {
+            Calendar::view(&self.client, want.0, want.1).await
+        };
         self.ui.calendar_loading(false);
         let events = events?;
         let mut s = self.cal.lock();
@@ -1472,7 +1519,9 @@ impl Engine {
         action: &str,
         body: Option<&serde_json::Value>,
     ) -> anyhow::Result<()> {
-        if self.offline.load(std::sync::atomic::Ordering::Relaxed) {
+        // A Teams free reminder is local: its calendar is not Outlook's, so there is nothing to
+        // tell the server (the snooze and the dismissal are kept here).
+        if self.offline.load(std::sync::atomic::Ordering::Relaxed) || self.client.is_personal() {
             return Ok(());
         }
         let (status, text) = self

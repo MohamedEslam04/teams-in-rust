@@ -563,6 +563,12 @@ endpoints! {
         id: "meeting_create_now", method: Post, hosts: MT,
         path: "/api/mt/{region}/beta/me/calendarEvents/privateMeeting/schedulingService/create"
     },
+    /// `GET .../beta/me/calendarEvents?StartDate=&EndDate=`: the events of a date range (Teams
+    /// free, which has no Graph calendar).
+    CalendarEventsGet {
+        id: "calendar_events_get", method: Get, hosts: MT,
+        path: "/api/mt/{region}/beta/me/calendarEvents"
+    },
     /// `POST .../beta/users/useraggregatesettings`: reads settings groups (voice settings, the
     /// translation settings).
     SettingsGetAggregate {

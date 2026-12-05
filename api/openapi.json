@@ -3586,6 +3586,45 @@
         "x-observed": false
       }
     },
+    "/api/mt/{region}/beta/me/calendarEvents": {
+      "get": {
+        "operationId": "calendar_events_get",
+        "parameters": [
+          {
+            "description": "The region part of the path.",
+            "in": "path",
+            "name": "region",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://teams.microsoft.com"
+          },
+          {
+            "url": "https://teams.live.com"
+          }
+        ],
+        "summary": "Calendar events get",
+        "tags": [
+          "calendar"
+        ],
+        "x-observed": false
+      }
+    },
     "/api/mt/{region}/beta/me/calendarEvents/privateMeeting/schedulingService/create": {
       "post": {
         "operationId": "meeting_create_now",
@@ -6992,6 +7031,9 @@
     },
     {
       "name": "breakthroughlist"
+    },
+    {
+      "name": "calendar"
     },
     {
       "name": "call"

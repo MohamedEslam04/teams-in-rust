@@ -288,3 +288,51 @@ fn a_day_header_sets_the_work_location_for_that_day() {
     click(&button(&app, "Remote"));
     assert_eq!(log_of(&log), ["work-location 2026-11-18|remote"]);
 }
+/// A Teams free calendar is read-only: no way to create, answer, edit, share or set a work
+/// location, as Teams free has none of the Graph services behind them. Reading stays.
+#[test]
+fn a_teams_free_calendar_offers_nothing_that_writes() {
+    let app = app(View::WorkWeek, &[]);
+    const WRITES: [&str; 5] = [
+        "New event ▾",
+        "Meet now",
+        "Join with an ID",
+        "Add calendar ▾",
+        "Meet now menu",
+    ];
+    let on_grid = |app: &AppWindow| {
+        ["Work location for 2026-11-18", "New event on 2026-11-18"]
+            .into_iter()
+            .filter(|l| ElementHandle::find_by_accessible_label(app, l).count() > 0)
+            .count()
+    };
+    assert!(
+        WRITES.iter().all(|l| has_button(&app, l)),
+        "a work account has all of them"
+    );
+    assert_eq!(on_grid(&app), 2);
+    app.global::<crate::AccountStore>().set_personal(true);
+    testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    for l in WRITES {
+        assert!(!has_button(&app, l), "{l}");
+    }
+    assert_eq!(
+        on_grid(&app),
+        0,
+        "no work location or new event on the grid"
+    );
+    // Reading stays: the date picker and the filter.
+    assert!(has_button(&app, "Filter"));
+    assert!(ElementHandle::find_by_accessible_label(&app, "Pick dates").count() > 0);
+    // The ⋯ menu keeps only the two local choices.
+    click(&button(&app, "⋯"));
+    assert!(has_button(&app, "Print to PDF"));
+    assert!(has_button(&app, "Export visible range (.ics)"));
+    for gone in [
+        "Share calendar…",
+        "Calendar settings…",
+        "Today: work remotely",
+    ] {
+        assert!(!has_button(&app, gone), "{gone}");
+    }
+}

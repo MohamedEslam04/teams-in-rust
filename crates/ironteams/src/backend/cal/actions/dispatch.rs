@@ -72,7 +72,13 @@ impl Engine {
         if let Some(d) = s.detail.as_ref().filter(|d| d.event.id == e.id) {
             p.add_links_from(&d.body);
         }
-        Some(if s.is_extra(&e.id) { read_only(p) } else { p })
+        // Events of other calendars, and everything on a Teams free calendar (read-only), cannot
+        // be answered or changed from here.
+        Some(if s.is_extra(&e.id) || self.client.is_personal() {
+            read_only(p)
+        } else {
+            p
+        })
     }
 
     /// Re-sends the peek for the open event after it changed.
@@ -134,7 +140,9 @@ impl Engine {
 
     /// Loads the calendars, categories and mailbox work hours once the app is online.
     pub(in super::super) async fn load_calendar_meta(self: Arc<Self>) {
-        if self.calendar_no_mailbox() {
+        // Teams free has one calendar and no categories, mailbox settings or time zone list to
+        // read: those are Graph and Outlook services.
+        if self.calendar_no_mailbox() || self.client.is_personal() {
             return;
         }
         match calendars(&self.client).await {
