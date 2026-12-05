@@ -1471,8 +1471,10 @@ async fn personal_login(args: &[String]) -> Result<()> {
 // ---------------------------------------------------------------------------------------------
 
 const FLOWS_USAGE: &str = "ironteams-cli spike flows token | connections | templates | template <id> [<out file>] | \
-create <template id> <team group id> <channel id> <display name> [<override json file>] | delete <flow id>";
+create <template id> <team group id> <channel id> <display name> [<override json file>] [--mode classic|solution|both] [--logical-name N] [--host H] | \
+get <flow id> [<out file>] | rename <flow id> <new name> | delete <flow id>";
 
+static NULL: Value = Value::Null;
 const FLOW_API: &str = "https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple";
 const POWERAPPS_RESOURCE: &str = "https://service.powerapps.com/";
 /// The same resource without the trailing slash (the scope becomes `<resource>/.default`).
@@ -1733,12 +1735,16 @@ fn fill_inputs(v: &mut Value, team: &str, channel: &str, in_inputs: bool) -> usi
     match v {
         Value::Object(m) => {
             for (k, c) in m.iter_mut() {
-                let target = match k.to_ascii_lowercase().as_str() {
+                // Power Automate flattens some keys to paths (`body/recipient/groupId`).
+                let lower = k.to_ascii_lowercase();
+                let target = match lower.rsplit('/').next().unwrap_or_default() {
                     "groupid" | "teamid" => Some(team),
                     "channelid" => Some(channel),
                     _ => None,
                 };
-                let literal = in_inputs && c.as_str().is_some_and(|s| !s.starts_with('@'));
+                // A bare "@" is the template's placeholder.
+                let literal =
+                    in_inputs && c.as_str().is_some_and(|s| s == "@" || !s.starts_with('@'));
                 match target {
                     Some(t) if literal => {
                         *c = json!(t);
@@ -1890,10 +1896,83 @@ async fn flows_template(p: &Probe, id: &str, out: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Options of `create`, taken out of the arguments before the positional ones.
+struct CreateOpts {
+    /// `classic`, `solution` or `both` (classic first, solution only if classic failed).
+    mode: String,
+    /// The Dataverse connection reference logical name for the solution shape.
+    logical: Option<String>,
+    /// The regional Power Automate host for the solution shape.
+    host: String,
+}
+
+fn split_flags(args: &[String]) -> Result<(Vec<String>, CreateOpts)> {
+    let mut opts = CreateOpts {
+        mode: "classic".into(),
+        logical: None,
+        host: "us.api.flow.microsoft.com".into(),
+    };
+    let mut rest = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut value = |flag: &str| {
+            it.next()
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("{flag} needs a value"))
+        };
+        match a.as_str() {
+            "--mode" => opts.mode = value("--mode")?,
+            "--logical-name" => opts.logical = Some(value("--logical-name")?),
+            "--host" => opts.host = value("--host")?,
+            _ => rest.push(a.clone()),
+        }
+    }
+    if !["classic", "solution", "both"].contains(&opts.mode.as_str()) {
+        bail!("--mode is classic, solution or both");
+    }
+    if !opts.host.ends_with(".api.flow.microsoft.com") && opts.host != "api.flow.microsoft.com" {
+        bail!("--host must be a *.api.flow.microsoft.com host");
+    }
+    Ok((rest, opts))
+}
+
+/// One create request: prints the body's key shape, the status, and the new flow's id and state
+/// or the error body. True when the service accepted it.
+async fn create_attempt(
+    p: &Probe,
+    label: &str,
+    who: &Who,
+    url: &str,
+    body: &Value,
+) -> Result<bool> {
+    println!(
+        "== create ({label}) -> {}",
+        url.split('?').next().unwrap_or(url)
+    );
+    let mut shape = String::new();
+    outline(body, 3, 1, &mut shape);
+    println!("body shape (keys only):\n{shape}");
+    let (status, resp) = p.call(who, reqwest::Method::POST, url, Some(body)).await?;
+    println!("create ({label}): HTTP {status}");
+    let v: Value = serde_json::from_str(&resp).unwrap_or(Value::Null);
+    let ok = (200..300).contains(&status);
+    if ok {
+        println!("  name (flow id): {}", v["name"].as_str().unwrap_or("?"));
+        println!(
+            "  properties.state: {}",
+            v["properties"]["state"].as_str().unwrap_or("?")
+        );
+    } else {
+        println!("  error body: {}", clip(&resp, 3000));
+    }
+    Ok(ok)
+}
+
 async fn flows_create(p: &Probe, args: &[String]) -> Result<()> {
-    let [tid, team, channel, name, rest @ ..] = args else {
+    let (args, opts) = split_flags(args)?;
+    let [tid, team, channel, name, rest @ ..] = args.as_slice() else {
         bail!(
-            "usage: ironteams-cli spike flows create <template id> <team group id> <channel id> <display name> [<override json file>]"
+            "usage: ironteams-cli spike flows create <template id> <team group id> <channel id> <display name> [<override json file>] [--mode classic|solution|both] [--logical-name N] [--host H]"
         );
     };
     let env = p.environment().await?;
@@ -1907,8 +1986,8 @@ async fn flows_create(p: &Probe, args: &[String]) -> Result<()> {
             clip(&tbody, 400)
         );
     };
-    let mut def = def.clone();
-    // 2. the user's shared_teams connection
+    let def = def.clone();
+    // 2. the user's shared_teams connection (the classic shape needs its name)
     let (cs, conns) = p.connections(&env).await?;
     println!("connections: HTTP {cs}, {} found", conns.len());
     let connected = |c: &Value| {
@@ -1916,96 +1995,311 @@ async fn flows_create(p: &Probe, args: &[String]) -> Result<()> {
             .as_array()
             .is_some_and(|s| s.iter().any(|x| x["status"] == "Connected"))
     };
-    let conn = conns
+    let conn_name = conns
         .iter()
         .find(|c| connected(c))
         .or_else(|| conns.first())
-        .ok_or_else(|| anyhow::anyhow!("no shared_teams connection to point the flow at"))?;
-    let conn_name = conn["name"].as_str().unwrap_or_default().to_string();
-    println!(
-        "using connection {conn_name} (connected: {})",
-        connected(conn)
-    );
-    // 3. fill the template parameters (GUESS: by name) and literal inputs
-    let mut filled = Vec::new();
-    if let Some(params) = def["parameters"].as_object_mut() {
-        for (k, param) in params.iter_mut() {
-            let lower = k.to_ascii_lowercase();
-            let val = if lower.contains("channel") {
-                Some(channel)
-            } else if lower.contains("team") || lower.contains("group") {
-                Some(team)
-            } else {
-                None
-            };
-            if let (Some(val), Some(obj)) = (val, param.as_object_mut()) {
-                obj.insert("defaultValue".into(), json!(val));
-                filled.push(k.clone());
+        .and_then(|c| c["name"].as_str())
+        .map(str::to_string);
+    println!("connection: {conn_name:?}");
+    let patch: Option<Value> = match rest.first() {
+        Some(path) => {
+            println!("override file {path} is merged into each body");
+            Some(serde_json::from_str(&std::fs::read_to_string(path)?)?)
+        }
+        None => None,
+    };
+    let env_id = plain_id(&env)?;
+    let teams_id = "/providers/Microsoft.PowerApps/apis/shared_teams";
+    // The template parameters, filled by name (GUESS: `teams.group` / `teams.channel`).
+    let fill_params = |def: &mut Value| -> Vec<String> {
+        let mut filled = Vec::new();
+        if let Some(params) = def["parameters"].as_object_mut() {
+            for (k, param) in params.iter_mut() {
+                let lower = k.to_ascii_lowercase();
+                let val = if lower.contains("channel") {
+                    Some(channel)
+                } else if lower.contains("team") || lower.contains("group") {
+                    Some(team)
+                } else {
+                    None
+                };
+                if let (Some(val), Some(obj)) = (val, param.as_object_mut()) {
+                    obj.insert("defaultValue".into(), json!(val));
+                    filled.push(k.clone());
+                }
+            }
+        }
+        filled
+    };
+
+    // (a) classic: POST .../flows with a connectionName
+    let mut accepted = false;
+    if opts.mode == "classic" || opts.mode == "both" {
+        let mut def = def.clone();
+        let filled = fill_params(&mut def);
+        let literal = fill_inputs(&mut def, team, channel, false);
+        println!(
+            "classic: filled parameters {filled:?}, {literal} literal groupId/channelId input(s)"
+        );
+        match &conn_name {
+            None => println!("classic: skipped, no shared_teams connection found"),
+            Some(conn_name) => {
+                let mut refs = Map::new();
+                refs.insert(
+                    "shared_teams".into(),
+                    json!({"connectionName": conn_name, "id": teams_id, "source": "Embedded"}),
+                );
+                let mut body = json!({
+                    "properties": {
+                        "displayName": name,
+                        "definition": def,
+                        "connectionReferences": refs,
+                        "flowFailureAlertSubscribed": false,
+                        "environment": {"name": env}
+                    }
+                });
+                if let Some(patch) = &patch {
+                    merge_patch(&mut body, patch);
+                }
+                let url = format!("{FLOW_API}/environments/{env_id}/flows?api-version=2016-11-01");
+                accepted = create_attempt(p, "classic", &Who::Flow, &url, &body).await?;
             }
         }
     }
-    let literal = fill_inputs(&mut def, team, channel, false);
-    println!("filled parameters {filled:?}, {literal} literal groupId/channelId input(s)");
-    // 4. connection references (GUESS: the template's own keys, else `shared_teams`)
-    let mut refs = find_key(&tv, "connectionReferences")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    if refs.is_empty() {
-        refs.insert("shared_teams".into(), json!({}));
+    // (b) solution: the shape Power Automate sent, with a Dataverse connection reference
+    if opts.mode == "solution" || (opts.mode == "both" && !accepted) {
+        let mut def = def.clone();
+        let filled = fill_params(&mut def);
+        let logical = opts.logical.clone().unwrap_or_else(|| {
+            // GUESS: Power Automate made `new_sharedteams_<5 chars>`; the name is ours to pick.
+            let tail: String = random_b64url(24)
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .take(5)
+                .collect::<String>()
+                .to_ascii_lowercase();
+            format!("new_sharedteams_{tail}")
+        });
+        println!("solution: filled parameters {filled:?}, connection reference {logical}");
+        let reference = json!({"id": teams_id, "connectionReferenceLogicalName": logical});
+        let mut body = json!({
+            "properties": {
+                "definition": def,
+                "connectionReferences": {"shared_teams": reference},
+                "parameters": {"$connections": {"value": {"shared_teams": reference}}},
+                "displayName": name,
+                "templateName": tid
+            }
+        });
+        if let Some(patch) = &patch {
+            merge_patch(&mut body, patch);
+        }
+        let url = format!(
+            "https://{}/providers/Microsoft.ProcessSimple/environments/{env_id}/solutions/~preferred/flows?api-version=2016-11-01",
+            opts.host
+        );
+        // The Flow token (resource service.flow.microsoft.com) sent to the regional host.
+        let who = Who::App("https://service.flow.microsoft.com");
+        create_attempt(p, "solution", &who, &url, &body).await?;
     }
-    let mut connection_refs = Map::new();
-    for (k, old) in refs {
-        let is_teams = k.contains("teams") || old.to_string().contains("shared_teams");
-        if is_teams {
-            connection_refs.insert(
-                k,
-                json!({
-                    "connectionName": conn_name,
-                    "source": "Invoker",
-                    "id": "/providers/Microsoft.PowerApps/apis/shared_teams",
-                    "tier": "NotSpecified"
-                }),
-            );
+    Ok(())
+}
+
+/// A string with GUIDs and Teams ids (`19:…@thread.…`) reduced to their shape.
+fn mask_ids(text: &str) -> String {
+    fn is_guid(r: &str) -> bool {
+        r.len() == 36
+            && r.char_indices().all(|(i, c)| {
+                if [8, 13, 18, 23].contains(&i) {
+                    c == '-'
+                } else {
+                    c.is_ascii_hexdigit()
+                }
+            })
+    }
+    fn mask(r: &str, out: &mut String) {
+        if is_guid(r) {
+            out.push_str("<guid>");
+        } else if r.starts_with("19:") {
+            let kind = r.rsplit_once('@').map_or("?", |(_, k)| k);
+            out.push_str(&format!("<19:…@{kind}>"));
         } else {
-            connection_refs.insert(k, old);
+            out.push_str(r);
         }
     }
+    let mut out = String::with_capacity(text.len());
+    let mut run = String::new();
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() || ":@._-".contains(c) {
+            run.push(c);
+        } else {
+            mask(&run, &mut out);
+            run.clear();
+            out.push(c);
+        }
+    }
+    mask(&run, &mut out);
+    out
+}
+
+fn masked(v: &Value) -> String {
+    mask_ids(&pretty(v))
+}
+
+fn collect_actions<'a>(v: &'a Value, out: &mut Vec<(String, &'a Value)>) {
+    if let Some(m) = v["actions"].as_object() {
+        for (k, a) in m {
+            out.push((k.clone(), a));
+            collect_actions(a, out);
+        }
+    }
+    for key in ["else", "default"] {
+        collect_actions(&v[key], out);
+    }
+    if let Some(m) = v["cases"].as_object() {
+        for c in m.values() {
+            collect_actions(c, out);
+        }
+    }
+}
+
+/// Reads a flow back and prints where its team and channel live, ids masked to their shape.
+async fn flows_get(p: &Probe, id: &str, out: Option<&str>) -> Result<()> {
+    let env = p.environment().await?;
+    let url = format!(
+        "{FLOW_API}/environments/{}/flows/{}?api-version=2016-11-01&$expand=properties.definition,properties.connectionReferences",
+        plain_id(&env)?,
+        plain_id(id)?
+    );
+    let (status, body) = p.call(&Who::Flow, reqwest::Method::GET, &url, None).await?;
+    println!("get {id}: HTTP {status}");
+    let v: Value = match serde_json::from_str(&body) {
+        Ok(v) => v,
+        Err(_) => {
+            println!("  body: {}", mask_ids(&clip(&body, 600)));
+            return Ok(());
+        }
+    };
+    if let Some(path) = out {
+        std::fs::write(path, pretty(&v))?;
+        println!("saved the full answer to {path}");
+    }
+    if !(200..300).contains(&status) {
+        println!("  body: {}", mask_ids(&clip(&body, 800)));
+        return Ok(());
+    }
+    let props = &v["properties"];
+    let keys: Vec<&String> = props
+        .as_object()
+        .map(|m| m.keys().collect())
+        .unwrap_or_default();
+    println!("properties keys: {keys:?}");
+    println!("state: {}", props["state"].as_str().unwrap_or("?"));
+    let def = find_definition(props);
+    match def {
+        Some(def) => {
+            println!(
+                "definition parameters (defaults masked):\n{}",
+                masked(&def["parameters"])
+            );
+            let mut acts = Vec::new();
+            collect_actions(def, &mut acts);
+            for (name, a) in acts {
+                let inputs = &a["inputs"];
+                if inputs["parameters"].is_object() {
+                    println!(
+                        "action {name} inputs.parameters:\n{}",
+                        masked(&inputs["parameters"])
+                    );
+                } else if inputs["body"].is_object() {
+                    println!("action {name} inputs.body:\n{}", masked(&inputs["body"]));
+                }
+            }
+        }
+        None => println!("no definition in the answer"),
+    }
+    println!("properties.parameters:\n{}", masked(&props["parameters"]));
+    println!(
+        "connectionReferences:\n{}",
+        masked(find_key(props, "connectionReferences").unwrap_or(&NULL))
+    );
+    Ok(())
+}
+
+/// Renames a flow the way Power Automate does: read it with its definition, send the whole
+/// current definition back with the new `displayName`. A second try adds `environment`,
+/// `templateName` and `plan` from the current flow.
+async fn flows_rename(p: &Probe, id: &str, new_name: &str) -> Result<()> {
+    let env = p.environment().await?;
+    let env_id = plain_id(&env)?;
+    let flow_url = format!("{FLOW_API}/environments/{env_id}/flows/{}", plain_id(id)?);
+    let get_url = format!(
+        "{flow_url}?api-version=2016-11-01&$expand=properties.definition,properties.connectionReferences"
+    );
+    let (status, body) = p
+        .call(&Who::Flow, reqwest::Method::GET, &get_url, None)
+        .await?;
+    println!("get {id}: HTTP {status}");
+    let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    if !(200..300).contains(&status) {
+        println!("  body: {}", mask_ids(&clip(&body, 800)));
+        return Ok(());
+    }
+    let props = &v["properties"];
+    println!(
+        "current name: {}",
+        clip(props["displayName"].as_str().unwrap_or("?"), 120)
+    );
+    let definition = if props["definition"].is_object() {
+        &props["definition"]
+    } else {
+        find_definition(props).unwrap_or(&NULL)
+    };
+    if definition.is_null() {
+        bail!("no definition in the answer; cannot rename this way");
+    }
+    let refs = find_key(props, "connectionReferences")
+        .cloned()
+        .unwrap_or(json!({}));
+    let patch_url = format!("{flow_url}?api-version=2016-11-01");
     let mut body = json!({
         "properties": {
-            "displayName": name,
-            "definition": def,
-            "connectionReferences": connection_refs,
-            "flowFailureAlertSubscribed": false,
-            "environment": {"name": env}
+            "displayName": new_name,
+            "definition": definition,
+            "connectionReferences": refs
         }
     });
-    if let Some(path) = rest.first() {
-        let patch: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
-        merge_patch(&mut body, &patch);
-        println!("merged override {path}");
-    }
-    let mut shape = String::new();
-    outline(&body, 3, 1, &mut shape);
-    println!("create body shape (keys only):\n{shape}");
-    // 5. the write
-    let url = format!(
-        "{FLOW_API}/environments/{}/flows?api-version=2016-11-01",
-        plain_id(&env)?
-    );
-    let (status, resp) = p
-        .call(&Who::Flow, reqwest::Method::POST, &url, Some(&body))
-        .await?;
-    println!("create: HTTP {status}");
-    let v: Value = serde_json::from_str(&resp).unwrap_or(Value::Null);
-    if (200..300).contains(&status) {
-        println!("  name (flow id): {}", v["name"].as_str().unwrap_or("?"));
-        println!(
-            "  properties.state: {}",
-            v["properties"]["state"].as_str().unwrap_or("?")
-        );
-    } else {
-        println!("  error body: {}", clip(&resp, 3000));
+    for attempt in 1..=2 {
+        if attempt == 2 {
+            let extra = &mut body["properties"];
+            extra["environment"] = if props["environment"].is_object() {
+                props["environment"].clone()
+            } else {
+                json!({"name": env})
+            };
+            for key in ["templateName", "plan"] {
+                if !props[key].is_null() {
+                    extra[key] = props[key].clone();
+                }
+            }
+        }
+        let mut shape = String::new();
+        outline(&body, 2, 1, &mut shape);
+        println!("rename attempt {attempt}, body shape (keys only):\n{shape}");
+        let (status, resp) = p
+            .call(&Who::Flow, reqwest::Method::PATCH, &patch_url, Some(&body))
+            .await?;
+        println!("rename attempt {attempt}: HTTP {status}");
+        if (200..300).contains(&status) {
+            let r: Value = serde_json::from_str(&resp).unwrap_or(Value::Null);
+            println!(
+                "  displayName now: {}",
+                clip(r["properties"]["displayName"].as_str().unwrap_or("?"), 120)
+            );
+            return Ok(());
+        }
+        println!("  error body: {}", mask_ids(&clip(&resp, 3000)));
     }
     Ok(())
 }
@@ -2045,6 +2339,8 @@ async fn flows(paths: &session::Paths, args: &[String]) -> Result<()> {
         Some("templates") => flows_templates(&p).await,
         Some("template") => flows_template(&p, need(1)?, args.get(2).map(String::as_str)).await,
         Some("create") => flows_create(&p, &args[1..]).await,
+        Some("get") => flows_get(&p, need(1)?, args.get(2).map(String::as_str)).await,
+        Some("rename") => flows_rename(&p, need(1)?, need(2)?).await,
         Some("delete") => flows_delete(&p, need(1)?).await,
         _ => bail!("usage: {FLOWS_USAGE}"),
     }
