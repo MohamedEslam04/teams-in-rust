@@ -80,22 +80,37 @@ struct ScopeMatch {
     odd_ids: Vec<String>,
 }
 
-/// The listed flow that is `s` under a different id: the only one with its display name and
-/// creation time. Its key, or `None`.
+/// The listed flow that is `s` under an id that shares nothing with its own: the only one with
+/// its display name and creation time, else the only one with its display name. Its key, or
+/// `None`.
 fn twin_key(flows: &[Flow], s: &Flow) -> Option<String> {
-    s.created_ms?;
-    let mut same = flows
+    if s.display_name.is_empty() {
+        return None;
+    }
+    let named: Vec<&Flow> = flows
         .iter()
-        .filter(|f| f.display_name == s.display_name && f.created_ms == s.created_ms);
-    let one = same.next()?;
-    same.next().is_none().then(|| one.key())
+        .filter(|f| f.display_name == s.display_name)
+        .collect();
+    let only = |v: &[&Flow]| (v.len() == 1).then(|| v[0].key());
+    if s.created_ms.is_some() {
+        let born: Vec<&Flow> = named
+            .iter()
+            .copied()
+            .filter(|f| f.created_ms == s.created_ms)
+            .collect();
+        if let Some(k) = only(&born) {
+            return Some(k);
+        }
+    }
+    only(&named)
 }
 
 /// Puts the channel's flows in the list. Each id of `ids` (from the scoped answer `scoped`, see
-/// `channel_flow_ids`) is matched to a flow of `flows` by its [`flow_key`], else by name and
-/// creation time ([`twin_key`]); a flow the plain list lacks (one shared with the user, say) is
-/// added from `scoped`, its id cut to [`flow_name`] so its runs and writes work. Returns the
-/// keys the list is narrowed by and how the ids matched.
+/// `channel_flow_ids`) is matched to a flow of `flows`: by the same id, else by any of the
+/// scoped flow's [`Flow::keys`] (its id or an alias, as [`flow_key`]), else by name and creation
+/// time ([`twin_key`]); a flow the plain list lacks (one shared with the user, say) is added
+/// from `scoped`, its id cut to [`flow_name`] so its runs and writes work. Returns the keys of
+/// the listed flows the list is narrowed by, and how the ids matched.
 fn adopt_scope(
     flows: &mut Vec<Flow>,
     scoped: &[Flow],
@@ -104,27 +119,31 @@ fn adopt_scope(
     let mut keys: Vec<String> = Vec::new();
     let mut m = ScopeMatch::default();
     for id in ids {
-        let key = flow_key(id);
-        let found = if flows.iter().any(|f| f.id == *id) {
+        let theirs = scoped.iter().find(|s| s.id == *id);
+        let found = if let Some(f) = flows.iter().find(|f| f.id == *id) {
             m.exact += 1;
-            key
+            f.key()
         } else {
             m.odd_ids.push(id.clone());
-            let theirs = scoped.iter().find(|f| f.key() == key);
-            if flows.iter().any(|f| f.key() == key) {
+            let wanted = theirs.map_or_else(|| vec![flow_key(id)], Flow::keys);
+            if let Some(f) = flows
+                .iter()
+                .find(|f| f.keys().iter().any(|k| wanted.contains(k)))
+            {
                 m.by_key += 1;
-                key
+                f.key()
             } else if let Some(twin) = theirs.and_then(|s| twin_key(flows, s)) {
                 m.by_name += 1;
                 twin
+            } else if let Some(s) = theirs {
+                let mut add = s.clone();
+                add.id = flow_name(&s.id).to_owned();
+                m.added.push(add.id.clone());
+                let k = add.key();
+                flows.push(add);
+                k
             } else {
-                if let Some(s) = theirs {
-                    let mut add = s.clone();
-                    add.id = flow_name(&s.id).to_owned();
-                    m.added.push(add.id.clone());
-                    flows.push(add);
-                }
-                key
+                flow_key(id)
             }
         };
         if !keys.contains(&found) {

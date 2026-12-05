@@ -48,6 +48,10 @@ pub struct Flow {
     /// The channels the flow posts to, read from its definition. Empty when the answer did not
     /// carry the definition (only a list asked with `$expand=definition` does).
     pub targets: Vec<FlowTarget>,
+    /// Other ids the answer gives the flow: its resource `id` (a path ending in the flow's name)
+    /// and `properties.workflowEntityId`. The channel-filtered list does not name a flow the way
+    /// the plain list does, so the flow is matched by any of them (see [`Flow::keys`]).
+    pub aliases: Vec<String>,
 }
 
 /// A team (its group id) and one of its channels (the thread id) that a flow's Teams action
@@ -78,6 +82,19 @@ impl Flow {
     /// See [`flow_key`].
     pub fn key(&self) -> String {
         flow_key(&self.id)
+    }
+
+    /// The [`flow_key`] of the id and of every alias, without repeats; two answers name the same
+    /// flow when their keys meet.
+    pub fn keys(&self) -> Vec<String> {
+        let mut out = vec![self.key()];
+        for a in &self.aliases {
+            let k = flow_key(a);
+            if !k.is_empty() && !out.contains(&k) {
+                out.push(k);
+            }
+        }
+        out
     }
 
     pub fn is_on(&self) -> bool {
@@ -182,6 +199,10 @@ pub fn parse_flows(v: &Value) -> Vec<Flow> {
                     collect_targets(&p["definition"], &mut t);
                     t
                 },
+                aliases: [str_of(f, "id"), str_of(p, "workflowEntityId")]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
             })
         })
         .collect()
@@ -601,6 +622,7 @@ mod tests {
             trigger: Some(trigger.into()),
             action_count: 0,
             targets: Vec::new(),
+            aliases: Vec::new(),
         };
         for kind in ["TeamsWebhook", "TeamsWebhookV2", "Http"] {
             assert!(f(kind).is_webhook(), "{kind}");
@@ -625,6 +647,7 @@ mod tests {
             trigger: None,
             action_count: 0,
             targets,
+            aliases: Vec::new(),
         }
     }
 
