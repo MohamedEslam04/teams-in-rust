@@ -43,6 +43,7 @@ mod renderer;
 mod send_options;
 mod shortcut_keys;
 mod shortcuts;
+mod shutdown_signal;
 mod sign_in_failure;
 mod snippets;
 mod spell;
@@ -1309,6 +1310,14 @@ fn main() -> anyhow::Result<()> {
         .enable_all()
         .build()?;
     rt.spawn(app_main(ui, rx, window_status));
+    // SIGTERM and SIGINT quit like the tray's Quit, so the shutdown below and `log_exit` run.
+    if let Err(e) = shutdown_signal::install(rt.handle(), |_| {
+        let _ = slint::invoke_from_event_loop(|| {
+            let _ = slint::quit_event_loop();
+        });
+    }) {
+        tracing::warn!(error = %e, "could not listen for SIGTERM and SIGINT");
+    }
     // The first turn of the event loop has the window up.
     slint::Timer::single_shot(std::time::Duration::ZERO, || {
         start_timing::mark(start_timing::Stage::WindowShown);
