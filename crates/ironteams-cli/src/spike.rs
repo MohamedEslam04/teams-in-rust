@@ -1628,7 +1628,7 @@ impl Probe {
 
     async fn template(&self, env: &str, id: &str) -> Result<(u16, String)> {
         let url = format!(
-            "{FLOW_API}/environments/{env}/galleries/public/templates/{}?api-version=2016-11-01",
+            "{FLOW_API}/environments/{env}/galleries/public/templates/{}?api-version=2016-11-01&$expand=definition,connectionReferences.api.properties",
             plain_id(id)?
         );
         self.call(&Who::Flow, reqwest::Method::GET, &url, None)
@@ -1677,6 +1677,9 @@ fn find_definition(v: &Value) -> Option<&Value> {
 }
 
 fn action_names(v: &Value, out: &mut Vec<String>) {
+    if !v.is_object() {
+        return;
+    }
     if let Some(m) = v["actions"].as_object() {
         for (k, a) in m {
             out.push(k.clone());
@@ -2148,6 +2151,9 @@ fn masked(v: &Value) -> String {
 }
 
 fn collect_actions<'a>(v: &'a Value, out: &mut Vec<(String, &'a Value)>) {
+    if !v.is_object() {
+        return;
+    }
     if let Some(m) = v["actions"].as_object() {
         for (k, a) in m {
             out.push((k.clone(), a));
