@@ -48,6 +48,10 @@ pub struct Flow {
     /// The channels the flow posts to, read from its definition. Empty when the answer did not
     /// carry the definition (only a list asked with `$expand=definition` does).
     pub targets: Vec<FlowTarget>,
+    /// Other ids the answer gives the flow: its resource `id` (a path ending in the flow's name)
+    /// and `properties.workflowEntityId`. The channel-filtered list does not name a flow the way
+    /// the plain list does, so the flow is matched by any of them (see [`Flow::keys`]).
+    pub aliases: Vec<String>,
 }
 
 /// A team (its group id) and one of its channels (the thread id) that a flow's Teams action
@@ -58,7 +62,41 @@ pub struct FlowTarget {
     pub channel_id: String,
 }
 
+/// A flow's name from any form of its id: the last path segment, so the resource path
+/// `/providers/…/environments/{env}/flows/{name}` and the bare `{name}` give the same. The case
+/// is kept (the flow's own requests use it).
+pub fn flow_name(id: &str) -> &str {
+    id.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+}
+
+/// The key that matches two forms of one flow's id: [`flow_name`] in lower case. The plain list
+/// and the channel-filtered list do not always name a flow the same way.
+pub fn flow_key(id: &str) -> String {
+    flow_name(id).to_ascii_lowercase()
+}
+
 impl Flow {
+    /// See [`flow_key`].
+    pub fn key(&self) -> String {
+        flow_key(&self.id)
+    }
+
+    /// The [`flow_key`] of the id and of every alias, without repeats; two answers name the same
+    /// flow when their keys meet.
+    pub fn keys(&self) -> Vec<String> {
+        let mut out = vec![self.key()];
+        for a in &self.aliases {
+            let k = flow_key(a);
+            if !k.is_empty() && !out.contains(&k) {
+                out.push(k);
+            }
+        }
+        out
+    }
+
     pub fn is_on(&self) -> bool {
         self.state == "Started"
     }
@@ -161,6 +199,10 @@ pub fn parse_flows(v: &Value) -> Vec<Flow> {
                     collect_targets(&p["definition"], &mut t);
                     t
                 },
+                aliases: [str_of(f, "id"), str_of(p, "workflowEntityId")]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
             })
         })
         .collect()
@@ -301,6 +343,9 @@ fn channel_filter(group_id: &str, channel_id: &str) -> String {
 ///   honoured the filter.
 /// - With no definitions in the answer, a `scoped` shorter than `all` means the server filtered.
 /// - Otherwise nothing can be said: `None`, and the caller shows every flow.
+///
+/// The ids are as `scoped` gives them, which need not be the form `all` uses: match them with
+/// [`flow_key`].
 pub fn channel_flow_ids(
     all: &[Flow],
     scoped: &[Flow],
@@ -577,6 +622,7 @@ mod tests {
             trigger: Some(trigger.into()),
             action_count: 0,
             targets: Vec::new(),
+            aliases: Vec::new(),
         };
         for kind in ["TeamsWebhook", "TeamsWebhookV2", "Http"] {
             assert!(f(kind).is_webhook(), "{kind}");
@@ -601,6 +647,7 @@ mod tests {
             trigger: None,
             action_count: 0,
             targets,
+            aliases: Vec::new(),
         }
     }
 
@@ -634,6 +681,35 @@ mod tests {
         assert_eq!(channel_flow_ids(&all, &[], "g", "c1"), Some(vec![]));
         // No definitions and as many flows as the list: it cannot be told.
         assert_eq!(channel_flow_ids(&all, &all, "g", "c1"), None);
+    }
+
+    #[test]
+    fn a_flow_is_known_by_the_last_segment_of_its_id_whatever_the_case() {
+        let path = "/providers/Microsoft.ProcessSimple/environments/Default-1/flows/AB12-cd34";
+        assert_eq!(flow_name(path), "AB12-cd34", "the name keeps its case");
+        assert_eq!(flow_key(path), "ab12-cd34");
+        assert_eq!(flow_key("ab12-CD34"), "ab12-cd34");
+        assert_eq!(
+            flow_key("flows/ab12-cd34/"),
+            "ab12-cd34",
+            "a trailing slash"
+        );
+        assert_eq!(flow_name("ab12-cd34"), "ab12-cd34");
+        let mut f = bare("x", vec![]);
+        f.id = path.into();
+        assert_eq!(f.key(), flow_key("AB12-CD34"));
+    }
+
+    #[test]
+    fn a_flow_keeps_the_other_ids_the_answer_gives_it() {
+        let flows = parse_flows(&json!({"value":[
+            {"name":"WF-Entity-1",
+             "id":"/providers/Microsoft.ProcessSimple/environments/Default-1/flows/AB12-cd34",
+             "properties":{"displayName":"Alerts","workflowEntityId":"wf-entity-1"}},
+            {"name":"plain-2","properties":{"displayName":"Plain"}}]}));
+        assert_eq!(flows[0].id, "WF-Entity-1", "the id is still the name");
+        assert_eq!(flows[0].keys(), ["wf-entity-1", "ab12-cd34"]);
+        assert_eq!(flows[1].keys(), ["plain-2"]);
     }
 
     #[test]
