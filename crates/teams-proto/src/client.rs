@@ -14,7 +14,8 @@ use crate::http::{
 };
 use crate::logsafe;
 use crate::personal;
-use crate::reqlog::Req;
+use crate::reqlog::{Expected, Req};
+use crate::shared_read::SharedRead;
 use reqwest::Method;
 use serde_json::Value;
 use std::sync::Arc;
@@ -137,6 +138,18 @@ pub struct Client {
     /// The `users/ME/properties` bag as last read ([`Client::user_properties`]). The lock is
     /// held across the read, so reads made together send one request.
     pub(crate) property_bag: Arc<Mutex<PropertyBag>>,
+    /// The two answers of the chat aggregator's team list, shared by the callers that ask for
+    /// them together ([`Client::snapshot`], [`Client::teams_and_channels_recent`]).
+    pub(crate) csa_reads: Arc<CsaReads>,
+}
+
+/// The last answers of `GET csa/api/v1/teams/users/me` (chats and teams) and `.../v3/...` (teams
+/// with their list state). Each is about 750 KB, so a start that asks for them from several places
+/// sends one request of each.
+#[derive(Default)]
+pub(crate) struct CsaReads {
+    pub(crate) snapshot: SharedRead<Value>,
+    pub(crate) teams: SharedRead<Value>,
 }
 
 /// The last read of the `users/ME/properties` bag and when it answered.
@@ -624,6 +637,7 @@ impl Client {
             loki_settled: Arc::default(),
             no_manager: Arc::default(),
             property_bag: Arc::default(),
+            csa_reads: Arc::default(),
         }
     }
 
@@ -659,6 +673,7 @@ impl Client {
             loki_settled: Arc::default(),
             no_manager: Arc::default(),
             property_bag: Arc::default(),
+            csa_reads: Arc::default(),
         })
     }
 
@@ -1123,7 +1138,7 @@ impl Client {
         body: Option<&Value>,
         extra: &[(&str, &str)],
     ) -> Result<(u16, String, Option<String>)> {
-        let a = self.request_answer(method, url, body, extra).await?;
+        let a = self.request_answer(method, url, body, extra, None).await?;
         Ok((a.status, a.text, a.location))
     }
 
@@ -1134,6 +1149,7 @@ impl Client {
         url: &str,
         body: Option<&Value>,
         extra: &[(&str, &str)],
+        expected: Option<Expected>,
     ) -> Result<Answer> {
         // Before the refresh: a URL built on a service host that is not known yet has none, and
         // refreshing here would only start a second refresh beside the one that is running.
@@ -1166,6 +1182,9 @@ impl Client {
                 None => req,
             };
             let mut rq = Req::begin(&method, &parsed, attempt);
+            if let Some(expected) = expected {
+                rq.expect(expected);
+            }
             let resp = match rq.send(req).await {
                 Ok(resp) => resp,
                 // A pooled connection the server or a suspend dropped fails at once with "error
@@ -1215,7 +1234,23 @@ impl Client {
         url: &str,
         body: Option<&Value>,
     ) -> Result<Value> {
-        let a = self.request_answer(method, url, body, &[]).await?;
+        self.json_expecting(endpoint, method, url, body, None).await
+    }
+
+    /// [`Client::json`] for a caller that expects some failing answers (the Teams free feed that
+    /// does not exist yet answers 404): `expected` names them, and the request log writes them at
+    /// `debug` instead of `warn` ([`Req::expect`]). The answer is still an error for the caller.
+    pub async fn json_expecting(
+        &self,
+        endpoint: Endpoint,
+        method: Method,
+        url: &str,
+        body: Option<&Value>,
+        expected: Option<Expected>,
+    ) -> Result<Value> {
+        let a = self
+            .request_answer(method, url, body, &[], expected)
+            .await?;
         if !(200..300).contains(&a.status) {
             return Err(Error::status_retry(
                 endpoint.label(),

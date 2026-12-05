@@ -57,6 +57,7 @@ pub mod reqlog;
 pub mod scheduled;
 pub mod search;
 pub mod sections;
+mod shared_read;
 pub mod tags;
 pub mod teams;
 pub mod tenants;

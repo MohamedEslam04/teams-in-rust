@@ -472,7 +472,17 @@ impl Engine {
 
     /// Reloads the list (teams, channels and pinned channels) from the service.
     async fn manage_reload(self: &Arc<Self>) -> anyhow::Result<()> {
-        let entries = self.client.teams_and_channels().await?;
+        self.manage_load(false).await
+    }
+
+    /// [`Engine::manage_reload`]; `recent` takes the team list another reader fetched a moment
+    /// ago (the start), where a reload after an edit must read it as it is now.
+    async fn manage_load(self: &Arc<Self>, recent: bool) -> anyhow::Result<()> {
+        let entries = if recent {
+            self.client.teams_and_channels_recent().await?
+        } else {
+            self.client.teams_and_channels().await?
+        };
         let pinned = self
             .client
             .pinned_channels()
@@ -492,7 +502,7 @@ impl Engine {
     pub(super) fn start_manage(self: &Arc<Self>) {
         let e = self.clone();
         tokio::spawn(async move {
-            if e.manage_reload().await.is_ok() {
+            if e.manage_load(true).await.is_ok() {
                 e.manage_push();
             }
         });
