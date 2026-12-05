@@ -91,6 +91,8 @@ component HitItem inherits Rectangle {
                         clip: true;
                         StyledText {
                             width: parent.width;
+                            height: parent.height;
+                            max-lines: 1;
                             text: root.data.snippet;
                             default-color: Theme.fg-muted;
                             default-font-size: 12px * Theme.font-scale;

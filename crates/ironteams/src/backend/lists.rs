@@ -978,7 +978,9 @@ impl Engine {
             }
             Err(err) => tracing::warn!(%err, "reading the chat list sections failed"),
         }
-        match self.client.teams_and_channels().await {
+        // The start reads the team list from the sidebar sync, here and on the management page:
+        // one request serves all three.
+        match self.client.teams_and_channels_recent().await {
             Ok(t) => self.lists_apply_teams(&t),
             Err(err) => tracing::warn!(%err, "reading the channel state failed"),
         }

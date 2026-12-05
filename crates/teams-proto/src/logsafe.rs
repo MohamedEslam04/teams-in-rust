@@ -137,7 +137,7 @@ fn is_word(seg: &str) -> bool {
 static API_WORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     "
     api me users user drive drives items item root children content thumbnails thumbnail versions
-    special approot recent shares sharedwithme createlink createuploadsession copy move follow
+    special approot recent shares sharedwithme followedsites createlink createuploadsession copy move follow
     unfollow preview search delta permissions invite activities workbook worksheets insights used
     shared trending lastactivity sharepointids siteinfo sites site personal documents lists
     list columns contenttypes fields listitem driveitem
@@ -462,6 +462,7 @@ mod tests {
             "/api/csa/emea/api/v1/teams/users/me",
             "/v1/objects/views/imgo",
             "/me/calendarView/delta",
+            "/v1.0/me/followedSites",
             "/me/drive/special/approot/$value",
             "/v1.0/$batch",
             "/oauth2/v2.0/devicecode",

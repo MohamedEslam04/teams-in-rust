@@ -506,7 +506,7 @@ impl Engine {
         if known.is_some() {
             return known;
         }
-        let teams = self.client.teams_and_channels().await.ok()?;
+        let teams = self.client.teams_and_channels_recent().await.ok()?;
         let mut f = self.find.lock().unwrap();
         for t in &teams {
             f.shared.groups.insert(t.id.clone(), t.group_id.clone());

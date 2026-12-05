@@ -213,7 +213,7 @@ impl Engine {
             if self.is_offline() {
                 vec!["Design › General".to_string()]
             } else {
-                match self.client.teams_and_channels().await {
+                match self.client.teams_and_channels_recent().await {
                     Ok(teams) => meeting_channels(&teams)
                         .into_iter()
                         .map(|(label, _, _)| label)
@@ -293,7 +293,7 @@ impl Engine {
     async fn resolve_channel(&self, label: &str) -> Result<::calendar::ChannelMeeting, String> {
         let teams = self
             .client
-            .teams_and_channels()
+            .teams_and_channels_recent()
             .await
             .map_err(|e| format!("Couldn't read your teams: {}", friendly(&e)))?;
         let (_, team, channel) = meeting_channels(&teams)

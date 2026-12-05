@@ -4,7 +4,7 @@
 Self-update plumbing for Velopack installs: the update state machine and `Source` trait (`mod.rs`), data backup on version change (`backup.rs`), crash-loop guard (`guard.rs`), the real Velopack/GitHub source (`installed.rs`) and the `--self-check` smoke test (`self_check.rs`).
 
 Files:
-- `mod.rs`: Update state machine (Core/Phase/Event), Source trait, blocking run_cycle/run_rollback steps, feed URL check (https + github.com only), 45 s first check / 6 h interval schedule.
+- `mod.rs`: Update state machine (Core/Phase/Event), Source trait, blocking run_cycle/run_rollback steps (the check bounded by CHECK_TIMEOUT), feed URL check (https + github.com only), 45 s first check / 6 h interval schedule.
 - `backup.rs`: On version change copies *.sqlite(-wal/-shm) and config files to backup-<old version>/, keeps newest 2, restores an older version's backup on downgrade; tracks last version in `last-version`.
 - `guard.rs`: Crash-loop guard: launch.json marker set at start, cleared when healthy; 3 unclean runs of one version pause auto-updates and offer previous version; process-global Verdict.
 - `installed.rs`: Real Source over Velopack UpdateManager + GithubSource of REPO_URL; system() returns None for non-Velopack installs; status() for --self-check.
@@ -16,6 +16,7 @@ Files:
 - `[mod.rs:REPO_URL]` pub const &str GitHub repo URL carrying update feeds
 - `[mod.rs:FIRST_CHECK]` pub const Duration 45 s
 - `[mod.rs:INTERVAL]` pub const Duration 6 h
+- `[mod.rs:CHECK_TIMEOUT]` pub const Duration 30 s; how long `Source::check` may take before the check is reported failed
 - `[mod.rs:checked_feed_url]` pub fn(&str) -> Result<&str,String>; accepts only https://github.com/...
 - `[mod.rs:Found]` pub struct {version: String, downgrade: bool, pub(crate) package: Option<Arc<installed::Package>>}; Clone, Debug, PartialEq on version+downgrade only
 - `[mod.rs:Found::new]` pub fn(impl Into<String>) -> Found (no package, not downgrade)
@@ -26,13 +27,17 @@ Files:
 - `[mod.rs:Core::new]` pub fn(Instant) -> Core
 - `[mod.rs:Core::due]` pub fn(&self, now, auto, paused) -> bool
 - `[mod.rs:Core::busy]` pub fn(&self) -> bool (Checking or Downloading)
-- `[mod.rs:Core::begin]` pub fn(&mut self, now) -> bool; starts a check, false if busy/ready/applying
+- `[mod.rs:Core::begin]` pub fn(&mut self, now) -> bool; starts a check, false if busy/ready/applying; bumps the run generation
+- `[mod.rs:Core::begin_by_hand]` pub fn(&mut self, now) -> bool; same, for a check the user asked for (a failure is then shown in About)
+- `[mod.rs:Core::generation]` pub fn(&self) -> u64; the run the latest begin started
+- `[mod.rs:Core::event_for]` pub fn(&mut self, generation, Event) -> bool; event() unless the event is of an earlier run (then dropped, false)
+- `[mod.rs:Core::check_failed_by_hand]` pub fn(&self) -> bool; Failed after a by-hand check failed or timed out (not an automatic check, not a failed download)
 - `[mod.rs:Core::event]` pub fn(&mut self, Event) applies a background result
 - `[mod.rs:Core::restore_pending]` pub fn(&mut self, Found) sets Ready from an earlier run's download
 - `[mod.rs:Core::ready]` pub fn(&self) -> Option<&Found>
 - `[mod.rs:Core::take_for_apply]` pub fn(&mut self) -> Option<Found>; hands the ready update out once
 - `[mod.rs:Core::apply_failed]` pub fn(&mut self, &str) resets ready/applying, phase Failed
-- `[mod.rs:run_cycle]` pub fn(&dyn Source, beta, &dyn Fn(Event)) blocking check then download
+- `[mod.rs:run_cycle]` pub fn(Arc<dyn Source>, beta, &dyn Fn(Event)) blocking check (on its own thread, CHECK_TIMEOUT) then download
 - `[mod.rs:run_rollback]` pub fn(&dyn Source, version, &dyn Fn(Event)) blocking find_version then download
 - `[backup.rs:MARKER]` pub const "last-version"; [backup.rs:KEEP] pub const usize 2
 - `[backup.rs:Outcome]` pub enum {Nothing, BackedUp(PathBuf), Restored(PathBuf)}
@@ -50,6 +55,8 @@ Files:
 - `[mod.rs:checked_feed_url]` feeds must be https and host exactly github.com, checked before any request (installed.rs:manager calls it)
 - `[mod.rs:Core::applying/take_for_apply]` a ready update is handed to the updater at most once; begin/due refuse while applying
 - `[mod.rs:Core::due/begin]` one check at a time; no checks while an update is ready, applying, or paused by the guard; first check 45 s after start, then 6 h after last_check
+- `[mod.rs:run_cycle/check_within]` Velopack has no HTTP timeout and its check cannot be cancelled, so the check runs on a named thread and the cycle waits with recv_timeout; on timeout it sends Checked(Err("timed out")) (warn "update check timed out") and returns, so nothing is ever downloaded for it; the abandoned thread finishes on its own and its answer goes nowhere. The download stays unbounded
+- `[mod.rs:Core::event_for]` a late event of an abandoned run never changes the phase of a newer run
 - `[mod.rs:Core::apply_failed]` after a failed apply ready is dropped, phase Failed, and the next check starts over
 - `[mod.rs:Core::event]` Progress is only applied while Phase::Downloading and clamped to 100; a failed download keeps nothing as ready
 - `[mod.rs:Source]` all Source methods block and must run on a thread, not the UI thread; Core itself runs on the UI thread

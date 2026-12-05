@@ -927,7 +927,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
         "check-now" => {
             let mut c = shared.borrow_mut();
             if c.env.hooks.updates.is_some() {
-                start_update(w, &mut c, None);
+                start_update(w, &mut c, None, true);
             } else {
                 check_updates(w, &mut c, true);
             }
@@ -1192,7 +1192,7 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             let self_update = shared.borrow().env.hooks.updates.is_some();
             g.invoke_show(s("about"));
             if self_update {
-                start_update(w, &mut shared.borrow_mut(), None);
+                start_update(w, &mut shared.borrow_mut(), None, true);
             } else {
                 check_updates(w, &mut shared.borrow_mut(), true);
             }

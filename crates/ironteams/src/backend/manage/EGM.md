@@ -82,7 +82,7 @@ Files:
 - `[mod.rs:SETTINGS / settings_rows]` only keys already present in the stored userSettings/guestSettings are listed, so unknown keys are never written; bool or "true"/"false" string values accepted
 
 ## Side Effects
-- `[mod.rs:Engine::manage_reload]` network: client.teams_and_channels and pinned_channels; replaces page entries/pinned; marks teams dirty
+- `[mod.rs:Engine::manage_reload]` network: client.teams_and_channels (a request sent now; `manage_load(recent)` is the same with `teams_and_channels_recent` for `start_manage`, which shares the start's one team list request with the sync and `lists_refresh`) and pinned_channels; replaces page entries/pinned; marks teams dirty
 - `[live.rs:engine]` reads real config and keyring session, resumes teams_proto Client, persists session (session::persist), leaks an AppWindow via Box::leak with the Slint testing backend (test-only)
 - `[mod.rs:Engine::start_manage]` spawns a detached tokio task to load the list at start
 - `[live.rs:live_teams_ui_commands_in_the_sandbox_team]` network writes against the real sandbox team: creates, renames, archives, deletes, restores channels; moderation, email address, notification, tag, team settings/code/description/archive changes (restored afterwards)

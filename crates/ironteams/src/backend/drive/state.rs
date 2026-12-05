@@ -175,13 +175,29 @@ impl FileKind {
             | "css" | "sh" | "c" | "cpp" | "h" | "java" | "go" | "rb" | "php" | "sql" | "svg"
             | "ini" | "conf" => FileKind::Code,
             "zip" | "7z" | "tar" | "gz" | "rar" => FileKind::Archive,
-            _ => match item.mime.split('/').next() {
+            _ => FileKind::of_mime(&item.mime),
+        }
+    }
+
+    /// The kind a media type names; Office files in a listing without an extension (an insight's
+    /// title) are told apart here.
+    fn of_mime(mime: &str) -> FileKind {
+        if mime.contains("wordprocessingml") || mime.ends_with("/msword") {
+            FileKind::Word
+        } else if mime.contains("spreadsheetml") || mime.contains("ms-excel") {
+            FileKind::Excel
+        } else if mime.contains("presentationml") || mime.contains("ms-powerpoint") {
+            FileKind::PowerPoint
+        } else if mime == "application/pdf" {
+            FileKind::Pdf
+        } else {
+            match mime.split('/').next() {
                 Some("image") => FileKind::Image,
                 Some("video") => FileKind::Video,
                 Some("audio") => FileKind::Audio,
                 Some("text") => FileKind::Text,
                 _ => FileKind::Other,
-            },
+            }
         }
     }
 
@@ -989,6 +1005,18 @@ mod tests {
         let mut m = file("x", "noext", 1, 0, "");
         m.mime = "image/heic".into();
         assert_eq!(FileKind::of(&m), FileKind::Image);
+        for (mime, kind) in [
+            (
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                FileKind::Word,
+            ),
+            ("application/vnd.ms-excel", FileKind::Excel),
+            ("application/vnd.ms-powerpoint", FileKind::PowerPoint),
+            ("application/pdf", FileKind::Pdf),
+        ] {
+            m.mime = mime.into();
+            assert_eq!(FileKind::of(&m), kind, "{mime}");
+        }
         assert_eq!(FileKind::of(&folder("f", "a.docx")), FileKind::Folder);
     }
 

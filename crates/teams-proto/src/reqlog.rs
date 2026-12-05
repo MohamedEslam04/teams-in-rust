@@ -9,6 +9,11 @@
 //!   cv=xYz12/AbC.0 req_id=0b1c...
 //! ```
 //!
+//! An answer the caller expects is no warning: [`is_expected_miss`] names the ones every caller
+//! shares (a guest's mailbox, a person without a manager or a picture, a tenant that forbids
+//! `followedSites`), and [`Req::expect`] lets a caller name its own, such as the Teams free feed
+//! that does not exist yet. They are logged at `debug`, whatever their status.
+//!
 //! Only ids that are safe go in (see [`crate::logsafe::path`]): no query string, no token, no
 //! name, no message text, no address. `cv` and `req_id` are the correlation headers Teams
 //! answers with (`ms-cv`, `x-ms-request-id`, `request-id`); a Microsoft support case or a server
@@ -34,6 +39,10 @@ const WINDOW: Duration = Duration::from_secs(300);
 const MAX_SAMPLES: usize = 20_000;
 /// Most hosts in one summary; the rest are counted under `(other)`.
 const MAX_HOSTS: usize = 64;
+
+/// Whether the caller expects this answer (`status`, body), so it is no fault: a plain function,
+/// so a request carries it without holding anything.
+pub type Expected = fn(u16, &str) -> bool;
 
 /// One request being sent. Create it with [`Req::begin`] right before the send, send with
 /// [`Req::send`] and read the body with [`Req::text`] or [`Req::bytes`], which write the line.
@@ -66,6 +75,13 @@ impl Req {
     /// `host path`, for a log line of the caller's own.
     pub fn label(&self) -> String {
         self.s.label()
+    }
+
+    /// Marks the answers this caller expects: one that `expected` accepts is logged at `debug`
+    /// even though its status is an error (see [`is_expected_miss`] for the ones all callers
+    /// share). Never for an answer that is a fault of the caller or the service.
+    pub fn expect(&mut self, expected: Expected) {
+        self.s.expected = Some(expected);
     }
 
     /// Sends the request. A failure is logged here, at `warn`, with its kind (`timeout`,
@@ -105,8 +121,11 @@ struct State {
     cv: Option<String>,
     req_id: Option<String>,
     logged: bool,
-    /// The answer was a 404 that only says "there is none" ([`is_expected_miss`]): not a warning.
+    /// The answer was one that only says "there is none" ([`is_expected_miss`], or what the caller
+    /// marked with [`Req::expect`]): not a warning.
     expected_miss: bool,
+    /// The caller's own list of expected answers.
+    expected: Option<Expected>,
 }
 
 impl State {
@@ -130,6 +149,7 @@ impl State {
             req_id: None,
             logged: false,
             expected_miss: false,
+            expected: None,
         }
     }
 
@@ -148,6 +168,7 @@ impl State {
                 req_id: None,
                 logged: false,
                 expected_miss: false,
+                expected: None,
             },
         }
     }
@@ -183,7 +204,7 @@ impl State {
     async fn text(mut self, resp: reqwest::Response) -> Result<String, reqwest::Error> {
         match resp.text().await {
             Ok(text) => {
-                self.expected_miss = is_expected_miss(self.status, &self.path, &text);
+                self.judge(&text);
                 self.done(Some(text.len()));
                 Ok(text)
             }
@@ -198,6 +219,9 @@ impl State {
     async fn bytes(mut self, resp: reqwest::Response) -> Result<Vec<u8>, reqwest::Error> {
         match resp.bytes().await {
             Ok(bytes) => {
+                if self.status.is_some_and(|s| s >= 400) {
+                    self.judge(&String::from_utf8_lossy(&bytes));
+                }
                 self.done(Some(bytes.len()));
                 Ok(bytes.to_vec())
             }
@@ -208,8 +232,22 @@ impl State {
         }
     }
 
+    /// Decides from the body whether the answer is one that is expected, so it is no warning.
+    fn judge(&mut self, body: &str) {
+        self.expected_miss = is_expected_miss(self.status, &self.path, body)
+            || self
+                .status
+                .zip(self.expected)
+                .is_some_and(|(status, expected)| status >= 400 && expected(status, body));
+    }
+
     /// Writes the line for an answer whose body is not read (or is read by the caller).
     fn done(&mut self, size: Option<usize>) {
+        // A body that was not read (a picture that answered 404 and was dropped) is judged by the
+        // status and the path alone.
+        if size.is_none() && !self.logged {
+            self.judge("");
+        }
         self.emit(Outcome::Answered, size);
     }
 
@@ -291,14 +329,22 @@ fn level_for(status: Option<u16>, ms: u64, failed: bool) -> Level {
     }
 }
 
-/// A 404 that only says "there is none here", which is no fault: a guest's mailbox call
-/// (`MailboxNotEnabledForRESTAPI`, see `Error::is_no_mailbox`) and a person's manager (a person
-/// without one answers 404). Logged at `debug`, not `warn` (seen live 2026-12-04, where one guest
-/// session wrote a dozen such warnings).
+/// An answer that only says "there is none here" or "not for you", which is no fault: a guest's
+/// mailbox call (404 `MailboxNotEnabledForRESTAPI`, see `Error::is_no_mailbox`), a person's
+/// manager (a person without one answers 404), a person's picture (404 for a person who has none,
+/// work and Teams free) and `me/followedSites` (403 where the tenant forbids it; the caller reads
+/// the sites of the joined teams instead). Logged at `debug`, not `warn` (seen live 2026-12-04 and
+/// 2026-12-05, where one session wrote a dozen such warnings).
 fn is_expected_miss(status: Option<u16>, path: &str, body: &str) -> bool {
-    status == Some(404)
-        && (body.contains("MailboxNotEnabledForRESTAPI")
-            || (path.starts_with("/v1.0/users/") && path.ends_with("/manager")))
+    match status {
+        Some(404) => {
+            body.contains("MailboxNotEnabledForRESTAPI")
+                || (path.starts_with("/v1.0/users/") && path.ends_with("/manager"))
+                || path.contains("/profilepicturev2")
+        }
+        Some(403) => path.ends_with("/me/followedSites"),
+        _ => false,
+    }
 }
 
 /// The correlation ids of an answer: `ms-cv` and `x-ms-request-id` (or `request-id`).
@@ -514,6 +560,79 @@ mod tests {
         ));
         assert!(!is_expected_miss(Some(500), "/v1.0/me/calendars", mailbox));
         assert!(!is_expected_miss(Some(404), "/v1.0/me/manager", "{}"));
+    }
+
+    #[test]
+    fn a_missing_picture_and_a_forbidden_followed_sites_are_expected() {
+        // A person without a picture: the work middle tier and Teams free both answer 404.
+        for path in [
+            "/api/mt/beta/users/..EzNWJh/profilepicturev2",
+            "/api/mt/emea/beta/users/..x/profilepicturev2/..b2",
+            "/api/mt/part/emea-02/beta/users/..x/profilepicturev2/teams/..c1",
+        ] {
+            assert!(is_expected_miss(Some(404), path, ""), "{path}");
+            // Any other status of a picture call is a fault.
+            assert!(!is_expected_miss(Some(500), path, ""), "{path}");
+            assert!(!is_expected_miss(Some(401), path, ""), "{path}");
+        }
+        // A tenant that forbids the followed sites answers 403.
+        assert!(is_expected_miss(Some(403), "/v1.0/me/followedSites", ""));
+        assert!(!is_expected_miss(Some(404), "/v1.0/me/followedSites", ""));
+        assert!(!is_expected_miss(Some(500), "/v1.0/me/followedSites", ""));
+        // Another Graph path refused with 403 is still a warning.
+        assert!(!is_expected_miss(Some(403), "/v1.0/me/drive/following", ""));
+        assert!(!is_expected_miss(Some(403), "/v1.0/me/calendars", ""));
+    }
+
+    /// The feed of a Teams free account that has had no activity yet.
+    fn missing_feed(status: u16, body: &str) -> bool {
+        status == 404 && body.contains("LocationLookupFailed")
+    }
+
+    fn judged(mut req: Req, status: u16, body: &str) -> Req {
+        req.s.status = Some(status);
+        req.s.judge(body);
+        req
+    }
+
+    #[test]
+    fn what_a_caller_expects_is_no_warning_and_nothing_else_is_hidden() {
+        let url = Url::parse("https://msgapi.teams.live.com/v1/users/ME/conversations/x/messages")
+            .unwrap();
+        let get = reqwest::Method::GET;
+        // Without the caller's mark the 404 stays a warning.
+        let r = judged(Req::begin(&get, &url, 1), 404, "LocationLookupFailed");
+        assert!(!r.s.expected_miss);
+        // With it, the answer it names is expected ...
+        let mut marked = Req::begin(&get, &url, 1);
+        marked.expect(missing_feed);
+        let r = judged(marked, 404, "{\"subCode\":\"LocationLookupFailed\"}");
+        assert!(r.s.expected_miss);
+        // ... and another answer of the same call is not.
+        for (status, body) in [
+            (404, "Conversation was not found"),
+            (500, "LocationLookupFailed"),
+            (200, "LocationLookupFailed"),
+        ] {
+            let mut marked = Req::begin(&get, &url, 1);
+            marked.expect(missing_feed);
+            assert!(!judged(marked, status, body).s.expected_miss, "{status}");
+        }
+    }
+
+    #[test]
+    fn an_answer_whose_body_is_not_read_is_judged_by_status_and_path() {
+        let url = Url::parse("https://teams.live.com/api/mt/beta/users/8:live:x/profilepicturev2")
+            .unwrap();
+        let get = reqwest::Method::GET;
+        let mut r = Req::begin(&get, &url, 1);
+        r.s.status = Some(404);
+        r.done(None);
+        assert!(r.s.expected_miss);
+        let mut r = Req::begin(&get, &url, 1);
+        r.s.status = Some(500);
+        r.done(None);
+        assert!(!r.s.expected_miss);
     }
 
     #[test]
