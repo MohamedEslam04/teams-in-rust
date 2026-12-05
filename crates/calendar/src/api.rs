@@ -84,6 +84,12 @@ impl Calendar {
                 elapsed_ms = started.elapsed().as_millis() as u64,
                 "calendar: fetched view"
             ),
+            // An account with no mailbox here answers 404 every time; the app notes that once
+            // (`Engine::note_no_mailbox`), so it is no warning.
+            Err(e) if e.is_no_mailbox() => tracing::debug!(
+                err = %crate::graph::err_kind(e),
+                "calendar: fetching view: no mailbox"
+            ),
             Err(e) => tracing::warn!(
                 err = %crate::graph::err_kind(e),
                 elapsed_ms = started.elapsed().as_millis() as u64,
@@ -138,6 +144,11 @@ impl Calendar {
                 changes = changes.len(),
                 elapsed_ms = started.elapsed().as_millis() as u64,
                 "calendar: delta sync done"
+            ),
+            Err(e) if e.is_no_mailbox() => tracing::debug!(
+                resumed,
+                err = %crate::graph::err_kind(e),
+                "calendar: delta sync: no mailbox"
             ),
             Err(e) => tracing::warn!(
                 resumed,
@@ -368,6 +379,15 @@ impl EventCache {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// What the view and delta calls answer an account with no mailbox: logged at debug, not warn.
+    #[test]
+    fn a_view_404_for_no_mailbox_is_recognised_but_other_failures_are_not() {
+        let body = r#"{"error":{"code":"MailboxNotEnabledForRESTAPI"}}"#;
+        assert!(Error::status("calendar view", 404, body).is_no_mailbox());
+        assert!(!Error::status("calendar view", 404, "{}").is_no_mailbox());
+        assert!(!Error::status("calendar view", 500, body).is_no_mailbox());
+    }
 
     #[test]
     fn builds_the_view_url() {

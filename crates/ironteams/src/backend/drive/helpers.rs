@@ -82,6 +82,15 @@ pub(super) fn is_no_onedrive(err: &anyhow::Error) -> bool {
         .is_some_and(onedrive::is_no_onedrive)
 }
 
+/// Whether a listing of `section` that came back proves the account has a OneDrive here. Home and
+/// Shared fall back to Search when the drive refuses, so their answer proves nothing.
+pub(super) fn answers_for_own_drive(section: &Section) -> bool {
+    matches!(
+        section,
+        Section::MyFiles | Section::Favorites | Section::Bin
+    )
+}
+
 pub(super) fn non_empty(s: &str) -> &str {
     if s.is_empty() { "unknown" } else { s }
 }

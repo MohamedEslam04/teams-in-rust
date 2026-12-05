@@ -21,15 +21,23 @@ impl Engine {
         }
         let cards = self.clone();
         tokio::spawn(async move { cards.drive_load_cards().await });
-        match browse::following(&self.client).await {
-            Ok(p) => {
+        let probe = self.drive_own_probe().await;
+        let following = if self.drive_no_onedrive() {
+            None
+        } else {
+            Some(browse::following(&self.client).await)
+        };
+        match following {
+            Some(Ok(p)) => {
+                self.drive_own_answered();
                 self.drive.lock().unwrap().s.favorites =
                     p.items.into_iter().map(|i| i.id).collect();
                 self.drive_push();
             }
-            Err(err) if onedrive::is_no_onedrive(&err) => self.note_no_onedrive(),
-            Err(_) => {}
+            Some(Err(err)) if onedrive::is_no_onedrive(&err) => self.note_no_onedrive(),
+            Some(Err(_)) | None => {}
         }
+        drop(probe);
         let mut libs = Vec::new();
         // A guest with no OneDrive is refused the followed sites too: do not ask again.
         let sites = if self.drive_no_onedrive() {
@@ -57,7 +65,11 @@ impl Engine {
     /// the account has no OneDrive in this organization. Its own sections are empty from now on
     /// and are not asked for again (that only mints a token per try). Logged once.
     pub(super) fn note_no_onedrive(&self) {
-        let first = !std::mem::replace(&mut self.drive.lock().unwrap().s.no_onedrive, true);
+        let first = {
+            let mut d = self.drive.lock().unwrap();
+            d.own_known = true;
+            !std::mem::replace(&mut d.s.no_onedrive, true)
+        };
         if first {
             tracing::info!("onedrive: this account has no OneDrive in this organization");
         }
@@ -66,6 +78,31 @@ impl Engine {
 
     pub(super) fn drive_no_onedrive(&self) -> bool {
         self.drive.lock().unwrap().s.no_onedrive
+    }
+
+    /// Takes the right to ask the account's own drive while it is not known whether the account
+    /// has a OneDrive here. The first caller gets it and asks; the others wait, and once its
+    /// answer is known (`drive_own_answered`, `note_no_onedrive`) they get `None` and need no
+    /// probe: they ask, or skip the request when the account has none. When the first ask ended
+    /// without an answer (a dropped connection) the next waiter probes.
+    pub(super) async fn drive_own_probe(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        let probe = {
+            let d = self.drive.lock().unwrap();
+            if d.own_known {
+                return None;
+            }
+            d.own_probe.clone()
+        };
+        let guard = probe.lock_owned().await;
+        if self.drive.lock().unwrap().own_known {
+            return None;
+        }
+        Some(guard)
+    }
+
+    /// The account's own drive answered a request: it has a OneDrive here.
+    pub(super) fn drive_own_answered(&self) {
+        self.drive.lock().unwrap().own_known = true;
     }
 
     pub(super) async fn drive_go(self: &Arc<Self>, section: Section) -> anyhow::Result<()> {
@@ -92,11 +129,19 @@ impl Engine {
                 d.s.libraries.clone(),
             )
         };
+        let probe = if section.uses_own_drive() && !self.drive_offline() {
+            self.drive_own_probe().await
+        } else {
+            None
+        };
         let mut result = self.drive_fetch(&section, &trail, &libs, None).await;
         if matches!(&result, Err(err) if section.uses_own_drive() && is_no_onedrive(err)) {
             self.note_no_onedrive();
             result = Ok((Vec::new(), None));
+        } else if result.is_ok() && answers_for_own_drive(&section) {
+            self.drive_own_answered();
         }
+        drop(probe);
         let used = {
             let mut d = self.drive.lock().unwrap();
             match result {
@@ -104,7 +149,9 @@ impl Engine {
                 Err(err) => {
                     if generation == d.s.generation {
                         d.s.loading = false;
-                        d.s.status = format!("Couldn't load this list: {err}");
+                        // The words are translated in `ui/pages/onedrive.slint`; the cause is the log's.
+                        tracing::warn!(%err, "drive: could not load a list");
+                        d.s.status = "Couldn't load this list".into();
                     }
                     false
                 }
@@ -359,11 +406,20 @@ impl Engine {
     pub(super) async fn drive_load_cards(self: Arc<Self>) {
         let found = if self.drive_offline() {
             crate::demo::drive_for_you(now_ms())
-        } else if self.drive_no_onedrive() {
-            return;
         } else {
+            let _probe = self.drive_own_probe().await;
+            if self.drive_no_onedrive() {
+                return;
+            }
             match insights::for_you(&self.client, MAX_CARDS).await {
-                Ok(c) => c,
+                Ok(c) => {
+                    self.drive_own_answered();
+                    c
+                }
+                Err(err) if onedrive::is_no_onedrive(&err) => {
+                    self.note_no_onedrive();
+                    return;
+                }
                 Err(err) => {
                     tracing::warn!(%err, "for you failed");
                     return;

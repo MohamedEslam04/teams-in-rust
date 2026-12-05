@@ -165,6 +165,7 @@ Files:
 - `[window_state.rs:SHARED]` global static Mutex<Option<Shared>>; with_shared returns None if uninstalled or lock poisoned (helpers become no-ops/defaults)
 - `[main.rs:main]` --call-demo sets IRONTEAMS_DEMO and IRONTEAMS_CALL_DEMO via unsafe set_var before any thread exists
 - `[desktop_entry.rs:ensure_in]` Flatpak (/.flatpak-info exists) -> no write; missing user entry but one in any XDG_DATA_DIRS applications/ -> Outcome::Provided, no write; unchanged content -> no rewrite
+- `[desktop_entry.rs:ensure_in]` a test/dev build (`cfg!(debug_assertions)`, or a binary under temp dirs or `$XDG_CACHE_HOME`/`~/.cache`, passed as `test_dirs: Some`) leaves a generated entry alone (Outcome::KeptRelease) while its `Exec=` target exists and is not itself under those dirs; no entry or a gone target -> written as before (hidden for temp builds); release builds always rewrite on a changed path
 - `[mention.rs:clamp]` Slint cursor is a byte offset; it is clamped to len and moved back to a char boundary before slicing
 - `[native_tray.rs:flip]` the checkmark values in State are the source of truth, not the menu's own state; flip refreshes and returns the new value, None if tray not started
 - `[spell.rs:LOADING]` thread_local holding the languages loaded or loading: ensure_loaded loads again only when the choice changes (never under cfg(test)); LOAD_NO drops an older load that finishes later
@@ -192,7 +193,7 @@ Files:
 
 ## Side Effects
 - `[main.rs:main]` sets process env SLINT_FONT_PATH (configure_fonts) and IRONTEAMS_DEMO/IRONTEAMS_CALL_DEMO; runs fc-match subprocess and writes emoji font files under cache_dir/fonts
-- `[desktop_entry.rs:ensure]` reads env XDG_DATA_HOME, HOME, XDG_DATA_DIRS, APPIMAGE, XDG_RUNTIME_DIR, TMPDIR (temp_dir); stats /.flatpak-info; calls std::env::current_exe
+- `[desktop_entry.rs:ensure]` reads env XDG_DATA_HOME, XDG_CACHE_HOME, HOME, XDG_DATA_DIRS, APPIMAGE, XDG_RUNTIME_DIR, TMPDIR (temp_dir); stats /.flatpak-info; calls std::env::current_exe
 - `[language.rs:apply]` sets global shared language setting via appearance::language::set_from and switches Slint's bundled translation (global UI state)
 - `[native_tray.rs:start]` creates a Slint SystemTrayIcon (OS notification area / menu bar) and stores it in thread-local TRAY; shutdown removes it
 - `[spell.rs:Speller::system]` reads Hunspell .aff/.dic files from system, packaged and config dirs; reads LC_ALL/LC_MESSAGES/LANG, HOME and current_exe; reads spelling-words.txt

@@ -9,6 +9,68 @@ fn a_401_that_survived_the_refresh_is_no_onedrive() {
     assert!(!is_no_onedrive(&anyhow::anyhow!("no route")));
 }
 
+fn engine() -> Arc<Engine> {
+    i_slint_backend_testing::init_no_event_loop();
+    let window = crate::AppWindow::new().unwrap();
+    let ui = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(&window));
+    Engine::new(
+        teams_proto::Client::offline("test").unwrap(),
+        store::Store::open_in_memory().unwrap(),
+        session::Config::default(),
+        ui,
+        "8:me".into(),
+        "Me".into(),
+    )
+}
+
+#[test]
+fn only_listings_that_need_the_drive_prove_it_exists() {
+    assert!(answers_for_own_drive(&Section::MyFiles));
+    assert!(answers_for_own_drive(&Section::Favorites));
+    assert!(!answers_for_own_drive(&Section::Home));
+    assert!(!answers_for_own_drive(&Section::Shared));
+    assert!(!answers_for_own_drive(&Section::Library("b!1".into())));
+}
+
+/// The first requests of a OneDrive visit (favorites, "For you", Home) come together. One asks
+/// the drive; the others wait for its answer, and once it is known they need no probe.
+#[tokio::test]
+async fn requests_of_a_first_burst_wait_for_one_probe() {
+    let e = engine();
+    let first = e.drive_own_probe().await;
+    assert!(first.is_some(), "the first caller probes");
+    let waiter = {
+        let e = e.clone();
+        tokio::spawn(async move { e.drive_own_probe().await.is_some() })
+    };
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        !waiter.is_finished(),
+        "the second caller waits for the probe"
+    );
+    // The probe found no OneDrive: the waiter is let go with nothing to ask.
+    e.note_no_onedrive();
+    drop(first);
+    assert!(
+        !waiter.await.unwrap(),
+        "the waiter needs no probe of its own"
+    );
+    assert!(
+        e.drive_own_probe().await.is_none(),
+        "and nobody waits any more"
+    );
+}
+
+/// A first ask that ended without an answer (the connection dropped) leaves the next one to probe.
+#[tokio::test]
+async fn a_probe_without_an_answer_passes_to_the_next_caller() {
+    let e = engine();
+    drop(e.drive_own_probe().await);
+    assert!(e.drive_own_probe().await.is_some());
+}
+
 /// A guest the organization gives no OneDrive: once Graph refused its drive, its own sections are
 /// empty at once. The client here has no network, so a request would be an error, not an empty
 /// list.

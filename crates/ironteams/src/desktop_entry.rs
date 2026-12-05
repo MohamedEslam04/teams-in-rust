@@ -13,6 +13,10 @@
 //! A binary run from a temporary directory (a test build in `/tmp`) still gets the entry, since the
 //! portal needs it, but hidden from the menu (`NoDisplay=true`): the menu would otherwise keep a
 //! launcher that points at a file about to disappear.
+//!
+//! A test or dev build (a debug build, or a binary under the cache dir where CI test builds are
+//! unpacked) never takes over a live entry: while the entry's `Exec=` target still exists and is
+//! not itself a test build, it is left alone, so the launcher keeps starting the installed app.
 
 use std::ffi::OsString;
 use std::io;
@@ -27,6 +31,7 @@ enum Outcome {
     Flatpak,
     Provided,
     UserEntry,
+    KeptRelease,
     UpToDate,
     Written,
     Rewritten,
@@ -54,8 +59,12 @@ pub fn ensure(app_id: &str) {
     let Some(exe) = exe else {
         return;
     };
+    let mut test_dirs = temp_dirs();
+    test_dirs.extend(cache_dir());
     let hidden = is_temporary(&exe, &temp_dirs());
-    match ensure_in(app_id, &dirs, &exe, hidden) {
+    let test_build = cfg!(debug_assertions) || is_temporary(&exe, &test_dirs);
+    let protect = test_build.then_some(&test_dirs[..]);
+    match ensure_in(app_id, &dirs, &exe, hidden, protect) {
         Ok(outcome) => {
             tracing::info!(?outcome, "desktop entry for the portal");
             if matches!(outcome, Outcome::Written | Outcome::Rewritten) {
@@ -91,6 +100,11 @@ fn temp_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// `$XDG_CACHE_HOME`, else `$HOME/.cache`: where CI test builds are unpacked.
+fn cache_dir() -> Option<PathBuf> {
+    env_path("XDG_CACHE_HOME").or_else(|| env_path("HOME").map(|h| h.join(".cache")))
+}
+
 /// Whether `exe` lives under one of `temp` (also after resolving symlinks on either side).
 fn is_temporary(exe: &Path, temp: &[PathBuf]) -> bool {
     let real = std::fs::canonicalize(exe).ok();
@@ -122,7 +136,15 @@ fn data_dirs(var: Option<OsString>) -> Vec<PathBuf> {
     }
 }
 
-fn ensure_in(app_id: &str, dirs: &Dirs, exe: &Path, hidden: bool) -> io::Result<Outcome> {
+/// `test_dirs` is `Some` when this run is a test or dev build: it then leaves alone a generated
+/// entry whose target exists and is not under one of those dirs.
+fn ensure_in(
+    app_id: &str,
+    dirs: &Dirs,
+    exe: &Path,
+    hidden: bool,
+    test_dirs: Option<&[PathBuf]>,
+) -> io::Result<Outcome> {
     if dirs.flatpak {
         return Ok(Outcome::Flatpak);
     }
@@ -132,6 +154,9 @@ fn ensure_in(app_id: &str, dirs: &Dirs, exe: &Path, hidden: bool) -> io::Result<
     let content = render(exe, hidden);
     let outcome = match std::fs::read_to_string(&entry) {
         Ok(existing) if !existing.lines().any(|l| l == MARKER) => return Ok(Outcome::UserEntry),
+        Ok(existing) if test_dirs.is_some_and(|t| keeps_live_entry(&existing, t)) => {
+            return Ok(Outcome::KeptRelease);
+        }
         Ok(existing) if existing == content => Outcome::UpToDate,
         Ok(_) => Outcome::Rewritten,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -157,6 +182,43 @@ fn ensure_in(app_id: &str, dirs: &Dirs, exe: &Path, hidden: bool) -> io::Result<
         write_atomic(&icon, ICON)?;
     }
     Ok(outcome)
+}
+
+/// Whether the entry's `Exec=` target still exists and is not itself a test build (under `test_dirs`).
+fn keeps_live_entry(entry: &str, test_dirs: &[PathBuf]) -> bool {
+    let target = entry
+        .lines()
+        .find_map(|l| l.strip_prefix("Exec="))
+        .and_then(exec_program);
+    target.is_some_and(|t| t.exists() && !is_temporary(&t, test_dirs))
+}
+
+/// The program of an `Exec=` value: the inverse of [`quote_exec`] for its first argument.
+fn exec_program(value: &str) -> Option<PathBuf> {
+    let mut out = String::new();
+    let mut chars = value.chars().peekable();
+    if chars.next_if_eq(&'"').is_some() {
+        loop {
+            match chars.next()? {
+                '"' => break,
+                '\\' => {
+                    let mut run = 1;
+                    while chars.next_if_eq(&'\\').is_some() {
+                        run += 1;
+                    }
+                    match run {
+                        4 => out.push('\\'),
+                        2 => out.push(chars.next()?),
+                        _ => return None,
+                    }
+                }
+                c => out.push(c),
+            }
+        }
+    } else {
+        out.extend(chars.take_while(|c| *c != ' '));
+    }
+    Some(PathBuf::from(out.replace("%%", "%")))
 }
 
 fn write_atomic(path: &Path, content: &str) -> io::Result<()> {
@@ -241,7 +303,14 @@ mod tests {
     fn writes_the_entry_and_icon_when_missing() {
         let (home, system) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let exe = Path::new("/opt/ironteams/ironteams");
-        let outcome = ensure_in(ID, &dirs(home.path(), system.path(), false), exe, false).unwrap();
+        let outcome = ensure_in(
+            ID,
+            &dirs(home.path(), system.path(), false),
+            exe,
+            false,
+            None,
+        )
+        .unwrap();
         assert_eq!(outcome, Outcome::Written);
         let text = std::fs::read_to_string(user_entry(home.path())).unwrap();
         assert!(text.contains("\nX-IronTeams-Generated=true\n"));
@@ -269,6 +338,7 @@ mod tests {
             &dirs(home.path(), system.path(), false),
             Path::new("/x"),
             false,
+            None,
         )
         .unwrap();
         assert_eq!(outcome, Outcome::Provided);
@@ -283,6 +353,7 @@ mod tests {
             &dirs(home.path(), system.path(), true),
             Path::new("/x"),
             false,
+            None,
         )
         .unwrap();
         assert_eq!(outcome, Outcome::Flatpak);
@@ -293,13 +364,13 @@ mod tests {
     fn rewrites_a_generated_entry_with_a_stale_exec() {
         let (home, system) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let d = dirs(home.path(), system.path(), false);
-        ensure_in(ID, &d, Path::new("/old/ironteams"), false).unwrap();
-        let outcome = ensure_in(ID, &d, Path::new("/new/ironteams"), false).unwrap();
+        ensure_in(ID, &d, Path::new("/old/ironteams"), false, None).unwrap();
+        let outcome = ensure_in(ID, &d, Path::new("/new/ironteams"), false, None).unwrap();
         assert_eq!(outcome, Outcome::Rewritten);
         let text = std::fs::read_to_string(user_entry(home.path())).unwrap();
         assert!(text.contains("\nExec=/new/ironteams %u\n"));
         assert!(!text.contains("/old/"));
-        let again = ensure_in(ID, &d, Path::new("/new/ironteams"), false).unwrap();
+        let again = ensure_in(ID, &d, Path::new("/new/ironteams"), false, None).unwrap();
         assert_eq!(again, Outcome::UpToDate);
     }
 
@@ -315,6 +386,7 @@ mod tests {
             &dirs(home.path(), system.path(), false),
             Path::new("/x"),
             false,
+            None,
         )
         .unwrap();
         assert_eq!(outcome, Outcome::UserEntry);
@@ -343,19 +415,109 @@ mod tests {
         let tmp = [PathBuf::from("/tmp")];
         let test_build = Path::new("/tmp/build/ironteams");
         assert!(is_temporary(test_build, &tmp));
-        ensure_in(ID, &d, test_build, is_temporary(test_build, &tmp)).unwrap();
+        ensure_in(ID, &d, test_build, is_temporary(test_build, &tmp), None).unwrap();
         let text = std::fs::read_to_string(user_entry(home.path())).unwrap();
         assert!(text.contains("\nNoDisplay=true\n"));
         // A build in /tmp is no handler for the links people click.
         assert!(!text.contains("MimeType"), "{text}");
         let installed = Path::new("/home/me/.local/bin/ironteams");
         assert!(!is_temporary(installed, &tmp));
-        let outcome = ensure_in(ID, &d, installed, is_temporary(installed, &tmp)).unwrap();
+        let outcome = ensure_in(ID, &d, installed, is_temporary(installed, &tmp), None).unwrap();
         assert_eq!(outcome, Outcome::Rewritten);
         let text = std::fs::read_to_string(user_entry(home.path())).unwrap();
         assert!(!text.contains("NoDisplay"));
         assert!(text.contains("\nExec=/home/me/.local/bin/ironteams %u\n"));
         assert!(text.contains("x-scheme-handler/msteams"));
+    }
+
+    /// A live release install (a real file) and a test build, both outside the test dirs' lookalikes.
+    fn release_and_test_build(root: &Path) -> (PathBuf, PathBuf, [PathBuf; 1]) {
+        let release = root.join("Applications/IronTeams.AppImage");
+        std::fs::create_dir_all(release.parent().unwrap()).unwrap();
+        std::fs::write(&release, "").unwrap();
+        let cache = root.join("cache");
+        (release, cache.join("ironteams-test-7/ironteams"), [cache])
+    }
+
+    #[test]
+    fn a_test_build_does_not_overwrite_a_live_release_entry() {
+        let (home, system) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let d = dirs(home.path(), system.path(), false);
+        let (release, test_build, test_dirs) = release_and_test_build(home.path());
+        ensure_in(ID, &d, &release, false, None).unwrap();
+        let before = std::fs::read_to_string(user_entry(home.path())).unwrap();
+        let outcome = ensure_in(ID, &d, &test_build, true, Some(&test_dirs[..])).unwrap();
+        assert_eq!(outcome, Outcome::KeptRelease);
+        assert_eq!(
+            std::fs::read_to_string(user_entry(home.path())).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn a_test_build_writes_when_there_is_no_entry() {
+        let (home, system) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let d = dirs(home.path(), system.path(), false);
+        let (_, test_build, test_dirs) = release_and_test_build(home.path());
+        let outcome = ensure_in(ID, &d, &test_build, true, Some(&test_dirs[..])).unwrap();
+        assert_eq!(outcome, Outcome::Written);
+        let text = std::fs::read_to_string(user_entry(home.path())).unwrap();
+        assert!(text.contains("\nNoDisplay=true\n"));
+    }
+
+    #[test]
+    fn a_test_build_rewrites_when_the_release_target_is_gone() {
+        let (home, system) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let d = dirs(home.path(), system.path(), false);
+        let (release, test_build, test_dirs) = release_and_test_build(home.path());
+        ensure_in(ID, &d, &release, false, None).unwrap();
+        std::fs::remove_file(&release).unwrap();
+        let outcome = ensure_in(ID, &d, &test_build, true, Some(&test_dirs[..])).unwrap();
+        assert_eq!(outcome, Outcome::Rewritten);
+        let text = std::fs::read_to_string(user_entry(home.path())).unwrap();
+        assert!(text.contains("ironteams-test-7"));
+    }
+
+    #[test]
+    fn a_test_build_replaces_the_entry_of_another_test_build() {
+        let (home, system) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let d = dirs(home.path(), system.path(), false);
+        let (_, test_build, test_dirs) = release_and_test_build(home.path());
+        let older = test_dirs[0].join("ironteams-test-6/ironteams");
+        std::fs::create_dir_all(older.parent().unwrap()).unwrap();
+        std::fs::write(&older, "").unwrap();
+        ensure_in(ID, &d, &older, true, Some(&test_dirs[..])).unwrap();
+        let outcome = ensure_in(ID, &d, &test_build, true, Some(&test_dirs[..])).unwrap();
+        assert_eq!(outcome, Outcome::Rewritten);
+    }
+
+    #[test]
+    fn a_release_build_still_rewrites_a_live_entry() {
+        let (home, system) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let d = dirs(home.path(), system.path(), false);
+        let (release, _, _) = release_and_test_build(home.path());
+        let updated = release.with_file_name("IronTeams-new.AppImage");
+        std::fs::write(&updated, "").unwrap();
+        ensure_in(ID, &d, &release, false, None).unwrap();
+        let outcome = ensure_in(ID, &d, &updated, false, None).unwrap();
+        assert_eq!(outcome, Outcome::Rewritten);
+        let text = std::fs::read_to_string(user_entry(home.path())).unwrap();
+        assert!(text.contains("IronTeams-new.AppImage"));
+    }
+
+    #[test]
+    fn the_exec_program_reads_back_what_quote_exec_wrote() {
+        for path in [
+            "/usr/bin/ironteams",
+            "/home/me/My Apps/ironteams",
+            "/a b/$x",
+            "/a b\\c",
+            "/100%",
+        ] {
+            let text = render(Path::new(path), false);
+            let line = text.lines().find_map(|l| l.strip_prefix("Exec=")).unwrap();
+            assert_eq!(exec_program(line), Some(PathBuf::from(path)), "{line}");
+        }
     }
 
     #[test]

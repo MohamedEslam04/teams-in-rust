@@ -10,7 +10,7 @@ Files:
 - `call_health.rs` (feature calls): `UiHandle::call_health(HealthView)` fills `CallHealthStore` (rows, unstable, waiting; `dismissed` is reset whenever the network is not unstable, so a dismissed banner comes back the next time).
 - `call.rs`: Fills the CallStore global from CallData: roster, speaker/mini views, pinning, reactions model, share-driven layout switching, video frames and effects panel.
 - `call_direct.rs`: 1:1 call UI: DirectCallStore incoming toast and outgoing ringing screen, and command wiring to Cmd::DirectCall.
-- `calls_page.rs`: Fills CallsPageStore (history, voicemails, results, speed dial, dial, loading, errors) from CallsData and forwards page commands to the engine as Cmd::CallsPage.
+- `calls_page.rs`: Fills CallsPageStore (history, voicemails, results, speed dial, dial, loading, errors) from CallsData and forwards page commands to the engine as Cmd::CallsPage. `UiHandle::calls_voicemail_unavailable` sets the "no voicemail for this account" property alone, so the first no-mailbox answer (`Engine::note_no_mailbox`) shows it without waiting for the next load.
 - `channels.rs`: Fills ChannelStore (post cards, thread panel, active flag, scroll anchor) and converts Adaptive Card rows to Slint CardRow models.
 - `clip.rs`: Fills ClipStore (recorder state, elapsed, preview picture, problem) and wires its callbacks and clip-card play to Cmd::Clip.
 - `composer_apps.rs`: Fills the ComposerApps global from PickerData (including the card form rows and the preview title) and wires its command callback, and the `CardStore` callbacks (typed, pick, act of the inputs and bot buttons of cards), to Cmd::ComposerApps. The pop-out's picker does not mirror the card form or the preview, and its message cards' `CardStore` is not forwarded.
