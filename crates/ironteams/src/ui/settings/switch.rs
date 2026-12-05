@@ -129,26 +129,38 @@ fn same_place(current: &str, picked: &str, home: Option<&str>) -> bool {
         || (is_personal_tenant(current) && is_personal_tenant(picked))
 }
 
+/// The window key of the entry (`label`, `tenant` or `None` for the account's last one), see
+/// `relaunch::window_key`: an organization an account is a guest of is a window of its own, apart
+/// from the account's own place and from another account that shows the same organization name.
+/// Without a readable config it is the label.
+fn window_key_of(c: &Ctl, label: &str, tenant: Option<&str>) -> String {
+    config(c).map_or_else(
+        || label.to_owned(),
+        |cfg| crate::relaunch::window_key(&cfg, label, tenant),
+    )
+}
+
 /// "switch-entry" (`label`, `tenant` or "" for the account's last one): an entry of "Accounts
-/// and orgs". An account open in another window has that window brought forward instead.
+/// and orgs". An entry whose window is open elsewhere has that window brought forward instead.
 pub(super) fn entry(shared: &Shared, w: &AppWindow, label: &str, tenant: Option<&str>) {
-    let elsewhere = {
+    let (elsewhere, key) = {
         let c = shared.borrow();
         let own = config(&c).is_some_and(|cfg| cfg.account == label);
-        !own && (c.env.hooks.window_open)(label)
+        let key = window_key_of(&c, label, tenant);
+        (!own && (c.env.hooks.window_open)(&key), key)
     };
     if elsewhere {
-        focus(shared, w, label);
+        focus(shared, w, &key);
         return;
     }
     start(shared, w, Some(label), tenant);
 }
 
-/// Brings the window of the account `label` forward, or says why it could not.
-fn focus(shared: &Shared, w: &AppWindow, label: &str) {
+/// Brings the window `key` forward, or says why it could not.
+fn focus(shared: &Shared, w: &AppWindow, key: &str) {
     let g = w.global::<SettingsStore>();
-    let shown = (shared.borrow().env.hooks.focus_window)(label);
-    tracing::info!(account = %label, shown, "window: show the account's own window");
+    let shown = (shared.borrow().env.hooks.focus_window)(key);
+    tracing::info!(window = %key, shown, "window: show the account's own window");
     if shown {
         g.set_profile_open(false);
         g.set_accounts_status(s(""));
@@ -164,14 +176,15 @@ fn focus(shared: &Shared, w: &AppWindow, label: &str) {
 /// The account of this window has nothing to open, and one open elsewhere is shown instead.
 pub(super) fn open_window(shared: &Shared, w: &AppWindow, label: &str, tenant: Option<&str>) {
     let g = w.global::<SettingsStore>();
-    let (usable, own, elsewhere) = {
+    let (usable, own, elsewhere, key) = {
         let c = shared.borrow();
         let Some(cfg) = config(&c) else { return };
         let usable = cfg
             .account_by_label(label)
             .is_some_and(session::Account::is_usable);
         let own = cfg.account == label;
-        (usable, own, !own && (c.env.hooks.window_open)(label))
+        let key = crate::relaunch::window_key(&cfg, label, tenant);
+        (usable, own, !own && (c.env.hooks.window_open)(&key), key)
     };
     if !usable {
         g.set_accounts_status(s("That account is not in the list."));
@@ -181,7 +194,7 @@ pub(super) fn open_window(shared: &Shared, w: &AppWindow, label: &str, tenant: O
         return;
     }
     if elsewhere {
-        focus(shared, w, label);
+        focus(shared, w, &key);
         return;
     }
     let account = crate::relaunch::AccountArg {

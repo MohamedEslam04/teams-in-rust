@@ -818,8 +818,11 @@ pub(super) fn push_accounts(w: &AppWindow, c: &Ctl) {
             .into_iter()
             .map(|e| {
                 let own = e.label == cfg.account;
+                // The window of this entry's own place: a guest organization of an account is
+                // not the window of the account's own tenant.
+                let key = crate::relaunch::window_key(&cfg, &e.label, e.tenant.as_deref());
                 SEntry {
-                    elsewhere: !own && (c.env.hooks.window_open)(e.label.as_str()),
+                    elsewhere: !own && (c.env.hooks.window_open)(&key),
                     own,
                     initials: crate::data::initials(if e.name.is_empty() {
                         &e.label

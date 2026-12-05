@@ -397,7 +397,10 @@ export component AppWindow inherits Window {
     // Which account and organization this window runs, when more than one is signed in
     // (support/account_tag.rs): windows open side by side can be told apart.
     in property <string> account-tag;
-    out property <string> window-title: (root.badge-total > 0 ? "(" + root.badge-total + ") IronTeams" : "IronTeams") + (root.account-tag != "" ? " — " + root.account-tag : "");
+    // The account works in an organization it is a guest of: the title says so, so a work window
+    // and a guest window of the same organization name differ.
+    in property <bool> account-guest;
+    out property <string> window-title: (root.badge-total > 0 ? "(" + root.badge-total + ") IronTeams" : "IronTeams") + (root.account-tag != "" ? " — " + (root.account-guest ? @tr("{} (Guest)", root.account-tag) : root.account-tag) : "");
     in-out property <bool> enter-sends: true;
     // Ctrl+. shows the shortcut list; Ctrl+Shift+X makes the composer taller (plan chat 5.9).
     in-out property <bool> shortcuts-open: false;

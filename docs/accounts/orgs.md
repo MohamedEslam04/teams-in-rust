@@ -52,9 +52,11 @@ button in Settings). It starts a second IronTeams process for that account, next
 
 - The command is the same program a restart uses (the AppImage file, the `.app` bundle with
   `open -n`, or the executable), with `--account <label>[@<tenant>] --window`.
-- One window per account: each account has its own lock, `instances/<label>/instance.lock` in the
-  data folder. Starting an account that is already open brings its window to the front (the
-  instance socket's `activate`), also from the command line.
+- One window per account and organization: each has its own lock, `instances/<label>/instance.lock`
+  (`instances/<label>@<tenant>/instance.lock` for an organization the account is a guest of) in the
+  data folder, so a personal account and the same account as a guest of an organization are two
+  windows. Starting a window that is already open brings it to the front (the instance socket's
+  `activate`), also from the command line.
 - The window runs its account without making it the active account in `config.json`: the main
   window keeps its account, and a plain start of IronTeams still opens the main window's account.
   Every write to `config.json` is done under a lock file (`config.lock`) shared by all windows.
@@ -65,7 +67,8 @@ button in Settings). It starts a second IronTeams process for that account, next
   a message never shows twice.
 - When more than one account is signed in, the window title, the Linux tray entry and the
   notifications name the account's organization (or the person's name for Teams free):
-  "IronTeams — Example Org", "Sara · Example Org".
+  "IronTeams — Example Org", "Sara · Example Org". A window of an organization the account is a
+  guest of says so in the title: "IronTeams — Example Org (Guest)".
 
 Known limits: each window has its own tray icon. The log folder is shared (lines of both
 processes go to the same log files). The Windows and macOS tray tooltip does not name the account

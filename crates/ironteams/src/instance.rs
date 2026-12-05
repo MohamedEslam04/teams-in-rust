@@ -61,11 +61,13 @@ pub enum Acquired {
     Activated,
 }
 
-/// The instance folder of the account `label` in `data_dir`: what [`acquire`] locks for a process
-/// that runs it. Labels are letters, digits, `.`, `_` and `-` (`session`), so it is one plain
+/// The instance folder of the window `key` in `data_dir`: what [`acquire`] locks for a process
+/// that runs it. The key is `relaunch::window_key`: the account's `label`, or `label@tenant` for
+/// an organization it is a guest of, so each place an account works in has its own window. Labels
+/// are letters, digits, `.`, `_` and `-` (`session`) and a tenant is an id, so it is one plain
 /// folder name.
-pub fn account_dir(data_dir: &Path, label: &str) -> PathBuf {
-    data_dir.join("instances").join(label)
+pub fn account_dir(data_dir: &Path, key: &str) -> PathBuf {
+    data_dir.join("instances").join(key)
 }
 
 /// Whether another process holds the lock of `dir` (an account open in its own window). Reads
