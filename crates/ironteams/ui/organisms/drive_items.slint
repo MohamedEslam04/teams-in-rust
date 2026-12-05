@@ -166,7 +166,7 @@ export component ForYouCard inherits Rectangle {
     in property <DriveCard> c;
     callback open();
     width: 176px;
-    height: 132px;
+    height: 140px;
     border-radius: 6px;
     border-width: 1px;
     border-color: touch.has-hover ? Theme.accent : Theme.border;
@@ -190,11 +190,11 @@ export component ForYouCard inherits Rectangle {
     }
     VerticalLayout {
         y: 76px;
-        height: 54px;
+        height: 62px;
         padding-left: 10px;
         padding-right: 10px;
         spacing: 1px;
         Text { text: root.c.title; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; horizontal-alignment: Theme.start-align; }
-        Text { text: root.c.reason; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; overflow: elide; horizontal-alignment: Theme.start-align; }
+        Text { text: root.c.reason; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; wrap: word-wrap; max-lines: 2; overflow: elide; horizontal-alignment: Theme.start-align; }
     }
 }

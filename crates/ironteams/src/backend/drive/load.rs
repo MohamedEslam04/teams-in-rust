@@ -375,11 +375,20 @@ impl Engine {
                         let url = match src {
                             ThumbSource::Url(u) => u,
                             ThumbSource::Item(r) => {
-                                let t = browse::thumbnails(&client, &r).await.ok()?;
+                                let t = browse::thumbnails(&client, &r)
+                                    .await
+                                    .inspect_err(
+                                        |err| tracing::debug!(%err, "thumbnail list failed"),
+                                    )
+                                    .ok()?;
                                 t.large.or(t.medium).or(t.small)?
                             }
                         };
-                        let bytes = client.bytes(&url, &[], 3 * 1024 * 1024).await.ok()?;
+                        let bytes = client
+                            .bytes(&url, &[], 3 * 1024 * 1024)
+                            .await
+                            .inspect_err(|err| tracing::debug!(%err, "thumbnail download failed"))
+                            .ok()?;
                         let px = tokio::task::spawn_blocking(move || {
                             super::super::util::decode_image(&bytes, 480, 320)
                         })
