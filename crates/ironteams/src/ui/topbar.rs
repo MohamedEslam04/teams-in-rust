@@ -13,7 +13,7 @@ use super::{UiHandle, img, model, rgb, styled};
 use crate::find_data::HitData;
 use crate::suggest::SuggestData;
 use crate::topbar::{self, Action, History, Pick, Recents, Row};
-use crate::{AppWindow, FindStore, SettingsStore, TopBarStore, TopRow};
+use crate::{AccountStore, AppWindow, FindStore, SettingsStore, TopBarStore, TopRow};
 use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -135,6 +135,10 @@ fn show_rows(w: &AppWindow, c: &mut Ctl) {
         &c.suggestions,
         &c.messages,
     );
+    // Teams free has no OneDrive page, so `/files` is not offered to it.
+    if w.global::<AccountStore>().get_personal() {
+        c.rows.retain(|r| !(r.kind == "command" && r.id == "files"));
+    }
     // Where each row's body starts, so the dropdown can scroll the chosen one into view.
     let mut y = 0.0;
     let rows: Vec<TopRow> = c
@@ -242,6 +246,10 @@ fn run(w: &AppWindow, c: &Ctl, action: Action) -> bool {
         Action::Saved => open_quick(w, "saved"),
         Action::Mentions => open_quick(w, "mentions"),
         Action::Activity => w.invoke_navigate(s("activity")),
+        Action::Files if w.global::<AccountStore>().get_personal() => {
+            c.ui.info("Teams (free) has no OneDrive page. Files are in your chats.".to_string());
+            return false;
+        }
         Action::Files => w.invoke_navigate(s("onedrive")),
         Action::Help => w.invoke_open_url(s(topbar::HELP_URL)),
         Action::Keys => w.set_shortcuts_open(true),

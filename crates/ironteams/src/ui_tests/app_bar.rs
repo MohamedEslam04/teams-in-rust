@@ -126,39 +126,50 @@ fn a_calendar_without_a_mailbox_says_so_instead_of_showing_the_grid() {
     assert!(!says(app));
 }
 
-/// A personal (Teams free) account: no Teams entry (Teams free has no channels), and the pages
-/// IronTeams has not built for it yet say "coming soon" instead of opening.
+/// A personal (Teams free) account: no Teams entry (Teams free has no channels), no Calls and no
+/// OneDrive entry (its app bar has neither), Activity opens, and Calendar, which IronTeams has not
+/// built for it yet, says "coming soon" instead of opening.
 #[test]
-fn a_personal_account_hides_teams_and_its_unbuilt_pages_say_coming_soon() {
+fn a_personal_account_hides_teams_calls_and_onedrive_and_calendar_says_coming_soon() {
     let ui = window(Home::new("bar-personal"));
     let app = &ui.app;
-    let soon = |label: &str| {
+    let says = |label: &str| {
         settle();
         ElementHandle::find_by_accessible_label(app, label)
             .next()
             .is_some()
     };
+    // A build with calls shows the Calls entry to a work account.
+    app.global::<crate::CallsPageStore>().set_available(true);
+    app.global::<crate::AccountStore>().set_personal(false);
+    assert!(on_rail(app, "Calls").is_some());
+    assert!(on_rail(app, "OneDrive").is_some());
     app.global::<crate::AccountStore>().set_personal(true);
     assert_eq!(rail_labels(app, &FIXED), ["Activity", "Chat", "Calendar"]);
+    assert!(on_rail(app, "Calls").is_none(), "Teams free has no Calls");
     assert!(
-        on_rail(app, "Calls").is_some(),
-        "Calls stays, as coming soon"
+        on_rail(app, "OneDrive").is_none(),
+        "Teams free has no OneDrive"
     );
-    for (view, label) in [
-        ("calendar", "Calendar is coming soon for Teams (free)"),
-        ("activity", "Activity is coming soon for Teams (free)"),
-        ("onedrive", "OneDrive is coming soon for Teams (free)"),
-    ] {
-        app.set_view(view.into());
-        assert!(soon(label), "{view}");
-    }
+    app.set_view("calendar".into());
+    assert!(says("Calendar is coming soon for Teams (free)"));
+    // Activity is built for it now: no "coming soon" in its place.
+    app.set_view("activity".into());
+    assert!(!says("Activity is coming soon for Teams (free)"));
+    // A command or a restored page cannot open a page the account has not got.
+    app.invoke_navigate("onedrive".into());
+    assert_eq!(app.get_view().as_str(), "activity");
+    app.invoke_navigate("calls".into());
+    assert_eq!(app.get_view().as_str(), "activity");
     app.set_view("chat".into());
-    assert!(!soon("Calendar is coming soon for Teams (free)"));
+    assert!(!says("Calendar is coming soon for Teams (free)"));
     // A work account has all of them.
     app.global::<crate::AccountStore>().set_personal(false);
     assert_eq!(rail_labels(app, &FIXED), FIXED);
+    assert!(on_rail(app, "Calls").is_some());
+    assert!(on_rail(app, "OneDrive").is_some());
     app.set_view("calendar".into());
-    assert!(!soon("Calendar is coming soon for Teams (free)"));
+    assert!(!says("Calendar is coming soon for Teams (free)"));
 }
 
 #[test]

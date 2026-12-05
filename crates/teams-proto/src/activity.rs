@@ -3,7 +3,7 @@
 use crate::chatsvc::encode_conversation;
 use crate::client::Client;
 use crate::endpoints::Endpoint;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::time::{now_ms, parse_iso_ms};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -182,6 +182,13 @@ fn item_from_row(row: &Value) -> Option<ActivityItem> {
     })
 }
 
+/// True for the answer Teams free gives while the feed's thread does not exist yet: `404` with
+/// subCode `LocationLookupFailed` (the thread behind `48:notifications` is created on the first
+/// activity). That is an empty feed, not a failure.
+pub fn is_missing_feed(err: &Error) -> bool {
+    matches!(err, Error::Status { status: 404, body, .. } if body.contains("LocationLookupFailed"))
+}
+
 /// Body of the per-item `isread` property update.
 pub fn mark_read_body(read: bool) -> Value {
     json!({ "isread": if read { "true" } else { "false" } })
@@ -228,21 +235,43 @@ impl Client {
 
     /// Reads the newest `page_size` Activity items, newest first.
     pub async fn activity(&self, page_size: u32) -> Result<Vec<ActivityItem>> {
-        let v = self.system_feed(FEED, page_size).await?;
-        Ok(parse_activity(&v))
+        match self.system_feed(FEED, page_size).await {
+            Ok(v) => Ok(parse_activity(&v)),
+            // Teams free: the feed's thread exists after the first activity.
+            Err(e) if is_missing_feed(&e) => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
     }
 
     /// Reads how far the feed has been read, on any Teams client (see [`feed_read_horizon_ms`]).
     pub async fn activity_read_horizon(&self) -> Result<i64> {
         let url = format!("{}?view=msnp24Equivalent", self.system_conv_url(FEED).await);
-        let v = self
+        match self
             .json(Endpoint::ConversationGet, Method::GET, &url, None)
-            .await?;
-        Ok(feed_read_horizon_ms(&v))
+            .await
+        {
+            Ok(v) => Ok(feed_read_horizon_ms(&v)),
+            // Teams free answers 404 until the feed's thread exists: nothing was read.
+            Err(e)
+                if is_missing_feed(&e)
+                    || (self.is_personal() && matches!(e, Error::Status { status: 404, .. })) =>
+            {
+                Ok(0)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// Reads the `48:mentions` system conversation, parsed as activity rows where it has them.
+    /// Teams free answers 501 "feature not flighted" for it, so a personal account's mentions are
+    /// the mention rows of the main feed.
     pub async fn mentions(&self, page_size: u32) -> Result<Vec<ActivityItem>> {
+        if self.is_personal() {
+            return Ok(filter(
+                &self.activity(page_size).await?,
+                ActivityFilter::Mentions,
+            ));
+        }
         let v = self.system_feed(MENTIONS, page_size).await?;
         Ok(parse_activity(&v))
     }
@@ -539,6 +568,21 @@ mod tests {
         // Never read, or no property at all: nothing counts as read.
         assert_eq!(feed_read_horizon_ms(&conv(json!(""))), 0);
         assert_eq!(feed_read_horizon_ms(&json!({"id": "48:notifications"})), 0);
+    }
+
+    #[test]
+    fn a_missing_feed_thread_is_an_empty_feed_not_an_error() {
+        // The answer of a Teams free account that has had no activity yet (message shortened).
+        let body = r#"{"errorCode":404,"message":"{\"subCode\":\"LocationLookupFailed\",\"details\":\"Location lookup failed for thread 19:stream01_x@thread.v2\"}"}"#;
+        assert!(is_missing_feed(&Error::status("messages", 404, body)));
+        // Any other 404, other statuses and other errors stay errors.
+        assert!(!is_missing_feed(&Error::status(
+            "messages",
+            404,
+            "Conversation was not found"
+        )));
+        assert!(!is_missing_feed(&Error::status("messages", 500, body)));
+        assert!(!is_missing_feed(&Error::NotSignedIn));
     }
 
     #[test]

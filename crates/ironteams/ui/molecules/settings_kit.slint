@@ -118,8 +118,11 @@ export component SettingsRow inherits Rectangle {
     property <length> text-h: root.has-text ? txt.preferred-height : 0px;
     property <length> ctl-h: ctl.preferred-height;
     property <length> stack-gap: root.has-text && root.ctl-h > 0px ? Space.s : 0px;
-    height: root.stack ? max(SettingsMetrics.row-min, 2 * root.pad-y + root.text-h + root.stack-gap + root.ctl-h)
-        : max(SettingsMetrics.row-min, 2 * root.pad-y + max(root.text-h, root.ctl-h));
+    height: root.collapsed ? 0px : (root.stack ? max(SettingsMetrics.row-min, 2 * root.pad-y + root.text-h + root.stack-gap + root.ctl-h)
+        : max(SettingsMetrics.row-min, 2 * root.pad-y + max(root.text-h, root.ctl-h)));
+    // A row that takes no room and is not drawn (an entry this account has not got).
+    in property <bool> collapsed: false;
+    visible: !root.collapsed;
     // Opened by a Find result: the row is tinted for a moment, so the eye lands on it.
     property <bool> landed: false;
     // The tint is a child, not the root: a root with an animated colour makes Slint copy the

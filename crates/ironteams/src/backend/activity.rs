@@ -420,11 +420,8 @@ impl Engine {
     /// Loads the newest feed items.
     /// The feed's read position comes with it, so items read in another client stop counting.
     pub(super) async fn activity_refresh(self: &Arc<Self>) -> anyhow::Result<()> {
-        // Teams free's Activity page says "coming soon": its feed is not read (the read position
-        // answered 404 "Conversation was not found").
-        if self.client.is_personal() {
-            return Ok(());
-        }
+        // Teams free: a feed that has had no activity answers 404 LocationLookupFailed, which the
+        // client reads as an empty feed and a read position of 0.
         let fetched = self.client.activity(FEED_PAGE).await?;
         let horizon = self.client.activity_read_horizon().await;
         let newest_item_ms = fetched.iter().map(|i| i.timestamp_ms).max().unwrap_or(0);
@@ -475,10 +472,6 @@ impl Engine {
     /// another client), or a timer or reconnect asks for a catch-up: reload the feed. Requests
     /// are coalesced by [`RefreshGate`], so a burst of pushes costs one fetch, not one each.
     pub(crate) fn on_activity_event(self: &Arc<Self>) {
-        // A personal (Teams free) account has no Activity feed in IronTeams yet (account_gate.rs).
-        if self.client.is_personal() {
-            return;
-        }
         let Some(mut delay) = self.activity.lock().unwrap().gate.request(Instant::now()) else {
             return;
         };

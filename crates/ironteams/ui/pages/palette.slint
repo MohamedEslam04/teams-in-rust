@@ -8,6 +8,7 @@ import { Icon } from "../atoms/widgets.slint";
 import { Avatar } from "../atoms/avatar.slint";
 import { ListStore, SectionRow } from "../organisms/lists.slint";
 import { AiAccessStore } from "../organisms/ai_access.slint";
+import { AccountStore } from "../stores/account_store.slint";
 import { CallsPageStore } from "../stores/calls_page_store.slint";
 import { PaletteStore } from "../stores/palette_store.slint";
 import { Fixed } from "../tokens/fixed.slint";
@@ -31,10 +32,10 @@ export global PaletteCatalog {
     out property <[PaletteAction]> actions: [
         { id: "go-activity", cmd: "go", arg: "activity", label: @tr("Go to Activity"), keys: "", icon: @image-url("../icons/activity.svg"), hidden: false },
         { id: "go-chat", cmd: "go", arg: "chat", label: @tr("Go to Chat"), keys: "", icon: @image-url("../icons/chat.svg"), hidden: false },
-        { id: "go-teams", cmd: "go", arg: "teams", label: @tr("Go to Teams"), keys: "", icon: @image-url("../icons/teams.svg"), hidden: false },
+        { id: "go-teams", cmd: "go", arg: "teams", label: @tr("Go to Teams"), keys: "", icon: @image-url("../icons/teams.svg"), hidden: AccountStore.hidden("teams") },
         { id: "go-calendar", cmd: "go", arg: "calendar", label: @tr("Go to Calendar"), keys: "", icon: @image-url("../icons/calendar.svg"), hidden: false },
-        { id: "go-calls", cmd: "go", arg: "calls", label: @tr("Go to Calls"), keys: "", icon: @image-url("../icons/call-direct.svg"), hidden: !CallsPageStore.available },
-        { id: "go-onedrive", cmd: "go", arg: "onedrive", label: @tr("Go to OneDrive"), keys: "", icon: @image-url("../icons/cloud.svg"), hidden: false },
+        { id: "go-calls", cmd: "go", arg: "calls", label: @tr("Go to Calls"), keys: "", icon: @image-url("../icons/call-direct.svg"), hidden: !CallsPageStore.available || AccountStore.hidden("calls") },
+        { id: "go-onedrive", cmd: "go", arg: "onedrive", label: @tr("Go to OneDrive"), keys: "", icon: @image-url("../icons/cloud.svg"), hidden: AccountStore.hidden("onedrive") },
         { id: "new-chat", cmd: "new-chat", arg: "", label: @tr("New chat"), keys: "Alt+Shift+N", icon: @image-url("../icons/compose.svg"), hidden: false },
         { id: "search", cmd: "search", arg: "", label: @tr("Search"), keys: "Ctrl+Alt+E", icon: @image-url("../icons/search.svg"), hidden: false },
         { id: "goto", cmd: "goto", arg: "", label: @tr("Go to a chat or channel"), keys: "Ctrl+Alt+G", icon: @image-url("../icons/hash.svg"), hidden: false },

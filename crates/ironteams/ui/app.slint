@@ -217,6 +217,9 @@ export component AppWindow inherits Window {
     // Opens a page of the left rail the way a click on it does (also Back and Forward, and the
     // search box's commands).
     public function navigate(v: string) {
+        // A page this account has not got (Teams free has no Calls or OneDrive): a typed command
+        // or a restored page cannot open it.
+        if AccountStore.hidden(v) { return; }
         // Settings covers the page: going to a page leaves it, as in Teams (also for the page
         // already open under it).
         root.leave-settings();
