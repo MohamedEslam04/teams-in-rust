@@ -7287,3 +7287,25 @@ msgstr "تحرير الحدث"
 
 msgid "New meeting"
 msgstr "اجتماع جديد"
+
+# Voicemail and OneDrive messages the engine words in English.
+msgid "Your call history could not be loaded."
+msgstr "تعذّر تحميل سجل مكالماتك."
+
+msgid "Voicemail could not be loaded."
+msgstr "تعذّر تحميل البريد الصوتي."
+
+msgid "Voicemail deleted"
+msgstr "تم حذف رسالة البريد الصوتي"
+
+msgid "This voicemail doesn't say who called."
+msgstr "لا تذكر رسالة البريد الصوتي هذه من اتصل."
+
+msgid "Couldn't find the person who left this voicemail."
+msgstr "تعذّر العثور على الشخص الذي ترك رسالة البريد الصوتي هذه."
+
+msgid "This needs a connection to OneDrive or SharePoint"
+msgstr "يحتاج هذا إلى اتصال بـ OneDrive أو SharePoint"
+
+msgid "Couldn't load this list"
+msgstr "تعذّر تحميل هذه القائمة"

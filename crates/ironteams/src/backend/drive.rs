@@ -89,6 +89,12 @@ pub struct Drive {
     /// Libraries, favorites and the "For you" cards load once, from whichever feature needs
     /// them first (the OneDrive view or the cloud-file picker).
     background_started: bool,
+    /// Held by the one request that first asks the account's own drive, until it is known whether
+    /// the account has a OneDrive here (`Engine::drive_own_probe`), so the requests of a first
+    /// burst (favorites, "For you", Home) send one probe, not one each.
+    own_probe: Arc<tokio::sync::Mutex<()>>,
+    /// The own drive answered, or Graph refused it (`note_no_onedrive`): nothing waits any more.
+    own_known: bool,
     /// Who shared files with the user, from the last People listing (a person's files open
     /// from it).
     people: Vec<PersonFiles>,

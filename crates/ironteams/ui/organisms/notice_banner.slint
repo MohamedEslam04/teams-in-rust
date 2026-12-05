@@ -17,8 +17,14 @@ export component NoticeBanner inherits Rectangle {
     in property <length> area-width;
     // The action is at least 100px wide, wider for a longer label ("Download ffmpeg (about 41 MB)").
     property <length> action-width: max(100px, action-measure.preferred-width + 16px);
-    // The notices with an Undo button are English words from the engine; these show their translation.
-    property <string> shown-text: root.banner == "Message deleted" ? @tr("Message deleted") : root.banner == "Chat hidden" ? @tr("Chat hidden") : root.banner;
+    // The notices with an Undo button, and the voicemail and OneDrive ones, are English words from the engine; these show their translation.
+    property <string> shown-text: root.banner == "Message deleted" ? @tr("Message deleted")
+        : root.banner == "Chat hidden" ? @tr("Chat hidden")
+        : root.banner == "Voicemail deleted" ? @tr("Voicemail deleted")
+        : root.banner == "This voicemail doesn't say who called." ? @tr("This voicemail doesn't say who called.")
+        : root.banner == "Couldn't find the person who left this voicemail." ? @tr("Couldn't find the person who left this voicemail.")
+        : root.banner == "This needs a connection to OneDrive or SharePoint" ? @tr("This needs a connection to OneDrive or SharePoint")
+        : root.banner;
     property <string> shown-banner: root.browser-help ? @tr("Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer.") : root.shown-text;
     property <string> shown-action: root.banner-action == "Undo" ? @tr("Undo") : root.banner-action;
     // The room the action, the buttons and the close button take next to the text.

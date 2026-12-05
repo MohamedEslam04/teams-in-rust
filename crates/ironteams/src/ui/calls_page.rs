@@ -90,6 +90,15 @@ impl UiHandle {
     pub fn calls_page(&self, d: CallsData) {
         self.run(move |w| set(&w, d));
     }
+
+    /// Tells the Calls page, without rebuilding it, that this account has no voicemail (no
+    /// mailbox here): the answer can arrive after the page was last drawn.
+    pub fn calls_voicemail_unavailable(&self, unavailable: bool) {
+        self.run(move |w| {
+            w.global::<CallsPageStore>()
+                .set_voicemail_unavailable(unavailable)
+        });
+    }
 }
 
 #[cfg(test)]

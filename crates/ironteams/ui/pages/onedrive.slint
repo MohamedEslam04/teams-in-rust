@@ -412,7 +412,7 @@ export component OneDriveView inherits Rectangle {
                     padding-right: 16px;
                     spacing: 12px;
                     Text {
-                        text: DriveStore.status != "" ? DriveStore.status : (DriveStore.item-count == 1 ? @tr("1 item") : @tr("{} items", DriveStore.item-count));
+                        text: DriveStore.status == "Couldn't load this list" ? @tr("Couldn't load this list") : DriveStore.status != "" ? DriveStore.status : (DriveStore.item-count == 1 ? @tr("1 item") : @tr("{} items", DriveStore.item-count));
                         color: DriveStore.status != "" ? Theme.warning : Theme.fg-muted;
                         font-size: 12px * Theme.font-scale;
                         vertical-alignment: center;
