@@ -961,7 +961,7 @@ impl Engine {
         tokio::spawn(async move {
             // Messages left in the outbox by the last run go out first.
             e.flush_outbox(true).await;
-            match e.sync().await {
+            match e.sync_at_start().await {
                 Ok(()) => e.ui.synced(),
                 Err(err) => {
                     tracing::error!(%err, "initial sync failed");

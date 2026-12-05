@@ -4,6 +4,7 @@ use crate::chatsvc::encode_conversation;
 use crate::client::Client;
 use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
+use crate::reqlog::Expected;
 use crate::time::{now_ms, parse_iso_ms};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -186,7 +187,19 @@ fn item_from_row(row: &Value) -> Option<ActivityItem> {
 /// subCode `LocationLookupFailed` (the thread behind `48:notifications` is created on the first
 /// activity). That is an empty feed, not a failure.
 pub fn is_missing_feed(err: &Error) -> bool {
-    matches!(err, Error::Status { status: 404, body, .. } if body.contains("LocationLookupFailed"))
+    matches!(err, Error::Status { status, body, .. } if missing_feed_answer(*status, body))
+}
+
+/// [`is_missing_feed`] for an answer that is not an error yet: the request log writes it at
+/// `debug` (the caller expects it, [`crate::reqlog::Req::expect`]).
+fn missing_feed_answer(status: u16, body: &str) -> bool {
+    status == 404 && body.contains("LocationLookupFailed")
+}
+
+/// Teams free answers 404 for the feed's conversation until its thread exists, whatever the
+/// body says: the caller reads that as "nothing was read".
+fn any_404(status: u16, _body: &str) -> bool {
+    status == 404
 }
 
 /// Body of the per-item `isread` property update.
@@ -229,7 +242,14 @@ impl Client {
             "{}/messages?view=msnp24Equivalent|supportsMessageProperties&pageSize={page_size}&startTime=1",
             self.system_conv_url(conv).await
         );
-        self.json(Endpoint::MessageList, Method::GET, &url, None)
+        // The Activity feed reads a missing thread as an empty feed ([`Client::activity`]), so
+        // that answer is no warning in the log. The other system conversations keep theirs.
+        let expected: Option<Expected> = if conv == FEED {
+            Some(missing_feed_answer)
+        } else {
+            None
+        };
+        self.json_expecting(Endpoint::MessageList, Method::GET, &url, None, expected)
             .await
     }
 
@@ -246,8 +266,20 @@ impl Client {
     /// Reads how far the feed has been read, on any Teams client (see [`feed_read_horizon_ms`]).
     pub async fn activity_read_horizon(&self) -> Result<i64> {
         let url = format!("{}?view=msnp24Equivalent", self.system_conv_url(FEED).await);
+        // The answers the `Err` arm below turns into 0 are no warning in the request log.
+        let expected: Expected = if self.is_personal() {
+            any_404
+        } else {
+            missing_feed_answer
+        };
         match self
-            .json(Endpoint::ConversationGet, Method::GET, &url, None)
+            .json_expecting(
+                Endpoint::ConversationGet,
+                Method::GET,
+                &url,
+                None,
+                Some(expected),
+            )
             .await
         {
             Ok(v) => Ok(feed_read_horizon_ms(&v)),
@@ -568,6 +600,19 @@ mod tests {
         // Never read, or no property at all: nothing counts as read.
         assert_eq!(feed_read_horizon_ms(&conv(json!(""))), 0);
         assert_eq!(feed_read_horizon_ms(&json!({"id": "48:notifications"})), 0);
+    }
+
+    #[test]
+    fn the_answers_the_feed_expects_are_the_ones_it_reads_as_empty() {
+        let body = r#"{"errorCode":404,"message":"{\"subCode\":\"LocationLookupFailed\"}"}"#;
+        assert!(missing_feed_answer(404, body));
+        assert!(!missing_feed_answer(404, "Conversation was not found"));
+        assert!(!missing_feed_answer(500, body));
+        assert!(!missing_feed_answer(200, body));
+        // Teams free's read position: any 404, nothing else.
+        assert!(any_404(404, ""));
+        assert!(!any_404(403, ""));
+        assert!(!any_404(500, ""));
     }
 
     #[test]

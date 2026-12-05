@@ -3,8 +3,11 @@
 use crate::client::Client;
 use crate::endpoints::Endpoint;
 use crate::error::Result;
+use crate::shared_read::Reuse;
+use crate::teams::TEAMS_RECENT;
 use reqwest::Method;
 use serde_json::Value;
+use std::time::Duration;
 
 /// A channel inside a team.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,9 +59,10 @@ pub fn parse_snapshot(v: &Value) -> Snapshot {
         .map(|a| {
             a.iter()
                 .filter(|t| {
-                    !t.get("isArchived")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false)
+                    // The v3 list also names the teams that were deleted.
+                    !["isArchived", "isDeleted"]
+                        .iter()
+                        .any(|k| t.get(k).and_then(Value::as_bool).unwrap_or(false))
                 })
                 .filter_map(|t| {
                     let channels = t
@@ -142,12 +146,44 @@ pub fn parse_snapshot(v: &Value) -> Snapshot {
     Snapshot { teams, chats }
 }
 
+/// Whether the v3 answer can stand in for the v1 one: it lists the chats.
+fn has_chats(v: &Value) -> bool {
+    v.get("chats").is_some_and(Value::is_array)
+}
+
 impl Client {
     /// Fetches teams, channels and chat metadata.
+    ///
+    /// Read from the v3 answer (`csa/api/v3/teams/users/me`), which carries every field
+    /// [`parse_snapshot`] reads (chat title, members and their mute flag, `isOneOnOne`,
+    /// `isConversationDeleted`, the teams and their channels) and is the one request the
+    /// management page and the chat list state send as well, so a start sends it once. The v1
+    /// request (`csa/api/v1/teams/users/me`, the same 730 KB) is the fallback, for a v3 request
+    /// that failed or an answer without chats. A request of this call that comes while one is in
+    /// flight takes its answer; an older one is not reused ([`Client::snapshot_recent`] does).
     pub async fn snapshot(&self) -> Result<Snapshot> {
+        self.snapshot_with(Reuse::Within(Duration::ZERO)).await
+    }
+
+    /// [`Client::snapshot`] for the first sync of a run: it also takes an answer up to
+    /// [`TEAMS_RECENT`] old, such as the one the management page read at the same start.
+    pub async fn snapshot_recent(&self) -> Result<Snapshot> {
+        self.snapshot_with(Reuse::Within(TEAMS_RECENT)).await
+    }
+
+    async fn snapshot_with(&self, reuse: Reuse) -> Result<Snapshot> {
+        match self.csa_v3_answer(reuse).await {
+            Ok(v) if has_chats(&v) => return Ok(parse_snapshot(&v)),
+            Ok(_) => tracing::warn!("csa: the v3 answer has no chats, reading v1"),
+            Err(e) => tracing::warn!(err = %e, "csa: the v3 request failed, reading v1"),
+        }
         let url = "https://teams.microsoft.com/api/csa/api/v1/teams/users/me?isPrefetch=false&enableMembershipSummary=true";
         let v = self
-            .json(Endpoint::CsaGetSnapshot, Method::GET, url, None)
+            .csa_reads
+            .snapshot
+            .get(Reuse::Within(Duration::ZERO), || {
+                self.json(Endpoint::CsaGetSnapshot, Method::GET, url, None)
+            })
             .await?;
         Ok(parse_snapshot(&v))
     }
@@ -221,6 +257,23 @@ mod tests {
         assert_eq!(snap.chats[0].members, vec!["8:orgid:a", "8:orgid:b"]);
         assert_eq!(snap.chats[0].muted_by, vec!["8:orgid:b"]);
         assert!(snap.chats[1].muted_by.is_empty());
+    }
+
+    #[test]
+    fn the_v3_answer_stands_in_for_v1_only_when_it_lists_chats() {
+        assert!(has_chats(&json!({"teams": [], "chats": []})));
+        assert!(!has_chats(&json!({"teams": []})));
+        assert!(!has_chats(&json!({"chats": null})));
+    }
+
+    #[test]
+    fn a_deleted_team_of_the_v3_list_is_not_a_team() {
+        let snap = parse_snapshot(&json!({"teams": [
+            {"id": "19:a@thread.tacv2", "displayName": "Live", "channels": []},
+            {"id": "19:b@thread.tacv2", "displayName": "Gone", "isDeleted": true, "channels": []}
+        ]}));
+        assert_eq!(snap.teams.len(), 1);
+        assert_eq!(snap.teams[0].name, "Live");
     }
 
     #[test]

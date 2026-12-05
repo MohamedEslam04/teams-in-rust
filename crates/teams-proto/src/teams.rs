@@ -11,12 +11,15 @@ use crate::client::Client;
 use crate::endpoints::Endpoint;
 use crate::error::{Error, Result};
 use crate::people::anchor_mailbox;
+use crate::shared_read::Reuse;
 use crate::time::{now_ms, parse_iso_ms};
 use reqwest::Method;
 use serde_json::{Value, json};
 
 /// CSA v3: teams, channels, folders and chats in one call.
 pub const CSA_V3_ME: &str = "https://teams.microsoft.com/api/csa/api/v3/teams/users/me?isPrefetch=false&enableMembershipSummary=true&supportsAdditionalSystemGeneratedFolders=true&supportsSliceItems=true&enableEngageCommunities=false";
+/// How old an answer of the team list can be for [`Client::teams_and_channels_recent`].
+pub const TEAMS_RECENT: std::time::Duration = std::time::Duration::from_secs(30);
 /// CSA v1 base.
 pub const CSA_V1: &str = "https://teams.microsoft.com/api/csa/api/v1";
 
@@ -1018,11 +1021,36 @@ impl Client {
     // ---- T1.1 list ----
 
     /// Every team and channel we belong to, with visibility, pin and mute state.
+    ///
+    /// Always a request sent now: for a read that follows a change (the management page after an
+    /// edit, the wait for a new channel). A reader that only needs the list as it was a moment ago
+    /// calls [`Client::teams_and_channels_recent`].
     pub async fn teams_and_channels(&self) -> Result<Vec<TeamEntry>> {
-        let v = self
-            .json(Endpoint::CsaGetTeams, Method::GET, CSA_V3_ME, None)
-            .await?;
-        Ok(parse_teams(&v))
+        self.teams_and_channels_with(Reuse::Never).await
+    }
+
+    /// [`Client::teams_and_channels`] for a reader that accepts an answer up to
+    /// [`TEAMS_RECENT`] old, or the one of a request already in flight. The start of the app asks
+    /// from three places (the sidebar, the chat list state, the management page) and each answer
+    /// is 750 KB: they share one request.
+    pub async fn teams_and_channels_recent(&self) -> Result<Vec<TeamEntry>> {
+        self.teams_and_channels_with(Reuse::Within(TEAMS_RECENT))
+            .await
+    }
+
+    async fn teams_and_channels_with(&self, reuse: Reuse) -> Result<Vec<TeamEntry>> {
+        Ok(parse_teams(&self.csa_v3_answer(reuse).await?))
+    }
+
+    /// The answer of `GET csa/api/v3/teams/users/me`, shared by every reader that accepts it
+    /// ([`Reuse`]). It holds the teams, their channels and list state, the chats and the sections.
+    pub(crate) async fn csa_v3_answer(&self, reuse: Reuse) -> Result<std::sync::Arc<Value>> {
+        self.csa_reads
+            .teams
+            .get(reuse, || {
+                self.json(Endpoint::CsaGetTeams, Method::GET, CSA_V3_ME, None)
+            })
+            .await
     }
 
     // ---- T1.2 discover and join ----

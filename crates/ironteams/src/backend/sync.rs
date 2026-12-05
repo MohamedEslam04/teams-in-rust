@@ -26,9 +26,25 @@ const GAP_PAGES: usize = 4;
 impl Engine {
     /// Fetches conversations, teams and names; writes them to the store.
     pub async fn sync(self: &Arc<Self>) -> anyhow::Result<()> {
+        self.sync_with(false).await
+    }
+
+    /// The first sync of a run: the team list it reads may be the one the management page read a
+    /// moment ago at the same start, so the start sends one 750 KB request, not three.
+    pub(super) async fn sync_at_start(self: &Arc<Self>) -> anyhow::Result<()> {
+        self.sync_with(true).await
+    }
+
+    async fn sync_with(self: &Arc<Self>, at_start: bool) -> anyhow::Result<()> {
         let personal = self.client.is_personal();
         let convs = self.client.conversations(0, 200).await?;
-        let snap = self.client.snapshot().await.unwrap_or_default();
+        // A later sync (a push said a conversation is new) reads the list as it is now.
+        let read = if at_start {
+            self.client.snapshot_recent().await
+        } else {
+            self.client.snapshot().await
+        };
+        let snap = read.unwrap_or_default();
         self.remember_members(&snap.chats);
         self.lists_note_chats(&snap.chats);
         let meta: HashMap<&str, &teams_proto::csa::ChatMeta> =
