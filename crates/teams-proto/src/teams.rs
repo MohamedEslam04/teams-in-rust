@@ -1039,7 +1039,8 @@ impl Client {
     }
 
     async fn teams_and_channels_with(&self, reuse: Reuse) -> Result<Vec<TeamEntry>> {
-        Ok(parse_teams(&self.csa_v3_answer(reuse).await?))
+        let v = self.csa_v3_answer(reuse).await?;
+        Ok(parse_teams(&v))
     }
 
     /// The answer of `GET csa/api/v3/teams/users/me`, shared by every reader that accepts it
