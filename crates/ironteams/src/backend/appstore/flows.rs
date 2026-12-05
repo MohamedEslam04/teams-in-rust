@@ -694,9 +694,11 @@ impl Engine {
                 });
             }
             Err(err) => {
+                // The service's answer can be raw JSON (a live 500 `ArgumentNullException`):
+                // it goes to the log, the banner stays plain.
                 tracing::warn!(%err, "rename flow failed");
                 self.ui
-                    .banner(format!("Could not rename {}: {err}", f.display_name));
+                    .banner("Could not rename the workflow. Try again later.".into());
             }
         }
         Ok(())
