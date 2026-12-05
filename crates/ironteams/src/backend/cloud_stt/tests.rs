@@ -259,7 +259,12 @@ fn capture() -> (Logs, tracing::subscriber::DefaultGuard) {
         .with_max_level(tracing::Level::TRACE)
         .with_writer(move || writer.clone())
         .finish();
-    (logs, tracing::subscriber::set_default(sub))
+    let guard = tracing::subscriber::set_default(sub);
+    // Tests run in parallel: another thread may have registered the `elevenlabs: request`
+    // callsite while no subscriber of this thread existed, caching it as never wanted. Asking
+    // every live subscriber again makes this thread's subscriber see it (flaked on Windows).
+    tracing::callsite::rebuild_interest_cache();
+    (logs, guard)
 }
 
 #[tokio::test]
