@@ -80,7 +80,7 @@ impl Write {
     }
 
     /// The write as one line for logs and tests: method, URL and the body's keys. Never the
-    /// body's values, which hold the user's text.
+    /// body's values, which hold the user's text, nor the value of a secret query key (`sig`).
     pub fn describe(&self) -> String {
         let body = match &self.body {
             WriteBody::None => String::new(),
@@ -91,7 +91,11 @@ impl Write {
             ),
             WriteBody::Json(_) => " (json)".to_owned(),
         };
-        format!("{} {}{body}", self.method, self.url)
+        format!(
+            "{} {}{body}",
+            self.method,
+            crate::logsafe::redact_query(&self.url)
+        )
     }
 }
 

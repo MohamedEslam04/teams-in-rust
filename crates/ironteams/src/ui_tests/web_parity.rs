@@ -243,7 +243,9 @@ fn a_channel_header_has_meet_now_shared_and_the_channel_more_menu() {
         );
     }
     click(&button(&h.app, "Workflows"));
-    assert_eq!(*flows.borrow(), ["flows-enter "]);
+    // The channel goes along as the header's chat id, which this harness leaves empty; the
+    // engine side (a known channel narrows the list) is tested in `ui_tests::appstore`.
+    assert_eq!(*flows.borrow(), ["flows-channel "]);
 }
 
 #[test]

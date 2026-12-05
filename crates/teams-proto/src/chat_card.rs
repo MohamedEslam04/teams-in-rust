@@ -260,7 +260,9 @@ fn tone_of(v: &Value) -> Tone {
 fn band_of(style: &str) -> Option<Band> {
     Some(match style.to_ascii_lowercase().as_str() {
         "emphasis" => Band::Emphasis,
-        "good" => Band::Good,
+        // `positive` is not in the card schema, but Teams draws it (the Workflows templates use
+        // it): the green of `good`.
+        "good" | "positive" => Band::Good,
         "attention" => Band::Attention,
         "warning" => Band::Warning,
         "accent" => Band::Accent,
@@ -273,11 +275,16 @@ fn bold_of(v: &Value) -> bool {
     s(v, "weight").eq_ignore_ascii_case("bolder")
 }
 
+/// A text block marked `style: heading` is drawn bold, like Teams does.
+fn heading_of(v: &Value) -> bool {
+    s(v, "style").eq_ignore_ascii_case("heading")
+}
+
 fn text_row(v: &Value, band: Band) -> Row {
     let mut r = Row::new(Kind::Text, band);
     r.text = s(v, "text").to_string();
     r.size = size_px(v);
-    r.bold = bold_of(v);
+    r.bold = bold_of(v) || heading_of(v);
     r.subtle = v.get("isSubtle").and_then(Value::as_bool) == Some(true);
     r.tone = tone_of(v);
     r
@@ -701,6 +708,24 @@ mod tests {
         );
         assert_eq!(rows[1].size, 20, "size large is 20 px");
         assert_eq!(rows[2].band, Band::None, "rows after the container are not");
+    }
+
+    #[test]
+    fn a_positive_container_is_green_and_a_heading_is_bold() {
+        let card = serde_json::json!({
+            "type": "AdaptiveCard", "version": "1.2",
+            "body": [
+                {"type": "Container", "style": "positive", "items": [
+                    {"type": "TextBlock", "text": "Deployed"}]},
+                {"type": "TextBlock", "text": "Details", "style": "heading"},
+                {"type": "TextBlock", "text": "plain"}
+            ]
+        });
+        let rows = rows_for_attachments(&adaptive(card), "");
+        assert_eq!(rows[0].band, Band::Good, "positive is drawn like good");
+        assert_eq!(rows[1].band, Band::None);
+        assert!(rows[1].bold, "a heading is bold");
+        assert!(!rows[2].bold);
     }
 
     #[test]

@@ -757,6 +757,13 @@ endpoints! {
         id: "flow_list_runs", method: Get, hosts: &["api.flow.microsoft.com"],
         path: "/providers/Microsoft.ProcessSimple/environments/{environment}/flows/{flow}/runs"
     },
+    /// `POST .../environments/{environment}/flows/{flow}/triggers/manual/listCallbackUrl`: the
+    /// link of a webhook flow. The answer is a secret: it is read by `Client::flow_callback_url`
+    /// and never goes through `json_as`, so drift does not see it and nothing logs it.
+    FlowListCallbackUrl {
+        id: "flow_list_callback_url", method: Post, hosts: &["api.flow.microsoft.com"],
+        path: "/providers/Microsoft.ProcessSimple/environments/{environment}/flows/{flow}/triggers/manual/listCallbackUrl"
+    },
 
     // ---- Meeting recaps ----
 

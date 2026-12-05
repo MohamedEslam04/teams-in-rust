@@ -74,6 +74,17 @@ pub enum AppsCmd {
     FlowsEnter,
     FlowsSelect(String),
     FlowsRefresh,
+    /// Channel header › More › Workflows: the Workflows screen narrowed to this channel's flows
+    /// (the channel's thread id).
+    FlowsChannel(String),
+    /// `here` narrows the list to the channel again, `all` shows every flow.
+    FlowsScope(String),
+    /// Copies a webhook flow's link to the clipboard.
+    FlowCopyLink(String),
+    /// Asks for a new name for a flow.
+    FlowRename(String),
+    /// Asks to delete a flow.
+    FlowDelete(String),
     /// Asks to run a flow now.
     FlowRun(String),
     /// Asks to turn a flow on or off.
@@ -183,6 +194,11 @@ impl AppsCmd {
             "flows-enter" => AppsCmd::FlowsEnter,
             "flows-select" => AppsCmd::FlowsSelect(s()),
             "flows-refresh" => AppsCmd::FlowsRefresh,
+            "flows-channel" => AppsCmd::FlowsChannel(s()),
+            "flows-scope" => AppsCmd::FlowsScope(s()),
+            "flow-copy-link" => AppsCmd::FlowCopyLink(s()),
+            "flow-rename" => AppsCmd::FlowRename(s()),
+            "flow-delete" => AppsCmd::FlowDelete(s()),
             "flow-run" => AppsCmd::FlowRun(s()),
             "flow-toggle" => AppsCmd::FlowToggle(s()),
             "notes-enter" => AppsCmd::NotesEnter,

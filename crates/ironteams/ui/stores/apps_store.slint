@@ -267,6 +267,12 @@ export global FlowsStore {
     in property <bool> can-run;
     in property <bool> can-toggle;
     in property <bool> selected-on;
+    // The selected flow is a webhook flow: its link can be copied.
+    in property <bool> can-copy-link;
+    // "here": the list is narrowed to scope-name's flows; "all": the user asked for every flow;
+    // "": no channel.
+    in property <string> scope-mode;
+    in property <string> scope-name;
     callback command(string, string);
 }
 

@@ -7306,3 +7306,25 @@ msgstr "يحتاج هذا إلى اتصال بـ OneDrive أو SharePoint"
 
 msgid "Couldn't load this list"
 msgstr "تعذّر تحميل هذه القائمة"
+
+# Workflows screen (channel workflows, webhook link, rename, delete).
+msgid "All workflows"
+msgstr "كل مهام سير العمل"
+
+msgid "In {}"
+msgstr "في {}"
+
+msgid "Show all workflows"
+msgstr "عرض كل مهام سير العمل"
+
+msgid "Only this channel"
+msgstr "هذه القناة فقط"
+
+msgid "Copy webhook link"
+msgstr "نسخ رابط webhook"
+
+msgid "Rename flow"
+msgstr "إعادة تسمية مهمة سير العمل"
+
+msgid "Delete flow"
+msgstr "حذف مهمة سير العمل"

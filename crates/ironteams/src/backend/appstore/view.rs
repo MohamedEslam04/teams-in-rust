@@ -187,6 +187,13 @@ pub struct FlowsData {
     /// The selected flow can be turned on or off; `selected_on` says which it is now.
     pub can_toggle: bool,
     pub selected_on: bool,
+    /// The selected flow is a webhook flow: its link can be copied.
+    pub can_copy_link: bool,
+    /// The list is narrowed to one channel (`here`), the user asked for every flow (`all`), or
+    /// there is no channel (empty).
+    pub scope_mode: String,
+    /// `Team › Channel` the list was opened from; empty without a channel.
+    pub scope_name: String,
 }
 
 #[derive(Clone, Default)]

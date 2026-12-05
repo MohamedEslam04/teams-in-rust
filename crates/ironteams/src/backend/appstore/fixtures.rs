@@ -555,7 +555,41 @@ pub fn flows(now_ms: i64) -> Value {
         {"name": "flow-4", "properties": {"displayName": "Send my weekly status", "state": "Started",
             "createdTime": iso(now_ms - 20 * MS_DAY), "lastModifiedTime": iso(now_ms - 5 * MS_DAY),
             "definitionSummary": {"triggers": [{"kind": "Button"}], "actions": [{}]}}},
+        {"name": "flow-5", "properties": {"displayName": "Send webhook alerts to Design", "state": "Started",
+            "createdTime": iso(now_ms - 10 * MS_DAY), "lastModifiedTime": iso(now_ms - MS_DAY),
+            "definitionSummary": {"triggers": [{"type": "Request", "kind": "TeamsWebhookV2"}], "actions": [{}]}}},
+        {"name": "flow-6", "properties": {"displayName": "Old alerts to Design", "state": "Stopped",
+            "createdTime": iso(now_ms - 100 * MS_DAY), "lastModifiedTime": iso(now_ms - 70 * MS_DAY),
+            "definitionSummary": {"triggers": [{"type": "Request", "kind": "TeamsWebhook"}], "actions": [{}]}}},
     ]})
+}
+
+/// The demo team's group id and its channel's thread id, as a flow's Teams action names them.
+pub const FLOW_GROUP: &str = "demo-group-1";
+pub const FLOW_CHANNEL: &str = "19:demochannel@thread.tacv2";
+
+/// A webhook link as the demo "returns" it. Fake, but shaped like the real one, so a test can
+/// check that no screen, log line or request shows its signature.
+pub const FLOW_LINK: &str = "https://demo.invalid:443/workflows/w1/triggers/manual/paths/invoke?api-version=2016-06-01&sv=1.0&sig=DEMOSECRETSIG0123456789";
+
+/// The flows as a list asked with `$expand=definition` answers: the Teams post actions name their
+/// channel. `flow-5` and `flow-6` post to the demo channel, `flow-1` to another one.
+pub fn flows_with_definitions(now_ms: i64) -> Value {
+    let post = |group: &str, channel: &str| {
+        json!({"actions": {"Post_card": {"type": "OpenApiConnection", "inputs": {"parameters": {
+            "poster": "Flow bot", "location": "Channel",
+            "body/recipient/groupId": group, "body/recipient/channelId": channel}}}}})
+    };
+    let mut v = flows(now_ms);
+    for f in v["value"].as_array_mut().into_iter().flatten() {
+        let def = match f["name"].as_str() {
+            Some("flow-1") => post(FLOW_GROUP, "19:otherchannel@thread.tacv2"),
+            Some("flow-5" | "flow-6") => post(FLOW_GROUP, FLOW_CHANNEL),
+            _ => json!({"actions": {}}),
+        };
+        f["properties"]["definition"] = def;
+    }
+    v
 }
 
 pub fn flow_runs(flow: &str, now_ms: i64) -> Value {

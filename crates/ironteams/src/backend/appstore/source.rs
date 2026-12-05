@@ -15,7 +15,7 @@ use teams_proto::onenote::{Notebook, Page, Section};
 use teams_proto::planner::{Bucket, Plan, PlannerTask, TodoList, TodoTask};
 use teams_proto::recaps::{RecapMeeting, RecapResource};
 use teams_proto::time::now_ms;
-use teams_proto::workflows::{Flow, FlowEnvironment, FlowRun};
+use teams_proto::workflows::{Flow, FlowEnvironment, FlowRun, WebhookLink, callback_url_request};
 
 type Res<T> = anyhow::Result<T>;
 
@@ -197,6 +197,34 @@ impl Engine {
             return Ok(teams_proto::workflows::parse_flows(&fx::flows(now_ms())));
         }
         Ok(self.client.flows(env).await?)
+    }
+
+    /// The flows asked with the channel filter (and their definitions). Offline the answer is the
+    /// whole demo list with definitions, like a server that ignores the filter.
+    pub(super) async fn src_flows_in_channel(
+        &self,
+        env: &str,
+        group: &str,
+        channel: &str,
+    ) -> Res<Vec<Flow>> {
+        if self.apps_offline() {
+            return Ok(teams_proto::workflows::parse_flows(
+                &fx::flows_with_definitions(now_ms()),
+            ));
+        }
+        Ok(self.client.flows_in_channel(env, group, channel).await?)
+    }
+
+    /// A webhook flow's link: a SECRET. Offline only the request is logged (as a change that would
+    /// have been sent) and a fake link is returned. Callers copy it to the clipboard and drop it.
+    pub(super) async fn src_callback_url(&self, env: &str, flow: &str) -> Res<WebhookLink> {
+        let w = callback_url_request(env, flow);
+        tracing::info!(write = %w.describe(), "app write");
+        if self.apps_offline() {
+            self.apps.lock().unwrap().sent.push(w.describe());
+            return Ok(WebhookLink::new(fx::FLOW_LINK));
+        }
+        Ok(self.client.flow_callback_url(env, flow).await?)
     }
 
     pub(super) async fn src_runs(&self, env: &str, flow: &str) -> Res<Vec<FlowRun>> {

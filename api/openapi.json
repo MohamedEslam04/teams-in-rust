@@ -4683,6 +4683,51 @@
         "x-observed": false
       }
     },
+    "/providers/Microsoft.ProcessSimple/environments/{environment}/flows/{flow}/triggers/manual/listCallbackUrl": {
+      "post": {
+        "operationId": "flow_list_callback_url",
+        "parameters": [
+          {
+            "description": "The environment part of the path.",
+            "in": "path",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The flow part of the path.",
+            "in": "path",
+            "name": "flow",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "A successful answer. Its shape has not been observed yet."
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.flow.microsoft.com"
+          }
+        ],
+        "summary": "Flow list callback url",
+        "tags": [
+          "flow"
+        ],
+        "x-observed": false
+      }
+    },
     "/registrar/prod/V2/registrations": {
       "post": {
         "operationId": "trouter_register",
