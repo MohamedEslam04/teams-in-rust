@@ -293,7 +293,7 @@ export component ChatsPage inherits SettingsSections {
             checked: ListStore.show-times;
             toggled(on) => { ListStore.command("option", "times\u{9}" + (on ? "on" : "off")); }
         }
-        SettingsSwitchRow {
+        if !AccountStore.personal: SettingsSwitchRow {
             label: @tr("Chats and channels together");
             description: @tr("Channels are listed in the Chats section instead of their own.");
             checked: ListStore.combined;

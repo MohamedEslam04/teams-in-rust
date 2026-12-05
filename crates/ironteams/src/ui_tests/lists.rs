@@ -659,6 +659,25 @@ fn mark_as_unread_and_copy_link_from_the_menu() {
 
 // ---- 8.3 filters and list options -------------------------------------------------------
 
+/// Teams free has no channels: its chat list has no Channels chip and no "Teams and channels"
+/// section (neither is greyed out, they are not there), and a work account has both.
+#[test]
+fn a_personal_account_has_no_channels_chip_and_no_teams_and_channels_section() {
+    let h = harness();
+    let both = |h: &Harness| {
+        testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+        (
+            !find_label(&h.app, "Channels").is_empty(),
+            !find_label(&h.app, "Teams and channels").is_empty(),
+        )
+    };
+    assert_eq!(both(&h), (true, true), "work account");
+    h.app.global::<crate::AccountStore>().set_personal(true);
+    assert_eq!(both(&h), (false, false), "Teams free");
+    h.app.global::<crate::AccountStore>().set_personal(false);
+    assert_eq!(both(&h), (true, true), "work account again");
+}
+
 #[test]
 fn each_filter_pill_narrows_the_list_and_a_second_click_clears_it() {
     let h = harness();

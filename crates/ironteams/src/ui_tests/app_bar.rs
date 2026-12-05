@@ -127,9 +127,9 @@ fn a_calendar_without_a_mailbox_says_so_instead_of_showing_the_grid() {
 }
 
 /// A personal (Teams free) account: no Teams entry (Teams free has no channels), no Calls and no
-/// OneDrive entry (its app bar has neither); Activity and Calendar open.
+/// OneDrive entry (its app bar has neither), no app Store; Activity and Calendar open.
 #[test]
-fn a_personal_account_hides_teams_calls_and_onedrive_and_opens_activity_and_calendar() {
+fn a_personal_account_hides_teams_calls_onedrive_and_store_and_opens_activity_and_calendar() {
     let ui = window(Home::new("bar-personal"));
     let app = &ui.app;
     let says = |label: &str| {
@@ -143,12 +143,17 @@ fn a_personal_account_hides_teams_calls_and_onedrive_and_opens_activity_and_cale
     app.global::<crate::AccountStore>().set_personal(false);
     assert!(on_rail(app, "Calls").is_some());
     assert!(on_rail(app, "OneDrive").is_some());
+    assert!(on_rail(app, "Store").is_some());
     app.global::<crate::AccountStore>().set_personal(true);
     assert_eq!(rail_labels(app, &FIXED), ["Activity", "Chat", "Calendar"]);
     assert!(on_rail(app, "Calls").is_none(), "Teams free has no Calls");
     assert!(
         on_rail(app, "OneDrive").is_none(),
         "Teams free has no OneDrive"
+    );
+    assert!(
+        on_rail(app, "Store").is_none(),
+        "Teams free has no app Store"
     );
     // The Calendar page is the grid (read-only), not a "coming soon" page.
     app.set_view("calendar".into());
@@ -160,11 +165,14 @@ fn a_personal_account_hides_teams_calls_and_onedrive_and_opens_activity_and_cale
     assert_eq!(app.get_view().as_str(), "activity");
     app.invoke_navigate("calls".into());
     assert_eq!(app.get_view().as_str(), "activity");
+    app.invoke_navigate("store".into());
+    assert_eq!(app.get_view().as_str(), "activity");
     // A work account has all of them.
     app.global::<crate::AccountStore>().set_personal(false);
     assert_eq!(rail_labels(app, &FIXED), FIXED);
     assert!(on_rail(app, "Calls").is_some());
     assert!(on_rail(app, "OneDrive").is_some());
+    assert!(on_rail(app, "Store").is_some());
 }
 
 #[test]

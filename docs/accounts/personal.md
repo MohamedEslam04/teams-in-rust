@@ -118,7 +118,12 @@ Activity feed, and no channels. For a personal account IronTeams has:
 | Calendar | built, read-only: the events of the shown dates from the middle tier (`GET /beta/me/calendarEvents`), with join links and the local reminders; no new event, answer, edit, Show as, categories, extra calendars, sharing or work location (Teams free has none of the Graph services behind them); item shape UNVERIFIED live (the test account has no events) |
 | Calls, OneDrive | hidden (Teams free has neither app: calls start from a chat, files live in chats) |
 | Call buttons in chats | off |
-| Teams and channels | hidden (Teams free has none) |
+| Teams and channels | hidden (Teams free has none): no Channels chip, no "Teams and channels" section, no "Your teams and channels" menu entry, no "Chats and channels together" option |
+| App Store | hidden (Teams free has no apps; the app service is work-only) |
+| Work location | hidden (no row in the picture menu; Teams free has none) |
+| Schedule a meeting | hidden (chat header, its menu and the "+" picker; the Teams free calendar is read-only here) |
+| Tag mentions (Activity) | hidden (Teams free has no tags) |
+| Untitled group chats | titled with the members' names, as a work chat is: their members are read once from the chat's thread (UNVERIFIED live); a name is shown only for members IronTeams knows (from their messages or a profile read), else the chat stays "Group chat" |
 | Communities (Teams free) | coming soon (not in the app bar yet) |
 | New chat, people search | coming soon (the work people search is work-only) |
 | Desktop notifications | coming soon: they come from the push channel, which a personal account does not have yet; no calls ring |
@@ -145,7 +150,7 @@ sign-in" email, stop and note it here. Do not script or repeat the sign-in.
 3. The chat list shows your Teams free chats. Open one: its messages load.
 4. Send a message from IronTeams; check it arrives in the Teams free app or teams.live.com.
 5. Send a message to it from the other side; it shows in IronTeams within about 20 seconds.
-6. The app bar has no Teams, Calls or OneDrive entry; Activity opens (empty until there is activity) and Calendar shows the events, read-only.
+6. The app bar has no Teams, Calls, OneDrive or Store entry (the picture menu has no "Set work location", the chat list no Channels chip); Activity opens (empty until there is activity) and Calendar shows the events, read-only.
 7. Quit and start IronTeams again: it opens without a new sign-in.
 8. After more than 24 hours, start it again: it still opens without a sign-in (the refresh-token
    lifetime of this client is the open question of the spike).
@@ -169,4 +174,4 @@ row in the table above from UNVERIFIED to verified with that date.
 
 Not run yet.
 
-Docs synced to commit db689d54 ("feat(ironteams): sign in and run a Teams (free) account", 2026-12-03), for the personal-account work only.
+Docs synced to commit 95e6783a ("fix(teams-free): hide the controls a Teams free account cannot use, name untitled group chats", 2026-12-05), for the personal-account work only.

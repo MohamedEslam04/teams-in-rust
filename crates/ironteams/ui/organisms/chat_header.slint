@@ -10,6 +10,7 @@ import { ListStore } from "lists.slint";
 import { DirectCallStore } from "call_incoming.slint";
 import { PeopleStore } from "../molecules/people.slint";
 import { FindStore } from "../stores/find_store.slint";
+import { AccountStore } from "../stores/account_store.slint";
 import { ComposerApps } from "composer_apps.slint";
 import { ChannelHeaderItems } from "web_parity.slint";
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
@@ -90,7 +91,8 @@ export component HeaderMenu inherits Rectangle {
             notify => { root.view = "notify"; }
         }
         if root.view == "main" && !root.channel: VerticalLayout {
-            MenuItem { variant: MenuItemVariant.header; label: @tr("Schedule a meeting"); clicked => { root.schedule-meeting(); root.done(); } }
+            // Teams free has a read-only calendar: no form to schedule from.
+            if !AccountStore.personal: MenuItem { variant: MenuItemVariant.header; label: @tr("Schedule a meeting"); clicked => { root.schedule-meeting(); root.done(); } }
             MenuItem { variant: MenuItemVariant.header;
                 label: @tr("Share screen");
                 keys: root.can-share ? "Ctrl+Shift+E" : "";

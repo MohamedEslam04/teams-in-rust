@@ -12,6 +12,7 @@ import { MentionInput } from "../molecules/mention_input.slint";
 import { SkeletonList, Spinner } from "../tokens/motion.slint";
 import { Fixed } from "../tokens/fixed.slint";
 import { SettingsStore } from "../stores/settings_store.slint";
+import { AccountStore } from "../stores/account_store.slint";
 
 component MenuEntry inherits Rectangle {
     in property <string> label;
@@ -381,7 +382,8 @@ export component ActivityView inherits Rectangle {
                         alignment: start;
                         f-unread := Pill { label: @tr("Unread"); active: root.filter == "unread"; clicked => { root.toggle-filter("unread"); } }
                         f-mentions := Pill { label: @tr("@Mentions"); active: root.filter == "mentions"; clicked => { root.toggle-filter("mentions"); } }
-                        f-tags := Pill { label: @tr("Tag mentions"); active: root.filter == "tags"; clicked => { root.toggle-filter("tags"); } }
+                        // Teams free has no tags, so no tag mentions.
+                        if !AccountStore.personal: f-tags := Pill { label: @tr("Tag mentions"); active: root.filter == "tags"; clicked => { root.toggle-filter("tags"); } }
                     }
                     Rectangle { height: 1px; background: Theme.border; }
 
