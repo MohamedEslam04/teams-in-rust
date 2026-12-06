@@ -346,4 +346,4 @@ What you see if you had allowed an account in the old `mcp.json`:
 
 ---
 
-Docs synced to commit a4210a2d ("feat(mcp): transcribe_voice runs the speech-to-text engine chosen in Settings", 2026-12-06), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels, the attachments switch, image and voice reading, `transcribe_voice`, and the release switch). The rest of the repository's docs keep their own markers.
+Docs synced to commit 0259752e ("Merge pull request #226 from MohamedEslam04/feat/mcp-channel-attachments", 2026-12-06), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels, the attachments switch, image and voice reading, `transcribe_voice`, and the release switch). The rest of the repository's docs keep their own markers.
