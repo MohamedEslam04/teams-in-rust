@@ -344,4 +344,4 @@ What you see if you had allowed an account in the old `mcp.json`:
 
 ---
 
-Docs synced to commit ec69f6fb ("Merge pull request #147 from MohamedEslam04/release/0.2.0-beta.3", 2026-11-30), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels, the attachments switch and image reading, and the release switch). The rest of the repository's docs keep their own markers.
+Docs synced to commit a4210a2d ("feat(mcp): transcribe_voice runs the speech-to-text engine chosen in Settings", 2026-12-06), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels, the attachments switch, image and voice reading, `transcribe_voice`, and the release switch). The rest of the repository's docs keep their own markers.
