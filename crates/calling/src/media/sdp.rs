@@ -343,15 +343,32 @@ pub fn from_teams_with_data(
         .filter(|(_, k)| !**k)
         .filter_map(|(s, _)| s.iter().find_map(|l| attr(l, "mid")))
         .collect();
+    // webrtc-rs declines (port 0) each section of an offer whose mid the BUNDLE group does not
+    // name. A native caller's re-offer added its sharing line (`appsharing_3`) and the share
+    // never showed (live 2026-12-06); every kept section rides the bundled transport anyway (see
+    // `BundleTransport`), so the group names each live one, as rusty-teams writes it
+    // (`bundle_group`, from the lines rather than the offer's group).
+    let live: Vec<&str> = parsed
+        .sections
+        .iter()
+        .zip(&keep)
+        .filter(|(s, k)| **k && MediaLine::parse(&s[0]).is_some_and(|m| m.port != "0"))
+        .filter_map(|(s, _)| s.iter().find_map(|l| attr(l, "mid")))
+        .collect();
     let bundle = BundleTransport::of(&parsed, &keep);
     let mut out = Vec::new();
     for line in &parsed.session {
         match line.strip_prefix("a=group:BUNDLE") {
             Some(mids) => {
-                let kept: Vec<&str> = mids
+                let mut kept: Vec<&str> = mids
                     .split_whitespace()
                     .filter(|mid| !removed.contains(mid))
                     .collect();
+                for mid in &live {
+                    if !kept.contains(mid) {
+                        kept.push(mid);
+                    }
+                }
                 out.push(format!("a=group:BUNDLE {}", kept.join(" ")));
             }
             None => out.extend(inbound(line)),
