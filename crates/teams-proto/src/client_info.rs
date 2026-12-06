@@ -24,7 +24,7 @@ pub const RESOURCE_PRESENCE: &str = "https://presence.teams.microsoft.com";
 pub const RESOURCE_GRAPH: &str = "https://graph.microsoft.com";
 
 /// Client version string sent in several headers and the trouter registration.
-pub const CLIENT_VERSION: &str = "49/25113001312";
+pub const CLIENT_VERSION: &str = "49/26110101445";
 /// Client name used together with [`CLIENT_VERSION`].
 pub const CLIENT_NAME: &str = "skypeteams";
 /// Trouter `tc.cv` value.
