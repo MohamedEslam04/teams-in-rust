@@ -127,6 +127,129 @@ async fn answers_a_native_ngc05_offer_on_its_named_mids() {
     session.close().await.unwrap();
 }
 
+/// The sharing line a native caller adds once it presents (live 2026-12-06): `appsharing_3`
+/// `sendonly` with the camera line's codecs and larger caps, on the bundled transport (no
+/// candidates of its own).
+const NATIVE_SHARE_LINE: &str = "m=video 3480 RTP/SAVP 119 100 122 125 107 99 114 115 123
+c=IN IP4 192.0.2.1
+a=x-ssrc-range:32549-32648
+a=rtcp-fb:* x-message app send:src,x-pli recv:src,x-pli
+a=rtcp-fb:* nack
+a=rtcp-fb:* nack pli
+a=rtcp-fb:* goog-remb
+a=rtcp-fb:* transport-cc
+a=rtcp-rsize
+a=label:applicationsharing-video
+a=x-source:applicationsharing-video
+a=ice-ufrag:eP7I
+a=ice-pwd:abcdefghijklmnopqrstuvwx
+a=fingerprint:sha-256 AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99
+a=rtcp:3481
+a=mid:appsharing_3
+a=sendonly
+a=rtpmap:119 X-MSAV1/90000
+a=rtpmap:100 rtx/90000
+a=fmtp:100 apt=119
+a=rtpmap:122 X-H264UC/90000
+a=fmtp:122 packetization-mode=1;mst-mode=NI-TC
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=122
+a=rtpmap:107 H264/90000
+a=fmtp:107 profile-level-id=42C02A;packetization-mode=1;max-mbps=30600;max-fs=8160;max-br=3333;max-fps=375
+a=rtpmap:99 rtx/90000
+a=fmtp:99 apt=107
+a=rtpmap:114 H265v2/90000
+a=rtpmap:115 rtx/90000
+a=fmtp:115 apt=114
+a=rtpmap:123 x-ulpfecuc/90000
+a=rtcp-mux
+";
+
+/// The native caller's re-offer once it shares, on the call `NATIVE_OFFER` started: the camera
+/// line `inactive`, the data line it dropped (port 0, no mid), then [`NATIVE_SHARE_LINE`], with
+/// `bundle` as its BUNDLE group (the live log names the lines, not the group).
+fn native_share_reoffer(bundle: &str) -> String {
+    let mut sdp = NATIVE_OFFER
+        .replace(
+            "a=group:BUNDLE audio_0 video_1",
+            &format!("a=group:BUNDLE {bundle}"),
+        )
+        .replace("a=recvonly", "a=inactive");
+    if !sdp.ends_with('\n') {
+        sdp.push('\n');
+    }
+    sdp.push_str("m=x-data 0 RTP/SAVP 127 126\nc=IN IP4 0.0.0.0\n");
+    sdp.push_str(NATIVE_SHARE_LINE);
+    sdp
+}
+
+/// The section of `sdp` with `a=mid:<mid>`.
+fn section_of<'a>(sdp: &'a str, mid: &str) -> Vec<&'a str> {
+    let lines = section_lines(sdp);
+    let mut out: Vec<&str> = Vec::new();
+    let mut current: Vec<&str> = Vec::new();
+    for line in lines {
+        if line.starts_with("m=") {
+            if current.contains(&format!("a=mid:{mid}").as_str()) {
+                out = current;
+            }
+            current = Vec::new();
+        }
+        current.push(line);
+    }
+    if current.contains(&format!("a=mid:{mid}").as_str()) {
+        out = current;
+    }
+    out
+}
+
+/// A native caller of an incoming 1:1 call shares its screen: its re-offer adds a `sendonly`
+/// sharing line, which our answer must take `recvonly` (live 2026-12-06 it was declined, and the
+/// share never showed). Answered as the GUI does (`direct_answer`, camera off, not sharing).
+async fn answers_a_native_share_reoffer(bundle: &str) {
+    let options = MediaOptions {
+        video: vec![VideoRole::MainVideo, VideoRole::ApplicationSharing],
+        ..local()
+    };
+    let (session, _events) = MediaSession::with_options(vec![], options).await.unwrap();
+    session.accept_offer(NATIVE_OFFER).await.unwrap();
+    let reoffer = native_share_reoffer(bundle);
+    let answer = session.accept_offer(&reoffer).await.unwrap();
+    let wire = direct_answer(&answer, &reoffer, false, false);
+    let share = section_of(&wire, "appsharing_3");
+    assert!(!share.is_empty(), "{wire}");
+    assert!(!share[0].starts_with("m=video 0 "), "declined: {wire}");
+    assert!(share.contains(&"a=recvonly"), "{wire}");
+    assert!(
+        share.contains(&"a=label:applicationsharing-video"),
+        "{wire}"
+    );
+    assert!(share.iter().any(|l| l.ends_with(" H264/90000")), "{wire}");
+    let bundle_line = section_lines(&wire)
+        .into_iter()
+        .find(|l| l.starts_with("a=group:BUNDLE "))
+        .unwrap_or_default();
+    assert!(
+        bundle_line.split(' ').any(|m| m == "appsharing_3"),
+        "{wire}"
+    );
+    // The camera line and the dropped data line stay as they were.
+    let camera = section_of(&wire, "video_1");
+    assert!(!camera[0].starts_with("m=video 0 "), "{wire}");
+    assert!(wire.contains("m=x-data 0 "), "{wire}");
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn takes_a_native_caller_s_share_listed_in_its_bundle() {
+    answers_a_native_share_reoffer("audio_0 video_1 appsharing_3").await;
+}
+
+#[tokio::test]
+async fn takes_a_native_caller_s_share_its_bundle_does_not_list() {
+    answers_a_native_share_reoffer("audio_0 video_1").await;
+}
+
 #[tokio::test]
 async fn answers_a_teams_web_offer() {
     let (session, _events) = MediaSession::with_options(vec![], local()).await.unwrap();

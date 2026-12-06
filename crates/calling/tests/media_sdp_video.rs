@@ -57,6 +57,21 @@ fn a_share_session_keeps_audio_and_the_first_sharing_line_only() {
     assert!(browser.contains("a=group:BUNDLE 1 3\r\n"), "{browser}");
 }
 
+/// webrtc-rs declines every offered line its BUNDLE group leaves out, and a native caller's
+/// share re-offer (live 2026-12-06) added its sharing line, which was declined: a kept live line
+/// joins the group; a line not kept or declined does not.
+#[test]
+fn a_kept_line_the_offer_s_bundle_leaves_out_joins_it() {
+    let offer = FULL_REOFFER.replace(
+        "a=group:BUNDLE 1 2 5 6 7 8 9 10 11 12 13 3 4",
+        "a=group:BUNDLE 1 2 5 6 7 8 9 10 11 12 13 4",
+    );
+    let browser = from_teams_with(&offer, SHARE, true).unwrap();
+    assert!(browser.contains("a=group:BUNDLE 1 3\r\n"), "{browser}");
+    let audio_only = from_teams_with(&offer, &[], true).unwrap();
+    assert!(audio_only.contains("a=group:BUNDLE 1\r\n"), "{audio_only}");
+}
+
 #[test]
 fn the_sharing_line_is_bundled_onto_the_audio_transport() {
     let browser = from_teams_with(FULL_REOFFER, SHARE, true).unwrap();
