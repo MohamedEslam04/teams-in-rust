@@ -158,7 +158,7 @@ component InCall inherits Rectangle {
             // The side panel's left edge: dragging it makes the panel wider or narrower.
             if root.side-open: Rectangle {
                 width: 5px;
-                background: side-drag.pressed || side-drag.has-hover ? Theme.accent : transparent;
+                background: side-drag.pressed || side-drag.has-hover ? root.c.accent : transparent;
                 accessible-role: slider;
                 accessible-label: @tr("Side panel width");
                 accessible-value: round(root.side-w / 1px);
