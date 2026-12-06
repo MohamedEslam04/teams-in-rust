@@ -232,6 +232,9 @@ pub struct Participating {
     pub declared: Vec<String>,
     /// The media server's offer we answered: its lines' stream ids.
     pub offer: Option<String>,
+    /// Who was already in the call when we answered: the roster snapshot of the attach answer
+    /// (`calling::incoming::Answered::roster`). The roster updates only name who changes.
+    pub roster: Option<serde_json::Value>,
 }
 
 /// How [`Call::run`] ended, for the join loop ([`run_meeting`]).
