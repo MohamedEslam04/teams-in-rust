@@ -496,8 +496,7 @@ mod tests {
             .unwrap();
         e.dirty.lock().unwrap().messages = false;
         rt.block_on(async { e.on_message(m) });
-        let marked = e.dirty.lock().unwrap().messages;
-        marked
+        e.dirty.lock().unwrap().messages
     }
 
     /// A second chat (the call's panel, the split pane) shows a chat that is not the open one: a message from someone else
