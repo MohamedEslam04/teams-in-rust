@@ -681,6 +681,9 @@ async fn a_failed_list_read_is_an_error_when_there_is_no_cached_list() {
         async fn voice_teams_transcript(&self, _: &str) -> BResult<Option<Vec<Cue>>> {
             Err(ServiceError::Unavailable)
         }
+        async fn transcribe_voice(&self, _: &str, _: &str) -> BResult<Transcription> {
+            Err(ServiceError::Unavailable)
+        }
     }
     let dir = tempfile::tempdir().unwrap();
     let gw = Gateway::new(

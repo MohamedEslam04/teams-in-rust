@@ -1,0 +1,36 @@
+[package]
+name = "transcribe"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Transcribing one voice message with the speech-to-text engine chosen in Settings (Whisper on this computer or ElevenLabs): shared by the desktop app and the MCP server"
+publish = false
+
+[dependencies]
+# `general.json`'s engine choice and the ElevenLabs host. Never `store`, `ironteams` or `slint`:
+# scripts/check-stt-layers.sh fails the build, so the MCP server can depend on this crate.
+appearance = { version = "0.0.0", path = "../appearance" }
+# The ElevenLabs upload is an `http_body::Body` wrapped with `reqwest::Body::wrap`, so the bytes
+# taken by the connection can be counted for the progress line. reqwest's `stream` feature would
+# do it too but adds `wasm-streams` to the lockfile; both crates are already in the tree through
+# reqwest, at these versions.
+bytes = "1.12.2"
+http-body = "1.1.0"
+reqwest = { version = "0.13.5", default-features = false }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+stt = { version = "0.0.0", path = "../stt" }
+# The request log and the TLS provider of the HTTP client; the time of a stored transcript.
+teams-proto = { version = "0.0.0", path = "../teams-proto" }
+tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1.44"
+voice = { version = "0.0.0", path = "../voice" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tracing-subscriber = "0.3.23"
+
+[features]
+# The loopback ElevenLabs server, its fixtures and `Cloud::loopback`, for the desktop app's tests.
+testing = []

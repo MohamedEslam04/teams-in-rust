@@ -4,17 +4,18 @@
 //! transcription queue and owns the transcripts file.
 //!
 //! The queue (design section 5): one running job and a first-in, first-out list of waiting ones,
-//! in memory only. A job fetches the recording (`voice_bytes`), decodes it (`voice::decode`),
-//! resamples it to 16 kHz (`stt::audio::to_16k`) and runs one helper process
+//! in memory only. A job fetches the recording (`voice_bytes`) and runs it through a
+//! `transcribe::Engine`, the dispatch the MCP server's `transcribe_voice` shares: Whisper decodes
+//! it (`voice::decode`), resamples it to 16 kHz (`stt::audio::to_16k`) and runs one helper process
 //! (`stt::runner::Runner`) on the build and device `choice.json` picks for its length, with
 //! `threads_for(logical, in a call)` threads and one deadline for the whole job. A GPU failure
 //! runs the job again on the CPU and counts the failure in `choice.json`. Segments and progress
-//! stream into the running job's state, and every one redraws the rows. Only `Done` and
-//! `NoSpeech` are stored (`stt::db`); a failure stays in memory with its error text.
+//! stream into the running job's state (`speech_watch`), and every one redraws the rows. Only
+//! `Done` and `NoSpeech` are stored (`stt::db`); a failure stays in memory with its error text.
 //!
 //! ElevenLabs (docs/designs/elevenlabs-stt.md, Technical Plan 3): every job carries the engine of
 //! the setting at the click ([`Job`]), so a later switch relabels nothing. An ElevenLabs job sends
-//! the cached `.m4a` as it is (`cloud_stt::Cloud::transcribe`), its row showing the upload, then
+//! the cached `.m4a` as it is (`transcribe::elevenlabs::ElevenLabs`), its row showing the upload, then
 //! "Transcribing…"; it holds no Whisper slot, so dictation does not stop it. When ElevenLabs gives
 //! no transcript and Whisper is installed, the same job goes on with Whisper and the row keeps the
 //! reason in memory (`State.notes`); without Whisper the row fails with the reason. An answer
@@ -22,20 +23,20 @@
 //! other engine and replaces the stored text only when it brings one.
 
 use super::Engine;
-use super::cloud_stt::{self, Audio, CloudText, Failure};
-use super::speech_install::{self, Layout};
+use super::cloud_stt::{self, Failure};
+use super::speech_install;
 use crate::data::SegmentData;
 use appearance::general::SttEngine;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::RecvTimeoutError;
-use std::time::{Duration, Instant};
-use stt::db::{DbError, Status, Stored, StoredSegment, TranscriptDb};
-use stt::pins::{self, Build};
-use stt::runner::{self, Device, Event, JobSpec, Runner, Segment};
-use stt::speed::{self, Choice, Pick};
+use stt::db::{DbError, Status, Stored, TranscriptDb};
+use stt::runner::{self, Segment};
+// The job itself (decode, the helper or the request, what is stored) is the `transcribe` crate's,
+// shared with the MCP server's `transcribe_voice`. `plan` and `spec` are dictation's too.
+pub(super) use transcribe::whisper::{plan, spec};
+use transcribe::{FAILED, JobError, NO_AUDIO, Seen};
 
 /// An API key on its way to the keyring. `Debug` prints no characters, so a command that is
 /// formatted into a log line cannot leak it.
@@ -101,19 +102,6 @@ pub enum SpeechCmd {
     AcceptNotice,
 }
 
-/// The row's text while a job fails, by why.
-const NO_AUDIO: &str = "Couldn't load the voice message.";
-const TOO_LONG: &str = "Transcription took too long";
-const FAILED: &str = "Transcription failed.";
-/// How often a job's loop looks at the cancel flag and the deadline.
-const POLL: Duration = Duration::from_millis(100);
-/// Samples per second of what the helper reads.
-const RATE: u64 = 16_000;
-/// The speed a job's deadline assumes, in seconds per second of audio, while no speed test has
-/// measured one: well beyond "too slow", so only a hung helper reaches it.
-const UNMEASURED_SPEED: f32 = 4.0;
-/// GPU jobs failing in a row before the GPU is switched off (`Choice::gpu_off`).
-const GPU_FAILURES_OFF: u32 = 3;
 /// A running ElevenLabs job's phase: the recording is being sent, then ElevenLabs works on it.
 const PHASE_UPLOADING: &str = "uploading";
 const PHASE_TRANSCRIBING: &str = "transcribing";
@@ -478,278 +466,6 @@ impl State {
     }
 }
 
-/// What a job loop reads: the helper's events (`stt::runner::Job`), or a test's list.
-pub(super) trait JobEvents {
-    fn next_event(&mut self, wait: Duration) -> Result<Event, RecvTimeoutError>;
-    fn kill(&mut self);
-}
-
-impl JobEvents for runner::Job {
-    fn next_event(&mut self, wait: Duration) -> Result<Event, RecvTimeoutError> {
-        self.recv_timeout(wait)
-    }
-
-    fn kill(&mut self) {
-        self.cancel();
-    }
-}
-
-/// A finished job's facts.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct Done {
-    pub segments: Vec<Segment>,
-    /// 0 when VAD found no speech.
-    pub speech_ms: i64,
-    pub mean_p: f32,
-}
-
-/// How a job ended.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) enum Outcome {
-    Done(Done),
-    Cancelled,
-    /// The deadline passed; the helper was killed.
-    TooLong,
-    /// The helper reported an error, did not start, or ended without `done`; why, for the log.
-    Failed(String),
-}
-
-/// What a job's loop passes on while it runs.
-#[derive(Debug, PartialEq)]
-pub(super) enum Seen<'a> {
-    Segment(&'a Segment),
-    Progress(u8),
-    /// The GPU run failed and the job starts again on the CPU: what was shown goes.
-    Retry,
-}
-
-/// Reads `job` until it ends. The `cancel` flag and `limit` kill it. Every segment and progress
-/// goes to `seen` as it comes.
-pub(super) fn drive(
-    job: &mut impl JobEvents,
-    limit: Instant,
-    cancel: &AtomicBool,
-    seen: &mut dyn FnMut(Seen<'_>),
-) -> Outcome {
-    let mut segments = Vec::new();
-    loop {
-        if cancel.load(Ordering::SeqCst) {
-            job.kill();
-            return Outcome::Cancelled;
-        }
-        if Instant::now() >= limit {
-            job.kill();
-            return Outcome::TooLong;
-        }
-        match job.next_event(POLL) {
-            Ok(Event::Segment(s)) => {
-                seen(Seen::Segment(&s));
-                segments.push(s);
-            }
-            Ok(Event::Progress(p)) => seen(Seen::Progress(p)),
-            Ok(Event::Done { speech_ms, mean_p }) => {
-                return Outcome::Done(Done {
-                    segments,
-                    speech_ms,
-                    mean_p,
-                });
-            }
-            Ok(Event::Error { code, msg }) => {
-                job.kill();
-                return Outcome::Failed(format!("{code}: {msg}"));
-            }
-            Ok(Event::Exited(code)) => {
-                return Outcome::Failed(format!("the helper ended early ({code:?})"));
-            }
-            Ok(Event::Ready { .. }) | Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => {
-                return Outcome::Failed("the helper's output closed".into());
-            }
-        }
-    }
-}
-
-/// Runs `pcm` with each spec in turn while a GPU run fails: the pick, then the CPU. `start`
-/// spawns the helper (`Runner::start`; a test's script). One `limit` covers every run. The second
-/// value: a GPU run failed.
-pub(super) fn run_plan<J: JobEvents>(
-    specs: &[JobSpec],
-    mut pcm: Vec<f32>,
-    limit: Instant,
-    cancel: &AtomicBool,
-    mut start: impl FnMut(&JobSpec, Vec<f32>) -> Result<J, runner::RunError>,
-    seen: &mut dyn FnMut(Seen<'_>),
-) -> (Outcome, bool) {
-    let mut gpu_failed = false;
-    let mut outcome = Outcome::Failed("nothing to run".into());
-    for (n, spec) in specs.iter().enumerate() {
-        if n > 0 {
-            seen(Seen::Retry);
-        }
-        let last = n + 1 == specs.len();
-        let input = if last {
-            std::mem::take(&mut pcm)
-        } else {
-            pcm.clone()
-        };
-        outcome = match start(spec, input) {
-            Ok(mut job) => drive(&mut job, limit, cancel, seen),
-            Err(err) => Outcome::Failed(format!("the helper did not start: {err}")),
-        };
-        match &outcome {
-            Outcome::Failed(why) if spec.device != Device::Cpu => {
-                tracing::warn!(%why, "speech: the GPU job failed");
-                gpu_failed = true;
-            }
-            _ => break,
-        }
-    }
-    (outcome, gpu_failed)
-}
-
-/// Where a job runs first, and where it runs again after a GPU failure.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Plan {
-    pub first: Pick,
-    pub retry: Option<Pick>,
-}
-
-/// The pick of `choice.json` for a message of `audio_ms` among the installed `builds`: the short
-/// or the long pick, the CPU when the GPU is off or the picked build is gone, and the CPU build
-/// (or the picked build with `--cpu` where no CPU build exists) without a stored choice. `None`
-/// when no build is installed.
-pub(super) fn plan(choice: Option<&Choice>, audio_ms: u64, builds: &[Build]) -> Option<Plan> {
-    let any = *builds.first()?;
-    let cpu = |build: Build| Pick {
-        build: if builds.contains(&Build::Cpu) {
-            Build::Cpu
-        } else {
-            build
-        },
-        device: Device::Cpu,
-    };
-    let first = match choice {
-        Some(c) => {
-            let p = if audio_ms <= speed::SHORT_MAX_MS {
-                c.short
-            } else {
-                c.long
-            };
-            if !builds.contains(&p.build) {
-                cpu(any)
-            } else if c.gpu_off && p.device != Device::Cpu {
-                cpu(p.build)
-            } else {
-                p
-            }
-        }
-        None => cpu(any),
-    };
-    let retry = (first.device != Device::Cpu).then(|| cpu(first.build));
-    Some(Plan { first, retry })
-}
-
-/// Counts a GPU job in the choice: a failure adds one and switches the GPU off at 3 in a row; a
-/// success starts the count again. Whether it changed.
-pub(super) fn count_gpu(c: &mut Choice, failed: bool) -> bool {
-    if failed {
-        c.gpu_failures += 1;
-        if c.gpu_failures >= GPU_FAILURES_OFF {
-            c.gpu_off = true;
-        }
-        true
-    } else if c.gpu_failures != 0 {
-        c.gpu_failures = 0;
-        true
-    } else {
-        false
-    }
-}
-
-/// The transcript to store for a finished job: each segment marked by `stt::rules::low`, and no
-/// speech when VAD found none.
-pub(super) fn stored(
-    key: &str,
-    done: Done,
-    audio_ms: i64,
-    wall_ms: i64,
-    created_ms: i64,
-) -> Stored {
-    Stored {
-        object_id: key.to_owned(),
-        status: if done.speech_ms > 0 {
-            Status::Done
-        } else {
-            Status::NoSpeech
-        },
-        model: pins::MODEL.name.to_owned(),
-        helper_version: pins::HELPER_VERSION.to_owned(),
-        created_ms,
-        audio_ms,
-        speech_ms: done.speech_ms,
-        mean_p: done.mean_p,
-        wall_ms,
-        engine: stt::db::ENGINE_WHISPER.to_owned(),
-        segments: done
-            .segments
-            .iter()
-            .enumerate()
-            .map(|(idx, s)| StoredSegment {
-                idx: u32::try_from(idx).unwrap_or(u32::MAX),
-                t0_ms: s.t0_ms,
-                t1_ms: s.t1_ms,
-                text: s.text.clone(),
-                p: s.p,
-                no_speech: s.no_speech,
-                low: stt::rules::low(s),
-            })
-            .collect(),
-    }
-}
-
-/// The transcript to store for an ElevenLabs answer: engine `elevenlabs`, model `scribe_v3`, no
-/// helper version, and neutral numbers where Whisper has its confidence (`mean_p` and every `p`
-/// 1, `no_speech` 0, no marks): the engine column, not these numbers, says that none exists. No
-/// words is no speech.
-pub(super) fn cloud_stored(
-    key: &str,
-    text: &CloudText,
-    audio_ms: i64,
-    wall_ms: i64,
-    created_ms: i64,
-) -> Stored {
-    Stored {
-        object_id: key.to_owned(),
-        status: if text.speech_ms > 0 && !text.segments.is_empty() {
-            Status::Done
-        } else {
-            Status::NoSpeech
-        },
-        model: cloud_stt::MODEL.to_owned(),
-        helper_version: String::new(),
-        created_ms,
-        audio_ms,
-        speech_ms: text.speech_ms,
-        mean_p: 1.0,
-        wall_ms,
-        engine: stt::db::ENGINE_ELEVENLABS.to_owned(),
-        segments: text
-            .segments
-            .iter()
-            .enumerate()
-            .map(|(idx, s)| StoredSegment {
-                idx: u32::try_from(idx).unwrap_or(u32::MAX),
-                t0_ms: s.t0_ms,
-                t1_ms: s.t1_ms,
-                text: s.text.clone(),
-                p: 1.0,
-                no_speech: 0.0,
-                low: false,
-            })
-            .collect(),
-    }
-}
-
 /// How an ElevenLabs job ended.
 enum CloudEnd {
     Stored(Stored),
@@ -846,43 +562,6 @@ pub(super) fn delete_db_files(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// What a job needs from the disk and the recording.
-struct Prepared {
-    pcm: Vec<f32>,
-    choice: Option<Choice>,
-    builds: Vec<Build>,
-}
-
-/// Decodes and resamples the recording, and reads the installed builds and `choice.json`
-/// (blocking).
-fn prepare(layout: &Layout, bytes: &[u8]) -> Result<Prepared, String> {
-    let clip = voice::decode(bytes).map_err(|err| {
-        tracing::info!(%err, "speech: the voice message does not decode");
-        NO_AUDIO.to_string()
-    })?;
-    let pcm = stt::audio::to_16k(&clip.samples, clip.sample_rate);
-    let builds = [Build::Cpu, Build::Vulkan, Build::Metal]
-        .into_iter()
-        .filter(|b| layout.helper(*b).is_file())
-        .collect();
-    Ok(Prepared {
-        pcm,
-        choice: speed::load_choice(&layout.models()),
-        builds,
-    })
-}
-
-pub(super) fn spec(layout: &Layout, pick: Pick, threads: usize) -> JobSpec {
-    JobSpec {
-        helper: layout.helper(pick.build),
-        model: layout.model_file(&pins::MODEL),
-        vad_model: layout.model_file(&pins::VAD_MODEL),
-        device: pick.device,
-        threads,
-        beam_size: None,
-    }
-}
-
 impl Engine {
     pub(super) async fn speech_cmd(self: &Arc<Self>, c: SpeechCmd) -> anyhow::Result<()> {
         match c {
@@ -932,7 +611,7 @@ impl Engine {
             .lock()
             .unwrap()
             .cloud
-            .get_or_insert_with(|| Arc::new(cloud_stt::Cloud::new()))
+            .get_or_insert_with(|| Arc::new(cloud_stt::Cloud::new(crate::external::suppressed())))
             .clone()
     }
 
@@ -1104,13 +783,12 @@ impl Engine {
         job: &Job,
         cancel: Arc<AtomicBool>,
     ) -> Result<Option<Stored>, String> {
-        let started = Instant::now();
         let bytes = self.speech_audio(&job.key, &job.url).await.map_err(|err| {
             tracing::info!(%err, "speech: the voice message did not load");
             NO_AUDIO.to_string()
         })?;
         if job.engine == SttEngine::ElevenLabs {
-            let failure = match self.cloud_job(&job.key, &bytes, &cancel, started).await? {
+            let failure = match self.cloud_job(&job.key, &bytes, &cancel).await? {
                 CloudEnd::Stored(t) => return Ok(Some(t)),
                 CloudEnd::Dropped => return Ok(None),
                 CloudEnd::Failed(failure) => failure,
@@ -1127,97 +805,62 @@ impl Engine {
                 return Ok(None);
             }
         }
-        self.whisper_job(&job.key, bytes, cancel, started).await
+        self.whisper_job(&job.key, &bytes, cancel).await
     }
 
-    /// An ElevenLabs job: the key, its host (searched now when none is known), the recording's
-    /// length (known from its waveform, else decoded once, for the request's deadline), then one
-    /// request with the recording as it is. The row follows the upload, then "Transcribing…".
-    /// `Err` is the row's error when the recording does not decode.
+    /// Where a job of `key` reports what it sees: Whisper's segments and progress, ElevenLabs'
+    /// upload.
+    fn speech_watch(self: &Arc<Self>, key: &str) -> transcribe::Watch {
+        let (e, k) = (self.clone(), key.to_owned());
+        Arc::new(move |s: Seen<'_>| match s {
+            Seen::Upload(pct) => e.speech_upload(&k, pct),
+            other => e.speech_seen(&k, other),
+        })
+    }
+
+    /// An ElevenLabs job through the shared engine (`transcribe::elevenlabs::ElevenLabs`): the key,
+    /// its host (searched by the engine when none is known, then kept in `general.json`), the
+    /// recording's length from its waveform (else the engine decodes it once), then one request
+    /// with the recording as it is. The row follows the upload, then "Transcribing…". `Err` is the
+    /// row's error when the recording does not decode.
     async fn cloud_job(
         self: &Arc<Self>,
         key: &str,
         bytes: &[u8],
-        cancel: &AtomicBool,
-        started: Instant,
+        cancel: &Arc<AtomicBool>,
     ) -> Result<CloudEnd, String> {
         let cloud = self.speech_cloud();
-        // During a cool-off not even the host is searched.
+        // During a cool-off not even the keyring is read.
         if let Some(why) = cloud.cooling() {
             return Ok(CloudEnd::Failed(why));
         }
         let Some(api_key) = self.stt_key().await else {
             return Ok(CloudEnd::Failed(Failure::BadKey));
         };
-        let audio_ms = match self.voice_duration_ms(key) {
-            Some(ms) => ms,
-            None => {
-                let owned = bytes.to_vec();
-                tokio::task::spawn_blocking(move || {
-                    voice::decode(&owned)
-                        .ok()
-                        .map(|clip| clip.duration().as_millis())
-                })
-                .await
-                .ok()
-                .flatten()
-                .map(|ms| u64::try_from(ms).unwrap_or(u64::MAX))
-                .ok_or_else(|| {
-                    tracing::info!("speech: the voice message does not decode");
-                    NO_AUDIO.to_string()
-                })?
-            }
-        };
-        let audio_ms = i64::try_from(audio_ms).unwrap_or(i64::MAX);
-        let host = match self.stt_host() {
-            Some(host) => host,
-            None => match cloud.find_host(&api_key).await {
-                Ok(host) => {
-                    self.stt_save_host(Some(&host));
-                    host
-                }
-                Err(failure) => return Ok(CloudEnd::Failed(failure)),
-            },
+        let e = self.clone();
+        let engine = transcribe::Engine::ElevenLabs(
+            transcribe::elevenlabs::ElevenLabs::new(cloud, api_key, self.stt_host())
+                .on_host(Arc::new(move |host: &str| e.stt_save_host(Some(host)))),
+        );
+        let input = transcribe::Input {
+            object_id: key,
+            bytes,
+            audio_ms: self.voice_duration_ms(key),
+            max_ms: None,
         };
         let account = self.transcripts_path();
-        tracing::info!(audio_ms, "speech: sending a voice message to ElevenLabs");
-        let (e, k) = (self.clone(), key.to_owned());
-        let answer = cloud
-            .transcribe(
-                &api_key,
-                &host,
-                Audio::M4a { bytes, audio_ms },
-                cancel,
-                move |pct| e.speech_upload(&k, pct),
-            )
+        let answer = engine
+            .transcribe(input, cancel.clone(), self.speech_watch(key))
             .await;
         if cancel.load(Ordering::SeqCst) || self.transcripts_path() != account {
             tracing::info!("speech: the ElevenLabs job was stopped; its answer is dropped");
             return Ok(CloudEnd::Dropped);
         }
         match answer {
-            Ok(text) => {
-                if text.host != host {
-                    self.stt_save_host(Some(&text.host));
-                }
-                let wall_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
-                tracing::info!(
-                    audio_ms,
-                    wall_ms,
-                    speech_ms = text.speech_ms,
-                    chars = text.text.chars().count(),
-                    "speech: ElevenLabs done"
-                );
-                Ok(CloudEnd::Stored(cloud_stored(
-                    key,
-                    &text,
-                    audio_ms,
-                    wall_ms,
-                    teams_proto::time::now_ms(),
-                )))
-            }
-            Err(Failure::Cancelled) => Ok(CloudEnd::Dropped),
-            Err(failure) => Ok(CloudEnd::Failed(failure)),
+            Ok(t) => Ok(CloudEnd::Stored(t)),
+            Err(JobError::Cancelled) => Ok(CloudEnd::Dropped),
+            Err(JobError::Cloud(failure)) => Ok(CloudEnd::Failed(failure)),
+            Err(other) => Err(other.text().to_owned()),
         }
     }
 
@@ -1266,92 +909,37 @@ impl Engine {
         goes_on
     }
 
-    /// A Whisper job on `bytes`: decode, resample, then the helper on the pick of `choice.json`.
+    /// A Whisper job on `bytes` through the shared engine (`transcribe::whisper::Whisper`): decode,
+    /// resample, then the helper on the pick of `choice.json`, with `threads_for(logical cores, in
+    /// a call)` threads. `None` when it was cancelled.
     async fn whisper_job(
         self: &Arc<Self>,
         key: &str,
-        bytes: Vec<u8>,
+        bytes: &[u8],
         cancel: Arc<AtomicBool>,
-        started: Instant,
     ) -> Result<Option<Stored>, String> {
         let layout = self.speech_layout().ok_or_else(|| FAILED.to_string())?;
-        let prepared = {
-            let layout = layout.clone();
-            tokio::task::spawn_blocking(move || prepare(&layout, &bytes))
-                .await
-                .map_err(|_| FAILED.to_string())??
-        };
-        if cancel.load(Ordering::SeqCst) {
-            return Ok(None);
-        }
-        let audio_ms = prepared.pcm.len() as u64 * 1000 / RATE;
-        let Some(plan) = plan(prepared.choice.as_ref(), audio_ms, &prepared.builds) else {
-            tracing::warn!("speech: no helper build is installed");
-            return Err(FAILED.into());
-        };
         let logical = std::thread::available_parallelism().map_or(1, |n| n.get());
         #[cfg(feature = "calls")]
         let in_call = self.calls.in_call();
         #[cfg(not(feature = "calls"))]
         let in_call = false;
         let threads = runner::threads_for(logical, in_call);
-        let speed = prepared
-            .choice
-            .as_ref()
-            .map_or(UNMEASURED_SPEED, |c| c.secs_per_30s / 30.0);
-        let specs: Vec<JobSpec> = std::iter::once(plan.first)
-            .chain(plan.retry)
-            .map(|p| spec(&layout, p, threads))
-            .collect();
-        tracing::info!(audio_ms, threads, in_call, pick = ?plan.first, "speech: transcribing a voice message");
-        let (e, k, pcm) = (self.clone(), key.to_owned(), prepared.pcm);
-        let (outcome, gpu_failed) = tokio::task::spawn_blocking(move || {
-            let limit = Instant::now() + runner::deadline(audio_ms, speed);
-            run_plan(&specs, pcm, limit, &cancel, Runner::start, &mut |s| {
-                e.speech_seen(&k, s)
-            })
-        })
-        .await
-        .map_err(|_| FAILED.to_string())?;
-        let decided = gpu_failed || matches!(outcome, Outcome::Done(_));
-        if plan.first.device != Device::Cpu
-            && decided
-            && let Some(mut choice) = prepared.choice
-            && count_gpu(&mut choice, gpu_failed)
+        tracing::info!(threads, in_call, "speech: a Whisper job starts");
+        let engine = transcribe::Engine::Whisper(transcribe::whisper::Whisper { layout, threads });
+        let input = transcribe::Input {
+            object_id: key,
+            bytes,
+            audio_ms: None,
+            max_ms: None,
+        };
+        match engine
+            .transcribe(input, cancel, self.speech_watch(key))
+            .await
         {
-            let dir = layout.models();
-            let saved =
-                tokio::task::spawn_blocking(move || speed::save_choice(&dir, &choice)).await;
-            if !matches!(saved, Ok(Ok(()))) {
-                tracing::warn!("speech: could not count the GPU job in choice.json");
-            }
-        }
-        let wall_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
-        match outcome {
-            Outcome::Done(done) => {
-                tracing::info!(
-                    audio_ms,
-                    wall_ms,
-                    speech_ms = done.speech_ms,
-                    "speech: done"
-                );
-                Ok(Some(stored(
-                    key,
-                    done,
-                    audio_ms as i64,
-                    wall_ms,
-                    teams_proto::time::now_ms(),
-                )))
-            }
-            Outcome::Cancelled => Ok(None),
-            Outcome::TooLong => {
-                tracing::warn!(audio_ms, "speech: the job passed its deadline");
-                Err(TOO_LONG.into())
-            }
-            Outcome::Failed(why) => {
-                tracing::warn!(%why, "speech: the job failed");
-                Err(FAILED.into())
-            }
+            Ok(t) => Ok(Some(t)),
+            Err(JobError::Cancelled) => Ok(None),
+            Err(err) => Err(err.text().to_owned()),
         }
     }
 
@@ -1369,6 +957,8 @@ impl Engine {
                     r.segments.clear();
                     r.progress = 0;
                 }
+                // `speech_watch` sends the upload to `speech_upload`.
+                Seen::Upload(_) => {}
             }
         }
         self.mark(|d| d.messages = true);
@@ -1589,8 +1179,8 @@ impl Engine {
             } else {
                 Status::Done
             },
-            model: pins::MODEL.name.into(),
-            helper_version: pins::HELPER_VERSION.into(),
+            model: stt::pins::MODEL.name.into(),
+            helper_version: stt::pins::HELPER_VERSION.into(),
             created_ms: 0,
             audio_ms: 13_000,
             speech_ms: if segments.is_empty() { 0 } else { 13_000 },
@@ -1600,7 +1190,7 @@ impl Engine {
             segments: segments
                 .iter()
                 .enumerate()
-                .map(|(i, (t0_ms, text, low))| StoredSegment {
+                .map(|(i, (t0_ms, text, low))| stt::db::StoredSegment {
                     idx: i as u32,
                     t0_ms: *t0_ms,
                     t1_ms: *t0_ms + 1_000,

@@ -88,12 +88,12 @@ impl Keys {
         matches!(&self.key, Some(Some(_)))
     }
 
-    /// The engine in use: ElevenLabs only while a key is saved.
+    /// The engine in use: ElevenLabs only while a key is saved (`transcribe::in_use`, the rule
+    /// the MCP server's `transcribe_voice` follows too).
     fn engine(&self) -> SttEngine {
-        match self.prefs {
-            Some((SttEngine::ElevenLabs, _)) if self.has_key() => SttEngine::ElevenLabs,
-            _ => SttEngine::Whisper,
-        }
+        self.prefs.map_or(SttEngine::Whisper, |(chosen, _)| {
+            transcribe::in_use(chosen, self.has_key())
+        })
     }
 
     pub(super) fn view(&self) -> KeyView {
