@@ -112,10 +112,43 @@ pub(crate) fn patch<T: Clone + 'static, D>(
     written
 }
 
+/// Makes `m` show `rows` by position, for a short list without ids (a call's tiles): rows that
+/// differ are written, the extra ones dropped or added at the end. The rows on screen stay, so a
+/// tile does not play its entrance again on every update.
+pub(crate) fn sync_rows<T: Clone + PartialEq + 'static>(m: &VecModel<T>, rows: Vec<T>) {
+    while m.row_count() > rows.len() {
+        m.remove(m.row_count() - 1);
+    }
+    for (i, row) in rows.into_iter().enumerate() {
+        if i >= m.row_count() {
+            m.push(row);
+        } else if m.row_data(i).as_ref() != Some(&row) {
+            m.set_row_data(i, row);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::rc::Rc;
+
+    #[test]
+    fn sync_rows_writes_only_what_changed_and_keeps_the_rest() {
+        let m = VecModel::from(vec![Rc::<str>::from("a"), Rc::from("b"), Rc::from("c")]);
+        let b = m.row_data(1).unwrap();
+        sync_rows(
+            &m,
+            vec![Rc::from("x"), Rc::from("b"), Rc::from("c"), Rc::from("d")],
+        );
+        assert_eq!(shown(&m), ["x", "b", "c", "d"]);
+        // The unchanged row is the very same value: it was not written.
+        assert!(Rc::ptr_eq(&b, &m.row_data(1).unwrap()));
+        sync_rows(&m, vec![Rc::from("x")]);
+        assert_eq!(shown(&m), ["x"]);
+        sync_rows(&m, vec![]);
+        assert_eq!(m.row_count(), 0);
+    }
 
     /// Rows as shared strings: a row that was not written is the very same string afterwards.
     fn rows(spec: &[(&str, u64)]) -> Vec<(Print, Rc<str>)> {

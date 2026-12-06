@@ -252,6 +252,12 @@ export global CallStore {
     in property <[CallReaction]> reactions;
     // The side panel: "" | people | more.
     in-out property <string> panel;
+    // The side panel's width: 320px, wider by dragging its left edge (the call window keeps it
+    // between 320px and what leaves the stage room).
+    in-out property <length> side-width: 320px;
+    // Where the side panel starts below the call window's top: the call window writes it, the
+    // call's chat (drawn by the app window over that place) sits there, below any banner.
+    in-out property <length> side-top: 62px;
     // The open dropdown or card: "" | devices | view | react | transfer | keypad | leave |
     // leave-confirm | a device picker's key.
     in-out property <string> menu;
