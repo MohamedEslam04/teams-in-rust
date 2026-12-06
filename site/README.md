@@ -88,4 +88,4 @@ node -e 'const R=require("./site/js/releases.js");const p=R.pick(R.normalize(req
 - The screenshots in `docs/screenshots/` are not used: they show the old name "kelma" in the window,
   and the PNGs on `dev` have a damaged text chunk from the rename.
 
-Docs synced to commit 794981a0 ("chore(release): version 0.2.11", 2026-12-05)
+Docs synced to commit b975591e ("chore(release): version 0.2.12", 2026-12-06)
