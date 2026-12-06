@@ -45,7 +45,12 @@ component InCall inherits Rectangle {
     // The side panel in use (People, More or the Video effects panel, which replaces them while
     // it is open), and the width it takes from the stage.
     property <bool> side-open: VideoFxStore.open || CallStore.panel != "";
-    property <length> side: root.side-open ? 320px : 0px;
+    property <length> side: root.side-open ? root.side-w : 0px;
+    // The panel's width as dragged, kept so the stage keeps at least 360px.
+    property <length> side-w: max(320px, min(CallStore.side-width, root.width - 360px));
+    property <length> row-y: row.y;
+    init => { CallStore.side-top = root.row-y; }
+    changed row-y => { CallStore.side-top = root.row-y; }
     property <length> bar-h: 62px;
     // Holds the keys so the in-call shortcuts fire whatever has focus. A remote-control or menu
     // scope that grabs focus is still a descendant, so this capture handler runs first — the
@@ -148,16 +153,34 @@ component InCall inherits Rectangle {
         }
         if CallStore.control-mode != "": ControlBanner { c: root.c; }
         if CallStore.breakout-room != "" || CallStore.breakout-offer != "": BreakoutBar { c: root.c; }
-        HorizontalLayout {
+        row := HorizontalLayout {
             stage := Stage { c: root.c; horizontal-stretch: 1; }
-            if VideoFxStore.open: VideoEffectsPanel { c: root.c; width: 320px; }
-            if !VideoFxStore.open && CallStore.panel == "people": PeoplePanel { c: root.c; width: 320px; }
-            if !VideoFxStore.open && CallStore.panel == "more": MorePanel { c: root.c; width: 320px; fold: root.fold; }
-            if !VideoFxStore.open && CallStore.panel == "health": CallHealthPanel { c: root.c; width: 320px; }
-            if !VideoFxStore.open && CallStore.panel == "apps": MeetingAppsPanel { c: root.c; width: 320px; }
+            // The side panel's left edge: dragging it makes the panel wider or narrower.
+            if root.side-open: Rectangle {
+                width: 5px;
+                background: side-drag.pressed || side-drag.has-hover ? Theme.accent : transparent;
+                accessible-role: slider;
+                accessible-label: @tr("Side panel width");
+                accessible-value: round(root.side-w / 1px);
+                accessible-action-increment => { CallStore.side-width = root.side-w + 20px; }
+                accessible-action-decrement => { CallStore.side-width = max(320px, root.side-w - 20px); }
+                side-drag := TouchArea {
+                    mouse-cursor: col-resize;
+                    moved => {
+                        if self.pressed {
+                            CallStore.side-width = max(320px, min(root.width - 360px, root.side-w - (self.mouse-x - self.pressed-x)));
+                        }
+                    }
+                }
+            }
+            if VideoFxStore.open: VideoEffectsPanel { c: root.c; width: root.side-w; }
+            if !VideoFxStore.open && CallStore.panel == "people": PeoplePanel { c: root.c; width: root.side-w; }
+            if !VideoFxStore.open && CallStore.panel == "more": MorePanel { c: root.c; width: root.side-w; fold: root.fold; }
+            if !VideoFxStore.open && CallStore.panel == "health": CallHealthPanel { c: root.c; width: root.side-w; }
+            if !VideoFxStore.open && CallStore.panel == "apps": MeetingAppsPanel { c: root.c; width: root.side-w; }
             // The call's chat: the app window draws it over this place (it holds the composer's
             // state), see `CallChatStore`.
-            if !VideoFxStore.open && CallStore.panel == "chat": Rectangle { width: 320px; }
+            if !VideoFxStore.open && CallStore.panel == "chat": Rectangle { width: root.side-w; }
         }
         // Full screen: room under the stage for the floating controls, so they never cover the
         // bottom row's names.

@@ -1702,10 +1702,11 @@ export component AppWindow inherits Window {
     // leaves for it, below its top bar. The split pane's path: its box is the main composer,
     // which writes to this chat while it is the box in use (`ComposeStore` "call").
     if root.login-state == "ready" && CallStore.in-call-phase() && !CallStore.minimized && CallStore.panel == "chat" && !VideoFxStore.open && CallChatStore.open: ChatColumn {
-        x: root.width - 320px;
-        y: CallStore.fullscreen ? 0px : 48px + 62px;
+        // Same width and top as the place the call window leaves for it (`CallStore.side-*`).
+        width: max(320px, min(CallStore.side-width, root.width - AppsStore.rail-width - 360px));
+        x: root.width - self.width;
+        y: (CallStore.fullscreen ? 0px : 48px) + CallStore.side-top;
         z: 46;
-        width: 320px;
         height: root.height - self.y;
         chat-title: CallChatStore.title;
         avatar: CallChatStore.avatar;
@@ -1727,7 +1728,7 @@ export component AppWindow inherits Window {
         close => { CallChat.toggle(false); }
         Composer {
             vertical-stretch: 0;
-            window-width: 320px;
+            window-width: parent.width;
             in-use: ComposeStore.in-use == "call";
             draft <=> CallChatStore.draft;
             focus-tick <=> CallChatStore.focus-tick;
