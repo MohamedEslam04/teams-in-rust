@@ -1044,6 +1044,7 @@ impl Engine {
                 // audio acceptance that follows a refusal.
                 declared: answered.declared,
                 offer: answered.offer,
+                roster: answered.roster,
             };
             if group.declared.is_empty() {
                 self.ui.banner(GROUP_CALL_AUDIO_ONLY.into());

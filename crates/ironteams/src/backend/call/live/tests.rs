@@ -1019,3 +1019,73 @@ fn a_rejoin_keeps_the_devices_and_sound_the_call_switched_to() {
     assert!(opts.sound_off);
     assert!(opts.mic_on, "the mic is read from the call when it ends");
 }
+
+/// A group call answered after the others joined (live 2026-12-06): the roster updates that come
+/// after the answer only name who changes (the first one listed only us), so the call starts from
+/// the attach answer's snapshot, with the updates that came during the answer on top.
+#[test]
+fn an_answered_group_call_starts_with_everyone_already_in_it() {
+    let snapshot = json!({"type": "Delta", "sequenceNumber": 5, "participants": {
+        "8:orgid:caller": {"version": 3, "state": "active", "details": {"displayName": "Caller"},
+            "endpoints": {"e": {"call": {}}}},
+        "8:orgid:third": {"version": 2, "state": "active", "details": {"displayName": "Third"},
+            "endpoints": {"e": {"call": {}}}},
+    }});
+    let ours = json!({"participants": {
+        "8:orgid:me": {"version": 6, "state": "active", "details": {"displayName": "Me"},
+            "endpoints": {"e": {"call": {}}}},
+    }});
+
+    // Before: the updates alone, and the first one names only us.
+    let without = adopted_roster(None, std::slice::from_ref(&ours));
+    assert_eq!(without.participants().len(), 1);
+
+    let roster = adopted_roster(Some(&snapshot), std::slice::from_ref(&ours));
+    let mris: Vec<&str> = roster
+        .participants()
+        .iter()
+        .map(|p| p.mri.as_str())
+        .collect();
+    assert_eq!(mris, ["8:orgid:caller", "8:orgid:third", "8:orgid:me"]);
+
+    // An update during the answer newer than the snapshot wins: the third person left.
+    let left = json!({"participants": {"8:orgid:third": {"version": 3, "state": "inactive"}}});
+    let roster = adopted_roster(Some(&snapshot), &[left]);
+    assert!(roster.get("8:orgid:third").is_none());
+    assert!(roster.get("8:orgid:caller").is_some());
+}
+
+/// Our own tile shows from the start of a group call or meeting, before the service's roster
+/// names us (live 2026-12-06: none for the first 7 s of an answered group call); the roster's
+/// entry replaces it. A 1:1 call's people are left as they are.
+#[test]
+fn our_tile_shows_before_the_roster_names_us() {
+    let ada = Person {
+        mri: "8:orgid:ada".into(),
+        name: "Ada".into(),
+        ..Person::default()
+    };
+    let shown = with_self(vec![ada.clone()], "8:orgid:me", "Me", true);
+    assert_eq!(shown.len(), 2);
+    assert!(shown[0].me && shown[0].mri == "8:orgid:me" && shown[0].name == "Me");
+    assert!(!shown[0].lobby && !shown[0].muted);
+    assert_eq!(shown[1], ada);
+
+    // Listed already: nothing added.
+    let me = Person {
+        mri: "8:orgid:me".into(),
+        name: "Me".into(),
+        me: true,
+        muted: true,
+        ..Person::default()
+    };
+    let listed = with_self(vec![ada.clone(), me.clone()], "8:orgid:me", "Me", true);
+    assert_eq!(listed, vec![ada.clone(), me]);
+
+    // An empty roster still has our tile; a 1:1 call is not changed.
+    assert_eq!(with_self(vec![], "8:orgid:me", "", true)[0].name, "Unknown");
+    assert_eq!(
+        with_self(vec![ada.clone()], "8:orgid:me", "Me", false),
+        vec![ada]
+    );
+}
