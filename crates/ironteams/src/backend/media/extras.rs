@@ -184,6 +184,52 @@ impl Engine {
         }
     }
 
+    /// Whether `conv` shows in a second chat (the pop-out window, the split pane, the call's
+    /// panel) or is the chat of the call that runs, whose Chat button counts what comes. A live
+    /// message for such a chat that is not the open one still needs `render_second`.
+    pub(in crate::backend) fn second_shows(&self, conv: &str) -> bool {
+        let shown = {
+            let media = self.media.lock().unwrap();
+            [&media.popout, &media.split, &media.call_chat]
+                .iter()
+                .any(|slot| slot.as_deref() == Some(conv))
+        };
+        shown
+            || self
+                .calls
+                .running_chat()
+                .is_some_and(|(chat, _)| chat == conv)
+    }
+
+    /// The rows of a second chat: its newest stored messages, then what is still on its way:
+    /// messages sent and waiting for their echo (`view.pending`), then the outbox. One whose
+    /// server copy is stored is not shown twice.
+    pub(super) fn second_rows(&self, conv: &str) -> Vec<store::MessageRow> {
+        let waiting: Vec<store::MessageRow> = self
+            .view
+            .lock()
+            .unwrap()
+            .pending
+            .iter()
+            .map(|(_, row)| row.clone())
+            .filter(|row| row.conversation_id == conv && row.parent_id.is_none())
+            .collect();
+        let st = self.store.lock().unwrap();
+        let mut rows = st
+            .messages_before(conv, None, POPOUT_ROWS)
+            .unwrap_or_default();
+        let mut queued = waiting;
+        queued.extend(
+            st.outbox_for(conv)
+                .unwrap_or_default()
+                .iter()
+                .map(|item| row_from_outbox(item, &self.me, &self.my_name)),
+        );
+        let (queued, _) = without_sent_copies(&rows, queued, &self.me);
+        rows.extend(queued);
+        rows
+    }
+
     pub(super) fn render_second(self: &Arc<Self>, to: Second) {
         let conv = {
             let media = self.media.lock().unwrap();
@@ -196,22 +242,7 @@ impl Engine {
         let Some(conv) = conv else {
             return;
         };
-        let rows = {
-            let st = self.store.lock().unwrap();
-            let mut rows = st
-                .messages_before(&conv, None, POPOUT_ROWS)
-                .unwrap_or_default();
-            let queued = st
-                .outbox_for(&conv)
-                .unwrap_or_default()
-                .iter()
-                .map(|item| row_from_outbox(item, &self.me, &self.my_name))
-                .collect();
-            // An item whose server copy is stored already is not shown twice.
-            let (queued, _) = without_sent_copies(&rows, queued, &self.me);
-            rows.extend(queued);
-            rows
-        };
+        let rows = self.second_rows(&conv);
         let msgs = self.build_msgs(&rows, false, &None, &HashMap::new(), &MsgMarks::default());
         match to {
             Second::PopOut => self.ui.popout_messages(msgs),
@@ -440,6 +471,45 @@ mod tests {
             1,
             "the second chat got nothing more"
         );
+    }
+
+    /// A message sent from a second chat's box leaves the outbox when the server takes it and
+    /// waits in `view.pending` for its echo. The panel must keep showing it there, then show
+    /// the stored copy once, never nothing in between.
+    #[tokio::test]
+    async fn a_sent_message_stays_in_the_second_chat_until_its_echo_replaces_it() {
+        let e = engine();
+        run(&e, second_send("", "hello call")).await;
+        let item = outbox(&e, SECOND).remove(0);
+        // What `sent` does: the item leaves the outbox, its row waits for the echo.
+        let cmid = item.client_message_id.clone();
+        e.store.lock().unwrap().remove(&cmid).unwrap();
+        let row = row_from_outbox(&item, "8:me", "Me");
+        e.view.lock().unwrap().pending.push((cmid.clone(), row));
+        let shown = e.second_rows(SECOND);
+        assert_eq!(shown.len(), 1, "the sent message is still in the panel");
+        assert!(shown[0].content_html.contains("hello call"));
+
+        // The echo is stored: the server's copy replaces the clock copy.
+        let mut echo = row_from_outbox(&item, "8:me", "Me");
+        echo.id = "1764000000001".into();
+        e.store.lock().unwrap().upsert_message(&echo).unwrap();
+        let shown = e.second_rows(SECOND);
+        assert_eq!(shown.len(), 1, "no copy under the sent one");
+        assert_eq!(shown[0].id, "1764000000001");
+        assert!(
+            e.second_rows(OPEN).is_empty(),
+            "another chat's pending rows stay out"
+        );
+    }
+
+    #[test]
+    fn the_calls_panel_chat_counts_as_shown_in_a_second_chat() {
+        let e = engine();
+        assert!(!e.second_shows(SECOND));
+        e.media.lock().unwrap().call_chat = Some(SECOND.into());
+        assert!(e.second_shows(SECOND));
+        assert!(!e.second_shows(OPEN));
     }
 
     #[tokio::test]

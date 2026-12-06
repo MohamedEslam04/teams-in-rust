@@ -237,8 +237,12 @@ impl Engine {
             };
             self.ui.new_count(n);
         }
+        // A chat shown beside the open one (pop-out, split pane, the call's panel) or the call's
+        // own chat (the Chat button's badge) is drawn from the same mark.
+        let second = !is_current && self.second_shows(&m.conversation_id);
         self.mark(|d| {
             d.chats = true;
+            d.messages |= second;
             if is_current {
                 d.messages = true;
                 d.scroll |= follow;
@@ -363,6 +367,7 @@ mod tests {
     use super::should_notify;
     use crate::backend::Engine;
     use slint::Model;
+    use std::sync::Arc;
     use std::sync::atomic::Ordering;
     use std::time::Duration;
     use store::{ConvKind, ConversationRow};
@@ -450,6 +455,82 @@ mod tests {
             .recv_timeout(Duration::from_secs(20))
             .expect("on_message never returned: deadlocked on the store's lock");
         assert_eq!(cards, 1, "the message is a card in the window");
+    }
+
+    /// An engine on an in-memory store holding the group chat, with no chat open.
+    fn engine_with_group() -> (Arc<Engine>, crate::AppWindow) {
+        let window = crate::ui_tests::new_window();
+        let ui = crate::ui_api::UiHandle::new(slint::ComponentHandle::as_weak(&window));
+        let store = store::Store::open_in_memory().unwrap();
+        store
+            .upsert_conversation(&ConversationRow {
+                id: GROUP.into(),
+                kind: ConvKind::Group,
+                title: "Tech Team".into(),
+                team_id: None,
+                team_name: None,
+                last_activity_ms: 1,
+                last_preview: String::new(),
+                unread: false,
+                favorite: false,
+                read_horizon_ms: 0,
+            })
+            .unwrap();
+        let e = Engine::new(
+            teams_proto::Client::offline("test").unwrap(),
+            store,
+            session::Config::default(),
+            ui,
+            "8:me".into(),
+            "Me".into(),
+        );
+        e.offline.store(true, Ordering::Relaxed);
+        e.focused.store(true, Ordering::Relaxed);
+        (e, window)
+    }
+
+    fn arrive(e: &Arc<Engine>, m: Message) -> bool {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        e.dirty.lock().unwrap().messages = false;
+        rt.block_on(async { e.on_message(m) });
+        let marked = e.dirty.lock().unwrap().messages;
+        marked
+    }
+
+    /// A second chat (the call's panel, the split pane) shows a chat that is not the open one: a message from someone else
+    /// and our own echo must redraw it (they used to mark only the open chat's messages, so the
+    /// panel kept its old rows until it was closed and opened again).
+    #[test]
+    fn a_message_for_a_second_chat_redraws_it_though_another_chat_is_open() {
+        let (e, _w) = engine_with_group();
+        e.view.lock().unwrap().current = Some("48:notes".into());
+        assert!(
+            !arrive(&e, group_message("nobody shows this chat")),
+            "no panel shows the chat: only the list changes"
+        );
+        // The split pane takes the same path as the call's panel (`second_shows`).
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(
+            e.clone()
+                .handle(crate::backend::Cmd::Media(crate::backend::MediaCmd::Split(
+                    GROUP.into(),
+                ))),
+        );
+        assert!(
+            arrive(&e, group_message("from someone else")),
+            "the pane shows the chat"
+        );
+        let mut echo = group_message("mine");
+        echo.id = "1764000000001".into();
+        echo.sender_mri = "8:me".into();
+        echo.client_message_id = Some("cm-1".into());
+        assert!(arrive(&e, echo), "our own echo too");
     }
 
     #[test]
