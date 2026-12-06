@@ -1,6 +1,6 @@
 use super::testing::*;
 use super::*;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::TcpListener;
 
 fn pcm() -> Vec<i16> {
@@ -754,7 +754,7 @@ fn the_hosts_and_the_model() {
         ]
     );
     assert_eq!(MODEL, "scribe_v3");
-    let cloud = Cloud::new();
+    let cloud = Cloud::new(true);
     assert_eq!(
         cloud.url(HOSTS[2], STT_PATH),
         "https://api.eu.residency.elevenlabs.io/v1/speech-to-text"

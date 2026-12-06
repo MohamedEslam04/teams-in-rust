@@ -75,7 +75,7 @@ pub fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// Reads one request: the head, then `Content-Length` bytes of body.
-fn read_request(stream: &mut TcpStream) -> Option<Req> {
+pub fn read_request(stream: &mut TcpStream) -> Option<Req> {
     let mut data = Vec::new();
     let mut buf = [0u8; 16 * 1024];
     let head_end = loop {
