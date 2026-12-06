@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.13
+Version:        0.2.14
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -122,6 +122,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 IronTeams contributors - 0.2.14-1
+- 0.2.14: an answered group call shows everyone already in it at once; the call chat panel keeps a sent message; AI (MCP) opens channel images and voice messages and can transcribe voice messages with the engine chosen in Settings
+
 * Sun Dec 06 2026 IronTeams contributors - 0.2.13-1
 - 0.2.13: a caller's screen share now shows on an incoming 1:1 call; IronTeams reports the current Teams web client version
 
