@@ -287,7 +287,9 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     correctly, its answer in the caller's own SDP version (such calls had dropped a second after
     answering with "406/4122 FinalAnswerError"; not yet confirmed live, and a refusal now logs the
     offer and the answer, keys hidden); a peer's shared screen shows in 1:1 calls that the media server hosts, in calls you
-    placed (the first offer opens the sharing line receive-only) and when a
+    placed (the first offer opens the sharing line receive-only), in calls you answered (a share
+    line the caller adds later is taken even when its BUNDLE group leaves it out; not yet
+    confirmed live) and when a
     share starts again on a new line, and stopping your own share no longer leaves the peer's
     share waiting. A meeting's 40 and 60 ms Opus packets decode whole (each was dropped and
     concealed, and meeting audio broke up). Incoming audio is put back in sequence order (a packet
@@ -718,4 +720,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit b975591e ("chore(release): version 0.2.12", 2026-12-06)
+Docs synced to commit adc693c5 ("chore(release): version 0.2.13", 2026-12-06)
