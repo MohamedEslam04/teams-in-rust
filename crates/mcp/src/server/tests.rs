@@ -1740,14 +1740,60 @@ async fn a_voice_message_in_a_chat_without_the_switch_or_level_is_refused_and_re
 }
 
 #[tokio::test]
-async fn channel_attachments_stay_refused_even_with_a_hand_edited_switch() {
+async fn a_channel_and_a_thread_reply_open_images_and_voice_messages_when_the_switch_is_on() {
     let h = harness();
     share(&h, CHANNEL, Level::Read, true);
     let s = h.server();
+    let thread = thread_of(CHANNEL, ROOT);
+    for id in [CHANNEL.to_string(), thread.clone()] {
+        let r = open_image(&s, &id, 1).await.unwrap();
+        assert_eq!(r.is_error, Some(false), "{id}");
+        assert_eq!(r.content.len(), 2, "{id}: a header line, then the picture");
+        assert!(r.content[1].as_image().is_some(), "{id}");
+        let voice = open_voice(&s, &id, 1).await.unwrap();
+        assert!(voice.contains(WHISPER_SAID), "{id}: {voice}");
+    }
+    // The thread was fetched as a thread, the channel as the channel.
+    assert!(
+        h.fake.fetched(&format!("messages {thread} n=")),
+        "{:?}",
+        h.fake.calls()
+    );
+    assert!(
+        h.fake.fetched(&format!("messages {CHANNEL} n=")),
+        "{:?}",
+        h.fake.calls()
+    );
+    assert_eq!(image_fetches(&h).len(), 2);
+    // Every attachment line names the channel by its hash, a thread as its channel.
+    let lines = attachment_lines(&h);
+    assert_eq!(lines.len(), 4);
+    for l in &lines {
+        assert_eq!(l["outcome"], "returned");
+        assert_eq!(l["chat"], hash_id(CHANNEL));
+    }
+    // read_chat of the channel and of the thread lists the attachments without the warning.
+    for id in [CHANNEL, thread.as_str()] {
+        let read = call(&s, "read_chat", id).await.unwrap();
+        let line = message_text(&read, ATTACHMENT_MESSAGE);
+        assert!(
+            line.ends_with(&format!("  {ATTACHMENTS_LISTED}")),
+            "{id}: {line}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_channel_with_the_switch_off_opens_nothing_and_fetches_nothing() {
+    let h = harness();
+    share(&h, CHANNEL, Level::Read, false);
+    let s = h.server();
     for id in [CHANNEL.to_string(), thread_of(CHANNEL, ROOT)] {
         assert_eq!(open_image(&s, &id, 1).await.unwrap_err(), REFUSAL, "{id}");
+        assert_eq!(open_voice(&s, &id, 1).await.unwrap_err(), REFUSAL, "{id}");
     }
     assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
+    assert!(attachment_lines(&h).is_empty());
     // read_chat still reads the channel, and says its attachments cannot be opened.
     let read = call(&s, "read_chat", CHANNEL).await.unwrap();
     assert!(
@@ -1755,6 +1801,12 @@ async fn channel_attachments_stay_refused_even_with_a_hand_edited_switch() {
             "{ATTACHMENTS_LISTED} (attachments not shared with AI)"
         )),
         "{read}"
+    );
+    // The switch of one channel does not open another channel's attachments.
+    h.allow(CHANNEL_BLOCKED, Level::Read);
+    assert_eq!(
+        open_image(&s, CHANNEL_BLOCKED, 1).await.unwrap_err(),
+        REFUSAL
     );
 }
 
@@ -1941,7 +1993,7 @@ async fn a_failed_transcription_is_a_fixed_text() {
 }
 
 #[tokio::test]
-async fn transcribe_voice_needs_the_attachments_switch_and_a_chat() {
+async fn transcribe_voice_needs_the_attachments_switch_and_a_level() {
     let h = harness();
     share(&h, ALLOWED, Level::Read, false);
     h.allow(CHANNEL, Level::Read);
@@ -1951,6 +2003,57 @@ async fn transcribe_voice_needs_the_attachments_switch_and_a_chat() {
     }
     assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
     assert!(attachment_lines(&h).is_empty());
+}
+
+#[tokio::test]
+async fn transcribe_voice_works_in_a_channel_and_a_thread_when_the_switch_is_on() {
+    let h = harness();
+    share(&h, CHANNEL, Level::Read, true);
+    let s = h.server();
+    let thread = thread_of(CHANNEL, ROOT);
+    for id in [CHANNEL, thread.as_str()] {
+        // Stored text is returned; with none the engine runs.
+        assert_eq!(
+            transcribe_text(&s, id, 1).await.unwrap(),
+            format!(
+                "{}\n{VOICE_WHISPER_LABEL}\n{WHISPER_SAID} [unsure: {WHISPER_UNSURE}]",
+                voice_header(1)
+            ),
+            "{id}"
+        );
+        assert!(
+            transcribe_text(&s, id, 4)
+                .await
+                .unwrap()
+                .contains(WHISPER_SAID),
+            "{id}"
+        );
+    }
+    assert!(ran(&h));
+    assert!(
+        h.fake.fetched(&format!("messages {thread} n=")),
+        "{:?}",
+        h.fake.calls()
+    );
+    let lines = attachment_lines(&h);
+    assert_eq!(lines.len(), 4);
+    for l in &lines {
+        assert_eq!(l["chat"], hash_id(CHANNEL));
+    }
+    // The switch off, in the same channel, refuses before anything runs.
+    let (writer, scope) = (h.writer.clone(), h.scope.clone());
+    writer
+        .update(|p| {
+            p.scope_entry(&scope)
+                .set_attachments(CHANNEL, false)
+                .unwrap();
+        })
+        .unwrap();
+    let before = h.fake.calls().len();
+    for id in [CHANNEL.to_string(), thread] {
+        assert_eq!(transcribe(&s, &id, 4).await.unwrap_err(), REFUSAL, "{id}");
+    }
+    assert_eq!(h.fake.calls().len(), before);
 }
 
 #[tokio::test]

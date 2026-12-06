@@ -57,20 +57,22 @@ conversations. The AI may not change your own status or status message in this v
 
 ### Images, files and voice messages
 
-Each chat also has a switch, **Let AI open images, files and voice messages**. It is off for every
-chat, and it stays off until you turn it on in that chat (the AI access chip, the chat list's
-"AI access" view, or the overview dialog). Images and files can hold secrets, such as passwords or
+Each chat and each channel also has a switch, **Let AI open images, files and voice messages**. It
+is off for every conversation, and it stays off until you turn it on there (the AI access chip, the
+chat list's "AI access" view, or the overview dialog). Images and files can hold secrets, such as passwords or
 other chats, which is why "Can read" does not include them. Voice messages are shared as their
 text transcripts.
 
-- The switch never gives a level. A chat needs at least **Can read**, and the switch on.
-  Blocking a chat, or **Block all**, turns its switch off. Paused (master or account) beats it.
+- The switch never gives a level. A chat or channel needs at least **Can read**, and the switch
+  on. Blocking it, or **Block all**, turns its switch off. Paused (master or account) beats it.
 - Turning it on shows the same first-time explanation as choosing a level.
-- **Chats only in this version.** A channel's switch is refused: the app says "AI cannot open
-  attachments in channels in this version." even if a settings file is edited by hand.
+- **Channels work the same way.** A channel's switch is its own and is off by default. A thread
+  of a channel follows its channel's switch. To open an image or voice message in a thread reply,
+  pass the thread id (`<channel id>;messageid=<root message id>`) to `read_attachment`, as
+  `read_chat` took it; with only the channel id the AI finds posts, not replies.
 - What works today: **images** and **voice messages**. `read_chat` numbers each message's
   attachments (for example `images: 1) 800x600`), and `read_attachment` returns the picture of a
-  chat the switch is on for,
+  chat or channel the switch is on for,
   scaled down so its long edge is at most 1568 px and its size at most 3 MiB (a JPEG stays a JPEG,
   anything else becomes a PNG). Only IronTeams' own picture hosts are asked for it, a picture over
   10 MiB is not downloaded, and a header line says where it came from (name, sender, time).
@@ -257,8 +259,8 @@ Times are UTC. A tool that needs something you have not allowed returns a short 
 |---|---|---|
 | `list_chats` | Chats and channels you allowed | The allowed chats and channels with id, kind, title (a 1:1 chat is titled with the other person's name, as in Teams; `1:1 chat` when it is not known), read state and last message, optionally unread only |
 | `read_chat` | Can read | The messages of one chat or channel, or of one channel thread, with message and sender ids; pages back with `before_ms` |
-| `read_attachment` | Can read, and the chat's attachments switch (chats only) | One image or voice message of a message (`chat_id`, `message_id`, `kind`, `index` as `read_chat` numbers them): an image as a picture, a voice message as its transcript (IronTeams', else Teams', else "not transcribed yet"). Files are not available yet. |
-| `transcribe_voice` | Can read, and the chat's attachments switch (chats only) | One voice message (`chat_id`, `message_id`, `index`) as text: IronTeams' stored transcript, else transcribed now with the engine chosen in Settings › Speech to text (with ElevenLabs the audio goes to ElevenLabs) and saved for IronTeams too. Says what to set up when no engine is ready. |
+| `read_attachment` | Can read, and the conversation's attachments switch (a chat, a channel or a channel thread) | One image or voice message of a message (`chat_id`, `message_id`, `kind`, `index` as `read_chat` numbers them): an image as a picture, a voice message as its transcript (IronTeams', else Teams', else "not transcribed yet"). Files are not available yet. |
+| `transcribe_voice` | Can read, and the conversation's attachments switch (a chat, a channel or a channel thread) | One voice message (`chat_id`, `message_id`, `index`) as text: IronTeams' stored transcript, else transcribed now with the engine chosen in Settings › Speech to text (with ElevenLabs the audio goes to ElevenLabs) and saved for IronTeams too. Says what to set up when no engine is ready. |
 | `catch_up` | Chats and channels you allowed | Unread allowed chats and channels with their unread messages, plus the messages in them that mention you |
 | `search_messages` | Chats and channels you allowed | Message search over the allowed chats and channels (channel posts and replies too), optionally in one of them or from one person. A reply names its thread id. No totals. |
 | `find_people` | Calendar and people | People by name or email, with presence and status message |
@@ -336,7 +338,7 @@ What you see if you had allowed an account in the old `mcp.json`:
 - Writing to channels: no drafts, replies or reactions in a channel. Channels can be shared for
   reading only.
 - Opening files and meeting transcripts (images and voice messages work, see "Images, files and
-  voice messages"), and opening any attachment of a channel.
+  voice messages").
 - Editing or deleting messages.
 - Scheduled messages.
 - Calls.

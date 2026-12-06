@@ -7,11 +7,10 @@
 //
 // The chip says the level in words and opens a popover with three radio rows, the switches and
 // the link to the overview. A channel is read-only: its chip offers two rows, Blocked and Can
-// read (`read-only`). A chat the AI can read also offers "Let AI open images, files and voice
-// messages" (`AiAttachmentsToggle`, docs/designs/mcp-attachments-and-transcripts.md) with a one-line
-// warning: in the main window's popover, the chat list menu's AI view, the meeting control and on
-// each chat row of the overview. It never gives a level, so it shows only above Blocked; channels
-// do not offer it in this version. The pop-out window has stores of its own, so its chip is the same
+// read (`read-only`). A chat or channel the AI can read also offers "Let AI open images, files and
+// voice messages" (`AiAttachmentsToggle`, docs/designs/mcp-attachments-and-transcripts.md) with a
+// one-line warning: in the main window's popover, the chat list menu's AI view, the meeting control
+// and on each row of the overview. It never gives a level, so it shows only above Blocked. The pop-out window has stores of its own, so its chip is the same
 // `AiAccessControl` fed by `ChatWindow` properties. Colours: the flat `Theme` ones, except the
 // chat list menu, which passes its own tokens (`c`).
 import { Theme } from "../tokens/theme.slint";
@@ -31,7 +30,7 @@ export struct AiAccessRow {
     last-read: string,
     // Its "AI may open attachments" switch is on.
     attachments: bool,
-    // A channel: no attachments switch in this version.
+    // A channel: read-only, so Blocked or Can read.
     channel: bool,
 }
 
@@ -80,8 +79,8 @@ export global AiAccessStore {
     //   "open-meeting"     arg = meeting chat id: make it the calendar event view's target
     //   "set-level"        arg = "<id>\t<level>", level = blocked | read | read_draft (a
     //                      channel takes blocked | read; read_draft gets a banner)
-    //   "set-attachments"  arg = "<id>\t<on|off>": a chat's attachments switch (on changes nothing
-    //                      for a Blocked chat; a channel gets a banner)
+    //   "set-attachments"  arg = "<id>\t<on|off>": a chat's or channel's attachments switch (on
+    //                      changes nothing for a Blocked conversation)
     //   "master"           arg = "active" | "paused"
     //   "account-pause"    arg = "on" | "off"
     //   "calendar-people"  arg = "on" | "off"
@@ -295,7 +294,7 @@ export component AiAccessControl inherits Rectangle {
     in property <bool> full: false;
     // A channel: Blocked and Can read only.
     in property <bool> read-only: false;
-    // The attachments switch's state; the main window's popover offers it for a chat above Blocked.
+    // The attachments switch's state; the main window's popover offers it above Blocked.
     in property <bool> attachments: false;
     callback picked(string);
     callback attachments-toggled(bool);
@@ -318,7 +317,7 @@ export component AiAccessControl inherits Rectangle {
             level: root.level;
             full: root.full;
             read-only: root.read-only;
-            show-attachments: root.full && !root.read-only && root.level != "blocked";
+            show-attachments: root.full && root.level != "blocked";
             attachments: root.attachments;
             picked(l) => { root.picked(l); }
             attachments-toggled(on) => { root.attachments-toggled(on); }
@@ -429,7 +428,7 @@ export component AiOverviewCard inherits Rectangle {
         }
         // What each chat row's switch does, and the warning, in one line.
         Text {
-            text: @tr("A chat's switch lets AI open its images, files and voice messages. {}", AiAccessWords.attachments-warning());
+            text: @tr("A row's switch lets AI open that chat's or channel's images, files and voice messages. {}", AiAccessWords.attachments-warning());
             color: Theme.fg-muted;
             font-size: 12px * Theme.font-scale;
             wrap: word-wrap;
@@ -476,8 +475,8 @@ export component AiOverviewCard inherits Rectangle {
                                 accessible-role: none;
                             }
                         }
-                        // A chat's attachments switch (channels do not offer it in this version).
-                        if !r.channel: VerticalLayout {
+                        // The row's attachments switch, for a chat and a channel alike.
+                        VerticalLayout {
                             alignment: center;
                             Rectangle {
                                 width: 48px;
