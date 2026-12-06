@@ -1,6 +1,6 @@
 //! UI-thread side of the call window: fills the `CallStore` global (`ui/stores/call_store.slint`).
 
-use super::{UiHandle, model};
+use super::{UiHandle, model, model_sync};
 use crate::backend::call::caption_language;
 use crate::backend::call::view_plan::{self, ViewSend, ViewState, speaker_order};
 use crate::backend::call::{
@@ -178,12 +178,15 @@ fn set(w: &AppWindow, d: CallData, photos: HashMap<String, Pixels>) {
     let meeting = d.kind == "meeting";
     let (mini, more) = mini_people(&d.people);
     let mini_owner = video_owner(&mini, meeting);
-    s.set_mini_people(model(
+    keep_tiles(
+        TILES_MINI,
+        s.get_mini_people(),
+        |m| s.set_mini_people(m),
         mini.into_iter()
             .enumerate()
             .map(|(i, p)| call_person(p, &images, Some(i) == mini_owner))
             .collect(),
-    ));
+    );
     s.set_mini_more(int(more));
     // Somebody who left is no longer pinned.
     if !pin_holds(&s.get_pinned(), &d.people) {
@@ -200,7 +203,10 @@ fn set(w: &AppWindow, d: CallData, photos: HashMap<String, Pixels>) {
     let owner = video_owner(&d.people, meeting);
     // The People panel hides the rows its search box does not match; the stage keeps everyone.
     let filter = d.people_filter;
-    s.set_people(model(
+    keep_tiles(
+        TILES_GALLERY,
+        s.get_people(),
+        |m| s.set_people(m),
         d.people
             .into_iter()
             .enumerate()
@@ -209,7 +215,7 @@ fn set(w: &AppWindow, d: CallData, photos: HashMap<String, Pixels>) {
                 ..call_person(p, &images, Some(i) == owner)
             })
             .collect(),
-    ));
+    );
     s.set_invited(model(
         d.invited
             .into_iter()
@@ -420,17 +426,48 @@ thread_local! {
     static LAST: RefCell<Option<Last>> = const { RefCell::new(None) };
 }
 
+thread_local! {
+    /// The stage's tiles (gallery, speaker view, floating call), kept between call updates.
+    static TILES: [std::rc::Rc<slint::VecModel<CallPerson>>; 3] = Default::default();
+}
+
+/// Which of [`TILES`] a list is.
+const TILES_GALLERY: usize = 0;
+const TILES_SPEAKER: usize = 1;
+const TILES_MINI: usize = 2;
+
+/// Shows `rows` in tile list `which` without replacing its model: a new model makes Slint build
+/// every tile again and each one fades in from nothing, so the call updates that come several
+/// times a second while people talk kept blanking the stage.
+fn keep_tiles(
+    which: usize,
+    shown: slint::ModelRc<CallPerson>,
+    set: impl FnOnce(slint::ModelRc<CallPerson>),
+    rows: Vec<CallPerson>,
+) {
+    TILES.with(|t| {
+        let m = &t[which];
+        if !model_sync::is_shown(&shown, m) {
+            set(m.clone().into());
+        }
+        model_sync::sync_rows(m, rows);
+    });
+}
+
 /// Fills the speaker view's people: the pinned person first, else the latest speaker.
 fn fill_speakers(s: &CallStore, last: &Last) {
     let speakers = speaker_order(&last.people, &s.get_pinned());
     let owner = video_owner(&speakers, last.meeting);
-    s.set_speaker_people(model(
+    keep_tiles(
+        TILES_SPEAKER,
+        s.get_speaker_people(),
+        |m| s.set_speaker_people(m),
         speakers
             .into_iter()
             .enumerate()
             .map(|(i, p)| reacting(call_person(p, &last.images, Some(i) == owner), &last.live))
             .collect(),
-    ));
+    );
 }
 
 /// Pins `mri` for us ("" unpins) and rebuilds the speaker view around it.
