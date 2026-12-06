@@ -8,13 +8,13 @@
 //! first time the user sets something above Blocked, a one-time explainer comes first
 //! (`mcp_ai_explainer_seen` in the account's store).
 //!
-//! A chat the AI can read also has an "AI may open attachments" switch (images, files, voice
+//! A chat or channel the AI can read also has an "AI may open attachments" switch (images, files, voice
 //! messages and, on a meeting chat, the meeting's transcript; docs/designs/
 //! mcp-attachments-and-transcripts.md). It never gives a level: it is offered only above Blocked,
 //! turning it on for a Blocked chat changes nothing, and blocking a chat turns it off.
 //!
 //! Channels are read-only: a channel is Blocked or "Can read", never "Can read and draft", and has
-//! no attachments switch in this version (the policy would decide it like a chat's). The
+//! the same attachments switch as a chat (off by default; the policy decides it the same way). The
 //! Team menu's "Let AI read all channels…" sets "Can read" on the team's channels that are Blocked
 //! when the user confirms (a snapshot: channels made later stay Blocked) and keeps one undo of it.
 //!
@@ -33,7 +33,6 @@ use teams_proto::teams::TeamEntry;
 const KV_EXPLAINER: &str = "mcp_ai_explainer_seen";
 
 const CHANNELS_READ_ONLY: &str = "Channels can be shared for reading only.";
-const CHANNEL_ATTACHMENTS: &str = "AI cannot open attachments in channels in this version.";
 const NO_TEAM_CHANNELS: &str = "The channels of this team are not known yet.";
 const NO_ACCOUNT: &str = "AI access is not available for this account.";
 const NOT_SAVED: &str = "AI access could not be saved. Update IronTeams and try again.";
@@ -339,10 +338,12 @@ impl Engine {
                     self.mcp_request(Change::Level(key, None));
                 }
             }
-            // Only a chat has the switch in this version; turning it off is always fine.
+            // A chat and a channel have the switch (a thread's is its channel's); turning it off
+            // is always fine.
             McpAccessCmd::SetAttachments(id, true) => match Resource::from_conversation_id(&id) {
-                Ok(Resource::Chat(key)) => self.mcp_request(Change::Attachments(key, true)),
-                Ok(Resource::Channel(_)) => self.ui.banner(CHANNEL_ATTACHMENTS.into()),
+                Ok(Resource::Chat(key) | Resource::Channel(key)) => {
+                    self.mcp_request(Change::Attachments(key, true))
+                }
                 _ => {}
             },
             McpAccessCmd::SetAttachments(id, false) => {
@@ -1563,14 +1564,37 @@ mod tests {
     }
 
     #[test]
-    fn the_attachments_switch_of_a_blocked_chat_or_a_channel_stays_off() {
-        let (e, w, _dir) = work_engine();
+    fn the_attachments_switch_of_a_blocked_chat_or_channel_stays_off() {
+        let (e, _w, _dir) = work_engine();
         see_explainer(&e);
         attach(&e, CHAT, true);
         assert!(!attachments_of(&e, CHAT), "a Blocked chat");
-        set(&e, CHANNEL, Some(Level::Read));
         attach(&e, CHANNEL, true);
-        assert_eq!(w.get_banner().as_str(), CHANNEL_ATTACHMENTS);
+        assert!(!attachments_of(&e, CHANNEL), "a Blocked channel");
+    }
+
+    #[test]
+    fn a_channel_has_the_attachments_switch_off_by_default_and_a_thread_is_its_channel() {
+        let (e, w, _dir) = work_engine();
+        see_explainer(&e);
+        let thread = format!("{CHANNEL};messageid=1700000000000");
+        e.mcp_header_changed(Some(&thread));
+        set(&e, CHANNEL, Some(Level::Read));
+        assert!(!attachments_of(&e, CHANNEL), "off by default");
+        assert!(!ai_store(&w).get_target_attachments());
+        attach(&e, &thread, true);
+        assert!(attachments_of(&e, CHANNEL), "a thread sets its channel's switch");
+        assert!(ai_store(&w).get_target_attachments());
+        assert!(ai_store(&w).get_rows().row_data(0).unwrap().attachments);
+        // The server decides it from the file.
+        let (policy, id) = on_disk(&e);
+        let channel = Resource::Channel(CHANNEL.into());
+        assert_eq!(
+            mcp::decide(&policy, &id, &channel, mcp::Need::Attachments),
+            mcp::Decision::Allowed
+        );
+        // Blocking the channel turns the switch off.
+        set(&e, CHANNEL, None);
         assert!(!attachments_of(&e, CHANNEL));
     }
 
