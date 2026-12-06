@@ -989,40 +989,189 @@ fn the_attachment_texts_are_pinned_and_name_nothing() {
 
 // --- attachments ---
 
-#[test]
-fn the_attachments_permit_is_for_a_chat_only() {
-    let h = harness();
-    h.allow(ALLOWED, Level::Read);
-    h.allow(CHANNEL, Level::Read);
+/// `id` allowed at `Read` with its attachments switch on, and the fake's message with attachments.
+fn share_with_attachments(h: &Harness, id: &str) {
+    h.allow(id, Level::Read);
     let scope = h.scope.clone();
-    h.set(|p| {
-        let s = p.scope_entry(&scope);
-        assert!(s.set_attachments(ALLOWED, true).unwrap());
-        // Only a hand-edited file holds this for a channel: still refused in this version.
-        assert!(s.set_attachments(CHANNEL, true).unwrap());
-    });
-    let p = h.gw.chat_attachments("read_attachment", ALLOWED).unwrap();
+    h.set(|p| assert!(p.scope_entry(&scope).set_attachments(id, true).unwrap()));
+    h.fake.attachments.store(true, Ordering::SeqCst);
+}
+
+#[test]
+fn the_attachments_permit_is_for_a_chat_a_channel_or_a_thread_of_one() {
+    let h = harness();
+    share_with_attachments(&h, ALLOWED);
+    share_with_attachments(&h, CHANNEL);
+    let p =
+        h.gw.attachments_conversation("read_attachment", ALLOWED)
+            .unwrap();
     assert_eq!(p.need(), Need::Attachments);
     assert_eq!(p.chat_id(), Some(ALLOWED));
     assert!(h.gw.attachments_shared(&chat(ALLOWED)));
     let thread = thread_of(CHANNEL, ROOT);
     for id in [CHANNEL, thread.as_str()] {
+        let p =
+            h.gw.attachments_conversation("read_attachment", id)
+                .unwrap();
+        assert_eq!(p.need(), Need::Attachments, "{id}");
+        assert_eq!(p.resource(), &Resource::Channel(CHANNEL.into()), "{id}");
+        assert_eq!(p.conversation_id(), Some(CHANNEL), "{id}");
+    }
+    assert!(h.gw.attachments_shared(&Resource::Channel(CHANNEL.into())));
+    // Every decision is logged by the channel's hash, a thread as its channel.
+    let log = h.log();
+    assert_eq!(log.len(), 3);
+    for l in &log[1..] {
+        assert_eq!(l["decision"], "allowed");
+        assert_eq!(l["hashes"][0], hash_id(CHANNEL));
+    }
+    assert!(h.fake.calls().is_empty());
+}
+
+#[test]
+fn a_channel_and_its_threads_are_refused_while_the_attachments_switch_is_off() {
+    let h = harness();
+    h.allow(CHANNEL, Level::Read);
+    let thread = thread_of(CHANNEL, ROOT);
+    for id in [CHANNEL, thread.as_str()] {
         assert_eq!(
-            h.gw.chat_attachments("read_attachment", id).unwrap_err(),
+            h.gw.attachments_conversation("read_attachment", id)
+                .unwrap_err(),
             REFUSAL,
             "{id}"
         );
     }
     assert!(!h.gw.attachments_shared(&Resource::Channel(CHANNEL.into())));
-    // The channel refusals are logged as blocked, by the channel's hash.
-    let log = h.log();
-    assert_eq!(log.len(), 3);
-    assert_eq!(log[0]["decision"], "allowed");
-    for l in &log[1..] {
+    // A blocked channel never opens, switch or not (the switch needs a level).
+    let scope = h.scope.clone();
+    h.set(|p| {
+        assert!(
+            !p.scope_entry(&scope)
+                .set_attachments(CHANNEL_BLOCKED, true)
+                .unwrap()
+        )
+    });
+    for id in [
+        CHANNEL_BLOCKED.to_string(),
+        thread_of(CHANNEL_BLOCKED, BLOCKED_ROOT),
+    ] {
+        assert_eq!(
+            h.gw.attachments_conversation("read_attachment", &id)
+                .unwrap_err(),
+            REFUSAL,
+            "{id}"
+        );
+    }
+    for l in h.log() {
         assert_eq!(l["decision"], "blocked");
-        assert_eq!(l["hashes"][0], hash_id(CHANNEL));
     }
     assert!(h.fake.calls().is_empty());
+}
+
+#[test]
+fn a_thread_suffix_on_a_chat_or_a_bad_one_on_a_channel_is_refused_for_attachments() {
+    let h = harness();
+    share_with_attachments(&h, ALLOWED);
+    share_with_attachments(&h, CHANNEL);
+    for id in [
+        &format!("{ALLOWED};messageid={ROOT}"),
+        &format!("{CHANNEL};messageid=abc"),
+        "not an id",
+    ] {
+        assert_eq!(
+            h.gw.attachments_conversation("read_attachment", id)
+                .unwrap_err(),
+            REFUSAL,
+            "{id}"
+        );
+    }
+    assert!(h.fake.calls().is_empty());
+}
+
+#[tokio::test]
+async fn a_channel_image_and_voice_message_open_when_the_switch_is_on() {
+    let h = harness();
+    share_with_attachments(&h, CHANNEL);
+    let p =
+        h.gw.attachments_conversation("read_attachment", CHANNEL)
+            .unwrap();
+    let opened =
+        h.gw.image(&p, ATTACHMENT_MESSAGE, 1, |b| Ok(b.len()))
+            .await
+            .unwrap();
+    assert_eq!(opened.name.as_deref(), Some(IMAGE_NAME));
+    assert_eq!(opened.sender_name, "Sam Example");
+    assert!(h.fake.fetched(&format!("messages {CHANNEL} n=")));
+    assert!(h.fake.fetched(IMG_OK));
+    let voice = h.gw.voice(&p, ATTACHMENT_MESSAGE, 1).await.unwrap();
+    assert_eq!(
+        voice.content,
+        VoiceText::Whisper(stored(VOICE_WHISPER, Status::Done))
+    );
+    // The attachment lines name the channel, never its text.
+    let lines: Vec<_> = h
+        .log()
+        .into_iter()
+        .filter(|l| l.get("attachment").is_some())
+        .collect();
+    assert_eq!(lines.len(), 2);
+    for l in &lines {
+        assert_eq!(l["outcome"], "returned");
+        assert_eq!(l["chat"], hash_id(CHANNEL));
+    }
+}
+
+#[tokio::test]
+async fn a_thread_reply_image_is_found_in_the_thread_that_was_named() {
+    let h = harness();
+    share_with_attachments(&h, CHANNEL);
+    let thread = thread_of(CHANNEL, ROOT);
+    let p =
+        h.gw.attachments_conversation("read_attachment", &thread)
+            .unwrap();
+    let opened =
+        h.gw.image(&p, ATTACHMENT_MESSAGE, 1, |b| Ok(b.len()))
+            .await
+            .unwrap();
+    assert_eq!(opened.name.as_deref(), Some(IMAGE_NAME));
+    // The thread is fetched, not the bare channel.
+    assert!(
+        h.fake.fetched(&format!("messages {thread} n=")),
+        "{:?}",
+        h.fake.calls()
+    );
+    assert!(
+        !h.fake.fetched(&format!("messages {CHANNEL} n=")),
+        "{:?}",
+        h.fake.calls()
+    );
+    let voice = h.gw.voice(&p, ATTACHMENT_MESSAGE, 3).await.unwrap();
+    assert!(matches!(voice.content, VoiceText::Teams(_)));
+}
+
+#[tokio::test]
+async fn a_channel_switch_turned_off_during_the_message_fetch_returns_nothing() {
+    let h = harness();
+    share_with_attachments(&h, CHANNEL);
+    let p =
+        h.gw.attachments_conversation("read_attachment", CHANNEL)
+            .unwrap();
+    let (scope, w) = (h.scope.clone(), h.writer.clone());
+    *h.fake.during_messages.lock().unwrap() = Some(Box::new(move || {
+        w.update(|p| {
+            p.scope_entry(&scope)
+                .set_attachments(CHANNEL, false)
+                .unwrap();
+        })
+        .unwrap();
+    }));
+    assert_eq!(
+        h.gw.image(&p, ATTACHMENT_MESSAGE, 1, |b| Ok(b.len()))
+            .await
+            .unwrap_err(),
+        REFUSAL
+    );
+    assert!(!h.fake.fetched("ams_image"), "{:?}", h.fake.calls());
 }
 
 #[test]
@@ -1143,7 +1292,8 @@ fn voice_permit(h: &Harness) -> Permit {
         );
     });
     h.fake.attachments.store(true, Ordering::SeqCst);
-    h.gw.chat_attachments("read_attachment", ALLOWED).unwrap()
+    h.gw.attachments_conversation("read_attachment", ALLOWED)
+        .unwrap()
 }
 
 fn voice_outcomes(h: &Harness) -> Vec<String> {
@@ -1288,7 +1438,7 @@ async fn voice_takes_an_attachments_permit_and_the_switch_off_reads_no_transcrip
     );
     // The switch off refuses before anything is fetched.
     assert_eq!(
-        h.gw.chat_attachments("read_attachment", ALLOWED)
+        h.gw.attachments_conversation("read_attachment", ALLOWED)
             .unwrap_err(),
         REFUSAL
     );

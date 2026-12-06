@@ -57,20 +57,22 @@ conversations. The AI may not change your own status or status message in this v
 
 ### Images, files and voice messages
 
-Each chat also has a switch, **Let AI open images, files and voice messages**. It is off for every
-chat, and it stays off until you turn it on in that chat (the AI access chip, the chat list's
-"AI access" view, or the overview dialog). Images and files can hold secrets, such as passwords or
+Each chat and each channel also has a switch, **Let AI open images, files and voice messages**. It
+is off for every conversation, and it stays off until you turn it on there (the AI access chip, the
+chat list's "AI access" view, or the overview dialog). Images and files can hold secrets, such as passwords or
 other chats, which is why "Can read" does not include them. Voice messages are shared as their
 text transcripts.
 
-- The switch never gives a level. A chat needs at least **Can read**, and the switch on.
-  Blocking a chat, or **Block all**, turns its switch off. Paused (master or account) beats it.
+- The switch never gives a level. A chat or channel needs at least **Can read**, and the switch
+  on. Blocking it, or **Block all**, turns its switch off. Paused (master or account) beats it.
 - Turning it on shows the same first-time explanation as choosing a level.
-- **Chats only in this version.** A channel's switch is refused: the app says "AI cannot open
-  attachments in channels in this version." even if a settings file is edited by hand.
+- **Channels work the same way.** A channel's switch is its own and is off by default. A thread
+  of a channel follows its channel's switch. To open an image or voice message in a thread reply,
+  pass the thread id (`<channel id>;messageid=<root message id>`) to `read_attachment`, as
+  `read_chat` took it; with only the channel id the AI finds posts, not replies.
 - What works today: **images** and **voice messages**. `read_chat` numbers each message's
   attachments (for example `images: 1) 800x600`), and `read_attachment` returns the picture of a
-  chat the switch is on for,
+  chat or channel the switch is on for,
   scaled down so its long edge is at most 1568 px and its size at most 3 MiB (a JPEG stays a JPEG,
   anything else becomes a PNG). Only IronTeams' own picture hosts are asked for it, a picture over
   10 MiB is not downloaded, and a header line says where it came from (name, sender, time).

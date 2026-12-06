@@ -13,7 +13,8 @@
 //!   total from Teams, never dependent on a query).
 //! - A service error becomes one of a few fixed texts; raw error text never reaches the model.
 //! - Every call is logged, denied ones too; when the log cannot be written the call is refused.
-//! - An attachment is found in the message the gateway fetched itself, by the chat, message id,
+//! - An attachment is found in the message the gateway fetched itself, by the chat, channel (or
+//!   channel thread), message id,
 //!   kind and number the caller names; a caller never passes an address. Images come from AMS
 //!   hosts only, under a byte cap, and every `read_attachment` call past its access line writes
 //!   an attachment line (fail closed too).
@@ -875,22 +876,31 @@ impl Gateway {
         Err(text.to_string())
     }
 
-    /// The permit to open the attachments of the chat a caller named (`read_attachment`): a chat
-    /// only. A channel or a channel thread is refused like a blocked chat, before it is decided:
-    /// this version opens no channel attachments, whatever the settings say.
-    pub fn chat_attachments(&self, tool: &'static str, raw_id: &str) -> Result<Permit, String> {
+    /// The permit to open the attachments of the conversation a caller named
+    /// (`read_attachment`): a chat, a channel or a channel thread (decided and logged as its
+    /// channel, the permit remembers the thread for the fetch). Any other kind of id, and a
+    /// malformed one, is refused like a blocked chat before it is decided.
+    pub fn attachments_conversation(
+        &self,
+        tool: &'static str,
+        raw_id: &str,
+    ) -> Result<Permit, String> {
         match resolve(raw_id) {
-            Some((r @ Resource::Chat(_), None)) => self.permit(tool, r),
+            Some((r @ (Resource::Chat(_) | Resource::Channel(_)), thread)) => {
+                let permit = self.permit(tool, r)?;
+                Ok(Permit { thread, ..permit })
+            }
             Some((r, _)) => self.refuse_conversation(tool, &ids_of(&r)),
             None => self.refuse_conversation(tool, &[shown(raw_id)]),
         }
     }
 
-    /// Whether the AI may open the attachments of this conversation now: a chat whose level and
-    /// attachments switch allow it (never a channel in this version). What `read_chat` says next
-    /// to the attachments it lists.
+    /// Whether the AI may open the attachments of this conversation now: a chat or a channel
+    /// whose level and attachments switch allow it. What `read_chat` says next to the
+    /// attachments it lists.
     pub fn attachments_shared(&self, r: &Resource) -> bool {
-        matches!(r, Resource::Chat(_)) && self.allows_now(r, Need::Attachments)
+        matches!(r, Resource::Chat(_) | Resource::Channel(_))
+            && self.allows_now(r, Need::Attachments)
     }
 
     /// The permit for the conversation a caller named inside a call (a search filter), from the
@@ -1024,12 +1034,20 @@ impl Gateway {
 
     // ---- attachments ----
 
-    /// The chat of an attachments permit: a chat permit for `Need::Attachments`, nothing else.
+    /// The chat or channel of an attachments permit: a conversation permit for
+    /// `Need::Attachments`, nothing else.
     fn attachment_chat(p: &Permit) -> Result<&str, String> {
-        match p.chat_id() {
-            Some(chat) if p.need == Need::Attachments => Ok(chat),
+        match p.conversation_id() {
+            Some(key) if p.need == Need::Attachments => Ok(key),
             _ => Err(REFUSAL.to_string()),
         }
+    }
+
+    /// What the fetch of an attachments permit's message page asks Teams for: the chat, the
+    /// channel, or the channel thread the caller named.
+    fn attachment_fetch(p: &Permit) -> Result<String, String> {
+        Self::attachment_chat(p)?;
+        p.fetch_id().ok_or_else(|| REFUSAL.to_string())
     }
 
     /// Writes the attachment line of a call. An error means it could not be written, and nothing
@@ -1094,10 +1112,10 @@ impl Gateway {
     }
 
     /// Opens image `index` (from 1, as `read_chat` numbers them) of message `message_id` in the
-    /// permit's chat, and hands its bytes to `prepare` (decode, scale, encode) before anything is
+    /// permit's chat, channel or channel thread (a reply is found by naming its thread), and hands its bytes to `prepare` (decode, scale, encode) before anything is
     /// returned:
     ///
-    /// 1. the message is fetched by the gateway itself, from the chat the permit is for, and the
+    /// 1. the message is fetched by the gateway itself, from the conversation the permit is for, and the
     ///    image is looked up in it; nothing about it comes from the caller;
     /// 2. an image that is not on an AMS host is never fetched; the download is capped at
     ///    [`MAX_IMAGE_DOWNLOAD`] bytes (by the backend and again here);
@@ -1120,6 +1138,7 @@ impl Gateway {
     {
         let kind = AttachmentKind::Image;
         let chat = Self::attachment_chat(p)?;
+        let fetch = Self::attachment_fetch(p)?;
         let Some(at) = message_time(message_id) else {
             return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
         };
@@ -1127,7 +1146,7 @@ impl Gateway {
             .read(
                 p,
                 self.backend
-                    .messages(chat, Some(at.saturating_add(FIND_MARGIN_MS)), FIND_PAGE),
+                    .messages(&fetch, Some(at.saturating_add(FIND_MARGIN_MS)), FIND_PAGE),
             )
             .await;
         let page = match fetched {
@@ -1240,7 +1259,7 @@ impl Gateway {
     }
 
     /// Opens voice message `index` (from 1, as `read_chat` numbers them) of message `message_id`
-    /// in the permit's chat, as text (docs/designs/speech-to-text.md, section 10):
+    /// in the permit's chat, channel or channel thread, as text (docs/designs/speech-to-text.md, section 10):
     ///
     /// 1. the message is fetched by the gateway itself, as for [`Gateway::image`]; a missing or
     ///    deleted message and a number out of range return [`REFUSAL`];
@@ -1258,6 +1277,7 @@ impl Gateway {
     ) -> Result<Opened<VoiceText>, String> {
         let kind = AttachmentKind::Voice;
         let chat = Self::attachment_chat(p)?;
+        let fetch = Self::attachment_fetch(p)?;
         let Some(at) = message_time(message_id) else {
             return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
         };
@@ -1265,7 +1285,7 @@ impl Gateway {
             .read(
                 p,
                 self.backend
-                    .messages(chat, Some(at.saturating_add(FIND_MARGIN_MS)), FIND_PAGE),
+                    .messages(&fetch, Some(at.saturating_add(FIND_MARGIN_MS)), FIND_PAGE),
             )
             .await;
         let page = match fetched {
