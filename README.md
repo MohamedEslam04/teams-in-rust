@@ -219,7 +219,12 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     button counts the messages others sent and the newest shows for a few seconds as a toast
     (click it to open the chat). The panel's box brings back the chat's stored draft, takes an
     inline picture and dictated words at its cursor, and a drag across its messages selects them
-    for Ctrl+C. Not yet confirmed live.
+    for Ctrl+C. A message sent from the panel stays while it waits for Teams to confirm it, and
+    new messages show at once even while another chat is open (0.2.14; before, a sent message
+    vanished until the panel was opened again). Not yet confirmed live.
+  - Answering a group call (0.2.14): everyone already in the call shows at once, read from the
+    list Teams sends with the answer, and your own tile shows straight away (before, people
+    showed only when their state changed, minutes later). Not yet confirmed live.
   - Meeting apps: More › Meeting apps lists the meeting's apps (its tabs: Whiteboard, Polls and
     Forms, Q&A, Notes and Loop, other installed apps). Open shows one in a narrow web host window
     beside the call, Stage in a large one; TeamsJS tells the app it runs in the meeting's side
@@ -427,7 +432,10 @@ your own ElevenLabs key. The designs are in
 - **Teams' preview.** Where Teams already made a transcript of a voice message, it shows at once,
   labelled as Teams' text; Transcribe replaces it with Whisper's or ElevenLabs' text.
 - **AI apps.** The MCP server can hand the same text to an AI app, only for conversations where you
-  turned on "Let AI open images, files and voice messages".
+  turned on "Let AI open images, files and voice messages". Since 0.2.14 that switch is on channels
+  too (off by default), and the AI can ask for a voice message with no transcript to be transcribed
+  (`transcribe_voice`) with the engine chosen in Settings: Whisper on this device, or ElevenLabs,
+  which sends the audio to ElevenLabs. The transcript is saved and shows in IronTeams as well.
 - **Platforms.** Linux, Windows and macOS (Apple silicon and Intel), on the CPU, or on the GPU where
   that is faster (Vulkan on Linux and Windows, Metal on macOS).
 - **Dictation (0.2.0-beta.6, beta).** With Settings › Speech to text › Dictation on, the message box
@@ -720,4 +728,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit adc693c5 ("chore(release): version 0.2.13", 2026-12-06)
+Docs synced to commit 9fb0e1f2 ("chore(release): version 0.2.14", 2026-12-06)
