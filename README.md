@@ -198,7 +198,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   mouse clicks, at Teams' levels (Settings › Devices: Auto, High, Low or Off; Low leaves out
   the click remover, High suppresses hardest); Settings › Devices also plays a test chime on the
   chosen speaker with a level bar, and tests the microphone with its own; the camera sends 720p and lowers its quality when the machine falls behind;
-  background blur and pictures in the Video effects panel. The People panel has a search box, a
+  background blur and pictures in the Video effects panel. The side panels (chat, People, More)
+  can be dragged wider by their left edge. The People panel has a search box, a
   Share invite button (copies the join link), and sections for who is in the meeting, who was
   invited but has not joined (Declined or No response) and who is only in the meeting chat;
   clicking a person there or a participant's tile opens their profile card, and the speaker strip
@@ -717,4 +718,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 794981a0 ("chore(release): version 0.2.11", 2026-12-05)
+Docs synced to commit b975591e ("chore(release): version 0.2.12", 2026-12-06)
