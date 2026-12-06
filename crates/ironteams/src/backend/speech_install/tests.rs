@@ -1,4 +1,6 @@
 use super::*;
+use std::path::PathBuf;
+use stt::pins::{HelperPin, Target};
 
 /// A pin of `bytes` bytes; the tests never download it.
 fn pin(name: &'static str, bytes: u64) -> Pin {

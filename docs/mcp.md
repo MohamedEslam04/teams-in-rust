@@ -82,12 +82,35 @@ text transcripts.
     a warning line. "No speech found in this voice message." when Whisper found none.
   - Otherwise Teams' own transcript, when Teams made one, labelled "Teams' own transcript, not
     made by IronTeams. English words inside Arabic speech may be missing."
-  - Otherwise "This voice message has not been transcribed yet. The user can click Transcribe
-    under it in IronTeams." The server never runs Whisper itself.
+  - Otherwise "This voice message has not been transcribed yet. Call transcribe_voice with the
+    same chat_id, message_id and index to transcribe it now, or the user can click Transcribe
+    under it in IronTeams." `read_attachment` never transcribes anything itself.
 
-  The server reads your transcripts file read-only, and asks Teams for its transcript only under
-  the same switch. A voice message whose address is not one of Teams' media hosts is refused like
-  a missing one.
+  `read_attachment` reads your transcripts file read-only, and asks Teams for its transcript only
+  under the same switch. A voice message whose address is not one of Teams' media hosts is refused
+  like a missing one.
+- **`transcribe_voice`** transcribes a voice message that has no IronTeams transcript yet, for
+  example when you ask the AI to summarize a chat that has voice messages. Same switch, same
+  addressing as `read_attachment` (`chat_id`, `message_id`, `index`):
+  - When IronTeams already has a transcript, it is returned as it is and nothing runs.
+  - Otherwise the server transcribes it with **the speech-to-text engine you chose in Settings ›
+    Speech to text**, the same one the **Transcribe** button uses: Whisper on your computer, or
+    ElevenLabs. **With ElevenLabs the voice message's audio is sent to ElevenLabs**, with your
+    key, exactly as when you click Transcribe; with Whisper nothing leaves your computer. The key
+    is read from the system keyring only when ElevenLabs is chosen, and is never logged or given
+    to the AI.
+  - The text is saved in IronTeams' transcripts file, so IronTeams shows it under the voice
+    message too (after the chat is opened again; see below), and returned with the engine's label.
+  - If the engine is not set up (Whisper not downloaded, or ElevenLabs chosen without a key and
+    Whisper not downloaded), the answer names what to set up in Settings. The server never
+    downloads or installs anything.
+  - One voice message at a time; a message longer than 40 minutes is not transcribed, and a job
+    that runs over 10 minutes is stopped. A failure is one short fixed text ("Transcription
+    failed.", "No ElevenLabs credits left.", ...), never an error message from a program or a
+    server.
+  - A transcript the server saves while IronTeams is open shows up in a chat IronTeams has not
+    shown yet this session; for a voice message IronTeams already showed as not transcribed, it
+    appears after IronTeams restarts.
 - **Not yet:** files and meeting transcripts. `read_attachment` for a file answers that it is not
   available in this version, and `read_chat` shows it in its list.
 - With the switch off, `read_chat` still lists the attachments and adds "(attachments not shared
@@ -95,7 +118,8 @@ text transcripts.
   get the same refusal.
 - The access log records each attachment read (kind, size, hashed ids, result), never its content
   or a transcript's text. A voice message's result is `returned` (IronTeams' transcript),
-  `returned_teams`, `no_speech`, `not_transcribed`, `missing`, `refused` or `failed`.
+  `returned_teams`, `no_speech`, `not_transcribed`, `missing`, `refused` or `failed`;
+  `transcribe_voice` adds `transcribed` (made now) and `not_ready` (no engine set up).
 
 ### Channels
 
@@ -234,6 +258,7 @@ Times are UTC. A tool that needs something you have not allowed returns a short 
 | `list_chats` | Chats and channels you allowed | The allowed chats and channels with id, kind, title (a 1:1 chat is titled with the other person's name, as in Teams; `1:1 chat` when it is not known), read state and last message, optionally unread only |
 | `read_chat` | Can read | The messages of one chat or channel, or of one channel thread, with message and sender ids; pages back with `before_ms` |
 | `read_attachment` | Can read, and the chat's attachments switch (chats only) | One image or voice message of a message (`chat_id`, `message_id`, `kind`, `index` as `read_chat` numbers them): an image as a picture, a voice message as its transcript (IronTeams', else Teams', else "not transcribed yet"). Files are not available yet. |
+| `transcribe_voice` | Can read, and the chat's attachments switch (chats only) | One voice message (`chat_id`, `message_id`, `index`) as text: IronTeams' stored transcript, else transcribed now with the engine chosen in Settings › Speech to text (with ElevenLabs the audio goes to ElevenLabs) and saved for IronTeams too. Says what to set up when no engine is ready. |
 | `catch_up` | Chats and channels you allowed | Unread allowed chats and channels with their unread messages, plus the messages in them that mention you |
 | `search_messages` | Chats and channels you allowed | Message search over the allowed chats and channels (channel posts and replies too), optionally in one of them or from one person. A reply names its thread id. No totals. |
 | `find_people` | Calendar and people | People by name or email, with presence and status message |
@@ -319,4 +344,4 @@ What you see if you had allowed an account in the old `mcp.json`:
 
 ---
 
-Docs synced to commit ec69f6fb ("Merge pull request #147 from MohamedEslam04/release/0.2.0-beta.3", 2026-11-30), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels, the attachments switch and image reading, and the release switch). The rest of the repository's docs keep their own markers.
+Docs synced to commit a4210a2d ("feat(mcp): transcribe_voice runs the speech-to-text engine chosen in Settings", 2026-12-06), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels, the attachments switch, image and voice reading, `transcribe_voice`, and the release switch). The rest of the repository's docs keep their own markers.

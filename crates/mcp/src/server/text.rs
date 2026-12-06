@@ -236,8 +236,8 @@ pub const VOICE_WARNING: &str =
 pub const VOICE_NO_SPEECH: &str = "No speech found in this voice message.";
 /// Before Teams' own transcript.
 pub const VOICE_TEAMS_LABEL: &str = "Teams' own transcript, not made by IronTeams. English words inside Arabic speech may be missing.";
-/// Neither Whisper's nor Teams' text exists.
-pub const VOICE_NOT_TRANSCRIBED: &str = "This voice message has not been transcribed yet. The user can click Transcribe under it in IronTeams.";
+/// Neither a stored transcript nor Teams' text exists.
+pub const VOICE_NOT_TRANSCRIBED: &str = "This voice message has not been transcribed yet. Call transcribe_voice with the same chat_id, message_id and index to transcribe it now, or the user can click Transcribe under it in IronTeams.";
 
 /// The text `read_attachment` gives for a voice message: its label, then the text on one line.
 /// The label names the transcript's engine. Whisper's marked segments read `[unsure: …]` and its
@@ -469,7 +469,7 @@ mod tests {
         );
         assert_eq!(
             VOICE_NOT_TRANSCRIBED,
-            "This voice message has not been transcribed yet. The user can click Transcribe under it in IronTeams."
+            "This voice message has not been transcribed yet. Call transcribe_voice with the same chat_id, message_id and index to transcribe it now, or the user can click Transcribe under it in IronTeams."
         );
         assert_eq!(voice_text(&VoiceText::NoSpeech), VOICE_NO_SPEECH);
         assert_eq!(

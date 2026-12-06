@@ -25,22 +25,18 @@ use super::ffmpeg_tool;
 use super::pinned_download::{self, DownloadEnv, DownloadError, PinnedFile};
 use super::speech_key::{self, KeyView};
 use crate::ui_api::SpeechView;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
-use stt::pins::{self, Build, HelperPin, Pin, Target};
+use stt::pins::{self, Build, Pin};
 use stt::runner::{self, Device, Event, JobSpec, Runner};
 use stt::speed::{self, Band, Choice, Gate, MachineFacts, Reason, Trial};
+// Where the helper and the models live, and what is installed: shared with the MCP server's
+// `transcribe_voice` through the `transcribe` crate.
+pub(super) use transcribe::whisper::{Files, Layout};
+use transcribe::whisper::{HELPER_DIR_PREFIX, PROGRAM, build_name, helpers_here};
 
-/// The helper's file name in its build folder and in its archive.
-const PROGRAM: &str = if cfg!(windows) {
-    "ironteams-whisper.exe"
-} else {
-    "ironteams-whisper"
-};
-/// Prefix of a helper version's folder in `<data dir>/tools`.
-const HELPER_DIR_PREFIX: &str = "ironteams-whisper-";
 /// Extra free space asked for on top of the missing files, in percent (design section 3).
 const SPACE_MARGIN_PERCENT: u64 = 10;
 /// The "short" input of the speed test.
@@ -116,110 +112,6 @@ impl Install {
             .clone()
             .or_else(|| self.disk.clone())
             .unwrap_or(SpeechStatus::NotAvailable)
-    }
-}
-
-/// Where the files go: shared by all accounts, outside the media cache.
-#[derive(Debug, Clone)]
-pub(super) struct Layout {
-    data_dir: PathBuf,
-}
-
-impl Layout {
-    pub(super) fn new(data_dir: PathBuf) -> Layout {
-        Layout { data_dir }
-    }
-
-    fn tools(&self) -> PathBuf {
-        self.data_dir.join("tools")
-    }
-
-    /// `<data dir>/tools/ironteams-whisper-<version>`.
-    fn helper_root(&self) -> PathBuf {
-        self.tools()
-            .join(format!("{HELPER_DIR_PREFIX}{}", pins::HELPER_VERSION))
-    }
-
-    /// The program of one build.
-    pub(super) fn helper(&self, build: Build) -> PathBuf {
-        self.helper_root().join(build_name(build)).join(PROGRAM)
-    }
-
-    /// Where a build's archive is downloaded (its `.part` next to it).
-    fn archive(&self, build: Build) -> PathBuf {
-        self.tools().join(format!(
-            ".{HELPER_DIR_PREFIX}{}-{}.tar.xz",
-            pins::HELPER_VERSION,
-            build_name(build)
-        ))
-    }
-
-    /// `<data dir>/models/whisper`: the models and `choice.json`.
-    pub(super) fn models(&self) -> PathBuf {
-        self.data_dir.join("models").join("whisper")
-    }
-
-    pub(super) fn model_file(&self, pin: &Pin) -> PathBuf {
-        self.models().join(pin.name)
-    }
-}
-
-/// A build's folder name, as `choice.json` names it too.
-fn build_name(b: Build) -> &'static str {
-    match b {
-        Build::Cpu => "cpu",
-        Build::Vulkan => "vulkan",
-        Build::Metal => "metal",
-    }
-}
-
-/// The helper builds pinned for this system.
-fn helpers_here() -> Vec<&'static HelperPin> {
-    Target::here()
-        .map(|t| pins::helpers_for(t).collect())
-        .unwrap_or_default()
-}
-
-/// What is on disk.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct Files {
-    /// The pinned builds whose program is in place.
-    pub builds: Vec<Build>,
-    /// The model and the VAD model, each at its exact size.
-    pub model: bool,
-    pub vad_model: bool,
-    /// What is still to download, in bytes.
-    pub missing_bytes: u64,
-}
-
-impl Files {
-    /// Reads the folders for the pinned `helpers`, `model` and `vad`. Only renamed files count: a
-    /// download is checked before it gets its name, so the size is checked, not the hash.
-    pub(super) fn read(layout: &Layout, helpers: &[&HelperPin], model: &Pin, vad: &Pin) -> Files {
-        let exact = |path: PathBuf, bytes: u64| {
-            std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == bytes)
-        };
-        let mut files = Files::default();
-        for h in helpers {
-            if layout.helper(h.build).is_file() {
-                files.builds.push(h.build);
-            } else {
-                files.missing_bytes += h.pin.bytes;
-            }
-        }
-        files.model = exact(layout.model_file(model), model.bytes);
-        if !files.model {
-            files.missing_bytes += model.bytes;
-        }
-        files.vad_model = exact(layout.model_file(vad), vad.bytes);
-        if !files.vad_model {
-            files.missing_bytes += vad.bytes;
-        }
-        files
-    }
-
-    pub(super) fn complete(&self) -> bool {
-        self.model && self.vad_model && !self.builds.is_empty()
     }
 }
 
@@ -349,7 +241,7 @@ pub(super) fn speed_text(c: &Choice) -> String {
 fn disk_status(layout: &Layout) -> (SpeechStatus, bool) {
     let helpers = helpers_here();
     let files = Files::read(layout, &helpers, &pins::MODEL, &pins::VAD_MODEL);
-    let free = pinned_download::free_space(&layout.data_dir).unwrap_or_else(|err| {
+    let free = pinned_download::free_space(layout.data_dir()).unwrap_or_else(|err| {
         tracing::debug!(%err, "speech: free disk space unknown");
         u64::MAX
     });
@@ -679,11 +571,9 @@ impl Engine {
         let Some(layout) = self.speech_layout() else {
             return;
         };
-        let complete = tokio::task::spawn_blocking(move || {
-            Files::read(&layout, &helpers_here(), &pins::MODEL, &pins::VAD_MODEL).complete()
-        })
-        .await
-        .unwrap_or(false);
+        let complete = tokio::task::spawn_blocking(move || transcribe::whisper::installed(&layout))
+            .await
+            .unwrap_or(false);
         self.speech.lock().unwrap().install.installed = complete;
         self.ui.speech_installed(complete);
     }
@@ -794,7 +684,7 @@ impl Engine {
         // Stage 1 again: the button may have been drawn before the disk filled up.
         let gate = speed::stage1(&facts(
             speed::missing_instructions(),
-            pinned_download::free_space(&layout.data_dir).unwrap_or(u64::MAX),
+            pinned_download::free_space(layout.data_dir()).unwrap_or(u64::MAX),
             files.missing_bytes,
             !helpers.is_empty(),
         ));

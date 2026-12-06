@@ -3,7 +3,7 @@
 
 use crate::access_log::AUDIT_FILE;
 use crate::audit::Audit;
-use crate::gateway::{BResult, Backend, Gateway, MAX_IMAGE_DOWNLOAD, ServiceError};
+use crate::gateway::{BResult, Backend, Gateway, MAX_IMAGE_DOWNLOAD, ServiceError, Transcription};
 use crate::policy::{Level, Policy, ScopeId};
 use crate::server::Server;
 use crate::server::drafts::Action;
@@ -233,6 +233,11 @@ pub struct Fake {
     pub during_transcript: Mutex<Option<Hook>>,
     /// What Teams answers to every request for its transcript, instead of the fixtures.
     pub teams_transcript_error: Mutex<Option<ServiceError>>,
+    /// Run once, inside the next `transcribe_voice` job, before it answers.
+    pub during_transcribe: Mutex<Option<Hook>>,
+    /// What the next `transcribe_voice` job answers; by default a Whisper transcript of the
+    /// object made now (`stored(object, Done)`). Taken by one job.
+    pub transcription: Mutex<Option<Transcription>>,
     /// The message with attachments comes back deleted.
     pub attachment_deleted: std::sync::atomic::AtomicBool,
     /// Add the 1:1 chats with no topic (`ONE_*`) to the list, a mention and a search hit each.
@@ -687,6 +692,23 @@ impl Backend for Fake {
         } else {
             Ok(None)
         }
+    }
+
+    /// The engine of Settings, faked: the answer set in `transcription`, else a Whisper
+    /// transcript of `object_id`. The audio is never fetched.
+    async fn transcribe_voice(&self, audio_url: &str, object_id: &str) -> BResult<Transcription> {
+        self.note(format!("transcribe_voice {object_id}"));
+        assert!(audio_url.contains(object_id), "the clip's own address");
+        let hook = self.during_transcribe.lock().unwrap().take();
+        if let Some(h) = hook {
+            h();
+        }
+        Ok(self
+            .transcription
+            .lock()
+            .unwrap()
+            .take()
+            .unwrap_or_else(|| Transcription::Done(stored(object_id, Status::Done))))
     }
 }
 

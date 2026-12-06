@@ -6,8 +6,16 @@
 
 use super::*;
 use crate::backend::cloud_stt::tests::{ANSWER, KEY, NO_CREDITS, Server, reply};
-use crate::backend::cloud_stt::{Cloud, HOSTS};
+use crate::backend::cloud_stt::{Cloud, CloudText, HOSTS, cloud_stored};
 use std::sync::atomic::AtomicUsize;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::{Duration, Instant};
+use stt::db::StoredSegment;
+use stt::pins::{self, Build};
+use stt::runner::{Device, Event, JobSpec};
+use stt::speed::{self, Choice, Pick};
+use transcribe::TOO_LONG;
+use transcribe::whisper::{Done, JobEvents, Outcome, Plan, count_gpu, drive, run_plan, stored};
 
 const URL: &str = "https://example.invalid/v1/objects/0-a/views/audio";
 
