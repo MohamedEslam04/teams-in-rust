@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.12
+Version:        0.2.13
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -122,6 +122,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Sun Dec 06 2026 IronTeams contributors - 0.2.13-1
+- 0.2.13: a caller's screen share now shows on an incoming 1:1 call; IronTeams reports the current Teams web client version
+
 * Sun Dec 06 2026 IronTeams contributors - 0.2.12-1
 - 0.2.12: the meeting stage no longer blinks empty while people talk; the call's side panels (chat, People, More) can be dragged wider, and the call's chat no longer covers the stage when a banner shows
 
