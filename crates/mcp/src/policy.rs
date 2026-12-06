@@ -578,6 +578,9 @@ pub const TOOL_GATES: &[ToolGate] = &[
     // Opens an image or voice message of a chat or channel message: the conversation's level AND
     // its attachments switch (`Gateway::attachments_conversation`); a channel thread is its channel.
     row("read_attachment", ResourceKind::Chat, Need::Attachments),
+    // Transcribes a voice message of a chat message with the engine of Settings when no transcript
+    // is stored: the same gate as opening it (`Gateway::attachments_conversation`).
+    row("transcribe_voice", ResourceKind::Chat, Need::Attachments),
     row("find_people", ResourceKind::Directory, Need::Read),
     row("get_presence", ResourceKind::Directory, Need::Read),
     row("calendar_agenda", ResourceKind::Calendar, Need::Read),

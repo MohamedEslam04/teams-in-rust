@@ -681,6 +681,9 @@ async fn a_failed_list_read_is_an_error_when_there_is_no_cached_list() {
         async fn voice_teams_transcript(&self, _: &str) -> BResult<Option<Vec<Cue>>> {
             Err(ServiceError::Unavailable)
         }
+        async fn transcribe_voice(&self, _: &str, _: &str) -> BResult<Transcription> {
+            Err(ServiceError::Unavailable)
+        }
     }
     let dir = tempfile::tempdir().unwrap();
     let gw = Gateway::new(
@@ -1074,12 +1077,12 @@ fn a_thread_suffix_on_a_chat_or_a_bad_one_on_a_channel_is_refused_for_attachment
     share_with_attachments(&h, ALLOWED);
     share_with_attachments(&h, CHANNEL);
     for id in [
-        &format!("{ALLOWED};messageid={ROOT}"),
-        &format!("{CHANNEL};messageid=abc"),
-        "not an id",
+        format!("{ALLOWED};messageid={ROOT}"),
+        format!("{CHANNEL};messageid=abc"),
+        "not an id".to_string(),
     ] {
         assert_eq!(
-            h.gw.attachments_conversation("read_attachment", id)
+            h.gw.attachments_conversation("read_attachment", &id)
                 .unwrap_err(),
             REFUSAL,
             "{id}"

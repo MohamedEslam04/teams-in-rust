@@ -3658,7 +3658,6 @@ dependencies = [
  "appearance",
  "apps",
  "arboard",
- "bytes",
  "calendar",
  "calling",
  "chrono",
@@ -3668,7 +3667,6 @@ dependencies = [
  "emoji",
  "flate2",
  "futures-util",
- "http-body",
  "i-slint-backend-testing",
  "iana-time-zone",
  "image",
@@ -3698,6 +3696,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "transcribe",
  "tray",
  "velopack",
  "voice",
@@ -4164,6 +4163,7 @@ name = "mcp"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "appearance",
  "async-trait",
  "base64 0.23.1",
  "calendar",
@@ -4180,6 +4180,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "transcribe",
 ]
 
 [[package]]
@@ -8499,6 +8500,25 @@ dependencies = [
  "rustfft",
  "tract-extra",
  "tract-nnef",
+]
+
+[[package]]
+name = "transcribe"
+version = "0.0.0"
+dependencies = [
+ "appearance",
+ "bytes",
+ "http-body",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "stt",
+ "teams-proto",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "voice",
 ]
 
 [[package]]

@@ -5,9 +5,12 @@ use super::Server;
 use super::attachments::MAX_SIDE;
 use super::read::{
     CalendarAgenda, CatchUp, FindFreeTime, FindPeople, GetPresence, ListChats, MeetingDetail,
-    ReadAttachment, ReadChat, SearchMessages,
+    ReadAttachment, ReadChat, SearchMessages, TranscribeVoice,
 };
-use super::text::{VOICE_NO_SPEECH, VOICE_NOT_TRANSCRIBED, VOICE_TEAMS_LABEL, VOICE_WHISPER_LABEL};
+use super::text::{
+    VOICE_ELEVENLABS_LABEL, VOICE_NO_SPEECH, VOICE_NOT_TRANSCRIBED, VOICE_TEAMS_LABEL,
+    VOICE_WHISPER_LABEL,
+};
 use super::write::{
     DraftId, DraftMarkRead, DraftMeetingResponse, DraftMessage, DraftPresence, DraftReaction,
     DraftStatusNote,
@@ -15,7 +18,7 @@ use super::write::{
 use crate::access_log::{AUDIT_FILE, hash_id};
 use crate::gateway::{
     ATTACHMENT_LATER, ATTACHMENT_TOO_LARGE, ATTACHMENT_UNREADABLE, AttachmentKind,
-    MAX_IMAGE_DOWNLOAD, NOTHING_ENABLED, REFUSAL_LOG,
+    MAX_IMAGE_DOWNLOAD, NOTHING_ENABLED, REFUSAL_LOG, Transcription, transcribe_not_ready,
 };
 use crate::policy::{
     Gate, Level, Master, Need, REFUSAL, REFUSAL_ACCOUNT_PAUSED, REFUSAL_CALENDAR_PEOPLE,
@@ -27,13 +30,15 @@ use base64::Engine as _;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
 use std::sync::atomic::Ordering;
+use stt::db::Status;
 
-const ALL_TOOLS: [&str; 18] = [
+const ALL_TOOLS: [&str; 19] = [
     "list_chats",
     "read_chat",
     "catch_up",
     "search_messages",
     "read_attachment",
+    "transcribe_voice",
     "find_people",
     "get_presence",
     "calendar_agenda",
@@ -69,6 +74,7 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
         "read_attachment" => open(s, chat, ATTACHMENT_MESSAGE, AttachmentKind::Image, 1)
             .await
             .map(|r| result_text(&r)),
+        "transcribe_voice" => transcribe(s, chat, 4).await.map(|r| result_text(&r)),
         "list_chats" => {
             s.list_chats(Parameters(ListChats {
                 unread_only: false,
@@ -1848,4 +1854,225 @@ async fn read_chat_numbers_the_attachments_and_says_when_they_are_not_shared() {
     // catch_up says the same of the same message.
     let caught = call(&s, "catch_up", ALLOWED).await.unwrap();
     assert!(caught.contains(ATTACHMENTS_LISTED), "{caught}");
+}
+
+// --- transcribe_voice (docs/mcp.md, "Voice messages") ---
+
+async fn transcribe(s: &Server, chat: &str, index: u32) -> Result<CallToolResult, String> {
+    s.transcribe_voice(Parameters(TranscribeVoice {
+        chat_id: chat.to_string(),
+        message_id: ATTACHMENT_MESSAGE.to_string(),
+        index,
+    }))
+    .await
+}
+
+async fn transcribe_text(s: &Server, chat: &str, index: u32) -> Result<String, String> {
+    let r = transcribe(s, chat, index).await?;
+    assert_eq!(r.is_error, Some(false));
+    assert!(r.content.iter().all(|c| c.as_text().is_some()));
+    Ok(result_text(&r))
+}
+
+fn voice_header(n: u32) -> String {
+    format!("attachment: voice message {n} from Sam Example, 1970-01-01T00:00Z")
+}
+
+fn ran(h: &Harness) -> bool {
+    h.fake.fetched("transcribe_voice ")
+}
+
+#[tokio::test]
+async fn transcribe_voice_returns_a_stored_transcript_without_running_an_engine() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let s = h.server();
+    assert_eq!(
+        transcribe_text(&s, ALLOWED, 1).await.unwrap(),
+        format!(
+            "{}\n{VOICE_WHISPER_LABEL}\n{WHISPER_SAID} [unsure: {WHISPER_UNSURE}]",
+            voice_header(1)
+        )
+    );
+    assert_eq!(
+        transcribe_text(&s, ALLOWED, 2).await.unwrap(),
+        format!("{}\n{VOICE_NO_SPEECH}", voice_header(2))
+    );
+    assert!(!ran(&h), "{:?}", h.fake.calls());
+    let outcomes: Vec<String> = attachment_lines(&h)
+        .iter()
+        .map(|l| l["outcome"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(outcomes, ["returned", "no_speech"]);
+}
+
+#[tokio::test]
+async fn transcribe_voice_runs_the_engine_when_nothing_is_stored_and_returns_its_text() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let s = h.server();
+    // Neither a stored transcript nor Teams' (4), and Teams' only (3): both run the engine, which
+    // stores the text for the app (the live backend; the fake only answers).
+    for index in [4, 3] {
+        assert_eq!(
+            transcribe_text(&s, ALLOWED, index).await.unwrap(),
+            format!(
+                "{}\n{VOICE_WHISPER_LABEL}\n{WHISPER_SAID} [unsure: {WHISPER_UNSURE}]",
+                voice_header(index)
+            )
+        );
+    }
+    assert!(h.fake.fetched(&format!("transcribe_voice {VOICE_NONE}")));
+    assert!(h.fake.fetched(&format!("transcribe_voice {VOICE_TEAMS}")));
+    assert!(
+        !h.fake.fetched("voice_teams_transcript"),
+        "IronTeams' own transcript was asked for"
+    );
+    let lines = attachment_lines(&h);
+    assert!(lines.iter().all(|l| l["outcome"] == "transcribed"));
+    assert!(
+        h.log()
+            .iter()
+            .filter(|l| l.get("tool").is_some())
+            .all(|l| l["tool"] == "transcribe_voice" && l["decision"] == "allowed")
+    );
+    let log = h.log_text();
+    for no in [WHISPER_SAID, WHISPER_UNSURE, VOICE_NONE] {
+        assert!(!log.contains(no), "the log holds {no:?}");
+    }
+}
+
+#[tokio::test]
+async fn transcribe_voice_with_elevenlabs_chosen_gets_the_elevenlabs_label() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let mut cloud = stored(VOICE_NONE, Status::Done);
+    cloud.engine = stt::db::ENGINE_ELEVENLABS.into();
+    *h.fake.transcription.lock().unwrap() = Some(Transcription::Done(cloud));
+    assert_eq!(
+        transcribe_text(&h.server(), ALLOWED, 4).await.unwrap(),
+        // No `[unsure: …]` marks: ElevenLabs has no Whisper confidence.
+        format!(
+            "{}\n{VOICE_ELEVENLABS_LABEL}\n{WHISPER_SAID} {WHISPER_UNSURE}",
+            voice_header(4)
+        )
+    );
+}
+
+#[tokio::test]
+async fn transcribe_voice_without_an_engine_set_up_says_what_to_set_up() {
+    for n in [
+        transcribe::NotReady::Whisper,
+        transcribe::NotReady::ElevenLabsKey,
+    ] {
+        let h = harness();
+        share(&h, ALLOWED, Level::Read, true);
+        *h.fake.transcription.lock().unwrap() = Some(Transcription::NotReady(n));
+        let err = transcribe(&h.server(), ALLOWED, 4).await.unwrap_err();
+        assert_eq!(err, transcribe_not_ready(n));
+        assert!(err.contains(n.what()), "{err}");
+        assert_eq!(attachment_lines(&h)[0]["outcome"], "not_ready");
+    }
+    assert_eq!(
+        transcribe_not_ready(transcribe::NotReady::Whisper),
+        "Speech to text is not set up in IronTeams, so this voice message cannot be transcribed. Ask the user to set up Whisper (Download in Settings › Speech to text) in IronTeams."
+    );
+}
+
+#[tokio::test]
+async fn a_failed_transcription_is_a_fixed_text() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    *h.fake.transcription.lock().unwrap() =
+        Some(Transcription::Failed(transcribe::JobError::Failed.text()));
+    assert_eq!(
+        transcribe(&h.server(), ALLOWED, 4).await.unwrap_err(),
+        "Transcription failed."
+    );
+    assert_eq!(attachment_lines(&h)[0]["outcome"], "failed");
+}
+
+#[tokio::test]
+async fn transcribe_voice_needs_the_attachments_switch_and_a_level() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, false);
+    h.allow(CHANNEL, Level::Read);
+    let s = h.server();
+    for id in [ALLOWED, BLOCKED, CHANNEL] {
+        assert_eq!(transcribe(&s, id, 4).await.unwrap_err(), REFUSAL, "{id}");
+    }
+    assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
+    assert!(attachment_lines(&h).is_empty());
+}
+
+#[tokio::test]
+async fn transcribe_voice_works_in_a_channel_and_a_thread_when_the_switch_is_on() {
+    let h = harness();
+    share(&h, CHANNEL, Level::Read, true);
+    let s = h.server();
+    let thread = thread_of(CHANNEL, ROOT);
+    for id in [CHANNEL, thread.as_str()] {
+        // Stored text is returned; with none the engine runs.
+        assert_eq!(
+            transcribe_text(&s, id, 1).await.unwrap(),
+            format!(
+                "{}\n{VOICE_WHISPER_LABEL}\n{WHISPER_SAID} [unsure: {WHISPER_UNSURE}]",
+                voice_header(1)
+            ),
+            "{id}"
+        );
+        assert!(
+            transcribe_text(&s, id, 4)
+                .await
+                .unwrap()
+                .contains(WHISPER_SAID),
+            "{id}"
+        );
+    }
+    assert!(ran(&h));
+    assert!(
+        h.fake.fetched(&format!("messages {thread} n=")),
+        "{:?}",
+        h.fake.calls()
+    );
+    let lines = attachment_lines(&h);
+    assert_eq!(lines.len(), 4);
+    for l in &lines {
+        assert_eq!(l["chat"], hash_id(CHANNEL));
+    }
+    // The switch off, in the same channel, refuses before anything runs.
+    let (writer, scope) = (h.writer.clone(), h.scope.clone());
+    writer
+        .update(|p| {
+            p.scope_entry(&scope)
+                .set_attachments(CHANNEL, false)
+                .unwrap();
+        })
+        .unwrap();
+    let before = h.fake.calls().len();
+    for id in [CHANNEL.to_string(), thread] {
+        assert_eq!(transcribe(&s, &id, 4).await.unwrap_err(), REFUSAL, "{id}");
+    }
+    assert_eq!(h.fake.calls().len(), before);
+}
+
+#[tokio::test]
+async fn a_switch_turned_off_while_the_engine_runs_returns_nothing() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let (writer, scope) = (h.writer.clone(), h.scope.clone());
+    *h.fake.during_transcribe.lock().unwrap() = Some(Box::new(move || {
+        writer
+            .update(|p| {
+                p.scope_entry(&scope)
+                    .set_attachments(ALLOWED, false)
+                    .unwrap();
+            })
+            .unwrap();
+    }));
+    let err = transcribe(&h.server(), ALLOWED, 4).await.unwrap_err();
+    assert_eq!(err, REFUSAL);
+    assert!(ran(&h), "the engine ran");
+    assert!(!err.contains(WHISPER_SAID));
+    assert_eq!(attachment_lines(&h)[0]["outcome"], "refused");
 }

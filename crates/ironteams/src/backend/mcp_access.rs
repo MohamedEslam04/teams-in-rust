@@ -340,12 +340,13 @@ impl Engine {
             }
             // A chat and a channel have the switch (a thread's is its channel's); turning it off
             // is always fine.
-            McpAccessCmd::SetAttachments(id, true) => match Resource::from_conversation_id(&id) {
-                Ok(Resource::Chat(key) | Resource::Channel(key)) => {
-                    self.mcp_request(Change::Attachments(key, true))
+            McpAccessCmd::SetAttachments(id, true) => {
+                if let Ok(Resource::Chat(key) | Resource::Channel(key)) =
+                    Resource::from_conversation_id(&id)
+                {
+                    self.mcp_request(Change::Attachments(key, true));
                 }
-                _ => {}
-            },
+            }
             McpAccessCmd::SetAttachments(id, false) => {
                 if let Ok(key) = mcp::canonical_key(&id) {
                     self.mcp_request(Change::Attachments(key, false));
@@ -1583,7 +1584,10 @@ mod tests {
         assert!(!attachments_of(&e, CHANNEL), "off by default");
         assert!(!ai_store(&w).get_target_attachments());
         attach(&e, &thread, true);
-        assert!(attachments_of(&e, CHANNEL), "a thread sets its channel's switch");
+        assert!(
+            attachments_of(&e, CHANNEL),
+            "a thread sets its channel's switch"
+        );
         assert!(ai_store(&w).get_target_attachments());
         assert!(ai_store(&w).get_rows().row_data(0).unwrap().attachments);
         // The server decides it from the file.

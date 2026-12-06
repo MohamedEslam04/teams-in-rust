@@ -22,15 +22,22 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 session = { version = "0.0.0", path = "../session", optional = true }
 sha2 = "0.10.9"
-# The transcripts file, read-only. `db` only: the MCP server never builds the resampler or the
-# speed-test clip, and never depends on `store` (scripts/check-stt-layers.sh).
-stt = { version = "0.0.0", path = "../stt", default-features = false, features = ["db"], optional = true }
+# The transcripts file (`read_attachment` reads it, `transcribe_voice` writes it) and the thread
+# count of a Whisper job. Never `store` (scripts/check-stt-layers.sh).
+stt = { version = "0.0.0", path = "../stt", optional = true }
 teams-proto = { version = "0.0.0", path = "../teams-proto" }
+# `transcribe_voice`: the engine of the user's Settings (Whisper or ElevenLabs), the same dispatch
+# as the desktop app's Transcribe button. It never depends on `store` either.
+transcribe = { version = "0.0.0", path = "../transcribe", optional = true }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"], optional = true }
 tracing = "0.1.44"
 
 [dev-dependencies]
+# The engine choice in `general.json`, written by `transcribe_voice`'s tests.
+appearance = { version = "0.0.0", path = "../appearance" }
 tempfile = "3.27.0"
+# The ElevenLabs loopback server and its fixtures.
+transcribe = { version = "0.0.0", path = "../transcribe", features = ["testing"] }
 
 [features]
 # The rmcp server, the gateway and the access log. Off by default: the desktop app uses only the
@@ -46,4 +53,5 @@ server = [
     "dep:session",
     "dep:stt",
     "dep:tokio",
+    "dep:transcribe",
 ]

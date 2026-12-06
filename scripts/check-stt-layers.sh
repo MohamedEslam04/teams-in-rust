@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # Keeps the speech-to-text crate at the bottom of the layers (docs/designs/speech-to-text.md,
 # slice 3): `stt` never knows about Teams, the store, the session, the voice crate, the desktop
-# app or the UI, and the MCP server (crates/mcp) never depends on `store`, so it reads
+# app or the UI, and the MCP server (crates/mcp) never depends on `store`, so it reads and writes
 # transcripts through `stt` only. `architecture_tests.rs` scans source text inside `ironteams`
-# and cannot see manifests, so this reads the dependency tables of the two Cargo.toml files.
+# and cannot see manifests, so this reads the dependency tables of the Cargo.toml files.
+#
+# The MCP server may run a speech-to-text engine (`transcribe_voice`), so it depends on
+# `transcribe`, which takes `stt` with its `engine` feature (the helper runner, the resampler).
+# That is allowed on purpose: the engines are what the user chose in Settings, and the rule that
+# matters stays true one level down: `transcribe` itself never depends on `store`, the desktop app
+# or the UI, so the server still never reaches the store.
 #
 # Run from anywhere: bash scripts/check-stt-layers.sh. Exits 1 and names each offence.
 set -euo pipefail
@@ -60,6 +66,7 @@ check() {
 
 check crates/stt/Cargo.toml stt teams-proto store session voice ironteams slint
 check crates/mcp/Cargo.toml mcp store
+check crates/transcribe/Cargo.toml transcribe store ironteams slint
 
 if [ "$fail" -ne 0 ]; then
     echo "check-stt-layers: FAILED"

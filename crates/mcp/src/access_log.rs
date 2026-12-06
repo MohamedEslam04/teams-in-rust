@@ -14,14 +14,16 @@ pub const AUDIT_FILE: &str = "mcp-audit.jsonl";
 /// apart in a person's log, too short to be a stable identifier elsewhere).
 const HASH_CHARS: usize = 12;
 
-/// The tools that return the content of conversations (an image of a chat message too). A refused
-/// call, a draft, and the calendar and people tools are not "reads" of a conversation.
-const READ_TOOLS: [&str; 5] = [
+/// The tools that return the content of conversations (an image or a voice message's transcript of
+/// a chat message too). A refused call, a draft, and the calendar and people tools are not "reads"
+/// of a conversation.
+const READ_TOOLS: [&str; 6] = [
     "list_chats",
     "read_chat",
     "catch_up",
     "search_messages",
     "read_attachment",
+    "transcribe_voice",
 ];
 
 /// The truncated SHA-256 of a conversation key, as lowercase hex.
@@ -146,13 +148,14 @@ mod tests {
     }
 
     #[test]
-    fn all_five_reading_tools_count() {
+    fn every_reading_tool_counts() {
         for tool in [
             "list_chats",
             "read_chat",
             "catch_up",
             "search_messages",
             "read_attachment",
+            "transcribe_voice",
         ] {
             let dir = log(&[&access("2026-11-28T10:00:00.000Z", tool, "allowed", &["h"])]);
             assert_eq!(last_reads(dir.path()).len(), 1, "{tool}");

@@ -6,8 +6,9 @@
 //! network, and it never depends on `store` or the GUI.
 //!
 //! With the `server` feature it also holds the MCP server: the [`gateway`] (the only owner of the
-//! Teams client, which hands out the permits every fetch needs), the tools in [`server`], and the
-//! access log.
+//! Teams client, which hands out the permits every fetch needs), the tools in [`server`], the
+//! access log, and `transcribe_voice`'s job (the speech-to-text engine of the user's Settings,
+//! through the `transcribe` crate).
 
 mod access_log;
 mod connect;
@@ -23,6 +24,8 @@ pub mod gateway;
 pub mod server;
 #[cfg(all(test, feature = "server"))]
 mod testing;
+#[cfg(feature = "server")]
+mod transcriber;
 
 pub use access_log::{AUDIT_FILE, hash_id, last_reads};
 pub use connect::{
