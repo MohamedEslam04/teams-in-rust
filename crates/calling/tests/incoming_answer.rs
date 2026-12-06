@@ -294,6 +294,48 @@ fn the_attach_answer_names_the_conversation_controller() {
     assert_eq!(plain.links.get(CONVERSATION_CONTROLLER), None);
 }
 
+/// The attach joins the call's conversation, and its answer lists who is already in the call:
+/// the `rosterUpdate` callbacks that follow only name who changes (live 2026-12-06: a group call
+/// answered after the others had joined showed only us, the caller 6.5 minutes in).
+#[test]
+fn the_attach_answer_carries_who_is_already_in_the_call() {
+    let people = json!({
+        "8:orgid:caller": {"version": 4, "state": "active", "details": {"displayName": "Caller"}},
+        "8:orgid:third": {"version": 2, "state": "active", "details": {"displayName": "Third"}},
+    });
+    let a = parse_attach(&json!({
+        "callInvitation": {"links": {"acceptance": "https://a"}},
+        "additionalActionResponses": [{"output": {
+            "conversationController": "https://cc.example/conv/1",
+            "roster": {"type": "Delta", "sequenceNumber": 7, "participants": people.clone()},
+        }}],
+    }))
+    .unwrap();
+    let roster = a.roster.expect("the attach answer's roster");
+    assert_eq!(roster["participants"], people);
+    assert_eq!(roster["sequenceNumber"], 7);
+
+    // Nested as a conversation answer may nest it.
+    let nested = parse_attach(&json!({
+        "callInvitation": {"links": {}},
+        "additionalActionResponses": [{"output": {"conversationResponse": {
+            "roster": {"participants": people.clone()},
+        }}}],
+    }))
+    .unwrap();
+    assert_eq!(nested.roster.unwrap()["participants"], people);
+
+    // No join action answered, or no roster in it: none.
+    let bare = parse_attach(&json!({"callInvitation": {"links": {}}})).unwrap();
+    assert_eq!(bare.roster, None);
+    let without = parse_attach(&json!({
+        "callInvitation": {"links": {}},
+        "additionalActionResponses": [{"output": {"conversationController": "https://c"}}],
+    }))
+    .unwrap();
+    assert_eq!(without.roster, None);
+}
+
 #[test]
 fn an_answer_may_come_inline_with_the_acknowledgement() {
     let body = json!({"callAcceptanceAcknowledgement": {

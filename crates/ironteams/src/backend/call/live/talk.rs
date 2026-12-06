@@ -189,3 +189,32 @@ pub(super) fn people(
         })
         .collect()
 }
+
+/// `people`, with our own tile first when a group call's or meeting's roster does not list us
+/// yet: our tile (and the camera's self-view, drawn in it) shows from the start, not once the
+/// service's roster names us (live 2026-12-06: an answered group call showed no tile of ours
+/// until its first roster update, 7 s in, after media had connected). The roster's entry takes
+/// over as soon as it comes. A 1:1 call's window is left as it was.
+pub(super) fn with_self(
+    mut people: Vec<Person>,
+    me: &str,
+    my_name: &str,
+    meeting: bool,
+) -> Vec<Person> {
+    if meeting && !people.iter().any(|p| p.me) {
+        people.insert(
+            0,
+            Person {
+                mri: me.to_owned(),
+                name: if my_name.is_empty() {
+                    "Unknown".into()
+                } else {
+                    my_name.to_owned()
+                },
+                me: true,
+                ..Person::default()
+            },
+        );
+    }
+    people
+}

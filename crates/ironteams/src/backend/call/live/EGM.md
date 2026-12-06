@@ -38,6 +38,7 @@ Files:
 - `[audio.rs:Audio::start]` pub(super) fn(&mut self, mic: Option<&str>, speaker: Option<&str>) -> anyhow::Result<()>
 - `[audio.rs:apply_saved_volume]` pub(super) fn(); reads Settings `devices.speaker_volume` and calls `calling::audio::set_output_volume`
 - `[talk.rs:people]` pub(super) fn people(roster, me, own_tenant: Option<&str>, standing: &HashMap<String,Standing>, talk: &Talk, video: &RemoteVideo) -> Vec<Person>; builds UI person list (speaking, muted, hand, lobby, role, video slot, outsider class)
+- `[talk.rs:with_self]` pub(super) fn(people: Vec<Person>, me, my_name, meeting: bool) -> Vec<Person>; in a group call or meeting, puts our own tile first while the roster does not list us
 - `[audio.rs:Audio::play_into]` pub(super) fn(&mut self, Playback)
 - `[audio.rs:Audio::stop]` pub(super) fn(&mut self)
 - `[audio.rs:outgoing]` pub(super) fn(OpusPacket, muted, held) -> Option<OpusPacket>
@@ -74,6 +75,8 @@ Files:
 - `[join.rs:run_meeting]` pub(super) async fn(Arc<Hub>, JoinTarget, JoinOptions, EventSink, UnboundedReceiver<Control>)
 - `[join.rs:join_meeting]` pub(super) async fn(hub, target, opts, with_video) -> anyhow::Result<Joined>
 - `[join.rs:adopt]` pub fn(hub, CallSession, Links, MediaSession, MediaEvents, JoinOptions, EventSink) -> Box<dyn CallHandle>
+- `[join.rs:adopted_roster]` pub(super) fn(snapshot: Option<&Value>, early: &[Value]) -> Roster; an answered call's starting roster: `Participating::roster` (the attach answer's snapshot), then the early deltas
+- `[run.rs:Call::run first pass]` the first loop pass counts as a roster change: the starting roster is shown and subscribed at once
 - `[dump.rs:dump_answer]` pub(crate) fn(name:&str, text:&str); writes to IRONTEAMS_CALL_DUMP dir
 
 ## Invariants

@@ -581,6 +581,13 @@ pub struct Attached {
     pub offer: Option<SdpBlob>,
     /// The offer's `mediaLegId`, which our answer names too.
     pub media_leg_id: Option<String>,
+    /// The roster snapshot of the conversation the attach joined
+    /// (`additionalActionResponses[].output.roster`): everyone already in the call. The
+    /// `rosterUpdate` callbacks that follow only name who changes, so without it a group call
+    /// answered late showed only us, and the others as they changed something (live 2026-12-06:
+    /// the caller appeared 6.5 minutes in). rusty-teams (MIT, `signaling.rs` `attached_from`)
+    /// reads the same conversation answer. UNVERIFIED live for a ring.
+    pub roster: Option<Value>,
 }
 
 /// The link name [`parse_attach`] files the call's conversation controller under.
@@ -637,6 +644,12 @@ pub fn parse_attach(body: &Value) -> Result<Attached> {
             blob,
         }),
         media_leg_id: text("/mediaLegId"),
+        roster: body["additionalActionResponses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find_map(|r| super::roster::roster_snapshot(&r["output"]))
+            .cloned(),
     })
 }
 

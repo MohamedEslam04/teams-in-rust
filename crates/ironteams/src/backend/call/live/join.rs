@@ -268,14 +268,13 @@ pub fn adopt(
             .unwrap_or_default()
             .to_owned();
         let meeting = group.is_some();
-        let group = group.unwrap_or_default();
-        let mut roster = Roster::default();
-        for delta in &early {
-            roster.apply(delta);
-        }
+        let mut group = group.unwrap_or_default();
+        let snapshot = group.roster.take();
+        let roster = adopted_roster(snapshot.as_ref(), &early);
         tracing::info!(
             meeting,
             declared = ?group.declared,
+            snapshot = snapshot.is_some(),
             early_roster_updates = early.len(),
             people = roster.participants().len(),
             "answered call adopted"
@@ -300,7 +299,7 @@ pub fn adopt(
             transferring: None,
             link: Link::Connected,
             share: Share::default(),
-            bots: Bots::new(group.thread, meeting),
+            bots: adopted_bots(group.thread, meeting, snapshot.as_ref()),
             camera: Camera::default(),
             video: RemoteVideo::default(),
             control: RemoteControl::default(),
@@ -348,6 +347,37 @@ pub fn adopt(
         }
     });
     Box::new(LiveHandle(tx))
+}
+
+/// The roster an answered call starts with: the attach answer's snapshot (everyone already in
+/// the call), then the roster updates that came while the ring was being answered. Updates only
+/// name who changes, so without the snapshot a group call showed only us until the others
+/// changed something (live 2026-12-06: the caller showed 6.5 minutes in).
+pub(super) fn adopted_roster(
+    snapshot: Option<&serde_json::Value>,
+    early: &[serde_json::Value],
+) -> Roster {
+    let mut roster = Roster::default();
+    if let Some(s) = snapshot {
+        roster.apply_snapshot(s);
+    }
+    for delta in early {
+        roster.apply(delta);
+    }
+    roster
+}
+
+/// An answered call's bots, seeded from its roster snapshot as a meeting join's are.
+fn adopted_bots(
+    thread: Option<String>,
+    meeting: bool,
+    snapshot: Option<&serde_json::Value>,
+) -> Bots {
+    let mut bots = Bots::new(thread, meeting);
+    if let Some(s) = snapshot {
+        bots.roster(s);
+    }
+    bots
 }
 
 /// The first `{contentType, blob}` object anywhere in `v` (a join answer may carry the media

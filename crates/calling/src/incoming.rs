@@ -317,6 +317,9 @@ pub struct Answered {
     /// The offer we answered (decoded SDP), when we answered one: it names the media server's
     /// stream ids, which the gallery and sharing subscriptions need.
     pub offer: Option<String>,
+    /// Who is already in the call: the roster snapshot the attach answer carried
+    /// ([`Attached::roster`]), when it carried one.
+    pub roster: Option<serde_json::Value>,
 }
 
 /// Answers `inv` with audio on `media`: attach (when forked), report ringing, then either answer
@@ -417,6 +420,7 @@ async fn drive(
     let mut a = Answering::new(inv, no_offer);
     let mut rang = false;
     let mut our_offer: Option<String> = None;
+    let mut roster: Option<serde_json::Value> = None;
     let mut deadline = None;
     loop {
         match a.step().clone() {
@@ -451,7 +455,7 @@ async fn drive(
                 step(
                     observe,
                     &format!(
-                        "attached: offer {}, links [{}]",
+                        "attached: offer {}, links [{}], roster {}",
                         if attached.offer.is_some() {
                             "present"
                         } else {
@@ -463,9 +467,13 @@ async fn drive(
                             .keys()
                             .cloned()
                             .collect::<Vec<_>>()
-                            .join(", ")
+                            .join(", "),
+                        roster_size(attached.roster.as_ref()),
                     ),
                 );
+                if attached.roster.is_some() {
+                    roster = attached.roster.clone();
+                }
                 a.on_attached(attached);
                 if let Some(leg) = a.media_leg_id() {
                     s.media_leg_id = leg.to_owned();
@@ -592,10 +600,22 @@ async fn drive(
                     links: a.into_links(),
                     declared,
                     offer: answered_offer,
+                    roster,
                 });
             }
             Step::Failed(why) => return Err(Error::Protocol(why)),
         }
+    }
+}
+
+/// How many people a roster snapshot lists, for the log ("missing" without one; counts only).
+fn roster_size(snapshot: Option<&serde_json::Value>) -> String {
+    match snapshot {
+        Some(r) => format!(
+            "{} people",
+            r["participants"].as_object().map_or(0, |m| m.len())
+        ),
+        None => "missing".into(),
     }
 }
 

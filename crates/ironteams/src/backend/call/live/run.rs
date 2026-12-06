@@ -85,8 +85,15 @@ impl Call {
         // (`RemoteVideo::check_fallback`).
         let mut video_check = tokio::time::interval(std::time::Duration::from_secs(1));
         video_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // The roster the call starts with (a meeting join's snapshot; an answered call's, with
+        // the updates that came while it was answered) is shown at once, and its people's
+        // cameras subscribed: not only after the first change, which may come long after (live
+        // 2026-12-06: an answered group call showed nobody until media had connected). The
+        // first pass ends at once (`video_check`'s first tick is immediate); a pass cut short
+        // (`continue`) leaves it for the next.
+        let mut first_pass = true;
         let ended: Option<Ending> = loop {
-            let mut roster_changed = false;
+            let mut roster_changed = first_pass;
             let mut standing_changed = false;
             // The window shows other people, or the same ones at other sizes (it sends a
             // settled view, already coalesced: `view_plan::ViewSend`).
@@ -154,7 +161,7 @@ impl Call {
                 heard = speakers_rx.changed(), if speakers_open => match heard {
                     Ok(()) => {
                         let sources = speakers_rx.borrow_and_update().clone();
-                        roster_changed = talk.heard(&self.roster, &sources);
+                        roster_changed |= talk.heard(&self.roster, &sources);
                     }
                     Err(_) => speakers_open = false,
                 },
@@ -340,8 +347,9 @@ impl Call {
                         }
                         CallEvent::RosterUpdate(delta) => {
                             let before = self.roster.clone();
-                            roster_changed = self.roster.apply(&delta);
-                            if roster_changed {
+                            let changed = self.roster.apply(&delta);
+                            roster_changed |= changed;
+                            if changed {
                                 talk::log_hold(&before, &self.roster, &delta);
                                 if let Some(d) = calling::diag::roster_delta(&before, &self.roster) {
                                     tracing::info!("roster: {d}");
@@ -366,8 +374,9 @@ impl Call {
                         CallEvent::ConversationUpdate(body) => {
                             if let Some(snapshot) = roster_snapshot(&body) {
                                 let before = self.roster.clone();
-                                roster_changed = self.roster.apply_snapshot(snapshot);
-                                if roster_changed {
+                                let changed = self.roster.apply_snapshot(snapshot);
+                                roster_changed |= changed;
+                                if changed {
                                     talk::log_hold(&before, &self.roster, snapshot);
                                     if let Some(d) = calling::diag::roster_delta(&before, &self.roster) {
                                         tracing::info!("roster: {d}");
@@ -466,13 +475,18 @@ impl Call {
                 }
             }
             if standing_changed && !roster_changed {
-                sink.send(Event::Roster(people(
-                    &self.roster,
+                sink.send(Event::Roster(with_self(
+                    people(
+                        &self.roster,
+                        &me,
+                        own_tenant.as_deref(),
+                        &standing,
+                        &talk,
+                        &self.video,
+                    ),
                     &me,
-                    own_tenant.as_deref(),
-                    &standing,
-                    &talk,
-                    &self.video,
+                    &self.s.me.display_name,
+                    self.meeting,
                 )));
             }
             // Our own share changes who the stage may show (never our own screen).
@@ -483,13 +497,18 @@ impl Call {
                 let spoke = |m: &str| talk.last.get(m).copied().unwrap_or(0);
                 self.video
                     .reselect(&self.ngc, &self.s, &self.links, &self.roster, spoke, &sink);
-                sink.send(Event::Roster(people(
-                    &self.roster,
+                sink.send(Event::Roster(with_self(
+                    people(
+                        &self.roster,
+                        &me,
+                        own_tenant.as_deref(),
+                        &standing,
+                        &talk,
+                        &self.video,
+                    ),
                     &me,
-                    own_tenant.as_deref(),
-                    &standing,
-                    &talk,
-                    &self.video,
+                    &self.s.me.display_name,
+                    self.meeting,
                 )));
             }
             if roster_changed || own_share_changed {
@@ -519,13 +538,18 @@ impl Call {
                     }
                     sink.send(Event::Presenter(name));
                 }
-                sink.send(Event::Roster(people(
-                    &self.roster,
+                sink.send(Event::Roster(with_self(
+                    people(
+                        &self.roster,
+                        &me,
+                        own_tenant.as_deref(),
+                        &standing,
+                        &talk,
+                        &self.video,
+                    ),
                     &me,
-                    own_tenant.as_deref(),
-                    &standing,
-                    &talk,
-                    &self.video,
+                    &self.s.me.display_name,
+                    self.meeting,
                 )));
                 let unknown: Vec<String> = self
                     .roster
@@ -567,6 +591,7 @@ impl Call {
                     }
                 }
             }
+            first_pass = false;
             let can_share = self.link == Link::Connected
                 && share::available(&self.media, &self.links, self.declared_lines()).await;
             if let Some((available, sharing)) = self.share.changed(can_share) {
