@@ -448,8 +448,22 @@ fn a_blocked_chat_has_no_attachments_switch() {
 }
 
 #[test]
-fn a_channel_has_no_attachments_switch_in_this_version() {
+fn a_channel_above_blocked_has_the_attachments_switch_off_by_default() {
     let h = open_channel("read");
+    let log = wire(&h.app);
+    click(&chips(&h.app)[0]);
+    assert!(!menu_items(&h.app).is_empty(), "the popover is open");
+    let sw = control(&h.app, ATTACH);
+    assert_eq!(sw.accessible_role(), Some(AccessibleRole::Switch));
+    assert_eq!(sw.accessible_description().as_deref(), Some(ATTACH_WARNING));
+    assert_eq!(sw.accessible_checked(), Some(false), "off by default");
+    click(&sw);
+    assert_eq!(*log.borrow(), [format!("set-attachments {GENERAL} | on")]);
+}
+
+#[test]
+fn a_blocked_channel_has_no_attachments_switch() {
+    let h = open_channel("blocked");
     click(&chips(&h.app)[0]);
     assert!(!menu_items(&h.app).is_empty(), "the popover is open");
     assert!(attach_switches(&h.app, ATTACH).is_empty());
@@ -597,7 +611,7 @@ fn the_overview_lists_what_the_ai_can_see_with_a_counter_and_blocks_one_click() 
 }
 
 #[test]
-fn each_chat_row_of_the_overview_has_its_attachments_switch_and_channels_none() {
+fn each_row_of_the_overview_has_its_attachments_switch_channels_too() {
     let h = open_chat("read");
     let log = wire(&h.app);
     let mut shared = row(STANDUP, "Morning Standup", "read", "");
@@ -616,21 +630,24 @@ fn each_chat_row_of_the_overview_has_its_attachments_switch_and_channels_none() 
     assert!(has_text(
         &h.app,
         &format!(
-            "A chat's switch lets AI open its images, files and voice messages. {ATTACH_WARNING}"
+            "A row's switch lets AI open that chat's or channel's images, files and voice messages. {ATTACH_WARNING}"
         )
     ));
     let backend = control(&h.app, &format!("{ATTACH}: Backend Team"));
     let standup = control(&h.app, &format!("{ATTACH}: Morning Standup"));
     assert_eq!(backend.accessible_checked(), Some(false));
     assert_eq!(standup.accessible_checked(), Some(true));
-    assert!(attach_switches(&h.app, &format!("{ATTACH}: Contoso › General")).is_empty());
+    let general = control(&h.app, &format!("{ATTACH}: Contoso › General"));
+    assert_eq!(general.accessible_checked(), Some(false));
     click(&backend);
     click(&standup);
+    click(&general);
     assert_eq!(
         *log.borrow(),
         [
             format!("set-attachments {BACKEND} | on"),
-            format!("set-attachments {STANDUP} | off")
+            format!("set-attachments {STANDUP} | off"),
+            format!("set-attachments {GENERAL} | on")
         ]
     );
 }
