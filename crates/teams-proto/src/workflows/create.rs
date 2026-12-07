@@ -363,7 +363,9 @@ pub struct NewFlow<'a> {
 /// True for an action that posts a card: `inputs.host.operationId` (or `inputs.operationId`) is
 /// `PostCardToConversation`.
 fn is_post_card(action: &Map<String, Value>) -> bool {
-    let inputs = &action["inputs"];
+    let Some(inputs) = action.get("inputs") else {
+        return false;
+    };
     inputs["host"]["operationId"]
         .as_str()
         .or_else(|| inputs["operationId"].as_str())
