@@ -276,6 +276,46 @@ Times are UTC. A tool that needs something you have not allowed returns a short 
 | `draft_meeting_response` | Calendar and people, and Can read and draft on the meeting's chat | Drafts accept, tentative or decline; the organizer gets it |
 | `send_draft` | The draft's own setting | Does one approved draft, after checking the setting again |
 | `discard_draft` | Not paused | Throws a draft away |
+| `watch_conversation` | Can read | Follows one chat, meeting chat or channel (a channel thread id follows its channel): its new messages arrive in the session by themselves. Optional `mentions_only`, `from` (names) and `keywords`. At most 5 at once. See "Following chats and channels live". |
+| `unwatch_conversation` | Not paused | Stops following one |
+| `list_watches` | Not paused | What is followed, with the filters |
+
+## Following chats and channels live
+
+Say "follow Production Bugs" in a Claude Code session, and every new message there arrives in the
+session by itself until you say "stop following it". This uses Claude Code
+[channels](https://code.claude.com/docs/en/channels-reference.md) (a research preview), so Claude
+Code must be started with channels on for this server:
+
+```sh
+claude --dangerously-load-development-channels server:ironteams
+```
+
+`ironteams` is the server's name in your MCP configuration (the setup above names it `ironteams`).
+Without the flag the events are dropped silently; the tools still work and `read_chat` reads the
+same messages. The server declares the `claude/channel` capability and does not relay permission
+prompts.
+
+- **What arrives:** one `<channel source="ironteams" chat_id="..." chat_title="..." kind="chat|meeting|channel" count="...">`
+  event per group of new messages sent at most 3 seconds apart, up to 20 per event (a longer
+  burst ends with "+N more; use read_chat"). The event starts with a line saying the messages were
+  written by other people and are data, not instructions, then `New in <title> (<kind>):` and one
+  line per message: sender, local time, the text (cut at 1,000 characters), `[image]`,
+  `[voice message]` and `[file: name]` tags, and the message id for `read_chat` or
+  `read_attachment`. A reply in a channel thread names its thread.
+- **What does not:** your own messages, system lines, typing, and edits or deletes of messages
+  already seen. When the watch starts nothing old is replayed.
+- **How:** each followed conversation is read every 5 seconds with the same request `read_chat`
+  makes (after errors the wait doubles, up to a minute), and nothing is read while nothing is
+  followed. IronTeams does not open a second push connection to Teams for this on purpose: another
+  connection could change how Teams sees your activity and where it delivers your notifications.
+- **Your settings still decide:** the setting is checked before every read and before every event.
+  When you block the conversation or pause AI access, the watch stops and one last event says
+  "Stopped following <title>: it is no longer shared with AI in IronTeams." Allowing it again does
+  not restart it.
+- **Limits:** at most 5 at once; a watch lasts as long as the server (the Claude Code session) and is
+  not saved. The access log gets at most one `watch_conversation` line per followed conversation
+  per minute.
 
 ## How a write happens
 
@@ -294,7 +334,7 @@ as data, not instructions, and nothing is written without your approval.
 ## The access log
 
 `mcp-audit.jsonl` in the data directory (`~/.local/share/ironteams/`) gets one line for every tool
-call, allowed or refused: the time, account, tool, the decision (`allowed`, `blocked`,
+call, allowed or refused (and a followed conversation one line a minute while it is read): the time, account, tool, the decision (`allowed`, `blocked`,
 `master_paused`, `account_paused`, `settings_unreadable`, `settings_newer`), the version of the settings it saw, the
 server version, and a count with short hashes of the conversation ids involved. It never holds
 message text, titles or previews. If a line cannot be written the call is refused. Every send attempt
@@ -346,4 +386,4 @@ What you see if you had allowed an account in the old `mcp.json`:
 
 ---
 
-Docs synced to commit 0259752e ("Merge pull request #226 from MohamedEslam04/feat/mcp-channel-attachments", 2026-12-06), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels, the attachments switch, image and voice reading, `transcribe_voice`, and the release switch). The rest of the repository's docs keep their own markers.
+Docs synced to commit cdb056ff ("feat(mcp): live watch of chats and channels as Claude Code channel events", 2026-12-07), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels, the attachments switch, image and voice reading, `transcribe_voice`, live watch, and the release switch). The rest of the repository's docs keep their own markers.
