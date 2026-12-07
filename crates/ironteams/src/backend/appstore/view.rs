@@ -173,9 +173,71 @@ pub struct TasksData {
     pub can_add: bool,
 }
 
+/// A flow of the Workflows list, or the open one: the parts of "Webhook · 1 action · Modified
+/// March 12" kept apart, so the screen words and translates the line.
+#[derive(Clone, Default)]
+pub struct FlowRow {
+    pub id: String,
+    pub title: String,
+    /// `Webhook`, `Manual button`, `Scheduled`, `Unknown trigger` or the service's own name.
+    pub kind: String,
+    pub actions: i32,
+    /// The day it was last changed (`March 12`); empty when the answer does not say.
+    pub modified: String,
+    pub on: bool,
+    pub selected: bool,
+}
+
+/// A card of "Create a workflow".
+#[derive(Clone, Default)]
+pub struct FlowTemplateRow {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    /// The app builds it from a team and a channel: the card opens the create form. Otherwise
+    /// the card opens Power Automate in the browser.
+    pub native: bool,
+}
+
+/// "Create a workflow": the template cards and the create form.
+#[derive(Clone, Default)]
+pub struct FlowCreateData {
+    pub templates: Vec<FlowTemplateRow>,
+    /// `loading` while the templates are asked for, `failed` when they could not be, else empty.
+    pub templates_state: &'static str,
+    /// "Build from scratch" can open Power Automate (the environment is known).
+    pub scratch: bool,
+    /// The create form is open (instead of the list).
+    pub open: bool,
+    pub title: String,
+    pub description: String,
+    /// The name the box starts from; it changes only when the box should be filled again.
+    pub name: String,
+    /// Why the typed name cannot be saved; empty when it can.
+    pub name_error: String,
+    /// The team and the channel come from the channel the screen was opened from: shown, not
+    /// picked.
+    pub fixed: bool,
+    pub team: String,
+    pub channel: String,
+    pub team_id: String,
+    pub channel_id: String,
+    /// The pickers' choices (key: group id or channel id).
+    pub teams: Vec<Nav>,
+    pub channels: Vec<Nav>,
+    /// Why the team and channel cannot be saved; empty when they can.
+    pub pick_error: String,
+    pub saving: bool,
+    /// What a failed create came to, in plain words; empty otherwise.
+    pub error: String,
+    /// The button the error offers: `connection` (Open Power Automate, to connect Microsoft
+    /// Teams), `template` (Open in Power Automate) or none.
+    pub error_action: &'static str,
+}
+
 #[derive(Clone, Default)]
 pub struct FlowsData {
-    pub flows: Vec<Row>,
+    pub flows: Vec<FlowRow>,
     pub runs: Vec<Row>,
     pub environment: String,
     pub selected_name: String,
@@ -200,11 +262,14 @@ pub struct FlowsData {
     pub scope_name: String,
     /// The Details page of the selected flow is open (else the list is).
     pub details: bool,
-    /// The selected flow's kind, action count and when it was modified.
-    pub selected_info: String,
-    /// How the selected flow starts ("How to run this workflow"); empty when there is nothing to
-    /// say.
-    pub how_to_run: String,
+    /// The open flow (its kind, action count and when it was modified).
+    pub selected_flow: FlowRow,
+    /// How the open flow starts ("How to run this workflow"): `webhook`, `manual`, `schedule`,
+    /// or empty when there is nothing to say.
+    pub how_to_run: &'static str,
+    /// The open flow was just created: the page says its webhook is ready.
+    pub created: bool,
+    pub create: FlowCreateData,
     /// The selected flow can be opened in Power Automate (Edit).
     pub can_edit: bool,
     /// The selected flow's name is in an edit box, and why the typed name cannot be saved.

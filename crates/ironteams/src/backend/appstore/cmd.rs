@@ -102,6 +102,22 @@ pub enum AppsCmd {
     FlowRun(String),
     /// Asks to turn a flow on or off.
     FlowToggle(String),
+    /// A "Create a workflow" card (the template id): the create form for a template the app
+    /// builds, Power Automate in the browser for any other.
+    FlowCreate(String),
+    /// "Build from scratch": Power Automate's new flow page, in the browser.
+    FlowCreateScratch,
+    /// Back from the create form to the list.
+    FlowCreateBack,
+    /// The create form's Team picker (a group id) and Channel picker (a channel id).
+    FlowCreateTeam(String),
+    FlowCreateChannel(String),
+    /// A key typed in the create form's name box.
+    FlowCreateTyped,
+    /// Save in the create form, with the typed name.
+    FlowCreateSave(String),
+    /// The button a refused create offers (Power Automate, where it can be fixed).
+    FlowCreateHelp,
     // -- OneNote --
     NotesEnter,
     NotesNotebook(String),
@@ -220,6 +236,14 @@ impl AppsCmd {
             "flow-delete" => AppsCmd::FlowDelete(s()),
             "flow-run" => AppsCmd::FlowRun(s()),
             "flow-toggle" => AppsCmd::FlowToggle(s()),
+            "flow-create" => AppsCmd::FlowCreate(s()),
+            "flow-create-scratch" => AppsCmd::FlowCreateScratch,
+            "flow-create-back" => AppsCmd::FlowCreateBack,
+            "flow-create-team" => AppsCmd::FlowCreateTeam(s()),
+            "flow-create-channel" => AppsCmd::FlowCreateChannel(s()),
+            "flow-create-typed" => AppsCmd::FlowCreateTyped,
+            "flow-create-save" => AppsCmd::FlowCreateSave(s()),
+            "flow-create-help" => AppsCmd::FlowCreateHelp,
             "notes-enter" => AppsCmd::NotesEnter,
             "notes-notebook" => AppsCmd::NotesNotebook(s()),
             "notes-section" => AppsCmd::NotesSection(s()),
@@ -332,6 +356,18 @@ mod tests {
         assert_eq!(
             AppsCmd::parse("flow-rename-cancel", ""),
             Some(AppsCmd::FlowRenameCancel)
+        );
+        assert_eq!(
+            AppsCmd::parse("flow-create-save", "Alerts"),
+            Some(AppsCmd::FlowCreateSave("Alerts".into()))
+        );
+        assert_eq!(
+            AppsCmd::parse("flow-create-team", "g-1"),
+            Some(AppsCmd::FlowCreateTeam("g-1".into()))
+        );
+        assert_eq!(
+            AppsCmd::parse("flow-create-scratch", ""),
+            Some(AppsCmd::FlowCreateScratch)
         );
         assert_eq!(AppsCmd::parse("flows-select", "flow-5"), None);
         assert_eq!(AppsCmd::parse("shortcut", "x"), None);

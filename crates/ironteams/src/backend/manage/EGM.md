@@ -20,7 +20,8 @@ Files:
 - `[view.rs:TeamRowData]` pub struct {id,group,name,description,access,role,people:u32,channel_count,shown_count,shown,archived,expanded,owner,initials,color:u32,channels:Vec<ChannelRowData>}; Clone, Debug, PartialEq
 - `[mod.rs:Engine::hidden_ids]` pub(super) fn(&self) -> HashSet<String>; hidden teams/channels for the sidebar (the Teams view lists them under "N hidden channels" and "Hidden teams"); `manage_note_channel_shown(id, shown)` updates the page when the chat list's channel menu shows or hides a channel
 - `[view.rs:Page]` pub struct {entries:Vec<TeamEntry>, pinned:Vec<String>, filter:String, sort:String, query:String, expanded:HashSet<String>}; Debug, Clone (re-exported)
-- `[mod.rs:Engine::channel_flow_scope]` pub(crate) fn(&self, channel_id) -> Option<(String, String)>; the team's group id and `Team › Channel` of a channel of the list (None without a group id); the channel's Workflows use it
+- `[mod.rs:Engine::channel_flow_scope]` pub(crate) fn(&self, channel_id) -> Option<(String, String, String)>; the team's group id, the team's name and the channel's name of a channel of the list (None without a group id); the channel's Workflows use it
+- `[mod.rs:Engine::flow_teams]` pub(crate) fn(&self) -> Vec<(group id, team name, Vec<(channel id, channel name)>)>; teams and channels a new workflow can post to (Workflows' create form pickers)
 - `[mod.rs:Engine::pinned_ids]` pub(super) fn(&self) -> Vec<String>; pinned channel ids for the sidebar
 - `[view.rs:Page::default]` Default impl: filter 'all', sort 'az', empty query/entries/pinned/expanded
 - `[mod.rs:Engine::start_manage]` pub(super) fn(self: &Arc<Self>); spawns a tokio task that loads the list and pushes

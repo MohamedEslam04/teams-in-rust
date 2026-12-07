@@ -438,15 +438,39 @@ impl Engine {
         })
     }
 
-    /// The team's group id and `Team › Channel` of a channel of the list, for the channel's
-    /// Workflows (a flow names its channel by group id and channel id). `None` when the list does
-    /// not know the channel or its team has no group id.
-    pub(crate) fn channel_flow_scope(&self, channel_id: &str) -> Option<(String, String)> {
+    /// The team's group id, the team's name and the channel's name of a channel of the list, for
+    /// the channel's Workflows (a flow names its channel by group id and channel id). `None` when
+    /// the list does not know the channel or its team has no group id.
+    pub(crate) fn channel_flow_scope(&self, channel_id: &str) -> Option<(String, String, String)> {
         self.manage_state(|s| {
             s.page
                 .channel(channel_id)
                 .filter(|(t, _)| !t.group_id.is_empty())
-                .map(|(t, c)| (t.group_id.clone(), format!("{} › {}", t.name, c.name)))
+                .map(|(t, c)| (t.group_id.clone(), t.name.clone(), c.name.clone()))
+        })
+    }
+
+    /// The teams a new workflow can post to, for the Team and Channel pickers of Workflows'
+    /// create form: each team with a group id that is neither archived nor deleted, with its
+    /// channels that are neither archived nor deleted, as `(group id, team name, [(channel id,
+    /// channel name)])`. Teams without such a channel are left out.
+    pub(crate) fn flow_teams(&self) -> Vec<(String, String, Vec<(String, String)>)> {
+        self.manage_state(|s| {
+            s.page
+                .entries
+                .iter()
+                .filter(|t| !t.group_id.is_empty() && !t.is_archived && !t.is_deleted)
+                .map(|t| {
+                    let channels: Vec<(String, String)> = t
+                        .channels
+                        .iter()
+                        .filter(|c| !c.is_archived && !c.is_deleted)
+                        .map(|c| (c.id.clone(), c.name.clone()))
+                        .collect();
+                    (t.group_id.clone(), t.name.clone(), channels)
+                })
+                .filter(|(_, _, channels)| !channels.is_empty())
+                .collect()
         })
     }
 

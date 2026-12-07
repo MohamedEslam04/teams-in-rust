@@ -760,7 +760,12 @@ fn workflows_list_flows_and_a_flow_opens_on_its_details_page_to_run_or_switch_it
     let flows: Vec<(String, String)> = f
         .get_flows()
         .iter()
-        .map(|r| (r.title.to_string(), r.badge.to_string()))
+        .map(|r| {
+            (
+                r.title.to_string(),
+                if r.on { "On" } else { "Off" }.to_owned(),
+            )
+        })
         .collect();
     assert_eq!(flows.len(), 6);
     assert_eq!(flows[0].1, "On");
@@ -830,10 +835,8 @@ fn workflows_list_flows_and_a_flow_opens_on_its_details_page_to_run_or_switch_it
     a.click("Back to your workflows");
     a.click("Send my weekly status");
     assert!(f.get_can_run());
-    assert_eq!(
-        f.get_how_to_run(),
-        "This workflow starts when you select Run."
-    );
+    assert_eq!(f.get_how_to_run(), "manual");
+    assert!(a.has_label("This workflow starts when you select Run."));
     a.click("Run");
     assert_eq!(a.store().get_form_title(), "Run Send my weekly status?");
     a.click("Cancel");
@@ -937,13 +940,13 @@ fn a_webhook_flow_copies_its_link_without_showing_logging_or_keeping_it() {
     a.click("Workflows");
     let f = a.h.app.global::<FlowsStore>();
     // Its trigger reads as Webhook, whichever webhook kind the flow has.
-    let subtitles: Vec<String> = f
+    let kinds: Vec<(String, i32)> = f
         .get_flows()
         .iter()
-        .map(|r| r.subtitle.to_string())
+        .map(|r| (r.kind.to_string(), r.actions))
         .collect();
-    assert_eq!(subtitles[4], "Webhook · 1 action");
-    assert_eq!(subtitles[5], "Webhook · 1 action");
+    assert_eq!(kinds[4], ("Webhook".to_owned(), 1));
+    assert_eq!(kinds[5], ("Webhook".to_owned(), 1));
     // A flow that is not a webhook has no link, and the button is not drawn (not greyed out).
     a.click("Send my weekly status");
     assert!(!f.get_can_copy_link());
@@ -960,14 +963,11 @@ fn a_webhook_flow_copies_its_link_without_showing_logging_or_keeping_it() {
     );
     // Its Details page says how to run it.
     assert!(a.has_label("How to run this workflow"));
-    let how = f.get_how_to_run().to_string();
-    assert!(
-        how.contains("webhook link")
-            && how.contains("Only POST requests")
-            && how.contains("256 KB"),
-        "{how}"
-    );
-    assert!(f.get_selected_info().starts_with("Webhook · 1 action"));
+    assert_eq!(f.get_how_to_run(), "webhook");
+    let how = "This workflow starts when a card is sent to its webhook link. The request has to carry an Adaptive Card or a message card. Only POST requests are accepted, and a request can be 256 KB at most.";
+    assert!(a.has_label(how), "the screen words it");
+    let open = f.get_selected_flow();
+    assert_eq!((open.kind.as_str(), open.actions), ("Webhook", 1));
     a.click("Copy webhook link");
     assert_eq!(
         a.sent(),
@@ -1085,13 +1085,13 @@ fn rename_edits_the_name_in_place_and_a_refusal_brings_the_old_name_back() {
     assert_eq!(f.get_rename_error(), "Give the workflow a name.");
     assert!(a.has_label("Give the workflow a name."));
     assert!(a.sent().is_empty());
-    // A new name is sent as the display name only, and shows.
+    // A new name is sent (the whole flow with it), and shows.
     name_box().set_accessible_value("Send my Friday status");
     a.click("Save name");
     assert_eq!(
         a.sent(),
         [
-            "PATCH https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/flow-4?api-version=2016-11-01 (json: properties)"
+            "PATCH https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/flow-4 (whole flow)"
         ]
     );
     assert!(!f.get_renaming() && f.get_rename_error() == "");
@@ -1212,6 +1212,278 @@ fn a_channels_workflows_open_on_the_available_in_this_channel_tab_with_a_tab_for
     assert_eq!(titles().len(), 6);
     assert_eq!(f.get_scope_mode(), "");
     assert!(a.sent().is_empty(), "reading sends no change");
+}
+
+/// The demo team of [`demo_team_entry`] and a second one with two channels.
+fn two_demo_teams() -> Vec<teams_proto::teams::TeamEntry> {
+    let mut ops = demo_team_entry();
+    ops.id = "19:opsteam@thread.tacv2".into();
+    ops.group_id = "demo-group-2".into();
+    ops.name = "Ops".into();
+    let mut pager = ops.channels[0].clone();
+    pager.id = "19:pager@thread.tacv2".into();
+    pager.name = "Pager".into();
+    let mut general = ops.channels[0].clone();
+    general.id = "19:opsgeneral@thread.tacv2".into();
+    general.name = "General".into();
+    ops.channels = vec![general, pager];
+    vec![demo_team_entry(), ops]
+}
+
+impl AppsHarness {
+    /// The create form's name box.
+    fn create_name_box(&self) -> ElementHandle {
+        self.find("Workflow name")
+            .into_iter()
+            .find(|e| e.accessible_role() == Some(AccessibleRole::TextInput))
+            .expect("the name box")
+    }
+}
+
+#[test]
+fn create_a_workflow_lists_template_cards_and_the_ones_the_app_cannot_build_open_power_automate() {
+    use teams_proto::workflows::{WEBHOOK_TEMPLATE_ID, open_in_power_automate_url};
+    let a = AppsHarness::open();
+    a.click("Workflows");
+    let f = a.h.app.global::<FlowsStore>();
+    // Read with the flows: the templates the app builds first, then the others.
+    assert_eq!(f.get_templates_state(), "");
+    let cards: Vec<(String, bool)> = f
+        .get_templates()
+        .iter()
+        .map(|t| (t.id.to_string(), t.native))
+        .collect();
+    assert_eq!(
+        cards,
+        [
+            (WEBHOOK_TEMPLATE_ID.to_owned(), true),
+            ("demo-tpl-chat".to_owned(), true),
+            ("demo-tpl-mail".to_owned(), false),
+            ("demo-tpl-forms".to_owned(), false)
+        ]
+    );
+    assert!(a.has_label("Create a workflow"));
+    assert!(f.get_can_scratch() && a.has_label("Build from scratch"));
+    // A card the app cannot build says it leaves the app, and opens Power Automate.
+    let mail = a
+        .find("Post to a channel when an email arrives")
+        .into_iter()
+        .find(|e| e.accessible_role() == Some(AccessibleRole::Button))
+        .expect("the card");
+    assert_eq!(
+        mail.accessible_description().as_deref(),
+        Some("Opens in Power Automate")
+    );
+    mail.mock_single_click(PointerEventButton::Left);
+    assert!(!f.get_create_open());
+    a.click("Build from scratch");
+    assert_eq!(
+        a.h.engine.apps_opened(),
+        [
+            open_in_power_automate_url("demo-tpl-mail", "Default-demo"),
+            "https://make.powerautomate.com/environments/Default-demo/create".to_owned()
+        ]
+    );
+    assert!(a.sent().is_empty(), "nothing is created in the app");
+}
+
+#[test]
+fn templates_that_cannot_be_read_say_so_and_refresh_reads_them_again() {
+    let a = AppsHarness::open();
+    a.h.engine.apps_refuse_reads(true);
+    a.click("Workflows");
+    let f = a.h.app.global::<FlowsStore>();
+    assert_eq!(f.get_templates_state(), "failed");
+    assert_eq!(f.get_templates().row_count(), 0);
+    assert!(a.has_label("Templates could not be loaded. Select Refresh to try again."));
+    // Build from scratch still works; the flows are listed as before.
+    assert!(a.has_label("Build from scratch"));
+    assert_eq!(f.get_flows().row_count(), 6);
+    a.h.engine.apps_refuse_reads(false);
+    a.click("Refresh");
+    assert_eq!(f.get_templates_state(), "");
+    assert_eq!(f.get_templates().row_count(), 4);
+}
+
+#[test]
+fn from_a_channel_the_create_form_is_prefilled_and_save_opens_the_new_flow_ready_to_copy_its_link()
+{
+    let a = AppsHarness::open();
+    a.h.engine.manage_set_entries(vec![demo_team_entry()]);
+    let f = a.h.app.global::<FlowsStore>();
+    a.send("flows-channel", "19:demochannel@thread.tacv2");
+    a.click("Send webhook alerts to a channel");
+    // The form: the template, the name Teams would give it, and the channel's team and
+    // channel shown, not picked.
+    assert!(f.get_create_open() && f.get_create_fixed());
+    assert!(!f.get_details());
+    assert_eq!(f.get_create_title(), "Send webhook alerts to a channel");
+    assert_eq!(
+        a.create_name_box().accessible_value().as_deref(),
+        Some("Send webhook alerts to Alerts")
+    );
+    assert_eq!(
+        (
+            f.get_create_team().as_str(),
+            f.get_create_channel().as_str()
+        ),
+        ("Design", "Alerts")
+    );
+    assert!(!a.has_label("Pick a team") && !a.has_label("Pick a channel"));
+
+    // An empty name is not sent: a hint under the box.
+    a.create_name_box().set_accessible_value("   ");
+    a.click("Save");
+    assert_eq!(f.get_create_name_error(), "Give the workflow a name.");
+    assert!(a.has_label("Give the workflow a name."));
+    assert!(a.sent().is_empty());
+
+    // Save creates it and opens its Details page, which says the webhook is ready.
+    a.create_name_box().set_accessible_value("Build alerts");
+    a.click("Save");
+    assert_eq!(
+        a.sent(),
+        [format!(
+            "POST https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple/environments/Default-demo/flows (create from {})",
+            teams_proto::workflows::WEBHOOK_TEMPLATE_ID
+        )]
+    );
+    assert!(!f.get_create_open() && !f.get_create_saving());
+    assert!(f.get_details() && f.get_created());
+    assert_eq!(f.get_selected_name(), "Build alerts");
+    assert!(a.has_label("Your webhook is ready — copy the link"));
+    assert!(f.get_can_copy_link());
+    let open = f.get_selected_flow();
+    assert_eq!((open.kind.as_str(), open.on), ("Webhook", true));
+    assert_eq!(f.get_status(), "This flow has not run yet.");
+    // The list was read again: the new flow is under this channel.
+    assert_eq!(f.get_scope_mode(), "here");
+    let titles = || -> Vec<String> { f.get_flows().iter().map(|r| r.title.to_string()).collect() };
+    assert!(
+        titles().contains(&"Build alerts".to_owned()),
+        "{:?}",
+        titles()
+    );
+
+    // Copy webhook link: the link goes to the clipboard and nowhere else.
+    a.click("Copy webhook link");
+    let sent = a.sent();
+    assert!(
+        sent[1].contains("/flows/flow-new-1/triggers/manual/listCallbackUrl"),
+        "{sent:?}"
+    );
+    assert_eq!(
+        f.get_notice(),
+        "Webhook link of Build alerts copied. Anyone who has it can start the flow."
+    );
+    let everything = format!(
+        "{} {} {} {} {:?} {:?}",
+        a.banner(),
+        f.get_notice(),
+        f.get_status(),
+        f.get_create_error(),
+        a.sent(),
+        a.log.borrow()
+    );
+    assert!(
+        !everything.contains("DEMOSECRET") && !everything.contains("sig="),
+        "{everything}"
+    );
+
+    // Back: the list, the new flow in it, and "just created" is over.
+    a.click("Back to your workflows");
+    assert!(!f.get_details() && !f.get_created());
+    assert!(titles().contains(&"Build alerts".to_owned()));
+}
+
+#[test]
+fn from_the_app_bar_the_team_then_the_channel_are_picked_and_a_refusal_says_what_to_do() {
+    use teams_proto::workflows::CreateFlowError;
+    let a = AppsHarness::open();
+    a.h.engine.manage_set_entries(two_demo_teams());
+    let f = a.h.app.global::<FlowsStore>();
+    a.click("Workflows");
+    a.click("Send webhook alerts to a channel");
+    assert!(f.get_create_open() && !f.get_create_fixed());
+    assert_eq!(f.get_create_team(), "");
+    assert_eq!(
+        a.create_name_box().accessible_value().as_deref(),
+        Some("Send webhook alerts to a channel")
+    );
+    // Team first; the channel picker shows once a team is picked.
+    assert!(a.has_label("Pick a team") && !a.has_label("Pick a channel"));
+    a.click("Save");
+    assert_eq!(f.get_create_pick_error(), "Pick a team and a channel.");
+    assert!(a.has_label("Pick a team and a channel."));
+    assert!(a.sent().is_empty());
+    a.click("Pick a team");
+    a.click_menu("Ops");
+    assert_eq!(f.get_create_team(), "Ops");
+    assert_eq!(f.get_create_pick_error(), "");
+    a.click("Pick a channel");
+    a.click_menu("Pager");
+    assert_eq!(f.get_create_channel(), "Pager");
+    assert_eq!(
+        a.create_name_box().accessible_value().as_deref(),
+        Some("Send webhook alerts to Pager")
+    );
+
+    // No Microsoft Teams connection: plain words and a button to Power Automate.
+    a.h.engine.apps_no_teams_connection(true);
+    a.click("Save");
+    let words = CreateFlowError::NoTeamsConnection.to_string();
+    assert_eq!(f.get_create_error(), words.as_str());
+    assert!(a.has_label(&words));
+    assert!(f.get_create_open() && !f.get_create_saving());
+    a.click("Open Power Automate");
+    assert_eq!(
+        a.h.engine.apps_opened(),
+        ["https://make.powerautomate.com/environments/Default-demo/connections"]
+    );
+    assert!(a.sent().is_empty());
+
+    // Refused by the service: plain words, never its answer; the form stays.
+    a.h.engine.apps_no_teams_connection(false);
+    a.h.engine.apps_refuse_writes(true);
+    a.click("Save");
+    assert_eq!(a.sent().len(), 1, "it was sent");
+    assert_eq!(
+        f.get_create_error(),
+        "Could not create the workflow. Try again later."
+    );
+    assert_eq!(f.get_create_error_action(), "");
+    let shown = format!("{} {}", f.get_create_error(), f.get_notice());
+    assert!(
+        !shown.contains("500") && !shown.contains("ArgumentNull"),
+        "{shown}"
+    );
+    assert!(f.get_create_open() && !f.get_details());
+}
+
+#[test]
+fn a_teams_only_template_that_needs_more_than_a_channel_offers_power_automate() {
+    use teams_proto::workflows::{CreateFlowError, open_in_power_automate_url};
+    let a = AppsHarness::open();
+    a.h.engine.manage_set_entries(vec![demo_team_entry()]);
+    let f = a.h.app.global::<FlowsStore>();
+    a.send("flows-channel", "19:demochannel@thread.tacv2");
+    a.click("Send webhook alerts to a chat");
+    assert!(f.get_create_open());
+    a.click("Save");
+    assert_eq!(
+        f.get_create_error(),
+        CreateFlowError::NeedsOtherInputs.to_string().as_str()
+    );
+    assert_eq!(f.get_create_error_action(), "template");
+    a.click("Open in Power Automate");
+    assert_eq!(
+        a.h.engine.apps_opened(),
+        [open_in_power_automate_url("demo-tpl-chat", "Default-demo")]
+    );
+    assert!(a.sent().is_empty());
+    // Back to the list keeps nothing.
+    a.click("Back to your workflows");
+    assert!(!f.get_create_open());
 }
 
 #[test]

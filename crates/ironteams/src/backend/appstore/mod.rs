@@ -76,6 +76,15 @@ pub struct Apps {
     /// Offline writes fail (the tests of what a refused change shows).
     #[cfg(test)]
     refuse_writes: bool,
+    /// Offline, the reads that can fail in the tests fail (the Workflows template search).
+    #[cfg(test)]
+    refuse_reads: bool,
+    /// Offline, the account has no Microsoft Teams connection for workflows.
+    #[cfg(test)]
+    no_teams_connection: bool,
+    /// The flows created offline (demo, tests), as the service answered the create; the demo
+    /// flow list ends with them.
+    made_flows: Vec<serde_json::Value>,
 }
 
 impl Apps {
@@ -209,6 +218,35 @@ impl Engine {
             FlowDelete(id) => self.flows_begin_delete(&id),
             FlowRun(id) => self.flows_begin_run(&id),
             FlowToggle(id) => self.flows_begin_toggle(&id),
+            FlowCreate(id) => {
+                self.flows_create_start(&id);
+                Ok(())
+            }
+            FlowCreateScratch => {
+                self.flows_create_scratch();
+                Ok(())
+            }
+            FlowCreateBack => {
+                self.flows_create_back();
+                Ok(())
+            }
+            FlowCreateTeam(group) => {
+                self.flows_create_team(&group);
+                Ok(())
+            }
+            FlowCreateChannel(id) => {
+                self.flows_create_channel(&id);
+                Ok(())
+            }
+            FlowCreateTyped => {
+                self.flows_create_typed();
+                Ok(())
+            }
+            FlowCreateSave(name) => self.flows_create_save(&name).await,
+            FlowCreateHelp => {
+                self.flows_create_help();
+                Ok(())
+            }
             NotesEnter => self.notes_enter().await,
             NotesNotebook(id) => self.notes_notebook(&id).await,
             NotesSection(id) => self.notes_section(&id).await,
@@ -309,5 +347,16 @@ impl Engine {
     /// Makes the offline writes fail from now on, as a live 500 would.
     pub(crate) fn apps_refuse_writes(&self, on: bool) {
         self.apps.lock().unwrap().refuse_writes = on;
+    }
+
+    /// Makes the offline reads that can fail in the tests fail from now on.
+    pub(crate) fn apps_refuse_reads(&self, on: bool) {
+        self.apps.lock().unwrap().refuse_reads = on;
+    }
+
+    /// Offline, the account has (`false`) or lacks (`true`) a Microsoft Teams connection for
+    /// workflows from now on.
+    pub(crate) fn apps_no_teams_connection(&self, on: bool) {
+        self.apps.lock().unwrap().no_teams_connection = on;
     }
 }

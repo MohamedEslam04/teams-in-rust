@@ -7370,3 +7370,112 @@ msgstr "وقت البدء"
 
 msgid "Started by"
 msgstr "بدأ بواسطة"
+
+# Workflows: Create a workflow, the create form, and the Details page and list lines.
+msgid "Opens in Power Automate"
+msgstr "يُفتح في Power Automate"
+
+msgid "Create a workflow"
+msgstr "إنشاء مهمة سير عمل"
+
+msgid "Loading templates…"
+msgstr "جارٍ تحميل القوالب…"
+
+msgid "Templates could not be loaded. Select Refresh to try again."
+msgstr "تعذّر تحميل القوالب. حدد «تحديث» للمحاولة مرة أخرى."
+
+msgid "Build from scratch"
+msgstr "إنشاء من البداية"
+
+msgid "Start with an empty workflow in Power Automate"
+msgstr "ابدأ بمهمة سير عمل فارغة في Power Automate"
+
+msgid "Your teams are not here yet. Open Teams once, then try again."
+msgstr "لم تظهر فرقك هنا بعد. افتح «الفرق» مرة واحدة، ثم حاول مرة أخرى."
+
+msgid "Pick a team"
+msgstr "اختر فريقاً"
+
+msgid "Open Power Automate"
+msgstr "فتح Power Automate"
+
+msgid "Open in Power Automate"
+msgstr "فتح في Power Automate"
+
+msgid "Saving…"
+msgstr "جارٍ الحفظ…"
+
+msgid "Succeeded"
+msgstr "نجح"
+
+msgid "Failed"
+msgstr "فشل"
+
+msgid "Running"
+msgstr "قيد التشغيل"
+
+msgid "Your webhook is ready — copy the link"
+msgstr "أصبح الـ webhook جاهزاً — انسخ الرابط"
+
+msgid "This workflow starts when a card is sent to its webhook link. The request has to carry an Adaptive Card or a message card. Only POST requests are accepted, and a request can be 256 KB at most."
+msgstr "تبدأ مهمة سير العمل هذه عند إرسال بطاقة إلى رابط webhook الخاص بها. يجب أن يحمل الطلب بطاقة Adaptive Card أو بطاقة رسالة. تُقبل طلبات POST فقط، ولا يتجاوز حجم الطلب 256 كيلوبايت."
+
+msgid "This workflow starts when you select Run."
+msgstr "تبدأ مهمة سير العمل هذه عند تحديد «تشغيل»."
+
+msgid "This workflow starts on its schedule."
+msgstr "تبدأ مهمة سير العمل هذه وفق جدولها الزمني."
+
+msgid "Manage"
+msgstr "إدارة"
+
+msgid "Webhook"
+msgstr "Webhook"
+
+msgid "Manual button"
+msgstr "زر يدوي"
+
+msgid "Scheduled"
+msgstr "مجدولة"
+
+msgid "Unknown trigger"
+msgstr "مشغّل غير معروف"
+
+msgid "{} · 1 action"
+msgstr "{} · إجراء واحد"
+
+msgid "{} · {} actions"
+msgstr "{} · عدد الإجراءات: {}"
+
+msgid "Modified {}"
+msgstr "آخر تعديل {}"
+
+msgid "Give the workflow a name."
+msgstr "أدخل اسماً لمهمة سير العمل."
+
+msgid "A name can have 255 characters at most."
+msgstr "يمكن أن يتكون الاسم من 255 حرفاً على الأكثر."
+
+msgid "Pick a team and a channel."
+msgstr "اختر فريقاً وقناة."
+
+msgid "Could not create the workflow. Try again later."
+msgstr "تعذّر إنشاء مهمة سير العمل. حاول مرة أخرى لاحقاً."
+
+msgid "Workflows has no Microsoft Teams connection for this account yet. Open Power Automate once and connect Microsoft Teams, then try again."
+msgstr "لا يوجد لمهام سير العمل اتصال بـ Microsoft Teams لهذا الحساب بعد. افتح Power Automate مرة واحدة واتصل بـ Microsoft Teams، ثم حاول مرة أخرى."
+
+msgid "The Microsoft Teams connection used by workflows needs to be signed in again. Open Power Automate, fix the connection, then try again."
+msgstr "يجب تسجيل الدخول مرة أخرى إلى اتصال Microsoft Teams الذي تستخدمه مهام سير العمل. افتح Power Automate، وأصلح الاتصال، ثم حاول مرة أخرى."
+
+msgid "This workflow needs more than a team and a channel, so it has to be set up in Power Automate."
+msgstr "تحتاج مهمة سير العمل هذه إلى أكثر من فريق وقناة، لذا يجب إعدادها في Power Automate."
+
+msgid "The workflow template could not be read."
+msgstr "تعذّرت قراءة قالب مهمة سير العمل."
+
+msgid "The workflow environment is not supported here, so the workflow cannot be created."
+msgstr "بيئة مهام سير العمل غير مدعومة هنا، لذا لا يمكن إنشاء مهمة سير العمل."
+
+msgid "Get updates in Teams from tools like GitHub, Zapier, or any apps compatible with webhook"
+msgstr "احصل على تحديثات في Teams من أدوات مثل GitHub أو Zapier أو أي تطبيقات متوافقة مع webhook"

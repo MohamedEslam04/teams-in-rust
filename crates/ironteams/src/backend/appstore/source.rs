@@ -15,9 +15,17 @@ use teams_proto::onenote::{Notebook, Page, Section};
 use teams_proto::planner::{Bucket, Plan, PlannerTask, TodoList, TodoTask};
 use teams_proto::recaps::{RecapMeeting, RecapResource};
 use teams_proto::time::now_ms;
-use teams_proto::workflows::{Flow, FlowEnvironment, FlowRun, WebhookLink, callback_url_request};
+use teams_proto::workflows::{
+    CreateFlowError, Flow, FlowEnvironment, FlowRun, FlowTemplate, NewFlow, WebhookLink,
+    callback_url_request, create_body, flow_from, parse_flows, parse_template_detail,
+    parse_templates, pick_teams_connection, with_webhook_fallback,
+};
 
 type Res<T> = anyhow::Result<T>;
+
+/// The flow service's base, for the offline log lines of the writes it does not build as a
+/// [`Write`].
+const FLOW_API: &str = "https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple";
 
 impl Engine {
     pub(super) fn apps_offline(&self) -> bool {
@@ -199,9 +207,19 @@ impl Engine {
 
     pub(super) async fn src_flows(&self, env: &str) -> Res<Vec<Flow>> {
         if self.apps_offline() {
-            return Ok(teams_proto::workflows::parse_flows(&fx::flows(now_ms())));
+            return Ok(parse_flows(&self.offline_flows(fx::flows(now_ms()))));
         }
         Ok(self.client.flows(env).await?)
+    }
+
+    /// A demo flow list with the flows made offline added at its end, as the service lists a
+    /// new flow.
+    fn offline_flows(&self, mut list: serde_json::Value) -> serde_json::Value {
+        let made = self.apps.lock().unwrap().made_flows.clone();
+        if let Some(v) = list["value"].as_array_mut() {
+            v.extend(made);
+        }
+        list
     }
 
     /// The flows asked with the channel filter (and their definitions). Offline the answer is the
@@ -213,11 +231,104 @@ impl Engine {
         channel: &str,
     ) -> Res<Vec<Flow>> {
         if self.apps_offline() {
-            return Ok(teams_proto::workflows::parse_flows(
-                &fx::flows_with_definitions(now_ms()),
+            return Ok(parse_flows(
+                &self.offline_flows(fx::flows_with_definitions(now_ms())),
             ));
         }
         Ok(self.client.flows_in_channel(env, group, channel).await?)
+    }
+
+    /// The templates of "Create a workflow": the webhook search, with the known webhook template
+    /// when the search lacks it.
+    pub(super) async fn src_flow_templates(&self) -> Res<Vec<FlowTemplate>> {
+        if self.apps_offline() {
+            #[cfg(test)]
+            if self.apps.lock().unwrap().refuse_reads {
+                anyhow::bail!("HTTP 503: the template search is down");
+            }
+            return Ok(with_webhook_fallback(
+                parse_templates(&fx::flow_templates()),
+            ));
+        }
+        Ok(self.client.webhook_templates().await?)
+    }
+
+    /// Creates a webhook flow from a template, posting to the channel. Offline the same steps
+    /// run on the demo answers (the template's definition, the Teams connection, the body) and
+    /// only the request is logged; the new flow joins the demo list.
+    pub(super) async fn src_create_flow(
+        &self,
+        env: &str,
+        template: &str,
+        group: &str,
+        channel: &str,
+        name: &str,
+    ) -> Result<Flow, CreateFlowError> {
+        if !self.apps_offline() {
+            return self
+                .client
+                .create_webhook_flow(env, template, group, channel, name)
+                .await;
+        }
+        let detail = parse_template_detail(&fx::flow_template(template))
+            .ok_or(CreateFlowError::NoDefinition)?;
+        if !detail.can_build_natively() {
+            return Err(CreateFlowError::NeedsOtherInputs);
+        }
+        let mut a = self.apps.lock().unwrap();
+        #[cfg(test)]
+        let connections = if a.no_teams_connection {
+            serde_json::json!({"value": []})
+        } else {
+            fx::flow_connections()
+        };
+        #[cfg(not(test))]
+        let connections = fx::flow_connections();
+        let connection = pick_teams_connection(&connections)?;
+        let body = create_body(
+            &detail.definition,
+            &NewFlow {
+                display_name: name,
+                environment: env,
+                connection_name: &connection.name,
+                group_id: group,
+                channel_id: channel,
+            },
+        )?;
+        let line = format!("POST {FLOW_API}/environments/{env}/flows (create from {template})");
+        tracing::info!(write = %line, "app write");
+        a.sent.push(line);
+        #[cfg(test)]
+        if a.refuse_writes {
+            return Err(CreateFlowError::Api(teams_proto::Error::Protocol(
+                r#"HTTP 500: {"error":{"code":"ArgumentNullException"}}"#.into(),
+            )));
+        }
+        let answer = fx::created_flow(
+            body,
+            &format!("flow-new-{}", a.made_flows.len() + 1),
+            now_ms(),
+        );
+        a.made_flows.push(answer.clone());
+        flow_from(&answer).ok_or(CreateFlowError::NoDefinition)
+    }
+
+    /// Renames a flow (the whole flow is read and sent back with the new name). Offline only the
+    /// request is logged.
+    pub(super) async fn src_rename_flow(&self, env: &str, flow: &str, name: &str) -> Res<()> {
+        if self.apps_offline() {
+            let line = format!("PATCH {FLOW_API}/environments/{env}/flows/{flow} (whole flow)");
+            tracing::info!(write = %line, "app write");
+            let mut a = self.apps.lock().unwrap();
+            a.sent.push(line);
+            #[cfg(test)]
+            if a.refuse_writes {
+                anyhow::bail!(r#"HTTP 500: {{"error":{{"code":"ArgumentNullException"}}}}"#);
+            }
+            return Ok(());
+        }
+        tracing::info!(flow, "rename flow");
+        Ok(self.client.rename_flow(env, flow, name).await?)
     }
 
     /// A webhook flow's link: a SECRET. Offline only the request is logged (as a change that would

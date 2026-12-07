@@ -9,14 +9,18 @@
 //!
 //! A webhook link is a secret (its `sig` is the whole protection): it goes from the answer to the
 //! clipboard and nowhere else. It is never put in a banner, a dialog, the log or the state.
+//!
+//! "Create a workflow" (the template cards and the create form) is in `create`.
+
+mod create;
 
 use super::form::{self, Pending};
-use super::view::{FlowsData, Nav, Row, day, duration, moment};
+use super::view::{FlowRow, FlowsData, Nav, Row, day, duration, moment};
 use crate::backend::Engine;
 use std::sync::Arc;
 use teams_proto::workflows::{
     Flow, FlowEnvironment, FlowRun, channel_flow_ids, delete_request, flow_key, flow_name,
-    rename_request, run_request, start_request, stop_request,
+    run_request, start_request, stop_request,
 };
 
 /// The channel the list was opened from.
@@ -26,6 +30,8 @@ struct Scope {
     channel: String,
     /// `Team › Channel`.
     name: String,
+    team_name: String,
+    channel_name: String,
     /// The flows that post to the channel, by [`flow_key`] (the scoped answer may name a flow
     /// in another form than the plain list). `None` until asked, or when it cannot be told
     /// (then every flow is listed, with a note).
@@ -60,6 +66,13 @@ pub struct Flows {
     renaming: bool,
     /// Why the typed name cannot be saved, shown under the box; empty when it can.
     rename_error: String,
+    /// "Create a workflow": the templates and the create form.
+    create: create::Create,
+    /// The flow just created: its Details page says the webhook is ready, until it is left.
+    created: Option<String>,
+    /// The flow just created, kept in the list until the service lists it (a new flow can take a
+    /// moment to show up there), with the channel it posts to.
+    fresh: Option<(Flow, String, String)>,
 }
 
 /// Power Automate in the browser: Edit and Manage open a flow there.
@@ -229,35 +242,35 @@ fn menu_items(f: &Flow) -> Vec<Nav> {
     v
 }
 
-/// "How to run this workflow" on the Details page; empty when there is nothing to say.
-fn how_to_run(f: &Flow) -> String {
+/// Which "How to run this workflow" text the Details page shows (the screen has the words):
+/// `webhook`, `manual`, `schedule`, or empty when there is nothing to say.
+fn how_to_run(f: &Flow) -> &'static str {
     if f.is_webhook() {
-        "This workflow starts when a card is sent to its webhook link. The request has to carry \
-         an Adaptive Card or a message card. Only POST requests are accepted, and a request can \
-         be 256 KB at most."
-            .into()
+        "webhook"
     } else if is_manual(f) {
-        "This workflow starts when you select Run.".into()
+        "manual"
     } else if f.trigger.as_deref() == Some("Recurrence") {
-        "This workflow starts on its schedule.".into()
+        "schedule"
     } else {
-        String::new()
+        ""
     }
 }
 
-/// `Webhook · 1 action`.
-fn kind_line(f: &Flow) -> String {
-    format!(
-        "{} · {} action{}",
-        trigger_text(f.trigger.as_deref()),
-        f.action_count,
-        if f.action_count == 1 { "" } else { "s" }
-    )
+/// A flow as the list (and its Details page) shows it.
+fn flow_row(f: &Flow, selected: bool) -> FlowRow {
+    FlowRow {
+        id: f.id.clone(),
+        title: f.display_name.clone(),
+        kind: trigger_text(f.trigger.as_deref()),
+        actions: i32::try_from(f.action_count).unwrap_or(i32::MAX),
+        modified: f.modified_ms.map(day).unwrap_or_default(),
+        on: f.is_on(),
+        selected,
+    }
 }
 
-/// The name to send for the one typed in the Rename box: `Ok(None)` when it did not change,
-/// `Err` with the hint shown under the box when it cannot be saved.
-fn check_rename(old: &str, typed: &str) -> Result<Option<String>, &'static str> {
+/// A typed workflow name, trimmed, or the hint shown under the box when it cannot be saved.
+fn check_name(typed: &str) -> Result<String, &'static str> {
     let name = typed.trim();
     if name.is_empty() {
         return Err("Give the workflow a name.");
@@ -265,10 +278,14 @@ fn check_rename(old: &str, typed: &str) -> Result<Option<String>, &'static str> 
     if name.chars().count() > 255 {
         return Err("A name can have 255 characters at most.");
     }
-    if name == old {
-        return Ok(None);
-    }
-    Ok(Some(name.to_owned()))
+    Ok(name.to_owned())
+}
+
+/// The name to send for the one typed in the Rename box: `Ok(None)` when it did not change,
+/// `Err` with the hint shown under the box when it cannot be saved.
+fn check_rename(old: &str, typed: &str) -> Result<Option<String>, &'static str> {
+    let name = check_name(typed)?;
+    Ok((name != old).then_some(name))
 }
 
 impl Flows {
@@ -301,6 +318,44 @@ impl Flows {
         open
     }
 
+    /// Keeps the flow just created in the list until the service lists it (by any of its keys),
+    /// and under the channel it was made for. Once listed, the listed flow is the open one.
+    fn keep_fresh(&mut self) {
+        let Some((new, group, channel)) = self.fresh.clone() else {
+            return;
+        };
+        let keys = new.keys();
+        let listed = self
+            .flows
+            .iter()
+            .find(|f| f.keys().iter().any(|k| keys.contains(k)))
+            .map(|f| f.id.clone());
+        let key = match &listed {
+            Some(id) => {
+                for open in [&mut self.selected, &mut self.created] {
+                    if open.as_deref() == Some(new.id.as_str()) {
+                        *open = Some(id.clone());
+                    }
+                }
+                self.fresh = None;
+                flow_key(id)
+            }
+            None => {
+                self.flows.push(new.clone());
+                new.key()
+            }
+        };
+        if let Some(ids) = self
+            .scope
+            .as_mut()
+            .filter(|s| s.group == group && s.channel == channel)
+            .and_then(|s| s.ids.as_mut())
+            && !ids.contains(&key)
+        {
+            ids.push(key);
+        }
+    }
+
     /// Back to the list: no flow open, no edit box.
     fn close_details(&mut self) {
         self.details = false;
@@ -309,25 +364,14 @@ impl Flows {
         self.runs_loading = false;
         self.renaming = false;
         self.rename_error.clear();
+        self.created = None;
     }
 
     pub fn data(&self) -> FlowsData {
         let visible = self.visible();
         let flows = visible
             .iter()
-            .map(|f| Row {
-                id: f.id.clone(),
-                title: f.display_name.clone(),
-                subtitle: kind_line(f),
-                meta: f
-                    .modified_ms
-                    .map(|m| format!("Modified {}", day(m)))
-                    .unwrap_or_default(),
-                badge: if f.is_on() { "On".into() } else { "Off".into() },
-                tone: if f.is_on() { "ok" } else { "" },
-                selected: self.selected.as_deref() == Some(f.id.as_str()),
-                ..Default::default()
-            })
+            .map(|f| flow_row(f, self.selected.as_deref() == Some(f.id.as_str())))
             .collect();
         let runs = self
             .runs
@@ -413,13 +457,10 @@ impl Flows {
             can_copy_link: selected.is_some_and(|f| f.is_webhook()),
             can_edit: selected.is_some() && self.env.is_some(),
             details: selected.is_some(),
-            selected_info: selected
-                .map(|f| match f.modified_ms {
-                    Some(m) => format!("{} · Modified {}", kind_line(f), day(m)),
-                    None => kind_line(f),
-                })
-                .unwrap_or_default(),
+            selected_flow: selected.map(|f| flow_row(f, true)).unwrap_or_default(),
             how_to_run: selected.map(how_to_run).unwrap_or_default(),
+            created: selected.is_some_and(|f| self.created.as_deref() == Some(f.id.as_str())),
+            create: self.create.data(self.env.is_some(), self.loading),
             renaming: selected.is_some() && self.renaming,
             rename_error: if selected.is_some() && self.renaming {
                 self.rename_error.clone()
@@ -478,6 +519,7 @@ impl Engine {
             f.show_all = false;
             f.menu = None;
             f.close_details();
+            f.create.close();
         }
         self.flows_enter().await
     }
@@ -488,7 +530,7 @@ impl Engine {
         self: &Arc<Self>,
         channel_id: &str,
     ) -> anyhow::Result<()> {
-        let Some((group, name)) = self.channel_flow_scope(channel_id) else {
+        let Some((group, team_name, channel_name)) = self.channel_flow_scope(channel_id) else {
             return self.flows_enter_all().await;
         };
         let busy = {
@@ -496,13 +538,16 @@ impl Engine {
             f.scope = Some(Scope {
                 group,
                 channel: channel_id.to_owned(),
-                name,
+                name: format!("{team_name} › {channel_name}"),
+                team_name,
+                channel_name,
                 ids: None,
                 checked: false,
             });
             f.show_all = false;
             f.menu = None;
             f.close_details();
+            f.create.close();
             f.loading
         };
         self.ui.open_view("workflows".into());
@@ -593,7 +638,14 @@ impl Engine {
         self.flows_refresh().await
     }
 
+    /// Reads the flows again, and the templates of "Create a workflow" when they are not there
+    /// yet; neither waits for the other.
     pub(super) async fn flows_refresh(self: &Arc<Self>) -> anyhow::Result<()> {
+        let (read, ()) = tokio::join!(self.flows_reload(), self.flows_load_templates());
+        read
+    }
+
+    async fn flows_reload(self: &Arc<Self>) -> anyhow::Result<()> {
         self.flows_edit(|f| {
             f.loading = true;
             f.status.clear();
@@ -633,6 +685,7 @@ impl Engine {
         };
         if ok {
             self.flows_load_scope().await;
+            self.apps.lock().unwrap().flows.keep_fresh();
         }
         let open = self.apps.lock().unwrap().flows.keep_open();
         self.flows_push();
@@ -910,10 +963,7 @@ impl Engine {
             fl.rename_error.clear();
             set_name(fl, &f.display_name, &name);
         });
-        match self
-            .src_write("rename flow", rename_request(&env, &id, &name))
-            .await
-        {
+        match self.src_rename_flow(&env, &id, &name).await {
             Ok(()) => self.flows_say(format!("Renamed to {name}.")),
             Err(err) => {
                 tracing::warn!(%err, "rename flow failed");
@@ -977,11 +1027,21 @@ mod tests {
             ..Default::default()
         };
         let d = f.data();
-        let badges: Vec<&str> = d.flows.iter().map(|r| r.badge.as_str()).collect();
-        assert_eq!(badges, ["On", "On", "Off", "On", "On", "Off"]);
+        let on: Vec<bool> = d.flows.iter().map(|r| r.on).collect();
+        assert_eq!(on, [true, true, false, true, true, false]);
         assert!(d.flows[0].selected && !d.flows[1].selected);
-        assert_eq!(d.flows[2].subtitle, "Manual button · 2 actions");
-        assert_eq!(d.flows[1].subtitle, "Scheduled · 1 action");
+        assert_eq!(
+            (d.flows[2].kind.as_str(), d.flows[2].actions),
+            ("Manual button", 2)
+        );
+        assert_eq!(
+            (d.flows[1].kind.as_str(), d.flows[1].actions),
+            ("Scheduled", 1)
+        );
+        assert!(
+            !d.flows[1].modified.is_empty(),
+            "the day it was last changed"
+        );
         let tones: Vec<(&str, &str)> = d.runs.iter().map(|r| (r.badge.as_str(), r.tone)).collect();
         assert_eq!(
             tones,
@@ -1128,7 +1188,7 @@ mod tests {
         let d = f.data();
         assert!(!d.details);
         assert!(
-            d.selected_name.is_empty() && d.how_to_run.is_empty() && d.selected_info.is_empty()
+            d.selected_name.is_empty() && d.how_to_run.is_empty() && d.selected_flow.id.is_empty()
         );
         assert!(!d.can_run && !d.can_toggle && !d.can_copy_link && !d.can_edit);
         // A webhook flow.
@@ -1137,24 +1197,20 @@ mod tests {
         let d = f.data();
         assert!(d.details);
         assert_eq!(d.selected_name, "Send webhook alerts to Design");
-        assert!(
-            d.selected_info
-                .starts_with("Webhook · 1 action · Modified "),
-            "{}",
-            d.selected_info
-        );
+        // The parts of "Webhook · 1 action · Modified <day>", worded by the screen.
+        let s = &d.selected_flow;
+        assert_eq!((s.kind.as_str(), s.actions, s.on), ("Webhook", 1, true));
+        assert!(!s.modified.is_empty());
         assert!(d.selected_on && d.can_toggle && d.can_copy_link && d.can_edit && !d.can_run);
-        assert!(d.how_to_run.contains("webhook link"), "{}", d.how_to_run);
-        assert!(d.how_to_run.contains("Adaptive Card or a message card"));
-        assert!(d.how_to_run.contains("Only POST requests") && d.how_to_run.contains("256 KB"));
+        assert_eq!(d.how_to_run, "webhook");
         // A manual flow: Run, and how it starts.
         f.selected = Some("flow-4".into());
         let d = f.data();
         assert!(d.can_run && !d.can_copy_link);
-        assert_eq!(d.how_to_run, "This workflow starts when you select Run.");
+        assert_eq!(d.how_to_run, "manual");
         // A scheduled one, and a kind with nothing to say.
         f.selected = Some("flow-2".into());
-        assert_eq!(f.data().how_to_run, "This workflow starts on its schedule.");
+        assert_eq!(f.data().how_to_run, "schedule");
         f.selected = Some("flow-1".into());
         assert_eq!(f.data().how_to_run, "");
         // Back: the list again.
@@ -1249,8 +1305,8 @@ mod tests {
             ..Default::default()
         };
         let d = f.data();
-        assert_eq!(d.flows[4].subtitle, "Webhook · 1 action");
-        assert_eq!(d.flows[5].subtitle, "Webhook · 1 action");
+        assert_eq!(d.flows[4].kind, "Webhook");
+        assert_eq!(d.flows[5].kind, "Webhook");
         assert!(d.can_copy_link, "a webhook flow's link can be copied");
         assert!(!d.can_run, "a webhook flow has no Run button");
         f.selected = Some("flow-4".into());
@@ -1269,6 +1325,8 @@ mod tests {
                 group: "g".into(),
                 channel: "c".into(),
                 name: "Design › Alerts".into(),
+                team_name: "Design".into(),
+                channel_name: "Alerts".into(),
                 ids: Some(vec!["flow-5".into(), "flow-6".into()]),
                 checked: true,
             }),
@@ -1331,6 +1389,8 @@ mod tests {
             group: super::super::fixtures::FLOW_GROUP.into(),
             channel: super::super::fixtures::FLOW_CHANNEL.into(),
             name: "Design › Alerts".into(),
+            team_name: "Design".into(),
+            channel_name: "Alerts".into(),
             ids: Some(keys),
             checked: true,
         });
@@ -1490,5 +1550,54 @@ mod tests {
         assert_eq!(d.scope_mode, "here", "the Workflows tab stays available");
         scoped_to(&mut f, vec![]);
         assert_eq!(f.data().status, "No workflow posts to Design › Alerts.");
+    }
+
+    #[test]
+    fn a_new_flow_stays_listed_under_its_channel_until_the_service_lists_it() {
+        let now = teams_proto::time::now_ms();
+        let mut f = demo_flows(now);
+        scoped_to(&mut f, vec!["flow-5".into(), "flow-6".into()]);
+        let mut new = f.flows[4].clone();
+        new.id = "flow-new-1".into();
+        new.display_name = "Send webhook alerts to Alerts".into();
+        new.aliases.clear();
+        let (group, channel) = (
+            super::super::fixtures::FLOW_GROUP.to_owned(),
+            super::super::fixtures::FLOW_CHANNEL.to_owned(),
+        );
+        f.selected = Some(new.id.clone());
+        f.details = true;
+        f.created = Some(new.id.clone());
+        f.fresh = Some((new.clone(), group.clone(), channel.clone()));
+        f.keep_fresh();
+        // Not listed yet: kept in the list, under this channel, open and marked as just made.
+        let d = f.data();
+        let ids: Vec<&str> = d.flows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["flow-5", "flow-6", "flow-new-1"]);
+        assert!(d.details && d.created && d.can_copy_link);
+        assert_eq!(d.selected_name, "Send webhook alerts to Alerts");
+        // A reload that still lacks it keeps it once.
+        f.flows.retain(|x| x.id != "flow-new-1");
+        f.keep_fresh();
+        f.keep_fresh();
+        assert_eq!(
+            f.flows.iter().filter(|x| x.key() == "flow-new-1").count(),
+            1
+        );
+        // The service lists it, under its resource path in another case: that one is open now,
+        // with no copy.
+        f.flows.retain(|x| x.id != "flow-new-1");
+        let mut listed = new.clone();
+        listed.id =
+            "/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/FLOW-NEW-1".into();
+        f.flows.push(listed.clone());
+        f.keep_fresh();
+        assert!(f.fresh.is_none());
+        assert_eq!(f.selected.as_deref(), Some(listed.id.as_str()));
+        assert!(f.data().created);
+        assert_eq!(f.flows.len(), 7);
+        // Leaving the Details page ends "just created".
+        f.close_details();
+        assert!(f.created.is_none());
     }
 }
