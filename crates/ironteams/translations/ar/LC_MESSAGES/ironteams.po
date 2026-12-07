@@ -7479,7 +7479,6 @@ msgstr "بيئة مهام سير العمل غير مدعومة هنا، لذا 
 
 msgid "Get updates in Teams from tools like GitHub, Zapier, or any apps compatible with webhook"
 msgstr "احصل على تحديثات في Teams من أدوات مثل GitHub أو Zapier أو أي تطبيقات متوافقة مع webhook"
-||||||| 83c03883
 
 msgid "IronTeams viewer"
 msgstr "عارض IronTeams"
