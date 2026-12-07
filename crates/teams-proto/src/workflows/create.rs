@@ -430,7 +430,12 @@ pub fn create_body(
         ("teams.group", new.group_id),
         ("teams.channel", new.channel_id),
     ] {
-        if let Some(p) = def["parameters"][name].as_object_mut() {
+        // `get_mut`, not indexing: `IndexMut` on a `Value` adds a null entry for a missing key.
+        if let Some(p) = def
+            .get_mut("parameters")
+            .and_then(|ps| ps.get_mut(name))
+            .and_then(Value::as_object_mut)
+        {
             p.insert("defaultValue".into(), json!(value));
         }
     }
