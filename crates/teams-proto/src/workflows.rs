@@ -188,9 +188,21 @@ pub fn parse_flows(v: &Value) -> Vec<Flow> {
 pub fn flow_from(f: &Value) -> Option<Flow> {
     let p = &f["properties"];
     let summary = &p["definitionSummary"];
-    let trigger = summary["triggers"]
-        .get(0)
-        .and_then(|t| str_of(t, "kind").or_else(|| str_of(t, "type")));
+    let kind_of = |t: &Value| str_of(t, "kind").or_else(|| str_of(t, "type"));
+    // A create answer may carry the definition without its summary: the trigger and the actions
+    // are read from the definition then.
+    let definition = &p["definition"];
+    let trigger = summary["triggers"].get(0).and_then(kind_of).or_else(|| {
+        definition["triggers"]
+            .as_object()
+            .and_then(|m| m.values().next())
+            .and_then(kind_of)
+    });
+    let action_count = summary["actions"]
+        .as_array()
+        .map(Vec::len)
+        .or_else(|| definition["actions"].as_object().map(|m| m.len()))
+        .unwrap_or(0);
     Some(Flow {
         id: str_of(f, "name")?,
         display_name: str_of(p, "displayName").unwrap_or_default(),
@@ -198,10 +210,10 @@ pub fn flow_from(f: &Value) -> Option<Flow> {
         created_ms: ms_of(p, "createdTime"),
         modified_ms: ms_of(p, "lastModifiedTime"),
         trigger,
-        action_count: summary["actions"].as_array().map_or(0, Vec::len),
+        action_count,
         targets: {
             let mut t = Vec::new();
-            collect_targets(&p["definition"], &mut t);
+            collect_targets(definition, &mut t);
             t
         },
         aliases: [str_of(f, "id"), str_of(p, "workflowEntityId")]
@@ -274,20 +286,6 @@ pub fn run_request(env: &str, flow: &str) -> Write {
 /// from this client id.
 pub fn delete_request(env: &str, flow: &str) -> Write {
     flow_call(Method::DELETE, env, flow, &[], None)
-}
-
-/// Renames a flow: `PATCH …/flows/{flow}` with `{"properties": {"displayName": …}}`.
-///
-/// Deprecated in favour of [`Client::rename_flow`]: the service answers this body with HTTP 500
-/// (`ArgumentNullException`, verified live 2026-12-05); a rename must send the whole flow.
-pub fn rename_request(env: &str, flow: &str, name: &str) -> Write {
-    flow_call(
-        Method::PATCH,
-        env,
-        flow,
-        &[],
-        Some(serde_json::json!({"properties": {"displayName": name}})),
-    )
 }
 
 /// Asks for a webhook flow's link: `POST …/flows/{flow}/triggers/manual/listCallbackUrl`. The
@@ -527,21 +525,13 @@ mod tests {
     const LINK: &str = "https://prod-00.westus.logic.azure.com:443/workflows/w1/triggers/manual/paths/invoke?api-version=2016-06-01&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=TOPSECRETSIG123";
 
     #[test]
-    fn delete_rename_and_the_link_request_use_the_flow_audience() {
+    fn delete_and_the_link_request_use_the_flow_audience() {
         let del = delete_request("Default-1", "f 1");
         assert_eq!(del.method, Method::DELETE);
         assert_eq!(del.audience, Audience::Flow);
         assert_eq!(
             del.describe(),
             "DELETE https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple/environments/Default-1/flows/f%201?api-version=2016-11-01"
-        );
-        let ren = rename_request("e", "f", "Alerts \"A\"");
-        assert_eq!(ren.method, Method::PATCH);
-        assert_eq!(
-            ren.body,
-            crate::graph::WriteBody::Json(
-                serde_json::json!({"properties": {"displayName": "Alerts \"A\""}})
-            )
         );
         let link = callback_url_request("e", "f");
         assert_eq!(link.method, Method::POST);
@@ -550,6 +540,29 @@ mod tests {
             "https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple/environments/e/flows/f/triggers/manual/listCallbackUrl?api-version=2016-11-01"
         );
         assert_eq!(link.body, crate::graph::WriteBody::None);
+    }
+
+    #[test]
+    fn a_create_answer_without_a_summary_reads_its_trigger_and_actions_from_the_definition() {
+        let answer = json!({"name": "new-1", "properties": {"displayName": "Alerts", "state": "Started",
+        "definition": {
+            "triggers": {"manual": {"type": "Request", "kind": "TeamsWebhookV2"}},
+            "actions": {"Post_card": {"type": "OpenApiConnection", "inputs": {"parameters": {
+                "body/recipient/groupId": "g-1", "body/recipient/channelId": "19:c@thread.tacv2"}}},
+                "Compose": {"type": "Compose"}}
+        }}});
+        let f = flow_from(&answer).expect("flow");
+        assert_eq!(f.trigger.as_deref(), Some("TeamsWebhookV2"));
+        assert!(f.is_webhook());
+        assert_eq!(f.action_count, 2);
+        assert!(f.posts_to("g-1", "19:c@thread.tacv2"));
+        // The summary, when there is one, wins.
+        let mut listed = answer.clone();
+        listed["properties"]["definitionSummary"] =
+            json!({"triggers": [{"kind": "Button"}], "actions": [{}]});
+        let f = flow_from(&listed).expect("flow");
+        assert_eq!(f.trigger.as_deref(), Some("Button"));
+        assert_eq!(f.action_count, 1);
     }
 
     #[test]
