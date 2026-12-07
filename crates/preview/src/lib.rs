@@ -1,8 +1,13 @@
-//! Native file preview for IronTeams (data side, no UI): PDF pages to RGBA, Office files to PDF.
+//! Native file preview for IronTeams (data side, no UI): PDF pages to RGBA, Office files to PDF,
+//! spreadsheets, CSV and text to plain data for the viewers.
 //!
 //! * [`Document`] opens a PDF and renders a page to an [`Rgba`] bitmap at a chosen width.
 //! * [`office_to_pdf`] asks Graph to convert a Word, Excel, PowerPoint (and similar) file to
 //!   PDF (`GET …/content?format=pdf`), so it can go through the same renderer.
+//! * [`open_workbook`] reads a spreadsheet (xlsx, xlsm, xlsb, xls, ods) into a [`Workbook`] of
+//!   text [`Sheet`]s with [`calamine`] (pure Rust); [`parse_csv`] does the same for CSV and TSV.
+//! * [`decode_text`] turns the bytes of a text file into a `String`, and [`pretty_json`]
+//!   re-indents JSON keeping the key order.
 //!
 //! # Backend: hayro
 //!
@@ -30,21 +35,40 @@
 //! thread (rendering is CPU work; keep it off the UI thread). Each [`Document::render_page`]
 //! call is independent, so different pages can render on different threads at once.
 
+mod csv;
 mod office;
 mod pdf;
+mod sheet;
+mod text;
 
+pub use csv::parse_csv;
 pub use office::{CONVERTIBLE, can_convert, office_to_pdf, pdf_url};
 pub use pdf::{Document, MAX_SIDE, Rgba};
+pub use sheet::{MAX_COLS, MAX_ROWS, Sheet, Workbook, open_workbook};
+pub use text::{decode_text, pretty_json};
+
+/// Spreadsheet extensions [`open_workbook`] reads.
+const SHEETS: &[&str] = &["xlsx", "xlsm", "xlsb", "xls", "ods"];
+
+/// True when a file called `name` is a spreadsheet [`open_workbook`] can read.
+pub fn is_sheet(name: &str) -> bool {
+    SHEETS.contains(&office::extension(name).as_str())
+}
+
+/// True when a file called `name` is CSV or TSV, which [`parse_csv`] reads.
+pub fn is_csv(name: &str) -> bool {
+    matches!(office::extension(name).as_str(), "csv" | "tsv")
+}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("this file is not a PDF or is damaged")]
+    #[error("this file is not valid or is damaged")]
     Invalid,
-    #[error("this PDF is protected with a password")]
+    #[error("this file is protected with a password")]
     PasswordProtected,
-    #[error("this PDF uses encryption that cannot be opened")]
+    #[error("this file uses encryption that cannot be opened")]
     Encrypted,
     #[error("page {page} does not exist (the document has {count} pages)")]
     NoPage { page: usize, count: usize },
@@ -64,5 +88,25 @@ fn unsupported(ext: &str) -> String {
         "cannot preview files without an extension".into()
     } else {
         format!("cannot preview .{ext} files")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sheet_and_csv_names() {
+        for n in ["a.xlsx", "A.XLSM", "b.xlsb", "c.xls", "d.ods"] {
+            assert!(is_sheet(n), "{n}");
+            assert!(!is_csv(n), "{n}");
+        }
+        for n in ["a.csv", "B.TSV"] {
+            assert!(is_csv(n), "{n}");
+            assert!(!is_sheet(n), "{n}");
+        }
+        for n in ["a.pdf", "xlsx", ".xlsx", "a.csv.bak", ""] {
+            assert!(!is_sheet(n) && !is_csv(n), "{n}");
+        }
     }
 }

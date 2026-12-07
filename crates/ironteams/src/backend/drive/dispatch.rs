@@ -100,9 +100,14 @@ impl Engine {
             UploadFiles => self.drive_upload_pick(false).await?,
             UploadFolder => self.drive_upload_pick(true).await?,
             Drop(path) => self.drive_upload_paths(vec![path]).await?,
+            // "Open in IronTeams" opens the viewer whatever Settings says.
             OpenIronTeams => {
                 if let Some(i) = self.drive_one() {
-                    self.drive_open_item(i).await?;
+                    if ViewerKind::of(&i).is_some() {
+                        self.file_viewer_open(i, None).await;
+                    } else {
+                        self.drive_open_item(i).await?;
+                    }
                 }
             }
             OpenBrowser => {
@@ -138,7 +143,6 @@ impl Engine {
                     self.ui.drive_info("Details".into(), details_text(&i, fav));
                 }
             }
-            PreviewPage(which) => self.drive_preview_page(&which).await?,
             Sync => self.ui.drive_info("Sync".into(), onedrive::sync_help()),
             Share => self.drive_share_begin().await?,
             ShareSearch(q) => self.drive_share_search(q.trim()).await?,
@@ -163,7 +167,6 @@ impl Engine {
                 d.picker = None;
                 d.share = None;
                 d.versions_of = None;
-                d.pages = None;
             }
         }
         Ok(())

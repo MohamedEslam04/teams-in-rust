@@ -1987,7 +1987,7 @@ fn local_preferences_round_trip_through_the_temp_home() {
     press(app, "Message density: Compact");
     assert!(app.global::<Theme>().get_compact());
     open_page(app, "files");
-    press(app, "Open Word, Excel and PowerPoint files in: Desktop app");
+    press(app, "Open files in: Desktop app");
     open_page(app, "general");
     press(app, "Time format: 24-hour (13:30)");
     press(app, "Start IronTeams when I sign in");

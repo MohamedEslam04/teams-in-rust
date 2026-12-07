@@ -79,6 +79,7 @@ fn describe(cmd: &Cmd) -> Option<(bool, String)> {
         Cmd::Teams(c) => group("teams", c),
         Cmd::Settings(c) => group("settings", c),
         Cmd::Drive(c) => group("files", c),
+        Cmd::Viewer(c) => group("viewer", c),
         Cmd::Engage(c) => group("engage", c),
         Cmd::Gif(c) => group("gif", c),
         Cmd::Lists(c) => group("chat list", c),

@@ -5,7 +5,13 @@
 mod chip;
 pub(super) use chip::file_card_labels;
 mod cmd;
+mod file_cache;
+pub(crate) mod grid;
+pub(crate) mod page_window;
 pub(crate) mod state;
+mod viewer;
+pub use viewer::ViewerCmd;
+use viewer::ViewerKind;
 
 pub use cmd::DriveCmd;
 use cmd::LinkSettings;
@@ -33,11 +39,11 @@ mod opening;
 mod picker;
 mod sharing;
 
-/// Pictures and text bigger than this open in the browser instead of IronTeams's viewer.
+/// Pictures and text bigger than this are not opened in IronTeams's viewer.
 const MAX_PREVIEW_BYTES: u64 = 15 * 1024 * 1024;
 /// How much of a text file the viewer shows.
 const MAX_TEXT_CHARS: usize = 200_000;
-/// Files bigger than this are not downloaded to be opened by a desktop app.
+/// Files bigger than this are not downloaded to be opened by a desktop app or the viewer.
 const MAX_OPEN_BYTES: u64 = 100 * 1024 * 1024;
 /// Uploads are read into memory; refuse what would not fit comfortably.
 const MAX_UPLOAD_BYTES: u64 = 250 * 1024 * 1024;
@@ -68,17 +74,6 @@ struct Share {
     status: String,
 }
 
-/// A document open page by page in the preview dialog.
-struct OpenPages {
-    doc: Arc<preview::Document>,
-    name: String,
-    /// The page shown, from 0.
-    page: usize,
-}
-
-/// How wide a page is rendered, in pixels.
-const PAGE_WIDTH: u32 = 1000;
-
 /// The OneDrive part of the engine's state.
 #[derive(Default)]
 pub struct Drive {
@@ -98,8 +93,12 @@ pub struct Drive {
     /// Who shared files with the user, from the last People listing (a person's files open
     /// from it).
     people: Vec<PersonFiles>,
-    /// The PDF (or converted Office file) open in the preview dialog.
-    pages: Option<OpenPages>,
+    /// The file open in the viewer (`viewer.rs`).
+    viewer: Option<viewer::Shown>,
+    /// Bumped by every open and close of the viewer.
+    viewer_seq: u64,
+    /// The viewer's size in pixels, once the window said it.
+    viewer_px: Option<(u32, u32)>,
     my_drive_id: Option<String>,
     picker: Option<Picker>,
     share: Option<Share>,

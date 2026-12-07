@@ -31,7 +31,8 @@ impl Engine {
         self.drive_open_item(item).await
     }
 
-    /// A folder opens in the list, a file in IronTeams's viewer or the browser.
+    /// A folder opens in the list, a file in IronTeams's viewer, the browser or the desktop app
+    /// (Settings > Files and links).
     pub(super) async fn drive_open_item(self: &Arc<Self>, item: DriveItem) -> anyhow::Result<()> {
         if item.is_folder {
             let g = {
@@ -52,133 +53,17 @@ impl Engine {
             FileKind::of(&item),
         );
         match preview {
-            Preview::Image | Preview::Text | Preview::Markdown
-                if item.size <= MAX_PREVIEW_BYTES && !self.drive_offline() =>
-            {
-                self.drive_status(format!("Opening {}...", item.name));
-                let bytes = ops::download(&self.client, &item).await?;
-                let data = tokio::task::spawn_blocking(move || preview_of(&item, &bytes)).await?;
-                self.drive_status("");
-                self.ui.drive_preview(data);
-            }
-            Preview::Image | Preview::Text | Preview::Markdown if self.drive_offline() => {
-                let text = crate::demo::drive_file_text(&item.name);
-                self.ui.drive_preview(PreviewData {
-                    title: item.name.clone(),
-                    kind: if Preview::of(&item) == Preview::Markdown {
-                        "markdown"
-                    } else {
-                        "text"
-                    },
-                    image: None,
-                    text,
-                    page: 0,
-                    pages: 0,
-                });
-            }
-            Preview::Pages if item.size <= MAX_OPEN_BYTES => {
-                if !self.drive_open_pages(&item).await {
-                    self.drive_open_browser_preview(&item).await?;
-                }
+            Preview::Image
+            | Preview::Text
+            | Preview::Markdown
+            | Preview::Pages
+            | Preview::Sheet
+            | Preview::Json => {
+                self.file_viewer_open(item, None).await;
             }
             Preview::Player => self.drive_open_external(item).await?,
-            _ => self.drive_open_browser_preview(&item).await?,
+            Preview::Browser => self.drive_open_browser_preview(&item).await?,
         }
-        Ok(())
-    }
-
-    /// Shows a PDF, or an Office file converted to PDF by Graph (a read-only request), page by
-    /// page inside ironteams. False when that is not possible (password, a type Graph cannot convert,
-    /// a damaged file): the caller falls back to the browser.
-    pub(super) async fn drive_open_pages(self: &Arc<Self>, item: &DriveItem) -> bool {
-        self.drive_status(format!("Opening {}...", item.name));
-        let bytes: Vec<u8> = if self.drive_offline() {
-            crate::demo::drive_pdf(&[(612, 792), (612, 792), (612, 792)])
-        } else {
-            let fetched = if FileKind::of(item) == FileKind::Pdf {
-                ops::download(&self.client, item)
-                    .await
-                    .map_err(|e| e.to_string())
-            } else {
-                preview::office_to_pdf(&self.client, &item.drive_id, &item.id, &item.name)
-                    .await
-                    .map_err(|e| e.to_string())
-            };
-            match fetched {
-                Ok(b) => b,
-                Err(err) => {
-                    tracing::info!(%err, "no page preview, using the browser");
-                    self.drive_status("");
-                    return false;
-                }
-            }
-        };
-        let doc = match tokio::task::spawn_blocking(move || preview::Document::open(bytes)).await {
-            Ok(Ok(doc)) if doc.page_count() > 0 => Arc::new(doc),
-            _ => {
-                self.drive_status("");
-                return false;
-            }
-        };
-        self.drive.lock().unwrap().pages = Some(OpenPages {
-            doc,
-            name: item.name.clone(),
-            page: 0,
-        });
-        self.drive_status("");
-        self.drive_show_page().await
-    }
-
-    /// Renders the current page of the open document and shows it.
-    pub(super) async fn drive_show_page(self: &Arc<Self>) -> bool {
-        let Some((doc, name, page)) = self
-            .drive
-            .lock()
-            .unwrap()
-            .pages
-            .as_ref()
-            .map(|p| (p.doc.clone(), p.name.clone(), p.page))
-        else {
-            return false;
-        };
-        let pages = doc.page_count();
-        let image = tokio::task::spawn_blocking(move || {
-            let r = doc.render_page(page, PAGE_WIDTH).ok()?;
-            Some(Pixels::clone_from_slice(&r.pixels, r.width, r.height))
-        })
-        .await
-        .ok()
-        .flatten();
-        let Some(image) = image else {
-            self.drive_status("Couldn't draw this page");
-            return false;
-        };
-        self.ui.drive_preview(PreviewData {
-            title: name,
-            kind: "pages",
-            image: Some(image),
-            text: String::new(),
-            page: page + 1,
-            pages,
-        });
-        true
-    }
-
-    /// Previous or next page of the open document.
-    pub(super) async fn drive_preview_page(self: &Arc<Self>, which: &str) -> anyhow::Result<()> {
-        {
-            let mut d = self.drive.lock().unwrap();
-            let Some(p) = d.pages.as_mut() else {
-                return Ok(());
-            };
-            let last = p.doc.page_count().saturating_sub(1);
-            p.page = match which {
-                "next" => (p.page + 1).min(last),
-                "prev" => p.page.saturating_sub(1),
-                _ => p.page,
-            };
-        }
-        self.drive_show_page().await;
         Ok(())
     }
 

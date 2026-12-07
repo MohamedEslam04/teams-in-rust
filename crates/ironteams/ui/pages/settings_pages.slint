@@ -1719,8 +1719,8 @@ export component FilesPage inherits SettingsSections {
     SettingsSection {
         title: @tr("Files");
         SettingsChoiceRow {
-            label: @tr("Open Word, Excel and PowerPoint files in");
-            options: [{v: "browser", l: @tr("Browser")}, {v: "desktop", l: @tr("Desktop app")}, {v: "ironteams", l: @tr("IronTeams preview")}];
+            label: @tr("Open files in");
+            options: [{v: "browser", l: @tr("Browser")}, {v: "desktop", l: @tr("Desktop app")}, {v: "ironteams", l: @tr("IronTeams viewer")}];
             value: SettingsStore.open-files;
             picked(v) => { SettingsStore.open-files = v; SettingsStore.command("open-files", v); }
         }

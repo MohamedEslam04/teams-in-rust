@@ -17,7 +17,7 @@ pub const CONVERTIBLE: &[&str] = &[
 ];
 
 /// Lowercase extension of `name`, or empty when it has none (`README`, `.profile`).
-fn extension(name: &str) -> String {
+pub(crate) fn extension(name: &str) -> String {
     match name.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() => ext.to_ascii_lowercase(),
         _ => String::new(),
