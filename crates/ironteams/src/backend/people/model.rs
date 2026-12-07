@@ -144,6 +144,10 @@ pub(in super::super) struct State {
     /// The same for @mention queries, so typing a mention and a New chat search do not drop each
     /// other's answers.
     pub(super) mention_seq: u64,
+    /// The directory search's answers for @mention queries (lowercased), with when they came, as
+    /// (MRI, name): a query asked again within [`super::MENTION_SEARCH_TTL`] is not sent again,
+    /// and a longer query shows the people of its longest answered start at once.
+    pub(super) mention_search: HashMap<String, (std::time::Instant, Vec<(String, String)>)>,
     /// The same for the New chat search. Opening, closing and adding a person bump it too, so a
     /// search still on its way does not fill the list again after them.
     pub(super) new_chat_seq: u64,

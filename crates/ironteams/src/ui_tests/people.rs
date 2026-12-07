@@ -2526,3 +2526,34 @@ fn a_pick_in_another_box_does_not_appear_in_a_send_from_the_main_composer() {
     assert!(h.engine.test_picked("toast").1.is_empty());
     assert_eq!(h.engine.test_picked("activity").1, vec!["Sara Hassan"]);
 }
+
+/// The picker opens as soon as an `@query` is typed when people are on their way, and says so; it
+/// keeps saying so under the people already known until the rest came.
+#[test]
+fn the_mention_picker_opens_at_once_and_says_it_is_searching() {
+    let app = app_with_messages(vec![]);
+    ps(&app).set_mention_loading(true);
+    composer(&app).mock_single_click(PointerEventButton::Left);
+    type_text(&app, "@sa");
+    assert!(
+        !find_label(&app, "Mention").is_empty(),
+        "the picker is open"
+    );
+    assert!(!find_label(&app, "Searching for people…").is_empty());
+
+    ps(&app).set_mention_items(slint::ModelRc::new(slint::VecModel::from(vec![
+        crate::PersonItem {
+            id: "8:orgid:x".into(),
+            name: "Sara Hassan".into(),
+            ..Default::default()
+        },
+    ])));
+    assert!(!find_label(&app, "Searching for more…").is_empty());
+    ps(&app).set_mention_loading(false);
+    assert!(find_label(&app, "Searching for more…").is_empty());
+    assert!(!find_label(&app, "Mention").is_empty(), "still open");
+
+    // Nothing found and nothing on its way: no picker.
+    ps(&app).set_mention_items(slint::ModelRc::default());
+    assert!(find_label(&app, "Mention").is_empty());
+}

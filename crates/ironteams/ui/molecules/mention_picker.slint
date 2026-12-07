@@ -20,10 +20,13 @@ export component MentionPicker inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <[PersonItem]> items;
     in property <int> index: 0;
+    // More candidates are on their way: a "Searching…" row under the ones known.
+    in property <bool> loading;
     callback picked(int);
 
+    property <int> shown: min(items.length, 8);
     width: 320px;
-    height: min(items.length, 8) * 40px + 8px;
+    height: root.shown * 40px + (root.loading ? 32px : 0px) + 8px;
     background: root.c.surface;
     border-radius: 6px;
     border-width: 1px;
@@ -50,6 +53,18 @@ export component MentionPicker inherits Rectangle {
                 }
             }
             row := TouchArea { mouse-cursor: pointer; clicked => { root.picked(i); } }
+        }
+        if root.loading: Rectangle {
+            height: 32px;
+            accessible-role: text;
+            accessible-label: searching.text;
+            searching := Text {
+                x: 12px;
+                text: root.items.length == 0 ? @tr("Searching for people…") : @tr("Searching for more…");
+                color: root.c.fg-subtle;
+                font-size: 12px * Theme.font-scale;
+                vertical-alignment: center;
+            }
         }
     }
 }

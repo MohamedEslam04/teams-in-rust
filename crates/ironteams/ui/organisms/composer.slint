@@ -134,7 +134,7 @@ export component Composer inherits Rectangle {
     property <bool> mention-active: MentionApi.active(root.draft, composer-input.cursor-position-byte-offset);
     property <string> mention-query: MentionApi.query(root.draft, composer-input.cursor-position-byte-offset);
     // The thread box asks in its own mention box, so the picker is its own too.
-    property <bool> mention-open: (root.in-use || root.thread-box) && root.mention-active && PeopleStore.mention-items.length > 0 && root.mention-dismissed != root.draft;
+    property <bool> mention-open: (root.in-use || root.thread-box) && root.mention-active && (PeopleStore.mention-items.length > 0 || PeopleStore.mention-loading) && root.mention-dismissed != root.draft;
 
     // Snippets: the saved quick replies that fit the `/query` before the cursor (src/snippets.rs).
     property <[SnippetItem]> snippet-matches: SnippetApi.matches(root.draft, composer-input.cursor-position-byte-offset, SnippetStore.items);
@@ -632,6 +632,7 @@ export component Composer inherits Rectangle {
         x: root.inline-edit ? 0px : 20px;
         y: -self.height - 4px;
         items: PeopleStore.mention-items;
+        loading: PeopleStore.mention-loading;
         index: root.mention-index;
         picked(i) => { root.pick-mention(i); }
     }

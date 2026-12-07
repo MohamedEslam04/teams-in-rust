@@ -393,6 +393,7 @@ fn mirror_into(app: &AppWindow, cw: &ChatWindow) {
     b.set_note(a.get_note());
     let (a, b) = (app.global::<PeopleStore>(), cw.global::<PeopleStore>());
     b.set_mention_items(a.get_mention_items());
+    b.set_mention_loading(a.get_mention_loading());
     b.set_receipts_on(a.get_receipts_on());
     cw.global::<SnippetStore>()
         .set_items(app.global::<SnippetStore>().get_items());

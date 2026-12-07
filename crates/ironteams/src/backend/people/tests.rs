@@ -264,3 +264,51 @@ fn a_refused_read_of_the_horizons_is_not_asked_again_but_a_fault_is() {
     }
     assert!(!horizons_refused(&Error::NotReady));
 }
+
+#[test]
+fn a_mention_search_answer_is_used_again_while_fresh_and_its_start_shows_for_a_longer_query() {
+    use super::mention_flow::{answered_start, cached_answer, keep_answer};
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let sara = vec![(A.to_string(), "Sara Hassan".to_string())];
+    let mut cache = Default::default();
+    keep_answer(&mut cache, "Sa", sara.clone(), t0);
+    // Any case; not an answer for a longer query, but its start is.
+    assert_eq!(cached_answer(&cache, "sA", t0), Some(sara.clone()));
+    assert_eq!(cached_answer(&cache, "sar", t0), None);
+    assert_eq!(answered_start(&cache, "sar", t0), Some(sara.clone()));
+    assert_eq!(
+        answered_start(&cache, "sa", t0),
+        None,
+        "the query itself is not its start"
+    );
+    // The longest start wins.
+    keep_answer(&mut cache, "sar", Vec::new(), t0);
+    assert_eq!(answered_start(&cache, "sara", t0), Some(Vec::new()));
+    // Arabic letters are whole characters.
+    keep_answer(&mut cache, "س", sara.clone(), t0);
+    assert_eq!(answered_start(&cache, "سا", t0), Some(sara.clone()));
+    // Stale after the time to live.
+    let later = t0 + MENTION_SEARCH_TTL + Duration::from_secs(1);
+    assert_eq!(cached_answer(&cache, "sa", later), None);
+    assert_eq!(answered_start(&cache, "sar", later), None);
+}
+
+#[test]
+fn the_mention_search_cache_drops_its_oldest_answers() {
+    use super::mention_flow::{SearchCache, cached_answer, keep_answer};
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let mut cache = SearchCache::default();
+    for i in 0..=MENTION_SEARCH_KEEP {
+        keep_answer(
+            &mut cache,
+            &format!("q{i}"),
+            Vec::new(),
+            t0 + Duration::from_millis(i as u64),
+        );
+    }
+    assert_eq!(cache.len(), MENTION_SEARCH_KEEP);
+    assert_eq!(cached_answer(&cache, "q0", t0), None, "the oldest went");
+    assert!(cached_answer(&cache, &format!("q{MENTION_SEARCH_KEEP}"), t0).is_some());
+}
