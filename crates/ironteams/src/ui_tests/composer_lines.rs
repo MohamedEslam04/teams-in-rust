@@ -494,3 +494,200 @@ fn home_and_end_end_the_whole_selection_as_before() {
     type_text(&app, "?");
     assert_eq!(app.get_draft(), "!one\nاثنان?");
 }
+
+/// `k` pressed with Ctrl and Shift held.
+fn press_ctrl_shift(app: &AppWindow, k: Key) {
+    key(app, Key::Control, true);
+    key(app, Key::Shift, true);
+    press(app, k);
+    key(app, Key::Shift, false);
+    key(app, Key::Control, false);
+}
+
+/// `text` (a letter) pressed with Ctrl held.
+fn ctrl(app: &AppWindow, text: &str) {
+    key(app, Key::Control, true);
+    key(app, text, true);
+    key(app, text, false);
+    key(app, Key::Control, false);
+}
+
+/// Each of `keys` pressed in turn with Shift held, the lines drawn again after each.
+fn shift_steps(app: &AppWindow, keys: &[Key]) {
+    key(app, Key::Shift, true);
+    for k in keys {
+        press(app, *k);
+        settle();
+    }
+    key(app, Key::Shift, false);
+}
+
+#[test]
+fn shift_up_and_shift_down_select_over_lines() {
+    // From the end of "two", Shift+Up selects back to the same column of "one".
+    let app = composer_with(&["one", "two"]);
+    shift_steps(&app, &[Key::UpArrow]);
+    type_text(&app, "x");
+    settle();
+    assert_eq!(app.get_draft(), "onex");
+
+    // Two steps down from the start: the first two lines and their breaks.
+    let app = composer_with(&["one", "two", "three"]);
+    press_with(&app, Key::Control, Key::Home);
+    settle();
+    shift_steps(&app, &[Key::DownArrow, Key::DownArrow]);
+    type_text(&app, "x");
+    settle();
+    assert_eq!(app.get_draft(), "xthree");
+
+    // Past the last line Shift+Down selects to the end of the text; back up, the selection is
+    // inside one line again.
+    let app = composer_with(&["one", "two"]);
+    press_with(&app, Key::Control, Key::Home);
+    settle();
+    shift_steps(&app, &[Key::DownArrow, Key::DownArrow, Key::UpArrow]);
+    type_text(&app, "x");
+    settle();
+    assert_eq!(app.get_draft(), "x\ntwo");
+}
+
+#[test]
+fn shift_left_and_shift_right_cross_the_line_break() {
+    let app = composer_with(&["ab", "cd"]);
+    press(&app, Key::Home);
+    shift_steps(&app, &[Key::LeftArrow, Key::LeftArrow]);
+    type_text(&app, "x");
+    settle();
+    assert_eq!(app.get_draft(), "axcd");
+
+    let app = composer_with(&["ab", "cd"]);
+    press_with(&app, Key::Control, Key::Home);
+    settle();
+    press(&app, Key::End);
+    shift_steps(&app, &[Key::RightArrow, Key::RightArrow]);
+    type_text(&app, "x");
+    settle();
+    assert_eq!(app.get_draft(), "abxd");
+}
+
+#[test]
+fn shift_left_crosses_from_an_arabic_line_too() {
+    // In a right to left line Shift+Right is back in the text: at its start it selects the break
+    // and goes on in the line before.
+    let app = composer_with(&["ab", "مرحبا"]);
+    press(&app, Key::Home);
+    shift_steps(&app, &[Key::RightArrow, Key::LeftArrow]);
+    type_text(&app, "x");
+    settle();
+    assert_eq!(app.get_draft(), "axمرحبا");
+}
+
+#[test]
+fn ctrl_shift_home_and_end_select_to_the_ends_of_the_text() {
+    let app = composer_with(&["one", "اثنان", "three"]);
+    press_ctrl_shift(&app, Key::Home);
+    settle();
+    type_text(&app, "x");
+    settle();
+    assert_eq!(app.get_draft(), "x");
+
+    let app = composer_with(&["one", "two"]);
+    press_with(&app, Key::Control, Key::Home);
+    settle();
+    press(&app, Key::End);
+    press_ctrl_shift(&app, Key::End);
+    settle();
+    type_text(&app, "x");
+    settle();
+    assert_eq!(app.get_draft(), "onex");
+}
+
+#[test]
+fn a_selection_over_lines_is_cut_and_pasted_back() {
+    let app = composer_with(&["one", "two"]);
+    shift_steps(&app, &[Key::UpArrow]);
+    ctrl(&app, "x");
+    settle();
+    assert_eq!(app.get_draft(), "one");
+    assert_eq!(line_inputs(&app), 1);
+    ctrl(&app, "v");
+    settle();
+    settle();
+    assert_eq!(app.get_draft(), "one\ntwo");
+}
+
+#[test]
+fn backspace_and_shift_enter_replace_a_selection_over_lines() {
+    let app = composer_with(&["one", "two", "three"]);
+    shift_steps(&app, &[Key::UpArrow]);
+    press(&app, Key::Backspace);
+    settle();
+    assert_eq!(app.get_draft(), "one\ntwo");
+
+    let app = composer_with(&["one", "two"]);
+    shift_steps(&app, &[Key::UpArrow]);
+    shift_enter(&app);
+    settle();
+    type_text(&app, "z");
+    assert_eq!(app.get_draft(), "one\nz");
+}
+
+#[test]
+fn an_arrow_ends_a_selection_over_lines_at_its_start_or_its_end() {
+    let app = composer_with(&["one", "two"]);
+    shift_steps(&app, &[Key::UpArrow]);
+    press(&app, Key::LeftArrow);
+    settle();
+    type_text(&app, "x");
+    assert_eq!(app.get_draft(), "onex\ntwo");
+
+    let app = composer_with(&["one", "two"]);
+    shift_steps(&app, &[Key::UpArrow]);
+    press(&app, Key::DownArrow);
+    settle();
+    type_text(&app, "x");
+    assert_eq!(app.get_draft(), "one\ntwox");
+}
+
+#[test]
+fn ctrl_arrows_and_ctrl_backspace_cross_the_line_break() {
+    let app = composer_with(&["ab", "cd"]);
+    press_with(&app, Key::Control, Key::Home);
+    settle();
+    press(&app, Key::End);
+    press_with(&app, Key::Control, Key::RightArrow);
+    settle();
+    type_text(&app, "x");
+    assert_eq!(app.get_draft(), "ab\nxcd");
+    press(&app, Key::Home);
+    press_with(&app, Key::Control, Key::LeftArrow);
+    settle();
+    type_text(&app, "y");
+    assert_eq!(app.get_draft(), "aby\nxcd");
+
+    let app = composer_with(&["ab", "cd"]);
+    press(&app, Key::Home);
+    press_with(&app, Key::Control, Key::Backspace);
+    settle();
+    assert_eq!(app.get_draft(), "abcd");
+    let app = composer_with(&["ab", "cd"]);
+    press_with(&app, Key::Control, Key::Home);
+    settle();
+    press(&app, Key::End);
+    press_with(&app, Key::Control, Key::Delete);
+    settle();
+    assert_eq!(app.get_draft(), "abcd");
+}
+
+#[test]
+fn a_shift_click_in_another_line_selects_over_lines() {
+    let app = composer_with(&["one", "two"]);
+    key(&app, Key::Shift, true);
+    // The middle of the first line's input is past its text: the end of "one".
+    line_input(&app, 0).mock_single_click(PointerEventButton::Left);
+    settle();
+    key(&app, Key::Shift, false);
+    type_text(&app, "x");
+    settle();
+    assert_eq!(app.get_draft(), "onex");
+}
