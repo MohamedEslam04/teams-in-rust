@@ -476,6 +476,11 @@ fn a_status_ends_after_the_chosen_duration_and_a_bad_custom_time_is_refused() {
     press(app, "Set status");
     press(app, "Duration");
     press(app, "Reset status after: Custom");
+    // After 23:00 the Custom end starts on tomorrow (the next half-hour slot is past midnight), where
+    // 00:00 is still ahead: put the day on today, so 00:00 has passed whenever the test runs.
+    let today = crate::ui::pickers::today().format("%Y-%m-%d");
+    store(app).set_status_custom(format!("{today} 12:00").into());
+    settle_tree();
     type_status_time(app, "00:00");
     press(app, "Busy");
     assert!(rx.try_recv().is_err());
