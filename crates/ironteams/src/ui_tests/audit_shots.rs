@@ -18,12 +18,12 @@ use super::*;
 use crate::backend::{Ctx, DEFAULT_PREFS, build};
 use crate::ui::settings::install;
 use crate::{
-    ActivityRow, AppCard, AppsStore, CalForm, CalStore, CallAbsent, CallCaption, CallChatStore,
-    CallFound, CallHealthRow, CallHealthStore, CallHistoryItem, CallPerson, CallStore,
-    CallsPageStore, ChannelRow, ChannelStore, ChatHeaderStore, ChatRow, DirectCallStore, DriveRow,
-    DriveStore, MeetingAppRow, MeetingAppsStore, MeetingOptionsStore, MessageToastStore,
-    PaletteStore, PeopleStore, PersonItem, PostItem, SettingsStore, TeamRow, ToastCard,
-    TopBarStore, VideoFxStore,
+    ActivityRow, AppCard, AppNav, AppRow, AppsStore, CalForm, CalStore, CallAbsent, CallCaption,
+    CallChatStore, CallFound, CallHealthRow, CallHealthStore, CallHistoryItem, CallPerson,
+    CallStore, CallsPageStore, ChannelRow, ChannelStore, ChatHeaderStore, ChatRow, DirectCallStore,
+    DriveRow, DriveStore, FlowsStore, MeetingAppRow, MeetingAppsStore, MeetingOptionsStore,
+    MessageToastStore, PaletteStore, PeopleStore, PersonItem, PostItem, SettingsStore, TeamRow,
+    ToastCard, TopBarStore, VideoFxStore,
 };
 use serde_json::json;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -625,6 +625,75 @@ struct Scene {
     setup: Setup,
 }
 
+/// The Workflows screen opened from a channel: the list, or (`details`) a webhook flow's
+/// Details page with its run history.
+fn workflows(app: &AppWindow, details: bool) {
+    let f = app.global::<FlowsStore>();
+    let row = |id: &str, title: &str, subtitle: &str, on: bool| AppRow {
+        id: id.into(),
+        title: title.into(),
+        subtitle: subtitle.into(),
+        meta: "Modified March 12".into(),
+        badge: if on { "On".into() } else { "Off".into() },
+        tone: if on { "ok".into() } else { "".into() },
+        ..Default::default()
+    };
+    f.set_flows(model(vec![
+        row(
+            "flow-5",
+            "Send webhook alerts to Design",
+            "Webhook · 1 action",
+            true,
+        ),
+        row("flow-6", LONG_MEETING, "Webhook · 1 action", false),
+        row(
+            "flow-4",
+            "Send my weekly status",
+            "Manual button · 1 action",
+            true,
+        ),
+    ]));
+    f.set_environment("Demo (default)".into());
+    f.set_scope_mode("here".into());
+    f.set_scope_name("Design › Alerts".into());
+    f.set_loading(false);
+    f.set_busy_text("".into());
+    f.set_notice("".into());
+    f.set_status("".into());
+    f.set_menu_id("".into());
+    f.set_renaming(false);
+    f.set_rename_error("".into());
+    f.set_details(details);
+    if details {
+        f.set_selected_id("flow-5".into());
+        f.set_selected_name("Send webhook alerts to Design".into());
+        f.set_selected_info("Webhook · 1 action · Modified March 12".into());
+        f.set_selected_on(true);
+        f.set_can_toggle(true);
+        f.set_can_copy_link(true);
+        f.set_can_edit(true);
+        f.set_can_run(false);
+        f.set_how_to_run("This workflow starts when a card is sent to its webhook link. The request has to carry an Adaptive Card or a message card. Only POST requests are accepted, and a request can be 256 KB at most.".into());
+        let run = |id: &str, when: &str, status: &str, tone: &str| AppRow {
+            id: id.into(),
+            title: when.into(),
+            subtitle: "4 s".into(),
+            meta: "When a Teams webhook request is received".into(),
+            badge: status.into(),
+            tone: tone.into(),
+            ..Default::default()
+        };
+        f.set_runs(model(vec![
+            run("r1", "Today 09:41", "Succeeded", "ok"),
+            run("r2", "Yesterday 18:02", "Failed", "bad"),
+            run("r3", "March 10 08:00", "Succeeded", "ok"),
+        ]));
+    } else {
+        f.set_runs(model(vec![]));
+    }
+    app.set_view("workflows".into());
+}
+
 fn scene(name: &str, ar: bool, setup: impl Fn(&S) + 'static) -> Scene {
     Scene {
         name: name.into(),
@@ -881,6 +950,44 @@ fn scenes() -> Vec<Scene> {
             a.set_cards(model(cards));
             a.set_store_page("home".into());
             s.app.set_view("store".into());
+        }),
+        scene("main-workflows-channel", true, |s| {
+            workflows(s.app, false);
+        }),
+        scene("main-workflows-menu", false, |s| {
+            workflows(s.app, false);
+            warm_settle(s);
+            ElementHandle::find_by_accessible_label(
+                s.app,
+                "More options for Send webhook alerts to Design",
+            )
+            .find(|e| e.size().height > 0.)
+            .expect("the row's more button")
+            .mock_single_click(PointerEventButton::Left);
+            let f = s.app.global::<FlowsStore>();
+            f.set_menu_id("flow-5".into());
+            let nav = |k: &str, l: &str| AppNav {
+                key: k.into(),
+                label: l.into(),
+                count: "".into(),
+            };
+            f.set_menu(model(vec![
+                nav("flow-edit", "Edit"),
+                nav("flow-manage", "Manage"),
+                nav("flow-copy-link", "Copy webhook link"),
+                nav("flow-toggle", "Turn off"),
+                nav("flow-details", "Details"),
+                nav("flow-delete", "Delete"),
+            ]));
+        }),
+        scene("main-workflows-details", true, |s| {
+            workflows(s.app, true);
+        }),
+        scene("main-workflows-rename", false, |s| {
+            workflows(s.app, true);
+            let f = s.app.global::<FlowsStore>();
+            f.set_renaming(true);
+            f.set_rename_error("Give the workflow a name.".into());
         }),
         // ---- Dialogs, menus, popovers ----
         scene("dlg-profile-menu", true, |s| {

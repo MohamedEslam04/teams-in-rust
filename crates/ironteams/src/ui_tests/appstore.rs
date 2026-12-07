@@ -751,7 +751,8 @@ fn planner_opens_to_do_with_a_board_and_plans() {
 }
 
 #[test]
-fn workflows_list_flows_with_their_run_history_and_run_or_switch_them_after_a_confirmation() {
+fn workflows_list_flows_and_a_flow_opens_on_its_details_page_to_run_or_switch_it_after_a_confirmation()
+ {
     let a = AppsHarness::open();
     a.click("Workflows");
     assert_eq!(a.view(), "workflows");
@@ -764,7 +765,21 @@ fn workflows_list_flows_with_their_run_history_and_run_or_switch_them_after_a_co
     assert_eq!(flows.len(), 6);
     assert_eq!(flows[0].1, "On");
     assert_eq!(flows[2].1, "Off");
-    // The first flow is selected and its runs shown, newest first.
+    assert_eq!(f.get_environment(), "Demo (default)");
+    // The list shows ("Your workflows"); no flow is open and no run history is read.
+    assert!(!f.get_details());
+    assert!(a.has_label("Your workflows"));
+    assert_eq!(f.get_runs().row_count(), 0);
+    // Opened from the app bar there is no channel, so no filter tabs.
+    assert!(!a.has_label("Available in this channel"));
+
+    // A row opens the flow's Details page with its runs, newest first.
+    a.click("Post a message when a form is submitted");
+    assert!(f.get_details());
+    assert_eq!(
+        f.get_selected_name(),
+        "Post a message when a form is submitted"
+    );
     let runs: Vec<(String, String)> = f
         .get_runs()
         .iter()
@@ -778,17 +793,22 @@ fn workflows_list_flows_with_their_run_history_and_run_or_switch_them_after_a_co
             ("Succeeded".into(), "ok".into())
         ]
     );
-    assert_eq!(f.get_environment(), "Demo (default)");
+    assert!(a.has_label("Run history"));
     // Its trigger is not a button, so it cannot be run by hand; it can be turned off.
     assert!(!f.get_can_run());
     assert!(f.get_can_toggle() && f.get_selected_on());
+    // Back to the list.
+    a.click("Back to your workflows");
+    assert!(!f.get_details());
+    assert_eq!(f.get_flows().row_count(), 6);
+
     // A flow that never ran says so.
     a.click("Copy a file to OneDrive");
     assert_eq!(f.get_runs().row_count(), 0);
     assert_eq!(f.get_status(), "This flow has not run yet.");
     assert!(!f.get_can_run(), "a flow that is off is not run");
 
-    // Turn it on: confirm first, then the request.
+    // Turn it on: confirm first, then the request; the page stays open.
     a.click("Turn on");
     assert_eq!(
         a.store().get_form_title(),
@@ -803,10 +823,17 @@ fn workflows_list_flows_with_their_run_history_and_run_or_switch_them_after_a_co
         ]
     );
     assert_eq!(a.banner(), "Turned on Copy a file to OneDrive.");
+    assert!(f.get_details());
+    assert_eq!(f.get_selected_name(), "Copy a file to OneDrive");
 
     // A manual flow that is on can be run, after asking.
+    a.click("Back to your workflows");
     a.click("Send my weekly status");
     assert!(f.get_can_run());
+    assert_eq!(
+        f.get_how_to_run(),
+        "This workflow starts when you select Run."
+    );
     a.click("Run");
     assert_eq!(a.store().get_form_title(), "Run Send my weekly status?");
     a.click("Cancel");
@@ -839,6 +866,72 @@ fn workflows_list_flows_with_their_run_history_and_run_or_switch_them_after_a_co
 }
 
 #[test]
+fn a_flows_more_menu_lists_what_applies_to_it_and_each_entry_works() {
+    let a = AppsHarness::open();
+    a.click("Workflows");
+    let f = a.h.app.global::<FlowsStore>();
+    let menu = || -> Vec<String> { f.get_menu().iter().map(|n| n.label.to_string()).collect() };
+
+    // A webhook flow that is on.
+    a.click("More options for Send webhook alerts to Design");
+    assert_eq!(f.get_menu_id(), "flow-5");
+    assert_eq!(
+        menu(),
+        [
+            "Edit",
+            "Manage",
+            "Copy webhook link",
+            "Turn off",
+            "Details",
+            "Delete"
+        ]
+    );
+    for item in menu() {
+        assert!(a.has_label(&item), "{item:?} is drawn");
+    }
+    // Edit opens the flow's designer in Power Automate, in the browser; the menu closes.
+    a.click("Edit");
+    assert_eq!(
+        a.h.engine.apps_opened(),
+        ["https://make.powerautomate.com/environments/Default-demo/flows/flow-5/edit"]
+    );
+    assert_eq!(f.get_menu_id(), "");
+    assert!(!a.has_label("Manage"), "the menu is gone");
+    // Manage opens its page there.
+    a.click("More options for Send webhook alerts to Design");
+    a.click("Manage");
+    assert_eq!(
+        a.h.engine.apps_opened()[1],
+        "https://make.powerautomate.com/environments/Default-demo/flows/flow-5/details"
+    );
+
+    // A manual flow that is on can be run from the menu, after asking.
+    a.click("More options for Send my weekly status");
+    assert_eq!(
+        menu(),
+        ["Edit", "Manage", "Run", "Turn off", "Details", "Delete"]
+    );
+    a.click("Run");
+    assert_eq!(a.store().get_form_title(), "Run Send my weekly status?");
+    assert_eq!(f.get_menu_id(), "");
+    a.click("Cancel");
+
+    // A manual flow that is off: Turn on, no Run, no link.
+    a.click("More options for Copy a file to OneDrive");
+    assert_eq!(menu(), ["Edit", "Manage", "Turn on", "Details", "Delete"]);
+    // Choosing nothing closes it.
+    a.send("flow-menu", "");
+    assert_eq!(f.get_menu_id(), "");
+    // Details opens its Details page.
+    a.click("More options for Copy a file to OneDrive");
+    a.click("Details");
+    assert!(f.get_details());
+    assert_eq!(f.get_selected_name(), "Copy a file to OneDrive");
+    assert_eq!(f.get_menu_id(), "");
+    assert!(a.sent().is_empty(), "nothing was changed");
+}
+
+#[test]
 fn a_webhook_flow_copies_its_link_without_showing_logging_or_keeping_it() {
     let a = AppsHarness::open();
     a.click("Workflows");
@@ -855,6 +948,7 @@ fn a_webhook_flow_copies_its_link_without_showing_logging_or_keeping_it() {
     a.click("Send my weekly status");
     assert!(!f.get_can_copy_link());
     assert!(!a.has_label("Copy webhook link"));
+    a.click("Back to your workflows");
     a.click("Send webhook alerts to Design");
     assert!(f.get_can_copy_link());
     assert!(!f.get_can_run(), "a webhook flow is not run by hand");
@@ -864,6 +958,16 @@ fn a_webhook_flow_copies_its_link_without_showing_logging_or_keeping_it() {
             .all(|e| e.accessible_role() != Some(AccessibleRole::Button)),
         "Run is not drawn for it"
     );
+    // Its Details page says how to run it.
+    assert!(a.has_label("How to run this workflow"));
+    let how = f.get_how_to_run().to_string();
+    assert!(
+        how.contains("webhook link")
+            && how.contains("Only POST requests")
+            && how.contains("256 KB"),
+        "{how}"
+    );
+    assert!(f.get_selected_info().starts_with("Webhook · 1 action"));
     a.click("Copy webhook link");
     assert_eq!(
         a.sent(),
@@ -883,10 +987,11 @@ fn a_webhook_flow_copies_its_link_without_showing_logging_or_keeping_it() {
         "Webhook link of Send webhook alerts to Design copied. Anyone who has it can start the flow."
     );
     let everything = format!(
-        "{} {} {} {} {:?} {:?}",
+        "{} {} {} {} {} {:?} {:?}",
         a.banner(),
         f.get_notice(),
         f.get_status(),
+        f.get_how_to_run(),
         a.store().get_form_title(),
         a.sent(),
         a.log.borrow()
@@ -904,19 +1009,19 @@ fn a_webhook_flow_copies_its_link_without_showing_logging_or_keeping_it() {
 }
 
 #[test]
-fn a_flow_is_deleted_after_a_dialog_that_names_it_and_renamed_with_a_new_name() {
+fn a_flow_is_deleted_after_a_dialog_that_names_it() {
     let a = AppsHarness::open();
     a.click("Workflows");
     let f = a.h.app.global::<FlowsStore>();
     let s = a.store();
     // Delete names the flow and asks first; Cancel sends nothing.
     a.click("Copy a file to OneDrive");
-    a.click("Delete flow");
+    a.click("Delete");
     assert_eq!(s.get_form_title(), "Delete Copy a file to OneDrive?");
     a.click("Cancel");
     assert!(a.sent().is_empty());
     assert_eq!(f.get_flows().row_count(), 6);
-    a.click("Delete flow");
+    a.click("Delete");
     a.click_last("Delete");
     assert_eq!(
         a.sent(),
@@ -925,37 +1030,94 @@ fn a_flow_is_deleted_after_a_dialog_that_names_it_and_renamed_with_a_new_name() 
         ]
     );
     assert_eq!(a.banner(), "Deleted Copy a file to OneDrive.");
-    // The dialog is gone, nothing is left "busy" and the screen says it was deleted.
+    // The dialog is gone, nothing is left "busy", the screen says it was deleted and the list
+    // is back without it.
     assert_eq!(s.get_form_title(), "");
     assert_eq!(f.get_busy_text(), "");
     assert_eq!(f.get_notice(), "Deleted Copy a file to OneDrive.");
+    assert!(!f.get_details());
     let titles: Vec<String> = f.get_flows().iter().map(|r| r.title.to_string()).collect();
     assert_eq!(titles.len(), 5);
     assert!(!titles.contains(&"Copy a file to OneDrive".to_owned()));
+}
 
-    // Rename starts from the name, needs a name, and sends only the new display name.
+#[test]
+fn rename_edits_the_name_in_place_and_a_refusal_brings_the_old_name_back() {
+    let a = AppsHarness::open();
+    a.click("Workflows");
+    let f = a.h.app.global::<FlowsStore>();
+    let name_box = || {
+        a.find("Workflow name")
+            .into_iter()
+            .find(|e| e.accessible_role() == Some(AccessibleRole::TextInput))
+            .expect("the name box")
+    };
+    let titles = || -> Vec<String> { f.get_flows().iter().map(|r| r.title.to_string()).collect() };
     a.click("Send my weekly status");
-    a.click("Rename flow");
-    assert_eq!(s.get_form_title(), "Rename the flow");
-    assert_eq!(s.get_form_text1(), "Send my weekly status");
-    s.set_form_text1("   ".into());
-    a.click_last("Rename");
-    assert_eq!(s.get_form_error(), "The name cannot be empty.");
-    assert_eq!(a.sent().len(), 1);
-    s.set_form_text1("Send my Friday status".into());
-    a.click_last("Rename");
-    let sent = a.sent();
+    assert!(!f.get_renaming());
+    // Rename puts the name in an edit box, filled with the current name. No dialog opens.
+    a.click("Rename");
+    assert!(f.get_renaming());
+    assert_eq!(a.store().get_form_title(), "");
     assert_eq!(
-        sent[1],
-        "PATCH https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/flow-4?api-version=2016-11-01 (json: properties)"
+        name_box().accessible_value().as_deref(),
+        Some("Send my weekly status")
     );
-    assert_eq!(a.banner(), "Renamed to Send my Friday status.");
-    let titles: Vec<String> = f.get_flows().iter().map(|r| r.title.to_string()).collect();
+    // Cancel keeps the name.
+    name_box().set_accessible_value("Something else");
+    a.click("Cancel renaming");
+    assert!(!f.get_renaming());
+    assert_eq!(f.get_selected_name(), "Send my weekly status");
+    // Esc too, and the box starts from the name again.
+    a.click("Rename");
+    assert_eq!(
+        name_box().accessible_value().as_deref(),
+        Some("Send my weekly status")
+    );
+    key(&a.h.app, Key::Escape, true);
+    key(&a.h.app, Key::Escape, false);
+    assert!(!f.get_renaming());
+    // An empty name is not saved: the box stays with a hint under it.
+    a.click("Rename");
+    name_box().set_accessible_value("   ");
+    a.click("Save name");
+    assert!(f.get_renaming());
+    assert_eq!(f.get_rename_error(), "Give the workflow a name.");
+    assert!(a.has_label("Give the workflow a name."));
+    assert!(a.sent().is_empty());
+    // A new name is sent as the display name only, and shows.
+    name_box().set_accessible_value("Send my Friday status");
+    a.click("Save name");
+    assert_eq!(
+        a.sent(),
+        [
+            "PATCH https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/flow-4?api-version=2016-11-01 (json: properties)"
+        ]
+    );
+    assert!(!f.get_renaming() && f.get_rename_error() == "");
+    assert_eq!(f.get_selected_name(), "Send my Friday status");
+    assert_eq!(f.get_notice(), "Renamed to Send my Friday status.");
+    assert!(titles().contains(&"Send my Friday status".to_owned()));
+    assert!(!titles().contains(&"Send my weekly status".to_owned()));
+
+    // Refused (a live 500): plain words, never the answer, and the old name is back.
+    a.h.engine.apps_refuse_writes(true);
+    a.click("Rename");
+    name_box().set_accessible_value("Weekly status");
+    a.click("Save name");
+    assert_eq!(a.sent().len(), 2, "it was sent");
+    assert_eq!(
+        f.get_notice(),
+        "Could not rename the workflow. Try again later."
+    );
+    assert_eq!(f.get_selected_name(), "Send my Friday status");
+    assert!(titles().contains(&"Send my Friday status".to_owned()));
+    assert!(!titles().contains(&"Weekly status".to_owned()));
+    let shown = format!("{} {} {}", a.banner(), f.get_notice(), f.get_status());
     assert!(
-        titles.contains(&"Send my Friday status".to_owned()),
-        "{titles:?}"
+        !shown.contains("500") && !shown.contains("ArgumentNull"),
+        "{shown}"
     );
-    assert!(!titles.contains(&"Send my weekly status".to_owned()));
 }
 
 /// A team with the demo group id and one channel, as the Teams list holds it.
@@ -995,11 +1157,16 @@ fn demo_team_entry() -> teams_proto::teams::TeamEntry {
 }
 
 #[test]
-fn a_channels_workflows_list_only_the_flows_that_post_to_it_with_a_way_to_show_all() {
+fn a_channels_workflows_open_on_the_available_in_this_channel_tab_with_a_tab_for_all() {
     let a = AppsHarness::open();
     a.h.engine.manage_set_entries(vec![demo_team_entry()]);
     let f = a.h.app.global::<FlowsStore>();
     let titles = || -> Vec<String> { f.get_flows().iter().map(|r| r.title.to_string()).collect() };
+    let tab = |label: &str| {
+        a.find(label)
+            .into_iter()
+            .find(|e| e.accessible_role() == Some(AccessibleRole::Tab))
+    };
 
     a.send("flows-channel", "19:demochannel@thread.tacv2");
     assert_eq!(a.view(), "workflows");
@@ -1010,28 +1177,33 @@ fn a_channels_workflows_list_only_the_flows_that_post_to_it_with_a_way_to_show_a
     );
     assert_eq!(f.get_scope_mode(), "here");
     assert_eq!(f.get_scope_name(), "Design › Alerts");
+    assert!(!f.get_details(), "the list shows; no flow is open");
+    let here = tab("Available in this channel").expect("the channel tab");
+    assert_eq!(here.accessible_checked(), Some(true));
     assert_eq!(
-        f.get_selected_name(),
-        "Send webhook alerts to Design",
-        "the first is selected"
+        tab("Workflows").expect("the all tab").accessible_checked(),
+        Some(false)
     );
-    assert_eq!(f.get_runs().row_count(), 3, "and its run history shows");
-    assert!(a.has_label("Show all workflows"));
-    assert!(!a.has_label("Only this channel"));
+    // No AI Workflows tab: the service's answer cannot tell them apart.
+    assert!(tab("AI Workflows").is_none());
 
-    // Show all, and back to this channel.
-    a.click("Show all workflows");
+    // The Workflows tab shows every flow, and back to this channel.
+    tab("Workflows")
+        .unwrap()
+        .mock_single_click(PointerEventButton::Left);
     assert_eq!(titles().len(), 6);
     assert_eq!(f.get_scope_mode(), "all");
-    assert!(a.has_label("Only this channel") && !a.has_label("Show all workflows"));
-    a.click("Only this channel");
+    assert_eq!(tab("Workflows").unwrap().accessible_checked(), Some(true));
+    tab("Available in this channel")
+        .unwrap()
+        .mock_single_click(PointerEventButton::Left);
     assert_eq!(titles().len(), 2);
 
-    // A channel the Teams list does not know opens the whole list, with no channel line.
+    // A channel the Teams list does not know opens the whole list, with no tabs.
     a.send("flows-channel", "19:unknown@thread.tacv2");
     assert_eq!(titles().len(), 6);
     assert_eq!(f.get_scope_mode(), "");
-    assert!(!a.has_label("Show all workflows"));
+    assert!(tab("Available in this channel").is_none());
 
     // The rail's Workflows shows every flow again, whatever channel was open before.
     a.send("flows-channel", "19:demochannel@thread.tacv2");

@@ -277,6 +277,21 @@ export global FlowsStore {
     // "": no channel.
     in property <string> scope-mode;
     in property <string> scope-name;
+    // The Details page of the selected flow is open (else the list is).
+    in property <bool> details;
+    // The selected flow's kind, action count and when it was modified.
+    in property <string> selected-info;
+    // "How to run this workflow"; empty when there is nothing to say.
+    in property <string> how-to-run;
+    // Edit opens the selected flow in Power Automate in the browser.
+    in property <bool> can-edit;
+    // The selected flow's name is in an edit box; why the typed name cannot be saved.
+    in property <bool> renaming;
+    in property <string> rename-error;
+    // The flow whose "…" menu is open, and the menu's entries (each key is the command to send
+    // with the flow's id).
+    in property <string> menu-id;
+    in property <[AppNav]> menu;
     callback command(string, string);
 }
 

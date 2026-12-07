@@ -215,6 +215,14 @@ fn set_flows(w: &AppWindow, d: FlowsData) {
     s.set_can_copy_link(d.can_copy_link);
     s.set_scope_mode(d.scope_mode.into());
     s.set_scope_name(d.scope_name.into());
+    s.set_details(d.details);
+    s.set_selected_info(d.selected_info.into());
+    s.set_how_to_run(d.how_to_run.into());
+    s.set_can_edit(d.can_edit);
+    s.set_renaming(d.renaming);
+    s.set_rename_error(d.rename_error.into());
+    s.set_menu_id(d.menu_id.into());
+    s.set_menu(navs(d.menu));
 }
 
 fn set_notes(w: &AppWindow, d: NotesData) {
