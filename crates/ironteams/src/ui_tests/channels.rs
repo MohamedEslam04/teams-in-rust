@@ -2468,8 +2468,8 @@ fn render_channel_png() {
     image::save_buffer(&out, &raw, w, h, image::ColorType::Rgb8).unwrap();
 }
 
-/// A channel's people come from the directory search; until it answers (and without the network)
-/// the people in the store whose name matches are offered at once.
+/// A channel's people come from the directory search; without the network (or when the search
+/// fails) the people in the store whose name matches are offered instead.
 #[test]
 fn a_channel_mention_offers_people_from_the_store_at_once() {
     use crate::PeopleStore;

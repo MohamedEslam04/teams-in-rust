@@ -46,6 +46,8 @@ const MENTION_SEARCH_KEEP: usize = 200;
 /// How long a keystroke waits before its directory search goes out: a quicker next keystroke
 /// replaces it, so typing a name sends one search, not one per letter.
 const MENTION_SEARCH_PAUSE: Duration = Duration::from_millis(150);
+/// How often the members of a chat or meeting are read again when its @mention picker opens.
+const MENTION_MEMBERS_RECHECK: Duration = Duration::from_secs(5 * 60);
 /// People read from the store per @mention query before the name filter.
 const MENTION_LOCAL_READ: usize = 100;
 /// Pages of history fetched to find a pinned message that is not cached.

@@ -28,16 +28,22 @@ impl Engine {
     }
 
     /// Two steps. First, at once and without the network, what is known here: the members and
-    /// tags fetched before, the directory search's answer for this query or its longest answered
-    /// start, and the people in the store whose name matches; the picker opens with them and, when
-    /// more are on their way, says so (`mention-loading`). Then, when something is missing, the
-    /// network (the members, the tags, and the directory search after a short pause in typing),
-    /// and the full list. A newer query drops an older one's answers.
+    /// tags fetched before and the directory search's answer for this query or its longest
+    /// answered start; the picker opens with them and, when more are on their way, says so
+    /// (`mention-loading`). Then, when something is missing, the network (the members, the tags,
+    /// and the directory search after a short pause in typing), and the full list. A newer query
+    /// drops an older one's answers.
+    ///
+    /// Who is offered is who can be mentioned now: a chat's or a meeting's current members (the
+    /// directory search only for a channel, or a meeting whose members could not be read), and
+    /// the directory only has people still in the organization. The people stored on this
+    /// computer (who may have left it) are offered only offline or when the search failed.
     async fn mention_query_to(
         self: &Arc<Self>,
         q: String,
         card: Option<u32>,
     ) -> anyhow::Result<()> {
+        let raw = q.clone();
         let (conv, q) = match scoped_query(&q) {
             Some((_, conv, query)) if !conv.is_empty() => (Some(conv.to_owned()), query.to_owned()),
             Some((_, _, query)) => (self.current_chat(), query.to_owned()),
@@ -54,6 +60,20 @@ impl Engine {
         let latest = |e: &Self| e.people.lock().unwrap().mention_seq == seq;
         let online = !self.offline.load(std::sync::atomic::Ordering::Relaxed);
         let query = q.trim().to_owned();
+        // The picker opening (`@` alone) reads the members again now and then, in the background:
+        // whoever left or was removed meanwhile goes, whoever joined comes, and the open picker
+        // is asked again.
+        if online && query.is_empty() && self.mention_members_due(&conv) {
+            let (e, again, reread) = (self.clone(), raw.clone(), conv.clone());
+            tokio::spawn(async move {
+                if e.mention_members_reread(&reread).await
+                    && e.people.lock().unwrap().mention_seq == seq
+                    && card.is_none()
+                {
+                    e.dispatch(crate::backend::Cmd::People(PeopleCmd::MentionQuery(again)));
+                }
+            });
+        }
 
         // 1. What is known here.
         let (local, searchable, complete) = if conv == mentions::FORWARD_CONV {
@@ -62,11 +82,8 @@ impl Engine {
             let row = self.store.lock().unwrap().conversation(&conv)?;
             let kind = row.as_ref().map_or(ConvKind::Group, |r| r.kind);
             let (list, complete) = self.conv_candidates(&conv, row, kind, false).await;
-            (
-                list,
-                matches!(kind, ConvKind::Channel | ConvKind::Meeting),
-                complete,
-            )
+            let searchable = searchable_for(kind, &list);
+            (list, searchable, complete)
         };
         let wants_search = searchable && !query.is_empty() && online;
         let answered = if wants_search {
@@ -76,12 +93,14 @@ impl Engine {
         };
         let mut list = local;
         list.retain(|e| matches_query(&e.name, &query));
-        if searchable && !query.is_empty() {
+        if wants_search {
             let found = answered
                 .clone()
                 .or_else(|| self.mention_search_start(&query))
                 .unwrap_or_default();
             add_people(&mut list, found, &query);
+        } else if searchable && !query.is_empty() {
+            // Offline: the people met before, the only ones known.
             add_people(&mut list, self.mention_people_stored(&query), &query);
         }
         list.truncate(MENTION_LIMIT);
@@ -101,19 +120,38 @@ impl Engine {
                 return Ok(());
             }
         }
-        let mut list = if conv == mentions::FORWARD_CONV {
-            self.forward_candidates(true).await?.0
+        let (mut list, searchable) = if conv == mentions::FORWARD_CONV {
+            let (list, searchable, _) = self.forward_candidates(true).await?;
+            (list, searchable)
         } else {
             let row = self.store.lock().unwrap().conversation(&conv)?;
             let kind = row.as_ref().map_or(ConvKind::Group, |r| r.kind);
-            self.conv_candidates(&conv, row, kind, true).await.0
+            let list = self.conv_candidates(&conv, row, kind, true).await.0;
+            let searchable = searchable_for(kind, &list);
+            (list, searchable)
         };
         list.retain(|e| matches_query(&e.name, &query));
+        // A meeting whose members were just read offers them, not the whole directory.
+        let wants_search = wants_search && searchable;
+        let mut search_failed = false;
         if wants_search {
             let found = match answered {
                 Some(found) => found,
                 None => match self.client.search_people(&self.me, &query).await {
                     Ok(found) => {
+                        // Their names and addresses, for the picker's subtitles and the message.
+                        {
+                            let st = self.store.lock().unwrap();
+                            for f in found.iter().filter(|f| !f.display_name.is_empty()) {
+                                let _ = st.upsert_user(&UserRow {
+                                    mri: f.mri.clone(),
+                                    display_name: f.display_name.clone(),
+                                    email: f.email.clone(),
+                                    avatar: None,
+                                    updated_ms: now_ms(),
+                                });
+                            }
+                        }
                         let found: Vec<(String, String)> =
                             found.into_iter().map(|f| (f.mri, f.display_name)).collect();
                         self.mention_search_keep(&query, found.clone());
@@ -121,6 +159,7 @@ impl Engine {
                     }
                     Err(err) => {
                         tracing::debug!(%err, "directory search for a mention");
+                        search_failed = true;
                         Vec::new()
                     }
                 },
@@ -135,7 +174,7 @@ impl Engine {
                 }
             }
         }
-        if searchable && !query.is_empty() {
+        if search_failed {
             add_people(&mut list, self.mention_people_stored(&query), &query);
         }
         list.truncate(MENTION_LIMIT);
@@ -143,6 +182,50 @@ impl Engine {
             self.set_candidates_for(list, card, false);
         }
         Ok(())
+    }
+
+    /// The members of `conv` (a group or meeting chat) are due to be read again.
+    fn mention_members_due(&self, conv: &str) -> bool {
+        if conv == mentions::FORWARD_CONV || conv == mentions::NEW_CHAT_CONV {
+            return false;
+        }
+        if !matches!(
+            self.conv_kind(conv),
+            Some(ConvKind::Group | ConvKind::Meeting)
+        ) {
+            return false;
+        }
+        let mut p = self.people.lock().unwrap();
+        let now = std::time::Instant::now();
+        let due = p
+            .mention_members_read
+            .get(conv)
+            .is_none_or(|at| now.saturating_duration_since(*at) >= MENTION_MEMBERS_RECHECK);
+        if due {
+            p.mention_members_read.insert(conv.to_string(), now);
+        }
+        due
+    }
+
+    /// Reads the members of a group or meeting chat again; true when they changed.
+    async fn mention_members_reread(&self, conv: &str) -> bool {
+        let Ok((members, _)) = self.client.thread_members(conv).await else {
+            return false;
+        };
+        if members.is_empty() {
+            return false;
+        }
+        self.resolve_names(&members).await;
+        let meeting = self.conv_kind(conv) == Some(ConvKind::Meeting);
+        let mut p = self.people.lock().unwrap();
+        let map = if meeting {
+            &mut p.meeting_members
+        } else {
+            &mut p.members
+        };
+        let changed = map.get(conv) != Some(&members);
+        map.insert(conv.to_string(), members);
+        changed
     }
 
     /// The directory search's answer for `query`, while it is fresh.
@@ -278,7 +361,53 @@ impl Engine {
                     list.push(person_entry(&m, name));
                 }
             }
-            ConvKind::Meeting => {}
+            // A meeting chat: its members (read once), without ourselves.
+            ConvKind::Meeting => {
+                let known = self
+                    .people
+                    .lock()
+                    .unwrap()
+                    .meeting_members
+                    .get(conv)
+                    .cloned();
+                let online = !self.offline.load(std::sync::atomic::Ordering::Relaxed);
+                let members = match known {
+                    Some(m) => m,
+                    None if network && online => match self.client.thread_members(conv).await {
+                        Ok((members, _)) if !members.is_empty() => {
+                            self.people
+                                .lock()
+                                .unwrap()
+                                .meeting_members
+                                .insert(conv.to_string(), members.clone());
+                            members
+                        }
+                        Ok(_) => Vec::new(),
+                        Err(err) => {
+                            tracing::debug!(%err, "meeting chat members for a mention");
+                            Vec::new()
+                        }
+                    },
+                    None => {
+                        complete = false;
+                        Vec::new()
+                    }
+                };
+                if network {
+                    self.resolve_names(&members).await;
+                } else if complete {
+                    complete = self
+                        .store
+                        .lock()
+                        .unwrap()
+                        .users_missing_profile(&members)
+                        .unwrap_or_default()
+                        .is_empty();
+                }
+                for m in members.iter().filter(|m| **m != self.me) {
+                    list.push(person_entry(m, self.name_of(m)));
+                }
+            }
         }
         (list, complete)
     }
@@ -342,12 +471,28 @@ impl Engine {
         card: Option<u32>,
         loading: bool,
     ) {
+        // Two people with one name: each shows their address, so the right one is picked.
+        let same_name = |e: &Entry| {
+            list.iter()
+                .filter(|x| x.kind == MentionKind::Person && x.name == e.name)
+                .count()
+                > 1
+        };
         let subtitle = |e: &Entry| -> String {
             match e.kind {
                 MentionKind::Everyone => "Everyone in this chat".into(),
                 MentionKind::Team => "Team".into(),
                 MentionKind::Channel => "Channel".into(),
                 MentionKind::Tag => self.tag_subtitle(&e.mri),
+                MentionKind::Person if same_name(e) => self
+                    .store
+                    .lock()
+                    .unwrap()
+                    .user(&e.mri)
+                    .ok()
+                    .flatten()
+                    .and_then(|u| u.email)
+                    .unwrap_or_default(),
                 _ => String::new(),
             }
         };
@@ -565,5 +710,15 @@ pub(super) fn keep_answer(
             break;
         };
         cache.remove(&oldest);
+    }
+}
+
+/// Whether the directory search adds people: a channel (anyone in the organization can be
+/// mentioned there), or a meeting chat whose members are not known.
+fn searchable_for(kind: ConvKind, list: &[Entry]) -> bool {
+    match kind {
+        ConvKind::Channel => true,
+        ConvKind::Meeting => !list.iter().any(|e| e.kind == MentionKind::Person),
+        _ => false,
     }
 }
