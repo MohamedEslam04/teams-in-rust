@@ -186,9 +186,8 @@ pub(super) fn notice(o: &Outcome) -> Option<String> {
         return None;
     }
     let mut lines: Vec<String> = Vec::new();
-    match o.stop {
-        Some(Stop::Limit) => lines.push("Dictation stops after 5 minutes.".into()),
-        _ => {}
+    if o.stop == Some(Stop::Limit) {
+        lines.push("Dictation stops after 5 minutes.".into());
     }
     if let Some(f) = o.cloud {
         lines.push(match (o.whisper_tried, &o.failed) {
