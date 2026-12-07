@@ -39,7 +39,12 @@ impl Engine {
     pub(super) async fn src_write(&self, context: &'static str, w: Write) -> Res<()> {
         tracing::info!(write = %w.describe(), "app write");
         if self.apps_offline() {
-            self.apps.lock().unwrap().sent.push(w.describe());
+            let mut a = self.apps.lock().unwrap();
+            a.sent.push(w.describe());
+            #[cfg(test)]
+            if a.refuse_writes {
+                anyhow::bail!(r#"HTTP 500: {{"error":{{"code":"ArgumentNullException"}}}}"#);
+            }
             return Ok(());
         }
         self.client.send_write(context, &w).await?;

@@ -198,6 +198,21 @@ pub struct FlowsData {
     pub scope_mode: String,
     /// `Team › Channel` the list was opened from; empty without a channel.
     pub scope_name: String,
+    /// The Details page of the selected flow is open (else the list is).
+    pub details: bool,
+    /// The selected flow's kind, action count and when it was modified.
+    pub selected_info: String,
+    /// How the selected flow starts ("How to run this workflow"); empty when there is nothing to
+    /// say.
+    pub how_to_run: String,
+    /// The selected flow can be opened in Power Automate (Edit).
+    pub can_edit: bool,
+    /// The selected flow's name is in an edit box, and why the typed name cannot be saved.
+    pub renaming: bool,
+    pub rename_error: String,
+    /// The flow whose `…` menu is open, and the menu's entries (each key is a command).
+    pub menu_id: String,
+    pub menu: Vec<Nav>,
 }
 
 #[derive(Clone, Default)]

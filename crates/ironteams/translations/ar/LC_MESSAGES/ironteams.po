@@ -7328,3 +7328,45 @@ msgstr "إعادة تسمية مهمة سير العمل"
 
 msgid "Delete flow"
 msgstr "حذف مهمة سير العمل"
+
+msgid "Your workflows"
+msgstr "مهام سير العمل الخاصة بك"
+
+msgid "Available in this channel"
+msgstr "متاحة في هذه القناة"
+
+msgid "Back to your workflows"
+msgstr "الرجوع إلى مهام سير العمل الخاصة بك"
+
+msgid "Workflow name"
+msgstr "اسم مهمة سير العمل"
+
+msgid "Save name"
+msgstr "حفظ الاسم"
+
+msgid "Cancel renaming"
+msgstr "إلغاء إعادة التسمية"
+
+msgid "Run"
+msgstr "تشغيل"
+
+msgid "Turn off"
+msgstr "إيقاف"
+
+msgid "Turn on"
+msgstr "تفعيل"
+
+msgid "How to run this workflow"
+msgstr "طريقة تشغيل مهمة سير العمل هذه"
+
+msgid "Run history"
+msgstr "سجل التشغيل"
+
+msgid "Refresh run history"
+msgstr "تحديث سجل التشغيل"
+
+msgid "Start time"
+msgstr "وقت البدء"
+
+msgid "Started by"
+msgstr "بدأ بواسطة"

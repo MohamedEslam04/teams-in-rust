@@ -1,159 +1,299 @@
-// Workflows: your flows and the run history of the selected one, with Run (a manual flow),
-// Turn on or off, Copy webhook link (a webhook flow), Rename and Delete for the selected flow.
-// Opened from a channel's More menu, the list shows that channel's flows first, with a button to
-// show all of them. A control that does not apply is not drawn.
+// Workflows, laid out like Teams web's channel › Workflows dialog.
+// The list: the title, "Your workflows" with Refresh and, when it was opened from a channel, the
+// filter tabs Available in this channel / Workflows; one row per flow, a click opens its Details
+// page and its "…" menu lists what the backend says applies to that flow (Edit, Manage, Run,
+// Copy webhook link, Turn off or on, Details, Delete). The service's answer does not tell AI
+// workflows apart, so there is no AI Workflows tab.
+// The Details page: the name with an inline Rename (Enter or ✓ saves, Esc or ✕ cancels), the
+// status, the actions, how the flow starts and its run history.
+// A control that does not apply is not drawn.
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
-import { IconButton } from "../atoms/widgets.slint";
+import { Fixed } from "../tokens/fixed.slint";
+import { Icon, IconButton } from "../atoms/widgets.slint";
 import { FlowsStore, AppRow } from "../stores/apps_store.slint";
 import { KitNote } from "../molecules/apps_kit.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Badge, BadgeVariant } from "../atoms/chip.slint";
+import { Field, FieldVariant } from "../atoms/field.slint";
+import { MenuItem, MenuItemVariant, MenuColumn } from "../atoms/menu.slint";
 
+// A filter tab of "Your workflows".
+component FlowTab inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+    height: 36px;
+    width: tab-text.preferred-width + 24px;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+    tab-text := Text { text: root.label; color: root.active ? Theme.fg : Theme.fg-muted; font-size: 13px * Theme.font-scale; font-weight: root.active ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    Rectangle { y: parent.height - 3px; height: 3px; x: 8px; width: parent.width - 16px; border-radius: 1px; background: root.active ? Theme.accent : transparent; }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// One flow of the list: a click opens its Details page, "…" its menu.
 component FlowRowView inherits Rectangle {
     in property <AppRow> f;
     callback clicked();
+    // The "…" button's bottom right corner, in window coordinates.
+    callback more(length, length);
     height: 64px;
-    border-radius: 4px;
-    background: root.f.selected ? Theme.selected : (touch.has-hover ? Theme.surface-hover : transparent);
     accessible-role: button;
     accessible-label: root.f.title;
     accessible-description: root.f.badge + ", " + root.f.subtitle;
-    accessible-item-selected: root.f.selected;
-    Rectangle { x: 0; y: 14px; width: 3px; height: 36px; border-radius: 2px; background: root.f.selected ? Theme.accent : transparent; }
+    accessible-action-default => { root.clicked(); }
+    body := Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: touch.has-hover ? Theme.surface-hover : Theme.panel;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     HorizontalLayout {
         padding-left: 14px;
-        padding-right: 10px;
-        spacing: 8px;
+        padding-right: 8px;
+        spacing: 12px;
+        Rectangle {
+            width: 32px;
+            height: 32px;
+            y: 16px;
+            border-radius: 6px;
+            background: Theme.accent-strong;
+            Icon { source: @image-url("../icons/bolt.svg"); tint: Fixed.white; width: 18px; height: 18px; }
+        }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
             min-width: 0px;
             spacing: 2px;
-            Text { text: root.f.title; color: Theme.fg; font-size: 13px * Theme.font-scale; font-weight: 600; overflow: elide; }
-            Text { text: root.f.subtitle; color: Theme.fg-muted; font-size: 11px * Theme.font-scale; overflow: elide; }
-            Text { text: root.f.meta; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
+            Text { text: root.f.title; color: Theme.fg; font-size: 14px * Theme.font-scale; font-weight: 600; overflow: elide; accessible-role: none; }
+            Text { text: root.f.meta == "" ? root.f.subtitle : root.f.subtitle + " · " + root.f.meta; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; overflow: elide; accessible-role: none; }
         }
-        Badge { variant: BadgeVariant.status; y: 22px; text: root.f.badge; tone: root.f.tone; }
+        Badge { variant: BadgeVariant.status; y: 22px; text: root.f.badge == "On" ? @tr("On") : @tr("Off"); tone: root.f.tone; }
+        IconButton {
+            y: 16px;
+            icon: @image-url("../icons/more.svg");
+            tooltip: @tr("More options for {}", root.f.title);
+            clicked => { root.more(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+        }
     }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component SectionTitle inherits Text {
+    color: Theme.fg;
+    font-size: 15px * Theme.font-scale;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
+// What is loading, being done, or what the last action came to.
+component FlowNotes inherits VerticalLayout {
+    if FlowsStore.loading: KitNote { text: @tr("Loading…"); busy: true; }
+    if FlowsStore.busy-text != "": KitNote { text: FlowsStore.busy-text; busy: true; }
+    if FlowsStore.notice != "": KitNote { text: FlowsStore.notice; }
+    if FlowsStore.status != "": KitNote { text: FlowsStore.status; }
+}
+
+// "Your workflows": the filter tabs, Refresh and the rows.
+component FlowsListPage inherits VerticalLayout {
+    callback more(string, length, length);
+    padding-left: 24px;
+    padding-right: 24px;
+    padding-top: 16px;
+    spacing: 4px;
+    HorizontalLayout {
+        height: 52px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: @tr("Workflows"); color: Theme.fg; font-size: 20px * Theme.font-scale; font-weight: 700; }
+            Text { text: FlowsStore.scope-name != "" ? FlowsStore.scope-name : FlowsStore.environment; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; overflow: elide; }
+        }
+    }
+    // "Create a workflow" (the template cards and Build from scratch) goes here, between the
+    // title and "Your workflows", once creating a flow is wired.
+    HorizontalLayout {
+        height: 44px;
+        spacing: 8px;
+        SectionTitle { text: @tr("Your workflows"); horizontal-stretch: 1; }
+        Button { variant: ButtonVariant.kit; y: 6px; icon: @image-url("../icons/sync.svg"); label: @tr("Refresh"); clicked => { FlowsStore.command("flows-refresh", ""); } }
+    }
+    if FlowsStore.scope-mode != "": HorizontalLayout {
+        height: 36px;
+        alignment: start;
+        spacing: 4px;
+        FlowTab { label: @tr("Available in this channel"); active: FlowsStore.scope-mode == "here"; clicked => { FlowsStore.command("flows-scope", "here"); } }
+        FlowTab { label: @tr("Workflows"); active: FlowsStore.scope-mode == "all"; clicked => { FlowsStore.command("flows-scope", "all"); } }
+    }
+    if FlowsStore.scope-mode != "": Rectangle { height: 1px; background: Theme.border; }
+    FlowNotes { }
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            width: parent.width - 12px;
+            padding-top: 8px;
+            padding-bottom: 16px;
+            spacing: 8px;
+            alignment: start;
+            for f in FlowsStore.flows: FlowRowView {
+                f: f;
+                clicked => { FlowsStore.command("flow-details", f.id); }
+                more(x, y) => { root.more(f.id, x, y); }
+            }
+        }
+    }
+}
+
+// A flow's Details page.
+component FlowDetailsPage inherits VerticalLayout {
+    padding-left: 24px;
+    padding-right: 24px;
+    padding-top: 12px;
+    spacing: 6px;
+    HorizontalLayout {
+        height: 36px;
+        spacing: 4px;
+        alignment: start;
+        IconButton { y: 2px; icon: @image-url("../icons/back.svg"); tooltip: @tr("Back to your workflows"); clicked => { FlowsStore.command("flows-back", ""); } }
+        Text { text: @tr("Your workflows"); color: Theme.fg-muted; font-size: 13px * Theme.font-scale; vertical-alignment: center; }
+    }
+    if !FlowsStore.renaming: HorizontalLayout {
+        height: 40px;
+        spacing: 8px;
+        alignment: start;
+        Text { text: FlowsStore.selected-name; color: Theme.fg; font-size: 20px * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; min-width: 0px; }
+        Button { variant: ButtonVariant.kit; y: 4px; icon: @image-url("../icons/edit.svg"); label: @tr("Rename"); clicked => { FlowsStore.command("flow-rename", FlowsStore.selected-id); } }
+    }
+    if FlowsStore.renaming: FocusScope {
+        height: 40px;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                FlowsStore.command("flow-rename-cancel", "");
+                return accept;
+            }
+            reject
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            name-box := Field {
+                variant: FieldVariant.bare;
+                field-height: 36px;
+                y: 2px;
+                width: 420px;
+                placeholder: @tr("Workflow name");
+                text: FlowsStore.selected-name;
+                autofocus: true;
+                accepted(t) => { FlowsStore.command("flow-rename-save", t); }
+            }
+            IconButton { y: 4px; icon: @image-url("../icons/check.svg"); tooltip: @tr("Save name"); clicked => { FlowsStore.command("flow-rename-save", name-box.text); } }
+            IconButton { y: 4px; icon: @image-url("../icons/close.svg"); tooltip: @tr("Cancel renaming"); clicked => { FlowsStore.command("flow-rename-cancel", ""); } }
+        }
+    }
+    if FlowsStore.renaming && FlowsStore.rename-error != "": Text { text: FlowsStore.rename-error; color: Theme.danger; font-size: 12px * Theme.font-scale; }
+    HorizontalLayout {
+        height: 28px;
+        spacing: 8px;
+        alignment: start;
+        Badge { variant: BadgeVariant.status; y: 4px; text: FlowsStore.selected-on ? @tr("On") : @tr("Off"); tone: FlowsStore.selected-on ? "ok" : ""; }
+        Text { text: FlowsStore.selected-info; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; overflow: elide; min-width: 0px; }
+    }
+    HorizontalLayout {
+        height: 44px;
+        spacing: 8px;
+        alignment: start;
+        if FlowsStore.can-run: Button { variant: ButtonVariant.kit; y: 6px; label: @tr("Run"); primary: true; clicked => { FlowsStore.command("flow-run", FlowsStore.selected-id); } }
+        if FlowsStore.can-toggle: Button { variant: ButtonVariant.kit; y: 6px; label: FlowsStore.selected-on ? @tr("Turn off") : @tr("Turn on"); clicked => { FlowsStore.command("flow-toggle", FlowsStore.selected-id); } }
+        if FlowsStore.can-edit: Button { variant: ButtonVariant.kit; y: 6px; icon: @image-url("../icons/open.svg"); label: @tr("Edit"); clicked => { FlowsStore.command("flow-edit", FlowsStore.selected-id); } }
+        if FlowsStore.can-copy-link: Button { variant: ButtonVariant.kit; y: 6px; icon: @image-url("../icons/copy.svg"); label: @tr("Copy webhook link"); clicked => { FlowsStore.command("flow-copy-link", FlowsStore.selected-id); } }
+        Button { variant: ButtonVariant.kit; y: 6px; danger: true; label: @tr("Delete"); clicked => { FlowsStore.command("flow-delete", FlowsStore.selected-id); } }
+    }
+    if FlowsStore.how-to-run != "": VerticalLayout {
+        padding-top: 8px;
+        spacing: 4px;
+        SectionTitle { text: @tr("How to run this workflow"); }
+        Text { text: FlowsStore.how-to-run; color: Theme.fg-muted; font-size: 13px * Theme.font-scale; wrap: word-wrap; }
+    }
+    HorizontalLayout {
+        height: 44px;
+        padding-top: 8px;
+        SectionTitle { text: @tr("Run history"); horizontal-stretch: 1; }
+        IconButton { icon: @image-url("../icons/sync.svg"); tooltip: @tr("Refresh run history"); clicked => { FlowsStore.command("flow-details", FlowsStore.selected-id); } }
+    }
+    FlowNotes { }
+    if FlowsStore.runs.length > 0: HorizontalLayout {
+        height: 28px;
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 12px;
+        Text { text: @tr("Start time"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; width: 150px; }
+        Text { text: @tr("Duration"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; width: 70px; }
+        Text { text: @tr("Started by"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; }
+        Text { text: @tr("Status"); color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; }
+    }
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            width: parent.width - 12px;
+            padding-bottom: 12px;
+            alignment: start;
+            for r in FlowsStore.runs: Rectangle {
+                height: 44px;
+                accessible-role: list-item;
+                accessible-label: r.title;
+                accessible-description: r.badge + ", " + r.subtitle;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 12px;
+                    Text { text: r.title; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; width: 150px; overflow: elide; }
+                    Text { text: r.subtitle; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; width: 70px; overflow: elide; }
+                    Text { text: r.meta; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Badge { variant: BadgeVariant.status; y: 12px; text: r.badge; tone: r.tone; }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+            }
+        }
+    }
 }
 
 export component FlowsView inherits Rectangle {
     background: Theme.main;
     init => { FlowsStore.command("flows-enter", ""); }
-    HorizontalLayout {
-        Rectangle {
-            width: 360px;
-            background: Theme.panel;
-            VerticalLayout {
-                Rectangle {
-                    height: 56px;
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 8px;
-                        spacing: 8px;
-                        VerticalLayout {
-                            alignment: center;
-                            horizontal-stretch: 1;
-                            Text { text: "Workflows"; color: Theme.fg; font-size: 18px * Theme.font-scale; font-weight: 700; }
-                            Text { text: FlowsStore.environment; color: Theme.fg-subtle; font-size: 11px * Theme.font-scale; overflow: elide; }
-                        }
-                        IconButton { y: 12px; icon: @image-url("../icons/sync.svg"); tooltip: "Refresh flows"; clicked => { FlowsStore.command("flows-refresh", ""); } }
-                    }
-                }
-                if FlowsStore.scope-name != "": Rectangle {
-                    height: 44px;
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 8px;
-                        spacing: 8px;
-                        Text {
-                            text: FlowsStore.scope-mode == "all" ? @tr("All workflows") : @tr("In {}", FlowsStore.scope-name);
-                            color: Theme.fg-muted;
-                            font-size: 12px * Theme.font-scale;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            horizontal-stretch: 1;
-                        }
-                        if FlowsStore.scope-mode == "here": Button { variant: ButtonVariant.kit; y: 8px; label: @tr("Show all workflows"); clicked => { FlowsStore.command("flows-scope", "all"); } }
-                        if FlowsStore.scope-mode == "all": Button { variant: ButtonVariant.kit; y: 8px; label: @tr("Only this channel"); clicked => { FlowsStore.command("flows-scope", "here"); } }
-                    }
-                }
-                ScrollView {
-                    vertical-stretch: 1;
-                    VerticalLayout {
-                        width: parent.width - 12px;
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        alignment: start;
-                        for f in FlowsStore.flows: FlowRowView {
-                            f: f;
-                            clicked => { FlowsStore.command("flows-select", f.id); }
-                        }
-                    }
-                }
-            }
+    // Where the open "…" menu hangs: the button's bottom right corner, in this view.
+    property <length> menu-x;
+    property <length> menu-y;
+
+    if !FlowsStore.details: FlowsListPage {
+        width: root.width;
+        height: root.height;
+        more(id, x, y) => {
+            root.menu-x = x - root.absolute-position.x;
+            root.menu-y = y - root.absolute-position.y;
+            FlowsStore.command("flow-menu", id);
         }
-        VerticalLayout {
-            Rectangle {
-                height: 56px;
-                HorizontalLayout {
-                    padding-left: 20px;
-                    padding-right: 16px;
-                    spacing: 8px;
-                    Text {
-                        text: FlowsStore.selected-name == "" ? "Run history" : "Run history of " + FlowsStore.selected-name;
-                        color: Theme.fg;
-                        font-size: 16px * Theme.font-scale;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: 1;
-                    }
-                    if FlowsStore.can-run: Button { variant: ButtonVariant.kit; y: 12px; label: "Run"; primary: true; clicked => { FlowsStore.command("flow-run", FlowsStore.selected-id); } }
-                    if FlowsStore.can-toggle: Button { variant: ButtonVariant.kit; y: 12px; label: FlowsStore.selected-on ? "Turn off" : "Turn on"; clicked => { FlowsStore.command("flow-toggle", FlowsStore.selected-id); } }
-                }
-            }
-            if FlowsStore.selected-id != "": Rectangle {
-                height: 44px;
-                HorizontalLayout {
-                    padding-left: 20px;
-                    padding-right: 16px;
-                    spacing: 8px;
-                    alignment: start;
-                    if FlowsStore.can-copy-link: Button { variant: ButtonVariant.kit; y: 6px; label: @tr("Copy webhook link"); clicked => { FlowsStore.command("flow-copy-link", FlowsStore.selected-id); } }
-                    Button { variant: ButtonVariant.kit; y: 6px; label: @tr("Rename flow"); clicked => { FlowsStore.command("flow-rename", FlowsStore.selected-id); } }
-                    Button { variant: ButtonVariant.kit; y: 6px; danger: true; label: @tr("Delete flow"); clicked => { FlowsStore.command("flow-delete", FlowsStore.selected-id); } }
-                }
-            }
-            KitNote { text: "Run starts a flow with a button trigger once. Turn on or off changes whether a flow runs on its trigger. Building flows is done in Power Automate."; text-size: 12px; }
-            if FlowsStore.loading: KitNote { text: "Loading…"; busy: true; }
-            if FlowsStore.busy-text != "": KitNote { text: FlowsStore.busy-text; busy: true; }
-            if FlowsStore.notice != "": KitNote { text: FlowsStore.notice; }
-            if FlowsStore.status != "": KitNote { text: FlowsStore.status; }
-            ScrollView {
-                vertical-stretch: 1;
-                VerticalLayout {
-                    width: parent.width - 12px;
-                    padding: 12px;
-                    alignment: start;
-                    for r in FlowsStore.runs: Rectangle {
-                        height: 44px;
-                        accessible-role: list-item;
-                        accessible-label: r.title;
-                        accessible-description: r.badge + ", " + r.subtitle;
-                        HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            spacing: 12px;
-                            Text { text: r.title; color: Theme.fg; font-size: 13px * Theme.font-scale; vertical-alignment: center; width: 150px; overflow: elide; }
-                            Text { text: r.subtitle; color: Theme.fg-muted; font-size: 12px * Theme.font-scale; vertical-alignment: center; width: 70px; overflow: elide; }
-                            Text { text: r.meta; color: Theme.fg-subtle; font-size: 12px * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                            Badge { variant: BadgeVariant.status; y: 12px; text: r.badge; tone: r.tone; }
-                        }
-                        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
-                    }
+    }
+    if FlowsStore.details: FlowDetailsPage {
+        width: root.width;
+        height: root.height;
+    }
+
+    if FlowsStore.menu-id != "": Rectangle {
+        TouchArea { clicked => { FlowsStore.command("flow-menu", ""); } }
+        MenuColumn {
+            x: max(8px, min(root.menu-x - self.width, root.width - self.width - 8px));
+            y: max(8px, min(root.menu-y, root.height - self.height - 8px));
+            menu-width: 200px;
+            for n in FlowsStore.menu: MenuItem {
+                variant: MenuItemVariant.kit;
+                label: n.label;
+                danger: n.key == "flow-delete";
+                clicked => {
+                    FlowsStore.command(n.key, FlowsStore.menu-id);
+                    FlowsStore.command("flow-menu", "");
                 }
             }
         }

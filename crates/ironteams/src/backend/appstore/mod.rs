@@ -73,6 +73,9 @@ pub struct Apps {
     /// The submit callback of the last task module opened in tests.
     #[cfg(test)]
     task_submit: Option<webhost_open::TaskSubmit>,
+    /// Offline writes fail (the tests of what a refused change shows).
+    #[cfg(test)]
+    refuse_writes: bool,
 }
 
 impl Apps {
@@ -173,12 +176,36 @@ impl Engine {
             TaskEdit(id) => self.tasks_begin_edit(&id),
             TaskDelete(id) => self.tasks_begin_delete(&id),
             FlowsEnter => self.flows_enter().await,
-            FlowsSelect(id) => self.flows_select(&id).await,
+            FlowDetails(id) => self.flows_details(&id).await,
+            FlowsBack => {
+                self.flows_back();
+                Ok(())
+            }
             FlowsRefresh => self.flows_refresh().await,
             FlowsChannel(channel) => self.flows_enter_channel(&channel).await,
             FlowsScope(mode) => self.flows_scope(&mode).await,
             FlowCopyLink(id) => self.flows_copy_link(&id).await,
-            FlowRename(id) => self.flows_begin_rename(&id),
+            FlowMenu(id) => {
+                self.flows_menu(&id);
+                Ok(())
+            }
+            FlowEdit(id) => {
+                self.flows_open_portal(&id, false);
+                Ok(())
+            }
+            FlowManage(id) => {
+                self.flows_open_portal(&id, true);
+                Ok(())
+            }
+            FlowRename(id) => {
+                self.flows_rename_start(&id);
+                Ok(())
+            }
+            FlowRenameSave(text) => self.flows_rename_save(&text).await,
+            FlowRenameCancel => {
+                self.flows_rename_cancel();
+                Ok(())
+            }
             FlowDelete(id) => self.flows_begin_delete(&id),
             FlowRun(id) => self.flows_begin_run(&id),
             FlowToggle(id) => self.flows_begin_toggle(&id),
@@ -277,5 +304,10 @@ impl Engine {
     /// The changes the app screens sent (offline: would have sent), oldest first.
     pub(crate) fn apps_sent(&self) -> Vec<String> {
         self.apps.lock().unwrap().sent.clone()
+    }
+
+    /// Makes the offline writes fail from now on, as a live 500 would.
+    pub(crate) fn apps_refuse_writes(&self, on: bool) {
+        self.apps.lock().unwrap().refuse_writes = on;
     }
 }
