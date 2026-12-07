@@ -417,6 +417,9 @@ fn is_owner(t: &TeamEntry) -> bool {
     t.role == Role::Owner
 }
 
+/// A team a new workflow can post to: its group id, its name and its channels (id, name).
+pub(crate) type FlowTeam = (String, String, Vec<(String, String)>);
+
 impl Engine {
     fn manage_state<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
         f(&mut self.manage.lock().unwrap())
@@ -454,7 +457,7 @@ impl Engine {
     /// create form: each team with a group id that is neither archived nor deleted, with its
     /// channels that are neither archived nor deleted, as `(group id, team name, [(channel id,
     /// channel name)])`. Teams without such a channel are left out.
-    pub(crate) fn flow_teams(&self) -> Vec<(String, String, Vec<(String, String)>)> {
+    pub(crate) fn flow_teams(&self) -> Vec<FlowTeam> {
         self.manage_state(|s| {
             s.page
                 .entries
