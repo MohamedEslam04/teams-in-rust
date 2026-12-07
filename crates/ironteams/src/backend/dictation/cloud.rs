@@ -248,7 +248,9 @@ impl Engine {
                 let why = self.dictation_stop(elapsed, bound, live);
                 // Stopping closes the microphone; what it heard last still counts.
                 let fresh = if why.is_some() {
-                    rec.finish().unwrap_or_default()
+                    let last = rec.finish().unwrap_or_default();
+                    self.call_mic_release();
+                    last
                 } else {
                     let fresh = rec.take_new();
                     recorder = Some(rec);

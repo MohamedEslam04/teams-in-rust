@@ -19,8 +19,9 @@
 //!   and the download refuse to start, and dictation refuses while they run.
 //! - The microphone: dictation is refused during a voice message recording or an open video clip
 //!   recorder, and those are refused while it runs. A call does not stop it: the recorder opens
-//!   the microphone next to the call's (both hear the user; with the call's microphone on, a
-//!   notice says so), and its helper gets the fewer threads of a job during a call.
+//!   the microphone next to the call's, the call is muted while it listens and unmuted when it
+//!   stops (`Engine::call_mic_hold`/`call_mic_release`), and its helper gets the fewer threads of
+//!   a job during a call.
 //! - Privacy: the audio stays in memory (the recorder, the parts, the helpers' pipes) and is never
 //!   written; the text is only in the panel, then in the draft. The log has timings and counts.
 //! - At most [`LIMIT`]; then it stops by itself and says so.
@@ -66,9 +67,9 @@ const UNMEASURED_SPEED: f32 = 4.0;
 
 /// Why a voice message or a video clip cannot record now.
 pub(super) const MIC_TAKEN: &str = "Dictation is using the microphone: stop it first.";
-/// Said when a voice message or a dictation starts while the call's microphone is on.
-pub(super) const CALL_HEARS: &str =
-    "Your call can still hear you: mute it if you don't want them to.";
+/// Said when a voice message or a dictation mutes the call.
+pub(super) const CALL_MUTED: &str =
+    "Your call is muted while you record. It unmutes when you finish.";
 const NOT_SET_UP: &str = "Set up speech to text first: Settings > Speech to text.";
 const VOICE_BUSY: &str = "A voice message is being recorded: send or delete it first.";
 const CLIP_BUSY: &str = "The video clip recorder has the microphone: close it first.";
@@ -240,16 +241,6 @@ fn in_call(_: &Engine) -> bool {
     false
 }
 
-#[cfg(feature = "calls")]
-fn call_mic_live(e: &Engine) -> bool {
-    e.calls.mic_live()
-}
-
-#[cfg(not(feature = "calls"))]
-fn call_mic_live(_: &Engine) -> bool {
-    false
-}
-
 fn millis(d: Duration) -> u64 {
     u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
 }
@@ -335,9 +326,7 @@ impl Engine {
         if !cloud_ready {
             self.speech_hold_for_dictation();
         }
-        if call_mic_live(self) {
-            self.ui.info(CALL_HEARS.into());
-        }
+        self.call_mic_hold();
         self.ui.dictation(DictationView {
             state: "starting",
             ..DictationView::default()
@@ -482,7 +471,9 @@ impl Engine {
                 let why = self.dictation_stop(heard, bound, live);
                 // Stopping closes the microphone; what it heard last still counts.
                 let fresh = if why.is_some() {
-                    rec.finish().unwrap_or_default()
+                    let last = rec.finish().unwrap_or_default();
+                    self.call_mic_release();
+                    last
                 } else {
                     let fresh = rec.take_new();
                     recorder = Some(rec);
@@ -547,6 +538,8 @@ impl Engine {
     /// A session ended (blocking): the text goes in, the user hears what went wrong, and the
     /// Whisper slot is free again.
     fn dictation_end(self: &Arc<Self>, bound: &Bound, o: Outcome) {
+        // Cancelled or failed before the stop: the call gets its microphone back here.
+        self.call_mic_release();
         let st = &o.stats;
         tracing::info!(
             engine = if o.elevenlabs { "elevenlabs" } else { "whisper" },

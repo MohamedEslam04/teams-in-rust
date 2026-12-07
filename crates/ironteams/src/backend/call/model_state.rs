@@ -101,6 +101,7 @@ impl CallModel {
         let target = self.target.clone()?;
         self.phase = Phase::Connecting;
         self.muted = !self.mic_on;
+        self.muted_for_recording = false;
         self.video_preview = false;
         Some((target, self.options()))
     }
@@ -349,11 +350,35 @@ impl CallModel {
             p if p.active() => {
                 // A click while push to talk holds the mic open: the click wins.
                 self.push_to_talk = false;
+                // The user decides now: a recording's end leaves the mute as it is.
+                self.muted_for_recording = false;
                 self.muted = !self.muted;
                 Some(self.muted)
             }
             _ => None,
         }
+    }
+
+    /// A voice message or a dictation starts: a running call with its microphone on is muted
+    /// until it ends, so the call does not hear what is recorded. Returns the mute to signal.
+    pub fn mute_for_recording(&mut self) -> Option<bool> {
+        if !self.phase.active() || self.muted {
+            return None;
+        }
+        self.push_to_talk = false;
+        self.muted = true;
+        self.muted_for_recording = true;
+        Some(true)
+    }
+
+    /// The recording or dictation ended: the call it muted is unmuted. Nothing when it muted
+    /// nothing, the user changed the mute since, or the call ended.
+    pub fn unmute_after_recording(&mut self) -> Option<bool> {
+        if !std::mem::take(&mut self.muted_for_recording) || !self.phase.active() || !self.muted {
+            return None;
+        }
+        self.muted = false;
+        Some(false)
     }
 
     /// Push to talk (Teams' "Keyboard shortcut to unmute": hold Ctrl+Space while muted). Pressed

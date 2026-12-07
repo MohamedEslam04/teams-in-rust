@@ -17,6 +17,9 @@ pub struct CallModel {
     /// too, so two speakers in one room would echo). "Turn on sound" brings it back.
     pub sound_off: bool,
     pub muted: bool,
+    /// A voice message or a dictation muted the call ([`CallModel::mute_for_recording`]): its end
+    /// unmutes it, unless the user changed the mute since.
+    pub muted_for_recording: bool,
     /// Push to talk holds the mic open right now ([`CallModel::push_to_talk`]).
     pub push_to_talk: bool,
     pub hand: bool,
