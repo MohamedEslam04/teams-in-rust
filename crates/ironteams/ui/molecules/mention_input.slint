@@ -33,7 +33,7 @@ export component MentionInput inherits Rectangle {
     out property <bool> picker-open: root.mention-open;
     // How high the open list is (0 when closed), for a box in a window with no room above it
     // (the card host grows its window by it). `MentionPicker`'s own height.
-    out property <length> picker-height: root.mention-open ? min(PeopleStore.mention-items.length, 8) * 40px + 8px : 0px;
+    out property <length> picker-height: root.mention-open ? min(PeopleStore.mention-items.length, 8) * 40px + (PeopleStore.mention-loading ? 32px : 0px) + 8px : 0px;
     // Enter: the owner sends.
     callback accepted();
     // The user changed the text.
@@ -46,7 +46,7 @@ export component MentionInput inherits Rectangle {
     property <string> mention-dismissed; // the text for which Escape closed the list
     property <bool> mention-active: MentionApi.active(input.text, input.cursor-position-byte-offset);
     property <string> mention-query: MentionApi.query(input.text, input.cursor-position-byte-offset);
-    property <bool> mention-open: input.has-focus && root.mention-active && PeopleStore.mention-items.length > 0 && root.mention-dismissed != input.text;
+    property <bool> mention-open: input.has-focus && root.mention-active && (PeopleStore.mention-items.length > 0 || PeopleStore.mention-loading) && root.mention-dismissed != input.text;
     property <int> mention-count: PeopleStore.mention-items.length;
     changed mention-count => { root.mention-index = 0; }
     changed mention-active => { if root.mention-active { root.ask(); } }
@@ -143,6 +143,7 @@ export component MentionInput inherits Rectangle {
         y: -self.height - 4px;
         c: root.c;
         items: PeopleStore.mention-items;
+        loading: PeopleStore.mention-loading;
         index: root.mention-index;
         picked(i) => { root.pick(i); }
     }

@@ -66,10 +66,12 @@ impl UiHandle {
         self.run(move |w: AppWindow| f(w.global::<PeopleStore>()));
     }
 
-    /// Candidates of the @mention picker.
-    pub fn mention_items(&self, items: Vec<PersonData>) {
+    /// Candidates of the @mention picker; `loading`: more are on their way.
+    pub fn mention_items(&self, items: Vec<PersonData>, loading: bool) {
         self.run(move |w: AppWindow| {
-            w.global::<PeopleStore>().set_mention_items(people(items));
+            let p = w.global::<PeopleStore>();
+            p.set_mention_items(people(items));
+            p.set_mention_loading(loading);
             // The pop-out's box asks for them too.
             super::popout::mirror(&w);
         });

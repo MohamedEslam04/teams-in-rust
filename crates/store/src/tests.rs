@@ -607,6 +607,36 @@ fn display_names_skips_unknown_and_blank_names_in_input_order() {
 }
 
 #[test]
+fn users_named_finds_people_by_part_of_their_name() {
+    let s = Store::open_in_memory().unwrap();
+    s.upsert_user(&user("8:orgid:1", "Sara Hassan", None))
+        .unwrap();
+    s.upsert_user(&user("8:orgid:2", "Ahmed Ali", None))
+        .unwrap();
+    s.upsert_user(&user("8:orgid:3", "سارة محمد", None))
+        .unwrap();
+    s.upsert_user(&user("8:orgid:4", "100%_done", None))
+        .unwrap();
+    // A bot is not a person to mention.
+    s.upsert_user(&user("28:bot", "Sara Bot", None)).unwrap();
+    let names = |w: &str| -> Vec<String> {
+        s.users_named(w, 10)
+            .unwrap()
+            .into_iter()
+            .map(|(_, n)| n)
+            .collect()
+    };
+    assert_eq!(names("sa"), ["Sara Hassan"]);
+    assert_eq!(names("HAS"), ["Sara Hassan"]);
+    assert_eq!(names("سارة"), ["سارة محمد"]);
+    assert!(names("").is_empty());
+    // `%` and `_` are letters here, not patterns.
+    assert_eq!(names("%_"), ["100%_done"]);
+    assert!(names("_").len() == 1);
+    assert_eq!(s.users_named("a", 1).unwrap().len(), 1, "the limit");
+}
+
+#[test]
 fn a_message_names_its_sender_until_a_profile_does() {
     // A guest from another tenant: no profile comes back, only the messages name them.
     let mut s = Store::open_in_memory().unwrap();
