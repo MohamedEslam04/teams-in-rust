@@ -581,6 +581,9 @@ pub const TOOL_GATES: &[ToolGate] = &[
     // Transcribes a voice message of a chat message with the engine of Settings when no transcript
     // is stored: the same gate as opening it (`Gateway::attachments_conversation`).
     row("transcribe_voice", ResourceKind::Chat, Need::Attachments),
+    // Follows a chat, meeting chat or channel (a channel thread is its channel): every new message
+    // there is pushed to the session. Every poll is checked again (`Gateway::watch_check`).
+    row("watch_conversation", ResourceKind::Chat, Need::Read),
     row("find_people", ResourceKind::Directory, Need::Read),
     row("get_presence", ResourceKind::Directory, Need::Read),
     row("calendar_agenda", ResourceKind::Calendar, Need::Read),
@@ -598,6 +601,15 @@ pub const TOOL_GATES: &[ToolGate] = &[
     },
     ToolGate {
         tool: "discard_draft",
+        gate: Gate::Session,
+    },
+    // Stopping a watch and listing the watches touch no conversation's content: the session only.
+    ToolGate {
+        tool: "unwatch_conversation",
+        gate: Gate::Session,
+    },
+    ToolGate {
+        tool: "list_watches",
         gate: Gate::Session,
     },
 ];

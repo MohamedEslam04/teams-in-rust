@@ -89,6 +89,20 @@ pub const ATTACHMENT_UNREADABLE: &str = "The attachment could not be opened.";
 /// `read_attachment` for a file, after its gate: a later slice of the design.
 pub const ATTACHMENT_LATER: &str = "Opening files is not available in this version of IronTeams; images and voice messages can be opened.";
 
+/// The tool whose access lines a watch's polls write (`server::watch`).
+pub const WATCH_TOOL: &str = "watch_conversation";
+
+/// What the check before a watch's poll found ([`Gateway::watch_check`]).
+#[derive(Debug)]
+pub enum WatchCheck {
+    /// Poll with this permit.
+    Go(Permit),
+    /// The conversation is no longer allowed (blocked, paused, settings unreadable): stop.
+    Stop,
+    /// The access line could not be written: skip this poll and try again later.
+    Skip,
+}
+
 /// Said by the list tools, before their footer, when the account had an entry in the old allow
 /// list and has no enabled conversation yet: the user's upgrade enabled nothing.
 pub const NOTHING_ENABLED: &str = "AI access is active, but no conversation is enabled.";
@@ -1086,6 +1100,74 @@ impl Gateway {
     ) -> Result<(Vec<String>, Option<String>), String> {
         let id = p.chat_id().ok_or_else(|| REFUSAL.to_string())?;
         self.read(p, self.backend.thread_members(id)).await
+    }
+
+    // ---- watches ----
+
+    /// The check before a watch (`watch_conversation`) polls its chat or channel: `Need::Read`
+    /// decided on the policy as it is now. A decision that is not allowed is logged (best effort)
+    /// and stops the watch. An allowed one writes its access line only when `log` is true: the
+    /// caller keeps it to one line per watch per minute. When that line cannot be written the
+    /// poll is skipped (fail closed). Any resource but a chat or a channel stops.
+    pub fn watch_check(&self, resource: &Resource, log: bool) -> WatchCheck {
+        if !matches!(resource, Resource::Chat(_) | Resource::Channel(_)) {
+            return WatchCheck::Stop;
+        }
+        let policy = self.reader.snapshot();
+        let decision = decide(&policy, &self.scope, resource, Need::Read);
+        let ids = ids_of(resource);
+        if !decision.is_allowed() {
+            let _ = self.log(WATCH_TOOL, decision, policy.generation, &ids);
+            return WatchCheck::Stop;
+        }
+        if log
+            && self
+                .log(WATCH_TOOL, decision, policy.generation, &ids)
+                .is_err()
+        {
+            return WatchCheck::Skip;
+        }
+        WatchCheck::Go(Permit {
+            tool: WATCH_TOOL,
+            resource: resource.clone(),
+            need: Need::Read,
+            thread: None,
+        })
+    }
+
+    /// The title of the permit's chat or channel, for a watch's events: its topic, or for a 1:1
+    /// chat the other person's name (as `list_chats` names it). Read from the account's
+    /// conversation list (one request, which also refreshes the footer count). `Ok(None)` when
+    /// the list cannot be read or does not hold it (it is capped at 100); `Err` with the refusal
+    /// when the permit no longer holds, before or after the request.
+    pub async fn conversation_title(&self, p: &Permit) -> Result<Option<String>, String> {
+        let key = p
+            .conversation_id()
+            .ok_or_else(|| REFUSAL.to_string())?
+            .to_string();
+        self.ensure(p)?;
+        let listed = self.backend.conversations(0, LIST_PAGE).await;
+        self.ensure(p)?;
+        let Ok(all) = listed else {
+            return Ok(None);
+        };
+        self.index_from(&all).await;
+        let Some(c) = all.into_iter().find(|c| {
+            matches!(conversation_of(&c.id), Some(Resource::Chat(k) | Resource::Channel(k)) if k == key)
+        }) else {
+            return Ok(None);
+        };
+        if let Some(topic) = c.topic.as_deref().filter(|t| !t.trim().is_empty()) {
+            return Ok(Some(clean_name(topic)));
+        }
+        if c.kind != ConversationKind::OneOnOne {
+            return Ok(None);
+        }
+        if let Some(m) = &c.last_message {
+            self.remember(&m.sender_mri, &m.sender_name);
+        }
+        let mut named = self.one_on_one_names(vec![c.id.clone()]).await;
+        Ok(named.remove(&c.id))
     }
 
     // ---- attachments ----
