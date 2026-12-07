@@ -24,6 +24,7 @@ thread_local! {
 
 fn cell(c: CardCellData) -> CardCell {
     let (image, has_img) = img(&c.pixels);
+    let (image_dark, has_img_dark) = img(&c.pixels_dark);
     CardCell {
         plain: c.text.clone().into(),
         text: styled(&c.text),
@@ -33,6 +34,9 @@ fn cell(c: CardCellData) -> CardCell {
         tone: c.tone.into(),
         img: image,
         has_img,
+        img_dark: image_dark,
+        has_img_dark,
+        img_size: if c.image_px > 0.0 { c.image_px } else { 40.0 },
     }
 }
 
