@@ -36,6 +36,11 @@ impl CommandChoice {
 
 const APPIMAGE_WARNING: &str = "This copy runs as an AppImage. The command below names the AppImage file, so it stops working if you move or rename that file, or if an update replaces it under another name. Run this setup again after such a change.";
 
+/// The Claude Code command line that turns on the watches' channel events for the server the
+/// setup adds (named `ironteams`).
+pub const CHANNELS_COMMAND: &str =
+    "claude --dangerously-load-development-channels server:ironteams";
+
 const FLATPAK_WARNING: &str = "Not confirmed: Flatpak sandboxes the binary, so an AI app outside the sandbox may not be able to start it, and the sandbox has its own configuration and data folders. Test this command before relying on it.";
 
 const VERSION_FOLDER_WARNING: &str = "The path below has a version folder, which changes with every update. Use the same file under the install folder's `current` folder if there is one, or run this setup again after each update.";
@@ -132,6 +137,9 @@ pub fn setup_text_for(choice: &CommandChoice, label: &str, data_dir: &str) -> St
     });
     format!(
         "{warning}Claude Code:\n  claude mcp add --scope user ironteams -- {command_line}\n\n\
+         To have the chats and channels the AI follows (watch_conversation) arrive in the session \
+         by themselves, start Claude Code with channels on for this server (a research preview):\n  \
+         {CHANNELS_COMMAND}\n\n\
          Then make Claude Code always ask before a draft is sent (add to ~/.claude/settings.json):\n{}\n\n\
          Claude Desktop (claude_desktop_config.json):\n{}\n\n\
          What this protects, and what it does not:\n\
@@ -167,6 +175,21 @@ mod tests {
             !t.contains("mcp serve"),
             "the old ironteams-cli command is gone"
         );
+    }
+
+    #[test]
+    fn setup_prints_the_command_that_turns_channel_events_on() {
+        let t = setup_text("/x/ironteams", "a", "/data");
+        assert_eq!(
+            CHANNELS_COMMAND,
+            "claude --dangerously-load-development-channels server:ironteams"
+        );
+        assert!(t.contains("(watch_conversation)"), "{t}");
+        assert!(t.contains(&format!("\n  {CHANNELS_COMMAND}\n")), "{t}");
+        // After the server is added, before the ask rule.
+        let add = t.find("claude mcp add").unwrap();
+        let channels = t.find(CHANNELS_COMMAND).unwrap();
+        assert!(add < channels && channels < t.find("mcp__ironteams__send_draft").unwrap());
     }
 
     #[test]
