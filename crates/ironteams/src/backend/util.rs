@@ -341,15 +341,25 @@ pub(super) fn system_text(m: &MessageRow) -> Option<String> {
     let t = m.message_type.as_str();
     if t.starts_with("ThreadActivity/") {
         let what = t.trim_start_matches("ThreadActivity/");
+        if let Some(said) = activity_with_names(what, &m.content_html) {
+            return Some(said);
+        }
         Some(
             match what {
                 "AddMember" | "MemberJoined" => "A member was added to the chat.",
                 "DeleteMember" | "MemberLeft" => "A member left the chat.",
-                "TopicUpdate" | "TopicTopicUpdated" => "The name was changed.",
+                "TopicUpdate" | "TopicTopicUpdated" | "SpaceTopicUpdated" => {
+                    "The name was changed."
+                }
                 "TopicDescriptionUpdated" => "The description was changed.",
                 "ThreadArchivalUpdate" => "The team was archived or restored.",
                 "PictureUpdate" => "The picture was changed.",
                 "RoleUpdate" => "A member's role was changed.",
+                "SpaceThreadChannelAdded" => "A channel was added.",
+                "SpaceThreadChannelRenamed" => "A channel was renamed.",
+                "SpaceThreadChannelDeleted" => "A channel was deleted.",
+                "PinnedItemsUpdate" => "The pinned messages were changed.",
+                "AddCustomApp" => "An app was added.",
                 // Settings changes ("UpdateFavDefault" and the like) read the same way.
                 _ => "The settings were changed.",
             }
@@ -368,6 +378,63 @@ pub(super) fn system_text(m: &MessageRow) -> Option<String> {
         )
     } else {
         None
+    }
+}
+
+/// The sentence of an activity whose content says more than its type: the new name, the
+/// channel added or renamed, a pin or an unpin. None when the content does not say it (older
+/// shapes keep the plain sentence of [`system_text`]).
+fn activity_with_names(what: &str, content: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(content).ok()?;
+    let text = |k: &str| {
+        v.get(k)
+            .and_then(|x| x.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
+    match what {
+        "TopicUpdate" | "TopicTopicUpdated" | "SpaceTopicUpdated" => Some(format!(
+            "The name was changed to \u{201c}{}\u{201d}.",
+            text("newValue")?
+        )),
+        "SpaceThreadChannelAdded" | "SpaceThreadChannelRenamed" => {
+            // Both carry the team's channels before and after, as JSON text.
+            let list = |k: &str| -> Option<Vec<(String, String)>> {
+                let all: serde_json::Value = serde_json::from_str(text(k)?).ok()?;
+                Some(
+                    all.as_array()?
+                        .iter()
+                        .filter_map(|c| {
+                            Some((
+                                c.get("id")?.as_str()?.to_string(),
+                                c.get("name")?.as_str()?.trim().to_string(),
+                            ))
+                        })
+                        .collect(),
+                )
+            };
+            let (old, new) = (list("oldValue")?, list("newValue")?);
+            if what == "SpaceThreadChannelAdded" {
+                let (_, name) = new
+                    .iter()
+                    .find(|(id, name)| !name.is_empty() && !old.iter().any(|(o, _)| o == id))?;
+                Some(format!("The channel \u{201c}{name}\u{201d} was added."))
+            } else {
+                let (was, now) = new.iter().find_map(|(id, name)| {
+                    let (_, was) = old.iter().find(|(o, _)| o == id)?;
+                    (was != name && !was.is_empty() && !name.is_empty()).then_some((was, name))
+                })?;
+                Some(format!(
+                    "The channel \u{201c}{was}\u{201d} was renamed to \u{201c}{now}\u{201d}."
+                ))
+            }
+        }
+        "PinnedItemsUpdate" => match text("operation")? {
+            "pinned" => Some("A message was pinned.".into()),
+            "unpinned" => Some("A message was unpinned.".into()),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -643,6 +710,102 @@ mod tests {
             Some("The settings were changed.")
         );
         assert_eq!(system_text(&row("RichText/Html")), None);
+    }
+
+    #[test]
+    fn an_activity_names_what_changed_when_its_content_says_it() {
+        let row = |t: &str, content: &str| MessageRow {
+            id: "m1".into(),
+            conversation_id: "19:c@thread.tacv2".into(),
+            parent_id: None,
+            sender_mri: String::new(),
+            sender_name: String::new(),
+            compose_ms: 0,
+            edited_ms: None,
+            deleted: false,
+            message_type: format!("ThreadActivity/{t}"),
+            content_html: content.into(),
+            client_message_id: None,
+            reactions_json: String::new(),
+        };
+        let said = |t: &str, content: &str| system_text(&row(t, content)).unwrap();
+        assert_eq!(
+            said(
+                "TopicTopicUpdated",
+                r#"{"oldValue":"Old","newValue":"Incidents","user":"8:orgid:a"}"#
+            ),
+            "The name was changed to \u{201c}Incidents\u{201d}."
+        );
+        assert_eq!(
+            said(
+                "SpaceTopicUpdated",
+                r#"{"oldValue":"a","newValue":"alerts","user":"28:app:b"}"#
+            ),
+            "The name was changed to \u{201c}alerts\u{201d}."
+        );
+        let channels = |list: &[(&str, &str)]| {
+            serde_json::to_string(
+                &list
+                    .iter()
+                    .map(|(id, name)| serde_json::json!({"id": id, "name": name, "isdeleted": false}))
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap()
+        };
+        let change = |old: &[(&str, &str)], new: &[(&str, &str)]| {
+            serde_json::json!({"oldValue": channels(old), "newValue": channels(new), "user": "8:orgid:a"})
+                .to_string()
+        };
+        assert_eq!(
+            said(
+                "SpaceThreadChannelAdded",
+                &change(
+                    &[("19:a", "General")],
+                    &[("19:a", "General"), ("19:b", "القهوة")]
+                )
+            ),
+            "The channel \u{201c}القهوة\u{201d} was added."
+        );
+        assert_eq!(
+            said(
+                "SpaceThreadChannelRenamed",
+                &change(
+                    &[("19:a", "General"), ("19:b", "docs")],
+                    &[("19:a", "General"), ("19:b", "documentation")]
+                )
+            ),
+            "The channel \u{201c}docs\u{201d} was renamed to \u{201c}documentation\u{201d}."
+        );
+        assert_eq!(
+            said(
+                "PinnedItemsUpdate",
+                r#"{"eventtime":1,"userId":"8:orgid:a","operation":"pinned"}"#
+            ),
+            "A message was pinned."
+        );
+        assert_eq!(
+            said(
+                "PinnedItemsUpdate",
+                r#"{"eventtime":1,"userId":"8:orgid:a","operation":"unpinned"}"#
+            ),
+            "A message was unpinned."
+        );
+        // Shapes that say nothing more keep the sentence of their type.
+        assert_eq!(
+            said(
+                "AddCustomApp",
+                "<AddCustomApp><eventtime>1</eventtime></AddCustomApp>"
+            ),
+            "An app was added."
+        );
+        assert_eq!(
+            said("SpaceThreadChannelAdded", "{}"),
+            "A channel was added."
+        );
+        assert_eq!(
+            said("TopicUpdate", "<topicupdate><value>x</value></topicupdate>"),
+            "The name was changed."
+        );
     }
 
     #[test]

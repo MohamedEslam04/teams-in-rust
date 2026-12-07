@@ -12,6 +12,10 @@ pub struct CardCellData {
     pub bold: bool,
     pub tone: &'static str,
     pub pixels: Option<Pixels>,
+    /// The image's dark theme copy (`themedUrls`), when the card has one.
+    pub pixels_dark: Option<Pixels>,
+    /// The image's size in px as the card gives it, `0.0` for the default.
+    pub image_px: f32,
 }
 
 /// One choice of a card's choice set or toggle, and whether it is chosen.

@@ -2526,3 +2526,77 @@ fn a_pick_in_another_box_does_not_appear_in_a_send_from_the_main_composer() {
     assert!(h.engine.test_picked("toast").1.is_empty());
     assert_eq!(h.engine.test_picked("activity").1, vec!["Sara Hassan"]);
 }
+
+/// The picker opens as soon as an `@query` is typed when people are on their way, and says so; it
+/// keeps saying so under the people already known until the rest came.
+#[test]
+fn the_mention_picker_opens_at_once_and_says_it_is_searching() {
+    let app = app_with_messages(vec![]);
+    ps(&app).set_mention_loading(true);
+    composer(&app).mock_single_click(PointerEventButton::Left);
+    type_text(&app, "@sa");
+    assert!(
+        !find_label(&app, "Mention").is_empty(),
+        "the picker is open"
+    );
+    assert!(!find_label(&app, "Searching for people…").is_empty());
+
+    ps(&app).set_mention_items(slint::ModelRc::new(slint::VecModel::from(vec![
+        crate::PersonItem {
+            id: "8:orgid:x".into(),
+            name: "Sara Hassan".into(),
+            ..Default::default()
+        },
+    ])));
+    assert!(!find_label(&app, "Searching for more…").is_empty());
+    ps(&app).set_mention_loading(false);
+    assert!(find_label(&app, "Searching for more…").is_empty());
+    assert!(!find_label(&app, "Mention").is_empty(), "still open");
+
+    // Nothing found and nothing on its way: no picker.
+    ps(&app).set_mention_items(slint::ModelRc::default());
+    assert!(find_label(&app, "Mention").is_empty());
+}
+
+/// Two people with one name in the picker each show their address under it.
+#[test]
+fn two_people_with_one_name_show_their_addresses() {
+    let h = Harness::new();
+    wire(&h);
+    let twin = "8:orgid:00000000-0000-0000-0000-0000000000f2";
+    h.engine.test_store(|s| {
+        for (mri, email) in [
+            (mri(3), "sara.h@example.com"),
+            (twin.to_string(), "sara.hassan2@example.com"),
+        ] {
+            s.upsert_user(&UserRow {
+                mri,
+                display_name: "Sara Hassan".into(),
+                email: Some(email.into()),
+                avatar: None,
+                updated_ms: 1,
+            })
+            .unwrap();
+        }
+    });
+    h.engine
+        .test_set_members(BACKEND, &[demo::ME, &mri(3), twin, &mri(4)]);
+    h.select(BACKEND);
+    h.type_in_composer("@sa");
+    let subtitles: Vec<String> = ps(&h.app)
+        .get_mention_items()
+        .iter()
+        .map(|p| p.subtitle.to_string())
+        .collect();
+    assert_eq!(
+        subtitles,
+        ["sara.h@example.com", "sara.hassan2@example.com"],
+        "{:?}",
+        mention_names(&h.app)
+    );
+    // A name of its own needs no address.
+    h.type_in_composer(" @om");
+    let p = ps(&h.app).get_mention_items().row_data(0).unwrap();
+    assert_eq!(p.name, "Omar Khaled");
+    assert_eq!(p.subtitle, "");
+}

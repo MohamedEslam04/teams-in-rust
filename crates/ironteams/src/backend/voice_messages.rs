@@ -598,6 +598,8 @@ impl Engine {
                 st.recording_for = None;
                 st.preview = None;
                 st.rec_state = "idle";
+                drop(st);
+                self.call_mic_release();
             }
             VoiceCmd::RecordSend => self.record_send().await?,
             VoiceCmd::PreviewToggle => {
@@ -737,14 +739,24 @@ impl Engine {
         self.voice.lock().unwrap().rec_state != "idle"
     }
 
+    /// A voice message or a dictation takes the microphone: a call with its microphone on is
+    /// muted until [`Self::call_mic_release`], and the user is told.
+    pub(super) fn call_mic_hold(&self) {
+        #[cfg(feature = "calls")]
+        if self.calls.mute_for_recording() {
+            self.ui.info(super::dictation::CALL_MUTED.into());
+        }
+    }
+
+    /// The recording or dictation ended: the call it muted is unmuted (once; nothing when the
+    /// user changed the mute meanwhile).
+    pub(super) fn call_mic_release(&self) {
+        #[cfg(feature = "calls")]
+        self.calls.unmute_after_recording();
+    }
+
     fn record_start(self: &Arc<Self>) -> anyhow::Result<()> {
         if self.voice.lock().unwrap().rec_state != "idle" {
-            return Ok(());
-        }
-        #[cfg(feature = "calls")]
-        if self.calls.in_call() {
-            self.ui
-                .info("Voice messages can't be recorded during a call.".into());
             return Ok(());
         }
         // Dictation has the microphone.
@@ -763,6 +775,9 @@ impl Engine {
         // The bar shows "Starting microphone…" at once: opening the device can take seconds.
         begin_start(&mut self.voice.lock().unwrap(), target);
         self.voice_tick();
+        // During a call the recorder opens the microphone next to the call's: the call is muted
+        // until the recording is sent or deleted.
+        self.call_mic_hold();
         let mic = chosen_devices().microphone;
         let e = self.clone();
         tokio::spawn(async move {
@@ -804,6 +819,7 @@ impl Engine {
             }
         };
         if let Some(e) = failed {
+            self.call_mic_release();
             self.ui.banner(format!("Couldn't open the microphone: {e}"));
         }
         self.voice_tick();
@@ -821,6 +837,8 @@ impl Engine {
             st.rec_state = "sending";
             (r, st.recording_for.take())
         };
+        // The recording stops here: the call gets its microphone back before the encoding.
+        self.call_mic_release();
         self.voice_tick();
         let done = |e: &Arc<Self>| {
             let mut st = e.voice.lock().unwrap();

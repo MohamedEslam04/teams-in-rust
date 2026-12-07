@@ -187,11 +187,15 @@ fn cell(h: &mut impl Hasher, c: &CardCellData) {
         bold,
         tone,
         pixels: px,
+        pixels_dark: dark,
+        image_px,
     } = c;
     (text, bold, tone).hash(h);
     float(h, *stretch);
     float(h, *size);
+    float(h, *image_px);
     pixels(h, px);
+    pixels(h, dark);
 }
 
 fn card_row(h: &mut impl Hasher, r: &CardRowData) {

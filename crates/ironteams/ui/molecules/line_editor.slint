@@ -21,11 +21,21 @@
 // the selection, Ctrl+Home and Ctrl+End go to the start and the end of the whole text. A line that
 // wraps is one line for them (not one screen row).
 //
-// Ctrl+A selects the whole text, over all lines (`whole`): every input shows its line selected, and
-// `caret` and `anchor` are the whole text's ends. While it holds, Ctrl+C and Ctrl+X copy (cut) the
-// whole text, Backspace and Delete clear it, a typed character or a paste replaces it, and an arrow
-// key (Left or Up the start, Right or Down the end, Left and Right swapped in a right to left line),
-// a click or an edit by the input itself ends it.
+// A selection over lines is the editor's (`span`): `anchor` and `caret` are its ends in the text,
+// every input shows its part of it selected and the keyboard stays in the line of `caret`. Ctrl+A
+// makes one of the whole text; Shift+Up and Shift+Down, Shift+Left and Shift+Right (with Ctrl by
+// word) at the start or the end of a line, Ctrl+Shift+Home and Ctrl+Shift+End, and a Shift+click
+// in another line make or extend one. A selection that comes back into one line is that input's
+// again. While it holds, Ctrl+C and Ctrl+X copy (cut) it, Backspace and Delete remove it, a typed
+// character, Shift+Enter or a paste replaces it, the Shift keys above extend it, an arrow key
+// without Shift (Left or Up its start, Right or Down its end, Left and Right swapped in a right to
+// left line) or Home and End end it there, and a click or an edit by the input itself ends it.
+//
+// Ctrl+Left and Ctrl+Right cross to the other line at the start or the end of one, as the arrows
+// do; Ctrl+Backspace at the start of a line and Ctrl+Delete at its end join the lines.
+//
+// The mouse: a drag selects (the box scrolls with the wheel, not with a drag:
+// `mouse-drag-pan-enabled`), inside the line it starts in; Shift+click selects over lines.
 //
 // The cursor of a right aligned line: at the start of a right to left line the cursor is at the
 // right edge of the text, which is the right edge of the input, and an input clips what it draws
@@ -46,8 +56,8 @@
 // one input per line would freeze the window. Rust says why in a banner (the clipboard is read
 // for a picture on Ctrl+V too) and the text can go as a file.
 //
-// What it does not do: any other selection stays inside one line (no Shift+Up/Down), and an
-// input's own undo only knows its own line.
+// What it does not do: a mouse drag does not cross lines (an input keeps the mouse while it is
+// pressed and tells nobody where it is), and an input's own undo only knows its own line.
 import { Tokens } from "../tokens/types.slint";
 import { Theme } from "../tokens/theme.slint";
 import { InlineImage } from "../tokens/types.slint";
@@ -108,10 +118,12 @@ export component LineEditor inherits Rectangle {
     property <int> caret;
     property <int> anchor;
     property <int> focus-line: -1;
-    // Ctrl+A: the whole text is selected (`caret` and `anchor` are its ends); `selecting` is set
+    // A selection over lines (Ctrl+A, Shift+Up/Down…): `anchor` to `caret`; `selecting` is set
     // while the editor itself puts the selection in the inputs.
-    property <bool> whole;
+    property <bool> span;
     property <bool> selecting;
+    // Shift is held (a Shift+click in another line selects over lines).
+    property <bool> shift-held;
     // A request to put the cursor in a line: a new input takes it in `init`, an old one when `poke`
     // changes or at its next key.
     property <bool> want-active;
@@ -140,7 +152,7 @@ export component LineEditor inherits Rectangle {
     function sync() {
         if root.text != root.own {
             let had-focus = root.focus-line >= 0;
-            root.whole = false;
+            root.span = false;
             root.own = root.text;
             LineApi.update(root.lines, root.text);
             if had-focus && root.focus-line >= LineApi.line-count(root.text) {
@@ -150,7 +162,7 @@ export component LineEditor inherits Rectangle {
     }
 
     function request(a: int, c: int, now: bool) {
-        root.whole = false;
+        root.span = false;
         root.want-line = LineApi.line-of(root.own, c);
         root.want-column = LineApi.column-of(root.own, c);
         root.want-anchor-column = LineApi.line-of(root.own, a) == root.want-line ? LineApi.column-of(root.own, a) : root.want-column;
@@ -192,7 +204,7 @@ export component LineEditor inherits Rectangle {
         let start = last && k > 0 ? first - 1 : first;
         let end = last ? LineApi.offset-of(root.own, 2000000000, 0) : LineApi.offset-of(root.own, k + 1, 0);
         let at = keep-before && k > 0 ? first - 1 : start;
-        root.whole = false;
+        root.span = false;
         root.own = LineApi.splice(root.own, start, end, "");
         root.text = root.own;
         LineApi.update(root.lines, root.own);
@@ -204,19 +216,70 @@ export component LineEditor inherits Rectangle {
     function select-all() {
         let total = LineApi.offset-of(root.own, 2000000000, 0);
         if total > 0 {
-            root.whole = true;
+            root.span = true;
             root.anchor = 0;
             root.caret = total;
         }
     }
 
-    // The whole text is replaced (typed character, paste, cut, Backspace): one line to type in.
-    function replace-all(t: string) {
-        root.whole = false;
-        root.own = t;
-        root.text = t;
-        LineApi.update(root.lines, t);
-        root.request(2000000000, 2000000000, true);
+    // The selection from `a` to `c`. Inside one line the input holds it; over lines the editor
+    // does (`span`), with the keyboard in the line of `c`.
+    function select-to(a: int, c: int) {
+        if LineApi.line-of(root.own, a) == LineApi.line-of(root.own, c) {
+            root.request(a, c, true);
+            return;
+        }
+        root.span = true;
+        root.anchor = a;
+        root.caret = c;
+        root.want-line = LineApi.line-of(root.own, c);
+        root.want-column = LineApi.column-of(root.own, c);
+        root.want-anchor-column = root.want-column;
+        root.want-active = true;
+        // Set now: the input losing the keyboard must not take it for a focus leaving the editor.
+        root.focus-line = root.want-line;
+        root.poke += 1;
+    }
+
+    // The text from `a` to `b` (either order).
+    pure function between(a: int, b: int) -> string {
+        let total = LineApi.offset-of(root.own, 2000000000, 0);
+        return LineApi.splice(LineApi.splice(root.own, max(a, b), total, ""), 0, min(a, b), "");
+    }
+
+    // `c` one character (one word with `word`) forward or back in the text; at the end or the start
+    // of a line it crosses to the next or the previous one.
+    pure function moved(c: int, forward: bool, word: bool) -> int {
+        let line = LineApi.line-of(root.own, c);
+        let start = LineApi.offset-of(root.own, line, 0);
+        let end = start + LineApi.line-length(root.own, line);
+        if forward && c >= end {
+            return min(c + 1, LineApi.offset-of(root.own, 2000000000, 0));
+        }
+        if !forward && c <= start {
+            return max(c - 1, 0);
+        }
+        return LineApi.step(root.own, c, forward ? 1 : -1, word);
+    }
+
+    // `c` one line up (`dir` -1) or down (1) in the same column; past the first or the last line,
+    // the start or the end of the text.
+    pure function vertical-or-end(c: int, dir: int) -> int {
+        let to = LineApi.vertical(root.own, c, dir);
+        return to >= 0 ? to : dir < 0 ? 0 : LineApi.offset-of(root.own, 2000000000, 0);
+    }
+
+    // The editor's selection is replaced by `t` (typed character, paste, cut, Backspace); the cursor
+    // goes after it.
+    function replace-span(t: string) {
+        let lo = min(root.anchor, root.caret);
+        let hi = max(root.anchor, root.caret);
+        let at = lo + LineApi.offset-of(t, 2000000000, 0);
+        root.span = false;
+        root.own = LineApi.splice(root.own, lo, hi, t);
+        root.text = root.own;
+        LineApi.update(root.lines, root.own);
+        root.request(at, at, true);
         root.edited();
     }
 
@@ -226,10 +289,11 @@ export component LineEditor inherits Rectangle {
         root.sync();
     }
 
-    // Same call as a TextInput's: the selection (the cursor line takes the focus).
+    // Same call as a TextInput's: the selection (the cursor line takes the focus), over lines too
+    // (a format or an undo of several lines keeps them selected).
     public function set-selection-offsets(a: int, c: int) {
         root.sync();
-        root.request(a, c, true);
+        root.select-to(a, c);
     }
 
     // Gives the keyboard focus to the line with the cursor, selection kept.
@@ -263,6 +327,8 @@ export component LineEditor inherits Rectangle {
     }
 
     flick := Flickable {
+        // A mouse drag selects text: the box scrolls with the wheel (and a touch screen), not with it.
+        mouse-drag-pan-enabled: false;
         content-width: self.width;
         content-height: lines-box.height;
 
@@ -295,7 +361,9 @@ export component LineEditor inherits Rectangle {
                 // start of a right to left line). Then `caret` is drawn.
                 property <bool> caret-clipped: self.has-focus && self.cursor-position-byte-offset == self.anchor-position-byte-offset && LineApi.direction(root.text, i) > 0 && self.caret-x + self.text-cursor-width > self.width + 0.5px;
                 property <int> wanted: root.poke;
-                property <bool> whole-selected: root.whole;
+                // The editor's selection, as this input shows it (`show-span`).
+                property <int> span-anchor: root.span ? root.anchor : -1;
+                property <int> span-caret: root.span ? root.caret : -1;
 
                 function take() {
                     if root.want-active && root.want-line == i {
@@ -304,7 +372,11 @@ export component LineEditor inherits Rectangle {
                         // An input focused in its `init` starts with has-focus true, so the
                         // handler below never hears of it: the line is recorded here.
                         root.focus-line = i;
-                        self.set-selection-offsets(root.want-anchor-column, root.want-column);
+                        if root.span {
+                            self.show-span();
+                        } else {
+                            self.set-selection-offsets(root.want-anchor-column, root.want-column);
+                        }
                     }
                 }
                 init => { self.take(); }
@@ -314,31 +386,45 @@ export component LineEditor inherits Rectangle {
                         root.focus-line = i;
                     } else if root.focus-line == i {
                         root.focus-line = -1;
-                        root.whole = false;
+                        root.span = false;
                     }
                 }
                 // Where the right edge is moves with the width: the cursor is asked for again.
                 changed width => {
-                    if self.has-focus && !root.whole && !root.selecting && self.cursor-position-byte-offset == self.anchor-position-byte-offset && LineApi.direction(root.own, i) > 0 {
+                    if self.has-focus && !root.span && !root.selecting && self.cursor-position-byte-offset == self.anchor-position-byte-offset && LineApi.direction(root.own, i) > 0 {
                         self.set-selection-offsets(self.cursor-position-byte-offset, self.cursor-position-byte-offset);
                     }
                 }
-                // Ctrl+A shows every line selected, and ends it.
-                changed whole-selected => {
+                // This line's part of the editor's selection is shown selected; the line of `caret`
+                // has its cursor at that end. When the selection ends, the focused input is left as
+                // whatever ended it made it.
+                function show-span() {
                     root.selecting = true;
-                    if root.whole {
-                        self.set-selection-offsets(0, LineApi.line-length(root.own, i));
-                    } else {
-                        // The focused input is left as whatever ended the selection made it.
-                        if !self.has-focus {
-                            self.clear-selection();
+                    let start = LineApi.offset-of(root.own, i, 0);
+                    let len = LineApi.line-length(root.own, i);
+                    let lo = min(root.anchor, root.caret);
+                    let hi = max(root.anchor, root.caret);
+                    if root.span && hi > lo && lo <= start + len && hi >= start {
+                        let a = max(0, min(len, lo - start));
+                        let b = max(0, min(len, hi - start));
+                        if root.caret < root.anchor {
+                            self.set-selection-offsets(b, a);
+                        } else {
+                            self.set-selection-offsets(a, b);
                         }
+                    } else if root.span && self.has-focus {
+                        let at = max(0, min(len, root.caret - start));
+                        self.set-selection-offsets(at, at);
+                    } else if !self.has-focus {
+                        self.clear-selection();
                     }
                     root.selecting = false;
                 }
+                changed span-anchor => { self.show-span(); }
+                changed span-caret => { self.show-span(); }
 
                 cursor-position-changed(pos) => {
-                    // Not when the editor itself selects the line (`whole-selected` above).
+                    // Not when the editor itself selects the line (`show-span` above).
                     if !root.selecting {
                         self.caret-y = pos.y;
                         self.caret-x = pos.x;
@@ -350,17 +436,28 @@ export component LineEditor inherits Rectangle {
                             flick.content-y = flick.height - top - root.row-height;
                         }
                         if self.has-focus {
-                            // A click or a drag: every key is dealt with in `key-pressed`.
-                            root.whole = false;
                             let start = LineApi.offset-of(root.own, i, 0);
-                            root.caret = start + self.cursor-position-byte-offset;
-                            root.anchor = start + self.anchor-position-byte-offset;
+                            // A Shift+click in another line than the cursor's (`caret` is still
+                            // where it was): the selection goes from its anchor to the click. The
+                            // pointer moving on with the button down (every click moves a little
+                            // before the release) keeps extending it rather than ending it.
+                            if root.shift-held && root.focus-line >= 0 && (root.span || LineApi.line-of(root.own, root.caret) != i) {
+                                root.select-to(root.anchor, start + self.cursor-position-byte-offset);
+                                if root.span {
+                                    self.show-span();
+                                }
+                            } else {
+                                // A click or a drag: every key is dealt with in `key-pressed`.
+                                root.span = false;
+                                root.caret = start + self.cursor-position-byte-offset;
+                                root.anchor = start + self.anchor-position-byte-offset;
+                            }
                         }
                     }
                 }
 
                 edited => {
-                    root.whole = false;
+                    root.span = false;
                     let start = LineApi.offset-of(root.own, i, 0);
                     let t = LineApi.join(root.lines);
                     root.own = t;
@@ -378,7 +475,10 @@ export component LineEditor inherits Rectangle {
                 // A selection made by a key (Ctrl+A, Shift+arrows) changes no cursor position the
                 // callback above would hear of: read it when the key is released.
                 key-released(event) => {
-                    if self.has-focus && !root.whole {
+                    if event.text == Key.Shift {
+                        root.shift-held = false;
+                    }
+                    if self.has-focus && !root.span {
                         let start = LineApi.offset-of(root.own, i, 0);
                         root.caret = start + self.cursor-position-byte-offset;
                         root.anchor = start + self.anchor-position-byte-offset;
@@ -391,6 +491,9 @@ export component LineEditor inherits Rectangle {
                     // this input: done before the key acts.
                     root.sync();
                     self.take();
+                    if event.text == Key.Shift {
+                        root.shift-held = true;
+                    }
                     let plain = !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta && !event.modifiers.shift;
                     let collapsed = self.cursor-position-byte-offset == self.anchor-position-byte-offset;
                     let at-start = collapsed && self.cursor-position-byte-offset == 0;
@@ -403,38 +506,63 @@ export component LineEditor inherits Rectangle {
                         root.select-all();
                         return accept;
                     }
-                    if root.whole && normal {
+                    if root.span && normal {
+                        let lo = min(root.anchor, root.caret);
+                        let hi = max(root.anchor, root.caret);
+                        let total = LineApi.offset-of(root.own, 2000000000, 0);
+                        let caret-line = LineApi.line-of(root.own, root.caret);
+                        let caret-rtl = LineApi.direction(root.own, caret-line) > 0;
+                        let no-alt = !event.modifiers.alt && !event.modifiers.meta;
                         let is-c = event.text == "c" || event.text == "C";
                         let is-x = event.text == "x" || event.text == "X";
                         let is-v = event.text == "v" || event.text == "V";
-                        let to-start = event.text == Key.UpArrow || event.text == Key.Home || event.text == (rtl ? Key.RightArrow : Key.LeftArrow);
-                        let to-end = event.text == Key.DownArrow || event.text == Key.End || event.text == (rtl ? Key.LeftArrow : Key.RightArrow);
+                        // Forward and back in the text: swapped in a right to left line.
+                        let forward-key = event.text == (caret-rtl ? Key.LeftArrow : Key.RightArrow);
+                        let back-key = event.text == (caret-rtl ? Key.RightArrow : Key.LeftArrow);
+                        let is-home = event.text == Key.Home;
+                        let is-end = event.text == Key.End;
                         if ctrl-only && (is-c || is-x) {
-                            copier.text = root.own;
+                            copier.text = root.between(lo, hi);
                             copier.select-all();
                             copier.copy();
                             if is-x {
-                                root.replace-all("");
+                                root.replace-span("");
                             }
                             return accept;
                         }
                         if ctrl-only && is-v {
                             if !root.paste-refused() && copier.text != "" {
-                                root.replace-all(copier.text);
+                                root.replace-span(copier.text);
                             }
                             return accept;
                         }
                         if event.text == Key.Backspace || event.text == Key.Delete {
-                            root.replace-all("");
+                            root.replace-span("");
                             return accept;
                         }
-                        if to-start || to-end {
-                            let to = to-start ? 0 : LineApi.offset-of(root.own, 2000000000, 0);
+                        if event.text == Key.Return && event.modifiers.shift && !event.modifiers.control && no-alt {
+                            root.replace-span("\n");
+                            return accept;
+                        }
+                        // Shift extends it from `caret`.
+                        if event.modifiers.shift && no-alt {
+                            let caret-start = LineApi.offset-of(root.own, caret-line, 0);
+                            let to = forward-key || back-key ? root.moved(root.caret, forward-key, event.modifiers.control) : event.text == Key.UpArrow && !event.modifiers.control ? root.vertical-or-end(root.caret, -1) : event.text == Key.DownArrow && !event.modifiers.control ? root.vertical-or-end(root.caret, 1) : (is-home || is-end) && event.modifiers.control ? (is-home ? 0 : total) : is-home ? caret-start : is-end ? caret-start + LineApi.line-length(root.own, caret-line) : -1;
+                            if to >= 0 {
+                                root.select-to(root.anchor, to);
+                                return accept;
+                            }
+                        }
+                        // Without Shift a move ends it at its start or its end.
+                        let to-start = event.text == Key.UpArrow || is-home || back-key;
+                        let to-end = event.text == Key.DownArrow || is-end || forward-key;
+                        if (to-start || to-end) && no-alt && !event.modifiers.shift {
+                            let to = to-start ? lo : hi;
                             root.request(to, to, true);
                             return accept;
                         }
-                        if LineApi.printable(event.text) && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
-                            root.replace-all(event.text);
+                        if LineApi.printable(event.text) && !event.modifiers.control && no-alt {
+                            root.replace-span(event.text);
                             return accept;
                         }
                     }
@@ -444,7 +572,7 @@ export component LineEditor inherits Rectangle {
                     }
                     // An image line takes no typing: Backspace and Delete remove the image, Up,
                     // Down and Enter move off it.
-                    if self.is-image && normal && !root.whole {
+                    if self.is-image && normal && !root.span {
                         if event.text == Key.Backspace || event.text == Key.Delete {
                             root.remove-line(i, event.text == Key.Backspace);
                             return accept;
@@ -475,12 +603,16 @@ export component LineEditor inherits Rectangle {
                     // Home and End: the start and the end of the line in the text, in any direction (a
                     // TextInput resolves them on screen, so in a right to left line Home went to the
                     // left edge, the end of the text). Shift extends the selection; Ctrl goes to the start
-                    // or the end of the whole text, over lines (Ctrl+Shift stays in the line).
+                    // or the end of the whole text, over lines (with Shift, selecting to it).
                     if (event.text == Key.Home || event.text == Key.End) && !event.modifiers.alt && !event.modifiers.meta && normal {
                         let home = event.text == Key.Home;
-                        if event.modifiers.control && !event.modifiers.shift {
+                        if event.modifiers.control {
                             let far = home ? 0 : LineApi.offset-of(root.own, 2000000000, 0);
-                            root.request(far, far, true);
+                            if event.modifiers.shift {
+                                root.select-to(LineApi.offset-of(root.own, i, 0) + self.anchor-position-byte-offset, far);
+                            } else {
+                                root.request(far, far, true);
+                            }
                             return accept;
                         }
                         let line-start = LineApi.offset-of(root.own, i, 0);
@@ -497,12 +629,19 @@ export component LineEditor inherits Rectangle {
                         let line-start = LineApi.offset-of(root.own, i, 0);
                         let cur = line-start + self.cursor-position-byte-offset;
                         let anc = line-start + self.anchor-position-byte-offset;
-                        if plain && forward && at-end && normal && i < root.lines.length - 1 {
+                        if !event.modifiers.shift && forward && at-end && normal && i < root.lines.length - 1 {
                             root.request(LineApi.offset-of(root.own, i + 1, 0), LineApi.offset-of(root.own, i + 1, 0), true);
                             return accept;
                         }
-                        if plain && !forward && at-start && normal && i > 0 {
+                        if !event.modifiers.shift && !forward && at-start && normal && i > 0 {
                             root.request(line-start - 1, line-start - 1, true);
+                            return accept;
+                        }
+                        // Shift at the end or the start of the line selects over to the next or the
+                        // previous one.
+                        let line-end = line-start + LineApi.line-length(root.own, i);
+                        if event.modifiers.shift && normal && ((forward && cur == line-end && i < root.lines.length - 1) || (!forward && cur == line-start && i > 0)) {
+                            root.select-to(anc, root.moved(cur, forward, event.modifiers.control));
                             return accept;
                         }
                         // A selection that is not extended collapses to the end the arrow points to.
@@ -513,20 +652,44 @@ export component LineEditor inherits Rectangle {
                         root.anchor = event.modifiers.shift ? anc : to;
                         return accept;
                     }
-                    if event.text == Key.Backspace && at-start && normal && i > 0 && !event.modifiers.control {
+                    // At the start or the end of a line Backspace and Delete join the lines, with Ctrl
+                    // too.
+                    if event.text == Key.Backspace && at-start && normal && i > 0 && !event.modifiers.alt {
                         root.join(i);
                         return accept;
                     }
-                    if event.text == Key.Delete && at-end && normal && i < root.lines.length - 1 && !event.modifiers.control {
+                    if event.text == Key.Delete && at-end && normal && i < root.lines.length - 1 && !event.modifiers.alt {
                         root.join(i + 1);
                         return accept;
                     }
-                    if event.text == Key.LeftArrow && plain && at-start && normal && i > 0 {
+                    // Left and Right (with Ctrl too) cross to the other line.
+                    let moving = !event.modifiers.shift && !event.modifiers.alt && !event.modifiers.meta;
+                    if event.text == Key.LeftArrow && moving && at-start && normal && i > 0 {
                         root.request(LineApi.offset-of(root.own, i, 0) - 1, LineApi.offset-of(root.own, i, 0) - 1, true);
                         return accept;
                     }
-                    if event.text == Key.RightArrow && plain && at-end && normal && i < root.lines.length - 1 {
+                    if event.text == Key.RightArrow && moving && at-end && normal && i < root.lines.length - 1 {
                         root.request(LineApi.offset-of(root.own, i + 1, 0), LineApi.offset-of(root.own, i + 1, 0), true);
+                        return accept;
+                    }
+                    // Shift+Left at the start of a line and Shift+Right at its end select over to the
+                    // other line; Shift+Up on the first row and Shift+Down on the last select to the
+                    // line above or below (to the start or the end of the text past the first or the
+                    // last line).
+                    let extend = event.modifiers.shift && !event.modifiers.alt && !event.modifiers.meta && normal;
+                    let here = LineApi.offset-of(root.own, i, 0);
+                    let here-cur = here + self.cursor-position-byte-offset;
+                    let here-anc = here + self.anchor-position-byte-offset;
+                    if extend && ((event.text == Key.LeftArrow && self.cursor-position-byte-offset == 0 && i > 0) || (event.text == Key.RightArrow && self.cursor-position-byte-offset == LineApi.line-length(root.own, i) && i < root.lines.length - 1)) {
+                        root.select-to(here-anc, root.moved(here-cur, event.text == Key.RightArrow, event.modifiers.control));
+                        return accept;
+                    }
+                    if extend && !event.modifiers.control && event.text == Key.UpArrow && self.caret-y < root.row-height * 0.5 {
+                        root.select-to(here-anc, root.vertical-or-end(here-cur, -1));
+                        return accept;
+                    }
+                    if extend && !event.modifiers.control && event.text == Key.DownArrow && self.caret-y > self.height - root.row-height * 1.5 {
+                        root.select-to(here-anc, root.vertical-or-end(here-cur, 1));
                         return accept;
                     }
                     if event.text == Key.UpArrow && plain && normal && i > 0 && self.caret-y < root.row-height * 0.5 {

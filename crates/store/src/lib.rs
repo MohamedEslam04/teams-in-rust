@@ -970,6 +970,33 @@ impl Store {
         Ok(out)
     }
 
+    /// People (`8:` MRIs) whose stored display name contains `word`, case-insensitively for ASCII,
+    /// most recently updated first, as (MRI, name). The @mention picker filters them further; it
+    /// reads this while the directory search is on its way.
+    pub fn users_named(&self, word: &str, limit: usize) -> Result<Vec<(String, String)>> {
+        let word = word.trim();
+        if word.is_empty() {
+            return Ok(Vec::new());
+        }
+        let pattern = format!(
+            "%{}%",
+            word.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT mri, display_name FROM users \
+             WHERE mri LIKE '8:%' AND display_name <> '' AND display_name LIKE ?1 ESCAPE '\\' \
+             ORDER BY updated_ms DESC LIMIT ?2",
+        )?;
+        let rows = stmt
+            .query_map(params![pattern, limit as i64], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
     /// The subset of `mris` with no cached profile (no row, an empty display name, or only the
     /// name a message gave, `updated_ms` 0), deduplicated, in input order.
     pub fn users_missing_profile(&self, mris: &[String]) -> Result<Vec<String>> {

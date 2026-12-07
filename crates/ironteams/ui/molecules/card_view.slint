@@ -109,7 +109,13 @@ export component CardView inherits Rectangle {
                     for c in r.cells: HorizontalLayout {
                         horizontal-stretch: c.stretch;
                         spacing: 8px;
-                        if c.has-img: Image { source: c.img; width: 40px; height: 40px; image-fit: contain; y: 0px; }
+                        if c.has-img: Image {
+                            source: root.c.dark && c.has-img-dark ? c.img-dark : c.img;
+                            width: c.img-size;
+                            height: c.img-size;
+                            image-fit: contain;
+                            y: 0px;
+                        }
                         if c.plain != "": StyledText {
                             text: c.text;
                             default-color: CardColors.tone(c.tone, false, root.c);

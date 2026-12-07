@@ -349,6 +349,12 @@ impl Engine {
                         .as_deref()
                         .filter(|_| near)
                         .and_then(|u| self.inline_image(u)),
+                    pixels_dark: c
+                        .image_dark
+                        .as_deref()
+                        .filter(|_| near)
+                        .and_then(|u| self.inline_image(u)),
+                    image_px: f32::from(c.image_px),
                     text: bold_each_line(&if c.bold && !c.text.contains("**") {
                         format!("**{}**", c.text)
                     } else {

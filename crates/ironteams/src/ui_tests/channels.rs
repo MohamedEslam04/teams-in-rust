@@ -2467,3 +2467,37 @@ fn render_channel_png() {
     let raw: Vec<u8> = buf.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
     image::save_buffer(&out, &raw, w, h, image::ColorType::Rgb8).unwrap();
 }
+
+/// A channel's people come from the directory search; without the network (or when the search
+/// fails) the people in the store whose name matches are offered instead.
+#[test]
+fn a_channel_mention_offers_people_from_the_store_at_once() {
+    use crate::PeopleStore;
+    use crate::backend::PeopleCmd;
+    let h = channel_harness(0);
+    let _log = wire(&h);
+    h.engine.test_store(|s| {
+        s.upsert_user(&store::UserRow {
+            mri: "8:orgid:00000000-0000-0000-0000-0000000000f1".into(),
+            display_name: "Salma Nabil".into(),
+            email: None,
+            avatar: None,
+            updated_ms: 1,
+        })
+        .unwrap()
+    });
+    h.runner()(Cmd::People(PeopleCmd::MentionQuery(format!(
+        "thread\t{TECH}\tsal"
+    ))));
+    let p = h.app.global::<PeopleStore>();
+    let names: Vec<String> = p
+        .get_mention_items()
+        .iter()
+        .map(|p| p.name.to_string())
+        .collect();
+    assert!(names.contains(&"Salma Nabil".to_string()), "{names:?}");
+    assert!(
+        !p.get_mention_loading(),
+        "offline: nothing more is on its way"
+    );
+}

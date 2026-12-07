@@ -6,6 +6,9 @@ import { PersonItem, PinnedItem } from "../tokens/types.slint";
 export global PeopleStore {
     // @mention picker: candidates for the `@query` before the composer cursor.
     in property <[PersonItem]> mention-items;
+    // More candidates are on their way (the members, the tags or the directory search): the picker
+    // opens at once and says so.
+    in property <bool> mention-loading;
 
     // New chat pane (Alt+Shift+N): who is addressed, the search suggestions and a hint such as
     // "A chat with these people already exists".

@@ -39,6 +39,20 @@ const RECEIPT_MAX_MEMBERS: usize = 20;
 const RECEIPT_POLL: Duration = Duration::from_secs(20);
 /// Candidates the @mention picker shows.
 const MENTION_LIMIT: usize = 8;
+/// How long an @mention directory search's answer is used again instead of asking again.
+const MENTION_SEARCH_TTL: Duration = Duration::from_secs(3 * 60);
+/// The @mention directory searches kept; the oldest goes first.
+const MENTION_SEARCH_KEEP: usize = 200;
+/// How long a keystroke waits before its directory search goes out: a quicker next keystroke
+/// replaces it, so typing a name sends one search, not one per letter.
+const MENTION_SEARCH_PAUSE: Duration = Duration::from_millis(150);
+/// How often the members (and apps) of a chat, meeting or channel are read again when its
+/// @mention picker opens.
+const MENTION_MEMBERS_RECHECK: Duration = Duration::from_secs(60);
+/// The page size of a roster read (`Client::roster`): a full page may have more after it.
+const ROSTER_PAGE: usize = 100;
+/// People read from the store per @mention query before the name filter.
+const MENTION_LOCAL_READ: usize = 100;
 /// Pages of history fetched to find a pinned message that is not cached.
 const PIN_PAGES: usize = 3;
 /// Pages fetched at most when jumping to a message that is not cached.
