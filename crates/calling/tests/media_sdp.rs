@@ -465,6 +465,131 @@ fn to_teams_offer_states_msid_semantic_when_missing() {
     assert!(at < l.iter().position(|x| x.starts_with("m=")).unwrap());
 }
 
+/// The candidates webrtc-rs gathers on a machine with seven IPv4 interfaces that all reach the
+/// TURN relay (as with Cloudflare WARP on): one TURN allocation per local socket, so seven relay
+/// candidates on the relay's address that share one foundation and one priority, apart from
+/// their ports and `raddr`s, each with its RTCP twin; and one host candidate written twice.
+fn seven_relays(sdp: &str) -> String {
+    let mut lines = String::new();
+    for i in 0..7 {
+        lines += &format!(
+            "a=candidate:{} 1 udp 2130706431 192.0.2.{} {} typ host\r\n\
+             a=candidate:{} 2 udp 2130706430 192.0.2.{} {} typ host\r\n",
+            1000 + i,
+            30 + i,
+            40000 + i,
+            1000 + i,
+            30 + i,
+            40000 + i,
+        );
+    }
+    lines += "a=candidate:1000 1 udp 2130706431 192.0.2.30 40000 typ host\r\n";
+    for i in 0..7 {
+        lines += &format!(
+            "a=candidate:2919870434 1 udp 16777215 198.51.100.7 {} typ relay raddr 192.0.2.{} rport {}\r\n\
+             a=candidate:2919870434 2 udp 16777214 198.51.100.7 {} typ relay raddr 192.0.2.{} rport {}\r\n",
+            52000 + i,
+            30 + i,
+            40000 + i,
+            52000 + i,
+            30 + i,
+            40000 + i,
+        );
+    }
+    sdp.replace(
+        "a=candidate:1 1 udp 2130706431 192.0.2.30 40000 typ host generation 0 network-id 1\r\n\
+         a=candidate:2 1 tcp 1671430143 192.0.2.30 9 typ host tcptype active\r\n",
+        &lines,
+    )
+}
+
+/// The `a=candidate` lines of the first section, checked against the syntax of the native
+/// client's own offer: `<foundation> 1 <UDP|tcp-*> <priority> <ip> <port> typ <kind>`, and
+/// `raddr <ip> rport <port>` after a relay or server reflexive one.
+fn native_candidates(sdp: &str) -> Vec<Vec<String>> {
+    let l = lines(sdp);
+    let m = l.iter().position(|x| x.starts_with("m=")).unwrap();
+    let end = l[m + 1..]
+        .iter()
+        .position(|x| x.starts_with("m="))
+        .map_or(l.len(), |e| m + 1 + e);
+    let mut out = Vec::new();
+    for line in &l[m..end] {
+        let Some(c) = line.strip_prefix("a=candidate:") else {
+            continue;
+        };
+        let f: Vec<String> = c.split_whitespace().map(str::to_owned).collect();
+        assert!(f.len() == 8 || f.len() == 12, "{line}");
+        assert_eq!(f[1], "1", "{line}");
+        assert!(
+            ["UDP", "tcp-act", "tcp-pass", "tcp-so"].contains(&f[2].as_str()),
+            "{line}"
+        );
+        assert!(f[3].parse::<u32>().is_ok(), "{line}");
+        assert!(f[4].parse::<std::net::IpAddr>().is_ok(), "{line}");
+        assert!(f[5].parse::<u16>().is_ok(), "{line}");
+        assert_eq!(f[6], "typ", "{line}");
+        assert!(
+            ["host", "srflx", "relay"].contains(&f[7].as_str()),
+            "{line}"
+        );
+        if f[7] != "host" {
+            assert_eq!(f.len(), 12, "{line}");
+        }
+        if f.len() == 12 {
+            assert_eq!(
+                (f[8].as_str(), f[10].as_str()),
+                ("raddr", "rport"),
+                "{line}"
+            );
+            assert!(f[9].parse::<std::net::IpAddr>().is_ok(), "{line}");
+            assert!(f[11].parse::<u16>().is_ok(), "{line}");
+        }
+        out.push(f);
+    }
+    out
+}
+
+// Live (2026-11-25 to 2026-12-07) every answer a native caller refused (406/4122
+// `FinalAnswerError`) carried seven relay candidates, every one it took one; UNVERIFIED-LIVE
+// that the relays are what it refused. Our answer and offer carry each transport address once and
+// one relay per transport, the first (the one on the m-line).
+#[test]
+fn to_teams_carries_one_relay_candidate_per_transport_and_no_duplicates() {
+    let answer = seven_relays(LOCAL_OFFER)
+        .replace("a=setup:actpass", "a=setup:active")
+        .replace("a=mid:0", "a=mid:audio_0")
+        .replace("BUNDLE 0", "BUNDLE audio_0");
+    for out in [
+        to_teams_answer(&answer, NATIVE_OFFER),
+        to_teams_offer(&seven_relays(LOCAL_OFFER)),
+    ] {
+        let c = native_candidates(&out);
+        let relays: Vec<&Vec<String>> = c.iter().filter(|f| f[7] == "relay").collect();
+        assert_eq!(relays.len(), 1, "{out}");
+        assert_eq!(relays[0][5], "52000", "{out}");
+        assert_eq!(c.iter().filter(|f| f[7] == "host").count(), 7, "{out}");
+        let mut addresses: Vec<(&str, &str, &str)> = c
+            .iter()
+            .map(|f| (f[2].as_str(), f[4].as_str(), f[5].as_str()))
+            .collect();
+        addresses.sort_unstable();
+        addresses.dedup();
+        assert_eq!(addresses.len(), c.len(), "{out}");
+        let mut foundations: Vec<&str> = c.iter().map(|f| f[0].as_str()).collect();
+        foundations.sort_unstable();
+        foundations.dedup();
+        assert_eq!(
+            foundations.len(),
+            c.len(),
+            "one foundation per candidate: {out}"
+        );
+        let l = lines(&out);
+        assert!(l.iter().any(|x| x.starts_with("m=audio 52000 ")), "{out}");
+        assert!(l.contains(&"c=IN IP4 198.51.100.7"), "{out}");
+    }
+}
+
 const REOFFER: &str = include_str!("fixtures/media/teams_meeting_reoffer.sdp");
 
 fn m_lines(sdp: &str) -> Vec<&str> {

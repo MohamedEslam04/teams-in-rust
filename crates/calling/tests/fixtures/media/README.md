@@ -41,4 +41,13 @@ credentials, SDES keys, fingerprints and TURN ids are dummies.
   answer was given (406/4122 `FinalAnswerError`, live 2026-11-25 and 2026-11-30): labelled
   `application/sdp-ngc-0.5`, named mids `audio_0`/`video_1`, `main-video` `recvonly` with a
   100-SSRC range, SDES and a fingerprint, no `a=setup`, a 4-character ufrag, the candidate kinds
-  the live log listed. `teams_p2p_offer.sdp` with those values; every value invented.
+  the live log listed. `teams_p2p_offer.sdp` with those values; every value invented. The
+  offers that were refused and the ones that worked had the same shape, and so had our answers but
+  for their candidates: every refused answer (2026-11-25 to 2026-12-07) carried 7 host and 7 relay
+  candidates, every accepted one (2026-12-06/07) 8 host and 1 relay. webrtc-rs makes one TURN
+  allocation per local interface, so with Cloudflare WARP on (its tunnel carries every interface's
+  traffic to the relay) it lists one relay candidate per interface, all on the relay's address
+  under one foundation and one priority; this offer's own relays each have their own foundation.
+  Our answers and offers now carry one relay candidate per transport (`media_sdp.rs`
+  `to_teams_carries_one_relay_candidate_per_transport_and_no_duplicates`). UNVERIFIED-LIVE until
+  the same caller is answered again with WARP on.
