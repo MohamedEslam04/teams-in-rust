@@ -109,32 +109,37 @@ fn a_guest_with_no_onedrive_gets_empty_own_sections_without_a_request() {
 }
 
 #[test]
-fn the_files_setting_decides_where_office_files_open() {
+fn the_files_setting_decides_where_files_open() {
     use super::super::settings::OpenFilesIn::*;
-    for kind in [FileKind::Word, FileKind::Excel, FileKind::PowerPoint] {
-        assert_eq!(
-            with_files_pref(IronTeams, Preview::Pages, kind),
-            Preview::Pages
-        );
-        assert_eq!(
-            with_files_pref(Browser, Preview::Pages, kind),
-            Preview::Browser
-        );
-        assert_eq!(
-            with_files_pref(Desktop, Preview::Pages, kind),
-            Preview::Player
-        );
+    // Office files, PDFs, pictures and text: what IronTeams can show follows the choice.
+    for (preview, kind) in [
+        (Preview::Pages, FileKind::Word),
+        (Preview::Sheet, FileKind::Excel),
+        (Preview::Sheet, FileKind::Text),
+        (Preview::Json, FileKind::Code),
+        (Preview::Pages, FileKind::PowerPoint),
+        (Preview::Pages, FileKind::Pdf),
+        (Preview::Image, FileKind::Image),
+        (Preview::Text, FileKind::Text),
+        (Preview::Markdown, FileKind::Markdown),
+    ] {
+        assert_eq!(with_files_pref(IronTeams, preview, kind), preview);
+        assert_eq!(with_files_pref(Browser, preview, kind), Preview::Browser);
+        assert_eq!(with_files_pref(Desktop, preview, kind), Preview::Player);
     }
-    // Pictures, text and PDFs are not Office files: the setting leaves them alone.
-    for kind in [FileKind::Image, FileKind::Pdf, FileKind::Text] {
-        assert_eq!(
-            with_files_pref(Desktop, Preview::Image, kind),
-            Preview::Image
-        );
-        assert_eq!(
-            with_files_pref(Browser, Preview::Pages, kind),
-            Preview::Pages
-        );
+    // An Office file Graph cannot convert still goes where the choice says.
+    assert_eq!(
+        with_files_pref(Desktop, Preview::Browser, FileKind::Word),
+        Preview::Player
+    );
+    // Video, archives and the like keep their way.
+    for (preview, kind) in [
+        (Preview::Player, FileKind::Video),
+        (Preview::Browser, FileKind::Archive),
+    ] {
+        for pref in [IronTeams, Browser, Desktop] {
+            assert_eq!(with_files_pref(pref, preview, kind), preview);
+        }
     }
 }
 
@@ -264,34 +269,6 @@ fn details_list_the_facts() {
     }
 }
 
-#[test]
-fn a_text_file_is_cut_and_a_picture_is_decoded() {
-    let big = "a".repeat(MAX_TEXT_CHARS + 50);
-    let item = DriveItem {
-        name: "x.txt".into(),
-        ..Default::default()
-    };
-    assert_eq!(
-        preview_of(&item, big.as_bytes()).text.chars().count(),
-        MAX_TEXT_CHARS
-    );
-    let md = DriveItem {
-        name: "x.md".into(),
-        ..Default::default()
-    };
-    assert_eq!(preview_of(&md, b"# hi").kind, "markdown");
-    let img = DriveItem {
-        name: "x.png".into(),
-        ..Default::default()
-    };
-    let mut png = Vec::new();
-    image::RgbaImage::new(2, 2)
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .unwrap();
-    let p = preview_of(&img, &png);
-    assert_eq!(p.kind, "image");
-    assert!(p.image.is_some());
-}
 #[test]
 fn people_become_rows_that_count_their_files() {
     let people = crate::demo::drive_people_files(1_795_000_000_000);

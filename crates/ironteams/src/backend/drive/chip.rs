@@ -1,8 +1,9 @@
-//! File chips in chat messages (X1.6): a Word, Excel or PowerPoint attachment opens where
-//! Settings > Files and links says, like the same file in OneDrive. The chip sends
+//! File chips in chat messages (X1.6): a file IronTeams can show (PDF, Word, Excel, PowerPoint,
+//! a picture, text) opens where Settings > Files and links says, like the same file in OneDrive:
+//! IronTeams's viewer over the chat, the desktop app or the browser. The chip sends
 //! `kelma-file:<TYPE>:<url>`; `chip_open_plan` is the pure decision, `open_file_chip` runs it.
 
-use super::{DriveCmd, Engine, FileKind, drive_open_web_url};
+use super::{DriveCmd, Engine, FileKind, ViewerKind, drive_open_web_url, file_cache};
 use crate::backend::settings::{OpenFilesIn, files_prefs};
 use onedrive::{DriveItem, browse};
 use std::sync::Arc;
@@ -14,7 +15,7 @@ pub enum ChipOpen {
     Browser,
     /// Download and hand to the desktop's default app.
     Desktop,
-    /// IronTeams's own preview of the file.
+    /// IronTeams's viewer, over the view the chip is in.
     IronTeams,
 }
 
@@ -39,22 +40,28 @@ fn chip_ext(ext: &str, url: &str) -> String {
         .unwrap_or_default()
 }
 
-fn is_office(ext: &str) -> bool {
-    let probe = DriveItem {
+/// A drive item that only has a name with this extension (to ask `FileKind` and `ViewerKind`).
+fn probe(ext: &str) -> DriveItem {
+    DriveItem {
         name: format!("file.{ext}"),
         ..DriveItem::default()
-    };
+    }
+}
+
+fn is_office(ext: &str) -> bool {
     matches!(
-        FileKind::of(&probe),
+        FileKind::of(&probe(ext)),
         FileKind::Word | FileKind::Excel | FileKind::PowerPoint
     )
 }
 
-/// The choice for one chip. Only Office files on a SharePoint/OneDrive address follow the
-/// Settings choice (the others cannot be resolved to an item, or keep their behavior): the
-/// browser stays the default for everything else.
+/// The choice for one chip. A file on a SharePoint/OneDrive address that IronTeams can show, or
+/// an Office file, follows the Settings choice; the others (other hosts cannot be resolved to an
+/// item; video, archives ...) keep the browser.
 pub fn chip_open_plan(url: &str, ext: &str, pref: OpenFilesIn) -> ChipOpen {
-    if !teams_proto::images::is_sharepoint_url(url) || !is_office(&chip_ext(ext, url)) {
+    let ext = chip_ext(ext, url);
+    let follows = is_office(&ext) || ViewerKind::of(&probe(&ext)).is_some();
+    if !teams_proto::images::is_sharepoint_url(url) || !follows {
         return ChipOpen::Browser;
     }
     match pref {
@@ -84,6 +91,37 @@ pub fn file_card_labels(url: &str, ext: &str, pref: OpenFilesIn) -> (&'static st
         ChipOpen::IronTeams => "Opens in IronTeams",
     };
     (place, detail)
+}
+
+/// The file name a chip's address ends in (`.../plan%20B.xlsx` gives `plan B.xlsx`), or `""` for
+/// a sharing link that carries none: the viewer says it opens this name before the link resolves.
+fn chip_name(url: &str) -> String {
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let last = path.rsplit('/').next().unwrap_or_default();
+    let name = percent_decode(last);
+    let named = name
+        .rsplit_once('.')
+        .is_some_and(|(stem, ext)| !stem.trim().is_empty() && !ext.is_empty());
+    if named { name } else { String::new() }
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let hex = |i: usize| b.get(i).and_then(|c| (*c as char).to_digit(16));
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && let (Some(h), Some(l)) = (hex(i + 1), hex(i + 2))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// A free name for `name` in `dir`: `name`, then `name (1).ext`, `name (2).ext`, ...
@@ -127,11 +165,7 @@ impl Engine {
                     anyhow::bail!("That link is a folder; open it in the browser instead");
                 }
                 self.ui.banner(format!("Downloading {}...", item.name));
-                let bytes = super::ops::download(&self.client, &item).await?;
-                let dir = diag::default_output_dir();
-                let path = free_path(&dir, &super::sanitize_file_name(&item.name));
-                let shown = path.clone();
-                tokio::task::spawn_blocking(move || std::fs::write(path, bytes)).await??;
+                let shown = self.save_to_downloads(&item).await?;
                 self.ui.banner(format!("Saved to {}", shown.display()));
             }
             "share" => {
@@ -146,39 +180,60 @@ impl Engine {
         Ok(())
     }
 
+    /// Saves a file of a drive to the Downloads folder under a free name (the copy the viewer
+    /// cached when there is one) and returns where it went.
+    pub(super) async fn save_to_downloads(
+        &self,
+        item: &DriveItem,
+    ) -> anyhow::Result<std::path::PathBuf> {
+        let cached = match file_cache::place(item, file_cache::FILE) {
+            Some((dir, key)) => tokio::task::spawn_blocking(move || file_cache::read(&dir, &key))
+                .await
+                .ok()
+                .flatten(),
+            None => None,
+        };
+        let bytes = match cached {
+            Some(bytes) => bytes,
+            None => super::ops::download(&self.client, item).await?,
+        };
+        let dir = diag::default_output_dir();
+        let path = free_path(&dir, &super::sanitize_file_name(&item.name));
+        let shown = path.clone();
+        tokio::task::spawn_blocking(move || std::fs::write(path, bytes)).await??;
+        Ok(shown)
+    }
+
     /// A file chip was clicked (`arg` is `<TYPE>:<url>`).
     pub(in crate::backend) async fn open_file_chip(self: &Arc<Self>, arg: &str) {
         let Some((ext, url)) = parse_chip(arg) else {
             return;
         };
-        let plan = chip_open_plan(url, ext, files_prefs().open_office_in);
         // Demo mode has no Graph: the browser path only logs there.
-        if plan == ChipOpen::Browser || self.drive_offline() {
+        if self.drive_offline() {
             drive_open_web_url(url);
             return;
         }
-        if let Err(err) = self.open_chip_item(url, plan).await {
-            tracing::info!(%err, "file chip: no desktop or preview open, using the browser");
-            drive_open_web_url(url);
+        match chip_open_plan(url, ext, files_prefs().open_office_in) {
+            ChipOpen::Browser => drive_open_web_url(url),
+            // A failure shows in the viewer, with a way to the browser.
+            ChipOpen::IronTeams => self.file_viewer_open_link(url, &chip_name(url)).await,
+            ChipOpen::Desktop => {
+                if let Err(err) = self.open_chip_desktop(url).await {
+                    tracing::info!(%err, "file chip: no desktop open, using the browser");
+                    drive_open_web_url(url);
+                }
+            }
         }
     }
 
-    /// Resolves the item behind the link (Graph `shares`) and opens it the OneDrive way.
-    async fn open_chip_item(self: &Arc<Self>, url: &str, plan: ChipOpen) -> anyhow::Result<()> {
+    /// Resolves the item behind the link (Graph `shares`) and hands it to the desktop's app.
+    async fn open_chip_desktop(self: &Arc<Self>, url: &str) -> anyhow::Result<()> {
         let item = browse::item_from_share(&self.client, url).await?;
         if item.is_folder {
             anyhow::bail!("the link is a folder");
         }
-        match plan {
-            ChipOpen::Desktop => self.drive_open_external(item).await,
-            ChipOpen::IronTeams => {
-                // The preview dialog belongs to the Files view: bring it up first.
-                self.drive_cmd(DriveCmd::Enter).await?;
-                self.ui.show_view("onedrive");
-                self.drive_open_item(item).await
-            }
-            ChipOpen::Browser => Ok(()),
-        }
+        self.drive_open_external(item).await
     }
 }
 
@@ -202,6 +257,10 @@ mod tests {
         );
         assert_eq!(
             file_card_labels(SP_NAMED, "PDF", IronTeams),
+            ("SharePoint", "Opens in IronTeams")
+        );
+        assert_eq!(
+            file_card_labels(SP_NAMED, "ZIP", IronTeams),
             ("SharePoint", "Opens in the browser")
         );
         assert_eq!(
@@ -234,7 +293,7 @@ mod tests {
 
     #[test]
     fn browser_choice_always_opens_the_web_address() {
-        for ext in ["DOCX", "XLSX", "PPTX", "PDF", "FILE"] {
+        for ext in ["DOCX", "XLSX", "PPTX", "PDF", "PNG", "TXT", "FILE"] {
             assert_eq!(chip_open_plan(SP, ext, Browser), ChipOpen::Browser, "{ext}");
         }
     }
@@ -252,6 +311,21 @@ mod tests {
     }
 
     #[test]
+    fn every_file_the_viewer_shows_follows_the_choice() {
+        for ext in [
+            "PDF", "png", "JPG", "jpeg", "gif", "webp", "bmp", "txt", "md", "json", "csv", "log",
+        ] {
+            assert_eq!(
+                chip_open_plan(SP, ext, IronTeams),
+                ChipOpen::IronTeams,
+                "{ext}"
+            );
+            assert_eq!(chip_open_plan(SP, ext, Desktop), ChipOpen::Desktop, "{ext}");
+            assert_eq!(chip_open_plan(SP, ext, Browser), ChipOpen::Browser, "{ext}");
+        }
+    }
+
+    #[test]
     fn a_generic_type_falls_back_to_the_extension_in_the_address() {
         assert_eq!(chip_open_plan(SP_NAMED, "FILE", Desktop), ChipOpen::Desktop);
         assert_eq!(chip_open_plan(SP_NAMED, "", IronTeams), ChipOpen::IronTeams);
@@ -261,15 +335,33 @@ mod tests {
 
     #[test]
     fn other_files_and_other_hosts_keep_the_browser() {
-        assert_eq!(chip_open_plan(SP, "PDF", Desktop), ChipOpen::Browser);
-        assert_eq!(chip_open_plan(SP, "PNG", IronTeams), ChipOpen::Browser);
+        for ext in ["ZIP", "MP4", "mp3", "heic", "exe"] {
+            for pref in [IronTeams, Desktop, Browser] {
+                assert_eq!(chip_open_plan(SP, ext, pref), ChipOpen::Browser, "{ext}");
+            }
+        }
         assert_eq!(
             chip_open_plan("https://example.com/a.docx", "DOCX", Desktop),
+            ChipOpen::Browser
+        );
+        assert_eq!(
+            chip_open_plan("https://example.com/a.pdf", "PDF", IronTeams),
             ChipOpen::Browser
         );
         assert_eq!(
             chip_open_plan("http://contoso.sharepoint.com/a.docx", "DOCX", Desktop),
             ChipOpen::Browser
         );
+    }
+
+    #[test]
+    fn the_viewer_names_the_file_the_address_ends_in() {
+        assert_eq!(chip_name(SP_NAMED), "plan.xlsx");
+        assert_eq!(
+            chip_name("https://c.sharepoint.com/s/t/D/%D8%AE%D8%B7%D8%A9%20B.pdf?web=1"),
+            "خطة B.pdf"
+        );
+        assert_eq!(chip_name(SP), "", "a sharing link carries no name");
+        assert_eq!(chip_name("https://c.sharepoint.com/s/t/D/.profile"), "");
     }
 }

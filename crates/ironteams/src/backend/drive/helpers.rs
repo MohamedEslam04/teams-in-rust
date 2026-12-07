@@ -95,18 +95,29 @@ pub(super) fn non_empty(s: &str) -> &str {
     if s.is_empty() { "unknown" } else { s }
 }
 
-/// Settings > Files and links: where Word, Excel and PowerPoint files open. The browser and the
-/// desktop app replace IronTeams's own preview; every other file keeps its preview.
+/// Settings > Files and links: where files open. The browser and the desktop app replace
+/// IronTeams's viewer for every file it can show and for Word, Excel and PowerPoint files; the
+/// others (video, archives ...) keep their way.
 pub(super) fn with_files_pref(
     pref: super::super::settings::OpenFilesIn,
     preview: Preview,
     kind: FileKind,
 ) -> Preview {
     use super::super::settings::OpenFilesIn;
-    if !matches!(
+    let office = matches!(
         kind,
         FileKind::Word | FileKind::Excel | FileKind::PowerPoint
-    ) {
+    );
+    let viewer = matches!(
+        preview,
+        Preview::Image
+            | Preview::Text
+            | Preview::Markdown
+            | Preview::Pages
+            | Preview::Sheet
+            | Preview::Json
+    );
+    if !office && !viewer {
         return preview;
     }
     match pref {
@@ -360,33 +371,4 @@ pub(in super::super) fn sanitize_file_name(name: &str) -> String {
         .collect();
     let s = s.trim_matches('.').trim().to_owned();
     if s.is_empty() { "download".into() } else { s }
-}
-
-/// What the viewer shows for a downloaded file.
-pub(super) fn preview_of(item: &DriveItem, bytes: &[u8]) -> PreviewData {
-    match Preview::of(item) {
-        Preview::Image => PreviewData {
-            title: item.name.clone(),
-            kind: "image",
-            image: super::super::util::decode_image(bytes, 1600, 1100),
-            text: String::new(),
-            page: 0,
-            pages: 0,
-        },
-        p => PreviewData {
-            title: item.name.clone(),
-            kind: if p == Preview::Markdown {
-                "markdown"
-            } else {
-                "text"
-            },
-            image: None,
-            text: String::from_utf8_lossy(bytes)
-                .chars()
-                .take(MAX_TEXT_CHARS)
-                .collect(),
-            page: 0,
-            pages: 0,
-        },
-    }
 }

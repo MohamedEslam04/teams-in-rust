@@ -1149,6 +1149,12 @@ fn main() -> anyhow::Result<()> {
         });
     }
     {
+        let tx = tx.clone();
+        ui::viewer::wire(&window, move |c| {
+            let _ = tx.send(c);
+        });
+    }
+    {
         let weak = window.as_weak();
         window.on_dismiss_banner(move || {
             if let Some(w) = weak.upgrade() {

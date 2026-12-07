@@ -1023,6 +1023,7 @@ fn every_tool_has_exactly_one_gate_and_the_table_is_pinned() {
         ("search_messages", gate(Chat, Read)),
         ("read_attachment", gate(Chat, Attachments)),
         ("transcribe_voice", gate(Chat, Attachments)),
+        ("watch_conversation", gate(Chat, Read)),
         ("find_people", gate(Directory, Read)),
         ("get_presence", gate(Directory, Read)),
         ("calendar_agenda", gate(Calendar, Read)),
@@ -1036,6 +1037,8 @@ fn every_tool_has_exactly_one_gate_and_the_table_is_pinned() {
         ("draft_meeting_response", gate(Meeting, Draft)),
         ("send_draft", Gate::FromDraft),
         ("discard_draft", Gate::Session),
+        ("unwatch_conversation", Gate::Session),
+        ("list_watches", Gate::Session),
     ];
     assert_eq!(TOOL_GATES.len(), expected.len());
     for (tool, g) in expected {

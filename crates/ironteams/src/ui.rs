@@ -67,6 +67,7 @@ pub(crate) mod share_window;
 mod split;
 mod teams;
 pub(crate) mod topbar;
+pub(crate) mod viewer;
 mod voice;
 
 thread_local! {

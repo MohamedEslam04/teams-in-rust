@@ -11,6 +11,7 @@ use super::text::{
     VOICE_ELEVENLABS_LABEL, VOICE_NO_SPEECH, VOICE_NOT_TRANSCRIBED, VOICE_TEAMS_LABEL,
     VOICE_WHISPER_LABEL,
 };
+use super::watch::{UnwatchConversation, WatchConversation};
 use super::write::{
     DraftId, DraftMarkRead, DraftMeetingResponse, DraftMessage, DraftPresence, DraftReaction,
     DraftStatusNote,
@@ -32,7 +33,7 @@ use rmcp::model::CallToolResult;
 use std::sync::atomic::Ordering;
 use stt::db::Status;
 
-const ALL_TOOLS: [&str; 19] = [
+const ALL_TOOLS: [&str; 22] = [
     "list_chats",
     "read_chat",
     "catch_up",
@@ -52,6 +53,9 @@ const ALL_TOOLS: [&str; 19] = [
     "draft_meeting_response",
     "send_draft",
     "discard_draft",
+    "watch_conversation",
+    "unwatch_conversation",
+    "list_watches",
 ];
 
 /// A tool result as text: its text blocks, and `[image <type>]` for each image block.
@@ -187,6 +191,20 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
             }))
             .await
         }
+        "watch_conversation" => {
+            s.watch_conversation(Parameters(WatchConversation {
+                chat_id: c(),
+                mentions_only: false,
+                from: vec![],
+                keywords: vec![],
+            }))
+            .await
+        }
+        "unwatch_conversation" => {
+            s.unwatch_conversation(Parameters(UnwatchConversation { chat_id: c() }))
+                .await
+        }
+        "list_watches" => s.list_watches().await,
         other => panic!("no test arguments for {other}"),
     }
 }
@@ -245,6 +263,7 @@ fn every_registered_tool_has_a_gate_and_every_gate_a_tool() {
         .list_all()
         .iter()
         .chain(Server::write_router().list_all().iter())
+        .chain(Server::watch_router().list_all().iter())
         .map(|t| t.name.to_string())
         .collect();
     registered.sort();

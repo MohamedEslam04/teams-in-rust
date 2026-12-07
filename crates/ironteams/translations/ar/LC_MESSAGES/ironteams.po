@@ -3751,8 +3751,8 @@ msgstr "يمنع الآخرين من سماع صدى أصواتهم لما تس�
 msgid "Also list the raw sound card entries."
 msgstr "يعرض أيضًا مدخلات بطاقة الصوت الخام."
 
-msgid "Open Word, Excel and PowerPoint files in"
-msgstr "فتح ملفات Word وExcel وPowerPoint في"
+msgid "Open files in"
+msgstr "فتح الملفات في"
 
 msgid "Browser"
 msgstr "المتصفح"
@@ -7479,3 +7479,34 @@ msgstr "بيئة مهام سير العمل غير مدعومة هنا، لذا 
 
 msgid "Get updates in Teams from tools like GitHub, Zapier, or any apps compatible with webhook"
 msgstr "احصل على تحديثات في Teams من أدوات مثل GitHub أو Zapier أو أي تطبيقات متوافقة مع webhook"
+||||||| 83c03883
+
+msgid "IronTeams viewer"
+msgstr "عارض IronTeams"
+
+msgid "Opening {}…"
+msgstr "جارٍ فتح {}…"
+
+msgid "Opening the file…"
+msgstr "جارٍ فتح الملف…"
+
+msgid "Save to Downloads"
+msgstr "حفظ في التنزيلات"
+
+msgid "Close viewer"
+msgstr "إغلاق العارض"
+
+msgid "Fit width"
+msgstr "ملاءمة العرض"
+
+msgid "Fit"
+msgstr "ملاءمة"
+
+msgid "Zoom {}%"
+msgstr "التكبير {}%"
+
+msgid "Page {}"
+msgstr "الصفحة {}"
+
+msgid "Open in the browser"
+msgstr "فتح في المتصفح"

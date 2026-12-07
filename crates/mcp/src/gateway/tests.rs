@@ -1521,3 +1521,101 @@ fn the_transcripts_file_is_read_read_only_and_a_missing_or_bad_one_is_no_transcr
         "unreadable file"
     );
 }
+
+// --- watches ---
+
+#[test]
+fn a_watch_check_stops_a_blocked_or_paused_conversation_and_logs_it() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    for r in [
+        chat(BLOCKED),
+        Resource::Channel(CHANNEL_BLOCKED.into()),
+        Resource::Meeting(ALLOWED.into()),
+        Resource::Calendar,
+    ] {
+        assert!(
+            matches!(h.gw.watch_check(&r, false), WatchCheck::Stop),
+            "{r:?}"
+        );
+    }
+    assert!(matches!(
+        h.gw.watch_check(&chat(ALLOWED), false),
+        WatchCheck::Go(_)
+    ));
+    h.set(|p| p.master = Master::Paused);
+    assert!(matches!(
+        h.gw.watch_check(&chat(ALLOWED), false),
+        WatchCheck::Stop
+    ));
+    assert!(h.fake.calls().is_empty(), "a check fetches nothing");
+    let log = h.log();
+    assert!(log.iter().all(|l| l["tool"] == WATCH_TOOL));
+    assert_eq!(
+        decisions(&h),
+        ["blocked", "blocked", "master_paused"],
+        "the two refused conversations and the pause; not the resources that are no watch"
+    );
+}
+
+#[test]
+fn a_watch_check_logs_only_when_asked_and_skips_when_it_cannot() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    let WatchCheck::Go(p) = h.gw.watch_check(&chat(ALLOWED), false) else {
+        panic!("allowed");
+    };
+    assert_eq!(p.conversation_id(), Some(ALLOWED));
+    assert_eq!(p.need(), Need::Read);
+    assert!(h.log().is_empty(), "no line unless asked");
+    assert!(matches!(
+        h.gw.watch_check(&chat(ALLOWED), true),
+        WatchCheck::Go(_)
+    ));
+    let log = h.log();
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0]["tool"], WATCH_TOOL);
+    assert_eq!(log[0]["decision"], "allowed");
+    assert_eq!(log[0]["hashes"][0], hash_id(ALLOWED));
+    std::fs::remove_file(h.dir.path().join("data").join(crate::audit::FILE)).unwrap();
+    std::fs::create_dir_all(h.dir.path().join("data").join(crate::audit::FILE)).unwrap();
+    assert!(matches!(
+        h.gw.watch_check(&chat(ALLOWED), true),
+        WatchCheck::Skip
+    ));
+}
+
+#[tokio::test]
+async fn a_watched_conversation_is_titled_like_list_chats_titles_it() {
+    let h = harness();
+    h.fake.one_on_ones.store(true, Ordering::SeqCst);
+    for id in [
+        ALLOWED,
+        CHANNEL,
+        ONE_PEER,
+        ONE_GHOST,
+        "19:unlisted@thread.v2",
+    ] {
+        h.allow(id, Level::Read);
+    }
+    let title = |id: &str| {
+        let p = h.gw.conversation(WATCH_TOOL, id).unwrap();
+        let gw = h.gw.clone();
+        async move { gw.conversation_title(&p).await.unwrap() }
+    };
+    assert_eq!(title(ALLOWED).await.as_deref(), Some(ALLOWED_TITLE));
+    assert_eq!(title(CHANNEL).await.as_deref(), Some(CHANNEL_NAME));
+    assert_eq!(title(ONE_PEER).await.as_deref(), Some(PEER_NAME));
+    assert_eq!(title(ONE_GHOST).await, None, "nobody knows the name");
+    assert_eq!(title("19:unlisted@thread.v2").await, None);
+    // A permit that no longer holds gets the refusal, not a title.
+    let p = h.gw.conversation(WATCH_TOOL, ALLOWED).unwrap();
+    let scope = h.scope.clone();
+    h.set(|pol| {
+        pol.scope_entry(&scope)
+            .set_conversation(ALLOWED, None)
+            .unwrap()
+    });
+    assert_eq!(h.gw.conversation_title(&p).await, Err(REFUSAL.to_string()));
+    assert!(!h.fake.fetched(BLOCKED) && !h.fake.fetched(ONE_BLOCKED));
+}

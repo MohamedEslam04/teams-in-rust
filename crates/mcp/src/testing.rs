@@ -209,8 +209,8 @@ pub fn png(w: u32, h: u32) -> Vec<u8> {
     out
 }
 
-const ME: &str = "8:orgid:oid-1";
-const OTHER: &str = "8:orgid:other";
+pub const ME: &str = "8:orgid:oid-1";
+pub const OTHER: &str = "8:orgid:other";
 
 pub type Hook = Box<dyn FnOnce() + Send>;
 
@@ -244,6 +244,10 @@ pub struct Fake {
     pub one_on_ones: std::sync::atomic::AtomicBool,
     /// Teams' profile lookup fails.
     pub names_fail: std::sync::atomic::AtomicBool,
+    /// When set, every page of messages is these (a watch's polls), whatever the conversation.
+    pub page: Mutex<Option<Vec<Message>>>,
+    /// When set, every page of messages fails with this.
+    pub messages_error: Mutex<Option<ServiceError>>,
 }
 
 impl Fake {
@@ -488,6 +492,15 @@ impl Backend for Fake {
         let hook = self.during_messages.lock().unwrap().take();
         if let Some(h) = hook {
             h();
+        }
+        if let Some(e) = *self.messages_error.lock().unwrap() {
+            return Err(e);
+        }
+        if let Some(page) = self.page.lock().unwrap().clone() {
+            return Ok(HistoryPage {
+                messages: page,
+                more: false,
+            });
         }
         let mut messages = vec![msg(id, OTHER, &format!("body of {id}"), 5_000)];
         if self.attachments.load(std::sync::atomic::Ordering::SeqCst) {

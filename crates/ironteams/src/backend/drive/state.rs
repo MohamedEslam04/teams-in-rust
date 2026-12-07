@@ -229,8 +229,13 @@ pub enum Preview {
     /// Shown by IronTeams as text (plain, code) or rendered markdown.
     Text,
     Markdown,
-    /// A PDF, or an Office file Graph converts to PDF: shown by IronTeams page by page.
+    /// A PDF, or a Word or PowerPoint file Graph converts to PDF: shown by IronTeams's viewer,
+    /// page by page.
     Pages,
+    /// A spreadsheet, CSV or TSV: shown by IronTeams's viewer as a grid.
+    Sheet,
+    /// JSON: shown pretty-printed.
+    Json,
     /// The rest: the browser, through the preview or web URL.
     Browser,
     /// Video and audio: the system player through `xdg-open`.
@@ -238,7 +243,7 @@ pub enum Preview {
 }
 
 /// Image types the `image` crate decodes here.
-const DECODABLE: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+const DECODABLE: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 
 impl Preview {
     pub fn of(item: &DriveItem) -> Preview {
@@ -247,6 +252,9 @@ impl Preview {
                 Preview::Image
             }
             FileKind::Pdf => Preview::Pages,
+            FileKind::Excel if preview::is_sheet(&item.name) => Preview::Sheet,
+            FileKind::Text if preview::is_csv(&item.name) => Preview::Sheet,
+            FileKind::Code if extension(&item.name) == "json" => Preview::Json,
             FileKind::Word | FileKind::Excel | FileKind::PowerPoint
                 if preview::can_convert(&item.name) =>
             {
@@ -1025,11 +1033,16 @@ mod tests {
         let p = |n: &str| Preview::of(&file("x", n, 1, 0, ""));
         assert_eq!(p("a.png"), Preview::Image);
         assert_eq!(p("a.heic"), Preview::Browser, "not decodable here");
+        assert_eq!(p("a.bmp"), Preview::Image);
         assert_eq!(p("a.md"), Preview::Markdown);
         assert_eq!(p("a.txt"), Preview::Text);
-        assert_eq!(p("a.json"), Preview::Text);
+        assert_eq!(p("a.json"), Preview::Json);
+        assert_eq!(p("a.csv"), Preview::Sheet);
+        assert_eq!(p("a.TSV"), Preview::Sheet);
         assert_eq!(p("a.docx"), Preview::Pages, "converted to PDF by Graph");
-        assert_eq!(p("a.xlsx"), Preview::Pages);
+        assert_eq!(p("a.pptx"), Preview::Pages);
+        assert_eq!(p("a.xlsx"), Preview::Sheet, "read here, no conversion");
+        assert_eq!(p("a.ods"), Preview::Sheet);
         assert_eq!(p("a.pdf"), Preview::Pages);
         assert_eq!(p("a.zip"), Preview::Browser);
         assert_eq!(p("a.mp3"), Preview::Player);
