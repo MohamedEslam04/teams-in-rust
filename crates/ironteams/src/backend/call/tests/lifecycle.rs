@@ -317,6 +317,57 @@ fn camera_commands_parse() {
     );
 }
 
+/// A voice message or a dictation mutes a call whose microphone is on and unmutes it at its end;
+/// a call already muted, a mute the user changed meanwhile, or a call that ended stay as they are.
+#[test]
+fn a_recording_mutes_the_call_until_it_ends() {
+    let mut m = ready();
+    assert_eq!(m.mute_for_recording(), None, "not in a call");
+    m.joining();
+    m.muted = false;
+    assert_eq!(m.mute_for_recording(), Some(true));
+    assert!(m.muted);
+    assert_eq!(m.unmute_after_recording(), Some(false));
+    assert!(!m.muted);
+    assert_eq!(m.unmute_after_recording(), None, "once");
+
+    // Muted already: the recording leaves it muted.
+    m.muted = true;
+    assert_eq!(m.mute_for_recording(), None);
+    assert_eq!(m.unmute_after_recording(), None);
+    assert!(m.muted);
+
+    // The user unmutes (or mutes again) while recording: their choice stays.
+    m.muted = false;
+    assert_eq!(m.mute_for_recording(), Some(true));
+    assert_eq!(m.toggle_mute(), Some(false));
+    assert_eq!(m.unmute_after_recording(), None);
+    assert!(!m.muted);
+    assert_eq!(m.mute_for_recording(), Some(true));
+    assert_eq!(m.toggle_mute(), Some(false));
+    assert_eq!(m.toggle_mute(), Some(true));
+    assert_eq!(m.unmute_after_recording(), None);
+    assert!(m.muted);
+
+    // Push to talk while recording: held it speaks, released it mutes again, and the end of the
+    // recording still unmutes.
+    m.muted = false;
+    assert_eq!(m.mute_for_recording(), Some(true));
+    assert_eq!(m.push_to_talk(true), Some(false));
+    assert_eq!(m.push_to_talk(false), Some(true));
+    assert_eq!(m.unmute_after_recording(), Some(false));
+
+    // A new call never inherits the old call's recording mute.
+    m.muted = false;
+    assert_eq!(m.mute_for_recording(), Some(true));
+    let mut next = ready();
+    next.muted_for_recording = m.muted_for_recording;
+    next.mic_on = false;
+    next.joining();
+    assert_eq!(next.unmute_after_recording(), None);
+    assert!(next.muted);
+}
+
 /// Push to talk (Teams' "Keyboard shortcut to unmute", hold Ctrl+Space): pressed while muted it
 /// unmutes, released it mutes again, as a normal toggle would signal; key repeat sends one unmute.
 #[test]

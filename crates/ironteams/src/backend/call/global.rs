@@ -8,6 +8,30 @@ impl CallManager {
         self.shared.model.lock().unwrap().phase.active()
     }
 
+    /// A voice message or a dictation starts: mutes a running call whose microphone is on, until
+    /// [`Self::unmute_after_recording`]. True when it muted the call.
+    pub fn mute_for_recording(&self) -> bool {
+        let control = self.shared.model.lock().unwrap().mute_for_recording();
+        self.send_mute(control)
+    }
+
+    /// The recording or dictation ended: unmutes the call [`Self::mute_for_recording`] muted,
+    /// unless the user changed the mute since. True when it unmuted the call.
+    pub fn unmute_after_recording(&self) -> bool {
+        let control = self.shared.model.lock().unwrap().unmute_after_recording();
+        self.send_mute(control)
+    }
+
+    fn send_mute(&self, muted: Option<bool>) -> bool {
+        let Some(m) = muted else {
+            return false;
+        };
+        tracing::info!(muted = m, "call: microphone switched for a recording");
+        self.shared.control(Control::Mute(m));
+        self.shared.push();
+        true
+    }
+
     /// Another call is on hold behind the shown one.
     pub fn has_held(&self) -> bool {
         self.shared.held.lock().unwrap().is_some()
