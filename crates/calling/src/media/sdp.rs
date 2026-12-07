@@ -35,9 +35,12 @@
 //!   `SdpParsingFailure`, live 2026-12-03).
 //!
 //! On the way in, candidates are reduced to what webrtc-rs uses: UDP, component 1 (rtcp-mux makes
-//! the RTCP component redundant), without vendor extras such as `MTURNID`.
+//! the RTCP component redundant), without vendor extras such as `MTURNID`. On the way out, each
+//! transport address goes once and only the first relay candidate of each transport goes
+//! (webrtc-rs lists one per interface that reaches the relay, e.g. seven with Cloudflare WARP on;
+//! a native caller refused every such answer, UNVERIFIED-LIVE that they were why).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
 
 use base64::Engine;
@@ -61,7 +64,8 @@ const SESSION_BANDWIDTH: &str = "b=CT:4000";
 /// The DTLS roles of SDP that states no `a=setup`, as a native Teams client's 1:1 offer does (it
 /// offers SDES and a fingerprint): RFC 4145 §4.1, "active" in an offer and "passive" in an
 /// answer. Live 2026-11-25, a native caller ended the call (406/4122 `FinalAnswerError`) 0.3 s
-/// after our `a=setup:active` answer, before ICE could finish.
+/// after our `a=setup:active` answer, before ICE could finish; `a=setup:passive` did not end
+/// those refusals (see `CandidateCut` for the relay candidates they all carried).
 const OFFER_DEFAULT_SETUP: &str = "a=setup:active";
 const ANSWER_DEFAULT_SETUP: &str = "a=setup:passive";
 /// What every video line of the web client's offer (and mautrix-teams') declares; the media
@@ -143,8 +147,11 @@ impl SdpBlob {
     /// no `a=setup`), and every answer we labelled `sdp-ngc-1.0` to such an offer was refused
     /// 1-1.5 s later (406/4122 `FinalAnswerError`, live 2026-11-25 x3 and 2026-11-30), while the
     /// `sdp-ngc-1.0` offers answered with the same label all worked. That the label is what the
-    /// caller refused is UNVERIFIED (the `a=setup:passive` fix did not help, 2026-11-30). An offer
-    /// labelled otherwise (`application/sdp`, or none) is answered `sdp-ngc-1.0` as before.
+    /// caller refused is UNVERIFIED (the `a=setup:passive` fix did not help, 2026-11-30, nor did
+    /// this label: refused again 2026-12-02 and 2026-12-07). Every refused answer carried seven
+    /// relay candidates (Cloudflare WARP on), every accepted one a single relay: see
+    /// `CandidateCut` (UNVERIFIED-LIVE). An offer labelled otherwise (`application/sdp`, or
+    /// none) is answered `sdp-ngc-1.0` as before.
     pub fn ngc_answer(offer: &SdpBlob, sdp: impl Into<String>) -> Self {
         let content_type = if offer.content_type.starts_with(NGC_PREFIX) {
             offer.content_type.clone()
@@ -1396,6 +1403,8 @@ fn to_teams(
     {
         out.push("a=msid-semantic: WMS *".to_owned());
     }
+    // The candidate kinds are logged once, for the first section that has candidates.
+    let mut logged = false;
     for section in &parsed.sections {
         let Some(m) = MediaLine::parse(&section[0]) else {
             out.extend(section.iter().cloned());
@@ -1444,6 +1453,7 @@ fn to_teams(
         let mut has_label = false;
         let mut has_range = false;
         let mut ssrc = None;
+        let mut cut = CandidateCut::default();
         for line in &section[1..] {
             if (placed.is_some() && line.starts_with("c=")) || line.starts_with("a=rtcp:") {
                 continue;
@@ -1458,7 +1468,10 @@ fn to_teams(
             if let Some(c) = attr(line, "candidate") {
                 // rtcp-mux: the RTCP component's twin (webrtc-rs writes one) goes nowhere.
                 if c.split_whitespace().nth(1) == Some("1") {
-                    out.push(format!("a=candidate:{}", candidate_to_teams(c)));
+                    let c = candidate_to_teams(c);
+                    if cut.keep(&c) {
+                        out.push(format!("a=candidate:{c}"));
+                    }
                 }
             } else if line.starts_with("a=extmap:") {
                 out.push(extmap_to_teams(line));
@@ -1467,6 +1480,15 @@ fn to_teams(
             } else {
                 out.push(line.clone());
             }
+        }
+        if !logged && !cut.before.is_empty() {
+            logged = true;
+            tracing::info!(
+                offer,
+                before = %kinds(&cut.before),
+                after = %kinds(&cut.after),
+                "candidates for Teams SDP"
+            );
         }
         if let (false, Some(label)) = (has_label, label) {
             out.push(format!("a=label:{label}"));
@@ -1535,6 +1557,64 @@ fn sctp_to_teams(section: &mut Vec<String>) {
     let tail = section.split_off(at);
     section.extend(head);
     section.extend(tail);
+}
+
+/// The candidates of one section that go into Teams SDP: each transport address once, and one
+/// relay candidate per transport, the first (the one [`bundle_transport`] puts on the m-line).
+///
+/// webrtc-rs makes one TURN allocation per local socket, and binds one socket per interface: on
+/// a machine where several interfaces reach the relay (live with Cloudflare WARP on, its tunnel
+/// carrying the traffic of the docker and VPN bridges too) the SDP lists one relay candidate per
+/// interface, all on the relay's address, under one foundation and one priority (it derives the
+/// foundation from the relayed address, not the base, and gives every relay the same local
+/// preference; RFC 8445 §5.1.1.3 and §5.1.2.1 want both distinct). Every answer a native caller
+/// refused (406/4122 `FinalAnswerError`, live 2026-11-25 to 2026-12-07) carried seven relay
+/// candidates, every one it took one, with offers and the rest of the answer alike; that the
+/// relays are what it refused is UNVERIFIED-LIVE. A native client's own offer has one UDP relay
+/// per relay port and transport, each under its own foundation.
+#[derive(Default)]
+struct CandidateCut {
+    addresses: HashSet<(String, String, String)>,
+    relays: HashSet<String>,
+    /// The kind of every candidate seen, and of every one kept.
+    before: Vec<String>,
+    after: Vec<String>,
+}
+
+impl CandidateCut {
+    /// Whether `candidate` (in Teams form) goes out; an unreadable one goes out as it is.
+    fn keep(&mut self, candidate: &str) -> bool {
+        let f: Vec<&str> = candidate.split_whitespace().collect();
+        let (Some(transport), Some(address), Some(port), Some(kind)) =
+            (f.get(2), f.get(4), f.get(5), f.get(7))
+        else {
+            return true;
+        };
+        let transport = transport.to_ascii_lowercase();
+        let keep = self.addresses.insert((
+            transport.clone(),
+            address.to_ascii_lowercase(),
+            (*port).to_owned(),
+        )) && (*kind != "relay" || self.relays.insert(transport));
+        self.before.push((*kind).to_owned());
+        if keep {
+            self.after.push((*kind).to_owned());
+        }
+        keep
+    }
+}
+
+/// `host=7 relay=1`: how many candidates of each kind, no address.
+fn kinds(kinds: &[String]) -> String {
+    let mut count = BTreeMap::<&str, usize>::new();
+    for kind in kinds {
+        *count.entry(kind).or_default() += 1;
+    }
+    count
+        .iter()
+        .map(|(kind, n)| format!("{kind}={n}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn candidate_to_teams(value: &str) -> String {
