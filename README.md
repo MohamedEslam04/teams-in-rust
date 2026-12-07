@@ -229,8 +229,11 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   - Files are cached on disk, at most 300 MB, with the app's media cache. The file's version is part
     of the key, so a changed file is fetched again, and opening a file you already opened downloads
     nothing. Not yet confirmed live.
-- **Apps:** the app bar, the Store, Planner and To Do, Workflows (a channel's Workflows menu shows that channel's
-  workflows; copy a webhook workflow's link, rename or delete a workflow), OneNote and Lists (read-only),
+- **Apps:** the app bar, the Store, Planner and To Do, Workflows (laid out like Teams web's
+  Workflows dialog: a channel's Workflows menu shows that channel's workflows, each with a ⋯ menu to
+  run, turn off or on, copy a webhook link, open in Power Automate or delete it, and a Details page
+  with inline rename, how to run it and its run history; create a workflow from a template, where
+  Teams-only templates, such as a webhook that posts to the channel, open a form in the app and the rest open Power Automate; not yet confirmed live), OneNote and Lists (read-only),
   a Viva Engage community feed (post, reply and like; the writes are unverified live), and app tabs in a web host window that only gets
   the camera, microphone, location, notifications and links you allowed the app. Microsoft's
   own apps (Whiteboard, Forms, Approvals, Loop) get the sign-in tokens Teams gives them, and an
