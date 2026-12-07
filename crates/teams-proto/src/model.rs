@@ -425,7 +425,21 @@ pub fn events_from_payload(payload: &Value) -> Vec<Event> {
     match rtype {
         "NewMessage" | "MessageUpdate" => {
             let mtype = str_field(res, "messagetype").unwrap_or_default();
-            if mtype.starts_with("Control/") {
+            if mtype == "ThreadActivity/MemberConsumptionHorizonUpdate" {
+                // Someone read up to a message: no chat line, but the chat's read marks moved.
+                // Sent as a conversation update, which reads the horizons again.
+                let conv = str_field(res, "conversationLink")
+                    .map(last_segment)
+                    .or_else(|| str_field(res, "conversationid"))
+                    .or_else(|| str_field(res, "to"))
+                    .map(|c| split_thread(c).0)
+                    .unwrap_or_default();
+                if !conv.is_empty() {
+                    out.push(Event::ConversationUpdate {
+                        conversation_id: conv,
+                    });
+                }
+            } else if mtype.starts_with("Control/") {
                 if mtype == "Control/Typing" {
                     let conv = str_field(res, "conversationLink")
                         .map(last_segment)
@@ -678,6 +692,30 @@ mod tests {
             }]
         );
         assert!(events_from_payload(&json!({"resourceType":"Unknown","resource":{}})).is_empty());
+    }
+
+    #[test]
+    fn a_read_by_someone_else_is_a_conversation_update_not_a_message() {
+        let mut read = msg_json();
+        read["messagetype"] = json!("ThreadActivity/MemberConsumptionHorizonUpdate");
+        let ev = events_from_payload(&json!({"resourceType":"NewMessage","resource": read}));
+        assert_eq!(
+            ev,
+            vec![Event::ConversationUpdate {
+                conversation_id: "19:abc@thread.v2".into()
+            }]
+        );
+        // Without an id the push still counts (it is no message to store).
+        let ev = events_from_payload(&json!({"resourceType":"NewMessage","resource": {
+            "messagetype": "ThreadActivity/MemberConsumptionHorizonUpdate",
+            "conversationLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:x_y@unq.gbl.spaces"
+        }}));
+        assert_eq!(
+            ev,
+            vec![Event::ConversationUpdate {
+                conversation_id: "19:x_y@unq.gbl.spaces".into()
+            }]
+        );
     }
 
     #[test]
