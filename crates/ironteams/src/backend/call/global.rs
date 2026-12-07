@@ -8,6 +8,12 @@ impl CallManager {
         self.shared.model.lock().unwrap().phase.active()
     }
 
+    /// A call runs and its microphone is on: the people in it hear what the user says.
+    pub fn mic_live(&self) -> bool {
+        let m = self.shared.model.lock().unwrap();
+        m.phase.active() && !m.muted
+    }
+
     /// Another call is on hold behind the shown one.
     pub fn has_held(&self) -> bool {
         self.shared.held.lock().unwrap().is_some()

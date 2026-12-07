@@ -17,8 +17,10 @@
 //! - The Whisper slot: while dictation runs no voice message transcript starts, and a running one
 //!   stops and goes back to the front of the queue (`speech_hold_for_dictation`). The speed test
 //!   and the download refuse to start, and dictation refuses while they run.
-//! - The microphone: dictation is refused during a call, a voice message recording or an open
-//!   video clip recorder, those are refused while it runs, and a call that starts stops it.
+//! - The microphone: dictation is refused during a voice message recording or an open video clip
+//!   recorder, and those are refused while it runs. A call does not stop it: the recorder opens
+//!   the microphone next to the call's (both hear the user; with the call's microphone on, a
+//!   notice says so), and its helper gets the fewer threads of a job during a call.
 //! - Privacy: the audio stays in memory (the recorder, the parts, the helpers' pipes) and is never
 //!   written; the text is only in the panel, then in the draft. The log has timings and counts.
 //! - At most [`LIMIT`]; then it stops by itself and says so.
@@ -64,8 +66,10 @@ const UNMEASURED_SPEED: f32 = 4.0;
 
 /// Why a voice message or a video clip cannot record now.
 pub(super) const MIC_TAKEN: &str = "Dictation is using the microphone: stop it first.";
+/// Said when a voice message or a dictation starts while the call's microphone is on.
+pub(super) const CALL_HEARS: &str =
+    "Your call can still hear you: mute it if you don't want them to.";
 const NOT_SET_UP: &str = "Set up speech to text first: Settings > Speech to text.";
-const IN_CALL: &str = "Dictation is off during a call: the call has the microphone.";
 const VOICE_BUSY: &str = "A voice message is being recorded: send or delete it first.";
 const CLIP_BUSY: &str = "The video clip recorder has the microphone: close it first.";
 const SETUP_BUSY: &str = "Wait for the speech download or the speed test to finish.";
@@ -76,7 +80,6 @@ pub(super) struct Facts {
     pub installed: bool,
     /// ElevenLabs is the engine (a key is saved) and not cooling off after a failure.
     pub cloud_ready: bool,
-    pub in_call: bool,
     pub recording_voice: bool,
     pub clip_open: bool,
     /// A download or the speed test runs.
@@ -87,8 +90,6 @@ pub(super) struct Facts {
 pub(super) fn refuse(f: Facts) -> Option<&'static str> {
     if !(f.installed || f.cloud_ready) {
         Some(NOT_SET_UP)
-    } else if f.in_call {
-        Some(IN_CALL)
     } else if f.recording_voice {
         Some(VOICE_BUSY)
     } else if f.clip_open {
@@ -150,8 +151,6 @@ pub(super) enum Stop {
     /// The button or Ctrl+Shift+S.
     User,
     Limit,
-    /// A call started.
-    Call,
     /// Its box no longer shows the chat.
     BoxGone,
 }
@@ -188,7 +187,6 @@ pub(super) fn notice(o: &Outcome) -> Option<String> {
     let mut lines: Vec<String> = Vec::new();
     match o.stop {
         Some(Stop::Limit) => lines.push("Dictation stops after 5 minutes.".into()),
-        Some(Stop::Call) => lines.push("Dictation stopped: a call started.".into()),
         _ => {}
     }
     if let Some(f) = o.cloud {
@@ -239,6 +237,16 @@ fn in_call(e: &Engine) -> bool {
 
 #[cfg(not(feature = "calls"))]
 fn in_call(_: &Engine) -> bool {
+    false
+}
+
+#[cfg(feature = "calls")]
+fn call_mic_live(e: &Engine) -> bool {
+    e.calls.mic_live()
+}
+
+#[cfg(not(feature = "calls"))]
+fn call_mic_live(_: &Engine) -> bool {
     false
 }
 
@@ -296,7 +304,6 @@ impl Engine {
         let facts = Facts {
             installed: self.speech_installed(),
             cloud_ready,
-            in_call: in_call(self),
             recording_voice: self.voice_recording(),
             clip_open: self.clip_busy(),
             setup_running: speech_install::setup_running(),
@@ -327,6 +334,9 @@ impl Engine {
         }
         if !cloud_ready {
             self.speech_hold_for_dictation();
+        }
+        if call_mic_live(self) {
+            self.ui.info(CALL_HEARS.into());
         }
         self.ui.dictation(DictationView {
             state: "starting",
@@ -380,8 +390,6 @@ impl Engine {
             Some(Stop::User)
         } else if heard >= LIMIT {
             Some(Stop::Limit)
-        } else if in_call(self) {
-            Some(Stop::Call)
         } else if !self.dictation_box_shows(bound) {
             Some(Stop::BoxGone)
         } else {
@@ -390,7 +398,7 @@ impl Engine {
     }
 
     /// The helper's specs (the pick, then the CPU) and its speed, for a session on `layout`.
-    fn dictation_specs(layout: &Layout) -> Result<(Vec<JobSpec>, f32), String> {
+    fn dictation_specs(&self, layout: &Layout) -> Result<(Vec<JobSpec>, f32), String> {
         let builds: Vec<Build> = [Build::Cpu, Build::Vulkan, Build::Metal]
             .into_iter()
             .filter(|b| layout.helper(*b).is_file())
@@ -401,8 +409,8 @@ impl Engine {
             return Err("no helper program is installed".into());
         };
         let logical = std::thread::available_parallelism().map_or(1, |n| n.get());
-        // Never during a call, so the threads of a job outside one.
-        let threads = runner::threads_for(logical, false);
+        // During a call the helper leaves the call its share of the CPU.
+        let threads = runner::threads_for(logical, in_call(self));
         let speed = choice
             .as_ref()
             .map_or(UNMEASURED_SPEED, |c| c.secs_per_30s / 30.0);
@@ -431,7 +439,7 @@ impl Engine {
             failed: Some(why),
             ..Outcome::default()
         };
-        let (specs, speed) = match Self::dictation_specs(layout) {
+        let (specs, speed) = match self.dictation_specs(layout) {
             Ok(x) => x,
             Err(why) => return failed(why),
         };

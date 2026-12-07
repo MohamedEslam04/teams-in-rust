@@ -741,12 +741,6 @@ impl Engine {
         if self.voice.lock().unwrap().rec_state != "idle" {
             return Ok(());
         }
-        #[cfg(feature = "calls")]
-        if self.calls.in_call() {
-            self.ui
-                .info("Voice messages can't be recorded during a call.".into());
-            return Ok(());
-        }
         // Dictation has the microphone.
         if self.dictating() {
             self.ui.info(super::dictation::MIC_TAKEN.into());
@@ -763,6 +757,11 @@ impl Engine {
         // The bar shows "Starting microphone…" at once: opening the device can take seconds.
         begin_start(&mut self.voice.lock().unwrap(), target);
         self.voice_tick();
+        // During a call the recorder opens the microphone next to the call's: both hear the user.
+        #[cfg(feature = "calls")]
+        if self.calls.mic_live() {
+            self.ui.info(super::dictation::CALL_HEARS.into());
+        }
         let mic = chosen_devices().microphone;
         let e = self.clone();
         tokio::spawn(async move {

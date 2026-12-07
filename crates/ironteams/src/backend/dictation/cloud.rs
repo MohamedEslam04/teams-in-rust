@@ -285,7 +285,7 @@ impl Engine {
     ) -> Option<Outcome> {
         let layout = layout?;
         self.speech_hold_for_dictation();
-        let (specs, speed) = match Self::dictation_specs(layout) {
+        let (specs, speed) = match self.dictation_specs(layout) {
             Ok(x) => x,
             Err(why) => {
                 return Some(Outcome {

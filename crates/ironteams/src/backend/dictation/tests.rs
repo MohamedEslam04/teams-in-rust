@@ -31,7 +31,6 @@ fn a_dictation_starts_only_with_speech_to_text_set_up_and_the_microphone_free() 
         f(&mut facts);
         refuse(facts)
     };
-    assert_eq!(with(|f| f.in_call = true), Some(IN_CALL));
     assert_eq!(with(|f| f.recording_voice = true), Some(VOICE_BUSY));
     assert_eq!(with(|f| f.clip_open = true), Some(CLIP_BUSY));
     assert_eq!(with(|f| f.setup_running = true), Some(SETUP_BUSY));
@@ -46,13 +45,6 @@ fn elevenlabs_with_a_key_lets_a_dictation_start_without_whisper() {
     assert_eq!(refuse(cloud), None, "no Whisper needed");
     // The other refusals still hold.
     for (f, why) in [
-        (
-            Facts {
-                in_call: true,
-                ..cloud
-            },
-            IN_CALL,
-        ),
         (
             Facts {
                 recording_voice: true,
@@ -149,13 +141,13 @@ fn the_user_hears_why_it_stopped_and_what_was_left_out() {
     );
     assert_eq!(
         notice(&Outcome {
-            stop: Some(Stop::Call),
+            stop: Some(Stop::Limit),
             failed: Some("the microphone could not be opened (busy)".into()),
             ..Outcome::default()
         })
         .as_deref(),
         Some(
-            "Dictation stopped: a call started. Dictation failed: the microphone could not be opened (busy)."
+            "Dictation stops after 5 minutes. Dictation failed: the microphone could not be opened (busy)."
         )
     );
     assert_eq!(
