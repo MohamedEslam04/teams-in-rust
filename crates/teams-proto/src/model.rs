@@ -125,11 +125,13 @@ pub fn parse_reactions(props: Option<&Value>) -> Vec<Reaction> {
         .unwrap_or_default()
 }
 
-/// Parses `properties.files`.
+/// Parses `properties.files`. Teams can list one file many times (a message seen with 49 copies of
+/// the same sheet); like Teams, each address shows once, in its first place.
 pub fn parse_files(props: Option<&Value>) -> Vec<FileRef> {
     let Some(arr) = json_or_string(props.and_then(|p| p.get("files"))) else {
         return vec![];
     };
+    let mut seen = std::collections::HashSet::new();
     arr.as_array()
         .map(|a| {
             a.iter()
@@ -153,6 +155,7 @@ pub fn parse_files(props: Option<&Value>) -> Vec<FileRef> {
                         file_type,
                     })
                 })
+                .filter(|f| seen.insert(f.url.clone()))
                 .collect()
         })
         .unwrap_or_default()
@@ -561,6 +564,18 @@ mod tests {
         assert_eq!(m.files[0].name, "contoso-docs-demo.mp4");
         assert_eq!(m.files[0].url, "https://x.sharepoint.com/:v:/g/a");
         assert!(m.is_chat_content());
+    }
+
+    #[test]
+    fn a_file_listed_many_times_shows_once() {
+        let one = json!({"fileName": "Tracker.xlsx", "fileType": "xlsx",
+            "objectUrl": "https://x.sharepoint.com/Tracker.xlsx"});
+        let other = json!({"fileName": "Notes.docx", "fileType": "docx",
+            "objectUrl": "https://x.sharepoint.com/Notes.docx"});
+        let files = json!([one, one, other, one]).to_string();
+        let got = parse_files(Some(&json!({ "files": files })));
+        let names: Vec<_> = got.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["Tracker.xlsx", "Notes.docx"]);
     }
 
     #[test]

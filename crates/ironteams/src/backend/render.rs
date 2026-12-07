@@ -47,7 +47,12 @@ fn preview_files(props: &Value) -> Vec<String> {
             teams_proto::images::is_previewable_file(&text(f, "name"), &text(f, "type"), url)
                 .then(|| url.to_string())
         })
-        .collect()
+        .fold(Vec::new(), |mut out, url| {
+            if !out.contains(&url) {
+                out.push(url);
+            }
+            out
+        })
 }
 
 /// Whether a download failed because the answer is over the size cap.
@@ -1420,11 +1425,17 @@ impl Engine {
                         .collect()
                 })
                 .unwrap_or_default();
+            // Messages stored before 0.2.16 may still list one file many times: show each once.
+            let mut seen_files = std::collections::HashSet::new();
             let files = props
                 .get("f")
                 .and_then(Value::as_array)
                 .map(|a| {
                     a.iter()
+                        .filter(|f| {
+                            seen_files
+                                .insert(f.get("url").and_then(Value::as_str).unwrap_or_default())
+                        })
                         .filter_map(|f| {
                             let name = f.get("name")?.as_str()?.to_string();
                             let ext = f
@@ -1691,6 +1702,14 @@ mod tests {
             vec![format!("{sp}shot.png"), format!("{sp}photo.jpg")]
         );
         assert!(preview_files(&serde_json::json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_picture_listed_many_times_is_previewed_once() {
+        let url = "https://contoso-my.sharepoint.com/personal/ann/Documents/shot.png";
+        let one = serde_json::json!({"name": "shot.png", "url": url, "type": "png"});
+        let props = serde_json::json!({ "f": [one, one, one] });
+        assert_eq!(preview_files(&props), vec![url.to_string()]);
     }
 
     #[test]
