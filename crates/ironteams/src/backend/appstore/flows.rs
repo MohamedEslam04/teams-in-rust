@@ -325,20 +325,22 @@ impl Flows {
             return;
         };
         let keys = new.keys();
+        // The kept copy itself (still in the list) is not the service listing it.
         let listed = self
             .flows
             .iter()
             .find(|f| f.keys().iter().any(|k| keys.contains(k)))
-            .map(|f| f.id.clone());
-        let key = match &listed {
-            Some(id) => {
+            .map(|f| (f.id.clone(), *f == new));
+        let key = match listed {
+            Some((_, true)) => new.key(),
+            Some((id, false)) => {
                 for open in [&mut self.selected, &mut self.created] {
                     if open.as_deref() == Some(new.id.as_str()) {
                         *open = Some(id.clone());
                     }
                 }
                 self.fresh = None;
-                flow_key(id)
+                flow_key(&id)
             }
             None => {
                 self.flows.push(new.clone());
@@ -1588,6 +1590,8 @@ mod tests {
         // with no copy.
         f.flows.retain(|x| x.id != "flow-new-1");
         let mut listed = new.clone();
+        listed.state = "Started".into();
+        listed.modified_ms = Some(now);
         listed.id =
             "/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/FLOW-NEW-1".into();
         f.flows.push(listed.clone());
