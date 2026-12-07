@@ -72,7 +72,10 @@ pub enum AppsCmd {
     TaskDelete(String),
     // -- Workflows --
     FlowsEnter,
-    FlowsSelect(String),
+    /// Opens a flow's Details page (its run history is read again).
+    FlowDetails(String),
+    /// Back from the Details page to the list.
+    FlowsBack,
     FlowsRefresh,
     /// Channel header › More › Workflows: the Workflows screen narrowed to this channel's flows
     /// (the channel's thread id).
@@ -81,14 +84,40 @@ pub enum AppsCmd {
     FlowsScope(String),
     /// Copies a webhook flow's link to the clipboard.
     FlowCopyLink(String),
-    /// Asks for a new name for a flow.
+    /// Opens the `…` menu of a flow in the list; an empty id closes it.
+    FlowMenu(String),
+    /// Opens a flow in Power Automate in the browser: the designer (Edit) or its page there
+    /// (Manage).
+    FlowEdit(String),
+    FlowManage(String),
+    /// Puts the name of the open flow in an edit box on its Details page.
     FlowRename(String),
+    /// Saves the name typed in the edit box.
+    FlowRenameSave(String),
+    /// Closes the edit box and keeps the name.
+    FlowRenameCancel,
     /// Asks to delete a flow.
     FlowDelete(String),
     /// Asks to run a flow now.
     FlowRun(String),
     /// Asks to turn a flow on or off.
     FlowToggle(String),
+    /// A "Create a workflow" card (the template id): the create form for a template the app
+    /// builds, Power Automate in the browser for any other.
+    FlowCreate(String),
+    /// "Build from scratch": Power Automate's new flow page, in the browser.
+    FlowCreateScratch,
+    /// Back from the create form to the list.
+    FlowCreateBack,
+    /// The create form's Team picker (a group id) and Channel picker (a channel id).
+    FlowCreateTeam(String),
+    FlowCreateChannel(String),
+    /// A key typed in the create form's name box.
+    FlowCreateTyped,
+    /// Save in the create form, with the typed name.
+    FlowCreateSave(String),
+    /// The button a refused create offers (Power Automate, where it can be fixed).
+    FlowCreateHelp,
     // -- OneNote --
     NotesEnter,
     NotesNotebook(String),
@@ -192,15 +221,29 @@ impl AppsCmd {
             "task-edit" => AppsCmd::TaskEdit(s()),
             "task-delete" => AppsCmd::TaskDelete(s()),
             "flows-enter" => AppsCmd::FlowsEnter,
-            "flows-select" => AppsCmd::FlowsSelect(s()),
+            "flow-details" => AppsCmd::FlowDetails(s()),
+            "flows-back" => AppsCmd::FlowsBack,
             "flows-refresh" => AppsCmd::FlowsRefresh,
             "flows-channel" => AppsCmd::FlowsChannel(s()),
             "flows-scope" => AppsCmd::FlowsScope(s()),
             "flow-copy-link" => AppsCmd::FlowCopyLink(s()),
+            "flow-menu" => AppsCmd::FlowMenu(s()),
+            "flow-edit" => AppsCmd::FlowEdit(s()),
+            "flow-manage" => AppsCmd::FlowManage(s()),
             "flow-rename" => AppsCmd::FlowRename(s()),
+            "flow-rename-save" => AppsCmd::FlowRenameSave(s()),
+            "flow-rename-cancel" => AppsCmd::FlowRenameCancel,
             "flow-delete" => AppsCmd::FlowDelete(s()),
             "flow-run" => AppsCmd::FlowRun(s()),
             "flow-toggle" => AppsCmd::FlowToggle(s()),
+            "flow-create" => AppsCmd::FlowCreate(s()),
+            "flow-create-scratch" => AppsCmd::FlowCreateScratch,
+            "flow-create-back" => AppsCmd::FlowCreateBack,
+            "flow-create-team" => AppsCmd::FlowCreateTeam(s()),
+            "flow-create-channel" => AppsCmd::FlowCreateChannel(s()),
+            "flow-create-typed" => AppsCmd::FlowCreateTyped,
+            "flow-create-save" => AppsCmd::FlowCreateSave(s()),
+            "flow-create-help" => AppsCmd::FlowCreateHelp,
             "notes-enter" => AppsCmd::NotesEnter,
             "notes-notebook" => AppsCmd::NotesNotebook(s()),
             "notes-section" => AppsCmd::NotesSection(s()),
@@ -297,6 +340,36 @@ mod tests {
             Some(AppsCmd::BrowserChoose)
         );
         assert_eq!(AppsCmd::parse("browser-get", ""), Some(AppsCmd::BrowserGet));
+        assert_eq!(
+            AppsCmd::parse("flow-details", "flow-5"),
+            Some(AppsCmd::FlowDetails("flow-5".into()))
+        );
+        assert_eq!(AppsCmd::parse("flows-back", ""), Some(AppsCmd::FlowsBack));
+        assert_eq!(
+            AppsCmd::parse("flow-menu", ""),
+            Some(AppsCmd::FlowMenu(String::new()))
+        );
+        assert_eq!(
+            AppsCmd::parse("flow-rename-save", "New name"),
+            Some(AppsCmd::FlowRenameSave("New name".into()))
+        );
+        assert_eq!(
+            AppsCmd::parse("flow-rename-cancel", ""),
+            Some(AppsCmd::FlowRenameCancel)
+        );
+        assert_eq!(
+            AppsCmd::parse("flow-create-save", "Alerts"),
+            Some(AppsCmd::FlowCreateSave("Alerts".into()))
+        );
+        assert_eq!(
+            AppsCmd::parse("flow-create-team", "g-1"),
+            Some(AppsCmd::FlowCreateTeam("g-1".into()))
+        );
+        assert_eq!(
+            AppsCmd::parse("flow-create-scratch", ""),
+            Some(AppsCmd::FlowCreateScratch)
+        );
+        assert_eq!(AppsCmd::parse("flows-select", "flow-5"), None);
         assert_eq!(AppsCmd::parse("shortcut", "x"), None);
         assert_eq!(AppsCmd::parse("nope", ""), None);
     }

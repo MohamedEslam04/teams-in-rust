@@ -75,6 +75,27 @@ export struct AppRow {
     header: bool,
 }
 
+// A flow of the Workflows list, or the open one: the parts of "Webhook · 1 action · Modified
+// March 12" apart, so the screen words and translates the line (FlowsStore.meta-line).
+export struct FlowRow {
+    id: string,
+    title: string,
+    kind: string, // Webhook | Manual button | Scheduled | Unknown trigger | the service's own name
+    actions: int,
+    modified: string, // the day it was last changed; "" when unknown
+    on: bool,
+    selected: bool,
+}
+
+// A card of "Create a workflow". `native`: the app builds it (the card opens the create form);
+// otherwise the card opens Power Automate in the browser.
+export struct FlowTemplateRow {
+    id: string,
+    title: string,
+    description: string,
+    native: bool,
+}
+
 export struct BoardColumn {
     title: string,
     count: int,
@@ -257,7 +278,7 @@ export global TasksStore {
 }
 
 export global FlowsStore {
-    in property <[AppRow]> flows;
+    in property <[FlowRow]> flows;
     in property <[AppRow]> runs;
     in property <string> environment;
     in property <string> selected-name;
@@ -277,7 +298,81 @@ export global FlowsStore {
     // "": no channel.
     in property <string> scope-mode;
     in property <string> scope-name;
+    // The Details page of the selected flow is open (else the list is).
+    in property <bool> details;
+    // The open flow (its kind, action count and when it was modified).
+    in property <FlowRow> selected-flow;
+    // Which "How to run this workflow" text shows: webhook | manual | schedule | "" (none).
+    in property <string> how-to-run;
+    // The open flow was just created: its page says the webhook is ready.
+    in property <bool> created;
+    // "Create a workflow": the cards, and "loading" | "failed" | "" (ready) for them;
+    // `can-scratch`: Build from scratch can open Power Automate.
+    in property <[FlowTemplateRow]> templates;
+    in property <string> templates-state;
+    in property <bool> can-scratch;
+    // The create form (it replaces the list while it is open): the template, the name the box
+    // starts from and why the typed one cannot be saved, the team and channel (`create-fixed`:
+    // the channel's the screen was opened from, shown and not picked), the pickers' choices, why
+    // the place cannot be saved, Save's busy state, and what a refused create came to with the
+    // button it offers (connection | template | "").
+    in property <bool> create-open;
+    in property <string> create-title;
+    in property <string> create-description;
+    in property <string> create-name;
+    in property <string> create-name-error;
+    in property <bool> create-fixed;
+    in property <string> create-team;
+    in property <string> create-channel;
+    in property <string> create-team-id;
+    in property <string> create-channel-id;
+    in property <[AppNav]> create-teams;
+    in property <[AppNav]> create-channels;
+    in property <string> create-pick-error;
+    in property <bool> create-saving;
+    in property <string> create-error;
+    in property <string> create-error-action;
+    // Edit opens the selected flow in Power Automate in the browser.
+    in property <bool> can-edit;
+    // The selected flow's name is in an edit box; why the typed name cannot be saved.
+    in property <bool> renaming;
+    in property <string> rename-error;
+    // The flow whose "…" menu is open, and the menu's entries (each key is the command to send
+    // with the flow's id).
+    in property <string> menu-id;
+    in property <[AppNav]> menu;
     callback command(string, string);
+
+    // A flow's kind in the reader's language (the service's own names stay as they are).
+    public pure function kind-text(kind: string) -> string {
+        return kind == "Webhook" ? @tr("Webhook")
+            : kind == "Manual button" ? @tr("Manual button")
+            : kind == "Scheduled" ? @tr("Scheduled")
+            : kind == "Unknown trigger" ? @tr("Unknown trigger")
+            : kind;
+    }
+
+    // "Webhook · 1 action · Modified March 12".
+    public pure function meta-line(f: FlowRow) -> string {
+        return (f.actions == 1 ? @tr("{} · 1 action", root.kind-text(f.kind)) : @tr("{} · {} actions", root.kind-text(f.kind), f.actions))
+            + (f.modified == "" ? "" : " · " + @tr("Modified {}", f.modified));
+    }
+
+    // The words the backend sends in English, in the reader's language (hints and errors of the
+    // Workflows screen; anything else stays as it is).
+    public pure function words(t: string) -> string {
+        return t == "Give the workflow a name." ? @tr("Give the workflow a name.")
+            : t == "A name can have 255 characters at most." ? @tr("A name can have 255 characters at most.")
+            : t == "Pick a team and a channel." ? @tr("Pick a team and a channel.")
+            : t == "Could not create the workflow. Try again later." ? @tr("Could not create the workflow. Try again later.")
+            : t == "Workflows has no Microsoft Teams connection for this account yet. Open Power Automate once and connect Microsoft Teams, then try again." ? @tr("Workflows has no Microsoft Teams connection for this account yet. Open Power Automate once and connect Microsoft Teams, then try again.")
+            : t == "The Microsoft Teams connection used by workflows needs to be signed in again. Open Power Automate, fix the connection, then try again." ? @tr("The Microsoft Teams connection used by workflows needs to be signed in again. Open Power Automate, fix the connection, then try again.")
+            : t == "This workflow needs more than a team and a channel, so it has to be set up in Power Automate." ? @tr("This workflow needs more than a team and a channel, so it has to be set up in Power Automate.")
+            : t == "The workflow template could not be read." ? @tr("The workflow template could not be read.")
+            : t == "The workflow environment is not supported here, so the workflow cannot be created." ? @tr("The workflow environment is not supported here, so the workflow cannot be created.")
+            : t == "Get updates in Teams from tools like GitHub, Zapier, or any apps compatible with webhook" ? @tr("Get updates in Teams from tools like GitHub, Zapier, or any apps compatible with webhook")
+            : t;
+    }
 }
 
 export global NotesStore {
