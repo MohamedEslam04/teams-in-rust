@@ -438,9 +438,14 @@ export component LineEditor inherits Rectangle {
                         if self.has-focus {
                             let start = LineApi.offset-of(root.own, i, 0);
                             // A Shift+click in another line than the cursor's (`caret` is still
-                            // where it was): the selection goes from its anchor to the click.
-                            if root.shift-held && root.focus-line >= 0 && LineApi.line-of(root.own, root.caret) != i {
+                            // where it was): the selection goes from its anchor to the click. The
+                            // pointer moving on with the button down (every click moves a little
+                            // before the release) keeps extending it rather than ending it.
+                            if root.shift-held && root.focus-line >= 0 && (root.span || LineApi.line-of(root.own, root.caret) != i) {
                                 root.select-to(root.anchor, start + self.cursor-position-byte-offset);
+                                if root.span {
+                                    self.show-span();
+                                }
                             } else {
                                 // A click or a drag: every key is dealt with in `key-pressed`.
                                 root.span = false;
