@@ -1,20 +1,23 @@
 # backend/drive
 
 ## Overview
-OneDrive Files view: pure `Drive` state (sections, breadcrumbs), `DriveCmd` parsing, instant dispatcher, background load, opening, mutating operations, version history and sharing dialog, reusable file/folder picker, and chat file-chip open planning.
+OneDrive Files view: pure `Drive` state (sections, breadcrumbs), `DriveCmd` parsing, instant dispatcher, background load, opening, mutating operations, version history and sharing dialog, reusable file/folder picker, chat file-chip open planning, and the app-wide file viewer (PDF/Office-as-PDF pages drawn as they come on screen, pictures, text) with its disk cache.
 
 Files:
-- `chip.rs`: Chat file-chip open plan (browser/desktop/IronTeams), file card labels, card menu actions (copy/web/download/share) and chip click handling.
+- `chip.rs`: Chat file-chip open plan (browser/desktop/IronTeams viewer), file card labels, the name a chip's address ends in, card menu actions (copy/web/download/share), saving a file to Downloads (`save_to_downloads`, shared with the viewer) and chip click handling.
 - `cmd.rs`: DriveCmd enum of OneDrive view commands, string (name,arg) parser, is_instant classifier, and LinkSettings parser for share-link args.
+- `file_cache.rs`: The viewer's disk cache under the account's `media/viewer/`: pure `key` (sha256 of drive id, item id, modified time, variant `file`/`pdf`), `cacheable` (1 byte to MAX_OPEN_BYTES), `to_evict` (least recently used first down to a cap, the new file kept); blocking `place`/`read` (touches mtime)/`store` (write beside + rename, then trim to CAP_BYTES 300 MiB).
 - `dispatch.rs`: Engine drive_cmd match dispatcher, instant view-state commands, drive_edit/drive_push state helpers and one-shot background load start.
 - `edit.rs`: Engine OneDrive mutating ops: new folder/doc/link/notebook/forms, upload (picker/drop), favorite, shortcut, rename, delete, recycle bin, copy link, download.
-- `helpers.rs`: Pure helpers for the drive view: time offset, details text, files-pref preview mapping, perm/version/picker/people/recording row builders, sanitize_file_name, preview_of.
+- `helpers.rs`: Pure helpers for the drive view: time offset, details text, files-pref preview mapping, perm/version/picker/people/recording row builders, sanitize_file_name.
 - `load.rs`: Engine impl: OneDrive background load (libraries, favorites, For-you cards), section listing, paging, people cache, thumbnail fetching, Meetings aggregation.
-- `opening.rs`: Engine impl: open folders/files (inline image/text/markdown preview, paged PDF/Office preview, browser, xdg-open), open location, my-drive-id cache, refresh-and-select.
-- `payloads.rs`: Plain data structs sent to the UI for the share dialog, permissions, versions, file picker and preview.
+- `opening.rs`: Engine impl: open folders/files (the viewer for what it shows, browser, xdg-open, per Settings > Files and links), open location, my-drive-id cache, refresh-and-select.
+- `page_window.rs`: Pure page arithmetic of the viewer: `tops` (prefix sums of page aspects), `on_screen` (first/last/current page for a scroll position), `plan` (pages to draw: on screen, then next, then previous; bitmaps to drop: outside that window, farthest first, past `keep`), `keep_for` (8, fewer for big bitmaps, at least 3), `render_width`, `close_enough`.
+- `payloads.rs`: Plain data structs sent to the UI for the share dialog, permissions, versions, file picker and the file viewer (`ViewerData`).
 - `picker.rs`: Engine impl: reusable file/folder picker (navigation, selection, choose) and purpose dispatch (move/copy/attach), plus move/copy execution.
 - `sharing.rs`: Engine impl: version history/restore and the Share dialog (people search, invite, link creation, permission role change/removal).
 - `state.rs`: Pure-data OneDrive view state: sections, breadcrumb trail, listing, selection, sort/group/filter, and conversion to UI row/card data (no network or UI types).
+- `viewer.rs`: The file viewer over every view: `ViewerKind`, `ViewerCmd`, the `Shown` state, opening a drive item or a chat link (loading state at once, errors in the viewer), fetching (demo bytes offline, disk cache, Graph download or Office-to-PDF), and drawing PDF pages on screen one at a time per document.
 
 ## Interface
 - `[chip.rs:ChipOpen]` pub enum {Browser, Desktop, IronTeams}
@@ -23,7 +26,7 @@ Files:
 - `[chip.rs:parse_chip]` pub fn(&str) -> Option<(&str,&str)>; splits `<TYPE>:<url>`, accepts only http(s) urls
 - `[payloads.rs:PermData]` pub struct Default {id, who, role(read|write|owner), link, detail, editable}
 - `[state.rs:Library]` pub struct {drive_id, name}
-- `[chip.rs:chip_open_plan]` pub fn(url, ext, OpenFilesIn) -> ChipOpen; only Office files on SharePoint urls follow the pref, else Browser
+- `[chip.rs:chip_open_plan]` pub fn(url, ext, OpenFilesIn) -> ChipOpen; Office files and files the viewer shows (`ViewerKind::of`) on SharePoint urls follow the pref, else Browser
 - `[payloads.rs:ShareData]` pub struct Default {name, results, picked, perms, role:&'static str, status}
 - `[state.rs:Crumb]` pub struct {name, drive_id, item_id} breadcrumb folder
 - `[chip.rs:file_card_labels]` pub fn(url, ext, OpenFilesIn) -> (&'static str place, &'static str detail); place OneDrive|SharePoint|""
@@ -31,11 +34,20 @@ Files:
 - `[state.rs:FileKind]` pub enum Folder|Word|Excel|PowerPoint|Pdf|Image|Video|Audio|Markdown|Text|Code|Archive|Other; of(&DriveItem) (by extension, then mime: Office/PDF types, then major type; an insight title has no extension, so its mime tells the kind), as_str()
 - `[chip.rs:Engine::file_card_action]` pub(in crate::backend) async fn(&Arc<Self>, action: &str, url: &str) -> Result<()>; actions copy|web|download|share
 - `[payloads.rs:PickerData]` pub struct Default {purpose, title, folders_only, rows:Vec<RowData>, crumbs, loading, can_choose}
-- `[state.rs:Preview]` pub enum Image|Text|Markdown|Pages|Browser|Player; of(&DriveItem)->Preview (uses preview::can_convert for Office files)
-- `[chip.rs:Engine::open_file_chip]` pub(in crate::backend) async fn(&Arc<Self>, arg: &str); falls back to browser on error
-- `[payloads.rs:PreviewData]` pub struct Default {title, kind:&'static str (image|text|markdown|pages), image:Option<Pixels>, text, page, pages}
+- `[state.rs:Preview]` pub enum Image|Text|Markdown|Pages|Browser|Player; of(&DriveItem)->Preview (uses preview::can_convert for Office files; pictures: png jpg jpeg gif webp bmp)
+- `[chip.rs:Engine::open_file_chip]` pub(in crate::backend) async fn(&Arc<Self>, arg: &str); IronTeams plan opens the viewer over the current view (`viewer_open_link`), Desktop falls back to the browser on error
+- `[chip.rs:Engine::save_to_downloads]` pub(super) async fn(&self, &DriveItem) -> Result<PathBuf>; the viewer's cached copy when there is one, else Graph download; free name in diag::default_output_dir()
+- `[payloads.rs:ViewerData]` pub struct Default {seq, title, state:&'static str (loading|ready|error), kind:&'static str (pages|image|text|markdown), message, image:Option<Pixels>, text, rtl, aspects:Vec<f32>}
+- `[viewer.rs:ViewerKind]` pub enum Pages|Image|Text|Markdown; of(&DriveItem)->Option (from `Preview::of`), as_str(), max_bytes() (Pages MAX_OPEN_BYTES, others MAX_PREVIEW_BYTES). Seam: `Sheet`/`Json` go here once `preview::open_workbook`/`parse_csv`/`pretty_json`/`decode_text` land
+- `[viewer.rs:ViewerCmd]` pub enum Close|ViewRange(first,last,px)|ViewSize(w,h)|Download|Browser; parse(name,arg) for close|download|browser (the two reports come from src/ui/viewer.rs)
+- `[viewer.rs:Engine::viewer_cmd]` pub(in crate::backend) async fn(&Arc<Self>, ViewerCmd); `Cmd::Viewer` lane "viewer"
+- `[viewer.rs:Engine::viewer_open]` pub(super) async fn(&Arc<Self>, DriveItem, link:Option<String>); same item (drive, id, modified) already shown: nothing
+- `[viewer.rs:Engine::viewer_open_link]` pub(super) async fn(&Arc<Self>, url, name); viewer up at once under `name`, then `browse::item_from_share`
+- `[page_window.rs:plan]` pub fn(first,last,count,drawn:&[(usize,u32)],width,keep) -> Plan{render,drop}
+- `[page_window.rs:on_screen]` pub fn(tops,aspects,page_w,gap,pad,scroll_y,view_h) -> Option<OnScreen{first,last,current}>
+- `[file_cache.rs:key]` pub(super) fn(drive_id,item_id,modified_ms,variant) -> Option<String>; None without item id or modified time
 - `[state.rs:TypeFilter]` pub enum All|Word|Excel|PowerPoint|Pdf|More (Default All); parse(&str) (unknown -> All), as_str()
-- `[cmd.rs:DriveCmd]` pub enum, ~65 variants (Enter, Nav, OpenRow, Crumb, Refresh, LoadMore, Select..Filter, Search, New*, Upload*, Drop, Open*, Favorite, Rename, MoveTo, CopyTo, Download, Delete, Restore, Share*, Pick*, DialogClose)
+- `[cmd.rs:DriveCmd]` pub enum, ~65 variants (Enter, Nav, OpenRow, Crumb, Refresh, LoadMore, Select..Filter, Search, New*, Upload*, Drop, Open*, Favorite, Rename, MoveTo, CopyTo, Download, Delete, Restore, Share*, Pick*, DialogClose); OpenIronTeams opens the viewer whatever Settings says
 - `[picker.rs:Engine::drive_picked]` pub(in backend) async fn(&Arc<Self>, purpose:&str, dest:Option<Crumb>, file:Option<DriveItem>) -> Result<()>; handles move/copy/attach, others logged
 - `[state.rs:Columns]` pub struct {modified, modified_by, size, location, activity} (Copy, Default); toggle(&mut self, name) (unknown name no-op)
 - `[cmd.rs:DriveCmd::is_instant]` pub fn(&self) -> bool; true for Select/Toggle/SelectAll/ClearSelection/View/Sort/Group/Column/Type/Filter
@@ -82,7 +94,7 @@ Files:
 - `[chip.rs:parse_chip]` only http:// or https:// urls accepted; other schemes (javascript:) yield None
 - `[load.rs:drive_load/set_listing/drive_thumbs]` Stale-result guard: results apply only if the generation still matches d.s.generation (set_listing returns used; thumb task aborts if generation changed)
 - `[state.rs:State::generation]` bumped on every navigation via reset_listing; set_listing/append_listing drop results whose generation differs
-- `[chip.rs:chip_open_plan]` non-SharePoint urls and non-Office types always get ChipOpen::Browser regardless of pref
+- `[chip.rs:chip_open_plan]` non-SharePoint urls, and types that are neither Office nor shown by the viewer (zip, video, audio, heic ...), always get ChipOpen::Browser regardless of pref
 - `[load.rs:drive_load_more]` Media's next_link is a u32 offset string advanced by MEDIA_PAGE (50); other sections use Graph next link with the last trail folder
 - `[state.rs:State::reset_listing]` clears items, next_link, selected, filter, status and sets loading=true on every go/open_folder/open_foreign_folder/go_to_crumb
 - `[chip.rs:chip_ext]` generic type "FILE"/empty falls back to the extension of the url's last path segment (query/fragment stripped)
@@ -92,11 +104,16 @@ Files:
 - `[load.rs:Engine::drive_own_probe]` pub(super) async fn(&self) -> Option<OwnedMutexGuard<()>>; until it is known whether the account has a OneDrive here (`own_known`, set by `drive_own_answered` or `note_no_onedrive`) the first of favorites, "For you" and an own-drive listing takes the guard and asks, the others wait and then ask or skip; an ask that ended without an answer passes the probe on. Home and Shared never prove a drive (they fall back to Search): `helpers::answers_for_own_drive`. A failed listing shows the fixed words "Couldn't load this list" (translated in `onedrive.slint`); the cause goes to the log
 - `[load.rs:drive_background_load]` At most 12 followed sites are scanned, first drive of each becomes a Library; cards load in a separate spawned task
 - `[state.rs:State::selectable]` Section::People is never selectable; select_only/toggle/select_all do nothing there
-- `[chip.rs:open_file_chip]` demo/offline mode always uses the browser path; any failure of open_chip_item falls back to the browser
+- `[chip.rs:open_file_chip]` demo/offline mode always uses the browser path; a failure of the desktop path falls back to the browser; a viewer failure shows in the viewer with an "Open in the browser" button
 - `[load.rs:drive_fetch]` People/Person sections are handled before the offline check so they behave the same online and in demo
 - `[state.rs:State::select_only/toggle]` ignore ids not present in items
-- `[chip.rs:open_chip_item]` folders are rejected (bail); IronTeams plan first runs DriveCmd::Enter and show_view("onedrive") because the dialogs live in the Files view
-- `[opening.rs:drive_open_item]` Inline Image/Text/Markdown preview only when size <= MAX_PREVIEW_BYTES (15 MiB) and online; Pages preview and external open only when size <= MAX_OPEN_BYTES (100 MiB)
+- `[chip.rs:open_chip_desktop / viewer.rs:viewer_open_link]` folders are rejected; the viewer never switches the view (no show_view)
+- `[opening.rs:drive_open_item / helpers.rs:with_files_pref]` the pref applies to Office files and to every file the viewer shows: IronTeams -> viewer, Browser -> browser preview, Desktop -> download + xdg-open; others keep Preview::of
+- `[viewer.rs:viewer_load]` Pages up to MAX_OPEN_BYTES (100 MiB), pictures and text up to MAX_PREVIEW_BYTES (15 MiB); bigger says "too big" in the viewer; text cut to MAX_TEXT_CHARS; a picture decoded to the viewer's pixel size (default 1920x1200)
+- `[viewer.rs:Shown.seq]` every open and close bumps `viewer_seq`; loads, page draws and status lines of an older opening are dropped (the UI side also checks the seq)
+- `[viewer.rs:viewer_draw]` one drawing task per document (`drawing`), newest `want` first, one page at a time on the blocking pool; a zoom (bitmaps at another width) waits ZOOM_SETTLE (150 ms) after the last report; a failed page counts as drawn
+- `[viewer.rs:viewer_bytes]` the downloaded bytes are written to the cache from the same buffer that is then parsed: never two copies; offline uses demo bytes (3-page PDF, a 320x200 PNG, `demo::drive_file_text`)
+- `[file_cache.rs:to_evict]` the file just written is never evicted; total kept at most CAP_BYTES (300 MiB); the media budget eviction and "Clear media cache" also cover it
 - `[state.rs:State::folder]` returns a crumb only when section.is_browsable() (MyFiles or Library)
 - `[cmd.rs:DriveCmd::is_instant]` instant commands do no network and run inline in order; DriveCmd::drive_instant must handle exactly that set
 - `[opening.rs:drive_open_row]` Items in Section::Bin are never opened (Restore is the only way back)
@@ -105,7 +122,7 @@ Files:
 - `[opening.rs:drive_open_browser_preview/drive_open_web]` Only URLs starting with https:// are opened externally
 - `[state.rs:Section::newest_first]` Bin/People/Person/Media/Meetings/SharedByYou sort newest first (Reverse modified_ms) while group is None and sort is Name
 - `[dispatch.rs:drive_cmd Crumb(0)]` in a Section::Person the first crumb returns to Section::People
-- `[opening.rs:drive_preview_page]` Page index clamped to [0, page_count-1]; drive_open_pages requires page_count() > 0 else returns false
+- `[page_window.rs:plan]` pages on screen and one on each side are never dropped; a bitmap within 5% of the wanted width is not drawn again
 - `[state.rs:State::visible]` when grouped by a key other than Size, uses sort_flat so groups stay contiguous (folders not floated); Size grouping uses sort_items
 - `[dispatch.rs:drive_cmd Refresh]` bumps `generation` and sets `loading` before loading; Home also spawns drive_load_cards
 - `[picker.rs:Picker.generation]` Each navigation bumps p.generation; drive_pick_list applies results only if it still matches and the picker still exists
@@ -123,7 +140,8 @@ Files:
 - `[dispatch.rs:drive_start_background]` tokio::spawn of drive_background_load; Refresh on Home tokio::spawn of drive_load_cards
 - `[opening.rs:drive_open_browser_preview/drive_open_web/drive_open_location]` opens URLs in the desktop browser via crate::external::open
 - `[edit.rs:drive_upload_pick/drive_download]` opens native file dialogs (rfd AsyncFileDialog)
-- `[opening.rs:drive_open_pages/drive_show_page]` Office-to-PDF conversion request via Graph; PDF parse and page render on spawn_blocking threads
+- `[viewer.rs:viewer_bytes/viewer_show_pages/viewer_draw]` Graph download or Office-to-PDF conversion, file cache reads/writes, PDF parse and page renders on spawn_blocking threads; tokio::spawn of the drawing task; UI pushes `ui.viewer`, `viewer_page`, `viewer_status`, `viewer_closed`
+- `[viewer.rs:viewer_download/viewer_browser]` writes into the Downloads folder; opens the web address or the chip's link in the browser
 - `[edit.rs:drive_upload_paths]` reads local files/folders and uploads to OneDrive over Graph, then refreshes the listing
 - `[picker.rs:drive_move_copy]` Graph move/copy requests that mutate OneDrive (skipped in demo mode)
 - `[edit.rs:drive_new_*/drive_favorite/drive_rename/drive_delete/drive_bin/drive_shortcut]` Graph network mutations (create, follow/unfollow, rename, delete, restore, add shortcut); shortcut failure logged with tracing::warn
@@ -131,7 +149,7 @@ Files:
 - `[edit.rs:drive_new_notebook/drive_new_forms]` opens the notebook web_url / FORMS_NEW_URL in the browser
 - `[sharing.rs:drive_share_link]` copies the created link URL to the system clipboard via arboard
 - `[edit.rs:drive_copy_link]` writes the item's web_url to the system clipboard via arboard
-- `[sharing.rs:drive_share_open]` ui.open_view("onedrive") plus UI pushes (ui.drive_preview/drive_picker/drive_share/drive_versions/drive_dialog) and tracing logs across files
+- `[sharing.rs:drive_share_open]` ui.open_view("onedrive") plus UI pushes (ui.drive_picker/drive_share/drive_versions/drive_dialog) and tracing logs across files
 
 ## Verification
 - Run: `cargo test -p ironteams`
