@@ -53,7 +53,12 @@ impl Engine {
             FileKind::of(&item),
         );
         match preview {
-            Preview::Image | Preview::Text | Preview::Markdown | Preview::Pages => {
+            Preview::Image
+            | Preview::Text
+            | Preview::Markdown
+            | Preview::Pages
+            | Preview::Sheet
+            | Preview::Json => {
                 self.file_viewer_open(item, None).await;
             }
             Preview::Player => self.drive_open_external(item).await?,

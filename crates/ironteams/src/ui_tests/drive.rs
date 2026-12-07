@@ -705,9 +705,9 @@ fn home_shows_for_you_cards_that_open_their_file() {
         d.log()
     );
 
-    // The card opened the workbook in the file viewer; close it again.
+    // The card opened the workbook in the file viewer's grid; close it again.
     assert!(d.viewer().get_open());
-    assert_eq!(d.viewer().get_kind(), "pages");
+    assert_eq!(d.viewer().get_kind(), "sheet");
     d.click_label("Close viewer");
     assert!(!d.viewer().get_open());
 
@@ -1025,6 +1025,67 @@ fn searching_runs_a_search_section_and_an_empty_search_returns_home() {
     assert!(!d.names().is_empty());
     d.send("search", "");
     assert_eq!(d.store().get_section(), "home");
+}
+
+#[test]
+fn a_csv_file_opens_as_a_grid() {
+    let d = DriveHarness::open();
+    d.click_label("My files");
+    d.double_click_label("Brand assets");
+    d.double_click_label("Colors.csv");
+    let v = d.viewer();
+    assert!(v.get_open());
+    assert_eq!(v.get_kind(), "sheet");
+    assert_eq!(v.get_sheet_names().row_count(), 1);
+    let rows = v.get_rows();
+    assert_eq!(rows.row_count(), 4);
+    let cells = |r: usize| -> Vec<String> {
+        rows.row_data(r)
+            .unwrap()
+            .cells
+            .iter()
+            .map(|c| c.text.to_string())
+            .collect()
+    };
+    assert_eq!(cells(0), ["Name", "Color", "Hex", "Use"]);
+    assert_eq!(
+        cells(2)[1],
+        "Light grey, warm",
+        "a quoted cell keeps its comma"
+    );
+    let arabic = rows.row_data(3).unwrap();
+    assert!(
+        arabic.cells.row_data(0).unwrap().rtl,
+        "an Arabic cell reads right to left"
+    );
+    assert!(!rows.row_data(1).unwrap().cells.row_data(0).unwrap().rtl);
+    assert_eq!(rows.row_data(3).unwrap().num, 4);
+    assert_eq!(v.get_columns().row_count(), 4);
+    assert!(!v.get_truncated());
+    // The grid shows the cells, the column names and no sheet tabs for one sheet.
+    assert!(d.has_label("Light grey, warm") && d.has_label("Column D"));
+    assert!(!d.has_label("Sheet Sheet1"));
+    d.click_label("Close viewer");
+    assert!(!v.get_open());
+}
+
+#[test]
+fn a_json_file_opens_pretty_printed() {
+    let d = DriveHarness::open();
+    d.click_label("My files");
+    d.double_click_label("Brand assets");
+    d.double_click_label("theme.json");
+    let v = d.viewer();
+    assert_eq!(v.get_kind(), "json");
+    let text = v.get_text().to_string();
+    assert!(text.lines().count() > 5, "{text}");
+    assert!(text.starts_with("{\n  \"name\": \"IronTeams\""), "{text}");
+    assert!(
+        text.find("\"name\"") < text.find("\"colors\""),
+        "the keys keep their order"
+    );
+    assert!(d.has_label("File content"));
+    d.click_label("Close viewer");
 }
 
 #[test]

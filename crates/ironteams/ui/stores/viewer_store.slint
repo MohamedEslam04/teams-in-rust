@@ -11,12 +11,24 @@ export struct ViewerPage {
     ready: bool,
 }
 
+// One cell of a spreadsheet grid: its text and whether it reads right to left.
+export struct ViewerCell {
+    text: string,
+    rtl: bool,
+}
+
+// One row of a spreadsheet grid: its number (from 1) and its cells.
+export struct ViewerRow {
+    num: int,
+    cells: [ViewerCell],
+}
+
 export global ViewerStore {
     in-out property <bool> open;
     in property <string> title;
     // loading | ready | error
     in property <string> state;
-    // pages | image | text | markdown (while ready)
+    // pages | image | text | markdown | sheet | json (while ready)
     in property <string> kind;
     // what went wrong (error)
     in property <string> message;
@@ -35,6 +47,19 @@ export global ViewerStore {
     // Above the first page and between two pages; src/ui/viewer.rs reads them.
     out property <length> page-pad: 16px;
     out property <length> page-gap: 12px;
+    // sheet: the sheet tabs, the one shown, its rows (made as the list shows them), the column
+    // names and widths, the width of the row numbers and of the whole grid, and whether the file
+    // had more than the rows and columns shown
+    in property <[string]> sheet-names;
+    in property <int> sheet;
+    in property <[ViewerRow]> rows;
+    in property <[string]> columns;
+    in property <[length]> widths;
+    in property <length> num-width;
+    in property <length> grid-width;
+    in property <bool> truncated;
+    // a sheet tab was clicked (src/ui/viewer.rs shows it)
+    callback pick-sheet(int);
     callback command(string, string);
     // Where the pages are scrolled to (from the top), how tall the view is and how wide a page
     // is shown: Rust works out the pages on screen.

@@ -8,7 +8,7 @@
 // Ctrl+= / Ctrl+- / Ctrl+0; 100% fits the page to the width. Page Up/Down, Home/End, the
 // arrows and Space scroll; Esc closes. The viewer takes the keys when it opens; app.slint hands
 // them back when it closes.
-import { ScrollView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Fixed } from "../tokens/fixed.slint";
 import { Spinner } from "../tokens/motion.slint";
@@ -16,13 +16,145 @@ import { IconButton } from "../atoms/widgets.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 import { ViewerStore } from "../stores/viewer_store.slint";
 
+// A spreadsheet, CSV or TSV: a tab per sheet, the column names kept on top, the row numbers, and
+// the rows in a list that only makes the rows on screen. A cell that reads right to left is
+// aligned right.
+component SheetGrid inherits Rectangle {
+    property <length> row-h: 26px;
+    public function scroll-by(d: length) {
+        list.content-y = max(min(0px, list.visible-height - list.content-height), min(0px, list.content-y - d));
+    }
+    public function scroll-x(d: length) {
+        list.content-x = max(min(0px, list.visible-width - list.content-width), min(0px, list.content-x - d));
+    }
+    VerticalLayout {
+        if ViewerStore.sheet-names.length > 1: Rectangle {
+            height: 34px;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 2px;
+                alignment: start;
+                for name[i] in ViewerStore.sheet-names: Rectangle {
+                    width: min(220px, tab-text.preferred-width + 24px);
+                    accessible-role: button;
+                    accessible-label: @tr("Sheet {}", name);
+                    accessible-action-default => { ViewerStore.pick-sheet(i); }
+                    tab-text := Text {
+                        text: name;
+                        color: i == ViewerStore.sheet ? Theme.accent : Theme.fg-muted;
+                        font-size: 13px * Theme.font-scale;
+                        font-weight: i == ViewerStore.sheet ? 600 : 400;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    if i == ViewerStore.sheet: Rectangle {
+                        y: parent.height - 2px;
+                        height: 2px;
+                        background: Theme.accent;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { ViewerStore.pick-sheet(i); }
+                    }
+                }
+            }
+        }
+        if ViewerStore.truncated: Text {
+            text: @tr("Showing the first 5,000 rows and 200 columns.");
+            color: Theme.fg-muted;
+            font-size: 12px * Theme.font-scale;
+            horizontal-alignment: Theme.start-align;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+        // The column names, kept on top; they follow the rows sideways.
+        Rectangle {
+            height: root.row-h;
+            background: Theme.panel;
+            clip: true;
+            Rectangle {
+                x: list.content-x;
+                width: ViewerStore.grid-width;
+                HorizontalLayout {
+                    spacing: 0px;
+                    Rectangle { width: ViewerStore.num-width; }
+                    for col[j] in ViewerStore.columns: Rectangle {
+                        width: ViewerStore.widths[j];
+                        Text {
+                            text: col;
+                            color: Theme.fg-muted;
+                            font-size: 12px * Theme.font-scale;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            accessible-role: text;
+                            accessible-label: @tr("Column {}", col);
+                        }
+                        Rectangle {
+                            x: parent.width - 1px;
+                            width: 1px;
+                            background: Theme.border;
+                        }
+                    }
+                }
+            }
+        }
+        list := ListView {
+            vertical-stretch: 1;
+            content-width: max(self.visible-width, ViewerStore.grid-width);
+            for r in ViewerStore.rows: Rectangle {
+                height: root.row-h;
+                width: ViewerStore.grid-width;
+                background: mod(r.num, 2) == 0 ? Theme.panel : transparent;
+                HorizontalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        width: ViewerStore.num-width;
+                        Text {
+                            text: r.num;
+                            color: Theme.fg-subtle;
+                            font-size: 11px * Theme.font-scale;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    for c[j] in r.cells: Rectangle {
+                        width: ViewerStore.widths[j];
+                        Text {
+                            x: 6px;
+                            width: parent.width - 12px;
+                            text: c.text;
+                            color: Theme.fg;
+                            font-size: 13px * Theme.font-scale;
+                            vertical-alignment: center;
+                            horizontal-alignment: c.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                            overflow: elide;
+                            accessible-role: text;
+                            accessible-label: c.text;
+                        }
+                        Rectangle {
+                            x: parent.width - 1px;
+                            width: 1px;
+                            background: Theme.border;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component FileViewer inherits Rectangle {
     // 1.0 is the fit: a page as wide as the view (up to a readable width), a picture inside it.
     property <float> zoom: 1.0;
     property <bool> ready: ViewerStore.state == "ready";
     property <bool> pages: root.ready && ViewerStore.kind == "pages";
     property <bool> picture: root.ready && ViewerStore.kind == "image";
-    property <bool> plain: root.ready && ViewerStore.kind == "text";
+    property <bool> plain: root.ready && (ViewerStore.kind == "text" || ViewerStore.kind == "json");
+    property <bool> sheet: root.ready && ViewerStore.kind == "sheet";
     property <bool> markdown: root.ready && ViewerStore.kind == "markdown";
     property <bool> zoomable: root.pages || root.picture;
     property <length> pad: ViewerStore.page-pad;
@@ -69,7 +201,11 @@ export component FileViewer inherits Rectangle {
         root.report();
     }
     function scroll-by(d: length) {
-        root.scroll-to-y(-sv.content-y + d);
+        if root.sheet {
+            grid.scroll-by(d);
+        } else {
+            root.scroll-to-y(-sv.content-y + d);
+        }
     }
     function close() {
         ViewerStore.open = false;
@@ -127,16 +263,28 @@ export component FileViewer inherits Rectangle {
                 return accept;
             }
             if e.text == Key.Home {
-                root.scroll-to-y(0px);
+                if root.sheet {
+                    grid.scroll-by(-1000000px);
+                } else {
+                    root.scroll-to-y(0px);
+                }
                 return accept;
             }
             if e.text == Key.End {
-                root.scroll-to-y(sv.content-height);
+                if root.sheet {
+                    grid.scroll-by(1000000px);
+                } else {
+                    root.scroll-to-y(sv.content-height);
+                }
                 return accept;
             }
             if e.text == Key.LeftArrow || e.text == Key.RightArrow {
                 let step = e.text == Key.LeftArrow ? 48px : -48px;
-                sv.content-x = max(min(0px, sv.visible-width - sv.content-width), min(0px, sv.content-x + step));
+                if root.sheet {
+                    grid.scroll-x(-step);
+                } else {
+                    sv.content-x = max(min(0px, sv.visible-width - sv.content-width), min(0px, sv.content-x + step));
+                }
                 return accept;
             }
             reject
@@ -325,6 +473,13 @@ export component FileViewer inherits Rectangle {
                     accessible-role: text;
                     accessible-label: root.markdown ? @tr("File content") : "";
                 }
+            }
+
+            grid := SheetGrid {
+                visible: root.sheet;
+                y: header.height + 1px;
+                width: parent.width;
+                height: parent.height - self.y;
             }
 
             if ViewerStore.state == "loading": VerticalLayout {

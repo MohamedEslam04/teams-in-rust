@@ -114,7 +114,9 @@ fn the_files_setting_decides_where_files_open() {
     // Office files, PDFs, pictures and text: what IronTeams can show follows the choice.
     for (preview, kind) in [
         (Preview::Pages, FileKind::Word),
-        (Preview::Pages, FileKind::Excel),
+        (Preview::Sheet, FileKind::Excel),
+        (Preview::Sheet, FileKind::Text),
+        (Preview::Json, FileKind::Code),
         (Preview::Pages, FileKind::PowerPoint),
         (Preview::Pages, FileKind::Pdf),
         (Preview::Image, FileKind::Image),

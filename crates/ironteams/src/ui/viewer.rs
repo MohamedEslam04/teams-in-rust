@@ -5,11 +5,14 @@
 
 use super::{UiHandle, img, styled};
 use crate::backend::drive::FileViewerData;
-use crate::backend::drive::page_window;
+use crate::backend::drive::{grid, page_window};
 use crate::backend::{Cmd, ViewerCmd};
 use crate::data::Pixels;
-use crate::{AppWindow, ViewerPage, ViewerStore};
-use slint::{ComponentHandle, Image, Model, ModelRc, StyledText, VecModel};
+use crate::{AppWindow, ViewerCell, ViewerPage, ViewerRow, ViewerStore};
+use slint::{
+    ComponentHandle, Image, Model, ModelNotify, ModelRc, ModelTracker, SharedString, StyledText,
+    VecModel,
+};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -27,6 +30,83 @@ struct Pages {
 
 thread_local! {
     static PAGES: RefCell<Pages> = RefCell::new(Pages::default());
+    /// The sheets of the spreadsheet on screen (a tab shows another without the engine).
+    static SHEETS: RefCell<Vec<Rc<preview::Sheet>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The rows of a sheet as the grid's model: a row's cells are made when the list shows it, so
+/// a big sheet costs its text once, not a Slint model per cell.
+struct SheetRows {
+    sheet: Rc<preview::Sheet>,
+    notify: ModelNotify,
+}
+
+impl Model for SheetRows {
+    type Data = ViewerRow;
+
+    fn row_count(&self) -> usize {
+        self.sheet.rows.len()
+    }
+
+    fn row_data(&self, row: usize) -> Option<ViewerRow> {
+        let cells = self.sheet.rows.get(row)?;
+        Some(ViewerRow {
+            num: row as i32 + 1,
+            cells: ModelRc::new(VecModel::from(
+                cells
+                    .iter()
+                    // A cell is one line in the grid.
+                    .map(|c| ViewerCell {
+                        text: if c.contains('\n') {
+                            c.replace(['\r', '\n'], " ").into()
+                        } else {
+                            c.as_str().into()
+                        },
+                        rtl: render::base_direction(c) == render::Dir::Rtl,
+                    })
+                    .collect::<Vec<_>>(),
+            )),
+        })
+    }
+
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        &self.notify
+    }
+}
+
+/// Shows sheet `i` of the open spreadsheet in the grid.
+fn show_sheet(w: &AppWindow, i: usize) {
+    let Some(sheet) = SHEETS.with(|cell| cell.borrow().get(i).cloned()) else {
+        return;
+    };
+    let s = w.global::<ViewerStore>();
+    let widths = grid::column_widths(&sheet.rows);
+    let number = grid::number_width(sheet.rows.len());
+    s.set_sheet(i as i32);
+    s.set_columns(ModelRc::new(VecModel::from(
+        (0..widths.len())
+            .map(|c| SharedString::from(grid::column_name(c)))
+            .collect::<Vec<_>>(),
+    )));
+    s.set_grid_width(number + widths.iter().sum::<f32>());
+    s.set_widths(ModelRc::new(VecModel::from(widths)));
+    s.set_num_width(number);
+    s.set_truncated(sheet.truncated);
+    s.set_rows(ModelRc::new(SheetRows {
+        sheet,
+        notify: ModelNotify::default(),
+    }));
+}
+
+/// Empties the grid.
+fn clear_sheets(w: &AppWindow) {
+    SHEETS.with(|cell| cell.borrow_mut().clear());
+    let s = w.global::<ViewerStore>();
+    s.set_sheet_names(ModelRc::default());
+    s.set_rows(ModelRc::default());
+    s.set_columns(ModelRc::default());
+    s.set_widths(ModelRc::default());
+    s.set_truncated(false);
 }
 
 /// Shows `d`: "Opening …", the file, or what went wrong.
@@ -73,6 +153,17 @@ pub(crate) fn set(w: &AppWindow, d: FileViewerData) {
             sent: None,
         };
     });
+    clear_sheets(w);
+    if !d.sheets.is_empty() {
+        s.set_sheet_names(ModelRc::new(VecModel::from(
+            d.sheets
+                .iter()
+                .map(|sh| SharedString::from(sh.name.as_str()))
+                .collect::<Vec<_>>(),
+        )));
+        SHEETS.with(|cell| *cell.borrow_mut() = d.sheets.into_iter().map(Rc::new).collect());
+        show_sheet(w, 0);
+    }
 }
 
 /// A page's bitmap came (or went: `None` shows the blank sheet again).
@@ -106,6 +197,7 @@ fn close(w: &AppWindow) {
     s.set_status(Default::default());
     s.set_pages(ModelRc::default());
     PAGES.with(|cell| *cell.borrow_mut() = Pages::default());
+    clear_sheets(w);
 }
 
 /// Where the view is scrolled to, from the window: sets the page indicator and returns the
@@ -180,6 +272,14 @@ pub fn wire(window: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
             };
             if let Some(c) = scrolled(&w, scroll_y, view_h, page_w) {
                 send(Cmd::Viewer(c));
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        s.on_pick_sheet(move |i| {
+            if let Some(w) = weak.upgrade() {
+                show_sheet(&w, usize::try_from(i).unwrap_or(0));
             }
         });
     }

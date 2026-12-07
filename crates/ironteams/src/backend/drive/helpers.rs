@@ -110,7 +110,12 @@ pub(super) fn with_files_pref(
     );
     let viewer = matches!(
         preview,
-        Preview::Image | Preview::Text | Preview::Markdown | Preview::Pages
+        Preview::Image
+            | Preview::Text
+            | Preview::Markdown
+            | Preview::Pages
+            | Preview::Sheet
+            | Preview::Json
     );
     if !office && !viewer {
         return preview;

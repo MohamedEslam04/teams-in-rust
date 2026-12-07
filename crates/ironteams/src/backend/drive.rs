@@ -6,6 +6,7 @@ mod chip;
 pub(super) use chip::file_card_labels;
 mod cmd;
 mod file_cache;
+pub(crate) mod grid;
 pub(crate) mod page_window;
 pub(crate) mod state;
 mod viewer;

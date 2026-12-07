@@ -64,7 +64,8 @@ pub struct FileViewerData {
     pub title: String,
     /// `loading`, `ready` or `error`.
     pub state: &'static str,
-    /// `pages`, `image`, `text` or `markdown` (`ViewerKind::as_str`); empty unless ready.
+    /// `pages`, `image`, `text`, `markdown`, `sheet` or `json` (`ViewerKind::as_str`); empty unless
+    /// ready.
     pub kind: &'static str,
     /// What went wrong (state `error`).
     pub message: String,
@@ -76,4 +77,6 @@ pub struct FileViewerData {
     pub rtl: bool,
     /// A PDF: each page's height over its width, in order.
     pub aspects: Vec<f32>,
+    /// A spreadsheet, CSV or TSV: its sheets, in order.
+    pub sheets: Vec<preview::Sheet>,
 }

@@ -32,10 +32,10 @@ pub enum ViewerKind {
     Text,
     /// Markdown, rendered.
     Markdown,
-    // The spreadsheet grid and pretty-printed JSON slot in here (`Sheet`, `Json`) once the
-    // `preview` readers land (`open_workbook`, `parse_csv`, `pretty_json`, `decode_text`): `of`
-    // picks them by extension, `as_str` names them for `ViewerStore.kind`, `viewer_load` reads
-    // them and `file_viewer.slint` draws them.
+    /// A spreadsheet (read here, no conversion), CSV or TSV: a grid with a tab per sheet.
+    Sheet,
+    /// JSON, pretty-printed in a monospace font (as it is when it does not parse).
+    Json,
 }
 
 impl ViewerKind {
@@ -47,6 +47,8 @@ impl ViewerKind {
             Preview::Image => Some(ViewerKind::Image),
             Preview::Text => Some(ViewerKind::Text),
             Preview::Markdown => Some(ViewerKind::Markdown),
+            Preview::Sheet => Some(ViewerKind::Sheet),
+            Preview::Json => Some(ViewerKind::Json),
             Preview::Browser | Preview::Player => None,
         }
     }
@@ -58,6 +60,8 @@ impl ViewerKind {
             ViewerKind::Image => "image",
             ViewerKind::Text => "text",
             ViewerKind::Markdown => "markdown",
+            ViewerKind::Sheet => "sheet",
+            ViewerKind::Json => "json",
         }
     }
 
@@ -65,7 +69,11 @@ impl ViewerKind {
     pub fn max_bytes(self) -> u64 {
         match self {
             ViewerKind::Pages => MAX_OPEN_BYTES,
-            ViewerKind::Image | ViewerKind::Text | ViewerKind::Markdown => MAX_PREVIEW_BYTES,
+            ViewerKind::Image
+            | ViewerKind::Text
+            | ViewerKind::Markdown
+            | ViewerKind::Sheet
+            | ViewerKind::Json => MAX_PREVIEW_BYTES,
         }
     }
 }
@@ -118,19 +126,30 @@ pub(super) struct Shown {
     drawing: bool,
 }
 
-/// What the viewer shows of a text file: the start of it, read as UTF-8.
-pub(super) fn text_of(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes)
-        .chars()
-        .take(MAX_TEXT_CHARS)
-        .collect()
+/// What the viewer shows of a text file: the start of it, decoded (UTF-8, or UTF-16 with a
+/// byte order mark); JSON pretty-printed when it parses.
+pub(super) fn text_of(kind: ViewerKind, bytes: &[u8]) -> String {
+    let text = preview::decode_text(bytes);
+    let text = match kind {
+        ViewerKind::Json => preview::pretty_json(&text).unwrap_or(text),
+        _ => text,
+    };
+    text.chars().take(MAX_TEXT_CHARS).collect()
+}
+
+/// A file name's extension, lowercase, without the dot.
+fn extension_of(name: &str) -> String {
+    name.rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default()
 }
 
 /// The demo's file for `item` (no network): three pages, a picture, or a few lines.
 fn demo_bytes(item: &DriveItem, kind: ViewerKind) -> Vec<u8> {
     match kind {
         ViewerKind::Pages => crate::demo::drive_pdf(&[(612, 792), (612, 792), (612, 792)]),
-        ViewerKind::Text | ViewerKind::Markdown => {
+        // The demo has no spreadsheet file: a workbook opens as the demo's CSV.
+        ViewerKind::Text | ViewerKind::Markdown | ViewerKind::Json | ViewerKind::Sheet => {
             crate::demo::drive_file_text(&item.name).into_bytes()
         }
         ViewerKind::Image => {
@@ -294,8 +313,40 @@ impl Engine {
                     }
                 }
             }
-            ViewerKind::Text | ViewerKind::Markdown => {
-                let text = text_of(&bytes);
+            ViewerKind::Sheet => {
+                let csv = preview::is_csv(&item.name) || self.drive_offline();
+                let ext = extension_of(&item.name);
+                let read = tokio::task::spawn_blocking(move || {
+                    if csv {
+                        Ok(vec![preview::parse_csv(&bytes)])
+                    } else {
+                        preview::open_workbook(bytes, &ext).map(|w| w.sheets)
+                    }
+                })
+                .await;
+                match read {
+                    Ok(Ok(sheets)) if !sheets.is_empty() => {
+                        self.file_viewer_ready(FileViewerData {
+                            seq,
+                            title,
+                            state: "ready",
+                            kind: kind.as_str(),
+                            sheets,
+                            ..FileViewerData::default()
+                        })
+                    }
+                    Ok(Err(preview::Error::PasswordProtected)) => {
+                        self.file_viewer_fail(seq, "This file is protected with a password.");
+                        false
+                    }
+                    _ => {
+                        self.file_viewer_fail(seq, OPEN_FAILED);
+                        false
+                    }
+                }
+            }
+            ViewerKind::Text | ViewerKind::Markdown | ViewerKind::Json => {
+                let text = text_of(kind, &bytes);
                 drop(bytes);
                 let rtl = render::base_direction(&text) == render::Dir::Rtl;
                 self.file_viewer_ready(FileViewerData {
@@ -631,9 +682,13 @@ mod tests {
         for pic in ["a.png", "a.jpg", "a.jpeg", "a.gif", "a.webp", "a.bmp"] {
             assert_eq!(k(pic), Some(ViewerKind::Image), "{pic}");
         }
-        for text in ["a.txt", "a.csv", "a.json", "a.rs", "a.log"] {
+        for text in ["a.txt", "a.rs", "a.log", "a.yaml"] {
             assert_eq!(k(text), Some(ViewerKind::Text), "{text}");
         }
+        for sheet in ["a.xlsx", "a.XLS", "a.ods", "a.csv", "a.tsv"] {
+            assert_eq!(k(sheet), Some(ViewerKind::Sheet), "{sheet}");
+        }
+        assert_eq!(k("a.json"), Some(ViewerKind::Json));
         assert_eq!(k("a.md"), Some(ViewerKind::Markdown));
         for other in ["a.zip", "a.mp4", "a.mp3", "a.heic", "README"] {
             assert_eq!(k(other), None, "{other}");
@@ -644,13 +699,28 @@ mod tests {
 
     #[test]
     fn a_text_file_is_cut_to_what_the_viewer_shows() {
+        let t = |b: &[u8]| text_of(ViewerKind::Text, b);
         let big = "a".repeat(MAX_TEXT_CHARS + 50);
-        assert_eq!(text_of(big.as_bytes()).chars().count(), MAX_TEXT_CHARS);
-        assert_eq!(text_of("مرحبا".as_bytes()), "مرحبا");
+        assert_eq!(t(big.as_bytes()).chars().count(), MAX_TEXT_CHARS);
+        assert_eq!(t("مرحبا".as_bytes()), "مرحبا");
+        assert_eq!(t(b"a\xffb"), "a\u{fffd}b", "a bad byte does not stop it");
+        // UTF-16 with its byte order mark (Windows Notepad's "Unicode").
+        assert_eq!(t(&[0xFF, 0xFE, b'h', 0, b'i', 0]), "hi");
+    }
+
+    #[test]
+    fn json_is_pretty_printed_or_shown_as_it_is() {
+        let pretty = text_of(ViewerKind::Json, br#"{"b":1,"a":[1,2]}"#);
+        assert!(pretty.contains('\n'), "{pretty}");
+        assert!(
+            pretty.find("\"b\"") < pretty.find("\"a\""),
+            "the key order stays"
+        );
+        assert_eq!(text_of(ViewerKind::Json, b"{not json"), "{not json");
         assert_eq!(
-            text_of(b"a\xffb"),
-            "a\u{fffd}b",
-            "a bad byte does not stop it"
+            text_of(ViewerKind::Text, br#"{"b":1}"#),
+            r#"{"b":1}"#,
+            "only JSON"
         );
     }
 

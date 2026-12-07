@@ -660,6 +660,24 @@ pub fn drive_listing(key: &str, folder: &str, now: i64) -> Vec<onedrive::DriveIt
                 "/Projects",
             ),
         ],
+        ("files", "demo-brand") => vec![
+            f(
+                "demo-colors",
+                "Colors.csv",
+                210,
+                60 * 24 * 20,
+                me,
+                "/Brand assets",
+            ),
+            f(
+                "demo-theme",
+                "theme.json",
+                120,
+                60 * 24 * 21,
+                me,
+                "/Brand assets",
+            ),
+        ],
         ("files", "demo-alpha") => vec![
             f(
                 "demo-spec",
@@ -999,9 +1017,21 @@ pub fn drive_people_files(now: i64) -> Vec<onedrive::PersonFiles> {
     ]
 }
 
-/// Text shown when a demo text or markdown file is opened.
+/// Text shown when a demo text, markdown, CSV or JSON file is opened (a demo spreadsheet opens
+/// as the CSV).
 pub fn drive_file_text(name: &str) -> String {
-    if name.to_lowercase().ends_with(".md") {
+    let lower = name.to_lowercase();
+    let ext = lower.rsplit_once('.').map_or("", |(_, e)| e);
+    if matches!(
+        ext,
+        "csv" | "tsv" | "xlsx" | "xlsm" | "xlsb" | "xls" | "ods"
+    ) {
+        return "Name,Color,Hex,Use\nAccent,Indigo,#4647C7,Buttons and links\nSurface,\"Light grey, warm\",#F5F5F5,Panels\nتنبيه,أحمر,#C4314B,الأخطاء\n".into();
+    }
+    if ext == "json" {
+        return r##"{"name":"IronTeams","version":2,"colors":{"accent":"#4647c7","dark":true},"sizes":[12,14,16]}"##.into();
+    }
+    if lower.ends_with(".md") {
         "# Meeting notes\n\n**Date:** Wednesday\n\n- Review the Q4 plan\n- Confirm the vendor contract\n- Decide the offsite date\n\nThe next sync is on Monday.".into()
     } else {
         format!("{name}\n\nThis is demo text. Nothing here is stored.")
