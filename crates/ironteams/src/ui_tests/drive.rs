@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::backend::DriveCmd;
-use crate::{DriveRow, DriveStore};
+use crate::{DriveRow, DriveStore, ViewerStore};
 use std::sync::atomic::Ordering;
 
 struct DriveHarness {
@@ -49,9 +49,31 @@ impl DriveHarness {
                 DriveHarness::run(&engine, &rt, cmd);
             }
         });
+        // The file viewer's commands and reports run the same way (`ui::viewer::wire`).
+        let (engine, rt) = (d.h.engine.clone(), d.h.rt.clone());
+        crate::ui::viewer::wire(&d.h.app, move |cmd| {
+            rt.block_on(engine.clone().handle(cmd));
+        });
         d.send("enter", "");
         d.settle();
         d
+    }
+
+    fn viewer(&self) -> ViewerStore<'_> {
+        self.h.app.global::<ViewerStore>()
+    }
+
+    /// Lets the engine work (the viewer draws its pages in a task of its own) until `done`.
+    fn wait_for(&self, what: &str, done: impl Fn() -> bool) {
+        for _ in 0..1500 {
+            if done() {
+                return;
+            }
+            self.h.rt.block_on(async {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            });
+        }
+        panic!("timed out waiting for {what}");
     }
 
     fn store(&self) -> DriveStore<'_> {
@@ -683,9 +705,11 @@ fn home_shows_for_you_cards_that_open_their_file() {
         d.log()
     );
 
-    // The card opened the workbook in the page viewer; close it again.
-    assert_eq!(d.store().get_dialog(), "preview");
-    d.click_label("Close");
+    // The card opened the workbook in the file viewer; close it again.
+    assert!(d.viewer().get_open());
+    assert_eq!(d.viewer().get_kind(), "pages");
+    d.click_label("Close viewer");
+    assert!(!d.viewer().get_open());
 
     // Typing a filter hides the cards, leaving the section does too.
     d.click_label("Filter by name or person");
@@ -835,41 +859,84 @@ fn a_link_without_a_web_address_is_refused_before_anything_is_sent() {
 }
 
 #[test]
-fn a_pdf_opens_page_by_page_inside_ironteams() {
+fn a_pdf_opens_in_the_viewer_over_the_files_view_and_escape_closes_it() {
     let d = DriveHarness::open();
     d.double_click_label("Vendor contract.pdf");
-    let s = d.store();
-    assert_eq!(s.get_dialog(), "preview");
-    assert_eq!(s.get_preview_kind(), "pages");
-    assert_eq!((s.get_preview_page(), s.get_preview_pages()), (1, 3));
-    let img = s.get_preview_image();
+    let v = d.viewer();
+    assert!(v.get_open());
+    assert_eq!(v.get_state(), "ready");
+    assert_eq!(v.get_kind(), "pages");
+    assert_eq!(v.get_title(), "Vendor contract.pdf");
+    assert_eq!(d.store().get_dialog(), "", "no dialog of the Files view");
+    assert_eq!(d.h.app.get_view(), "onedrive", "the view stays underneath");
+    // Every page has its shape before it is drawn: a blank US Letter sheet.
+    let pages = v.get_pages();
+    assert_eq!(pages.row_count(), 3);
+    let first = pages.row_data(0).unwrap();
     assert!(
-        img.size().width >= 900,
-        "the page is drawn: {:?}",
-        img.size()
+        (first.aspect - 792.0 / 612.0).abs() < 0.01,
+        "{}",
+        first.aspect
     );
-    assert!(d.has_label("Page 1 of 3"));
+    assert!(d.has_label("Page 1 of 3"), "the page indicator");
 
-    d.click_label("Next page");
-    assert_eq!(d.store().get_preview_page(), 2);
-    d.click_label("Next page");
-    d.click_label("Next page");
-    assert_eq!(d.store().get_preview_page(), 3, "stops at the last page");
-    d.click_label("Previous page");
-    assert_eq!(d.store().get_preview_page(), 2);
-    assert!(d.log().contains(&"preview-page next".to_owned()));
-    assert!(d.log().contains(&"preview-page prev".to_owned()));
-    d.click_label("Close");
-    assert_eq!(d.store().get_dialog(), "");
+    // The viewer came up and said which pages are on screen: the first is drawn as wide as
+    // it is shown (the fit, at most 1100 px), the far ones are not.
+    d.wait_for("the first page", || {
+        v.get_pages().row_data(0).is_some_and(|p| p.ready)
+    });
+    let page = v.get_pages().row_data(0).unwrap();
+    assert_eq!(page.image.size().width, 1100);
+    let (_, drawn, name) = d.h.engine.viewer_for_test().unwrap();
+    assert!(drawn.contains(&0) && !drawn.contains(&2), "{drawn:?}");
+    assert_eq!(name, "Vendor contract.pdf");
+
+    // Scrolled to the middle of page 2: the indicator follows.
+    v.invoke_scrolled(1500.0, 799.0, 1100.0);
+    assert_eq!(v.get_current_page(), 2);
+    assert!(d.has_label("Page 2 of 3"));
+
+    key(&d.h.app, Key::Escape, true);
+    key(&d.h.app, Key::Escape, false);
+    assert!(!d.viewer().get_open(), "Esc closes the viewer");
+    assert_eq!(d.viewer().get_pages().row_count(), 0, "its bitmaps go");
+    assert!(d.h.engine.viewer_for_test().is_none(), "and the document");
 }
 
 #[test]
-fn an_office_file_previews_through_its_pdf_conversion() {
+fn an_office_file_opens_in_the_viewer_as_its_pdf() {
     let d = DriveHarness::open();
     d.double_click_label("Customer pitch.pptx");
-    assert_eq!(d.store().get_dialog(), "preview");
-    assert_eq!(d.store().get_preview_kind(), "pages");
-    assert!(d.store().get_preview_pages() >= 1);
+    assert!(d.viewer().get_open());
+    assert_eq!(d.viewer().get_kind(), "pages");
+    assert!(d.viewer().get_pages().row_count() >= 1);
+    d.click_label("Close viewer");
+    assert!(!d.viewer().get_open());
+}
+
+#[test]
+fn a_picture_opens_in_the_viewer_fitted_to_it() {
+    let d = DriveHarness::open();
+    d.click_label("My files");
+    d.double_click_label("logo.png");
+    let v = d.viewer();
+    assert_eq!(
+        (v.get_state().as_str(), v.get_kind().as_str()),
+        ("ready", "image")
+    );
+    assert_eq!(
+        v.get_image().size().width,
+        320,
+        "the demo picture, smaller than the view"
+    );
+    assert!(d.has_label("Zoom in") && d.has_label("Save to Downloads"));
+    d.click_label("Zoom in");
+    assert!(
+        d.has_label("Fit"),
+        "the way back to the fit shows while zoomed"
+    );
+    d.click_label("Close viewer");
+    assert!(!v.get_open());
 }
 
 #[test]
@@ -958,21 +1025,23 @@ fn searching_runs_a_search_section_and_an_empty_search_returns_home() {
 }
 
 #[test]
-fn opening_a_text_file_previews_it_inside_ironteams() {
+fn opening_a_text_file_shows_it_in_the_viewer() {
     let d = DriveHarness::open();
     d.click_label("My files");
     d.double_click_label("README.txt");
-    assert_eq!(d.store().get_dialog(), "preview");
-    assert_eq!(d.store().get_preview_kind(), "text");
-    assert!(d.store().get_preview_text().contains("README.txt"));
-    assert!(d.has_label("Open in browser"));
-    d.click_label("Close");
-    assert_eq!(d.store().get_dialog(), "");
+    let v = d.viewer();
+    assert!(v.get_open());
+    assert_eq!(v.get_kind(), "text");
+    assert!(v.get_text().contains("README.txt"));
+    assert!(d.has_label("Open in browser") && d.has_label("File content"));
+    assert!(!d.has_label("Zoom in"), "text has no zoom");
+    d.click_label("Close viewer");
+    assert!(!v.get_open());
 
     d.double_click_label("Meeting notes.md");
-    assert_eq!(d.store().get_preview_kind(), "markdown");
-    assert!(d.store().get_preview_text().starts_with("# Meeting notes"));
-    d.click_label("Close");
+    assert_eq!(v.get_kind(), "markdown");
+    assert!(v.get_text().starts_with("# Meeting notes"));
+    d.click_label("Close viewer");
 }
 
 #[test]

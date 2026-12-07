@@ -61,7 +61,7 @@ export global DriveStore {
     in property <string> sel-name;
     in property <bool> sel-has-folder;
     in property <bool> sel-all-favorite;
-    // "" | prompt | confirm | picker | share | versions | info | preview
+    // "" | prompt | confirm | picker | share | versions | info (files open in ViewerStore's viewer)
     in-out property <string> dialog;
     // prompt (the name dialog of New folder and Rename)
     in-out property <string> prompt-kind;
@@ -78,14 +78,6 @@ export global DriveStore {
     // info (Details, Sync)
     in property <string> info-title;
     in property <string> info-text;
-    // preview
-    in property <string> preview-title;
-    in property <string> preview-kind; // image | pages | text | markdown
-    in property <int> preview-page; // pages: the page shown, from 1
-    in property <int> preview-pages; // pages: how many
-    in property <image> preview-image;
-    in property <string> preview-text;
-    in property <styled-text> preview-body;
     // versions
     in property <string> versions-name;
     in property <[DriveVersion]> versions;

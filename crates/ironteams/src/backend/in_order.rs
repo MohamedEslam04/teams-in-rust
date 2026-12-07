@@ -59,6 +59,7 @@ pub(super) fn store_lane(cmd: &Cmd) -> Option<&'static str> {
         Cmd::People(_) => "people",
         Cmd::Teams(_) => "teams",
         Cmd::Drive(_) => "drive",
+        Cmd::Viewer(_) => "viewer",
         Cmd::Settings(_) => "settings",
         Cmd::Engage(_) => "engage",
         Cmd::Gif(_) => "gif",

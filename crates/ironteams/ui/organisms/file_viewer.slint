@@ -1,0 +1,400 @@
+// The file viewer: one overlay over every view (the chat stays underneath) for a PDF, an Office
+// file as its PDF, a picture or a text file. Rust fills ViewerStore (src/ui/viewer.rs).
+//
+// A PDF scrolls as one column of pages. Every page knows its shape before it is drawn, so the
+// column and its scrollbar are right at once; a page is a blank sheet until its bitmap comes.
+// The view reports where it is scrolled to (`ViewerStore.scrolled`), Rust works out the pages on
+// screen, names the current one and asks the engine to draw those. Zoom: the buttons, Ctrl+wheel,
+// Ctrl+= / Ctrl+- / Ctrl+0; 100% fits the page to the width. Page Up/Down, Home/End, the
+// arrows and Space scroll; Esc closes. The viewer takes the keys when it opens; app.slint hands
+// them back when it closes.
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../tokens/theme.slint";
+import { Fixed } from "../tokens/fixed.slint";
+import { Spinner } from "../tokens/motion.slint";
+import { IconButton } from "../atoms/widgets.slint";
+import { Button, ButtonVariant } from "../atoms/button.slint";
+import { ViewerStore } from "../stores/viewer_store.slint";
+
+export component FileViewer inherits Rectangle {
+    // 1.0 is the fit: a page as wide as the view (up to a readable width), a picture inside it.
+    property <float> zoom: 1.0;
+    property <bool> ready: ViewerStore.state == "ready";
+    property <bool> pages: root.ready && ViewerStore.kind == "pages";
+    property <bool> picture: root.ready && ViewerStore.kind == "image";
+    property <bool> plain: root.ready && ViewerStore.kind == "text";
+    property <bool> markdown: root.ready && ViewerStore.kind == "markdown";
+    property <bool> zoomable: root.pages || root.picture;
+    property <length> pad: ViewerStore.page-pad;
+    property <length> gap: ViewerStore.page-gap;
+    // On a wide screen a page as wide as the window is hard to read and costs memory: the fit
+    // stops at a comfortable width.
+    property <length> fit-w: max(120px, min(1100px, sv.visible-width - 2 * root.pad));
+    property <length> page-w: root.fit-w * root.zoom;
+    property <length> pic-w: ViewerStore.image.width * 1px;
+    property <length> pic-h: ViewerStore.image.height * 1px;
+    property <float> pic-fit: root.pic-w > 0px && root.pic-h > 0px
+        ? max(0.01, min(1.0, min((sv.visible-width - 2 * root.pad) / root.pic-w, (sv.visible-height - 2 * root.pad) / root.pic-h)))
+        : 1.0;
+    // What the zoom label says: the page's or the picture's size against the fit.
+    property <float> shown-zoom: root.picture ? root.pic-fit * root.zoom : root.zoom;
+
+    // A page width or a view height change moves the pages on screen.
+    changed page-w => { root.report(); }
+    property <length> view-h: sv.visible-height;
+    changed view-h => { root.report(); }
+    property <length> size-w: root.width;
+    property <length> size-h: root.height;
+    changed size-w => { ViewerStore.resized(root.width, root.height); }
+    changed size-h => { ViewerStore.resized(root.width, root.height); }
+
+    function report() {
+        if root.pages {
+            ViewerStore.scrolled(-sv.content-y, sv.visible-height, root.page-w);
+        }
+    }
+    function zoom-to(z: float) {
+        let old = root.zoom;
+        root.zoom = max(0.25, min(4.0, z));
+        // The same part of the document stays in view.
+        let lowest = min(0px, sv.visible-height - sv.content-height);
+        sv.content-y = max(lowest, min(0px, sv.content-y * root.zoom / old));
+        root.report();
+    }
+    function zoom-by(f: float) {
+        root.zoom-to(root.zoom * f);
+    }
+    function scroll-to-y(y: length) {
+        sv.content-y = -max(0px, min(y, sv.content-height - sv.visible-height));
+        root.report();
+    }
+    function scroll-by(d: length) {
+        root.scroll-to-y(-sv.content-y + d);
+    }
+    function close() {
+        ViewerStore.open = false;
+        ViewerStore.command("close", "");
+    }
+
+    background: Fixed.black-c0;
+
+    // Nothing under the viewer takes a click or the wheel.
+    TouchArea {
+        scroll-event(e) => { return accept; }
+    }
+
+    keys := FocusScope {
+        init => {
+            self.focus();
+            ViewerStore.resized(root.width, root.height);
+        }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            if e.modifiers.control && root.zoomable {
+                if e.text == "=" || e.text == "+" {
+                    root.zoom-by(1.25);
+                    return accept;
+                }
+                if e.text == "-" {
+                    root.zoom-by(0.8);
+                    return accept;
+                }
+                if e.text == "0" {
+                    root.zoom-to(1.0);
+                    return accept;
+                }
+            }
+            if e.modifiers.control || e.modifiers.alt || e.modifiers.meta {
+                return reject;
+            }
+            if e.text == Key.PageDown || e.text == Key.Space {
+                root.scroll-by(sv.visible-height * 0.9);
+                return accept;
+            }
+            if e.text == Key.PageUp {
+                root.scroll-by(-sv.visible-height * 0.9);
+                return accept;
+            }
+            if e.text == Key.DownArrow {
+                root.scroll-by(48px);
+                return accept;
+            }
+            if e.text == Key.UpArrow {
+                root.scroll-by(-48px);
+                return accept;
+            }
+            if e.text == Key.Home {
+                root.scroll-to-y(0px);
+                return accept;
+            }
+            if e.text == Key.End {
+                root.scroll-to-y(sv.content-height);
+                return accept;
+            }
+            if e.text == Key.LeftArrow || e.text == Key.RightArrow {
+                let step = e.text == Key.LeftArrow ? 48px : -48px;
+                sv.content-x = max(min(0px, sv.visible-width - sv.content-width), min(0px, sv.content-x + step));
+                return accept;
+            }
+            reject
+        }
+
+        panel := Rectangle {
+            x: 24px;
+            y: 24px;
+            width: root.width - 48px;
+            height: root.height - 48px;
+            border-radius: 8px;
+            background: Theme.main;
+            clip: true;
+
+            header := Rectangle {
+                y: 0px;
+                height: 52px;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 8px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 4px;
+                    Text {
+                        text: ViewerStore.title;
+                        color: Theme.fg;
+                        font-size: 14px * Theme.font-scale;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-alignment: Theme.start-align;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        accessible-role: text;
+                        accessible-label: ViewerStore.title;
+                    }
+                    if root.pages: Text {
+                        text: @tr("Page {} of {}", ViewerStore.current-page, ViewerStore.pages.length);
+                        color: Theme.fg-muted;
+                        font-size: 13px * Theme.font-scale;
+                        vertical-alignment: center;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                    }
+                    if root.zoomable: IconButton {
+                        icon: @image-url("../icons/minus.svg");
+                        tooltip: @tr("Zoom out");
+                        clicked => { root.zoom-by(0.8); }
+                    }
+                    if root.zoomable: Text {
+                        text: round(root.shown-zoom * 100) + "%";
+                        min-width: 44px;
+                        color: Theme.fg-muted;
+                        font-size: 12px * Theme.font-scale;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        accessible-role: text;
+                        accessible-label: @tr("Zoom {}%", round(root.shown-zoom * 100));
+                    }
+                    if root.zoomable: IconButton {
+                        icon: @image-url("../icons/plus.svg");
+                        tooltip: @tr("Zoom in");
+                        clicked => { root.zoom-by(1.25); }
+                    }
+                    // Back to the fit, only while zoomed.
+                    if root.zoomable && root.zoom != 1.0: Button {
+                        variant: ButtonVariant.flat;
+                        label: root.pages ? @tr("Fit width") : @tr("Fit");
+                        clicked => { root.zoom-to(1.0); }
+                    }
+                    if ViewerStore.state != "loading": IconButton {
+                        icon: @image-url("../icons/download.svg");
+                        tooltip: @tr("Save to Downloads");
+                        clicked => { ViewerStore.command("download", ""); }
+                    }
+                    IconButton {
+                        icon: @image-url("../icons/link.svg");
+                        tooltip: @tr("Open in browser");
+                        clicked => { ViewerStore.command("browser", ""); }
+                    }
+                    IconButton {
+                        icon: @image-url("../icons/close.svg");
+                        tooltip: @tr("Close viewer");
+                        clicked => { root.close(); }
+                    }
+                }
+            }
+            Rectangle {
+                y: header.height;
+                height: 1px;
+                background: Theme.border;
+            }
+
+            sv := ScrollView {
+                y: header.height + 1px;
+                width: parent.width;
+                height: parent.height - self.y;
+                content-width: root.pages ? max(self.visible-width, root.page-w + 2 * root.pad)
+                    : root.picture ? max(self.visible-width, pic.width + 2 * root.pad)
+                    : self.visible-width;
+                content-height: root.pages ? 2 * root.pad + ViewerStore.total * root.page-w + max(0, ViewerStore.pages.length - 1) * root.gap
+                    : root.picture ? max(self.visible-height, pic.height + 2 * root.pad)
+                    : root.plain ? txt.preferred-height + 2 * root.pad
+                    : root.markdown ? md.preferred-height + 2 * root.pad
+                    : self.visible-height;
+                scrolled => { root.report(); }
+
+                // Ctrl+wheel zooms; the wheel alone scrolls (the view takes what this rejects).
+                TouchArea {
+                    width: sv.content-width;
+                    height: sv.content-height;
+                    scroll-event(e) => {
+                        if e.modifiers.control && root.zoomable {
+                            if e.delta-y > 0px {
+                                root.zoom-by(1.1);
+                            } else if e.delta-y < 0px {
+                                root.zoom-by(1 / 1.1);
+                            }
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+
+                if root.pages: Rectangle {
+                    init => { root.report(); }
+                    for p[i] in ViewerStore.pages: Rectangle {
+                        x: max(root.pad, (sv.content-width - root.page-w) / 2);
+                        y: root.pad + p.top * root.page-w + i * root.gap;
+                        width: root.page-w;
+                        height: p.aspect * root.page-w;
+                        background: Fixed.white;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        accessible-role: image;
+                        accessible-label: @tr("Page {}", i + 1);
+                        if p.ready: Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: p.image;
+                            image-fit: fill;
+                        }
+                    }
+                }
+
+                pic := Image {
+                    visible: root.picture;
+                    source: ViewerStore.image;
+                    width: root.picture ? root.pic-w * root.pic-fit * root.zoom : 0px;
+                    height: root.picture ? root.pic-h * root.pic-fit * root.zoom : 0px;
+                    x: max(root.pad, (sv.content-width - self.width) / 2);
+                    y: max(root.pad, (sv.content-height - self.height) / 2);
+                    image-fit: fill;
+                    accessible-role: image;
+                    accessible-label: root.picture ? ViewerStore.title : "";
+                }
+
+                txt := Text {
+                    visible: root.plain;
+                    x: root.pad;
+                    y: root.pad;
+                    width: sv.visible-width - 2 * root.pad;
+                    height: self.preferred-height;
+                    text: root.plain ? ViewerStore.text : "";
+                    color: Theme.fg;
+                    font-size: 13px * Theme.font-scale;
+                    font-family: Theme.font-code;
+                    wrap: word-wrap;
+                    horizontal-alignment: ViewerStore.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                    accessible-role: text;
+                    accessible-label: root.plain ? @tr("File content") : "";
+                }
+
+                md := StyledText {
+                    visible: root.markdown;
+                    x: root.pad;
+                    y: root.pad;
+                    width: sv.visible-width - 2 * root.pad;
+                    height: self.preferred-height;
+                    text: ViewerStore.body;
+                    default-color: Theme.fg;
+                    default-font-size: 14px * Theme.font-scale;
+                    link-color: Theme.accent;
+                    horizontal-alignment: ViewerStore.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                    selectable: true;
+                    accessible-role: text;
+                    accessible-label: root.markdown ? @tr("File content") : "";
+                }
+            }
+
+            if ViewerStore.state == "loading": VerticalLayout {
+                y: header.height + 1px;
+                height: parent.height - self.y;
+                alignment: center;
+                spacing: 14px;
+                padding: 24px;
+                HorizontalLayout {
+                    alignment: center;
+                    Spinner { size: 28px; }
+                }
+                Text {
+                    text: ViewerStore.title != "" ? @tr("Opening {}…", ViewerStore.title) : @tr("Opening the file…");
+                    color: Theme.fg-muted;
+                    font-size: 14px * Theme.font-scale;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                }
+            }
+
+            if ViewerStore.state == "error": VerticalLayout {
+                y: header.height + 1px;
+                height: parent.height - self.y;
+                alignment: center;
+                spacing: 16px;
+                padding: 24px;
+                Text {
+                    text: ViewerStore.message;
+                    color: Theme.fg;
+                    font-size: 14px * Theme.font-scale;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                    accessible-label: ViewerStore.message;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        variant: ButtonVariant.flat;
+                        primary: true;
+                        label: @tr("Open in the browser");
+                        clicked => {
+                            ViewerStore.command("browser", "");
+                            root.close();
+                        }
+                    }
+                }
+            }
+
+            if ViewerStore.status != "": Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: parent.height - self.height - 16px;
+                width: min(parent.width - 32px, status-text.preferred-width + 28px);
+                height: 32px;
+                border-radius: 16px;
+                background: Fixed.black-c0;
+                status-text := Text {
+                    text: ViewerStore.status;
+                    color: Fixed.white;
+                    font-size: 12px * Theme.font-scale;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: text;
+                    accessible-label: ViewerStore.status;
+                }
+            }
+        }
+    }
+}

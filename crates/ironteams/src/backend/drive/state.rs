@@ -229,7 +229,7 @@ pub enum Preview {
     /// Shown by IronTeams as text (plain, code) or rendered markdown.
     Text,
     Markdown,
-    /// A PDF, or an Office file Graph converts to PDF: shown by IronTeams page by page.
+    /// A PDF, or an Office file Graph converts to PDF: shown by IronTeams's viewer, page by page.
     Pages,
     /// The rest: the browser, through the preview or web URL.
     Browser,
@@ -238,7 +238,7 @@ pub enum Preview {
 }
 
 /// Image types the `image` crate decodes here.
-const DECODABLE: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+const DECODABLE: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 
 impl Preview {
     pub fn of(item: &DriveItem) -> Preview {
@@ -1025,6 +1025,7 @@ mod tests {
         let p = |n: &str| Preview::of(&file("x", n, 1, 0, ""));
         assert_eq!(p("a.png"), Preview::Image);
         assert_eq!(p("a.heic"), Preview::Browser, "not decodable here");
+        assert_eq!(p("a.bmp"), Preview::Image);
         assert_eq!(p("a.md"), Preview::Markdown);
         assert_eq!(p("a.txt"), Preview::Text);
         assert_eq!(p("a.json"), Preview::Text);

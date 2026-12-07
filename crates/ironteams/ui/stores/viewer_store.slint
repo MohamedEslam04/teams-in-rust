@@ -1,0 +1,44 @@
+// The file viewer (organisms/file_viewer.slint): one overlay over every view that shows a PDF, an
+// Office file as its PDF, a picture or a text file. Rust fills ViewerStore (src/ui/viewer.rs);
+// the viewer sends command(name, argument): close, download, browser.
+
+// One page of a PDF: its height over its width, where it starts (the sum of the aspects of the
+// pages before it, in page widths) and its bitmap once drawn.
+export struct ViewerPage {
+    aspect: float,
+    top: float,
+    image: image,
+    ready: bool,
+}
+
+export global ViewerStore {
+    in-out property <bool> open;
+    in property <string> title;
+    // loading | ready | error
+    in property <string> state;
+    // pages | image | text | markdown (while ready)
+    in property <string> kind;
+    // what went wrong (error)
+    in property <string> message;
+    // a line at the bottom: a download's progress
+    in property <string> status;
+    in property <image> image;
+    in property <string> text;
+    in property <styled-text> body;
+    // the text reads right to left
+    in property <bool> rtl;
+    in property <[ViewerPage]> pages;
+    // the sum of the pages' aspects: the document's height in page widths, gaps aside
+    in property <float> total;
+    // the page the indicator names, from 1 (src/ui/viewer.rs follows the scroll)
+    in property <int> current-page;
+    // Above the first page and between two pages; src/ui/viewer.rs reads them.
+    out property <length> page-pad: 16px;
+    out property <length> page-gap: 12px;
+    callback command(string, string);
+    // Where the pages are scrolled to (from the top), how tall the view is and how wide a page
+    // is shown: Rust works out the pages on screen.
+    callback scrolled(length, length, length);
+    // The viewer's size (a picture is decoded to fit it).
+    callback resized(length, length);
+}

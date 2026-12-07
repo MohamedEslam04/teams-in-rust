@@ -67,6 +67,8 @@ import { DetailsPane } from "organisms/details_pane.slint";
 import { ShortcutApi, ShortcutsDialog } from "organisms/shortcuts.slint";
 import { CommandPalette, PaletteApi, PaletteStore, PaletteItem } from "pages/palette.slint";
 import { MediaStore, ImageViewer } from "organisms/media.slint";
+import { FileViewer } from "organisms/file_viewer.slint";
+import { ViewerStore } from "stores/viewer_store.slint";
 import { AppsStore, TasksStore } from "stores/apps_store.slint";
 import { RailApps, AppsOverlays } from "organisms/apps_rail.slint";
 import { AppsHost } from "pages/apps_host.slint";
@@ -119,6 +121,7 @@ export { AiAccessRow, AiAccessStore } from "organisms/ai_access.slint";
 export { ChannelStore, PostAuthor, PostItem, Replier } from "organisms/channel_posts.slint";
 export { FindStore, HitRow, PickRow, SharedRow } from "stores/find_store.slint";
 export { MediaStore } from "organisms/media.slint";
+export { ViewerStore, ViewerPage } from "stores/viewer_store.slint";
 export { EngageStore, EPost } from "pages/engage.slint";
 export { GifStore, GifItem } from "molecules/gif_picker.slint";
 export { CallStore, CallPerson, CallCaption, CallFound, CallVideo } from "pages/call_window.slint";
@@ -242,6 +245,11 @@ export component AppWindow inherits Window {
     }
     // Settings covers the call window and its floating card, so a call that starts (answered,
     // placed or joined) closes Settings and shows itself, as Teams does.
+    // The file viewer took the keys while it was open: they come back when it closes.
+    property <bool> viewer-open: ViewerStore.open;
+    changed viewer-open => {
+        if !root.viewer-open { root.palette-done(); }
+    }
     property <bool> call-showing: CallStore.phase != "";
     changed call-showing => {
         if self.call-showing && SettingsStore.open { SettingsStore.close(); }
@@ -1756,6 +1764,13 @@ export component AppWindow inherits Window {
         }
     }
     if root.login-state == "ready" && CallStore.phase != "" && CallStore.minimized: CallMini { x: clamp(root.width - self.width - 16px + CallStore.mini-dx, AppsStore.rail-width, root.width - self.width); y: clamp(root.height - self.height - 16px + CallStore.mini-dy, 48px, root.height - self.height); z: 45; }
+
+    // The file viewer (PDFs, Office files, pictures, text) over the view that opened it.
+    if root.login-state == "ready" && ViewerStore.open: FileViewer {
+        z: 59;
+        width: root.width;
+        height: root.height;
+    }
 
     // The full-size picture viewer (plan chat 9.5), above everything else.
     if root.login-state == "ready" && MediaStore.viewer-open: ImageViewer {

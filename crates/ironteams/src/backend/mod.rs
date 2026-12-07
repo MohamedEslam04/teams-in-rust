@@ -134,7 +134,7 @@ pub use calls_page::{CallsCmd, CallsData};
 pub use channels::ChannelCmd;
 pub use composer_apps::ComposerAppsCmd;
 pub use dictation::DictationCmd;
-pub use drive::DriveCmd;
+pub use drive::{DriveCmd, ViewerCmd};
 pub use engage::EngageCmd;
 pub use find::FindCmd;
 pub use gifs::{GifCmd, GifRow};
@@ -243,6 +243,9 @@ pub enum Cmd {
     Teams(TeamsCmd),
     Settings(settings::SettingsCmd),
     Drive(DriveCmd),
+    /// The file viewer over every view: close, the pages on screen, download, browser
+    /// (`drive/viewer.rs`).
+    Viewer(ViewerCmd),
     /// Viva Engage: a community's read-only feed (plan S3.2).
     Engage(EngageCmd),
     Gif(GifCmd),
@@ -1278,6 +1281,7 @@ impl Engine {
             // Selection and view changes: no network, so they finish within the lane's first step.
             Cmd::Drive(c) if c.is_instant() => self.drive_instant(c),
             Cmd::Drive(c) => self.drive_cmd(c).await?,
+            Cmd::Viewer(c) => self.viewer_cmd(c).await,
             Cmd::Settings(c) => self.settings_cmd(c).await?,
             Cmd::Engage(c) => self.engage_cmd(c).await?,
             Cmd::Gif(c) => self.gif_cmd(c).await?,

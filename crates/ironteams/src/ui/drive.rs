@@ -1,9 +1,9 @@
 //! UI-thread side of the OneDrive view: turns the backend's view data into the `DriveStore`
 //! global.
 
-use super::{UiHandle, img, model, styled};
+use super::{UiHandle, img, model};
 use crate::backend::drive::{
-    DriveData, PermData, PersonData, PickerData, PreviewData, RowData, ShareData, VersionData,
+    DriveData, PermData, PersonData, PickerData, RowData, ShareData, VersionData,
 };
 use crate::{
     AppWindow, DriveCard, DriveNav, DriveRow, DriveStore, DriveVersion, SharePerm, SharePerson,
@@ -186,19 +186,6 @@ pub(crate) fn set_versions(w: &AppWindow, name: String, v: Vec<VersionData>) {
     s.set_dialog("versions".into());
 }
 
-pub(crate) fn set_preview(w: &AppWindow, p: PreviewData) {
-    let s = w.global::<DriveStore>();
-    let (image, _) = img(&p.image);
-    s.set_preview_title(p.title.into());
-    s.set_preview_kind(p.kind.into());
-    s.set_preview_image(image);
-    s.set_preview_body(styled(&p.text));
-    s.set_preview_text(p.text.into());
-    s.set_preview_page(p.page as i32);
-    s.set_preview_pages(p.pages as i32);
-    s.set_dialog("preview".into());
-}
-
 impl UiHandle {
     /// Replaces what the main list shows.
     pub fn drive(&self, d: DriveData) {
@@ -215,10 +202,6 @@ impl UiHandle {
 
     pub fn drive_versions(&self, name: String, v: Vec<VersionData>) {
         self.run(move |w| set_versions(&w, name, v));
-    }
-
-    pub fn drive_preview(&self, p: PreviewData) {
-        self.run(move |w| set_preview(&w, p));
     }
 
     /// Shows a text dialog (Details, Sync).

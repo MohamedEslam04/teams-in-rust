@@ -56,14 +56,24 @@ pub struct PickerData {
     pub can_choose: bool,
 }
 
+/// What the file viewer shows (`ViewerStore`, `src/ui/viewer.rs`).
 #[derive(Clone, Default)]
-pub struct PreviewData {
+pub struct ViewerData {
+    /// The opening it belongs to: the window drops page bitmaps of an older one.
+    pub seq: u64,
     pub title: String,
-    /// `image`, `text`, `markdown`.
+    /// `loading`, `ready` or `error`.
+    pub state: &'static str,
+    /// `pages`, `image`, `text` or `markdown` (`ViewerKind::as_str`); empty unless ready.
     pub kind: &'static str,
+    /// What went wrong (state `error`).
+    pub message: String,
+    /// A picture, decoded to the viewer's size.
     pub image: Option<Pixels>,
+    /// A text or Markdown file.
     pub text: String,
-    /// Pages previews only: the page shown (from 1) and how many there are.
-    pub page: usize,
-    pub pages: usize,
+    /// The text reads right to left.
+    pub rtl: bool,
+    /// A PDF: each page's height over its width, in order.
+    pub aspects: Vec<f32>,
 }
