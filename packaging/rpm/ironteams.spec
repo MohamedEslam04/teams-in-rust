@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.15
+Version:        0.2.16
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -122,6 +122,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Tue Dec 08 2026 IronTeams contributors - 0.2.16-1
+- 0.2.16: a file Teams lists many times in one message shows one card, as in Teams
+
 * Mon Dec 07 2026 IronTeams contributors - 0.2.15-1
 - 0.2.15: open PDFs, Word, Excel, CSV, JSON and text files inside the app; create a workflow from a template and a Teams-web style Workflows screen; the Seen mark shows as soon as the other person reads; calls answered from Teams no longer drop when a VPN adds many relay addresses; record or dictate during a call; a faster @mention picker; named activity lines; Linear-style cards; Shift+click and drag select across lines; AI (MCP) can follow a chat or channel live
 
