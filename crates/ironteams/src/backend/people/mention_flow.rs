@@ -81,8 +81,7 @@ impl Engine {
         } else {
             let row = self.store.lock().unwrap().conversation(&conv)?;
             let kind = row.as_ref().map_or(ConvKind::Group, |r| r.kind);
-            let (list, complete) = self.conv_candidates(&conv, row, kind, false).await;
-            let searchable = searchable_for(kind, &list);
+            let (list, complete, searchable) = self.conv_candidates(&conv, row, kind, false).await;
             (list, searchable, complete)
         };
         let wants_search = searchable && !query.is_empty() && online;
@@ -126,13 +125,13 @@ impl Engine {
         } else {
             let row = self.store.lock().unwrap().conversation(&conv)?;
             let kind = row.as_ref().map_or(ConvKind::Group, |r| r.kind);
-            let list = self.conv_candidates(&conv, row, kind, true).await.0;
-            let searchable = searchable_for(kind, &list);
+            let (list, _, searchable) = self.conv_candidates(&conv, row, kind, true).await;
             (list, searchable)
         };
         list.retain(|e| matches_query(&e.name, &query));
-        // A meeting whose members were just read offers them, not the whole directory.
-        let wants_search = wants_search && searchable;
+        // Members just read are offered instead of the whole directory; members that could not
+        // be read leave the directory to it.
+        let wants_search = searchable && !query.is_empty() && online;
         let mut search_failed = false;
         if wants_search {
             let found = match answered {
@@ -191,7 +190,7 @@ impl Engine {
         }
         if !matches!(
             self.conv_kind(conv),
-            Some(ConvKind::Group | ConvKind::Meeting)
+            Some(ConvKind::Group | ConvKind::Meeting | ConvKind::Channel)
         ) {
             return false;
         }
@@ -207,25 +206,147 @@ impl Engine {
         due
     }
 
-    /// Reads the members of a group or meeting chat again; true when they changed.
+    /// Reads the people and the apps of a group, meeting or channel again; true when they
+    /// changed. A read that fails keeps what was known.
     async fn mention_members_reread(&self, conv: &str) -> bool {
-        let Ok((members, _)) = self.client.thread_members(conv).await else {
+        let Some(kind) = self.conv_kind(conv) else {
             return false;
         };
+        let mut changed = false;
+        let old_bots = self.people.lock().unwrap().mention_bots.remove(conv);
+        let bots = self.mention_bots(conv, kind, true).await;
+        changed |= old_bots.is_some() && old_bots != bots;
+        if kind == ConvKind::Channel {
+            let team = self
+                .store
+                .lock()
+                .unwrap()
+                .conversation(conv)
+                .ok()
+                .flatten()
+                .and_then(|r| r.team_id);
+            let old = self.people.lock().unwrap().channel_rosters.remove(conv);
+            match self.channel_people(conv, team.as_deref(), true).await {
+                Some(new) => changed |= old.as_ref() != Some(&new),
+                None => {
+                    if let Some(old) = old {
+                        self.people
+                            .lock()
+                            .unwrap()
+                            .channel_rosters
+                            .insert(conv.to_string(), old);
+                    }
+                }
+            }
+            return changed;
+        }
+        let Ok((members, _)) = self.client.thread_members(conv).await else {
+            return changed;
+        };
         if members.is_empty() {
-            return false;
+            return changed;
         }
         self.resolve_names(&members).await;
-        let meeting = self.conv_kind(conv) == Some(ConvKind::Meeting);
         let mut p = self.people.lock().unwrap();
-        let map = if meeting {
+        let map = if kind == ConvKind::Meeting {
             &mut p.meeting_members
         } else {
             &mut p.members
         };
-        let changed = map.get(conv) != Some(&members);
+        changed |= map.get(conv) != Some(&members);
         map.insert(conv.to_string(), members);
         changed
+    }
+
+    /// Every one of `mris` has a profile stored (a name to show).
+    fn all_named(&self, mris: &[String]) -> bool {
+        self.store
+            .lock()
+            .unwrap()
+            .users_missing_profile(mris)
+            .unwrap_or_default()
+            .is_empty()
+    }
+
+    /// The people of a channel (read once, without bots): the roster of the channel's own thread
+    /// when it has people (a private or shared channel), else of its team's; and whether the
+    /// roster filled a page (more may follow, so the directory search still adds people). `None`
+    /// when not read yet without `network`, or when no roster could be read.
+    async fn channel_people(
+        &self,
+        conv: &str,
+        team: Option<&str>,
+        network: bool,
+    ) -> Option<(Vec<String>, bool)> {
+        if let Some(r) = self.people.lock().unwrap().channel_rosters.get(conv) {
+            return Some(r.clone());
+        }
+        if !network || self.offline.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        // The General channel is the team's own thread.
+        let threads: Vec<&str> = std::iter::once(conv)
+            .chain(team.filter(|t| *t != conv))
+            .collect();
+        for thread in threads {
+            match self.client.roster(thread).await {
+                Ok(all) => {
+                    let people: Vec<String> = all
+                        .iter()
+                        .filter(|m| !m.is_bot)
+                        .map(|m| m.mri.clone())
+                        .collect();
+                    if people.is_empty() {
+                        continue;
+                    }
+                    let found = (people, all.len() >= ROSTER_PAGE);
+                    self.resolve_names(&found.0).await;
+                    self.people
+                        .lock()
+                        .unwrap()
+                        .channel_rosters
+                        .insert(conv.to_string(), found.clone());
+                    return Some(found);
+                }
+                Err(err) => tracing::debug!(%err, "channel roster for a mention"),
+            }
+        }
+        None
+    }
+
+    /// The apps of a chat or channel whose bot can be mentioned there (read once), as (MRI, app
+    /// name): not notify-only bots, in the scope of the place (`Team` for a channel, `GroupChat`
+    /// for a chat). `None` when not read yet without `network`; a failed read lists none.
+    async fn mention_bots(
+        &self,
+        conv: &str,
+        kind: ConvKind,
+        network: bool,
+    ) -> Option<Vec<(String, String)>> {
+        if let Some(b) = self.people.lock().unwrap().mention_bots.get(conv) {
+            return Some(b.clone());
+        }
+        if !network || self.offline.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        let (place, scope) = if kind == ConvKind::Channel {
+            (app_store::bots::Place::Team(conv.to_owned()), "team")
+        } else {
+            (app_store::bots::Place::Chat(conv.to_owned()), "groupchat")
+        };
+        let bots = match app_store::bots::place_apps(&self.client, &place).await {
+            Ok(apps) => mentionable_bots(&apps, scope),
+            Err(err) => {
+                tracing::debug!(%err, "apps of the place for a mention");
+                Vec::new()
+            }
+        };
+        self.people
+            .lock()
+            .unwrap()
+            .mention_bots
+            .insert(conv.to_string(), bots.clone());
+        Some(bots)
     }
 
     /// The directory search's answer for `query`, while it is fresh.
@@ -270,17 +391,20 @@ impl Engine {
 
     /// The suggestions of one conversation: for a channel itself, its team and the team's tags; for
     /// a group chat Everyone and the members; for a 1:1 chat the other person; for notes
-    /// ourselves; for a new chat the people in To:. Unfiltered. Without `network` only what was
-    /// fetched before; the flag is false when the network has more to add.
+    /// ourselves; for a new chat the people in To:; and the apps of the chat or channel that can
+    /// be mentioned there. Unfiltered. Without `network` only what was fetched before. The first
+    /// flag is false when the network has more to add; the second is true when the directory
+    /// search adds people (members that are not known, or a roster with more pages).
     async fn conv_candidates(
         self: &Arc<Self>,
         conv: &str,
         row: Option<store::ConversationRow>,
         kind: ConvKind,
         network: bool,
-    ) -> (Vec<Entry>, bool) {
+    ) -> (Vec<Entry>, bool, bool) {
         let mut list: Vec<Entry> = Vec::new();
         let mut complete = true;
+        let mut directory = false;
         match kind {
             ConvKind::Channel => {
                 if let Some(r) = &row {
@@ -310,6 +434,27 @@ impl Engine {
                             kind: MentionKind::Tag,
                         }));
                     }
+                    // Its people: the members of a private channel, else of the team.
+                    match self
+                        .channel_people(conv, r.team_id.as_deref(), network)
+                        .await
+                    {
+                        Some((people, more)) => {
+                            directory = more;
+                            if !network {
+                                complete &= self.all_named(&people);
+                            }
+                            for m in people.iter().filter(|m| **m != self.me) {
+                                list.push(person_entry(m, self.name_of(m)));
+                            }
+                        }
+                        None => {
+                            complete = false;
+                            directory = true;
+                        }
+                    }
+                } else {
+                    directory = true;
                 }
             }
             ConvKind::Notes => list.push(person_entry(&self.me, self.my_name.clone())),
@@ -404,12 +549,30 @@ impl Engine {
                         .unwrap_or_default()
                         .is_empty();
                 }
+                directory = members.is_empty();
                 for m in members.iter().filter(|m| **m != self.me) {
                     list.push(person_entry(m, self.name_of(m)));
                 }
             }
         }
-        (list, complete)
+        // The apps of the place that answer a mention.
+        if matches!(
+            kind,
+            ConvKind::Channel | ConvKind::Group | ConvKind::Meeting
+        ) && conv != mentions::NEW_CHAT_CONV
+        {
+            match self.mention_bots(conv, kind, network).await {
+                Some(bots) => {
+                    for (mri, name) in bots {
+                        if !list.iter().any(|e| e.mri == mri) {
+                            list.push(person_entry(&mri, name));
+                        }
+                    }
+                }
+                None => complete = false,
+            }
+        }
+        (list, complete, directory)
     }
 
     /// Forward's note: the people of every recipient chosen in the dialog, each once, plus Everyone
@@ -434,20 +597,19 @@ impl Engine {
             let row = self.store.lock().unwrap().conversation(id)?;
             rows.push((id.clone(), row));
         }
-        let searchable = |k: ConvKind| matches!(k, ConvKind::Channel | ConvKind::Meeting);
         if rows.len() == 1 {
             let (id, row) = rows.remove(0);
             let kind = row.as_ref().map_or(ConvKind::Group, |r| r.kind);
-            let (list, complete) = self.conv_candidates(&id, row, kind, network).await;
-            return Ok((list, searchable(kind), complete));
+            let (list, complete, directory) = self.conv_candidates(&id, row, kind, network).await;
+            return Ok((list, directory, complete));
         }
         let mut list: Vec<Entry> = Vec::new();
         let mut any_search = false;
         let mut all_complete = true;
         for (id, row) in rows {
             let kind = row.as_ref().map_or(ConvKind::Group, |r| r.kind);
-            any_search |= searchable(kind);
-            let (found, complete) = self.conv_candidates(&id, row, kind, network).await;
+            let (found, complete, directory) = self.conv_candidates(&id, row, kind, network).await;
+            any_search |= directory;
             all_complete &= complete;
             for e in found {
                 let fresh = match e.kind {
@@ -484,6 +646,7 @@ impl Engine {
                 MentionKind::Team => "Team".into(),
                 MentionKind::Channel => "Channel".into(),
                 MentionKind::Tag => self.tag_subtitle(&e.mri),
+                MentionKind::Person if is_bot_mri(&e.mri) => "App".into(),
                 MentionKind::Person if same_name(e) => self
                     .store
                     .lock()
@@ -713,12 +876,20 @@ pub(super) fn keep_answer(
     }
 }
 
-/// Whether the directory search adds people: a channel (anyone in the organization can be
-/// mentioned there), or a meeting chat whose members are not known.
-fn searchable_for(kind: ConvKind, list: &[Entry]) -> bool {
-    match kind {
-        ConvKind::Channel => true,
-        ConvKind::Meeting => !list.iter().any(|e| e.kind == MentionKind::Person),
-        _ => false,
+/// The bots of `apps` that can be mentioned in a place of `scope` (`team` or `groupchat`, any
+/// case), as (MRI, app name): not notify-only ones, each once.
+pub(super) fn mentionable_bots(
+    apps: &[app_store::bots::PlaceApp],
+    scope: &str,
+) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for app in apps {
+        for bot in &app.bots {
+            let in_scope = bot.scopes.iter().any(|s| s.eq_ignore_ascii_case(scope));
+            if in_scope && !bot.is_notification_only && !out.iter().any(|(m, _)| *m == bot.mri()) {
+                out.push((bot.mri(), app.name.clone()));
+            }
+        }
     }
+    out
 }

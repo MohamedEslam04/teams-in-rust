@@ -312,3 +312,32 @@ fn the_mention_search_cache_drops_its_oldest_answers() {
     assert_eq!(cached_answer(&cache, "q0", t0), None, "the oldest went");
     assert!(cached_answer(&cache, &format!("q{MENTION_SEARCH_KEEP}"), t0).is_some());
 }
+
+#[test]
+fn the_apps_that_answer_a_mention_are_the_place_s_bots_in_its_scope() {
+    use super::mention_flow::mentionable_bots;
+    let apps = app_store::bots::parse_place_apps(&json!({"value": {"definitions": [
+        {"id": "linear", "name": "Linear", "bots": [
+            {"id": "linear-bot", "scopes": ["Team", "GroupChat", "Personal"]},
+        ]},
+        {"id": "alerts", "name": "Alerts", "bots": [
+            {"id": "alerts-bot", "scopes": ["team"], "isNotificationOnly": true},
+        ]},
+        {"id": "standup", "name": "Standup", "bots": [{"id": "28:standup-bot", "scopes": ["groupchat"]}]},
+        {"id": "gifs", "name": "GIF Search", "inputExtensions": [
+            {"botId": "gif-bot", "scopes": ["team"], "commands": []},
+        ]},
+    ]}}));
+    assert_eq!(
+        mentionable_bots(&apps, "team"),
+        [("28:linear-bot".to_string(), "Linear".to_string())],
+        "notify-only bots and message extensions do not answer a mention"
+    );
+    assert_eq!(
+        mentionable_bots(&apps, "groupchat"),
+        [
+            ("28:linear-bot".to_string(), "Linear".to_string()),
+            ("28:standup-bot".to_string(), "Standup".to_string()),
+        ]
+    );
+}
