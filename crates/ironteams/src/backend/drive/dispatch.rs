@@ -104,7 +104,7 @@ impl Engine {
             OpenIronTeams => {
                 if let Some(i) = self.drive_one() {
                     if ViewerKind::of(&i).is_some() {
-                        self.viewer_open(i, None).await;
+                        self.file_viewer_open(i, None).await;
                     } else {
                         self.drive_open_item(i).await?;
                     }

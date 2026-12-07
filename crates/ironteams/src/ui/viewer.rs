@@ -1,10 +1,10 @@
 //! UI-thread side of the file viewer (`organisms/file_viewer.slint`): fills `ViewerStore` from
-//! the engine's `ViewerData` and page bitmaps, and turns the view's scroll position into the
+//! the engine's `FileViewerData` and page bitmaps, and turns the view's scroll position into the
 //! pages on screen (`page_window::on_screen`), which it reports to the engine (`ViewerCmd`) and
 //! names in the page indicator.
 
 use super::{UiHandle, img, styled};
-use crate::backend::drive::ViewerData;
+use crate::backend::drive::FileViewerData;
 use crate::backend::drive::page_window;
 use crate::backend::{Cmd, ViewerCmd};
 use crate::data::Pixels;
@@ -16,7 +16,7 @@ use std::rc::Rc;
 /// The pages of the document on screen.
 #[derive(Default)]
 struct Pages {
-    /// The opening they belong to (`ViewerData::seq`).
+    /// The opening they belong to (`FileViewerData::seq`).
     seq: u64,
     model: Option<Rc<VecModel<ViewerPage>>>,
     aspects: Vec<f32>,
@@ -30,7 +30,7 @@ thread_local! {
 }
 
 /// Shows `d`: "Opening …", the file, or what went wrong.
-pub(crate) fn set(w: &AppWindow, d: ViewerData) {
+pub(crate) fn set(w: &AppWindow, d: FileViewerData) {
     let s = w.global::<ViewerStore>();
     s.set_open(true);
     s.set_title(d.title.as_str().into());
@@ -136,17 +136,17 @@ fn scrolled(w: &AppWindow, scroll_y: f32, view_h: f32, page_w: f32) -> Option<Vi
 
 impl UiHandle {
     /// Opens the viewer or changes what it shows.
-    pub fn viewer(&self, d: ViewerData) {
+    pub fn file_viewer(&self, d: FileViewerData) {
         self.run(move |w| set(&w, d));
     }
 
     /// A page bitmap of opening `seq` came (`Some`) or was dropped (`None`).
-    pub fn viewer_page(&self, seq: u64, page: usize, pixels: Option<Pixels>) {
+    pub fn file_viewer_page(&self, seq: u64, page: usize, pixels: Option<Pixels>) {
         self.run(move |_| set_page(seq, page, pixels));
     }
 
     /// The line at the bottom of the viewer (a download's progress).
-    pub fn viewer_status(&self, seq: u64, text: String) {
+    pub fn file_viewer_status(&self, seq: u64, text: String) {
         self.run(move |w| {
             if PAGES.with(|cell| cell.borrow().seq) == seq {
                 w.global::<ViewerStore>().set_status(text.into());
@@ -154,7 +154,7 @@ impl UiHandle {
         });
     }
 
-    pub fn viewer_closed(&self) {
+    pub fn file_viewer_closed(&self) {
         self.run(move |w| close(&w));
     }
 }

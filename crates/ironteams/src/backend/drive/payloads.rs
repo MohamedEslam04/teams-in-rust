@@ -58,7 +58,7 @@ pub struct PickerData {
 
 /// What the file viewer shows (`ViewerStore`, `src/ui/viewer.rs`).
 #[derive(Clone, Default)]
-pub struct ViewerData {
+pub struct FileViewerData {
     /// The opening it belongs to: the window drops page bitmaps of an older one.
     pub seq: u64,
     pub title: String,

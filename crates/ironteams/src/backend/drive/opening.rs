@@ -54,7 +54,7 @@ impl Engine {
         );
         match preview {
             Preview::Image | Preview::Text | Preview::Markdown | Preview::Pages => {
-                self.viewer_open(item, None).await;
+                self.file_viewer_open(item, None).await;
             }
             Preview::Player => self.drive_open_external(item).await?,
             Preview::Browser => self.drive_open_browser_preview(&item).await?,

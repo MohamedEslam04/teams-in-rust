@@ -887,7 +887,7 @@ fn a_pdf_opens_in_the_viewer_over_the_files_view_and_escape_closes_it() {
     });
     let page = v.get_pages().row_data(0).unwrap();
     assert_eq!(page.image.size().width, 1100);
-    let (_, drawn, name) = d.h.engine.viewer_for_test().unwrap();
+    let (_, drawn, name) = d.h.engine.file_viewer_for_test().unwrap();
     assert!(drawn.contains(&0) && !drawn.contains(&2), "{drawn:?}");
     assert_eq!(name, "Vendor contract.pdf");
 
@@ -900,7 +900,10 @@ fn a_pdf_opens_in_the_viewer_over_the_files_view_and_escape_closes_it() {
     key(&d.h.app, Key::Escape, false);
     assert!(!d.viewer().get_open(), "Esc closes the viewer");
     assert_eq!(d.viewer().get_pages().row_count(), 0, "its bitmaps go");
-    assert!(d.h.engine.viewer_for_test().is_none(), "and the document");
+    assert!(
+        d.h.engine.file_viewer_for_test().is_none(),
+        "and the document"
+    );
 }
 
 #[test]
@@ -1089,7 +1092,8 @@ fn open_menu_offers_ironteams_browser_desktop_and_location() {
     }
     d.click_label("Open in IronTeams");
     assert!(d.log().contains(&"open-ironteams".to_owned()));
-    assert_eq!(d.store().get_dialog(), "preview");
+    assert!(d.viewer().get_open(), "the file viewer");
+    assert_eq!(d.viewer().get_kind(), "text");
 }
 
 #[test]
@@ -1351,12 +1355,17 @@ fn live_drive_flow() {
                 .favorite
         );
 
-        // Preview: text opens inside ironteams.
+        // Text opens in IronTeams's viewer.
         send("open-row", &id_of("note.txt"));
+        let v = app.global::<crate::ViewerStore>();
+        assert!(v.get_open());
+        assert_eq!(v.get_text(), "hello from IronTeams");
+        rt.block_on(
+            engine
+                .clone()
+                .handle(Cmd::Viewer(crate::backend::ViewerCmd::Close)),
+        );
         let d = app.global::<DriveStore>();
-        assert_eq!(d.get_dialog(), "preview");
-        assert_eq!(d.get_preview_text(), "hello from IronTeams");
-        send("dialog-close", "");
 
         // Details and version history.
         send("select", &id_of("Document.docx"));

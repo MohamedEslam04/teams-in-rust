@@ -143,21 +143,21 @@ fn demo_bytes(item: &DriveItem, kind: ViewerKind) -> Vec<u8> {
 }
 
 impl Engine {
-    pub(in crate::backend) async fn viewer_cmd(self: &Arc<Self>, cmd: ViewerCmd) {
+    pub(in crate::backend) async fn file_viewer_cmd(self: &Arc<Self>, cmd: ViewerCmd) {
         match cmd {
-            ViewerCmd::Close => self.viewer_close(),
-            ViewerCmd::ViewRange(first, last, px) => self.viewer_view_range(first, last, px),
+            ViewerCmd::Close => self.file_viewer_close(),
+            ViewerCmd::ViewRange(first, last, px) => self.file_viewer_view_range(first, last, px),
             ViewerCmd::ViewSize(w, h) => {
                 self.drive.lock().unwrap().viewer_px = Some((w.max(1), h.max(1)));
             }
-            ViewerCmd::Download => self.viewer_download().await,
-            ViewerCmd::Browser => self.viewer_browser(),
+            ViewerCmd::Download => self.file_viewer_download().await,
+            ViewerCmd::Browser => self.file_viewer_browser(),
         }
     }
 
     /// Brings the viewer up at once with "Opening <name>…", before anything is fetched, and
     /// returns the opening's number.
-    fn viewer_begin(&self, name: &str, link: Option<String>) -> u64 {
+    fn file_viewer_begin(&self, name: &str, link: Option<String>) -> u64 {
         let seq = {
             let mut d = self.drive.lock().unwrap();
             d.viewer_seq += 1;
@@ -177,24 +177,24 @@ impl Engine {
             });
             seq
         };
-        self.ui.viewer(ViewerData {
+        self.ui.file_viewer(FileViewerData {
             seq,
             title: name.to_owned(),
             state: "loading",
-            ..ViewerData::default()
+            ..FileViewerData::default()
         });
         seq
     }
 
     /// Whether `seq` is still the opening on screen.
-    fn viewer_current(&self, seq: u64) -> bool {
+    fn file_viewer_current(&self, seq: u64) -> bool {
         let d = self.drive.lock().unwrap();
         d.viewer.as_ref().is_some_and(|s| s.seq == seq)
     }
 
     /// Opens a file of a drive in the viewer. The same file, already open there, stays as it is
     /// (a second click does not fetch it again).
-    pub(super) async fn viewer_open(self: &Arc<Self>, item: DriveItem, link: Option<String>) {
+    pub(super) async fn file_viewer_open(self: &Arc<Self>, item: DriveItem, link: Option<String>) {
         let held = {
             let d = self.drive.lock().unwrap();
             d.viewer.as_ref().is_some_and(|s| {
@@ -207,13 +207,13 @@ impl Engine {
         if held {
             return;
         }
-        let seq = self.viewer_begin(&item.name, link);
-        self.viewer_load(seq, item).await;
+        let seq = self.file_viewer_begin(&item.name, link);
+        self.file_viewer_load(seq, item).await;
     }
 
     /// A chat file card: the viewer comes up under the name the link carries (`name`, may be
     /// empty), then the link resolves to its drive item, which opens.
-    pub(super) async fn viewer_open_link(self: &Arc<Self>, url: &str, name: &str) {
+    pub(super) async fn file_viewer_open_link(self: &Arc<Self>, url: &str, name: &str) {
         let held = {
             let d = self.drive.lock().unwrap();
             d.viewer
@@ -223,21 +223,21 @@ impl Engine {
         if held {
             return;
         }
-        let seq = self.viewer_begin(name, Some(url.to_owned()));
+        let seq = self.file_viewer_begin(name, Some(url.to_owned()));
         match browse::item_from_share(&self.client, url).await {
             Ok(item) if item.is_folder => {
-                self.viewer_fail(seq, "This link is a folder. Open it in the browser.");
+                self.file_viewer_fail(seq, "This link is a folder. Open it in the browser.");
             }
-            Ok(item) => self.viewer_load(seq, item).await,
+            Ok(item) => self.file_viewer_load(seq, item).await,
             Err(err) => {
                 tracing::info!(%err, "viewer: file card link not resolved");
-                self.viewer_fail(seq, OPEN_FAILED);
+                self.file_viewer_fail(seq, OPEN_FAILED);
             }
         }
     }
 
     /// Fetches the file (from the disk cache when it is there) and shows it.
-    async fn viewer_load(self: &Arc<Self>, seq: u64, item: DriveItem) {
+    async fn file_viewer_load(self: &Arc<Self>, seq: u64, item: DriveItem) {
         {
             let mut d = self.drive.lock().unwrap();
             match d.viewer.as_mut() {
@@ -246,7 +246,7 @@ impl Engine {
             }
         }
         let Some(kind) = ViewerKind::of(&item) else {
-            return self.viewer_fail(seq, "IronTeams can't show this kind of file.");
+            return self.file_viewer_fail(seq, "IronTeams can't show this kind of file.");
         };
         if item.size > kind.max_bytes() {
             tracing::info!(
@@ -254,23 +254,23 @@ impl Engine {
                 size = item.size,
                 "viewer: file too big"
             );
-            return self.viewer_fail(seq, "This file is too big to show here.");
+            return self.file_viewer_fail(seq, "This file is too big to show here.");
         }
         let started = Instant::now();
-        let bytes = match self.viewer_bytes(&item, kind).await {
+        let bytes = match self.file_viewer_bytes(&item, kind).await {
             Ok(b) => b,
             Err(err) => {
                 tracing::warn!(%err, kind = kind.as_str(), "viewer: file not fetched");
-                return self.viewer_fail(seq, OPEN_FAILED);
+                return self.file_viewer_fail(seq, OPEN_FAILED);
             }
         };
-        if !self.viewer_current(seq) {
+        if !self.file_viewer_current(seq) {
             return;
         }
         let len = bytes.len();
         let title = item.name.clone();
         let shown = match kind {
-            ViewerKind::Pages => self.viewer_show_pages(seq, title, bytes).await,
+            ViewerKind::Pages => self.file_viewer_show_pages(seq, title, bytes).await,
             ViewerKind::Image => {
                 let (w, h) = self.drive.lock().unwrap().viewer_px.unwrap_or(DEFAULT_PX);
                 let decoded = tokio::task::spawn_blocking(move || {
@@ -280,16 +280,16 @@ impl Engine {
                 .ok()
                 .flatten();
                 match decoded {
-                    Some(px) => self.viewer_ready(ViewerData {
+                    Some(px) => self.file_viewer_ready(FileViewerData {
                         seq,
                         title,
                         state: "ready",
                         kind: kind.as_str(),
                         image: Some(px),
-                        ..ViewerData::default()
+                        ..FileViewerData::default()
                     }),
                     None => {
-                        self.viewer_fail(seq, "Couldn't show this picture.");
+                        self.file_viewer_fail(seq, "Couldn't show this picture.");
                         false
                     }
                 }
@@ -298,14 +298,14 @@ impl Engine {
                 let text = text_of(&bytes);
                 drop(bytes);
                 let rtl = render::base_direction(&text) == render::Dir::Rtl;
-                self.viewer_ready(ViewerData {
+                self.file_viewer_ready(FileViewerData {
                     seq,
                     title,
                     state: "ready",
                     kind: kind.as_str(),
                     text,
                     rtl,
-                    ..ViewerData::default()
+                    ..FileViewerData::default()
                 })
             }
         };
@@ -321,7 +321,11 @@ impl Engine {
 
     /// The file's bytes: the demo's offline, else the disk cache, else Graph (the file itself,
     /// or its PDF for an Office file), which then goes to the cache.
-    async fn viewer_bytes(&self, item: &DriveItem, kind: ViewerKind) -> anyhow::Result<Vec<u8>> {
+    async fn file_viewer_bytes(
+        &self,
+        item: &DriveItem,
+        kind: ViewerKind,
+    ) -> anyhow::Result<Vec<u8>> {
         if self.drive_offline() {
             return Ok(demo_bytes(item, kind));
         }
@@ -362,7 +366,12 @@ impl Engine {
 
     /// Parses the PDF and shows its pages, each as a blank sheet of its own shape until the
     /// window says it is on screen. False when it could not be shown.
-    async fn viewer_show_pages(self: &Arc<Self>, seq: u64, title: String, bytes: Vec<u8>) -> bool {
+    async fn file_viewer_show_pages(
+        self: &Arc<Self>,
+        seq: u64,
+        title: String,
+        bytes: Vec<u8>,
+    ) -> bool {
         let opened = tokio::task::spawn_blocking(move || {
             let doc = preview::Document::open(bytes)?;
             let aspects: Vec<f32> = (0..doc.page_count())
@@ -374,11 +383,11 @@ impl Engine {
         let (doc, aspects) = match opened {
             Ok(Ok((doc, aspects))) if !aspects.is_empty() => (doc, aspects),
             Ok(Err(preview::Error::PasswordProtected)) => {
-                self.viewer_fail(seq, "This PDF is protected with a password.");
+                self.file_viewer_fail(seq, "This PDF is protected with a password.");
                 return false;
             }
             _ => {
-                self.viewer_fail(seq, OPEN_FAILED);
+                self.file_viewer_fail(seq, OPEN_FAILED);
                 return false;
             }
         };
@@ -391,28 +400,28 @@ impl Engine {
             s.doc = Some(Arc::new(doc));
             s.tallest = tallest;
         }
-        self.ui.viewer(ViewerData {
+        self.ui.file_viewer(FileViewerData {
             seq,
             title,
             state: "ready",
             kind: ViewerKind::Pages.as_str(),
             aspects,
-            ..ViewerData::default()
+            ..FileViewerData::default()
         });
         true
     }
 
     /// Shows `data` if its opening is still the one on screen.
-    fn viewer_ready(&self, data: ViewerData) -> bool {
-        if !self.viewer_current(data.seq) {
+    fn file_viewer_ready(&self, data: FileViewerData) -> bool {
+        if !self.file_viewer_current(data.seq) {
             return false;
         }
-        self.ui.viewer(data);
+        self.ui.file_viewer(data);
         true
     }
 
     /// Says in the viewer that the file cannot be shown; it offers the browser.
-    fn viewer_fail(&self, seq: u64, message: &str) {
+    fn file_viewer_fail(&self, seq: u64, message: &str) {
         let title = {
             let d = self.drive.lock().unwrap();
             match d.viewer.as_ref().filter(|s| s.seq == seq) {
@@ -420,27 +429,27 @@ impl Engine {
                 None => return,
             }
         };
-        self.ui.viewer(ViewerData {
+        self.ui.file_viewer(FileViewerData {
             seq,
             title,
             state: "error",
             message: message.to_owned(),
-            ..ViewerData::default()
+            ..FileViewerData::default()
         });
     }
 
-    fn viewer_close(&self) {
+    fn file_viewer_close(&self) {
         {
             let mut d = self.drive.lock().unwrap();
             d.viewer = None;
             d.viewer_seq += 1;
         }
-        self.ui.viewer_closed();
+        self.ui.file_viewer_closed();
     }
 
     /// The window's report of the pages on screen: kept as the newest, and a drawing task starts
     /// unless one runs.
-    fn viewer_view_range(self: &Arc<Self>, first: usize, last: usize, px: u32) {
+    fn file_viewer_view_range(self: &Arc<Self>, first: usize, last: usize, px: u32) {
         let seq = {
             let mut d = self.drive.lock().unwrap();
             let Some(s) = d.viewer.as_mut() else {
@@ -456,12 +465,12 @@ impl Engine {
             s.seq
         };
         let e = self.clone();
-        tokio::spawn(async move { e.viewer_draw(seq).await });
+        tokio::spawn(async move { e.file_viewer_draw(seq).await });
     }
 
     /// Draws the pages the newest report wants, one at a time, until none is left; drops the
     /// bitmaps of pages far away on the way.
-    async fn viewer_draw(self: Arc<Self>, seq: u64) {
+    async fn file_viewer_draw(self: Arc<Self>, seq: u64) {
         loop {
             let (doc, px, dropped, next, wait) = {
                 let mut d = self.drive.lock().unwrap();
@@ -491,7 +500,7 @@ impl Engine {
                 (doc, px, plan.drop, next, wait)
             };
             for p in dropped {
-                self.ui.viewer_page(seq, p, None);
+                self.ui.file_viewer_page(seq, p, None);
             }
             let Some(page) = next else {
                 return;
@@ -528,12 +537,12 @@ impl Engine {
                 elapsed_ms = started.elapsed().as_millis() as u64,
                 "viewer: page drawn"
             );
-            self.ui.viewer_page(seq, page, pixels);
+            self.ui.file_viewer_page(seq, page, pixels);
         }
     }
 
     /// Saves the open file to the Downloads folder and says where it went.
-    async fn viewer_download(self: &Arc<Self>) {
+    async fn file_viewer_download(self: &Arc<Self>) {
         let open = {
             let d = self.drive.lock().unwrap();
             d.viewer.as_ref().map(|s| (s.seq, s.item.clone()))
@@ -547,11 +556,11 @@ impl Engine {
         }
         if self.drive_offline() {
             self.ui
-                .viewer_status(seq, "Demo mode: nothing is saved".into());
+                .file_viewer_status(seq, "Demo mode: nothing is saved".into());
             return;
         }
         self.ui
-            .viewer_status(seq, format!("Downloading {}…", item.name));
+            .file_viewer_status(seq, format!("Downloading {}…", item.name));
         let said = match self.save_to_downloads(&item).await {
             Ok(path) => format!("Saved to {}", path.display()),
             Err(err) => {
@@ -559,15 +568,15 @@ impl Engine {
                 "Couldn't download this file".to_owned()
             }
         };
-        if self.viewer_current(seq) {
-            self.ui.viewer_status(seq, said);
+        if self.file_viewer_current(seq) {
+            self.ui.file_viewer_status(seq, said);
         } else {
             self.ui.banner(said);
         }
     }
 
     /// Opens the file's web address, else the link it came from.
-    fn viewer_browser(&self) {
+    fn file_viewer_browser(&self) {
         let target = {
             let d = self.drive.lock().unwrap();
             d.viewer
@@ -583,14 +592,14 @@ impl Engine {
             drive_open_web_url(&link);
         } else {
             self.ui
-                .viewer_status(seq, "This file has no web address".into());
+                .file_viewer_status(seq, "This file has no web address".into());
         }
     }
 
     /// The viewer's state, for tests: the opening on screen, its pages with a bitmap, and the
     /// file's name.
     #[cfg(test)]
-    pub(crate) fn viewer_for_test(&self) -> Option<(u64, Vec<usize>, String)> {
+    pub(crate) fn file_viewer_for_test(&self) -> Option<(u64, Vec<usize>, String)> {
         let d = self.drive.lock().unwrap();
         d.viewer.as_ref().map(|s| {
             (

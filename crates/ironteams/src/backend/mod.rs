@@ -1281,7 +1281,7 @@ impl Engine {
             // Selection and view changes: no network, so they finish within the lane's first step.
             Cmd::Drive(c) if c.is_instant() => self.drive_instant(c),
             Cmd::Drive(c) => self.drive_cmd(c).await?,
-            Cmd::Viewer(c) => self.viewer_cmd(c).await,
+            Cmd::Viewer(c) => self.file_viewer_cmd(c).await,
             Cmd::Settings(c) => self.settings_cmd(c).await?,
             Cmd::Engage(c) => self.engage_cmd(c).await?,
             Cmd::Gif(c) => self.gif_cmd(c).await?,

@@ -217,7 +217,7 @@ impl Engine {
         match chip_open_plan(url, ext, files_prefs().open_office_in) {
             ChipOpen::Browser => drive_open_web_url(url),
             // A failure shows in the viewer, with a way to the browser.
-            ChipOpen::IronTeams => self.viewer_open_link(url, &chip_name(url)).await,
+            ChipOpen::IronTeams => self.file_viewer_open_link(url, &chip_name(url)).await,
             ChipOpen::Desktop => {
                 if let Err(err) = self.open_chip_desktop(url).await {
                     tracing::info!(%err, "file chip: no desktop open, using the browser");
