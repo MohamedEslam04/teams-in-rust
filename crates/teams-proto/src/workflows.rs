@@ -22,6 +22,9 @@ use crate::logsafe;
 use reqwest::Method;
 use serde_json::Value;
 
+mod create;
+pub use create::*;
+
 const API: &str = "https://api.flow.microsoft.com/providers/Microsoft.ProcessSimple";
 const VERSION: &str = "api-version=2016-11-01";
 
@@ -178,34 +181,34 @@ pub fn parse_environments(v: &Value) -> Vec<FlowEnvironment> {
 
 /// Flows from the list answer.
 pub fn parse_flows(v: &Value) -> Vec<Flow> {
-    values(v)
-        .iter()
-        .filter_map(|f| {
-            let p = &f["properties"];
-            let summary = &p["definitionSummary"];
-            let trigger = summary["triggers"]
-                .get(0)
-                .and_then(|t| str_of(t, "kind").or_else(|| str_of(t, "type")));
-            Some(Flow {
-                id: str_of(f, "name")?,
-                display_name: str_of(p, "displayName").unwrap_or_default(),
-                state: str_of(p, "state").unwrap_or_default(),
-                created_ms: ms_of(p, "createdTime"),
-                modified_ms: ms_of(p, "lastModifiedTime"),
-                trigger,
-                action_count: summary["actions"].as_array().map_or(0, Vec::len),
-                targets: {
-                    let mut t = Vec::new();
-                    collect_targets(&p["definition"], &mut t);
-                    t
-                },
-                aliases: [str_of(f, "id"), str_of(p, "workflowEntityId")]
-                    .into_iter()
-                    .flatten()
-                    .collect(),
-            })
-        })
-        .collect()
+    values(v).iter().filter_map(flow_from).collect()
+}
+
+/// One flow from its answer (a list entry, or the answer of a create or a get).
+pub fn flow_from(f: &Value) -> Option<Flow> {
+    let p = &f["properties"];
+    let summary = &p["definitionSummary"];
+    let trigger = summary["triggers"]
+        .get(0)
+        .and_then(|t| str_of(t, "kind").or_else(|| str_of(t, "type")));
+    Some(Flow {
+        id: str_of(f, "name")?,
+        display_name: str_of(p, "displayName").unwrap_or_default(),
+        state: str_of(p, "state").unwrap_or_default(),
+        created_ms: ms_of(p, "createdTime"),
+        modified_ms: ms_of(p, "lastModifiedTime"),
+        trigger,
+        action_count: summary["actions"].as_array().map_or(0, Vec::len),
+        targets: {
+            let mut t = Vec::new();
+            collect_targets(&p["definition"], &mut t);
+            t
+        },
+        aliases: [str_of(f, "id"), str_of(p, "workflowEntityId")]
+            .into_iter()
+            .flatten()
+            .collect(),
+    })
 }
 
 /// Runs from the run-history answer.
@@ -273,8 +276,10 @@ pub fn delete_request(env: &str, flow: &str) -> Write {
     flow_call(Method::DELETE, env, flow, &[], None)
 }
 
-/// Renames a flow: `PATCH …/flows/{flow}` with `{"properties": {"displayName": …}}` (the
-/// Workflows app's updateFlow). UNVERIFIED from this client id.
+/// Renames a flow: `PATCH …/flows/{flow}` with `{"properties": {"displayName": …}}`.
+///
+/// Deprecated in favour of [`Client::rename_flow`]: the service answers this body with HTTP 500
+/// (`ArgumentNullException`, verified live 2026-12-05); a rename must send the whole flow.
 pub fn rename_request(env: &str, flow: &str, name: &str) -> Write {
     flow_call(
         Method::PATCH,
