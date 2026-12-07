@@ -321,12 +321,15 @@ pub fn batches(items: Vec<(i64, String)>) -> Vec<Batch> {
 }
 
 fn meta(key: &str, title: &str, kind: WatchKind, count: usize) -> BTreeMap<String, String> {
-    BTreeMap::from([
+    let meta = BTreeMap::from([
         ("chat_id".to_string(), key.to_string()),
         ("chat_title".to_string(), title.to_string()),
         ("kind".to_string(), kind.name().to_string()),
         ("count".to_string(), count.to_string()),
-    ])
+    ]);
+    // Claude Code drops any other key silently.
+    debug_assert!(meta.keys().all(|k| meta_key_ok(k)));
+    meta
 }
 
 /// The event of one batch: [`DATA_LINE`], `New in <title> (<kind>):`, one line per message, then
