@@ -42,7 +42,8 @@ export struct ChatRow {
 // Adaptive Card rows (plan 8.8). `kind`: text | fact | columns | image | actions | banner | text-input | choice | toggle.
 // `band`: "" | emphasis | good | attention | warning | accent. `tone`: default | dark | light |
 // accent | good | warning | attention.
-export struct CardCell { text: styled-text, plain: string, stretch: float, size: length, bold: bool, tone: string, img: image, has-img: bool }
+// `img-dark`: the image's copy for a dark theme, when the card gives one; `img-size`: its size.
+export struct CardCell { text: styled-text, plain: string, stretch: float, size: length, bold: bool, tone: string, img: image, has-img: bool, img-dark: image, has-img-dark: bool, img-size: length }
 // `act`: the button goes to the bot that sent the card (Action.Submit, Action.Execute).
 export struct CardButton { title: string, url: string, act: bool }
 // One choice of a choice set or toggle, and whether it is chosen.

@@ -10,6 +10,12 @@
 //! `Input.Toggle`) become input rows. `Action.Submit` and `Action.Execute` buttons carry their
 //! action (`Button::action`); [`crate::card_invoke`] turns it into the bot invoke. `Action.OpenUrl`
 //! opens the browser; the other actions are disabled buttons.
+//!
+//! Responsive cards (Linear's issue cards, for one) are drawn at the `standard` width: an element
+//! whose `targetWidth` does not take it is left out (they come in a wide and a narrow copy), and a
+//! container laid out by a `Layout.AreaGrid` that takes it becomes one column-set row per grid row.
+//! A container's `selectAction` that opens a link makes its text a link to it. An image's `width`
+//! or `height` in px sizes it in a column, and `themedUrls` gives its dark theme copy.
 
 use base64::Engine;
 use serde_json::Value;
@@ -177,6 +183,10 @@ pub struct Cell {
     pub bold: bool,
     pub tone: Tone,
     pub image: Option<String>,
+    /// The image's copy for a dark theme (`themedUrls`), when it has one.
+    pub image_dark: Option<String>,
+    /// The image's size in px (`width` or `height`), `0` when the card gives none.
+    pub image_px: u8,
 }
 
 /// An action button. `url` is `None` for actions ironteams cannot run; `action` holds the card's
@@ -204,6 +214,8 @@ pub struct Row {
     pub cells: Vec<Cell>,
     pub buttons: Vec<Button>,
     pub image: String,
+    /// The image's copy for a dark theme (`themedUrls`), or empty.
+    pub image_dark: String,
     /// Set on an [`Kind::Input`] row.
     pub input: Option<Input>,
 }
@@ -222,6 +234,7 @@ impl Row {
             cells: Vec::new(),
             buttons: Vec::new(),
             image: String::new(),
+            image_dark: String::new(),
             input: None,
         }
     }
@@ -232,7 +245,69 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 }
 
 fn visible(v: &Value) -> bool {
-    v.get("isVisible").and_then(Value::as_bool) != Some(false)
+    v.get("isVisible").and_then(Value::as_bool) != Some(false) && fits_width(s(v, "targetWidth"))
+}
+
+/// The width class a card is drawn at (`veryNarrow` 0, `narrow` 1, `standard` 2, `wide` 3).
+const DRAWN_WIDTH: u8 = 2;
+
+fn width_rank(name: &str) -> Option<u8> {
+    Some(match name.trim().to_ascii_lowercase().as_str() {
+        "verynarrow" => 0,
+        "narrow" => 1,
+        "standard" => 2,
+        "wide" => 3,
+        _ => return None,
+    })
+}
+
+/// Whether a `targetWidth` (`wide`, `atLeast:standard`, `atMost:narrow`, any case; empty: any
+/// width) takes the width the card is drawn at. One that cannot be read takes it.
+fn fits_width(target: &str) -> bool {
+    let t = target.trim().to_ascii_lowercase();
+    if t.is_empty() {
+        return true;
+    }
+    if let Some(w) = t.strip_prefix("atleast:") {
+        width_rank(w).is_none_or(|r| DRAWN_WIDTH >= r)
+    } else if let Some(w) = t.strip_prefix("atmost:") {
+        width_rank(w).is_none_or(|r| DRAWN_WIDTH <= r)
+    } else {
+        width_rank(&t).is_none_or(|r| DRAWN_WIDTH == r)
+    }
+}
+
+/// The URL of an image for a dark theme (`themedUrls`), when it has one.
+fn dark_url(img: &Value) -> Option<String> {
+    img.get("themedUrls")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|t| s(t, "theme").eq_ignore_ascii_case("dark"))
+        .map(|t| s(t, "url"))
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+        .map(str::to_string)
+}
+
+/// An image's explicit size in px (`width`, else `height`, as `"16px"`), `0` when none.
+fn image_px(img: &Value) -> u8 {
+    ["width", "height"]
+        .iter()
+        .find_map(|k| {
+            s(img, k)
+                .strip_suffix("px")
+                .and_then(|n| n.trim().parse::<f32>().ok())
+        })
+        .map_or(0, |n| n.clamp(1.0, 255.0) as u8)
+}
+
+/// The link a `selectAction` opens, when it opens one.
+fn select_url(v: &Value) -> Option<String> {
+    let a = v.get("selectAction")?;
+    (s(a, "type") == "Action.OpenUrl")
+        .then(|| s(a, "url"))
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+        .map(str::to_string)
 }
 
 fn size_px(v: &Value) -> u8 {
@@ -342,12 +417,12 @@ fn actions_row(actions: &Value, band: Band) -> Option<Row> {
 /// The text and first image of the items of a column.
 fn cell_of(col: &Value) -> Cell {
     let mut texts: Vec<String> = Vec::new();
-    let mut image = None;
+    let mut image: Option<&Value> = None;
     let (mut size, mut bold, mut tone) = (14, false, Tone::Default);
-    fn collect(
-        items: &Value,
+    fn collect<'a>(
+        items: &'a Value,
         texts: &mut Vec<String>,
-        image: &mut Option<String>,
+        image: &mut Option<&'a Value>,
         style: &mut (u8, bool, Tone),
     ) {
         for it in items
@@ -365,7 +440,21 @@ fn cell_of(col: &Value) -> Cell {
                 }
                 "RichTextBlock" => texts.push(rich_text(it)),
                 "Image" => {
-                    image.get_or_insert_with(|| s(it, "url").to_string());
+                    image.get_or_insert(it);
+                }
+                // A column set inside a column (an icon and its text): its columns' items.
+                "ColumnSet" => {
+                    for col in it
+                        .get("columns")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter(|c| visible(c))
+                    {
+                        if let Some(inner) = col.get("items") {
+                            collect(inner, texts, image, style);
+                        }
+                    }
                 }
                 "FactSet" => {
                     for f in it
@@ -406,7 +495,9 @@ fn cell_of(col: &Value) -> Cell {
         size,
         bold,
         tone,
-        image,
+        image: image.map(|i| s(i, "url").to_string()),
+        image_dark: image.and_then(dark_url),
+        image_px: image.map_or(0, image_px),
     }
 }
 
@@ -513,6 +604,7 @@ fn walk(items: &Value, band: Band, out: &mut Vec<Row>) {
                 if url.starts_with("https://") || url.starts_with("http://") {
                     let mut r = Row::new(Kind::Image, band);
                     r.image = url.to_string();
+                    r.image_dark = dark_url(it).unwrap_or_default();
                     r.text = s(it, "altText").to_string();
                     out.push(r);
                 }
@@ -535,8 +627,19 @@ fn walk(items: &Value, band: Band, out: &mut Vec<Row>) {
             }
             "Container" => {
                 let inner = band_of(s(it, "style")).unwrap_or(band);
-                if let Some(items) = it.get("items") {
+                let first = out.len();
+                if let Some(grid) = area_grid(it) {
+                    grid_rows(it, grid, inner, out);
+                } else if let Some(items) = it.get("items") {
                     walk(items, inner, out);
+                }
+                // A container that opens a link when clicked: its text is that link.
+                if let Some(url) = select_url(it) {
+                    for r in &mut out[first..] {
+                        if r.kind == Kind::Text && !r.text.is_empty() && !r.text.contains('[') {
+                            r.text = format!("[{}]({url})", r.text.replace(']', ""));
+                        }
+                    }
                 }
             }
             "ActionSet" => {
@@ -547,6 +650,75 @@ fn walk(items: &Value, band: Band, out: &mut Vec<Row>) {
             t if t.starts_with("Input.") => out.extend(input_row(it, band)),
             _ => {}
         }
+    }
+}
+
+/// The first `Layout.AreaGrid` of a container's `layouts` that takes the drawn width.
+fn area_grid(container: &Value) -> Option<&Value> {
+    container
+        .get("layouts")
+        .and_then(Value::as_array)?
+        .iter()
+        .filter(|l| fits_width(s(l, "targetWidth")))
+        .find(|l| s(l, "type") == "Layout.AreaGrid")
+}
+
+/// A container laid out by an area grid: one column-set row per grid row, each item a cell in its
+/// area's column (in column order); items in no known area follow as they are.
+fn grid_rows(container: &Value, grid: &Value, band: Band, out: &mut Vec<Row>) {
+    let widths: Vec<Value> = grid
+        .get("columns")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    // name -> (row, column), both from 1.
+    let place = |name: &str| -> Option<(u64, u64)> {
+        grid.get("areas")
+            .and_then(Value::as_array)?
+            .iter()
+            .find(|a| s(a, "name") == name)
+            .map(|a| {
+                let n = |k: &str| a.get(k).and_then(Value::as_u64).unwrap_or(1).max(1);
+                (n("row"), n("column"))
+            })
+    };
+    let mut placed: Vec<(u64, u64, &Value)> = Vec::new();
+    let mut rest: Vec<Value> = Vec::new();
+    for it in container
+        .get("items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|i| visible(i))
+    {
+        match place(s(it, "grid.area")) {
+            Some((row, col)) => placed.push((row, col, it)),
+            None => rest.push(it.clone()),
+        }
+    }
+    placed.sort_by_key(|(row, col, _)| (*row, *col));
+    let mut rows: Vec<u64> = placed.iter().map(|(row, _, _)| *row).collect();
+    rows.dedup();
+    for row in rows {
+        let cells: Vec<Cell> = placed
+            .iter()
+            .filter(|(r, _, _)| *r == row)
+            .map(|(_, col, it)| {
+                let width = widths
+                    .get((*col - 1) as usize)
+                    .cloned()
+                    .unwrap_or_else(|| Value::String("stretch".into()));
+                cell_of(&serde_json::json!({"items": [it], "width": width}))
+            })
+            .collect();
+        if !cells.is_empty() {
+            let mut r = Row::new(Kind::Columns, band);
+            r.cells = cells;
+            out.push(r);
+        }
+    }
+    if !rest.is_empty() {
+        walk(&Value::Array(rest), band, out);
     }
 }
 
@@ -920,5 +1092,109 @@ mod tests {
         assert_eq!(toggle.picked("false", 0), "yes");
         assert_eq!(toggle.selected("yes"), [true]);
         assert_eq!(toggle.picked("yes", 0), "false");
+    }
+
+    /// The shape of a Linear issue card (made up content): a wide and a narrow copy of the title,
+    /// a title that opens the issue, status, assignee and priority in an area grid, 16 px icons
+    /// with a dark theme copy.
+    fn issue_card() -> Value {
+        let icon = |name: &str| {
+            json!({"type": "Image", "url": format!("https://example.com/{name}.png"), "width": "16px", "height": "16px",
+                "themedUrls": [{"url": format!("https://example.com/{name}.png")}, {"theme": "Dark", "url": format!("https://example.com/{name}-dark.png")}]})
+        };
+        let labelled = |area: &str, label: &str, icon: Value, value: &str| {
+            json!({"type": "Container", "grid.area": area, "items": [
+                {"type": "TextBlock", "text": label, "size": "small"},
+                {"type": "ColumnSet", "columns": [
+                    {"type": "Column", "width": "auto", "items": [icon]},
+                    {"type": "Column", "width": "4px", "items": []},
+                    {"type": "Column", "width": "stretch", "items": [{"type": "TextBlock", "text": value, "isSubtle": true}]}
+                ]}
+            ]})
+        };
+        json!({
+            "type": "AdaptiveCard",
+            "body": [
+                {"type": "TextBlock", "text": "Created ABC-1", "wrap": true},
+                {"type": "Container", "targetWidth": "atLeast:Standard",
+                    "selectAction": {"type": "Action.OpenUrl", "url": "https://example.com/issue/ABC-1"},
+                    "items": [{"type": "TextBlock", "text": "ABC-1 Fix the login page", "color": "accent", "maxLines": 1}]},
+                {"type": "Container", "targetWidth": "atMost:Narrow",
+                    "selectAction": {"type": "Action.OpenUrl", "url": "https://example.com/issue/ABC-1"},
+                    "items": [{"type": "TextBlock", "text": "ABC-1 Fix the login page (narrow)", "color": "accent"}]},
+                {"type": "Container", "targetWidth": "atLeast:Standard",
+                    "layouts": [
+                        {"type": "Layout.AreaGrid", "targetWidth": "atMost:Narrow", "columns": [100], "areas": [{"name": "status"}]},
+                        {"type": "Layout.AreaGrid", "columns": ["120px", "120px", "120px"], "areas": [
+                            {"name": "priority", "column": 3}, {"name": "status", "column": 1}, {"name": "assignee", "column": 2}
+                        ]}
+                    ],
+                    "items": [
+                        labelled("status", "Status", icon("todo"), "Todo"),
+                        labelled("assignee", "Assignee", icon("avatar"), "Sam"),
+                        labelled("priority", "Priority", icon("high"), "High"),
+                        {"type": "TextBlock", "text": "outside the grid"}
+                    ]},
+                {"type": "Container", "targetWidth": "atMost:Narrow", "items": [{"type": "TextBlock", "text": "narrow facts"}]}
+            ],
+            "actions": [{"type": "Action.OpenUrl", "title": "Open issue", "url": "https://example.com/issue/ABC-1"}]
+        })
+    }
+
+    #[test]
+    fn a_responsive_issue_card_is_drawn_once_at_the_standard_width() {
+        let rows = rows_for_attachments(&adaptive(issue_card()), "");
+        let texts: Vec<&str> = rows.iter().map(|r| r.text.as_str()).collect();
+        // The narrow copies are left out; the title opens the issue.
+        assert_eq!(
+            texts
+                .iter()
+                .filter(|t| t.contains("Fix the login page"))
+                .count(),
+            1,
+            "{texts:?}"
+        );
+        assert!(
+            texts.contains(&"[ABC-1 Fix the login page](https://example.com/issue/ABC-1)"),
+            "{texts:?}"
+        );
+        assert!(!texts.iter().any(|t| t.contains("narrow")), "{texts:?}");
+        // The grid is one row of three cells, in column order, each its label, value and icon.
+        let grid: Vec<&Row> = rows.iter().filter(|r| r.kind == Kind::Columns).collect();
+        assert_eq!(grid.len(), 1, "{rows:?}");
+        let cells = &grid[0].cells;
+        assert_eq!(cells.len(), 3);
+        assert_eq!(cells[0].text, "Status\n\nTodo");
+        assert_eq!(cells[1].text, "Assignee\n\nSam");
+        assert_eq!(cells[2].text, "Priority\n\nHigh");
+        assert_eq!(
+            cells[0].image.as_deref(),
+            Some("https://example.com/todo.png")
+        );
+        assert_eq!(
+            cells[0].image_dark.as_deref(),
+            Some("https://example.com/todo-dark.png")
+        );
+        assert_eq!(cells[0].image_px, 16);
+        assert_eq!(cells[0].stretch, 0.0, "120px is a fixed width");
+        // What the grid does not place follows it.
+        assert!(texts.contains(&"outside the grid"));
+        assert!(rows.iter().any(|r| r.kind == Kind::Actions));
+    }
+
+    #[test]
+    fn target_widths_are_read_as_the_card_schema_says() {
+        for (t, shown) in [
+            ("", true),
+            ("standard", true),
+            ("Wide", false),
+            ("atLeast:narrow", true),
+            ("atLeast:Wide", false),
+            ("atMost:Standard", true),
+            ("atMost:veryNarrow", false),
+            ("something new", true),
+        ] {
+            assert_eq!(fits_width(t), shown, "{t}");
+        }
     }
 }
