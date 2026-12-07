@@ -77,6 +77,27 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     only soft-deleted, so Undo brings it back for everyone; showing a hidden chat again also clears
     the history time that hiding wrote);
     editing a message changes only your own text and keeps its forwarded or quoted part
+  - the @mention picker (0.2.15): typing `@` shows at once the people IronTeams already knows, with no
+    network wait; the directory's answers join them, and a "Searching for people…" row shows meanwhile.
+    Answers are kept for 3 minutes and reused for a longer query. It offers only the current members of
+    the chat, meeting or channel (a channel uses its roster, read again every 60 seconds), and the apps
+    installed in the team or chat, marked "App". When two people share a name, the email shows under
+    each. Not yet confirmed live.
+  - selection in the message box and in the edit box (0.2.15): a mouse drag selects text (before, it
+    scrolled the box); Shift+arrows, Shift+Home and Shift+End, and Ctrl+Shift+Home and Ctrl+Shift+End
+    extend the selection across lines, in left-to-right and right-to-left lines alike; Ctrl+arrows and
+    Ctrl+Backspace and Delete cross line breaks; Shift+click in another line selects up to the click.
+    A selection over several lines can be copied, cut, pasted over, deleted or typed over. A mouse
+    drag cannot select across lines yet (Shift+click covers that). Not yet confirmed live.
+  - voice messages and dictation during a call (0.2.15): both used to be refused while you were in a
+    call. Your call is now muted while you record or dictate and unmuted when it ends, only if
+    IronTeams muted it and you did not change the mute yourself; a note says so. Not yet confirmed live.
+  - Seen (0.2.15): the Seen mark under your message appears as soon as the other person reads the
+    chat, from the live read notice Teams sends (before, it waited for the 20-second check, and for
+    nothing while the window was hidden). Not yet confirmed live.
+  - lines Teams adds to a conversation (0.2.15) say what happened instead of "The settings were
+    changed.": a channel added or renamed shows its name, a renamed chat or team its new name, and a
+    message pinned or unpinned and an app added say so. Not yet confirmed live.
   - new chats and group management (rename, add people with Teams' history choice - none, the past N days or all -, remove people, leave, a group photo; each change shows at once and goes back with a banner if Teams refuses; the participants list shows presence dots), profile cards, read receipts (the composer's switch also sets your account's setting; in a group, every older message
     of yours that someone read shows an eye mark with the reader count, and a click lists the
     readers), pinned-message banner, and Notify when available for the person of a 1:1 chat; apps
@@ -158,7 +179,11 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     buttons that go back to the bot (a poll's Vote, an approval's Approve and Reject), and the
     composer's apps: message extension search, action commands (their page, or their card form,
     opens in the web host or in the picker; a previewed message is sent through its app) and
-    sending the resulting cards. Not tried against a live bot yet
+    sending the resulting cards. Not tried against a live bot yet. Responsive cards such as Linear's
+    issue cards (0.2.15) are drawn once, at the standard width, instead of in their wide and narrow
+    versions together; a status, assignee and priority grid shows as one row of columns, a title
+    that carries an action is a link, and icons keep their own size and switch to their dark
+    version in the dark theme. Not yet confirmed live
   - Arabic, English and mixed-direction text, each line of a message in its own direction, kept in
     the sent message so Teams shows it the same way; in the composer, the arrow keys move visually
     in an Arabic line, Home and End go to the start and end of the line and Ctrl+Home and Ctrl+End
@@ -185,7 +210,25 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   attendee mic and camera, meeting chat, reactions and recording on start (ported from the
   rusty-teams protocol notes; not yet tried live in IronTeams, the browser page is the fallback).
 - **OneDrive:** browse, For you, Shared, People, Media and Meetings views, create and upload,
-  share dialog, recycle bin and a native PDF and Office preview.
+  share dialog, recycle bin and the file viewer below.
+- **File viewer (0.2.15):** one viewer for the whole app, opened on top of the current view so the
+  chat stays where it was; a file chip in a chat opens in it too, for every type it can show. It has
+  zoom, Save to Downloads, Open in browser and Close (Esc); "Opening…" shows as soon as you click,
+  and an error shows inside the viewer with a button that opens the file in the browser.
+  - PDF, Word and PowerPoint (Word and PowerPoint through Graph's PDF conversion): all pages in one
+    scrolling column, with a page indicator. Only the pages on screen and one on each side are drawn,
+    and at most 8 drawn pages stay in memory. Zoom with the buttons, Ctrl+wheel, or Ctrl+=, Ctrl+-
+    and Ctrl+0.
+  - Spreadsheets (xlsx, xls, ods and others), CSV and TSV: a grid with a tab per sheet, column
+    letters and row numbers; rows are built as they scroll into view. A note says when the file was
+    cut at 5,000 rows or 200 columns.
+  - JSON pretty-printed with its key order kept; text and code in a monospace font (UTF-16 files
+    are decoded); Markdown rendered; pictures.
+  - Settings › Files › Open files in (Browser, Desktop app or IronTeams viewer) covers all of these
+    types. The OneDrive page's old preview dialog is gone.
+  - Files are cached on disk, at most 300 MB, with the app's media cache. The file's version is part
+    of the key, so a changed file is fetched again, and opening a file you already opened downloads
+    nothing. Not yet confirmed live.
 - **Apps:** the app bar, the Store, Planner and To Do, Workflows (a channel's Workflows menu shows that channel's
   workflows; copy a webhook workflow's link, rename or delete a workflow), OneNote and Lists (read-only),
   a Viva Engage community feed (post, reply and like; the writes are unverified live), and app tabs in a web host window that only gets
@@ -287,6 +330,12 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     voicemail." (the voicemail accepts under the callee's own address, so it is told apart by its
     endpoint type). In a meeting, a participant who is in another call or meeting shows "On hold";
     the roster field this reads is not confirmed against Teams.
+  - 1:1 calls from native Teams desktop users and a VPN (0.2.15): with a VPN such as Cloudflare WARP
+    on, the call opened and closed at once, because the answer carried seven relay candidates (one
+    per network interface) with the same foundation and priority, which the standard forbids, and the
+    caller refused it with "406/4122 FinalAnswerError". The answer now carries one relay candidate
+    per transport, in offers, answers and re-offers; a log line counts the candidate kinds, with no
+    addresses. Not yet confirmed live: it needs a call from the same caller with the VPN on.
   - 1:1 calls: Opus first, then G.711 (PCMU and PCMA) and telephone events, so voicemail and
     phone-style endpoints, which do not take Opus, are offered a codec they know; a call from a native Teams desktop client is answered
     correctly, its answer in the caller's own SDP version (such calls had dropped a second after
@@ -348,7 +397,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   Reset theme in the command palette (Ctrl+Shift+P) or `--reset-theme`; a theme for
   each account (Accounts page) and one for calls and meetings (Appearance page); app language with
   Arabic for the main screens; date and time format and time zone; notifications; devices;
-  privacy; files and links (open Office files in the browser, the desktop app or IronTeams);
+  privacy; files and links (open files in the browser, the desktop app or the IronTeams viewer);
   app permissions; accounts; storage (the active account's media and the total over all accounts,
   with Clear media for the active account only); accessibility; updates (always on).
 - **Make it yours:**
@@ -444,7 +493,8 @@ your own ElevenLabs key. The designs are in
   level and the text so far. Arabic, English and mixed speech; at most 5 minutes; no audio is saved.
   With ElevenLabs chosen, dictation only records while you speak; at the stop the recording is sent
   to ElevenLabs once (the panel shows the upload), and Whisper takes over with the reason shown if
-  ElevenLabs fails.
+  ElevenLabs fails. Dictation works during a call (0.2.15): the call is muted while you dictate
+  and unmuted after, only if IronTeams muted it. Not yet confirmed live.
 - **Problem report.** The report has a `speech.txt` with the installed files, the speed test and
   counts, and no transcript text.
 
@@ -666,7 +716,7 @@ cargo run -p ironteams-cli -- login | chats | teams | read <id> | send <id> <tex
 | `crates/apps` | App bar, installed apps, the Store, bots and message extensions |
 | `crates/calling` | Native calling: signalling, push, WebRTC media, audio |
 | `crates/webhost` | Chromium `--app` window over CDP with a TeamsJS host shim |
-| `crates/preview` | PDF pages to images, Office files to PDF |
+| `crates/preview` | PDF pages to images, Office files to PDF, spreadsheets and CSV to grids, JSON and text |
 | `crates/tray` | Tray icon, unread badge, autostart |
 | `crates/appearance` | Theme, accent, density, font scale and accessibility preferences |
 | `crates/devices` | Audio devices and cameras for settings |
@@ -678,6 +728,10 @@ cargo run -p ironteams-cli -- login | chats | teams | read <id> | send <id> <tex
 [`docs/mcp.md`](docs/mcp.md) explains `ironteams --mcp-serve`, an MCP server that lets Claude Code or Claude
 Desktop read the chats you share with it and draft replies you approve. Every conversation starts blocked.
 It is not in release builds yet (`--features mcp`).
+The same server can follow chats and channels live: `watch_conversation`, `unwatch_conversation` and
+`list_watches` push new messages into a Claude Code session through channels, which needs Claude Code
+started with `claude --dangerously-load-development-channels server:ironteams`. Not yet confirmed live
+with a real Claude Code session.
 The ADRs in [`docs/adr/`](docs/adr/) explain the toolkit, the web host and the composer choices.
 
 Parallel builds on a small machine: run cargo through `flock /tmp/ironteams-build.lock cargo …` so only one
