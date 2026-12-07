@@ -1,12 +1,13 @@
 use super::*;
 
-/// Where Office files open (X1.6).
+/// Where files open (X1.6): the files IronTeams's viewer can show, and Word, Excel and
+/// PowerPoint files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OpenFilesIn {
     Browser,
     Desktop,
-    /// IronTeams's own preview: how Office files opened before there was a choice. Saved as
+    /// IronTeams's own viewer: how Office files opened before there was a choice. Saved as
     /// `kelma` before the rename, still read.
     #[default]
     #[serde(alias = "kelma")]
@@ -37,10 +38,12 @@ impl OpenFilesIn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FilesPrefs {
+    /// "Open files in" (the name is from when it only covered Office files; kept so saved
+    /// choices still read).
     pub open_office_in: OpenFilesIn,
 }
 
-/// The saved "open Office files in" choice, read from `files.json` in the config dir. The file is
+/// The saved "Open files in" choice, read from `files.json` in the config dir. The file is
 /// tiny, so the open path reads it each time instead of keeping a copy that could go stale.
 pub fn files_prefs() -> FilesPrefs {
     session::Paths::new()

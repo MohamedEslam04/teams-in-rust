@@ -3751,8 +3751,8 @@ msgstr "يمنع الآخرين من سماع صدى أصواتهم لما تس�
 msgid "Also list the raw sound card entries."
 msgstr "يعرض أيضًا مدخلات بطاقة الصوت الخام."
 
-msgid "Open Word, Excel and PowerPoint files in"
-msgstr "فتح ملفات Word وExcel وPowerPoint في"
+msgid "Open files in"
+msgstr "فتح الملفات في"
 
 msgid "Browser"
 msgstr "المتصفح"
@@ -7328,3 +7328,33 @@ msgstr "إعادة تسمية مهمة سير العمل"
 
 msgid "Delete flow"
 msgstr "حذف مهمة سير العمل"
+
+msgid "IronTeams viewer"
+msgstr "عارض IronTeams"
+
+msgid "Opening {}…"
+msgstr "جارٍ فتح {}…"
+
+msgid "Opening the file…"
+msgstr "جارٍ فتح الملف…"
+
+msgid "Save to Downloads"
+msgstr "حفظ في التنزيلات"
+
+msgid "Close viewer"
+msgstr "إغلاق العارض"
+
+msgid "Fit width"
+msgstr "ملاءمة العرض"
+
+msgid "Fit"
+msgstr "ملاءمة"
+
+msgid "Zoom {}%"
+msgstr "التكبير {}%"
+
+msgid "Page {}"
+msgstr "الصفحة {}"
+
+msgid "Open in the browser"
+msgstr "فتح في المتصفح"

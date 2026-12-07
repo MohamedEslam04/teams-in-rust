@@ -316,8 +316,8 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ),
     (
         "files",
-        "Open Word, Excel and PowerPoint files in",
-        "office documents desktop browser",
+        "Open files in",
+        "office word excel powerpoint pdf pictures documents preview viewer desktop browser",
     ),
     ("files", "Links", "browser url"),
     (
