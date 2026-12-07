@@ -218,10 +218,17 @@ fn refresh_due(expires_at: SystemTime, now: SystemTime) -> bool {
 
 /// True when `url` is an https URL on the host of `aud`. Loki also runs per region, as
 /// `nam.loki.delve.office.com`, and takes the same token. App tokens are for the app, not for
-/// IronTeams's own requests, so an app audience owns nothing.
+/// IronTeams's own requests, so an app audience owns nothing, except the Power Platform
+/// resources (`Audience::power_platform`), which own the environment hosts of the connectivity
+/// API.
 fn audience_owns(aud: &Audience, url: &Url) -> bool {
-    if matches!(aud, Audience::App(_)) {
-        return false;
+    if let Audience::App(resource) = aud {
+        return crate::broker::POWER_PLATFORM_RESOURCES.contains(&resource.as_str())
+            && url.scheme() == "https"
+            && url.host_str().is_some_and(|h| {
+                h.to_ascii_lowercase()
+                    .ends_with(".environment.api.powerplatform.com")
+            });
     }
     // The provisioning token is minted for `templates.teams.microsoft.com` but sent to the
     // `/fabric/` path of the main Teams host.
@@ -1663,6 +1670,25 @@ mod tests {
             &Audience::Spaces,
             &u("http://teams.microsoft.com/api/mt/emea/beta/meetings/v1/options/t")
         ));
+    }
+
+    #[test]
+    fn the_power_platform_tokens_go_to_the_environment_hosts_only() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        let host =
+            "https://default0123.45.environment.api.powerplatform.com/connectivity/connections";
+        for aud in Audience::power_platform() {
+            assert!(audience_owns(&aud, &u(host)));
+            assert!(!audience_owns(&aud, &u(&host.replace("https", "http"))));
+            assert!(!audience_owns(
+                &aud,
+                &u("https://environment.api.powerplatform.com.evil.com/x")
+            ));
+            assert!(!audience_owns(&aud, &u("https://api.flow.microsoft.com/x")));
+        }
+        // Any other app resource still owns nothing.
+        let other = Audience::app("https://other.example.com/app").unwrap();
+        assert!(!audience_owns(&other, &u(host)));
     }
 
     #[test]

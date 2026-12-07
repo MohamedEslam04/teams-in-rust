@@ -9,6 +9,15 @@
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
+/// The resources whose tokens the Power Platform connectivity API takes, in the order to try
+/// (see `Audience::power_platform`): `service.powerapps.com` with and without its trailing slash,
+/// then the Power Platform API. Not valid for [`Audience::app`], which refuses a trailing slash.
+pub const POWER_PLATFORM_RESOURCES: [&str; 3] = [
+    "https://service.powerapps.com/",
+    "https://service.powerapps.com",
+    "https://api.powerplatform.com",
+];
+
 /// A resource (audience) that tokens can be minted for.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Audience {

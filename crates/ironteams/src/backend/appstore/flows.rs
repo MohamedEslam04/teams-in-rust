@@ -1,18 +1,26 @@
-//! Workflows (Power Automate): your flows and a flow's run history, with Run (a manual flow),
-//! Turn on or off, Rename, Delete and Copy webhook link (a webhook flow), and the list narrowed to
-//! one channel's flows (channel header › More › Workflows). The write requests are UNVERIFIED
-//! against a real account (see `teams_proto::workflows`), so a refusal is shown as it came.
+//! Workflows (Power Automate), laid out like Teams web's channel › Workflows dialog: "Your
+//! workflows" with the filter tabs (Available in this channel / Workflows, when it was opened from
+//! a channel: channel header › More › Workflows), one row per flow with a `…` menu (Edit and
+//! Manage open Power Automate in the browser; Run for a manual flow, Copy webhook link for a
+//! webhook flow, Turn off or on, Details, Delete), and a flow's Details page (the name with an
+//! inline Rename, the status, how it starts, its run history). The write requests are UNVERIFIED
+//! against a real account (see `teams_proto::workflows`); a refusal is shown in plain words and
+//! the raw answer goes to the log.
 //!
 //! A webhook link is a secret (its `sig` is the whole protection): it goes from the answer to the
 //! clipboard and nowhere else. It is never put in a banner, a dialog, the log or the state.
+//!
+//! "Create a workflow" (the template cards and the create form) is in `create`.
+
+mod create;
 
 use super::form::{self, Pending};
-use super::view::{FlowsData, Row, day, duration, moment};
+use super::view::{FlowRow, FlowsData, Nav, Row, day, duration, moment};
 use crate::backend::Engine;
 use std::sync::Arc;
 use teams_proto::workflows::{
     Flow, FlowEnvironment, FlowRun, channel_flow_ids, delete_request, flow_key, flow_name,
-    rename_request, run_request, start_request, stop_request,
+    run_request, start_request, stop_request,
 };
 
 /// The channel the list was opened from.
@@ -22,6 +30,8 @@ struct Scope {
     channel: String,
     /// `Team › Channel`.
     name: String,
+    team_name: String,
+    channel_name: String,
     /// The flows that post to the channel, by [`flow_key`] (the scoped answer may name a flow
     /// in another form than the plain list). `None` until asked, or when it cannot be told
     /// (then every flow is listed, with a note).
@@ -48,7 +58,34 @@ pub struct Flows {
     /// What the last action came to, shown on the screen for a few seconds (the banner of the
     /// chat views is not on the app screens).
     notice: String,
+    /// The Details page of `selected` is open; otherwise the list is.
+    details: bool,
+    /// The flow whose `…` menu is open.
+    menu: Option<String>,
+    /// The name of the open flow is in an edit box on its Details page.
+    renaming: bool,
+    /// Why the typed name cannot be saved, shown under the box; empty when it can.
+    rename_error: String,
+    /// "Create a workflow": the templates and the create form.
+    create: create::Create,
+    /// The flow just created: its Details page says the webhook is ready, until it is left.
+    created: Option<String>,
+    /// The flow just created, kept in the list until the service lists it (a new flow can take a
+    /// moment to show up there), with the channel it posts to.
+    fresh: Option<(Flow, String, String)>,
 }
+
+/// Power Automate in the browser: Edit and Manage open a flow there.
+const PORTAL: &str = "https://make.powerautomate.com/environments";
+
+/// A flow in Power Automate: its designer (`manage` false) or its own page there.
+fn portal_link(env: &str, id: &str, manage: bool) -> String {
+    let page = if manage { "details" } else { "edit" };
+    format!("{PORTAL}/{env}/flows/{}/{page}", flow_name(id))
+}
+
+/// What a refused rename says (the old name is back).
+const RENAME_FAILED: &str = "Could not rename the workflow. Try again later.";
 
 /// How long a [`Flows::notice`] stays on the screen.
 const NOTICE_SECS: u64 = 8;
@@ -175,6 +212,82 @@ fn is_manual(f: &Flow) -> bool {
     matches!(f.trigger.as_deref(), Some("Button" | "Manual" | "Request"))
 }
 
+/// A flow that is on or off (not suspended by the service) can be turned off or on.
+fn can_toggle(f: &Flow) -> bool {
+    matches!(f.state.as_str(), "Started" | "Stopped")
+}
+
+/// The `…` menu of a flow in the list, as Teams web has it (Edit, Manage, Turn off or on,
+/// Details, Delete), with Run for a manual flow that is on and Copy webhook link for a webhook
+/// flow. Each key is the command the entry sends with the flow's id.
+fn menu_items(f: &Flow) -> Vec<Nav> {
+    let mut v = vec![
+        Nav::new("flow-edit", "Edit"),
+        Nav::new("flow-manage", "Manage"),
+    ];
+    if f.is_on() && is_manual(f) {
+        v.push(Nav::new("flow-run", "Run"));
+    }
+    if f.is_webhook() {
+        v.push(Nav::new("flow-copy-link", "Copy webhook link"));
+    }
+    if can_toggle(f) {
+        v.push(Nav::new(
+            "flow-toggle",
+            if f.is_on() { "Turn off" } else { "Turn on" },
+        ));
+    }
+    v.push(Nav::new("flow-details", "Details"));
+    v.push(Nav::new("flow-delete", "Delete"));
+    v
+}
+
+/// Which "How to run this workflow" text the Details page shows (the screen has the words):
+/// `webhook`, `manual`, `schedule`, or empty when there is nothing to say.
+fn how_to_run(f: &Flow) -> &'static str {
+    if f.is_webhook() {
+        "webhook"
+    } else if is_manual(f) {
+        "manual"
+    } else if f.trigger.as_deref() == Some("Recurrence") {
+        "schedule"
+    } else {
+        ""
+    }
+}
+
+/// A flow as the list (and its Details page) shows it.
+fn flow_row(f: &Flow, selected: bool) -> FlowRow {
+    FlowRow {
+        id: f.id.clone(),
+        title: f.display_name.clone(),
+        kind: trigger_text(f.trigger.as_deref()),
+        actions: i32::try_from(f.action_count).unwrap_or(i32::MAX),
+        modified: f.modified_ms.map(day).unwrap_or_default(),
+        on: f.is_on(),
+        selected,
+    }
+}
+
+/// A typed workflow name, trimmed, or the hint shown under the box when it cannot be saved.
+fn check_name(typed: &str) -> Result<String, &'static str> {
+    let name = typed.trim();
+    if name.is_empty() {
+        return Err("Give the workflow a name.");
+    }
+    if name.chars().count() > 255 {
+        return Err("A name can have 255 characters at most.");
+    }
+    Ok(name.to_owned())
+}
+
+/// The name to send for the one typed in the Rename box: `Ok(None)` when it did not change,
+/// `Err` with the hint shown under the box when it cannot be saved.
+fn check_rename(old: &str, typed: &str) -> Result<Option<String>, &'static str> {
+    let name = check_name(typed)?;
+    Ok((name != old).then_some(name))
+}
+
 impl Flows {
     /// The flows the list shows: the channel's when it was opened from one (and the service
     /// could tell which they are), else all of them.
@@ -189,42 +302,78 @@ impl Flows {
         }
     }
 
-    /// Keeps the selection on a flow of the list, else the first one. Returns the selection.
-    fn fix_selection(&mut self) -> Option<String> {
-        let keep = {
+    /// Keeps the Details page open while its flow is still listed, else goes back to the list.
+    /// Returns the open flow.
+    fn keep_open(&mut self) -> Option<String> {
+        let open = {
             let v = self.visible();
             self.selected
                 .as_ref()
-                .filter(|s| v.iter().any(|f| f.id == **s))
+                .filter(|s| self.details && v.iter().any(|f| f.id == **s))
                 .cloned()
-                .or_else(|| v.first().map(|f| f.id.clone()))
         };
-        self.selected = keep.clone();
-        keep
+        if open.is_none() {
+            self.close_details();
+        }
+        open
+    }
+
+    /// Keeps the flow just created in the list until the service lists it (by any of its keys),
+    /// and under the channel it was made for. Once listed, the listed flow is the open one.
+    fn keep_fresh(&mut self) {
+        let Some((new, group, channel)) = self.fresh.clone() else {
+            return;
+        };
+        let keys = new.keys();
+        // The kept copy itself (still in the list) is not the service listing it.
+        let listed = self
+            .flows
+            .iter()
+            .find(|f| f.keys().iter().any(|k| keys.contains(k)))
+            .map(|f| (f.id.clone(), *f == new));
+        let key = match listed {
+            Some((_, true)) => new.key(),
+            Some((id, false)) => {
+                for open in [&mut self.selected, &mut self.created] {
+                    if open.as_deref() == Some(new.id.as_str()) {
+                        *open = Some(id.clone());
+                    }
+                }
+                self.fresh = None;
+                flow_key(&id)
+            }
+            None => {
+                self.flows.push(new.clone());
+                new.key()
+            }
+        };
+        if let Some(ids) = self
+            .scope
+            .as_mut()
+            .filter(|s| s.group == group && s.channel == channel)
+            .and_then(|s| s.ids.as_mut())
+            && !ids.contains(&key)
+        {
+            ids.push(key);
+        }
+    }
+
+    /// Back to the list: no flow open, no edit box.
+    fn close_details(&mut self) {
+        self.details = false;
+        self.selected = None;
+        self.runs.clear();
+        self.runs_loading = false;
+        self.renaming = false;
+        self.rename_error.clear();
+        self.created = None;
     }
 
     pub fn data(&self) -> FlowsData {
         let visible = self.visible();
         let flows = visible
             .iter()
-            .map(|f| Row {
-                id: f.id.clone(),
-                title: f.display_name.clone(),
-                subtitle: format!(
-                    "{} · {} action{}",
-                    trigger_text(f.trigger.as_deref()),
-                    f.action_count,
-                    if f.action_count == 1 { "" } else { "s" }
-                ),
-                meta: f
-                    .modified_ms
-                    .map(|m| format!("Modified {}", day(m)))
-                    .unwrap_or_default(),
-                badge: if f.is_on() { "On".into() } else { "Off".into() },
-                tone: if f.is_on() { "ok" } else { "" },
-                selected: self.selected.as_deref() == Some(f.id.as_str()),
-                ..Default::default()
-            })
+            .map(|f| flow_row(f, self.selected.as_deref() == Some(f.id.as_str())))
             .collect();
         let runs = self
             .runs
@@ -248,7 +397,11 @@ impl Flows {
         let selected = visible
             .iter()
             .copied()
-            .find(|f| self.selected.as_deref() == Some(f.id.as_str()));
+            .find(|f| self.details && self.selected.as_deref() == Some(f.id.as_str()));
+        let menu = visible
+            .iter()
+            .copied()
+            .find(|f| self.menu.as_deref() == Some(f.id.as_str()));
         let narrowed = self
             .scope
             .as_ref()
@@ -268,7 +421,7 @@ impl Flows {
                 Some(Scope {
                     ids: Some(_), name, ..
                 }) => format!(
-                    "Could not show the workflows that post to {name}. Show all workflows to see them."
+                    "Could not show the workflows that post to {name}. The Workflows tab lists all of them."
                 ),
                 _ => "You have no flows.".into(),
             }
@@ -301,9 +454,23 @@ impl Flows {
             notice: self.notice.clone(),
             loading: self.loading || self.runs_loading,
             can_run: selected.is_some_and(|f| f.is_on() && is_manual(f)),
-            can_toggle: selected.is_some_and(|f| matches!(f.state.as_str(), "Started" | "Stopped")),
+            can_toggle: selected.is_some_and(can_toggle),
             selected_on: selected.is_some_and(|f| f.is_on()),
             can_copy_link: selected.is_some_and(|f| f.is_webhook()),
+            can_edit: selected.is_some() && self.env.is_some(),
+            details: selected.is_some(),
+            selected_flow: selected.map(|f| flow_row(f, true)).unwrap_or_default(),
+            how_to_run: selected.map(how_to_run).unwrap_or_default(),
+            created: selected.is_some_and(|f| self.created.as_deref() == Some(f.id.as_str())),
+            create: self.create.data(self.env.is_some(), self.loading),
+            renaming: selected.is_some() && self.renaming,
+            rename_error: if selected.is_some() && self.renaming {
+                self.rename_error.clone()
+            } else {
+                String::new()
+            },
+            menu_id: menu.map(|f| f.id.clone()).unwrap_or_default(),
+            menu: menu.map(menu_items).unwrap_or_default(),
             scope_mode: match (&self.scope, narrowed) {
                 (Some(_), Some(_)) if self.show_all => "all",
                 (Some(_), Some(_)) => "here",
@@ -352,6 +519,9 @@ impl Engine {
             let f = &mut self.apps.lock().unwrap().flows;
             f.scope = None;
             f.show_all = false;
+            f.menu = None;
+            f.close_details();
+            f.create.close();
         }
         self.flows_enter().await
     }
@@ -362,7 +532,7 @@ impl Engine {
         self: &Arc<Self>,
         channel_id: &str,
     ) -> anyhow::Result<()> {
-        let Some((group, name)) = self.channel_flow_scope(channel_id) else {
+        let Some((group, team_name, channel_name)) = self.channel_flow_scope(channel_id) else {
             return self.flows_enter_all().await;
         };
         let busy = {
@@ -370,11 +540,16 @@ impl Engine {
             f.scope = Some(Scope {
                 group,
                 channel: channel_id.to_owned(),
-                name,
+                name: format!("{team_name} › {channel_name}"),
+                team_name,
+                channel_name,
                 ids: None,
                 checked: false,
             });
             f.show_all = false;
+            f.menu = None;
+            f.close_details();
+            f.create.close();
             f.loading
         };
         self.ui.open_view("workflows".into());
@@ -386,21 +561,17 @@ impl Engine {
         self.flows_refresh().await
     }
 
-    /// `here` narrows the list to the channel again, `all` shows every flow.
+    /// The filter tabs: `here` (Available in this channel) narrows the list to the channel
+    /// again, `all` (Workflows) shows every flow.
     pub(super) async fn flows_scope(self: &Arc<Self>, mode: &str) -> anyhow::Result<()> {
-        let first = {
-            let f = &mut self.apps.lock().unwrap().flows;
-            if f.scope.is_none() {
-                return Ok(());
+        self.flows_edit(|f| {
+            if f.scope.is_some() {
+                f.show_all = mode == "all";
+                f.menu = None;
+                f.keep_open();
             }
-            f.show_all = mode == "all";
-            f.fix_selection()
-        };
-        self.flows_push();
-        match first {
-            Some(id) => self.flows_select(&id).await,
-            None => Ok(()),
-        }
+        });
+        Ok(())
     }
 
     /// Asks which flows post to the channel the list was opened from (if it was), and keeps the
@@ -469,7 +640,14 @@ impl Engine {
         self.flows_refresh().await
     }
 
+    /// Reads the flows again, and the templates of "Create a workflow" when they are not there
+    /// yet; neither waits for the other.
     pub(super) async fn flows_refresh(self: &Arc<Self>) -> anyhow::Result<()> {
+        let (read, ()) = tokio::join!(self.flows_reload(), self.flows_load_templates());
+        read
+    }
+
+    async fn flows_reload(self: &Arc<Self>) -> anyhow::Result<()> {
         self.flows_edit(|f| {
             f.loading = true;
             f.status.clear();
@@ -509,17 +687,47 @@ impl Engine {
         };
         if ok {
             self.flows_load_scope().await;
+            self.apps.lock().unwrap().flows.keep_fresh();
         }
-        let first = self.apps.lock().unwrap().flows.fix_selection();
+        let open = self.apps.lock().unwrap().flows.keep_open();
         self.flows_push();
-        if let Some(id) = first {
+        if let Some(id) = open {
             self.flows_select(&id).await?;
         }
         Ok(())
     }
 
-    /// Shows a flow's run history.
-    pub(super) async fn flows_select(self: &Arc<Self>, id: &str) -> anyhow::Result<()> {
+    /// A flow's Details page, with its run history read again.
+    pub(super) async fn flows_details(self: &Arc<Self>, id: &str) -> anyhow::Result<()> {
+        {
+            let f = &mut self.apps.lock().unwrap().flows;
+            if !f.flows.iter().any(|x| x.id == id) {
+                return Ok(());
+            }
+            f.menu = None;
+            if f.selected.as_deref() != Some(id) {
+                f.renaming = false;
+                f.rename_error.clear();
+            }
+            f.details = true;
+        }
+        self.flows_select(id).await
+    }
+
+    /// Back from the Details page to the list.
+    pub(super) fn flows_back(self: &Arc<Self>) {
+        self.flows_edit(Flows::close_details);
+    }
+
+    /// Opens the `…` menu of a listed flow; an empty or unknown id closes it.
+    pub(super) fn flows_menu(self: &Arc<Self>, id: &str) {
+        self.flows_edit(|f| {
+            f.menu = f.flows.iter().any(|x| x.id == id).then(|| id.to_owned());
+        });
+    }
+
+    /// Reads a flow's run history (for its Details page).
+    async fn flows_select(self: &Arc<Self>, id: &str) -> anyhow::Result<()> {
         let env = {
             let mut a = self.apps.lock().unwrap();
             a.flows.selected = Some(id.to_owned());
@@ -551,6 +759,19 @@ impl Engine {
         let a = self.apps.lock().unwrap();
         let f = a.flows.flows.iter().find(|f| f.id == id)?.clone();
         Some((f, a.flows.env.as_ref()?.name.clone()))
+    }
+
+    /// The Details page of this flow is open.
+    fn flows_open_on(&self, id: &str) -> bool {
+        let f = &self.apps.lock().unwrap().flows;
+        f.details && f.selected.as_deref() == Some(id)
+    }
+
+    /// Edit (the designer) or Manage (the flow's page) in Power Automate, in the browser.
+    pub(super) fn flows_open_portal(self: &Arc<Self>, id: &str, manage: bool) {
+        if let Some((_, env)) = self.flow_target(id) {
+            self.apps_open_link(&portal_link(&env, id, manage));
+        }
     }
 
     pub(super) fn flows_begin_run(self: &Arc<Self>, id: &str) -> anyhow::Result<()> {
@@ -596,7 +817,9 @@ impl Engine {
         match self.src_write("run flow", run_request(&env, id)).await {
             Ok(()) => {
                 self.ui.banner(format!("Started {}.", f.display_name));
-                let _ = self.flows_select(id).await;
+                if self.flows_open_on(id) {
+                    let _ = self.flows_select(id).await;
+                }
             }
             Err(err) => {
                 tracing::warn!(%err, "run flow failed");
@@ -653,17 +876,6 @@ impl Engine {
         Ok(())
     }
 
-    pub(super) fn flows_begin_rename(self: &Arc<Self>, id: &str) -> anyhow::Result<()> {
-        let Some((f, _)) = self.flow_target(id) else {
-            return Ok(());
-        };
-        let mut spec = form::confirm("Rename the flow".into(), String::new(), "Rename", false);
-        spec.fields = vec![("Name".into(), f.display_name)];
-        spec.kinds = vec!["text".into()];
-        self.form_open(Pending::FlowRename(id.to_owned()), spec, String::new());
-        Ok(())
-    }
-
     pub(super) async fn flows_do_delete(self: &Arc<Self>, id: &str) -> Result<(), String> {
         let (f, env) = self
             .flow_target(id)
@@ -678,20 +890,14 @@ impl Engine {
         match sent {
             Ok(()) => {
                 self.flows_say(format!("Deleted {}.", f.display_name));
-                let first = {
-                    let fl = &mut self.apps.lock().unwrap().flows;
+                self.flows_edit(|fl| {
                     fl.flows.retain(|x| x.id != id);
                     if let Some(s) = fl.scope.as_mut() {
                         let gone = flow_key(id);
                         s.ids.iter_mut().for_each(|ids| ids.retain(|x| *x != gone));
                     }
-                    fl.runs.clear();
-                    fl.fix_selection()
-                };
-                self.flows_push();
-                if let Some(next) = first {
-                    let _ = self.flows_select(&next).await;
-                }
+                    fl.keep_open();
+                });
             }
             Err(err) => {
                 tracing::warn!(%err, "delete flow failed");
@@ -701,41 +907,70 @@ impl Engine {
         Ok(())
     }
 
-    pub(super) async fn flows_do_rename(
-        self: &Arc<Self>,
-        id: &str,
-        fields: &[String],
-    ) -> Result<(), String> {
-        let (f, env) = self
-            .flow_target(id)
-            .ok_or("This flow is not in the list.")?;
-        let name = form::field(fields, 0);
-        if name.is_empty() {
-            return Err("The name cannot be empty.".into());
+    /// Rename on the Details page: the name goes into an edit box, filled with the name.
+    pub(super) fn flows_rename_start(self: &Arc<Self>, id: &str) {
+        if !self.flows_open_on(id) {
+            return;
         }
-        if name.chars().count() > 255 {
-            return Err("The name can have 255 characters at most.".into());
-        }
-        if name == f.display_name {
-            return Ok(());
-        }
-        match self
-            .src_write("rename flow", rename_request(&env, id, &name))
-            .await
-        {
-            Ok(()) => {
-                self.flows_say(format!("Renamed to {name}."));
-                self.flows_edit(|fl| {
-                    if let Some(x) = fl.flows.iter_mut().find(|x| x.id == id) {
-                        x.display_name = name;
-                    }
-                });
+        self.flows_edit(|f| {
+            f.renaming = true;
+            f.rename_error.clear();
+        });
+    }
+
+    /// Esc or Cancel: the edit box closes and the name stays.
+    pub(super) fn flows_rename_cancel(self: &Arc<Self>) {
+        self.flows_edit(|f| {
+            f.renaming = false;
+            f.rename_error.clear();
+        });
+    }
+
+    /// Enter or Save in the edit box. An empty name keeps the box open with a hint; a new name
+    /// shows at once and is sent. A refusal brings the old name back and says so in plain words
+    /// (the service's answer can be raw JSON, a live 500: it goes to the log only).
+    pub(super) async fn flows_rename_save(self: &Arc<Self>, typed: &str) -> anyhow::Result<()> {
+        let id = {
+            let f = &self.apps.lock().unwrap().flows;
+            match (&f.selected, f.details && f.renaming) {
+                (Some(id), true) => id.clone(),
+                _ => return Ok(()),
             }
+        };
+        let Some((f, env)) = self.flow_target(&id) else {
+            return Ok(());
+        };
+        let name = match check_rename(&f.display_name, typed) {
+            Err(hint) => {
+                self.flows_edit(|fl| fl.rename_error = hint.into());
+                return Ok(());
+            }
+            Ok(None) => {
+                self.flows_rename_cancel();
+                return Ok(());
+            }
+            Ok(Some(name)) => name,
+        };
+        let set_name = |fl: &mut Flows, from: &str, to: &str| {
+            if let Some(x) = fl
+                .flows
+                .iter_mut()
+                .find(|x| x.id == id && x.display_name == from)
+            {
+                x.display_name = to.to_owned();
+            }
+        };
+        self.flows_edit(|fl| {
+            fl.renaming = false;
+            fl.rename_error.clear();
+            set_name(fl, &f.display_name, &name);
+        });
+        match self.src_rename_flow(&env, &id, &name).await {
+            Ok(()) => self.flows_say(format!("Renamed to {name}.")),
             Err(err) => {
-                // The service's answer can be raw JSON (a live 500 `ArgumentNullException`):
-                // it goes to the log, the banner stays plain.
                 tracing::warn!(%err, "rename flow failed");
-                self.flows_say("Could not rename the workflow. Try again later.".into());
+                self.flows_edit(|fl| set_name(fl, &name, &f.display_name));
+                self.flows_say(RENAME_FAILED.into());
             }
         }
         Ok(())
@@ -790,14 +1025,25 @@ mod tests {
             flows: parse_flows(&super::super::fixtures::flows(now)),
             runs: parse_runs(&super::super::fixtures::flow_runs("flow-1", now)),
             selected: Some("flow-1".into()),
+            details: true,
             ..Default::default()
         };
         let d = f.data();
-        let badges: Vec<&str> = d.flows.iter().map(|r| r.badge.as_str()).collect();
-        assert_eq!(badges, ["On", "On", "Off", "On", "On", "Off"]);
+        let on: Vec<bool> = d.flows.iter().map(|r| r.on).collect();
+        assert_eq!(on, [true, true, false, true, true, false]);
         assert!(d.flows[0].selected && !d.flows[1].selected);
-        assert_eq!(d.flows[2].subtitle, "Manual button · 2 actions");
-        assert_eq!(d.flows[1].subtitle, "Scheduled · 1 action");
+        assert_eq!(
+            (d.flows[2].kind.as_str(), d.flows[2].actions),
+            ("Manual button", 2)
+        );
+        assert_eq!(
+            (d.flows[1].kind.as_str(), d.flows[1].actions),
+            ("Scheduled", 1)
+        );
+        assert!(
+            !d.flows[1].modified.is_empty(),
+            "the day it was last changed"
+        );
         let tones: Vec<(&str, &str)> = d.runs.iter().map(|r| (r.badge.as_str(), r.tone)).collect();
         assert_eq!(
             tones,
@@ -816,6 +1062,202 @@ mod tests {
             !d.can_run && d.can_toggle && !d.selected_on,
             "off: turn on, no run"
         );
+    }
+
+    fn demo_flows(now: i64) -> Flows {
+        Flows {
+            loaded: true,
+            env: Some(FlowEnvironment {
+                name: "Default-demo".into(),
+                display_name: "Demo (default)".into(),
+                is_default: true,
+            }),
+            flows: parse_flows(&super::super::fixtures::flows(now)),
+            ..Default::default()
+        }
+    }
+
+    fn labels(v: &[Nav]) -> Vec<&str> {
+        v.iter().map(|n| n.label.as_str()).collect()
+    }
+
+    #[test]
+    fn the_menu_of_a_flow_offers_what_its_kind_and_state_allow() {
+        let now = teams_proto::time::now_ms();
+        let mut f = demo_flows(now);
+        let menu = |f: &Flows, id: &str| {
+            let x = f.flows.iter().find(|x| x.id == id).unwrap();
+            menu_items(x)
+        };
+        // A webhook flow that is on: its link, and Turn off.
+        assert_eq!(
+            labels(&menu(&f, "flow-5")),
+            [
+                "Edit",
+                "Manage",
+                "Copy webhook link",
+                "Turn off",
+                "Details",
+                "Delete"
+            ]
+        );
+        // A webhook flow that is off: still its link, and Turn on.
+        assert_eq!(
+            labels(&menu(&f, "flow-6")),
+            [
+                "Edit",
+                "Manage",
+                "Copy webhook link",
+                "Turn on",
+                "Details",
+                "Delete"
+            ]
+        );
+        // A manual flow that is on can be run; one that is off cannot.
+        assert_eq!(
+            labels(&menu(&f, "flow-4")),
+            ["Edit", "Manage", "Run", "Turn off", "Details", "Delete"]
+        );
+        assert_eq!(
+            labels(&menu(&f, "flow-3")),
+            ["Edit", "Manage", "Turn on", "Details", "Delete"]
+        );
+        // Another kind (scheduled): no Run, no link.
+        assert_eq!(
+            labels(&menu(&f, "flow-2")),
+            ["Edit", "Manage", "Turn off", "Details", "Delete"]
+        );
+        // Suspended by the service: it cannot be turned on or off from here.
+        f.flows[1].state = "Suspended".into();
+        assert_eq!(
+            labels(&menu(&f, "flow-2")),
+            ["Edit", "Manage", "Details", "Delete"]
+        );
+        // Each entry sends the command named by its key.
+        let keys: Vec<String> = menu(&f, "flow-5").into_iter().map(|n| n.key).collect();
+        assert_eq!(
+            keys,
+            [
+                "flow-edit",
+                "flow-manage",
+                "flow-copy-link",
+                "flow-toggle",
+                "flow-details",
+                "flow-delete"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_open_menu_is_only_for_a_listed_flow() {
+        let now = teams_proto::time::now_ms();
+        let mut f = demo_flows(now);
+        assert!(f.data().menu.is_empty() && f.data().menu_id.is_empty());
+        f.menu = Some("flow-4".into());
+        let d = f.data();
+        assert_eq!(d.menu_id, "flow-4");
+        assert_eq!(
+            labels(&d.menu),
+            ["Edit", "Manage", "Run", "Turn off", "Details", "Delete"]
+        );
+        // The tab Available in this channel hides flow-4: its menu is not shown.
+        scoped_to(&mut f, vec!["flow-5".into(), "flow-6".into()]);
+        let d = f.data();
+        assert!(d.menu.is_empty() && d.menu_id.is_empty());
+    }
+
+    #[test]
+    fn edit_and_manage_open_the_flow_in_power_automate() {
+        assert_eq!(
+            portal_link("Default-demo", "flow-5", false),
+            "https://make.powerautomate.com/environments/Default-demo/flows/flow-5/edit"
+        );
+        assert_eq!(
+            portal_link(
+                "Default-demo",
+                "/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/flow-5",
+                true
+            ),
+            "https://make.powerautomate.com/environments/Default-demo/flows/flow-5/details"
+        );
+    }
+
+    #[test]
+    fn the_details_page_shows_the_flow_its_status_and_how_it_starts() {
+        let now = teams_proto::time::now_ms();
+        let mut f = demo_flows(now);
+        // The list: no flow is open, so no Details content.
+        let d = f.data();
+        assert!(!d.details);
+        assert!(
+            d.selected_name.is_empty() && d.how_to_run.is_empty() && d.selected_flow.id.is_empty()
+        );
+        assert!(!d.can_run && !d.can_toggle && !d.can_copy_link && !d.can_edit);
+        // A webhook flow.
+        f.selected = Some("flow-5".into());
+        f.details = true;
+        let d = f.data();
+        assert!(d.details);
+        assert_eq!(d.selected_name, "Send webhook alerts to Design");
+        // The parts of "Webhook · 1 action · Modified <day>", worded by the screen.
+        let s = &d.selected_flow;
+        assert_eq!((s.kind.as_str(), s.actions, s.on), ("Webhook", 1, true));
+        assert!(!s.modified.is_empty());
+        assert!(d.selected_on && d.can_toggle && d.can_copy_link && d.can_edit && !d.can_run);
+        assert_eq!(d.how_to_run, "webhook");
+        // A manual flow: Run, and how it starts.
+        f.selected = Some("flow-4".into());
+        let d = f.data();
+        assert!(d.can_run && !d.can_copy_link);
+        assert_eq!(d.how_to_run, "manual");
+        // A scheduled one, and a kind with nothing to say.
+        f.selected = Some("flow-2".into());
+        assert_eq!(f.data().how_to_run, "schedule");
+        f.selected = Some("flow-1".into());
+        assert_eq!(f.data().how_to_run, "");
+        // Back: the list again.
+        f.close_details();
+        assert!(!f.data().details && f.data().selected_id.is_empty());
+    }
+
+    #[test]
+    fn a_typed_name_is_checked_before_it_is_sent() {
+        let old = "Send my weekly status";
+        assert_eq!(check_rename(old, ""), Err("Give the workflow a name."));
+        assert_eq!(check_rename(old, "   "), Err("Give the workflow a name."));
+        assert_eq!(
+            check_rename(old, old),
+            Ok(None),
+            "unchanged: nothing is sent"
+        );
+        assert_eq!(check_rename(old, " Send my weekly status "), Ok(None));
+        assert_eq!(
+            check_rename(old, "  Send my Friday status "),
+            Ok(Some("Send my Friday status".to_owned()))
+        );
+        assert_eq!(
+            check_rename(old, &"x".repeat(256)),
+            Err("A name can have 255 characters at most.")
+        );
+        assert!(check_rename(old, &"x".repeat(255)).is_ok());
+    }
+
+    #[test]
+    fn the_rename_box_and_its_hint_show_only_on_an_open_details_page() {
+        let now = teams_proto::time::now_ms();
+        let mut f = demo_flows(now);
+        f.renaming = true;
+        f.rename_error = "Give the workflow a name.".into();
+        let d = f.data();
+        assert!(!d.renaming && d.rename_error.is_empty(), "no flow is open");
+        f.selected = Some("flow-4".into());
+        f.details = true;
+        let d = f.data();
+        assert!(d.renaming);
+        assert_eq!(d.rename_error, "Give the workflow a name.");
+        // Back to the list closes the box and drops the hint.
+        f.close_details();
+        assert!(!f.renaming && f.rename_error.is_empty());
     }
 
     #[test]
@@ -861,11 +1303,12 @@ mod tests {
             loaded: true,
             flows: parse_flows(&super::super::fixtures::flows(now)),
             selected: Some("flow-5".into()),
+            details: true,
             ..Default::default()
         };
         let d = f.data();
-        assert_eq!(d.flows[4].subtitle, "Webhook · 1 action");
-        assert_eq!(d.flows[5].subtitle, "Webhook · 1 action");
+        assert_eq!(d.flows[4].kind, "Webhook");
+        assert_eq!(d.flows[5].kind, "Webhook");
         assert!(d.can_copy_link, "a webhook flow's link can be copied");
         assert!(!d.can_run, "a webhook flow has no Run button");
         f.selected = Some("flow-4".into());
@@ -879,17 +1322,21 @@ mod tests {
             loaded: true,
             flows: parse_flows(&super::super::fixtures::flows(now)),
             selected: Some("flow-1".into()),
+            details: true,
             scope: Some(Scope {
                 group: "g".into(),
                 channel: "c".into(),
                 name: "Design › Alerts".into(),
+                team_name: "Design".into(),
+                channel_name: "Alerts".into(),
                 ids: Some(vec!["flow-5".into(), "flow-6".into()]),
                 checked: true,
             }),
             ..Default::default()
         };
-        // The selection moves to a flow of the channel.
-        assert_eq!(f.fix_selection().as_deref(), Some("flow-5"));
+        // A flow open from before that does not post to the channel: back to the list.
+        assert_eq!(f.keep_open(), None);
+        assert!(!f.details && f.selected.is_none());
         let d = f.data();
         let ids: Vec<&str> = d.flows.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, ["flow-5", "flow-6"]);
@@ -905,15 +1352,15 @@ mod tests {
         // A channel with no flow says so, and shows no list.
         f.show_all = false;
         f.scope.as_mut().unwrap().ids = Some(vec![]);
-        f.fix_selection();
+        f.keep_open();
         let d = f.data();
         assert!(d.flows.is_empty());
         assert_eq!(d.status, "No workflow posts to Design › Alerts.");
-        assert_eq!(d.scope_mode, "here", "Show all stays available");
+        assert_eq!(d.scope_mode, "here", "the Workflows tab stays available");
         assert!(d.selected_id.is_empty() && !d.can_toggle && !d.can_copy_link);
         // When the service cannot tell, every flow is listed, with a note and no toggle.
         f.scope.as_mut().unwrap().ids = None;
-        f.fix_selection();
+        f.keep_open();
         let d = f.data();
         assert_eq!(d.flows.len(), 6);
         assert_eq!(d.scope_mode, "");
@@ -944,6 +1391,8 @@ mod tests {
             group: super::super::fixtures::FLOW_GROUP.into(),
             channel: super::super::fixtures::FLOW_CHANNEL.into(),
             name: "Design › Alerts".into(),
+            team_name: "Design".into(),
+            channel_name: "Alerts".into(),
             ids: Some(keys),
             checked: true,
         });
@@ -975,7 +1424,7 @@ mod tests {
         );
         assert_eq!(f.flows.len(), 6, "nothing added: both are in the list");
         scoped_to(&mut f, keys);
-        assert_eq!(f.fix_selection().as_deref(), Some("flow-5"));
+        assert_eq!(f.keep_open(), None, "the list shows, no flow is open");
         let d = f.data();
         let shown: Vec<&str> = d.flows.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(shown, ["flow-5", "flow-6"], "the plain list's ids are kept");
@@ -1018,7 +1467,7 @@ mod tests {
         assert_eq!((keys2, f.flows.len()), (keys.clone(), 7));
         assert_eq!((m2.exact, m2.by_key, m2.added.len()), (1, 1, 0));
         scoped_to(&mut f, keys);
-        f.fix_selection();
+        f.keep_open();
         let d = f.data();
         let shown: Vec<&str> = d.flows.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(shown, ["flow-6", "Shared-9"]);
@@ -1046,7 +1495,7 @@ mod tests {
         assert!(m.added.is_empty(), "the listed flows are used, not copies");
         assert_eq!(f.flows.len(), 6);
         scoped_to(&mut f, keys);
-        f.fix_selection();
+        f.keep_open();
         let shown: Vec<String> = f.data().flows.into_iter().map(|r| r.id).collect();
         assert_eq!(shown, ["flow-5", "flow-6"]);
     }
@@ -1078,7 +1527,7 @@ mod tests {
         assert_eq!((m.exact, m.by_key, m.by_name), (1, 1, 0));
         assert_eq!(m.odd_ids, ["WF-ENTITY-5"]);
         scoped_to(&mut f, keys);
-        f.fix_selection();
+        f.keep_open();
         let shown: Vec<String> = f.data().flows.into_iter().map(|r| r.id).collect();
         assert_eq!(shown, ["flow-5", "flow-6"]);
     }
@@ -1093,15 +1542,66 @@ mod tests {
         };
         // Flows were named but none of them can be shown: not "no workflow posts here".
         scoped_to(&mut f, vec!["gone-1".into()]);
-        f.fix_selection();
+        f.keep_open();
         let d = f.data();
         assert!(d.flows.is_empty());
         assert_eq!(
             d.status,
-            "Could not show the workflows that post to Design › Alerts. Show all workflows to see them."
+            "Could not show the workflows that post to Design › Alerts. The Workflows tab lists all of them."
         );
-        assert_eq!(d.scope_mode, "here", "Show all stays available");
+        assert_eq!(d.scope_mode, "here", "the Workflows tab stays available");
         scoped_to(&mut f, vec![]);
         assert_eq!(f.data().status, "No workflow posts to Design › Alerts.");
+    }
+
+    #[test]
+    fn a_new_flow_stays_listed_under_its_channel_until_the_service_lists_it() {
+        let now = teams_proto::time::now_ms();
+        let mut f = demo_flows(now);
+        scoped_to(&mut f, vec!["flow-5".into(), "flow-6".into()]);
+        let mut new = f.flows[4].clone();
+        new.id = "flow-new-1".into();
+        new.display_name = "Send webhook alerts to Alerts".into();
+        new.aliases.clear();
+        let (group, channel) = (
+            super::super::fixtures::FLOW_GROUP.to_owned(),
+            super::super::fixtures::FLOW_CHANNEL.to_owned(),
+        );
+        f.selected = Some(new.id.clone());
+        f.details = true;
+        f.created = Some(new.id.clone());
+        f.fresh = Some((new.clone(), group.clone(), channel.clone()));
+        f.keep_fresh();
+        // Not listed yet: kept in the list, under this channel, open and marked as just made.
+        let d = f.data();
+        let ids: Vec<&str> = d.flows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["flow-5", "flow-6", "flow-new-1"]);
+        assert!(d.details && d.created && d.can_copy_link);
+        assert_eq!(d.selected_name, "Send webhook alerts to Alerts");
+        // A reload that still lacks it keeps it once.
+        f.flows.retain(|x| x.id != "flow-new-1");
+        f.keep_fresh();
+        f.keep_fresh();
+        assert_eq!(
+            f.flows.iter().filter(|x| x.key() == "flow-new-1").count(),
+            1
+        );
+        // The service lists it, under its resource path in another case: that one is open now,
+        // with no copy.
+        f.flows.retain(|x| x.id != "flow-new-1");
+        let mut listed = new.clone();
+        listed.state = "Started".into();
+        listed.modified_ms = Some(now);
+        listed.id =
+            "/providers/Microsoft.ProcessSimple/environments/Default-demo/flows/FLOW-NEW-1".into();
+        f.flows.push(listed.clone());
+        f.keep_fresh();
+        assert!(f.fresh.is_none());
+        assert_eq!(f.selected.as_deref(), Some(listed.id.as_str()));
+        assert!(f.data().created);
+        assert_eq!(f.flows.len(), 7);
+        // Leaving the Details page ends "just created".
+        f.close_details();
+        assert!(f.created.is_none());
     }
 }

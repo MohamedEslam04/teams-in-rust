@@ -18,12 +18,12 @@ use super::*;
 use crate::backend::{Ctx, DEFAULT_PREFS, build};
 use crate::ui::settings::install;
 use crate::{
-    ActivityRow, AppCard, AppsStore, CalForm, CalStore, CallAbsent, CallCaption, CallChatStore,
-    CallFound, CallHealthRow, CallHealthStore, CallHistoryItem, CallPerson, CallStore,
-    CallsPageStore, ChannelRow, ChannelStore, ChatHeaderStore, ChatRow, DirectCallStore, DriveRow,
-    DriveStore, MeetingAppRow, MeetingAppsStore, MeetingOptionsStore, MessageToastStore,
-    PaletteStore, PeopleStore, PersonItem, PostItem, SettingsStore, TeamRow, ToastCard,
-    TopBarStore, VideoFxStore,
+    ActivityRow, AppCard, AppNav, AppRow, AppsStore, CalForm, CalStore, CallAbsent, CallCaption,
+    CallChatStore, CallFound, CallHealthRow, CallHealthStore, CallHistoryItem, CallPerson,
+    CallStore, CallsPageStore, ChannelRow, ChannelStore, ChatHeaderStore, ChatRow, DirectCallStore,
+    DriveRow, DriveStore, FlowRow, FlowTemplateRow, FlowsStore, MeetingAppRow, MeetingAppsStore,
+    MeetingOptionsStore, MessageToastStore, PaletteStore, PeopleStore, PersonItem, PostItem,
+    SettingsStore, TeamRow, ToastCard, TopBarStore, VideoFxStore,
 };
 use serde_json::json;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -625,6 +625,149 @@ struct Scene {
     setup: Setup,
 }
 
+/// The Workflows screen opened from a channel: the list, or (`details`) a webhook flow's
+/// Details page with its run history.
+fn workflows(app: &AppWindow, details: bool) {
+    let f = app.global::<FlowsStore>();
+    let row = |id: &str, title: &str, kind: &str, on: bool| FlowRow {
+        id: id.into(),
+        title: title.into(),
+        kind: kind.into(),
+        actions: 1,
+        modified: "March 12".into(),
+        on,
+        selected: false,
+    };
+    f.set_flows(model(vec![
+        row("flow-5", "Send webhook alerts to Design", "Webhook", true),
+        row("flow-6", LONG_MEETING, "Webhook", false),
+        row("flow-4", "Send my weekly status", "Manual button", true),
+    ]));
+    let card = |id: &str, title: &str, description: &str, native: bool| FlowTemplateRow {
+        id: id.into(),
+        title: title.into(),
+        description: description.into(),
+        native,
+    };
+    f.set_templates(model(vec![
+        card(
+            "t1",
+            "Send webhook alerts to a channel",
+            "Get updates in Teams from tools like GitHub, Zapier, or any apps compatible with webhook",
+            true,
+        ),
+        card(
+            "t2",
+            "Send webhook alerts to a chat",
+            "Post webhook alerts from your tools to a group chat",
+            true,
+        ),
+        card(
+            "t3",
+            "Post to a channel when an email arrives from a long list of senders",
+            "Share important emails with your team",
+            false,
+        ),
+        card(
+            "t4",
+            "Notify a channel about new Forms responses",
+            "Post each new Microsoft Forms response to a channel",
+            false,
+        ),
+    ]));
+    f.set_templates_state("".into());
+    f.set_can_scratch(true);
+    f.set_create_open(false);
+    f.set_created(false);
+    f.set_environment("Demo (default)".into());
+    f.set_scope_mode("here".into());
+    f.set_scope_name("Design › Alerts".into());
+    f.set_loading(false);
+    f.set_busy_text("".into());
+    f.set_notice("".into());
+    f.set_status("".into());
+    f.set_menu_id("".into());
+    f.set_renaming(false);
+    f.set_rename_error("".into());
+    f.set_details(details);
+    if details {
+        f.set_selected_id("flow-5".into());
+        f.set_selected_name("Send webhook alerts to Design".into());
+        f.set_selected_flow(row(
+            "flow-5",
+            "Send webhook alerts to Design",
+            "Webhook",
+            true,
+        ));
+        f.set_selected_on(true);
+        f.set_can_toggle(true);
+        f.set_can_copy_link(true);
+        f.set_can_edit(true);
+        f.set_can_run(false);
+        f.set_how_to_run("webhook".into());
+        let run = |id: &str, when: &str, status: &str, tone: &str| AppRow {
+            id: id.into(),
+            title: when.into(),
+            subtitle: "4 s".into(),
+            meta: "When a Teams webhook request is received".into(),
+            badge: status.into(),
+            tone: tone.into(),
+            ..Default::default()
+        };
+        f.set_runs(model(vec![
+            run("r1", "Today 09:41", "Succeeded", "ok"),
+            run("r2", "Yesterday 18:02", "Failed", "bad"),
+            run("r3", "March 10 08:00", "Succeeded", "ok"),
+        ]));
+    } else {
+        f.set_runs(model(vec![]));
+    }
+    app.set_view("workflows".into());
+}
+
+/// The create form of the webhook template: opened from a channel (`fixed`, the team and channel
+/// shown), or from the app bar with the pickers (the team picked, the channel not yet, Save
+/// pressed: the hint shows).
+fn workflows_create(app: &AppWindow, fixed: bool) {
+    workflows(app, false);
+    let f = app.global::<FlowsStore>();
+    let nav = |k: &str, l: &str| AppNav {
+        key: k.into(),
+        label: l.into(),
+        count: "".into(),
+    };
+    f.set_create_title("Send webhook alerts to a channel".into());
+    f.set_create_description(
+        "Get updates in Teams from tools like GitHub, Zapier, or any apps compatible with webhook"
+            .into(),
+    );
+    f.set_create_fixed(fixed);
+    f.set_create_name_error("".into());
+    f.set_create_saving(false);
+    f.set_create_error("".into());
+    f.set_create_error_action("".into());
+    f.set_create_team("Design".into());
+    f.set_create_team_id("g1".into());
+    f.set_create_teams(model(vec![
+        nav("g1", "Design"),
+        nav("g2", LONG_GROUP),
+        nav("g3", AR_GROUP),
+    ]));
+    f.set_create_channels(model(vec![nav("c1", "Alerts"), nav("c2", "General")]));
+    if fixed {
+        f.set_create_name("Send webhook alerts to Alerts".into());
+        f.set_create_channel("Alerts".into());
+        f.set_create_channel_id("c1".into());
+        f.set_create_pick_error("".into());
+    } else {
+        f.set_create_name("Send webhook alerts to a channel".into());
+        f.set_create_channel("".into());
+        f.set_create_channel_id("".into());
+        f.set_create_pick_error("Pick a team and a channel.".into());
+    }
+    f.set_create_open(true);
+}
+
 fn scene(name: &str, ar: bool, setup: impl Fn(&S) + 'static) -> Scene {
     Scene {
         name: name.into(),
@@ -881,6 +1024,69 @@ fn scenes() -> Vec<Scene> {
             a.set_cards(model(cards));
             a.set_store_page("home".into());
             s.app.set_view("store".into());
+        }),
+        scene("main-workflows-channel", true, |s| {
+            workflows(s.app, false);
+        }),
+        scene("main-workflows-menu", false, |s| {
+            workflows(s.app, false);
+            warm_settle(s);
+            ElementHandle::find_by_accessible_label(
+                s.app,
+                "More options for Send webhook alerts to Design",
+            )
+            .find(|e| e.size().height > 0.)
+            .expect("the row's more button")
+            .mock_single_click(PointerEventButton::Left);
+            let f = s.app.global::<FlowsStore>();
+            f.set_menu_id("flow-5".into());
+            let nav = |k: &str, l: &str| AppNav {
+                key: k.into(),
+                label: l.into(),
+                count: "".into(),
+            };
+            f.set_menu(model(vec![
+                nav("flow-edit", "Edit"),
+                nav("flow-manage", "Manage"),
+                nav("flow-copy-link", "Copy webhook link"),
+                nav("flow-toggle", "Turn off"),
+                nav("flow-details", "Details"),
+                nav("flow-delete", "Delete"),
+            ]));
+        }),
+        scene("main-workflows-details", true, |s| {
+            workflows(s.app, true);
+        }),
+        scene("main-workflows-create-form", true, |s| {
+            workflows_create(s.app, true);
+        }),
+        scene("main-workflows-create-pick", true, |s| {
+            workflows_create(s.app, false);
+        }),
+        scene("main-workflows-create-error", false, |s| {
+            workflows_create(s.app, true);
+            let f = s.app.global::<FlowsStore>();
+            f.set_create_error("Workflows has no Microsoft Teams connection for this account yet. Open Power Automate once and connect Microsoft Teams, then try again.".into());
+            f.set_create_error_action("connection".into());
+        }),
+        scene("main-workflows-created", true, |s| {
+            workflows(s.app, true);
+            let f = s.app.global::<FlowsStore>();
+            f.set_created(true);
+            f.set_runs(model(vec![]));
+            f.set_status("This flow has not run yet.".into());
+        }),
+        scene("main-workflows-templates-loading", false, |s| {
+            workflows(s.app, false);
+            let f = s.app.global::<FlowsStore>();
+            f.set_templates(model(vec![]));
+            f.set_templates_state("loading".into());
+        }),
+        scene("main-workflows-rename", false, |s| {
+            workflows(s.app, true);
+            let f = s.app.global::<FlowsStore>();
+            f.set_renaming(true);
+            f.set_rename_error("Give the workflow a name.".into());
         }),
         // ---- Dialogs, menus, popovers ----
         scene("dlg-profile-menu", true, |s| {

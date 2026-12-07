@@ -3,14 +3,14 @@
 
 use super::{UiHandle, img, model, rgb};
 use crate::backend::appstore::view::{
-    AppPage, Card, FlowsData, FormData, ListsData, Nav, NotesData, PermItem, RailData, RailItem,
-    RecapRow, RecapsData, Row, StoreData, TableRow, TasksData,
+    AppPage, Card, FlowRow, FlowTemplateRow, FlowsData, FormData, ListsData, Nav, NotesData,
+    PermItem, RailData, RailItem, RecapRow, RecapsData, Row, StoreData, TableRow, TasksData,
 };
 use crate::backend::{AppsCmd, Cmd};
 use crate::{
-    AppCard, AppNav, AppRow, AppWindow, AppsStore, BoardColumn, FlowsStore, ListsStore, NotesStore,
-    PermRow, RailApp, RecapRow as SlintRecapRow, RecapsStore, TableRow as SlintTableRow,
-    TasksStore,
+    AppCard, AppNav, AppRow, AppWindow, AppsStore, BoardColumn, FlowRow as SlintFlowRow,
+    FlowTemplateRow as SlintFlowTemplateRow, FlowsStore, ListsStore, NotesStore, PermRow, RailApp,
+    RecapRow as SlintRecapRow, RecapsStore, TableRow as SlintTableRow, TasksStore,
 };
 use slint::{ComponentHandle, Image, ModelRc, SharedString};
 use tokio::sync::mpsc::UnboundedSender;
@@ -198,9 +198,30 @@ fn set_tasks(w: &AppWindow, d: TasksData) {
     s.set_can_add(d.can_add);
 }
 
+fn flow_row(f: FlowRow) -> SlintFlowRow {
+    SlintFlowRow {
+        id: f.id.into(),
+        title: f.title.into(),
+        kind: f.kind.into(),
+        actions: f.actions,
+        modified: f.modified.into(),
+        on: f.on,
+        selected: f.selected,
+    }
+}
+
+fn flow_template(t: FlowTemplateRow) -> SlintFlowTemplateRow {
+    SlintFlowTemplateRow {
+        id: t.id.into(),
+        title: t.title.into(),
+        description: t.description.into(),
+        native: t.native,
+    }
+}
+
 fn set_flows(w: &AppWindow, d: FlowsData) {
     let s = w.global::<FlowsStore>();
-    s.set_flows(rows(d.flows));
+    s.set_flows(model(d.flows.into_iter().map(flow_row).collect()));
     s.set_runs(rows(d.runs));
     s.set_environment(d.environment.into());
     s.set_selected_name(d.selected_name.into());
@@ -215,6 +236,35 @@ fn set_flows(w: &AppWindow, d: FlowsData) {
     s.set_can_copy_link(d.can_copy_link);
     s.set_scope_mode(d.scope_mode.into());
     s.set_scope_name(d.scope_name.into());
+    s.set_details(d.details);
+    s.set_selected_flow(flow_row(d.selected_flow));
+    s.set_how_to_run(d.how_to_run.into());
+    s.set_created(d.created);
+    let c = d.create;
+    s.set_templates(model(c.templates.into_iter().map(flow_template).collect()));
+    s.set_templates_state(c.templates_state.into());
+    s.set_can_scratch(c.scratch);
+    s.set_create_open(c.open);
+    s.set_create_title(c.title.into());
+    s.set_create_description(c.description.into());
+    s.set_create_name(c.name.into());
+    s.set_create_name_error(c.name_error.into());
+    s.set_create_fixed(c.fixed);
+    s.set_create_team(c.team.into());
+    s.set_create_channel(c.channel.into());
+    s.set_create_team_id(c.team_id.into());
+    s.set_create_channel_id(c.channel_id.into());
+    s.set_create_teams(navs(c.teams));
+    s.set_create_channels(navs(c.channels));
+    s.set_create_pick_error(c.pick_error.into());
+    s.set_create_saving(c.saving);
+    s.set_create_error(c.error.into());
+    s.set_create_error_action(c.error_action.into());
+    s.set_can_edit(d.can_edit);
+    s.set_renaming(d.renaming);
+    s.set_rename_error(d.rename_error.into());
+    s.set_menu_id(d.menu_id.into());
+    s.set_menu(navs(d.menu));
 }
 
 fn set_notes(w: &AppWindow, d: NotesData) {

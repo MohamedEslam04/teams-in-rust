@@ -592,8 +592,85 @@ pub fn flows_with_definitions(now_ms: i64) -> Value {
     v
 }
 
+/// The template search for "webhook": the known webhook template (Teams only, built in the app),
+/// a chat variant (Teams only, but its definition asks for a chat: Power Automate builds it), and
+/// two that need other connectors (opened in Power Automate).
+pub fn flow_templates() -> Value {
+    let t = |id: &str, title: &str, description: &str, connectors: &[&str]| {
+        let refs: serde_json::Map<String, Value> = connectors
+            .iter()
+            .map(|c| ((*c).to_owned(), json!({"api": {"name": c}})))
+            .collect();
+        json!({"name": id, "properties": {"displayName": title, "description": description,
+            "connectionReferences": refs}})
+    };
+    json!({"value": [
+        t(teams_proto::workflows::WEBHOOK_TEMPLATE_ID, "Send webhook alerts to a channel",
+            "Get updates in Teams from tools like GitHub, Zapier, or any apps compatible with webhook",
+            &["shared_teams"]),
+        t(FLOW_TEMPLATE_CHAT, "Send webhook alerts to a chat",
+            "Post webhook alerts from your tools to a group chat", &["shared_teams"]),
+        t("demo-tpl-mail", "Post to a channel when an email arrives",
+            "Share important emails with your team", &["shared_office365", "shared_teams"]),
+        t("demo-tpl-forms", "Notify a channel about new Forms responses",
+            "Post each new Microsoft Forms response to a channel", &["shared_microsoftforms", "shared_teams"]),
+    ]})
+}
+
+/// The Teams-only chat template of [`flow_templates`]: its definition asks for a chat, so the
+/// app cannot build it.
+pub const FLOW_TEMPLATE_CHAT: &str = "demo-tpl-chat";
+
+/// A template with its definition, as asked with `$expand=definition`: the webhook template
+/// posts each card to `teams.group` / `teams.channel`; the chat one has a `teams.chat` input too;
+/// any other one uses Outlook.
+pub fn flow_template(id: &str) -> Value {
+    let post = json!({"type": "OpenApiConnection", "inputs": {
+        "host": {"connectionName": "shared_teams", "operationId": "PostCardToConversation",
+            "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"},
+        "parameters": {"poster": "Flow bot", "location": "Channel",
+            "body/recipient/groupId": "@parameters('teams.group')",
+            "body/recipient/channelId": "@parameters('teams.channel')"}}});
+    let mut parameters = json!({"$connections": {"defaultValue": {}, "type": "Object"},
+        "$authentication": {"defaultValue": {}, "type": "SecureObject"},
+        "teams.group": {"defaultValue": "", "type": "String"},
+        "teams.channel": {"defaultValue": "", "type": "String"}});
+    let mut connectors = json!({"shared_teams": {"api": {"name": "shared_teams"}}});
+    if id == FLOW_TEMPLATE_CHAT {
+        parameters["teams.chat"] = json!({"defaultValue": "", "type": "String"});
+    } else if id != teams_proto::workflows::WEBHOOK_TEMPLATE_ID {
+        connectors["shared_office365"] = json!({"api": {"name": "shared_office365"}});
+    }
+    json!({"name": id, "properties": {"displayName": "Demo template", "connectionReferences": connectors,
+    "definition": {
+        "parameters": parameters,
+        "triggers": {"manual": {"type": "Request", "kind": "TeamsWebhookV2",
+            "inputs": {"triggerAuthenticationType": "All"}}},
+        "actions": {"Send_each_adaptive_card": {"type": "Foreach", "actions": {"Post_card": post}}}
+    }}})
+}
+
+/// The user's connections: one Microsoft Teams connection that is signed in.
+pub fn flow_connections() -> Value {
+    json!({"value": [{"name": "shared-teams-demo", "id": "/providers/Microsoft.PowerApps/apis/shared_teams/connections/shared-teams-demo",
+        "properties": {"displayName": "Microsoft Teams", "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams",
+            "statuses": [{"status": "Connected"}]}}]})
+}
+
+/// What the service answers a create with: the body sent, named `name` and started, made at
+/// `now_ms`.
+pub fn created_flow(mut body: Value, name: &str, now_ms: i64) -> Value {
+    body["name"] = json!(name);
+    let p = &mut body["properties"];
+    p["state"] = json!("Started");
+    p["createdTime"] = json!(iso(now_ms));
+    p["lastModifiedTime"] = json!(iso(now_ms));
+    body
+}
+
 pub fn flow_runs(flow: &str, now_ms: i64) -> Value {
-    if flow == "flow-3" {
+    // flow-3 never ran, nor did a flow made in the demo.
+    if flow == "flow-3" || flow.starts_with("flow-new-") {
         return json!({"value": []});
     }
     let run = |name: &str, status: &str, ago_min: i64, secs: i64| {
