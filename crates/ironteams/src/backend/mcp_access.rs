@@ -325,12 +325,13 @@ impl Engine {
                 self.push_ai_access();
             }
             // A chat and a channel take every level (a thread's id is its channel's).
-            McpAccessCmd::SetLevel(id, Some(level)) => match Resource::from_conversation_id(&id) {
-                Ok(Resource::Chat(key) | Resource::Channel(key)) => {
-                    self.mcp_request(Change::Level(key, Some(level)))
+            McpAccessCmd::SetLevel(id, Some(level)) => {
+                if let Ok(Resource::Chat(key) | Resource::Channel(key)) =
+                    Resource::from_conversation_id(&id)
+                {
+                    self.mcp_request(Change::Level(key, Some(level)));
                 }
-                _ => {}
-            },
+            }
             // Taking a level away is always fine, for any id that has a key.
             McpAccessCmd::SetLevel(id, None) | McpAccessCmd::Block(id) => {
                 if let Ok(key) = mcp::canonical_key(&id) {
