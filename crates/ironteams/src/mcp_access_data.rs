@@ -18,7 +18,7 @@ pub struct AiAccessRow {
     pub last_read: String,
     /// Its "AI may open attachments" switch is on.
     pub attachments: bool,
-    /// A channel: read-only, so Blocked or Can read; its attachments switch works like a chat's.
+    /// A channel: the same levels and attachments switch as a chat.
     pub channel: bool,
 }
 

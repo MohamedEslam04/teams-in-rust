@@ -117,3 +117,23 @@ Postman imports OpenAPI 3.x directly: **Import**, choose `api/openapi.json` (or 
 GitHub URL), and keep "Generate collection from imported APIs" on. Each endpoint becomes a
 request; fill in the server variables (`region`) and the path parameters, and add your own
 `Authorization` header, which the file does not hold.
+
+## Crash report contract: `api/crash/`
+
+The contract of crash reports (`docs/designs/crash-reports.md`, "Wire contract"), shared by the
+app and the Worker (`worker/`, route `POST /v1/crash`):
+
+- `codes.json`: `{"v": 1, "commands": [...]}`. The names a report's `trail` may hold: the
+  top-level `Cmd` variants that `backend/trail.rs` logs at INFO (feature-gated ones included),
+  sorted, two-space indent, final newline.
+- `fixtures/valid/{panic,panic_dependency,freeze}.json` and `fixtures/invalid/<rule>.json`, one
+  file per rule the Worker refuses with (`extra_field`, `missing_field`, `bad_type`, `bad_v`,
+  `bad_install`, `bad_version`, `bad_enum`, `field_of_other_kind`, `bad_site`, `bad_line`,
+  `bad_trail`). The Worker's tests load them and expect each invalid one to be refused with the
+  rule it is named after. Keys sorted, two-space indent, as in `api/reports/fixtures/`.
+
+The panic `site` list is not here: `scripts/crash-sites.sh` writes it at deploy and test time from
+the git history (`worker/src/generated/sites.json`, not committed).
+
+The first versions were written by hand. The app's contract test (a later PR) regenerates all of
+these from the Rust types and fails when the committed files differ, like the drift fixtures.

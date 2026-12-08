@@ -14,14 +14,18 @@ pub const LIFETIME_MS: i64 = 10 * 60 * 1000;
 /// What sending a draft does.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
-    /// A message; `quote` is the `qtdMsgs` property of a reply. The client message id is fixed
-    /// when the draft is made, so a retried send does not post twice.
+    /// A message; `quote` is the `qtdMsgs` property of a reply in a chat. In a channel `chat_id`
+    /// is the channel for a new post (with its `subject` line, if any) or the thread
+    /// (`<channel>;messageid=<root>`) for a reply in it. The client message id is fixed when the
+    /// draft is made, so a retried send does not post twice.
     Message {
         chat_id: String,
         html: String,
         quote: Option<String>,
+        subject: Option<String>,
         client_message_id: String,
     },
+    /// A reaction; in a channel `chat_id` is the channel for a post and the thread for a reply.
     Reaction {
         chat_id: String,
         message_id: String,
@@ -57,6 +61,13 @@ impl Action {
     /// The kind of write, as the audit log names it.
     pub fn kind(&self) -> &'static str {
         match self {
+            Action::Message { chat_id, .. } if in_channel(chat_id) => {
+                if chat_id.contains(";messageid=") {
+                    "thread_reply"
+                } else {
+                    "post"
+                }
+            }
             Action::Message { quote: None, .. } => "message",
             Action::Message { quote: Some(_), .. } => "reply",
             Action::Reaction { .. } => "reaction",
@@ -80,7 +91,8 @@ impl Action {
 
     /// What it touches, for the access check at send time: the chat (by canonical key), the
     /// meeting (by its chat's key) for a meeting answer, the user's own status for presence and
-    /// status message. A channel id gives the channel, which `send_draft` never accepts.
+    /// status message. A channel or channel thread id gives the channel, whose level `send_draft`
+    /// checks like a chat's.
     pub fn resource(&self) -> Result<Resource, KeyError> {
         match self {
             Action::Message { chat_id, .. }
@@ -90,6 +102,11 @@ impl Action {
             Action::Presence { .. } | Action::StatusNote { .. } => Ok(Resource::SelfStatus),
         }
     }
+}
+
+/// True when a conversation id names a channel or one of its threads.
+fn in_channel(id: &str) -> bool {
+    matches!(Resource::from_conversation_id(id), Ok(Resource::Channel(_)))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -250,17 +267,19 @@ mod tests {
             chat_id: " 19:abc@thread.v2 ".into(),
             html: String::new(),
             quote: None,
+            subject: None,
             client_message_id: "1".into(),
         };
         assert_eq!(
             msg.resource(),
             Ok(Resource::Chat("19:abc@thread.v2".into()))
         );
-        // A channel (or one of its threads) is a channel, which send_draft never accepts.
+        // A channel thread is its channel: send_draft checks the channel's level.
         let in_channel = Action::Message {
             chat_id: "19:c@thread.tacv2;messageid=17".into(),
             html: String::new(),
             quote: None,
+            subject: None,
             client_message_id: "1".into(),
         };
         assert_eq!(
@@ -305,9 +324,21 @@ mod tests {
             chat_id: "48:notes".into(),
             html: String::new(),
             quote: Some("[]".into()),
+            subject: None,
             client_message_id: "1".into(),
         };
         assert_eq!(reply.kind(), "reply");
+        let in_channel = |chat_id: &str| Action::Message {
+            chat_id: chat_id.into(),
+            html: String::new(),
+            quote: None,
+            subject: Some("Release".into()),
+            client_message_id: "1".into(),
+        };
+        assert_eq!(in_channel("19:c@thread.tacv2").kind(), "post");
+        let thread = in_channel("19:c@thread.tacv2;messageid=17");
+        assert_eq!(thread.kind(), "thread_reply");
+        assert_eq!(thread.target(), Some("19:c@thread.tacv2;messageid=17"));
         let rsvp = Action::MeetingResponse {
             event_id: "E1".into(),
             meeting_chat: "19:meeting_abc@thread.v2".into(),

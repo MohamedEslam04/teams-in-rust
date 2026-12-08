@@ -7589,3 +7589,14 @@ msgstr "الصفحة {}"
 
 msgid "Open in the browser"
 msgstr "فتح في المتصفح"
+
+# AI access: drafting in channels.
+
+msgid "The AI can draft replies and new posts here. You approve each one before it is sent."
+msgstr "يمكن للذكاء الاصطناعي صياغة ردود ومنشورات جديدة هنا. توافق أنت على كل منها قبل إرساله."
+
+msgid "The AI can read this channel."
+msgstr "يمكن للذكاء الاصطناعي قراءة هذه القناة."
+
+msgid "The AI will be able to read these channels, not draft in them. Channels added later stay Blocked."
+msgstr "سيتمكن الذكاء الاصطناعي من قراءة هذه القنوات دون الصياغة فيها. تبقى القنوات المضافة لاحقًا محظورة."

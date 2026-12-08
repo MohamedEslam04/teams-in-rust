@@ -62,8 +62,8 @@ export const CHANGES: readonly string[] = ["missing", "kind_changed", "unknown_e
 /** `teams_proto::drift::ValueKind`, in the order a kind set is written. */
 export const KIND_NAMES: readonly string[] = ["null", "bool", "number", "string", "array", "object"];
 
-const INSTALL_RE = /^[0-9a-f]{32}$/;
-const VERSION_RE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
+export const INSTALL_RE = /^[0-9a-f]{32}$/;
+export const VERSION_RE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
 
 /** A kind set as `Kinds`' Display writes it: names in order, joined with `|`, or `none`. */
 export function isKindSet(value: string): boolean {

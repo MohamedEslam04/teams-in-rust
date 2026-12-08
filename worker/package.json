@@ -6,7 +6,10 @@
     "node": ">=22"
   },
   "scripts": {
+    "sites": "../scripts/crash-sites.sh",
+    "pretypecheck": "npm run sites",
     "typecheck": "tsc --noEmit",
+    "pretest": "npm run sites",
     "test": "vitest run",
     "deploy": "wrangler deploy"
   },

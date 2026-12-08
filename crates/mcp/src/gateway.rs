@@ -185,6 +185,9 @@ pub trait Backend: Send + Sync {
         size: u32,
     ) -> BResult<MessagePage>;
     async fn thread_members(&self, conversation: &str) -> BResult<(Vec<String>, Option<String>)>;
+    /// The team and channel names of a channel (`(team, channel)`), from the account's list of
+    /// teams; `None` when the list does not hold it.
+    async fn channel_names(&self, channel: &str) -> BResult<Option<(String, String)>>;
     async fn search_people(&self, self_mri: &str, query: &str) -> BResult<Vec<Person>>;
     async fn presence(&self, mris: &[String]) -> BResult<Vec<Presence>>;
     /// Display names of people by MRI (`(mri, name)`); an MRI Teams does not know is left out.
@@ -304,6 +307,15 @@ impl Backend for Live {
         svc(self.client.thread_members(conversation).await)
     }
 
+    async fn channel_names(&self, channel: &str) -> BResult<Option<(String, String)>> {
+        // The list the app also reads (shared for a moment, it is large).
+        let teams = svc(self.client.teams_and_channels_recent().await)?;
+        Ok(teams.into_iter().find_map(|t| {
+            let c = t.channels.into_iter().find(|c| c.id == channel)?;
+            Some((t.name, c.name))
+        }))
+    }
+
     async fn search_people(&self, self_mri: &str, query: &str) -> BResult<Vec<Person>> {
         svc(self.client.search_people(self_mri, query).await)
     }
@@ -335,20 +347,31 @@ impl Backend for Live {
     async fn execute(&self, action: &Action, display_name: &str) -> BResult<()> {
         let c = &self.client;
         let done = match action {
+            // A chat message, a new channel post (with its subject, if any) or a reply in a
+            // channel thread (`chat_id` is then `<channel>;messageid=<root>`), as the app sends
+            // them.
             Action::Message {
                 chat_id,
                 html,
                 quote: None,
+                subject,
                 client_message_id,
             } => {
-                c.send_message_as(chat_id, html, display_name, None, client_message_id)
-                    .await
+                c.send_message_as(
+                    chat_id,
+                    html,
+                    display_name,
+                    subject.as_deref(),
+                    client_message_id,
+                )
+                .await
             }
             Action::Message {
                 chat_id,
                 html,
                 quote: Some(qtd),
                 client_message_id,
+                ..
             } => {
                 c.send_quote_reply_as(chat_id, html, display_name, qtd, client_message_id)
                     .await
@@ -443,7 +466,13 @@ impl Permit {
         self.need
     }
 
-    /// The key of the chat this permit is for (never a channel: the write tools use it).
+    /// The root message id of the channel thread the caller named (`<channel>;messageid=<root>`),
+    /// checked to be digits only; `None` for a chat or a whole channel.
+    pub fn thread(&self) -> Option<&str> {
+        self.thread.as_deref()
+    }
+
+    /// The key of the chat this permit is for (never a channel).
     pub fn chat_id(&self) -> Option<&str> {
         match &self.resource {
             Resource::Chat(key) => Some(key),
@@ -662,7 +691,7 @@ fn resolve(raw_id: &str) -> Option<(Resource, Option<String>)> {
 
 /// Whether a tool whose gate names `gate` may take a resource of kind `kind`: the same kind, or
 /// a channel for a chat tool (the conversation tools serve both). Whether the channel allows the
-/// need is `decide`'s to say, and it never allows a draft.
+/// need is `decide`'s to say.
 fn fits(gate: ResourceKind, kind: ResourceKind) -> bool {
     gate == kind || (gate == ResourceKind::Chat && kind == ResourceKind::Channel)
 }
@@ -871,14 +900,17 @@ impl Gateway {
     /// The permit for a tool that works on one resource. Decides, logs the decision, and refuses
     /// with the fixed text when it is not allowed. `tool` must be in `TOOL_GATES` and `resource`
     /// of the kind it names (a chat tool also takes a channel, see [`fits`]; for `send_draft`,
-    /// the kind the draft froze, never a channel).
+    /// the kind the draft froze).
     pub fn permit(&self, tool: &'static str, resource: Resource) -> Result<Permit, String> {
         let need = match gate_of(tool) {
             Some(Gate::Resource { kind, need }) if fits(kind, resource.kind()) => need,
             Some(Gate::FromDraft)
                 if matches!(
                     resource.kind(),
-                    ResourceKind::Chat | ResourceKind::Meeting | ResourceKind::SelfStatus
+                    ResourceKind::Chat
+                        | ResourceKind::Channel
+                        | ResourceKind::Meeting
+                        | ResourceKind::SelfStatus
                 ) =>
             {
                 Need::Draft
@@ -944,6 +976,17 @@ impl Gateway {
         };
         self.log(tool, decision, policy.generation, ids)?;
         Err(text.to_string())
+    }
+
+    /// The permit for a tool that works on a chat only (`draft_mark_read`): a channel or a
+    /// channel thread, any other kind of id and a malformed one are refused like a blocked chat,
+    /// before anything is decided.
+    pub fn chat_conversation(&self, tool: &'static str, raw_id: &str) -> Result<Permit, String> {
+        match resolve(raw_id) {
+            Some((r @ Resource::Chat(_), _)) => self.permit(tool, r),
+            Some((r, _)) => self.refuse_conversation(tool, &ids_of(&r)),
+            None => self.refuse_conversation(tool, &[shown(raw_id)]),
+        }
     }
 
     /// The permit to open the attachments of the conversation a caller named
@@ -1100,6 +1143,22 @@ impl Gateway {
     ) -> Result<(Vec<String>, Option<String>), String> {
         let id = p.chat_id().ok_or_else(|| REFUSAL.to_string())?;
         self.read(p, self.backend.thread_members(id)).await
+    }
+
+    /// The team and channel names of the permit's channel (`(team, channel)`), for a draft's
+    /// preview. `Ok(None)` when Teams' list does not hold it or cannot be read: the preview then
+    /// names the channel by its id.
+    pub async fn channel_names(&self, p: &Permit) -> Result<Option<(String, String)>, String> {
+        let Resource::Channel(key) = &p.resource else {
+            return Err(REFUSAL.to_string());
+        };
+        let names = self
+            .read(p, async { Ok(self.backend.channel_names(key).await) })
+            .await?;
+        Ok(names
+            .ok()
+            .flatten()
+            .map(|(team, channel)| (clean_name(&team), clean_name(&channel))))
     }
 
     // ---- watches ----

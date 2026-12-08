@@ -13,29 +13,40 @@ use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use teams_proto::chatsvc::quoted_messages_property;
-use teams_proto::model::{ConversationKind, conversation_kind};
+use teams_proto::model::{ConversationKind, Message, conversation_kind};
 use teams_proto::presence::Availability;
 use teams_proto::time::now_ms;
 
 /// The longest message a draft may hold, in characters.
 const MAX_MESSAGE: usize = 20_000;
 const MAX_NOTE: usize = 280;
+/// The longest subject line of a new channel post, in characters.
+const MAX_SUBJECT: usize = 200;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct DraftMessage {
-    /// The chat id, from list_chats or catch_up.
+    /// The chat or channel id, from list_chats or catch_up. In a channel, the channel id starts a
+    /// new post; a thread id `<channel id>;messageid=<root message id>` (as read_chat and
+    /// search_messages name it) replies in that thread.
     pub chat_id: String,
     /// The message, as plain text (new lines are kept).
     pub text: String,
-    /// To reply with a quote: the id of the message you answer (one of the chat's last 50).
+    /// In a chat: to reply with a quote, the id of the message you answer (one of the chat's last
+    /// 50). In a channel: the id of a post or reply among the last 50 messages of the channel
+    /// (or of the thread named by chat_id), to reply in its thread.
     #[serde(default)]
     pub reply_to_message_id: Option<String>,
+    /// Only for a new channel post: its subject line (one line, optional).
+    #[serde(default)]
+    pub subject: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct DraftReaction {
+    /// The chat or channel id; for a reply in a channel thread, the thread id
+    /// `<channel id>;messageid=<root message id>`.
     pub chat_id: String,
-    /// The message to react to (one of the chat's last 50).
+    /// The message to react to (one of the last 50 of the chat, channel or thread).
     pub message_id: String,
     /// `like`, `heart`, `laugh`, `surprised`, `sad` or `angry`.
     pub reaction: String,
@@ -149,24 +160,144 @@ impl Server {
         }
     }
 
-    /// One of the chat's last 50 messages.
-    async fn recent_message(
-        &self,
-        permit: &Permit,
-        message_id: &str,
-    ) -> Result<teams_proto::model::Message, String> {
+    /// One of the last 50 messages of the permit's chat, channel or channel thread.
+    async fn recent_message(&self, permit: &Permit, message_id: &str) -> Result<Message, String> {
         let page = self.gw.messages(permit, None, 50).await?;
         page.messages
             .into_iter()
             .find(|m| m.id == message_id)
-            .ok_or_else(|| "that message is not among the chat's last 50 messages".to_string())
+            .ok_or_else(|| NOT_RECENT.to_string())
     }
+
+    /// `Team › Channel (<id>)`, or `the channel <id>` when Teams' list of teams does not name
+    /// it. Only for a channel the permit covers.
+    async fn describe_channel(&self, permit: &Permit) -> Result<String, String> {
+        let key = permit.conversation_id().unwrap_or_default();
+        Ok(match self.gw.channel_names(permit).await? {
+            Some((team, channel)) => format!("{team} › {channel} ({key})"),
+            None => format!("the channel {key}"),
+        })
+    }
+
+    /// The thread a channel draft goes to, as its root message id and the message the caller
+    /// named (`None` when that is the root and it is older than the thread's last 50 messages).
+    /// The thread is the one the permit names, or the thread of `reply_to`: a post, or a reply in
+    /// a thread, among the channel's last 50 messages. `None` for a new post.
+    async fn channel_thread(
+        &self,
+        permit: &Permit,
+        reply_to: Option<&str>,
+    ) -> Result<Option<(String, Option<Message>)>, String> {
+        let Some(want) = reply_to.or(permit.thread()) else {
+            return Ok(None);
+        };
+        let page = self.gw.messages(permit, None, 50).await?;
+        let found = page.messages.iter().find(|m| m.id == want).cloned();
+        match (permit.thread(), found) {
+            (Some(root), Some(m)) => Ok(Some((root.to_string(), Some(m)))),
+            // A long thread: its root is older than the page, but the thread is there.
+            (Some(root), None) if want == root && !page.messages.is_empty() => {
+                Ok(Some((root.to_string(), None)))
+            }
+            (None, Some(m)) => {
+                let root = m.parent_id.clone().unwrap_or_else(|| m.id.clone());
+                Ok(Some((root, Some(m))))
+            }
+            _ => Err(NOT_RECENT.to_string()),
+        }
+    }
+
+    /// `draft_message` in a channel: a new post (with an optional subject line) or a reply in a
+    /// thread. The preview says which, and where.
+    async fn draft_in_channel(
+        &self,
+        permit: &Permit,
+        text: &str,
+        reply_to: Option<&str>,
+        subject: Option<String>,
+    ) -> Result<String, String> {
+        let channel = permit.conversation_id().unwrap_or_default().to_string();
+        if subject.is_some() && (permit.thread().is_some() || reply_to.is_some()) {
+            return Err(
+                "a subject line is only for a new post; a reply in a thread has none".into(),
+            );
+        }
+        let thread = self.channel_thread(permit, reply_to).await?;
+        let place = self.describe_channel(permit).await?;
+        let (chat_id, preview) = match thread {
+            None => {
+                let subject_line = subject
+                    .as_deref()
+                    .map(|s| format!("\nSubject: {s}"))
+                    .unwrap_or_default();
+                (
+                    channel,
+                    format!(
+                        "New post in {place} (reaches everyone in the channel):{subject_line}\n---\n{text}\n---"
+                    ),
+                )
+            }
+            Some((root, m)) => {
+                let under = match m {
+                    Some(m) if m.id == root => {
+                        format!("in the thread of {}", about(&m, "post"))
+                    }
+                    Some(m) => format!("in the same thread as {}", about(&m, "reply")),
+                    None => format!("in the thread of the post {root}"),
+                };
+                (
+                    format!("{channel};messageid={root}"),
+                    format!(
+                        "Reply in {place}, {under}\n(everyone in the channel can see it)\n---\n{text}\n---"
+                    ),
+                )
+            }
+        };
+        let action = Action::Message {
+            chat_id,
+            html: render::text_to_teams_html(text),
+            quote: None,
+            subject,
+            client_message_id: now_ms().to_string(),
+        };
+        Ok(self.keep(action, permit.resource().clone(), preview))
+    }
+}
+
+/// What a draft tool answers when the message named is not on the page it fetched.
+const NOT_RECENT: &str = "that message is not among the last 50 messages there";
+
+/// `Sam Example's post (2026-12-08 09:00): the text…`, for a preview.
+fn about(m: &Message, what: &str) -> String {
+    format!(
+        "{}'s {what} ({}): {}",
+        m.sender_name,
+        iso_minute(m.compose_ms),
+        clip(&plain(&m.content).replace('\n', " "), 200)
+    )
+}
+
+/// The subject line of a new channel post: trimmed, `None` when empty; one line of at most
+/// [`MAX_SUBJECT`] characters.
+fn parse_subject(s: Option<&str>) -> Result<Option<String>, String> {
+    let Some(s) = s.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if s.contains(['\n', '\r']) {
+        return Err("a subject line has no line breaks".into());
+    }
+    if s.chars().count() > MAX_SUBJECT {
+        return Err(format!(
+            "a subject line has at most {MAX_SUBJECT} characters"
+        ));
+    }
+    Ok(Some(s.to_string()))
 }
 
 #[tool_router(router = write_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "Draft a message (or a quoted reply) in a chat the user has shared with AI for reading and drafting. Channels are read-only and refused. Nothing is sent: returns a draft id and a preview for the user to approve; then send_draft sends it.",
+        description = "Draft a message in a chat or team channel the user has shared with AI for reading and drafting. In a chat: a message, or a quoted reply with reply_to_message_id. In a channel: the channel id starts a new post that reaches everyone in the channel (optional subject line); a thread id `<channel id>;messageid=<root message id>`, or reply_to_message_id naming a post, replies in that thread. Nothing is sent: returns a draft id and a preview for the user to approve; then send_draft sends it.",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     pub(super) async fn draft_message(
@@ -174,7 +305,6 @@ impl Server {
         Parameters(p): Parameters<DraftMessage>,
     ) -> Result<String, String> {
         let permit = self.gw.conversation("draft_message", &p.chat_id)?;
-        let chat_id = permit.chat_id().unwrap_or_default().to_string();
         let text = p.text.trim_end();
         if text.trim().is_empty() {
             return Err("empty message".into());
@@ -184,6 +314,17 @@ impl Server {
                 "the message is longer than {MAX_MESSAGE} characters"
             ));
         }
+        let subject = parse_subject(p.subject.as_deref())?;
+        if matches!(permit.resource(), Resource::Channel(_)) {
+            let reply_to = p.reply_to_message_id.as_deref();
+            return self
+                .draft_in_channel(&permit, text, reply_to, subject)
+                .await;
+        }
+        if subject.is_some() {
+            return Err("a subject line is only for a new post in a channel".into());
+        }
+        let chat_id = permit.chat_id().unwrap_or_default().to_string();
         let (html, quote, answering) = match &p.reply_to_message_id {
             None => (render::text_to_teams_html(text), None, String::new()),
             Some(id) => {
@@ -213,13 +354,14 @@ impl Server {
             chat_id,
             html,
             quote,
+            subject: None,
             client_message_id: now_ms().to_string(),
         };
         Ok(self.keep(action, permit.resource().clone(), preview))
     }
 
     #[tool(
-        description = "Draft a reaction to a message in a chat the user has shared with AI for reading and drafting (not in a channel: channels are read-only). Nothing is sent until send_draft.",
+        description = "Draft a reaction to a message in a chat or team channel the user has shared with AI for reading and drafting. For a reply in a channel thread, name the thread id `<channel id>;messageid=<root message id>` as chat_id. Nothing is sent until send_draft.",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     pub(super) async fn draft_reaction(
@@ -234,16 +376,29 @@ impl Server {
             ));
         }
         let m = self.recent_message(&permit, &p.message_id).await?;
-        let to = self.describe_chat(&permit).await;
-        let preview = format!(
-            "React {} in {to} to {}'s message ({}): {}",
-            p.reaction,
-            m.sender_name,
-            iso_minute(m.compose_ms),
-            clip(&plain(&m.content).replace('\n', " "), 200)
-        );
+        let (chat_id, preview) = match permit.resource() {
+            // A post is reacted to in its channel, a reply in its thread, as the app does.
+            Resource::Channel(channel) => {
+                let root = permit
+                    .thread()
+                    .map(str::to_string)
+                    .or_else(|| m.parent_id.clone());
+                let (chat_id, what) = match root {
+                    Some(root) if root != m.id => (format!("{channel};messageid={root}"), "reply"),
+                    _ => (channel.clone(), "post"),
+                };
+                let place = self.describe_channel(&permit).await?;
+                let preview = format!("React {} in {place} to {}", p.reaction, about(&m, what));
+                (chat_id, preview)
+            }
+            _ => {
+                let to = self.describe_chat(&permit).await;
+                let preview = format!("React {} in {to} to {}", p.reaction, about(&m, "message"));
+                (permit.chat_id().unwrap_or_default().to_string(), preview)
+            }
+        };
         let action = Action::Reaction {
-            chat_id: permit.chat_id().unwrap_or_default().to_string(),
+            chat_id,
             message_id: p.message_id,
             key: p.reaction,
         };
@@ -258,7 +413,7 @@ impl Server {
         &self,
         Parameters(p): Parameters<DraftMarkRead>,
     ) -> Result<String, String> {
-        let permit = self.gw.conversation("draft_mark_read", &p.chat_id)?;
+        let permit = self.gw.chat_conversation("draft_mark_read", &p.chat_id)?;
         let page = self.gw.messages(&permit, None, 5).await?;
         let newest = page
             .messages

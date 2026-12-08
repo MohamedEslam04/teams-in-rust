@@ -337,6 +337,12 @@ fn spans_plain(spans: &[Span]) -> String {
     spans.iter().map(|s| s.text.as_str()).collect()
 }
 
+/// The Markdown of a blank line between paragraphs. `StyledText` ends a paragraph with its line and
+/// adds no gap, so a typed blank line is a paragraph of its own: one no-break space, which draws as
+/// an empty line. It is an entity, not the character, so it is not "empty" to the `trim` checks that
+/// leave out empty pieces.
+const BLANK_LINE: &str = "&nbsp;";
+
 /// One block of a body: its Markdown, and for a code block also its code.
 struct Piece {
     md: String,
@@ -608,6 +614,11 @@ pub fn render_blocks(rt: &RichText) -> Rendered {
                 md.push(Piece::text(quote_md(&escape(preview))).rtl(dir));
                 plain.push(preview.clone());
             }
+            // The composer's blank line; the parser keeps one only between paragraphs.
+            Block::Paragraph { spans, .. } if spans.is_empty() => {
+                md.push(Piece::text(BLANK_LINE.into()).rtl(dir));
+                plain.push(String::new());
+            }
             Block::Paragraph { spans, .. } => {
                 for (run, run_dir) in direction_runs(spans, &mut dir) {
                     md.push(Piece::text(spans_md(&run)).rtl(run_dir));
@@ -842,9 +853,16 @@ pub fn upgrade_rich(r: &mut Rendered, html: &str) {
     let mut dir = Dir::Ltr;
     // The pictures are the ones the plain parse found (`r.images`), in the same order.
     let mut next_image = 0;
-    for b in &doc.blocks {
+    for (i, b) in doc.blocks.iter().enumerate() {
         match b {
             RichBlock::Quote(_) if cards > 0 => cards -= 1,
+            // A blank line counts only after a paragraph, as in the plain parse: not before the
+            // text, nor after a quote drawn as a card.
+            RichBlock::Paragraph(spans) if spans.is_empty() => {
+                if i > 0 && matches!(doc.blocks[i - 1], RichBlock::Paragraph(_)) {
+                    md.push(Piece::text(BLANK_LINE.into()).rtl(dir));
+                }
+            }
             RichBlock::Paragraph(spans) => {
                 for (run, run_dir) in direction_runs(spans, &mut dir) {
                     md.push(Piece::text(spans_md(&run)).rtl(run_dir));
@@ -891,6 +909,10 @@ pub fn upgrade_rich(r: &mut Rendered, html: &str) {
                 }
             }
         }
+    }
+    // A blank line at the end of a message adds space under it, not a line.
+    while md.last().is_some_and(|p| p.md == BLANK_LINE) {
+        md.pop();
     }
     set_body(r, md);
 }
@@ -1363,6 +1385,45 @@ mod tests {
     fn plain_messages_keep_the_plain_markdown() {
         let html = "<p>Hello <b>bold</b></p><ul><li>a</li></ul>";
         assert_eq!(rich(html).markdown, r(html).markdown);
+    }
+
+    #[test]
+    fn a_typed_blank_line_between_paragraphs_is_a_line_of_its_own() {
+        // A stored message: Teams writes each blank line as `<p>&nbsp;</p>`.
+        let html = "<p>PRO-1592: https://x.example/1</p><p>test: https://x.example/2</p><p>&nbsp;</p><p>PRO-1591: https://x.example/3</p><p>&nbsp;</p><p>&nbsp;</p><p>done</p>";
+        let x = r(html);
+        // `StyledText` ends a paragraph with its line, so each blank line is a paragraph.
+        assert_eq!(
+            x.markdown,
+            "PRO-1592: https://x.example/1\n\ntest: https://x.example/2\n\n&nbsp;\n\nPRO-1591: https://x.example/3\n\n&nbsp;\n\n&nbsp;\n\ndone"
+        );
+        parses(&x.markdown);
+        // Copied, the blank lines stay.
+        assert_eq!(
+            x.plain,
+            "PRO-1592: https://x.example/1\ntest: https://x.example/2\n\nPRO-1591: https://x.example/3\n\n\ndone"
+        );
+    }
+
+    #[test]
+    fn a_blank_line_at_either_end_is_not_drawn() {
+        for html in [
+            "<p>&nbsp;</p><p>a</p>",
+            "<p>a</p><p>&nbsp;</p>",
+            "<p>&nbsp;</p><p>a</p><p>&nbsp;</p>",
+        ] {
+            assert_eq!(r(html).markdown, "a", "{html}");
+        }
+    }
+
+    #[test]
+    fn a_typed_blank_line_shows_in_a_message_with_colors_or_underline() {
+        let x = rich("<p>a</p><p>&nbsp;</p><p><u>b</u></p>");
+        assert_eq!(x.markdown, "a\n\n&nbsp;\n\n<u>b</u>");
+        parses(&x.markdown);
+        // Not before the text, not after it.
+        let x = rich("<p>&nbsp;</p><p><u>b</u></p><p>&nbsp;</p>");
+        assert_eq!(x.markdown, "<u>b</u>");
     }
 
     #[test]
