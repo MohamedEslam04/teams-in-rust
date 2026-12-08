@@ -1,7 +1,7 @@
 # devices
 
 ## Overview
-Audio and camera devices for the IronTeams settings UI and calls: audio input and output enumeration and streams (cpal, and on Linux the PulseAudio/PipeWire server through `pactl`), a test sound, mic level meter, loopback, small DSP helpers, V4L2 camera discovery on Linux, and device preferences. Features: `audio` (cpal and `serde_json`, which parses `pactl -f json`) and `cameras` (libc), both on by default. Private modules `audio`, `cameras`, `dsp`, `prefs`, plus `names` and `pulse` (Linux, `audio`) [lib.rs]; the items below are re-exported at the crate root.
+Audio and camera devices for the IronTeams settings UI and calls: audio input and output enumeration and streams (cpal, and on Linux the PulseAudio/PipeWire server through `pactl`), a test sound, mic level meter, loopback, small DSP helpers, V4L2 camera discovery on Linux, and device preferences. Features: `audio` (cpal and `serde_json`, which parses `pactl -f json`) and `cameras` (libc), both on by default. Private modules `audio`, `cameras`, `dsp`, `prefs`, `stream_errors` (`StreamErrorLog`, the rate-limited cpal error callback state), plus `names` and `pulse` (Linux, `audio`) [lib.rs]; the items below are re-exported at the crate root.
 
 ## Interface
 - `Error {Audio(String), Camera(String)}` and `Result<T>` [lib.rs].
@@ -35,7 +35,7 @@ Audio and camera devices for the IronTeams settings UI and calls: audio input an
 - No disk I/O (prefs are persisted by the caller), no threads spawned by the crate. Global state is only two `static Mutex` holding the last audio / camera listing, to tell a changed listing from a repeat for logging. Environment writes and the `pactl` subprocess are listed above.
 
 ## Logging
-- `tracing`, messages prefixed `devices:`. INFO: a new or changed audio / camera listing (counts, default device, camera names; hardware names only), streams and the test sound / loopback / mic meter opened or finished. DEBUG: unchanged listings, device routing, stream formats. WARN: every swallowed failure (pactl missing or failing, unparsable `pactl` JSON, unreadable device descriptions or formats, camera nodes that fall back to sysfs, a chosen device that is gone, cpal stream error callbacks).
+- `tracing`, messages prefixed `devices:`. INFO: a new or changed audio / camera listing (counts, default device, camera names; hardware names only), streams and the test sound / loopback / mic meter opened or finished. DEBUG: unchanged listings, device routing, stream formats. WARN: every swallowed failure (pactl missing or failing, unparsable `pactl` JSON, unreadable device descriptions or formats, camera nodes that fall back to sysfs, a chosen device that is gone). cpal stream error callbacks log the first error of each stream and count the rest: a `still failing` line with the count every 5 minutes while they continue and a `closed after more errors` line when the stream closes (an ALSA plug on PulseAudio reports hundreds of `snd_pcm_avail_delay` errors in a burst each time a stream opens) [stream_errors.rs:StreamErrorLog].
 - Privacy: device ids and hardware names only; never user content or paths of user files.
 
 ## Verification

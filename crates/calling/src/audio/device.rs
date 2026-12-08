@@ -94,8 +94,12 @@ fn pick_device(wanted: Option<&str>, input: bool) -> Result<Device> {
     devices::pick_audio_device(wanted, input).map_err(device_err)
 }
 
-fn log_stream_error(e: cpal::Error) {
-    tracing::warn!("audio stream error: {e}");
+/// The error callback of one stream: the first error is a warning, the rest are counted (a
+/// count every few minutes, the last one when the stream closes), see
+/// [`devices::StreamErrorLog`].
+fn stream_error_log(what: &'static str) -> impl FnMut(cpal::Error) + Send + 'static {
+    let mut log = devices::StreamErrorLog::new(what);
+    move |e| log.report(&e)
 }
 
 /// Microphone: 20 ms 48 kHz mono frames, converted from whatever the device runs at. Frames
@@ -253,6 +257,7 @@ where
 {
     let mut conv = InputConverter::new(config.sample_rate, config.channels);
     let mut scratch: Vec<i16> = Vec::new();
+    let log_error = stream_error_log("audio input stream");
     device
         .build_input_stream(
             config,
@@ -266,7 +271,7 @@ where
                     let _ = tx.try_send(frame);
                 }
             },
-            log_stream_error,
+            log_error,
             None,
         )
         .map_err(|e| dev_err("build input stream", e))
@@ -641,6 +646,7 @@ where
 {
     let (buffer, beats) = (Arc::clone(buffer), Arc::clone(beats));
     let mut scratch: Vec<i16> = Vec::new();
+    let log_error = stream_error_log("audio output stream");
     device
         .build_output_stream(
             config,
@@ -657,7 +663,7 @@ where
                     *o = T::from_sample(s);
                 }
             },
-            log_stream_error,
+            log_error,
             None,
         )
         .map_err(|e| dev_err("build output stream", e))

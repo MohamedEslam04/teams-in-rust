@@ -25,6 +25,7 @@ mod names;
 mod prefs;
 #[cfg(all(feature = "audio", target_os = "linux"))]
 mod pulse;
+mod stream_errors;
 
 #[cfg(feature = "audio")]
 pub use audio::{
@@ -44,6 +45,7 @@ pub fn cameras() -> Result<Vec<Camera>> {
 }
 pub use dsp::{LevelMeter, MicLevel, Remix, TEST_MELODY_MS, peak, sine_tone, test_melody};
 pub use prefs::{DevicePrefs, NoiseLevel};
+pub use stream_errors::StreamErrorLog;
 
 use serde::{Deserialize, Serialize};
 
