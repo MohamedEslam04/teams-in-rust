@@ -311,7 +311,16 @@ fn the_sort_menu_and_group_menu_send_commands() {
     d.click_menu_item("Group by Modified");
     let names = d.names();
     assert_eq!(d.store().get_group(), "modified");
-    assert_eq!(names[0], "# Today");
+    // The newest file is 45 minutes old: from yesterday in the first 45 minutes of a day.
+    use chrono::Timelike;
+    let now =
+        appearance::formats::local_now().unwrap_or_else(|| chrono::Local::now().naive_local());
+    let newest = if now.hour() * 60 + now.minute() >= 45 {
+        "# Today"
+    } else {
+        "# Yesterday"
+    };
+    assert_eq!(names[0], newest);
     assert!(names.iter().any(|n| n == "# Yesterday"));
     assert!(names.iter().any(|n| n == "# Older"));
     assert!(d.log().contains(&"group modified".to_owned()));

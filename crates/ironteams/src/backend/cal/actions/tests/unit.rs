@@ -85,8 +85,12 @@ fn a_new_slot_starts_at_the_next_half_hour_or_nine_on_another_day() {
     let s = CalState::new(&session::Config::default());
     let mut g = s.lock();
     let (d, m) = default_slot(&g);
-    assert_eq!(d, today());
-    assert!(m % 30 == 0 && m <= 24 * 60 - 30 || m == 0, "{m}");
+    // After 23:30 the next half hour is midnight, on tomorrow.
+    if d == today() {
+        assert!(m % 30 == 0 && m <= 24 * 60 - 30, "{m}");
+    } else {
+        assert_eq!((d, m), (today().add_days(1), 0));
+    }
     g.date = today().add_days(3);
     assert_eq!(default_slot(&g), (today().add_days(3), 540));
 }
