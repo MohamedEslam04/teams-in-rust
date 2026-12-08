@@ -421,8 +421,11 @@ async fn a_channel_post_and_a_thread_reply_are_sent_under_the_channels_permit() 
         h.gw.permit("send_draft", Resource::Channel(CHANNEL.into()))
             .unwrap();
     let post = Action::Message {
+        chat_id: CHANNEL.into(),
+        html: "<p>hi</p>".into(),
+        quote: None,
         subject: Some("Release".into()),
-        ..note_action(CHANNEL)
+        client_message_id: "1".into(),
     };
     h.gw.execute(&permit, &post).await.unwrap();
     let reply = note_action(&thread_of(CHANNEL, ROOT));
