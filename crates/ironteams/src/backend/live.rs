@@ -23,6 +23,7 @@ fn should_notify(
 
 impl Engine {
     pub(super) async fn live_loop(self: Arc<Self>) {
+        self.sync_periodically();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         tokio::spawn(teams_proto::trouter::run(self.client.clone(), tx));
         let mut was_disconnected = false;
@@ -40,9 +41,7 @@ impl Engine {
                         // Catch up on anything missed while offline.
                         self.on_activity_event();
                         let e = self.clone();
-                        tokio::spawn(async move {
-                            let _ = e.sync().await;
-                        });
+                        tokio::spawn(async move { e.sync_pushed(None).await });
                     }
                     was_disconnected = false;
                 }
@@ -113,9 +112,7 @@ impl Engine {
                     .is_some();
                 if !known {
                     let e = self.clone();
-                    tokio::spawn(async move {
-                        let _ = e.sync().await;
-                    });
+                    tokio::spawn(async move { e.sync_pushed(Some(&conversation_id)).await });
                 } else {
                     // The open chat's read marks move when the other person reads (the push
                     // names no horizon, so ask for them).
@@ -220,9 +217,8 @@ impl Engine {
         }
         if !known {
             let e = self.clone();
-            tokio::spawn(async move {
-                let _ = e.sync().await;
-            });
+            let conv = m.conversation_id.clone();
+            tokio::spawn(async move { e.sync_pushed(Some(&conv)).await });
         } else if roster_changed(&m.message_type) {
             // Someone joined or left: the members the app keeps for the chat (its header's count,
             // the participants list, the names on read receipts) are read again.

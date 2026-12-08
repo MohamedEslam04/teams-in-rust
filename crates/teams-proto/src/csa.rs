@@ -171,6 +171,13 @@ impl Client {
         self.snapshot_with(Reuse::Within(TEAMS_RECENT)).await
     }
 
+    /// [`Client::snapshot`] for a read that accepts an answer up to `age` old, or the one of a
+    /// request already in flight: a sync that a push started (the caller checks that the answer
+    /// lists what the push is about, and asks [`Client::snapshot`] when it does not).
+    pub async fn snapshot_within(&self, age: Duration) -> Result<Snapshot> {
+        self.snapshot_with(Reuse::Within(age)).await
+    }
+
     async fn snapshot_with(&self, reuse: Reuse) -> Result<Snapshot> {
         match self.csa_v3_answer(reuse).await {
             Ok(v) if has_chats(&v) => return Ok(parse_snapshot(&v)),
