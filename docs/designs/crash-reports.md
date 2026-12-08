@@ -1,106 +1,128 @@
-# Automatic problem reports from every install
+# Crash reports from every install
 
 *   **Author:** Mohamed Eslam
 *   **Status:** Proposed
 *   **Date:** 2026-12-08
+*   **Revision:** Revision 2 after EGM review (2026-12-08)
+*   **Predecessors:** [`api-drift-phases-2-4.md`](api-drift-phases-2-4.md): the report pipeline, its Worker and its "Crash reports (a separate design, D2)" requirements.
+*   **Review:** the Stage 5 to 9 reports `docs/egm/*_crash_reports.md` and the author decisions D1 to D6 in [`consolidated_review_report_crash_reports.md`](../egm/consolidated_review_report_crash_reports.md).
 
 --------------------------------------------------------------------------------
 
+## Changes after review
+
+| # | Revision 1 | Revision 2 | Source |
+| --- | --- | --- | --- |
+| 1 | Log on request: R2 store, tokens, `needs-log`, snapshots, log dialog, PR 4 | Removed. The issue body points people who hit the problem to Report a problem (PR #244). Future Improvements | D1 |
+| 2 | Kinds `panic`, `freeze`, `action_failed`, with `possible-outage` and a teams-proto failure sink | Kinds `panic` and `freeze` only. Action failures in Future Improvements | D2 |
+| 3 | Sending starts before the notice is answered; a `notice` field | Nothing is sent until the notice has been shown once; no `notice` field; the legal assessment gates PR 3 | D3, T9, T28 |
+| 4 | Per-account exclusion and policy files | Only `IRONTEAMS_REPORTS=off`, per machine or session, which also stops API drift reports | D4 |
+| 5 | Panic key by file in one place, by function in another | `crash:panic:<file>` everywhere, with risk rows | D5 |
+| 6 | New `Crashes` Durable Object class and a copied sender | Second instance of a parameterised `Issues`; shared sender transport | D6 |
+| 7 | `site` checked by a regular expression | `site` in a closed list in `api/crash/codes.json`, or `<dependency>` | T1 |
+| 8 | `fatal` from `launch.json` | A clean-exit marker written just before `logging::log_exit` | T5 |
+| 9 | Panics inside `drift::guarded` skipped | Every panic reported with `fatal`; a non-fatal panic never opens an issue by itself | T28 |
+| 10 | No wire contract, start-up order, send pipeline or risks | Added | T2 to T4, T8, T13 |
+
 ## Overview
 
-IronTeams installs will report crashes, UI freezes and failures of core actions (sending a message, a call, signing in) to the maintainer automatically, for every account signed in on the install. Each report is a short record built only from fixed fields: what kind of problem, which place in IronTeams's own code, the app version, the operating system and the account kind. No log text, names, message text or account identifiers are sent automatically.
+IronTeams will report to the maintainer when it panics, or when its UI thread or its async runtime does not run for 20 seconds or more. These are **crash reports**, a feature separate from **API drift reports** (the opt-in "Send problem reports" switch) and from **Report a problem** (the redacted bundle the user writes, reads and attaches by hand).
 
-The existing Cloudflare Worker receives the reports on a new route, separate from API drift reports, and opens or updates one issue per distinct problem in the public repository `MohamedEslam04/teams-in-rust`. When the maintainer needs more detail for one issue, they ask for the log on the issue; an install that has that problem shows its user the exact redacted log text, and uploads it only if the user approves. Approved logs are kept in a private store for 30 days.
+Crash reports are on by default, but nothing is sent until the install has shown a notice that says what is sent and how to turn it off. A report has only typed fields: the kind, the source file and line of a panic, the side and duration bucket of a freeze, the names of the last commands the user gave (never their content), the app version, OS, architecture, account kind and the monthly install id. No log text, panic message, names, message text or account identifiers.
 
-This design follows [`api-drift-phases-2-4.md`](api-drift-phases-2-4.md). It replaces only that design's decision row 4 and its "Crash reports (a separate design, D2)" item. Its goals G1 (opt-in, off by default) and G2 (typed fields only) stay in force for API drift reports.
+The existing Cloudflare Worker receives them on a new route, `/v1/crash`, and keeps one issue per distinct problem in the public repository `MohamedEslam04/teams-in-rust`, through a second instance of the Durable Object that drift reports use.
 
 ## The Problem
 
-The maintainer learns about failures on other people's computers only when someone files a GitHub issue by hand. Most people do not. They stop using the app, or they live with the bug. Releases go out for Linux, Windows and macOS to 50 to 500 installs, but the maintainer tests on two accounts on one Linux machine. Crashes on Windows or macOS, freezes on slow machines, and sign-in failures for account types the maintainer does not use are invisible.
+The maintainer learns about failures on other computers only when someone files an issue by hand. Releases go to Linux, Windows and macOS for an estimated 50 to 500 installs; the maintainer tests on two accounts on one Linux machine. Panics on Windows or macOS and freezes on slower machines are seen only if a user reports them.
 
-Two partial mechanisms exist today, and neither closes the gap:
+Two mechanisms exist and neither closes the gap. **Report a problem** (Settings > About) writes a redacted bundle and, since PR #244, opens a prefilled GitHub issue; it needs the user to notice the problem, have a GitHub account and attach the file. **API drift reports** cover only changes in Microsoft's answers, and only when the user turned them on. Detection already exists but stays on the device: the panic hook writes the panic to the local log (`logging.rs`), and the watchdog (`support/watchdog.rs`) logs a warning when a side has not run for more than 5 seconds.
 
-*   **"Report a problem"** (Settings > About) writes a redacted log bundle to the Downloads folder, and since PR #244 opens a prefilled GitHub issue. It needs the user to notice the problem, find the button, have a GitHub account and attach the file. Almost nobody does.
-*   **API drift reports** are sent automatically, but only when Microsoft changes a field IronTeams reads, and only from installs whose user turned on "Send problem reports", which is off by default.
+Uploading the log is not acceptable. It contains names of people, chats and meetings, and Microsoft error text that can include a user or tenant name; `diag::redact` removes tokens, e-mail addresses, MRIs and GUIDs, not names or free text. For work and guest accounts that data belongs to the organisation.
 
-Meanwhile some detection already runs and is thrown away: the panic hook writes the panic to the local log (`crates/ironteams/src/logging.rs`), and the UI watchdog notices a stall after 5 seconds (`crates/ironteams/src/support/watchdog.rs`), but both only write a log line on the user's machine.
-
-The obvious fix, uploading the log when something fails, is not acceptable. The log contains names of people, chats and meetings, and Microsoft error text that can include a user name or tenant. `diag::redact` removes tokens, emails, MRIs and GUIDs, but not names or free text. For work and guest accounts that data belongs to the employer or the host organisation, and the user cannot agree to its upload for them. IronTeams also promises, in the app, the docs, the README, the site and the package metadata, that reports carry "no message text, no names and no account identifiers". This design keeps that promise and still delivers the signal.
+This design changes the current promise. The app, `docs/privacy.md`, the README, the site and the package metadata say IronTeams "sends nothing unless you turn on problem reports". After this design crash reports are sent unless turned off. What is kept is the other half: reports hold no message text, no names and no account identifiers. PR 3 rewrites every place that states the promise (CR-G7).
 
 ## Goals
 
-*   **G1. Every install reports by default.** On a new install and after an update, reporting is on unless the user, an account exclusion or an organisation switch turns it off. The first run after installing or updating shows a notice that says what is sent and offers "Turn off". Sending does not wait for the notice to be answered.
-*   **G2. Automatic reports contain only fixed fields.** Every field is a value from a closed set or a number: kind, event code, code site limited to `crates/…` paths, the last 10 to 20 event codes, a duration bucket for freezes, app version, operating system, account kind, install id. No field can carry log text, a name, a message, an error string or an account identifier. The Worker refuses any report that does not match the schema.
-*   **G3. Slice 1 covers three problem kinds:**
-    *   `panic`: an uncaught Rust panic. The hook writes a pending file; the next launch sends it before the UI starts, so a crash on startup is still reported.
-    *   `freeze`: the UI thread did not respond for 20 seconds or more, as measured by the existing watchdog.
-    *   `action_failed`: a named core action failed, at a fixed list of call sites: message send, call join or call drop, sign-in or token refresh. Failures during a known Microsoft outage are not reported.
-*   **G4. One issue per distinct problem, not per occurrence.** A problem is identified by its kind and its stable event code or function name, without line number and without version. Repeats update a count, the list of versions, first seen and last seen in the issue body, at most once every 10 minutes. Each install sends a given problem at most once a day, and that limit survives restarts.
-*   **G5. Fixed problems stay fixed.** The maintainer marks a fixed problem with a `fixed-in-X` label. Reports from versions older than X do not reopen it. A report from X or later reopens it as a regression. The install's "Reports sent" page shows "Fixed in X" for that problem and suggests updating.
-*   **G6. The log is available on request, with the user's approval each time.** When a problem is first reported, the install keeps the redacted log tail on the device. The maintainer can request it on the issue. The next install with that problem shows its user the exact text and uploads it only on "Send". Uploaded logs go to a private store readable only by the maintainer and are deleted after 30 days, or earlier when the user deletes them from "Reports sent".
-*   **G7. Control at three levels.** One switch for the install; a per-account exclusion so a work or guest account can be left out; and an organisation-wide off switch that an administrator can set with a file or an environment variable, which hides the switch and sends nothing.
-*   **G8. Drift reports are not put at risk.** Crash reports use their own Worker route, their own storage, their own daily budget and their own kill switch. A flood of crash reports cannot stop API drift reports.
-*   **G9. Every promise matches what is sent.** Every place that describes what IronTeams sends is rewritten in the same change, and a test fails if the old wording returns.
+*   **CR-G1. On by default, told first.** Crash reports are on for new installs and after the update that adds them. Nothing is sent until the notice has been shown once; reports captured before that wait on the device. The notice offers "Turn off".
+*   **CR-G2. Typed fields only.** Every field is an enum value, a number, a value from a list exported with the app (`site`, `trail`), or a value in a fixed format (`install`, `app_version`). No field can carry log text, a panic message, a name or an account identifier. The Worker refuses anything outside the wire contract.
+*   **CR-G3. Two kinds in slice 1.** `panic`: a Rust panic, caught or not; the hook writes a pending file and the next start sends it, so a panic that ends the process is still reported. `freeze`: the UI thread or the async runtime did not run for 20 seconds or more.
+*   **CR-G4. One issue per problem.** A panic is keyed by its file (`crash:panic:<site>`), a freeze by its side (`crash:freeze:ui`, `crash:freeze:runtime`); no line, no version. Repeats update counts in the body at most every 10 minutes. Each install sends a key at most once per UTC day, across restarts and account windows.
+*   **CR-G5. Fixed problems stay closed.** With a `fixed-in-X` label on the closed issue, reports below X only count, and a report from X or later opens a linked regression issue. An issue closed as not planned only counts.
+*   **CR-G6. Local off switches.** The Settings switch turns crash reports off for the install. `IRONTEAMS_REPORTS=off` in the environment turns off crash and API drift reports on that machine or session.
+*   **CR-G7. The texts match what is sent.** PR 3 rewrites every text that describes what IronTeams sends, and a test fails if an old sentence returns or a required one is missing.
+*   **CR-G8. Drift keeps its own counters.** Crash reports have their own Durable Object instance (storage, order, daily budget), their own kill switch (`ACCEPT_CRASHES`) and their own rate-limit keys (`crash:` prefix). They share the Worker script, the free-plan request quota and the GitHub App with drift.
+
+**Success metrics** (first month after PR 3): crash issues opened, and the share closed as not planned (target under 25%); distinct installs that reported, from the issue bodies; no drift report answered `429` or `503` because of crash traffic (`wrangler tail` on release day).
 
 ## Non-Goals
 
-*   **Log text in automatic reports**, even redacted. The log leaves the device only through G6.
-*   **Reporting every ERROR or WARN log line.** Only the fixed list of call sites in G3 reports.
-*   **One comment per repeat** on the GitHub issue. Repeats change counts in the body.
-*   **Native crashes** (a crash in C code, a killed process, out of memory). They leave no Rust panic. An "unclean exit" marker is a later slice.
-*   **Stack sampling for freezes.** A freeze report says how long and what the last event codes were, not where the UI thread was stuck.
-*   **Detecting Microsoft outages from reports.** G3 suppresses reports during a known outage; it does not detect outages.
-*   **A third-party crash service** (Sentry, GlitchTip) in slice 1.
-*   **Changing API drift reports.** Their opt-in switch, schema and route stay as they are.
+*   **Log text in reports**, even redacted. People who hit a reported problem attach their own bundle through Report a problem.
+*   **In slice 1:** failures of actions (send, call, sign-in, token refresh), per-account exclusion, policy files for administrators, and a third-party crash service (Sentry, GlitchTip). See Future Improvements.
+*   **Native crashes** (C code, a killed process, out of memory): they leave no panic.
+*   **Stack sampling for freezes.** A freeze report says which side, how long and the last commands.
+*   **Changing API drift reports**, except that `IRONTEAMS_REPORTS=off` also stops them.
 
 ## Open Questions
 
-*   **Legal basis for default-on sending.** Sending starts before the user answers the notice, so the design cannot rely on consent. It relies on legitimate interest for data that identifies no person. This holds only if G2 is true in practice, in particular that the monthly install id plus version, OS and account kind cannot single out a person in a user base of 50 to 500. Needs a short written assessment and a named contact in `docs/privacy.md` before release.
-*   **Panics inside tokio tasks.** Tokio catches a panic in a spawned task and the app keeps running. The panic hook still runs, so the plan reports it as a non-fatal panic. Whether non-fatal panics should open issues, or only count in the issue of the same site, is open.
+*   **OQ1. Legal basis (blocks PR 3).** Default-on sending relies on legitimate interest (GDPR Art. 6(1)(f)) for data that should not identify a person, and the pending files and install id are information stored on the user's device (ePrivacy Directive Art. 5(3)). The author writes the assessment, including whether the install id plus version, OS, architecture, account kind and trail can single out a person in a user base of this size, and names a contact in `docs/privacy.md`. PR 3's promise test fails until both exist.
+*   **OQ2. Trail length.** 20 names give more context and a more specific sequence per install; 10 weaken the fingerprint concern (Risks). Decide before PR 2.
+*   **OQ3. Test repository** for the staging Worker (for example `MohamedEslam04/ironteams-crash-test`), with the GitHub App installed on it.
+
+## Glossary
+
+*   **Key**: the identity of a problem, `crash:panic:<site>` or `crash:freeze:<side>`; one key, one open issue.
+*   **Site**: the file of a panic as a path from the repository root (`crates/ironteams/src/backend/outbox.rs`), or `<dependency>` for any file outside `crates/`.
+*   **Side**: `ui` (the Slint event loop thread) or `runtime` (the backend's tokio runtime).
+*   **Trail**: the names of the last top-level commands (`Cmd` variants such as `SelectChat`, `Send`, `Calendar`), never their arguments.
+*   **Pending file**: a report waiting on the device under `<data_dir>/crash/pending/<account>/`.
+*   **Run**: one process from start to exit. **Clean exit**: a run that reached `logging::log_exit`.
+*   **Flavour**: the settings that make one `Issues` instance handle drift or crash reports.
+*   **Slice 1**: what this design delivers.
 
 ## Critical User Journeys (CUJs)
 
-### CUJ 1: A crash on a user's Windows machine reaches the maintainer
+### CUJ 1: A panic on Windows reaches the maintainer
 
-*   **Given**: A user on Windows runs IronTeams 0.3.0 with reporting on (the default). No issue exists for this problem.
-*   **When**: IronTeams panics while opening a chat and closes. The user starts it again.
-*   **Then**: Before the UI appears, the install sends a `panic` report with the code site `crates/ironteams/src/…::open_chat`, the last event codes, version 0.3.0, Windows, work account. Within a few minutes a new issue appears in `MohamedEslam04/teams-in-rust` with the label `crash`, count 1, versions 0.3.0. The user's "Reports sent" page shows the report exactly as it was sent.
+*   **Given**: A Windows user runs 0.3.0; the notice was shown at an earlier start; no issue exists.
+*   **When**: IronTeams panics in `crates/ironteams/src/backend/outbox.rs` and closes. The user starts it again.
+*   **Then**: In the background, without delaying the window, the install sends a `panic` report with that site, its line, `fatal: true`, the trail, `0.3.0`, `windows`, `x86_64`, `work`. An issue `crash: panic in crates/ironteams/src/backend/outbox.rs` opens with the labels `crash` and `crash:panic`. Reports sent shows the report as it was sent.
 
-### CUJ 2: The same crash on 40 installs makes one issue
+### CUJ 2: The same panic on 40 installs makes one issue
 
-*   **Given**: The issue from CUJ 1 exists.
-*   **When**: 40 other installs, on 0.3.0 and 0.3.1, hit the same panic over two days; some of them crash 10 times.
-*   **Then**: Still one issue. Its body shows about 40 installs, the versions 0.3.0 and 0.3.1, first seen and last seen. Each install sent the report at most once a day. No comments were added.
+*   **Given**: The issue from CUJ 1.
+*   **When**: 40 more installs on 0.3.0 and 0.3.1 panic in the same file over two days, some 10 times a day.
+*   **Then**: One issue, showing 41 installs, both versions, the lines seen, the fatal count, first and last seen. Each install sent the key at most once per UTC day. No comments.
 
-### CUJ 3: The maintainer asks for a log and a user approves it
+### CUJ 3: A user is told before anything leaves
 
-*   **Given**: The issue from CUJ 2 does not show enough to find the cause.
-*   **When**: The maintainer requests the log on the issue. The next day an install that has this problem in its saved snapshots reports it again.
-*   **Then**: That install shows its user a dialog with the exact redacted log text it would send, and "Send" and "Don't send". The user reads it and presses "Send". The log goes to the private store. The issue says "A log was received" with no content. The maintainer reads it through the private store. 30 days later it is deleted.
+*   **Given**: A user installs the update that adds crash reports.
+*   **When**: The first start panics after the account was read, before the window appears. At the second start the notice appears; the user reads it and closes it.
+*   **Then**: The pending panic is not sent at the first or second start; it is sent at the third. Had the user pressed "Turn off", the file would have been deleted and nothing sent.
 
-### CUJ 4: A fixed crash does not come back as noise
+### CUJ 4: A fixed panic does not come back as noise
 
-*   **Given**: The maintainer fixed the crash in 0.3.2 and labelled the issue `fixed-in-0.3.2`, then closed it.
-*   **When**: Installs still on 0.3.1 report the crash. Later one install on 0.3.3 reports it.
-*   **Then**: Reports from 0.3.1 update the counts in the closed issue without reopening it, and those installs show "Fixed in 0.3.2" with a suggestion to update. The report from 0.3.3 reopens the issue as a regression.
+*   **Given**: The panic was fixed in 0.3.2; the issue has `fixed-in-0.3.2` and is closed.
+*   **When**: Installs on 0.3.1 report it; later one on 0.3.3 does.
+*   **Then**: The 0.3.1 reports update the counts of the closed issue. The 0.3.3 report opens a new issue linking the closed one as a regression.
 
-### CUJ 5: A user excludes their work account
+### CUJ 5: A long freeze is reported when it ends
 
-*   **Given**: A user has a personal Teams free account and a work account in the same install. The update to the version with this feature has just been installed.
-*   **When**: The notice appears on first run. The user opens Settings > Privacy and excludes the work account.
-*   **Then**: Problems in the personal account's window are reported; problems in the work account's window are not, and its "Reports sent" stays empty. Reports sent in the moments before the user excluded the account are listed in "Reports sent" so the user can see what left.
+*   **Given**: A slow macOS machine, notice shown.
+*   **When**: The UI thread does not run for 2 minutes, then recovers.
+*   **Then**: A pending file is written at 20 seconds; on recovery the report goes out with `side: ui`, `bucket: 1-5m` to the issue `crash: freeze of the UI thread`. Had the user killed the app while frozen, the next start would send it with `bucket: killed`.
 
-### CUJ 6: An organisation turns reporting off
+### CUJ 6: Reports are off on one machine
 
-*   **Given**: An administrator deploys IronTeams to 50 company machines.
-*   **When**: They set the documented organisation switch (a file in the system configuration folder, or an environment variable) before the first run.
-*   **Then**: No install sends anything, no notice is shown, and Settings > Privacy says reporting was turned off by the organisation.
+*   **Given**: An administrator or the user sets `IRONTEAMS_REPORTS=off` in the environment IronTeams starts from (session profile, launcher, deployment tool).
+*   **When**: IronTeams starts there.
+*   **Then**: No crash or API drift report is sent, no notice appears, pending crash files are deleted, and Settings > Privacy shows "Reports are turned off on this computer" in place of both switches. Other machines are not affected.
 
 ### CUJ 7: A crash storm does not stop drift reports
 
-*   **Given**: A bad release makes every install panic at startup.
+*   **Given**: A bad release makes every install panic at start.
 *   **When**: Hundreds of reports arrive within an hour.
-*   **Then**: The crash route opens one issue and then only updates counts; its own daily budget limits new issues. Drift reports, on their own route with their own budget, keep working. The maintainer can turn the crash route off with its kill switch without redeploying the app.
+*   **Then**: One issue opens and then only its counts change; the crash budget caps new issues at 10 a day. Crash requests use `crash:` rate-limit keys, so drift requests from the same installs and networks keep their own counters. The maintainer sets `ACCEPT_CRASHES` to `false`: installs keep their pending files and stop crash sending for the run; drift continues.
 
 ## Technical Plan (Architecture)
 
@@ -108,447 +130,374 @@ The obvious fix, uploading the log when something fails, is not acceptable. The 
 
 | Question | Decision | Why |
 | --- | --- | --- |
-| What leaves the device automatically | A typed `CrashReport` with closed-set fields only | Keeps the existing promise; the Worker can validate every field |
-| Where reports go | New Worker routes under `/v1/crash`, a new Durable Object class `Crashes`, issues in the public repository with label `crash` | Separate budget and kill switch from drift (G8); users can see known problems |
-| Problem identity | `crash:<kind>:<code>` for freezes and action failures, `crash:panic:<file>` for panics (no line, no version) | Stable across commits and releases (G4) |
-| Install id | The existing monthly id from `reports/install_id.rs` | No new identifier; it changes every month |
-| Switch | New pref `crash_reports` (default on), separate from `send_problem_reports` | The old pref is already saved as `false` on most installs, so changing its default would reach only installs that never saved settings |
-| Asking for a log | The maintainer adds the label `needs-log` to the issue | The Worker already reads the issue when it updates it, so no extra GitHub calls |
-| Delivering the request | In the reply to the next report of the same problem | No extra traffic from installs that have no problem |
-| Microsoft outages | The app does not report network errors, 429 or 5xx answers; the Worker adds `possible-outage` when one action-failure code comes from 5 or more installs within 15 minutes | Most outage noise never leaves the device, and the rest is marked instead of hidden |
-| Organisation switch | `IRONTEAMS_REPORTS=off`, or a policy file in a fixed system folder | No system-wide config exists today; both are simple for administrators |
+| What is sent | A typed `CrashReport`: enums, numbers, closed lists, fixed formats | Keeps "no message text, no names, no account identifiers"; the Worker can check every field |
+| Kinds | `panic`, `freeze` | Bugs, not expected outcomes (D2) |
+| Key | `crash:panic:<site>`, `crash:freeze:<side>` | Stable across commits and versions; finer keys need symbols (D5) |
+| When sending may start | After the notice has been shown once | The user is told first (D3) |
+| Worker | Route `/v1/crash`; `Issues` instance `idFromName("crash")` with the crash flavour | Separate storage and budget, one copy of the logic (D6) |
+| App | Shared transport from `reports/sender.rs` with its own stop flag; own `SentLog` file | One HTTP path; a crash stop does not stop drift (D6, T16) |
+| Off switches | Settings switch; `IRONTEAMS_REPORTS=off` (also stops drift) | Per install, per machine or session (D4) |
+| Install id | The monthly id of `reports/install_id.rs` | No new identifier |
 
 ### Data flow
 
 ```text
  IronTeams process (one per account window)
  ┌──────────────────────────────────────────────────────────────────────────┐
- │ panic hook ───► pending/<key>.json (std::fs only, no locks)              │
- │ watchdog Frozen ≥20 s ─► pending/freeze.json ; Back(gap) ─► report now   │
- │ outbox / call / sign-in / token refresh ─► crash::failed(code)           │
- │ trail::log(&Cmd) ─► ring buffer of the last 20 command names             │
+ │ panic hook ──► crash panic sink ──► pending/panic-<run>-<n>.json         │
+ │ watchdog ≥20 s ──► freeze hook ──► pending/freeze-<side>-<run>.json      │
+ │   side runs again ──► bucket written ──► send pipeline (that file)       │
+ │ trail::log(&Cmd) ──► ring buffer of the last command names               │
+ │ start of run ──► send pipeline (every pending file of this account)      │
+ │ clean exit ──► pending/<run>.clean                                       │
  │                                                                          │
- │ crash::gate: pref on, account not excluded, no org switch, not demo      │
- │ crash::daily: send each key at most once a day (create_new day file)     │
- │ crash::snapshot: first time a key fires, save redacted log tail locally  │
- │ crash::sender ──POST /v1/crash──────────────────────────────┐            │
- │ crash.jsonl (Reports sent)  ◄── reply {accepted, fixed_in?, want_log?}   │
- │ log dialog (exact text, Send / Don't send) ──POST /v1/crash/log──┐       │
- └──────────────────────────────────────────────────────────────────┼───────┘
-                                                                    │
- Cloudflare Worker                                                  ▼
+ │ send pipeline: gate (prefs file) ► build ► daily limit ► transport ──────┼──┐
+ │ reports/<account>/crash.jsonl ◄── outcome (Reports sent)                 │  │
+ └──────────────────────────────────────────────────────────────────────────┘  │
+                                                          POST /v1/crash       │
+ Cloudflare Worker                                                             ▼
  ┌──────────────────────────────────────────────────────────────────────────┐
- │ /v1/report  ─► Issues DO (drift, unchanged)                              │
- │ /v1/crash   ─► validateCrash ─► rate limits ─► Crashes DO                │
- │                 Crashes DO: keys, seen, budget, outage window, log tokens│
- │                 ─► GitHub: create or update issue, label crash           │
- │ /v1/crash/log ─► token check ─► R2 bucket CRASH_LOGS (30-day lifecycle)  │
- │ DELETE /v1/crash/log/<id> ─► delete token check ─► R2 delete             │
+ │ /v1/report ─► validate ─► RL(install, ip) ─► Issues "global" (drift)     │
+ │ /v1/crash  ─► validateCrash ─► RL("crash:"+install, "crash:"+ip)         │
+ │               ─► Issues "crash" (crash flavour) ─► GitHub issue          │
  └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-### The report
+### Capture on the device
 
-`CrashReport` (Rust, `deny_unknown_fields`; mirrored in the Worker) has these fields:
+*   **Panics.** The panic hook in `logging.rs` first calls a sink the crash module registers, then writes the log line as today. The sink does nothing until the account is bound (Start-up) or when reports are off. It takes the file and line of the panic location, turns `\` into `/`, keeps the path if it starts with `crates/` and otherwise uses `<dependency>`, reads the trail with `try_lock` (busy: empty trail), and writes one pending file with `std::fs::write`. No tracing call, no blocking lock, no `unwrap`; at most 5 panic files per run.
+*   **Fatal or not.** Panic files are written with `fatal: true`. Just before `logging::log_exit` the run writes `<run>.clean`; when the file is sent, `fatal` becomes `false` if its run has that marker. So a panic tokio caught in a run that later ended cleanly is non-fatal, and every panic of a run that never reached `log_exit` is fatal.
+*   **Freezes.** The watchdog keeps its 5-second log warning, which helps when reading a log but also fires on short stalls of a loaded machine; a report needs a stall the user notices as a hang, hence 20 seconds. A new per-side state calls a hook (registered by the crash module, so `support/` does not name `backend/`) once a side has not run for 20 seconds; the hook writes `freeze-<side>-<run>.json` without a bucket. When the side runs again, the hook writes the bucket (`20-60s`, `1-5m`, `over-5m`) and starts the send pipeline for that file on the backend runtime. If the watchdog's existing sleep check fired during the freeze, the bucket is `unknown`. A freeze file still pending at a later start gets `killed` if its run has no clean marker, otherwise `unknown`.
+*   **Trail.** `trail::log` pushes the top-level variant name of every command it already logs at INFO into a 20-entry ring buffer. Commands it skips (typing, scrolling, drafts, search boxes) or logs at DEBUG never enter it, so it holds no typing cadence. The drift design left event codes out of drift reports because a sequence of actions tied to an install id is a behavioural fingerprint and the endpoint already names the problem; for a panic the file alone rarely shows how the user got there, so crash reports keep the trail within the limits in the Risks table. Names come from an exhaustive `match` without a `_` arm, so a new `Cmd` variant needs a decision; feature-gated variants are listed in `codes.json` in every build.
 
-| Field | Values | Notes |
+### Start-up and the gate
+
+Each account window is its own process; all share `<data_dir>` and the preferences file. In `main()`:
+
+1.  `logging::init` installs the panic hook (no sink yet).
+2.  `crash::early_init(data_dir)` (not in demo mode): the run id (`<pid>-<start ms>`), `IRONTEAMS_REPORTS` through `compat::var`, registration of the panic sink and the watchdog hook.
+3.  `crash::bind_account(...)` after `relaunch::apply_args` and the config read that sets the account tag: the account folder name (as `drift_store` names it), the account kind, and the hook flag = `SENDING` and not `IRONTEAMS_REPORTS=off` and `crash_reports` from the preferences file (initially off). A panic before this step is not captured.
+4.  When the backend runtime exists, `crash::send_pending_at_start` runs on it: it keeps the runtime handle for freeze sends, deletes pending files older than 7 days in every account folder and day folders before today, and runs the pipeline for this account's folder only. It does not wait for sign-in and never blocks the UI thread.
+5.  PR 3: the first window that starts with `crash_notice` below the current notice version shows the notice.
+
+**Gate.** Before each send, off the runtime threads, the gate reads `GeneralPrefs` from the file, so a change in one window applies to every window at its next send:
+
+| Condition | Result |
+| --- | --- |
+| `SENDING` false, demo mode or test build (`network_allowed()`), or this run's crash transport stopped | Wait (keep the file) |
+| `IRONTEAMS_REPORTS=off`, or `crash_reports` false | Drop (delete the file) |
+| `crash_notice` below `CRASH_NOTICE` | Wait |
+| Otherwise | Send |
+
+The gate is a pure function of these inputs, so tests run it without network. Each file read also refreshes the hook flag; so does Settings when it applies the preferences.
+
+### The send pipeline
+
+For one pending file: (1) gate; (2) build the `CrashReport`: `install` from `install_id::current`, and `fatal` or the freeze bucket from the clean marker; (3) daily limit: create `<data_dir>/crash/days/<UTC date>/<sha256(key)>` with `create_new`, and if it exists delete the pending file and stop; (4) send through the shared transport (10-second timeout, up to 3 retries for 429, 5xx and no answer); (5) apply the outcome:
+
+| Answer | Pending file | Day file | Also |
+| --- | --- | --- | --- |
+| `202` | Deleted | Kept | Recorded |
+| `400`, `404`, any other 4xx except 403 and 429 | Deleted | Kept | Recorded |
+| `403 {"stop": true}` | Kept | Deleted | Crash sending stops for this run; drift unaffected |
+| `429`, 5xx or no answer after retries | Kept | Deleted | Recorded as `not_sent`; the start pass ends |
+
+Outcomes go to `reports/<account>/crash.jsonl`, a second `SentLog` file beside `sent.jsonl` (same rotation, mode 0600 and lock). Reports sent merges both files of every account folder, newest first.
+
+**URL.** From the reports URL (`DEFAULT_URL` or `IRONTEAMS_REPORTS_URL`): a trailing `/v1/report` is replaced by `/v1/crash`; any other URL gets `/v1/crash` appended after a trailing `/` is removed. Tests: the default, `http://127.0.0.1:8787/v1/report`, and a bare host with and without `/`.
+
+### Wire contract
+
+All required: `v` (`1`), `install` (32 lowercase hex), `app_version` (semver), `os` (`linux`, `windows`, `macos`), `arch` (`x86_64`, `aarch64`), `account_kind` (`work`, `personal`, `guest`), `kind` (`panic`, `freeze`), `trail` (0 to 20 names from `commands`).
+
+```text
+{"v":1,"install":"0123456789abcdef0123456789abcdef","app_version":"0.3.0","os":"windows","arch":"x86_64","account_kind":"work","kind":"panic","site":"crates/ironteams/src/backend/outbox.rs","line":212,"fatal":true,"trail":["SelectChat","Send"]}
+{"v":1,"install":"0123456789abcdef0123456789abcdef","app_version":"0.3.0","os":"macos","arch":"aarch64","account_kind":"personal","kind":"freeze","side":"ui","bucket":"1-5m","trail":["Calendar"]}
+```
+
+*   **Presence.** `site`, `line`, `fatal` are required for `panic` and absent for `freeze`; `side`, `bucket` are required for `freeze` and absent for `panic`. Never `null`, never `""`. `line` is an integer from 1 to 999999. `bucket` is `20-60s`, `1-5m`, `over-5m`, `killed` or `unknown`.
+*   **`account_kind`.** `guest` when the account works in an organisation that is not its home (the existing account-tag rule), else `personal` for a Microsoft consumer account, else `work`.
+*   **`api/crash/codes.json`.** `{"v": 1, "sites": [...], "commands": [...]}`, arrays sorted, two-space indent, final newline. `sites` holds every `crates/<crate>/src/**/*.rs` path and is append-only: a deleted file keeps its entry, so older installs are not refused. `<dependency>` is accepted without being listed.
+*   **Fixtures.** `api/crash/fixtures/valid/{panic,panic_dependency,freeze}.json`, and `api/crash/fixtures/invalid/<rule>.json` for each rule: `extra_field`, `missing_field`, `bad_type`, `bad_v`, `bad_install`, `bad_version`, `bad_enum`, `field_of_other_kind`, `bad_site`, `bad_line`, `bad_trail`. `too_large`, `content_type` and `not_json` are tested in the Worker without fixtures, as for drift.
+
+Answers of `POST /v1/crash` (body at most 4 KiB, `application/json`):
+
+| Status | Body | When |
 | --- | --- | --- |
-| `v` | `1` | Schema version |
-| `install` | 32 hex characters | The monthly install id |
-| `app_version` | semver | `CARGO_PKG_VERSION` |
-| `os` | `linux`, `windows`, `macos` | `std::env::consts::OS` |
-| `arch` | `x86_64`, `aarch64` | `std::env::consts::ARCH` |
-| `account_kind` | `work`, `personal`, `guest` | Guest when the window's tenant is not the account's home tenant |
-| `kind` | `panic`, `freeze`, `action_failed` | |
-| `code` | a name from the code list | For `panic` always `panic`; see below |
-| `site` | `crates/<crate>/src/<path>.rs` or `<dependency>` | Panics only; empty otherwise. Any path that does not start with `crates/` becomes `<dependency>` |
-| `line` | number | Panics only. Shown in the issue, not part of the key |
-| `fatal` | `true`, `false` | Panics only: whether the process ended without a clean exit |
-| `bucket` | `20-60s`, `1-5m`, `over-5m` | Freezes only |
-| `trail` | up to 20 names from the `Cmd` variant list | Only variant names such as `SelectChat`, never their arguments |
-| `notice` | number | The notice version the install had shown when it sent (0 = not yet shown) |
-
-The panic message, the backtrace, error strings, HTTP bodies, chat ids and user names are never fields.
-
-The code list for slice 1 (a closed set kept in one Rust file and exported for the Worker, the same way drift exports `api/openapi.json`):
-
-| Code | Emitted at | Not emitted when |
-| --- | --- | --- |
-| `send.rejected` | `backend/outbox.rs`, the `Rejected` arm before `store.mark_failed` | `Outcome::Offline` (transient errors are requeued) |
-| `call.join_failed` | `backend/call/live/join.rs`, the join `Err` branch | the error is a network error, 429 or 5xx; the video-refusal fallback |
-| `call.dropped.408`, `call.dropped.410`, `call.dropped.4xx` | `backend/call/ending.rs`, `by_service` when the code is 400 or more | 5xx (Teams side); the user left |
-| `signin.failed.<kind>` | `main.rs`, both `sign-in failed` sites, with `<kind>` from `sign_in_failure::describe` (`personal`, `blocked-device`, `blocked-browser`, `no-browser`, `closed`, `other`) | the user closed the window (`closed` is sent only after 3 in a row) |
-| `token.refresh_rejected` | `teams-proto/src/auth.rs` and `client.rs` refresh failures, through a failure sink like `drift::set_sink` | network errors, 429, 5xx |
-| `freeze.ui`, `freeze.runtime` | `support/watchdog.rs`, the `Frozen` and `Back` arms | stalls under 20 s; the machine slept |
-
-### Capturing problems on the device
-
-*   **Panics.** `logging::install_panic_hook` keeps writing the log line as today, then, only if the `CRASH_REPORTS` atomic flag is on, writes `reports/<account>/pending/panic-<n>.json` with `std::fs::write` (no tracing call, no mutex). At most 5 pending panics per run. A panic inside `drift::guarded` is skipped: `teams_proto::drift` sets a thread-local flag while its guarded body runs, and the hook reads it. At the next start a background thread (its own current-thread tokio runtime, started right after `logging::init` and before the UI) sets `fatal` from `launch.json`'s `unclean` flag, sends each pending file, and deletes it on a `202` or a `4xx`. Files that could not be sent stay for the next start; files older than 7 days are deleted.
-*   **Freezes.** The watchdog's monitor thread calls `crash::freeze_started(side)` when a side has been silent for 20 seconds; this writes `pending/freeze.json`. On `Back(gap)` it deletes that file and sends a report with the bucket. If the app is killed while frozen, the next start sends the pending file with bucket `over-5m`.
-*   **Action failures.** Each emit point calls `crash::failed(code)`, which returns at once and does the work on the backend runtime.
-*   **Trail.** `trail::log(&Cmd)` also pushes the variant name into a 20-entry ring buffer behind a `Mutex` that is never held across I/O. The panic hook reads it with `try_lock` and sends an empty trail if the lock is busy.
-
-### Gate, daily limit and snapshot
-
-*   **Gate.** A report is built only when all hold: `CRASH_REPORTS` is on (mirror of `GeneralPrefs.crash_reports`, like `LINK_PREVIEWS`); the window's account label is not in `GeneralPrefs.crash_excluded`; the organisation switch is not set; `update_check::network_allowed()`.
-*   **Daily limit.** Before sending, the app creates `reports/days/<YYYY-MM-DD>/<sha256(key)>` with `create_new`. If the file exists, another process of this install already sent that key today, and nothing is sent. Day folders older than today are deleted at start. The limit is per install, shared by all account windows.
-*   **Snapshot.** The first time a key is sent from this install (no snapshot file exists), the app saves the last 400 lines of the current log, passed through `diag::redact`, to `reports/<account>/snapshots/<sha256(key)>.log`. At most 20 snapshots; older than 30 days are deleted at start. Nothing reads them except the log dialog.
+| `202` | `{"accepted": true}` | Counted |
+| `400` | `{"error": "invalid", "rule": "<rule>"}` | A rule above |
+| `403` | `{"stop": true}` | `ACCEPT_CRASHES` is not `true`, or `app_version` is below `MIN_CRASH_VERSION` |
+| `429` | `{"error": "rate_limited"}`, `retry-after: 60` | `crash:<install>` or `crash:<ip>` over its limit |
+| `503` | `{"error": "unavailable"}` | The Durable Object failed |
 
 ### The Worker
 
-*   **Routes.** `POST /v1/crash` (body up to 4 KiB), `POST /v1/crash/log` (body up to 64 KiB), `DELETE /v1/crash/log/<id>`. `/v1/report` and the `Issues` class do not change.
-*   **Validation (`validateCrash`).** Exact field set, values from the closed sets above, `site` matches `^crates/[a-z0-9_-]+/src/[A-Za-z0-9_/]+\.rs$` or equals `<dependency>`, `code` is in the exported code list, `trail` names are in the exported `Cmd` list, `app_version` at or above `MIN_CRASH_VERSION`. `ACCEPT_CRASHES` set to anything but `true` answers `403 {"stop": true}`, which stops crash sending for the process and leaves drift alone.
-*   **Rate limits.** The existing `RL_INSTALL` and `RL_IP` bindings, with the same keys.
-*   **`Crashes` Durable Object** (one global instance, SQLite, migration tag `v2`). Tables: `keys` (as `Issues`, plus `fixed_in`, `lines` and `want_log`), `seen`, `budget` (its own `NEW_CRASH_ISSUES_PER_DAY`, default 10), `recent` (action-failure code, install hash, time; kept 15 minutes), `log_tokens` (token, key, expiry, used). It reuses the issue logic of `Issues`: one issue per key, body edits at most every 10 minutes and only when the body changed, distinct installs counted by hashed install id, versions capped at 20, a pending marker to recover a lost create.
-*   **Issue content.** Title `crash: <kind> <code or site>`. Labels `crash` and `crash:<kind>`. Body: a hidden marker `<!-- crash-key: KEY gen: N -->`, a table of installs, versions, OS, account kinds, first and last seen, the lines seen for a panic, the fatal and non-fatal counts, the most common trails (top 3), and "Logs received: N". No free text from any install.
-*   **`fixed-in-X`.** When the Worker reads the issue (on a body update), it stores `X` from a `fixed-in-X` label. A report from a version below `X` updates counts only and never reopens the closed issue; the reply carries `fixed_in: "X"`. A report from `X` or later on a closed issue opens a linked regression issue, as drift does today.
-*   **`possible-outage`.** For `action_failed` reports, when 5 or more distinct installs send the same code within 15 minutes, the Worker adds the label `possible-outage` to that issue.
-*   **Asking for a log.** When the issue has the label `needs-log` and fewer than 3 logs were received for it, the reply to the next report of that key carries `want_log: {token, expires}` (a random 32-byte token, valid 24 hours, single use, stored in `log_tokens`). After 3 logs the Worker removes `needs-log`.
-*   **Receiving a log.** `POST /v1/crash/log` with the token and the text. The Worker checks the token, stores the text in the R2 bucket `CRASH_LOGS` under `<sha256(key)>/<uuid>.log`, marks the token used, bumps "Logs received", and answers `{id, delete_token}`. The bucket has a lifecycle rule that deletes objects after 30 days. The maintainer reads logs with `wrangler r2 object get`; there is no read route.
-*   **Deleting a log.** `DELETE /v1/crash/log/<id>` with the delete token removes the object.
-*   **GitHub.** Same App and installation as drift. `github.ts` takes the label and the user agent as parameters instead of constants.
+*   **Route.** `POST /v1/crash` beside `/v1/report`, which does not change. Rate limits use the existing `RL_INSTALL` and `RL_IP` bindings with the keys `crash:<install>` and `crash:<ip>`. `validateCrash` has the shape and check order of `validate` and reuses its install and version patterns and `compareSemver`.
+*   **One class, two instances.** `Issues` takes a flavour: key, title, body, labels, marker prefix and budget variable. Drift keeps `idFromName("global")` and its RPC; crash calls `reportCrash` on `idFromName("crash")`. No new class, so no new `[[migrations]]` entry. Crash-only data (OS, architecture, lines, fatal and non-fatal counts, buckets, trail counts, `fixed_in`, `state_reason`) lives in a `facets` table (key, JSON) created with `CREATE TABLE IF NOT EXISTS` like the others, empty in the drift instance.
+*   **Order for a crash report.**
+    1.  Count installs (hashed, as today), versions, account kinds and facets.
+    2.  No issue yet: a non-fatal panic only counts; anything else opens an issue within `NEW_CRASH_ISSUES_PER_DAY` (default 10), with the existing pending-marker recovery.
+    3.  Issue closed: closed as `not_planned` (or `duplicate`), or `fixed_in` set and the version below it: count only. Otherwise (at or above `fixed_in`, or closed as completed without a `fixed-in-X` label): open a linked regression issue as drift does; a non-fatal panic only counts.
+    4.  Otherwise edit the body when it changed and 10 minutes have passed. The PATCH answer gives state, `state_reason` and labels; the Worker stores them, `fixed_in` from the highest valid `fixed-in-<semver>` label. If the state is now closed, step 3 applies.
+*   **Issue text.** Title `crash: panic in <site>`, `crash: freeze of the UI thread` or `crash: freeze of the async runtime`; labels `crash` and `crash:panic` or `crash:freeze`. Body: the marker `<!-- crash-key: KEY gen: N -->`; installs, versions, OS, architectures, account kinds, first and last seen; for panics the lines seen (up to 20) and fatal and non-fatal counts; for freezes a count per bucket; the 3 most common trails, shown only once 3 installs reported the key; how to mark a fix; and "If you have this problem, use Settings > About > Report a problem in IronTeams and link the new issue here." No text from any install.
+*   **GitHub.** Same App and installation. `github.ts` takes labels per call instead of the `api-drift` constant, creates each missing label once, and returns state, `state_reason` and labels from the PATCH answer.
 
 ### In the app
 
-*   **Prefs** (`crates/appearance/src/general.rs`): `crash_reports: bool` (serde default `true`), `crash_notice: u32` (the notice version the user has seen; 0 = never), `crash_excluded: Vec<String>` (account labels). The default `true` applies to every existing install, because no saved file has the field yet.
-*   **Notice.** On start, if `crash_notice < CRASH_NOTICE` (1) and reporting is not turned off by the organisation, the main window shows a banner: what is sent, "Turn off", "Details" (opens Settings > Privacy), "OK". Any button sets `crash_notice`. Sending does not wait for it.
-*   **Settings > Privacy.** A new section "Crash reports" with the switch, one row per account with "Don't report from this account", and the text "Turned off by your organisation" instead of the switch when the organisation switch is set. The existing "Send problem reports" (API drift) section stays as it is.
-*   **Organisation switch.** `IRONTEAMS_REPORTS=off`, or a file `policy.json` containing `{"problem_reports": false}` in `/etc/ironteams/` (Linux), `%ProgramData%\IronTeams\` (Windows) or `/Library/Application Support/IronTeams/` (macOS). Either turns off crash reports and API drift reports and hides the notice.
-*   **Reports sent.** Shows drift and crash reports together, newest first. Crash rows say in words what was sent ("A crash in crates/ironteams/src/backend/outbox.rs, sent with version 0.3.0"), with the exact JSON underneath, "Fixed in X, update to get the fix" when the reply said so, and for an uploaded log, "Delete the log I sent".
-*   **Log dialog.** When a reply carries `want_log` and a snapshot for that key exists, the app shows a dialog with the full snapshot text in a scrollable box, the sentence "This text will be kept for 30 days and only the IronTeams maintainer can read it", and "Send" / "Don't send". Nothing is sent without "Send". If there is no snapshot, nothing happens.
+*   **Preferences** (`GeneralPrefs`): `crash_reports: bool` (default `true`) and `crash_notice: u32` (default 0), both `lenient`. A missing field reads as its default, so existing installs start with reports on and the notice unshown; a field of the wrong type reads as `false` or 0, so a damaged file turns reports off and shows the notice again. `save_general` takes `crash_notice` from the file (the banner writes it), like `elevenlabs_notice`; `crash_reports` belongs to Settings.
+*   **Notice** (PR 3). A `NoticeBanner` mode built like the "no browser found" mode: "IronTeams now sends short crash reports. They hold no message text, no names and no account identifiers, and name only the kind of account." with "Turn off", "Privacy settings" and the close button. `crash_notice` is written when the banner first appears. A transient banner may replace it; when that one closes, the notice returns until the user presses a button or closes it. "Turn off" sends the switch's Settings command.
+*   **Settings > Privacy.** A "Crash reports" section with the switch "Send crash reports" and the field list. The "Problem reports" section (API drift) stays. With `IRONTEAMS_REPORTS=off`, both switches are replaced by "Reports are turned off on this computer (IRONTEAMS_REPORTS=off)."
+*   **Reports sent.** Crash rows in words ("A crash in crates/ironteams/src/backend/outbox.rs; the app closed", "The UI stopped responding for 1 to 5 minutes") above the exact JSON.
+*   **Drift.** The drift sender's `enabled` check also returns false with `IRONTEAMS_REPORTS=off`, the only change to API drift reports.
 
 ## Alternatives Considered
 
 ### Alternative A: Upload the redacted log with every report
 
-*   **Pros**: The maintainer sees the full context of every problem at once, with no round trip.
-*   **Cons**: `diag::redact` removes tokens, emails, MRIs and GUIDs but not names of people, chats or meetings, panic messages, device names or Microsoft error text, which can include a user name or tenant. For work and guest accounts the data belongs to the employer or host organisation. It breaks the promise "no message text, no names and no account identifiers" in the app, docs, README, site and package metadata. The Worker refuses bodies over 4 KiB and its phone pattern matches every ISO timestamp, and GitHub cannot attach files, keep them for a limited time or erase them.
-*   **Reason for Rejection**: Rejected by author: the redacted log leaves the device only when the maintainer asks for it on one issue and the user approves that one upload (G6).
+*   **Pros**: Full context for every problem, no round trip.
+*   **Cons**: The log keeps names of people, chats and meetings, panic messages and Microsoft error text; for work and guest accounts that is the organisation's data. Ends the "no names" promise.
+*   **Reason for Rejection**: Rejected by author: full context on every report does not justify third-party personal data leaving every install by default; Report a problem covers the cases that need a log.
 
-### Alternative B: Issues in a separate private repository
+### Alternative B: Log on request with per-upload approval in slice 1
 
-*   **Pros**: Text from installs would not be public. Crash noise would not mix with feature work in the main tracker.
-*   **Cons**: Needs a second App installation and a per-route repository setting. Users cannot see that their problem is already known, so they file duplicates by hand. With typed fields only there is no text to hide.
-*   **Reason for Rejection**: Rejected by author: reports carry no free text, so the public repository is safe and lets users see known problems.
+*   **Pros**: A log for one issue; the user sees the exact text first.
+*   **Cons**: The same third-party data, approved by a user who does not own it. A private store with expiry, tokens, two routes, snapshots and a dialog: the largest part of revision 1, before any report shows the need.
+*   **Reason for Rejection**: Rejected by author (D1): that infrastructure and the third-party data question cost more than a round trip through Report a problem, which already opens a prefilled issue.
 
-### Alternative C: The app version as part of the problem key
+### Alternative C: Report action failures in slice 1
 
-*   **Pros**: Each release gets its own issue, so it is clear which version a report came from.
-*   **Cons**: Every release reopens every known problem as a new issue. With the daily limit of 10 new issues, one release would spend about three days of budget on duplicates while real new crashes wait.
-*   **Reason for Rejection**: Rejected by author: the key is the kind plus a stable code or file. Versions are listed inside the issue, and `fixed-in-X` decides when a report means a regression.
+*   **Pros**: Failures that are not panics (send, call, sign-in, token refresh) become visible by account type.
+*   **Cons**: Many are expected outcomes: Conditional Access, DLP, a removed membership, the daily `invalid_grant` of personal accounts. Every call site needs its own classification, and outages need handling.
+*   **Reason for Rejection**: Rejected by author for slice 1 (D2): more signal now, but without a chosen code list false-alarm issues cost more maintainer time than they save.
 
-### Alternative D: Report every ERROR (or WARN) log line
+### Alternative D: Hold reports until the notice is answered
 
-*   **Pros**: No new code at call sites; everything the log knows would be reported.
-*   **Cons**: There are only 8 `error!` calls in 7 files, while the failures that matter are logged at `warn!` at about 716 call sites. A log line has no file and line to group on, and its text is free text.
-*   **Reason for Rejection**: Rejected by author: a fixed list of typed codes at chosen call sites (the code list in the Technical Plan).
+*   **Pros**: Nothing leaves before the user chose.
+*   **Cons**: Users who ignore the banner never send, and the banner must stay until answered, which makes it an opt-in prompt.
+*   **Reason for Rejection**: Rejected by author: an explicit choice is traded for losing reports from everyone who ignores the banner, while showing it once already tells the user before anything leaves.
 
-### Alternative E: Turn on the existing "Send problem reports" by default
+### Alternative E: Ask at the next start after each crash
 
-*   **Pros**: No new pref, no new switch in Settings.
-*   **Cons**: Prefs are saved as a whole struct, so every install that saved any setting since Phase 2 already holds `"send_problem_reports": false`. A new default would reach only installs that never saved settings, giving two groups that cannot be told apart. It would also change drift reports from opt-in to default-on, against G1 of the drift design.
-*   **Reason for Rejection**: Rejected in drafting: a new pref `crash_reports` with default `true`, which no saved file contains yet, so it reaches every install.
+*   **Pros**: Per-report consent; the user sees each report first.
+*   **Cons**: A dialog after every crash and long freeze, mostly dismissed; users who leave after a crash never answer.
+*   **Reason for Rejection**: Rejected by author: per-report control is traded for interrupting a user who just lost work, and for losing reports from the users most likely to leave.
 
-### Alternative F: Sentry or GlitchTip
+### Alternative F: Opt-in prompt on first run with "on" preselected
 
-*   **Pros**: Grouping, release tracking, breadcrumbs, spike protection, retention and deletion exist already; the `sentry` crate integrates with `tracing`.
-*   **Cons**: Sentry's hosted service means a third party holds the reports; GlitchTip means running and paying for a server. Neither removes the need for typed, text-free payloads, and the Sentry client sends free-text messages and breadcrumbs by default, which would have to be stripped. Issues would live outside GitHub, where the rest of the work is tracked.
-*   **Reason for Rejection**: Rejected by author for slice 1: the existing Worker already does grouping, counting, budgets and GitHub issues. To be weighed again if the volume outgrows the Worker (Future Improvements).
+*   **Pros**: One screen that looks like consent.
+*   **Cons**: A preselected box is not valid GDPR consent (CJEU, Planet49, C-673/17), so it adds a modal before first use with no legal advantage over legitimate interest.
+*   **Reason for Rejection**: Rejected by author: a modal on first run, with no legal gain over a notice.
 
-### Alternative G: Encrypted log upload to R2 for every report ("lockbox")
+### Alternative G: Send immediately, before the notice (revision 1)
 
-*   **Pros**: Logs would be ready when the maintainer needs one, and nobody but the maintainer could read them.
-*   **Cons**: The data still leaves the device without the user seeing it, which is the problem Alternative A has. It adds key management and a retention policy for data nobody may ever read.
-*   **Reason for Rejection**: Rejected in brainstorm review: the log is uploaded only on request with per-upload approval.
+*   **Pros**: Start-up crashes in the first run after an update are reported at once.
+*   **Cons**: Reports leave before the user is told, and a release-day crash storm is exactly when nobody has seen the notice.
+*   **Reason for Rejection**: Rejected by author (D3): one start of delay on the first reports is worth telling every user before anything leaves.
 
-### Alternative H: A daily check for log requests from every install
+### Alternative H: Turn on the existing "Send problem reports" by default
 
-*   **Pros**: A requested log arrives faster, without waiting for the problem to happen again.
-*   **Cons**: Every install contacts the Worker every day even when it has no problem, which is new traffic from every user and a new reason to explain in the privacy notice.
-*   **Reason for Rejection**: Rejected by author: the request rides on the reply to the next report of the same problem.
+*   **Pros**: No new switch.
+*   **Cons**: Installs that saved any setting since Phase 2 hold `"send_problem_reports": false`, so a new default reaches only some installs; drift would become default-on.
+*   **Reason for Rejection**: Rejected in drafting: one switch is traded for two groups of installs that cannot be told apart.
 
-### Alternative I: A comment command or an admin route to ask for a log
+### Alternative I: A separate `Crashes` Durable Object class
 
-*   **Pros**: A comment like `/need-log` leaves a visible record; an admin route works without GitHub.
-*   **Cons**: Reading comments needs a webhook or extra GitHub calls per report; an admin route needs a second secret to protect.
-*   **Reason for Rejection**: Rejected by author: the `needs-log` label, which the Worker sees when it already reads the issue.
+*   **Pros**: Crash logic changes without touching drift code.
+*   **Cons**: Copies the serial chain, budget, marker recovery, edit interval and regression logic of `Issues`; needs a migration.
+*   **Reason for Rejection**: Rejected by author (D6): code independence is traded for two copies of the same recovery logic; a second instance already separates storage and budget.
 
-### Alternative J: A new install id per day, or one only for crash reports
+### Alternative J: The version or the line in the key
 
-*   **Pros**: A daily id links less; a separate id keeps drift and crash reports of one install apart.
-*   **Cons**: A daily id counts an install that crashes every day as many installs. A separate id adds a second identifier file for little gain, since both ids change every month.
-*   **Reason for Rejection**: Rejected by author: crash reports reuse the monthly id from `reports/install_id.rs`.
+*   **Pros**: Finer issues, per release or per location.
+*   **Cons**: Every release, or every edit above the line, reopens known problems as new issues and spends the budget on duplicates.
+*   **Reason for Rejection**: Rejected by author: finer grouping is traded for duplicates on every release; versions and lines are listed in the issue.
 
-### Alternative K: Microsoft 365 service health to detect outages
+### Alternative K: Sentry or GlitchTip
 
-*   **Pros**: Microsoft's own statement of an outage, not a guess.
-*   **Cons**: Reading service health needs tenant admin rights, which most users do not have, and does not exist for Teams free accounts.
-*   **Reason for Rejection**: Rejected by author: the app does not report network errors, 429 or 5xx, and the Worker labels a burst from 5 or more installs within 15 minutes as `possible-outage`.
+*   **Pros**: Grouping, release tracking, breadcrumbs and retention exist.
+*   **Cons**: A third party holds the reports, or a server is run and paid for; the Sentry client sends free-text messages and breadcrumbs by default; issues live outside GitHub.
+*   **Reason for Rejection**: Rejected by author for slice 1: better grouping is traded for a new processor and losing GitHub tracking, while the Worker already groups and counts.
 
---------------------------------------------------------------------------------
+## Risks & Mitigations
+
+| Risk | Impact | Mitigation | PR |
+| --- | --- | --- | --- |
+| Unrelated panics in one file share an issue | Mixed causes in one issue | Lines and trails in the body; the maintainer splits by hand; function keys in Future Improvements | 1 |
+| All panics outside `crates/` share `<dependency>` | One issue for every dependency and std panic | Lines and trails in the body; accepted for slice 1 | 1 |
+| `fixed-in-X` for one panic hides a sibling in the same file below X, or files a new sibling at X or later as a regression | A missed or mislabelled panic | The regression issue links the closed one; the maintainer reads the lines seen | 1 |
+| Forged report with a real site, or a high `app_version` against a fixed issue | A misleading issue or regression | Closed lists; 10 new issues a day; `crash:` rate limits; closing as not planned makes it count only | 1 |
+| Personal data in a field | Permanent public leak | No free-text field; Rust types and Worker checks share the contract and fixtures; Reports sent shows each report | 1, 2 |
+| Trail plus install id as a behavioural fingerprint (the drift design's argument) | One user's actions tracked | Coarse top-level names of logged commands only; the Worker keeps trail counts per key, not per install; public top 3 only after 3 installs; visible in Reports sent; OQ2 | 1, 2 |
+| A panic inside the panic hook | Process abort | No `unwrap`, blocking lock or tracing in the sink; tested with a busy trail and an unwritable folder | 2 |
+| A new `.rs` file missing from `codes.json` | CI fails; with a stale Worker, `bad_site` | The contract test names the paths and the CI artifact has the new file; append-only list | 2 |
+| Downgrade to a version without the fields, then upgrade | `crash_reports` reads on again | `crash_notice` is lost too, so nothing is sent until the notice is shown again | 2 |
+| Pending files pile up (notice never shown, Worker stopped) | Disk use, stale reports | 5 panic files per run, deleted after 7 days | 2 |
+| A run killed after a caught panic | `fatal: true` for a non-fatal panic | Accepted; it only affects whether that report may open the first issue | 2 |
+| Crash storm exhausts the shared free-plan quota or GitHub limits | Drift fails too | Daily limit per install and key; 10-minute edits; 10 new issues a day; `ACCEPT_CRASHES` | 1 |
+| Crash Durable Object or GitHub down | Reports not counted | Pending files stay and go at a later start within 7 days | 1, 2 |
+| Legal assessment missing or negative | Sending cannot start | PR 3's promise test fails without it; capture stays off (`SENDING = false`) | 3 |
 
 ## Non-Functional Requirements
 
-*   **Privacy.** Every automatic field is from a closed set or a number, checked twice: by `deny_unknown_fields` and the code lists in the app, and by `validateCrash` in the Worker. A field that cannot be validated is not added. Logs leave only through the log dialog. The Worker stores no IP address; rate-limit counters are short-lived. R2 objects are deleted after 30 days by a lifecycle rule. The legal basis (legitimate interest) must be written down in `docs/privacy.md` with a contact before the release that turns sending on.
-*   **Security.** The public `/v1/crash` route accepts only text-free reports, so a forged report can only name a real code or a `crates/…` file; rate limits per install and per IP bound floods. The log route needs a single-use token that only the Worker hands out, in reply to a report of a problem the maintainer marked `needs-log`. The GitHub App key and the R2 bucket stay in the Worker's secrets and bindings; a leaked App key exposes issue writing only, and logs are not in GitHub.
-*   **Performance.** No work happens on the UI thread: emit points only push a small value to the backend runtime. The panic hook writes one small file. The start-up sender runs on its own thread with a 10-second timeout and never delays the window. Snapshots read at most the last 400 lines of the log once per new key per install.
-*   **Cost.** At 500 installs with dedup (one report per key per install per day) the Worker sees at most a few thousand requests a day, well inside the Workers free plan (100,000 requests a day) and the Durable Objects and R2 free tiers. The 10-new-issues-a-day budget and the 10-minute edit interval keep GitHub calls low.
-*   **Observability.** The `Crashes` object keeps daily counters (received, held, invalid by rule, rate-limited, stopped, GitHub failed, logs received) for 30 days, so the maintainer can tell "no problems" from "reports are being refused".
-*   **Rollout and rollback.** The Worker ships first and is inert until an app version sends. The app ships the capture code with sending off; the release that turns sending on carries the notice and the rewritten privacy texts. Rollback without an app release: set `ACCEPT_CRASHES` to anything but `true` (installs stop for the rest of their run), or raise `MIN_CRASH_VERSION`. Drift reports are unaffected by both.
+*   **Privacy.** Fields follow CR-G2, checked by the Rust types and by `validateCrash`. The Worker stores hashed install ids (to count installs) and counts per key, no IP address; rate-limit counters are short-lived. Cloudflare's own platform logs are outside this design's control.
+*   **Security.** `/v1/crash` accepts only typed reports; a forged report can only name a listed file or command (Risks). The GitHub App key stays in Worker secrets.
+*   **Performance.** The panic sink writes one small file; the freeze hook writes one file at 20 seconds and one at the end. Sending runs on the backend runtime with file access in `spawn_blocking`; only the notice touches the UI thread.
+*   **Cost.** Requests a day are at most installs × keys hit that day: 500 × 10 = 5,000, inside the free plan's 100,000. The budget and the edit interval bound GitHub calls.
+*   **Observability.** The Worker logs only the key and the answer code, as for drift. The maintainer watches `wrangler tail` on release day and the issue bodies afterwards. No stored counters in slice 1.
+*   **Rollout and rollback.** The Worker ships first and is inert until an app sends. PR 2 ships with `SENDING = false` (nothing written or sent); PR 3 turns it on with the notice and the new texts. Without an app release: set `ACCEPT_CRASHES` to anything but `true` (installs stop for the run and keep their files) or raise `MIN_CRASH_VERSION`. Neither affects drift.
 
---------------------------------------------------------------------------------
+## Additional Resources
 
-### Additional Resources
+*   [`api-drift-phases-2-4.md`](api-drift-phases-2-4.md): the pipeline this design extends; its Future Improvements list the crash requirements.
+*   [`docs/privacy.md`](../privacy.md): the promise PR 3 rewrites.
+*   [`worker/README.md`](../../worker/README.md): deploy, secrets and kill switches.
+*   PR #244 (merged into `dev` as `e67e9da2`): Report a problem opens a prefilled GitHub issue.
 
-*   [`docs/designs/api-drift-phases-2-4.md`](api-drift-phases-2-4.md): the problem-report pipeline this design extends; its D2 requirements are this design's checklist.
-*   [`docs/privacy.md`](../privacy.md): the privacy promise to rewrite.
-*   `worker/README.md`: Worker deploy, secrets and kill switches.
-*   PR #244: "Open an issue on GitHub" after Report a problem, the manual path that stays.
+## Future Improvements
 
-### Future Improvements
-
-*   **Unclean exit without a panic** (killed process, out of memory, native crash): a report from `launch.json`'s `unclean` flag when no pending panic explains it.
-*   **More action codes**: file upload, OneDrive, calendar writes, Workflows, after slice 1 shows the volume.
-*   **Symbolicated panics**: upload debug symbols for each release to a private store so a panic site can be resolved to a function name, which gives a finer key than the file.
-*   **Sentry or GlitchTip**, if the volume outgrows the Worker or grouping by file proves too coarse.
-*   **"Fixed in X" as an in-app nudge**: offer the update from the Reports sent row.
+*   **Log on request** (D1): a log for one issue, uploaded after the user saw the exact text. Needs an answer to the third-party data question, a private store with expiry, single-use tokens, and a way to reach installs whose problem does not recur.
+*   **Action failures** (D2): send, call join and drop, sign-in, token refresh. Many are expected outcomes (Conditional Access, DLP, a removed membership, the daily `invalid_grant` of personal accounts), so each needs a chosen list of codes and exclusions, and outage handling, before anything is sent.
+*   **Per-account exclusion and policy files** (D4), if administrators or users ask.
+*   **Function-level panic keys** (D5): release debug symbols in a private store, or a build-time line-to-function table.
+*   **"Fixed in X" in Reports sent**, with an update offer.
+*   **Unclean exits without a panic** (killed, out of memory, native crash): a run with no clean marker and no pending panic.
+*   **Stored counters** (received, invalid by rule, held, rate-limited) behind a protected route.
+*   **Sentry or GlitchTip**, if the volume outgrows the Worker.
 
 --------------------------------------------------------------------------------
 
 ## Detailed Implementation Plan
 
-Four PRs, merged in order. PR 2 ships with sending switched off at compile time (`crash::SENDING = false`); PR 3 switches it on together with the notice and the rewritten privacy texts, so no release sends before users are told. No local builds: every PR is verified by CI (Rust `check`, `clippy`, `clippy-tests`, tests and UI pictures; Worker `tsc` and `vitest`).
+Three PRs, merged in order, each buildable alone. No local builds: CI verifies each PR (Rust `check`, `clippy`, `clippy-tests`, tests and UI pictures; Worker `tsc` and `vitest`).
 
 ### PR 1: Worker crash route (`feat/crash-worker`)
 
 #### 1. `worker/src/index.ts` (Modify)
 
-*   **Type / Scope**: TypeScript, Worker entry.
-*   **Proposed Changes**: Dispatch `POST /v1/crash` to the crash handler, `POST /v1/crash/log` to the log upload handler, `DELETE /v1/crash/log/<id>` to the log delete handler. `/v1/report` stays exactly as it is. Each crash route checks its own declared size first (4 KiB for reports, 64 KiB for logs). Export the new Durable Object class `Crashes`.
+*   **Type / Scope**: Worker entry.
+*   **Proposed Changes**: `POST /v1/crash`: size check, `validateCrash`, rate limits with `crash:` keys, `env.ISSUES.get(env.ISSUES.idFromName("crash")).reportCrash(report)`, answers as in the Wire contract. `/v1/report` unchanged.
 
-#### 2. `worker/src/crash/validate.ts` (Create)
+#### 2. `worker/src/crash/validate.ts`, `worker/src/crash/body.ts` (Create), `worker/src/validate.ts` (Modify)
 
-*   **Type / Scope**: TypeScript, validation.
-*   **Proposed Changes**: `validateCrash(body, env): {ok: CrashReport} | {invalid: rule} | {stop: true}`. Exact field set of the Technical Plan's report table; `kind`, `os`, `arch`, `account_kind`, `bucket` from fixed lists; `code` and every `trail` name from `api/crash/codes.json`; `site` regex or `<dependency>`; `line` a positive integer under 1,000,000; `install` 32 lowercase hex; `app_version` semver at or above `MIN_CRASH_VERSION`; `ACCEPT_CRASHES !== "true"` gives `{stop: true}`. Runs the existing PII patterns from `patterns.ts` on `site` only.
+*   **Type / Scope**: Validation and issue text.
+*   **Proposed Changes**: `validateCrash` and a `CrashRule` union whose names are the fixture names, with sites and commands from `api/crash/codes.json`; `validate.ts` exports `INSTALL_RE` and `VERSION_RE`. `crashKey`, `crashTitle`, `crashMarker` and `crashBody` as in the Technical Plan, including the Report a problem sentence.
 
-#### 3. `worker/src/crash/crashes.ts` (Create)
+#### 3. `worker/src/issues.ts` (Modify)
 
-*   **Type / Scope**: TypeScript, Durable Object `Crashes`.
-*   **Proposed Changes**: SQLite tables `keys` (key, issue, gen, state, installs, versions JSON, oses JSON, kinds JSON, lines JSON, fatal, nonfatal, trails JSON top 3, first_seen, last_day, last_edit, body_hash, pending, prev, fixed_in, want_log, logs), `seen`, `budget`, `recent` (code, install hash, at), `log_tokens` (token hash, key, expires, used), `logs` (id, key, delete token hash, at), `counters` (day, name, count) for `received`, `held` (over budget), `invalid` (by rule), `rate_limited`, `stopped` (kill switch or version), `github_failed`, `logs_received`, kept 30 days. Counters are incremented by the route handler and the object, and read with `wrangler` (no public read route). `report(r)` mirrors `Issues.handle` (open or update one issue per key, 10-minute edit interval, own budget `NEW_CRASH_ISSUES_PER_DAY`), reads labels from the issue on each update to set `fixed_in` (from `fixed-in-X`) and `want_log` (from `needs-log`), never reopens for versions below `fixed_in`, opens a linked regression issue for `fixed_in` or later. Adds `possible-outage` when `recent` holds 5 or more distinct installs for one `action_failed` code within 15 minutes. Returns `{accepted: true, fixed_in?, want_log?: {token, expires}}`; a token is issued only when `want_log` is set and fewer than 3 logs were received, valid 24 hours, single use. `acceptLog(token, text)` and `deleteLog(id, deleteToken)` update `logs` and the "Logs received" count; after 3 logs it removes `needs-log`.
+*   **Type / Scope**: Durable Object.
+*   **Proposed Changes**: A `Flavour` type; today's behaviour becomes the drift flavour. `reportCrash(r)` on the same chain; the `facets` table; the crash order in `handle`, with one `closedRule` used for the stored state and for the PATCH answer. Drift still opens a regression for any closed issue.
 
-#### 4. `worker/src/crash/body.ts` (Create)
+#### 4. `worker/src/github.ts` (Modify)
 
-*   **Type / Scope**: TypeScript, issue text.
-*   **Proposed Changes**: `crashKey(r)` = `crash:panic:<site>` or `crash:<kind>:<code>`; `crashTitle`; `crashBody(state)` with the hidden marker `<!-- crash-key: KEY gen: N -->`, the counts table, versions, OS and account kinds, lines seen, fatal and non-fatal counts, top 3 trails, "Logs received: N", and how to request a log (add `needs-log`) and mark a fix (`fixed-in-X`). No text from installs.
+*   **Type / Scope**: GitHub client.
+*   **Proposed Changes**: Remove `LABEL`; `createIssue(title, body, labels)`; `ensureLabel(name, color, description)` with a set of ready labels; `updateIssue` returns `{state, state_reason, labels}`; `IssueApi` to match.
 
-#### 5. `worker/src/crash/logs.ts` (Create)
+#### 5. `worker/src/env.ts`, `worker/wrangler.toml`, `worker/tsconfig.json`, `.github/workflows/worker.yml`, `worker/README.md` (Modify)
 
-*   **Type / Scope**: TypeScript, R2 access.
-*   **Proposed Changes**: `putLog(env, keyHash, text): id` writes `CRASH_LOGS/<keyHash>/<uuid>.log` with `customMetadata` {key hash, received}; `deleteLog(env, id)`. No read function: the maintainer reads with `wrangler r2 object get`.
+*   **Type / Scope**: Configuration, CI, docs.
+*   **Proposed Changes**: Vars `ACCEPT_CRASHES = "true"`, `MIN_CRASH_VERSION = "0.0.0-0"`, `NEW_CRASH_ISSUES_PER_DAY = "10"`; no new class or migration. `[env.staging]` with its own name, Durable Object binding, rate limits and `REPO` = the test repository (OQ3). `tsconfig.json` includes `../api/crash/codes.json`. `api/crash/**` in both `paths` lists of `worker.yml`. README: the route and answers, kill switches, labels, `fixed-in-X`, `wrangler deploy --env staging`, `wrangler tail` on release day.
 
-#### 6. `worker/src/github.ts` (Modify)
+#### 6. `api/crash/codes.json`, `api/crash/fixtures/**` (Create), `api/README.md` (Modify)
 
-*   **Type / Scope**: TypeScript, GitHub client.
-*   **Proposed Changes**: Replace the constant `api-drift` label and user agent with parameters, so `Issues` passes `api-drift` and `Crashes` passes `crash` and `crash:<kind>`. Add `getIssueLabels(issue)` (one GET, used only when the body is due for an update) and `removeLabel(issue, name)`. `ensureLabel` creates `crash`, `crash:panic`, `crash:freeze`, `crash:action_failed`, `needs-log`, `possible-outage`.
+*   **Type / Scope**: Shared contract.
+*   **Proposed Changes**: First versions by hand, in the exact Wire contract format; PR 2's contract test regenerates them and fails on any difference. `api/README.md` describes `api/crash/`.
 
-#### 7. `worker/src/env.ts` and `worker/wrangler.toml` (Modify)
-
-*   **Type / Scope**: Configuration.
-*   **Proposed Changes**: Add the `CRASHES` Durable Object binding, the `CRASH_LOGS` R2 binding (bucket `ironteams-crash-logs`), and vars `ACCEPT_CRASHES = "true"`, `MIN_CRASH_VERSION = "0.0.0-0"`, `NEW_CRASH_ISSUES_PER_DAY = "10"`. New `[[migrations]]` tag `v2` with `new_sqlite_classes = ["Crashes"]`.
-
-#### 8. `api/crash/codes.json` and `api/crash/fixtures/*.json` (Create)
-
-*   **Type / Scope**: Shared contract data.
-*   **Proposed Changes**: Generated by the app's contract test in PR 2; PR 1 commits a first version by hand with the slice 1 codes and `Cmd` names, plus valid and invalid fixtures, so the Worker tests can run before PR 2.
-
-#### 9. `worker/test/crash-validate.test.ts`, `worker/test/crash-issues.test.ts`, `worker/test/crash-routes.test.ts` (Create)
+#### 7. Worker tests: `worker/test/crash-validate.test.ts`, `crash-issues.test.ts`, `crash-routes.test.ts` (Create); `github.test.ts`, `issues.test.ts`, `helpers.ts` (Modify)
 
 *   **Type / Scope**: Vitest.
-*   **Proposed Changes**: Every fixture in `api/crash/fixtures/` (valid accepted, invalid refused with the right rule); kill switch and minimum version; one issue for many reports; daily budget held; 10-minute edits; `fixed-in-X` blocks reopen below X and opens a regression at X; `possible-outage` at 5 installs in 15 minutes and not at 4; `needs-log` gives a token, a used or expired token is refused, the 4th log is refused, delete works with its token only; each counter goes up for its case; drift `/v1/report` tests still pass unchanged.
+*   **Proposed Changes**: Every crash fixture accepted or refused with its rule; kill switch and minimum version; one issue for many reports; a non-fatal panic opens nothing; budget held; 10-minute edits; below `fixed-in-X` counts only, at or above opens a linked regression; not planned counts only; closed without label opens a regression; labels and `state_reason` from the PATCH answer; trails hidden below 3 installs; a full `crash:` rate-limit key leaves `/v1/report` at `202`. Drift tests adapted to the new `createIssue` and `FakeGitHub` signatures, otherwise unchanged.
 
-#### 10. `worker/README.md` (Modify)
+### PR 2: Capture and send, switched off (`feat/crash-capture`)
 
-*   **Type / Scope**: Documentation.
-*   **Proposed Changes**: The new routes and answers, the one-time setup (`wrangler r2 bucket create ironteams-crash-logs` and the 30-day lifecycle rule), how to read and delete a log, the crash kill switches, the labels, and how to read the daily counters.
-
-### PR 2: Capture and send in the app, switched off (`feat/crash-capture`)
-
-#### 11. `crates/ironteams/src/backend/reports/crash/mod.rs` (Create)
+#### 8. `crates/ironteams/src/backend/reports/crash/mod.rs` (Create), `crates/ironteams/src/backend/drift_store.rs` (Modify)
 
 *   **Type / Scope**: Rust module.
-*   **Proposed Changes**: `pub const SENDING: bool = false;` (set to `true` in PR 3). `init(data_dir, account_dir, account_label, account_kind)`; `failed(code: Code)`; `freeze_started(side)`, `freeze_ended(side, gap)`; `send_pending_at_start()` (spawns its own thread and current-thread runtime); `gate() -> bool` (SENDING, `CRASH_REPORTS`, not excluded, no organisation switch, `network_allowed()`); `daily_take(key) -> bool` (`create_new` on `reports/days/<date>/<sha256(key)>`, cleans old days at init); pending-file read, write and delete under `reports/<account>/pending/`.
+*   **Proposed Changes**: `pub const SENDING: bool = false;` `early_init`, `bind_account`, `set_hook_on`, `send_pending_at_start`, `clean_exit`; the panic sink and freeze hook; pending files under `<data_dir>/crash/pending/<account>/`; the pure `gate`; the pipeline with day files under `<data_dir>/crash/days/` (outside `reports/`, so `read_all` cannot take it for an account folder); a `SentLog` for `crash.jsonl`. `drift_store::dir_name` becomes `pub(crate)` to name account folders the same way.
 
-#### 12. `crates/ironteams/src/backend/reports/crash/report.rs` (Create)
+#### 9. `crates/ironteams/src/backend/reports/crash/report.rs` (Create)
 
-*   **Type / Scope**: Rust type.
-*   **Proposed Changes**: `CrashReport` with the fields of the Technical Plan, `deny_unknown_fields`, `Kind`, `Bucket`, `AccountKind` enums; constructors `panic(site, line, fatal)`, `freeze(side, gap)`, `failed(code)`; `key()` matching the Worker's `crashKey`; `site_from(path)` returning the `crates/…` path or `<dependency>`.
+*   **Type / Scope**: Rust types.
+*   **Proposed Changes**: `CrashReport` (`deny_unknown_fields`, per-kind fields skipped when absent), `Kind`, `Side`, `Bucket`, `AccountKind`; `PendingReport` (local: run id, no `install`, optional bucket) with a test that it never serialises as a `CrashReport`; `site_from(path)`; `key()` equal to the Worker's `crashKey`.
 
-#### 13. `crates/ironteams/src/backend/reports/crash/codes.rs` (Create)
-
-*   **Type / Scope**: Rust closed list.
-*   **Proposed Changes**: `enum Code` for every slice 1 code with `as_str()`; `CMD_NAMES: &[&str]` listing the `Cmd` variant names; a test that every `Cmd` variant has a name (via `trail::name(&Cmd)`) and that the list matches.
-
-#### 14. `crates/ironteams/src/backend/reports/crash/sender.rs` (Create)
-
-*   **Type / Scope**: Rust HTTP.
-*   **Proposed Changes**: Like `reports/sender.rs`: URL `<reports base>/v1/crash` (same `IRONTEAMS_REPORTS_URL` base), `reqlog` client, 10-second timeout, retries for 429, 5xx and no answer, `403 {"stop": true}` stops crash sending for the process only. Parses the reply `{accepted, fixed_in?, want_log?}`; stores `fixed_in` in the sent log entry; hands `want_log` to `log_request` (PR 4; in PR 2 it is ignored).
-
-#### 15. `crates/ironteams/src/backend/reports/sent_log.rs` (Modify)
-
-*   **Type / Scope**: Rust.
-*   **Proposed Changes**: Make `SentLog` generic over the report type and file name, so crash reports use `reports/<account>/crash.jsonl` with the same rotation, mode 0600 and lock, and drift keeps `sent.jsonl`. Add an optional `fixed_in` and `log` (id, delete token) to the crash entry. `read_all` returns both kinds merged newest first.
-
-#### 16. `crates/ironteams/src/backend/reports/crash/contract_tests.rs` (Create) and `crates/ironteams/src/backend/reports/mod.rs` (Modify)
-
-*   **Type / Scope**: Rust tests and module wiring.
-*   **Proposed Changes**: Write `api/crash/codes.json` and the fixtures from the real types into the CI artifact directory and fail when the committed files differ, as `reports/contract_tests.rs` does for drift. Register `mod crash`.
-
-#### 17. `crates/ironteams/src/backend/trail.rs` (Modify)
-
-*   **Type / Scope**: Rust.
-*   **Proposed Changes**: `pub(crate) fn name(cmd: &Cmd) -> &'static str` (variant name only); `trail::log` also pushes it into a 20-entry ring buffer; `recent() -> Vec<&'static str>` with `try_lock` for the panic hook.
-
-#### 18. `crates/ironteams/src/logging.rs` (Modify)
-
-*   **Type / Scope**: Rust panic hook.
-*   **Proposed Changes**: After the existing log line, if `crash::CRASH_REPORTS` is on, `!teams_proto::drift::in_guard()`, and fewer than 5 pending files were written this run, write a `CrashReport::panic` (site and line from `info.location()`, trail from `trail::recent()`) with `std::fs::write` to the pending folder. No tracing call and no lock other than `try_lock` in this path.
-
-#### 19. `crates/teams-proto/src/drift/mod.rs` (Modify)
-
-*   **Type / Scope**: Rust.
-*   **Proposed Changes**: A thread-local `IN_GUARD` set around the body in `guarded`, and `pub fn in_guard() -> bool`.
-
-#### 20. `crates/teams-proto/src/failures.rs` (Create), `crates/teams-proto/src/lib.rs`, `crates/teams-proto/src/auth.rs`, `crates/teams-proto/src/client.rs` (Modify)
-
-*   **Type / Scope**: Rust sink.
-*   **Proposed Changes**: `failures::set_sink(Box<dyn Fn(Failure) + Send + Sync>)` and `report(Failure::TokenRefreshRejected)`, called at the refresh-rejected sites in `auth.rs` and `client.rs` when the error is not a network error, 429 or 5xx. `ironteams` sets the sink in `crash::init` to call `crash::failed(Code::TokenRefreshRejected)`.
-
-#### 21. `crates/ironteams/src/support/watchdog.rs` (Modify)
-
-*   **Type / Scope**: Rust.
-*   **Proposed Changes**: In `monitor()`, call `crash::freeze_started(side)` once when a side has been silent for 20 seconds, and `crash::freeze_ended(side, gap)` on `Back(gap)` when the gap was 20 seconds or more. The sleep check stays as it is, so a sleeping machine reports nothing.
-
-#### 22. `crates/ironteams/src/backend/outbox.rs`, `crates/ironteams/src/backend/call/live/join.rs`, `crates/ironteams/src/backend/call/ending.rs` (Modify)
-
-*   **Type / Scope**: Rust emit points.
-*   **Proposed Changes**: `crash::failed(Code::SendRejected)` in the `Rejected` arm before `mark_failed`; `crash::failed(Code::CallJoinFailed)` in the join `Err` branch unless the error is a network error, 429 or 5xx; `crash::failed(Code::CallDropped(408|410|4xx))` in `by_service` for codes from 400 to 499.
-
-#### 23. `crates/ironteams/src/main.rs`, `crates/ironteams/src/sign_in_failure.rs` (Modify)
-
-*   **Type / Scope**: Rust start-up and sign-in.
-*   **Proposed Changes**: Call `crash::init` next to `start_drift_store()` (not inside it, so `IRONTEAMS_DRIFT=off` does not turn crash reports off), and `crash::send_pending_at_start()` right after `logging::init`. At both `sign-in failed` sites, `crash::failed(Code::SignInFailed(kind))` with `kind` from `sign_in_failure::describe`; `closed` only after 3 in a row (counter kept in `crash`). `sign_in_failure::Shown` gets a `kind_code()` returning the fixed name.
-
-#### 24. `crates/ironteams/src/updater/guard.rs` (Modify)
-
-*   **Type / Scope**: Rust.
-*   **Proposed Changes**: `pub fn previous_unclean() -> bool`, read once at start before the guard resets the flag, used to set `fatal` on pending panics.
-
-#### 25. `crates/appearance/src/general.rs`, `crates/ironteams/src/backend/settings/prefs.rs` (Modify)
-
-*   **Type / Scope**: Rust prefs.
-*   **Proposed Changes**: `crash_reports: bool` (serde default `true`, `lenient`), `crash_notice: u32` (default 0), `crash_excluded: Vec<String>` (default empty). `prefs.rs`: `CRASH_REPORTS: AtomicBool` mirror with `set_crash_reports`, applied in `apply_general`; `save_general` keeps the three fields like the others.
-
-#### 26. `crates/ironteams/src/policy.rs` (Create)
-
-*   **Type / Scope**: Rust.
-*   **Proposed Changes**: `reports_off_by_organisation() -> bool`: true if `IRONTEAMS_REPORTS=off` or the platform `policy.json` has `"problem_reports": false`. Read once at start. Used by `crash::gate`, by the drift sender's `enabled` check, by the notice and by Settings.
-
-#### 26a. `crates/ironteams/src/backend/reports/crash/snapshot.rs` (Create)
-
-*   **Type / Scope**: Rust.
-*   **Proposed Changes**: On the first send of a key from this install, copy the last 400 lines of the current log through `diag::redact` to `reports/<account>/snapshots/<sha256(key)>.log`; keep at most 20; delete those older than 30 days at start.
-
-#### 27. Tests for PR 2 (Create, inside the modules above)
-
-*   **Type / Scope**: Rust unit tests.
-*   **Proposed Changes**: Report serialisation and refusal of unknown fields; `site_from` for workspace, registry and absolute paths; keys; daily limit across two simulated processes (two threads, same folder); pending files written by a hook call and removed after a fake `202`; guarded panics skipped; gate off for each of the four reasons; trail names only; the start-up sender with a local `TcpListener` stub (as the drift sender tests do); `SENDING = false` sends nothing; snapshot redaction, the 20-file limit and 30-day cleanup (snapshots are taken even while `SENDING` is false, so they exist when PR 4 lands).
-
-### PR 3: Turn on, with notice, settings and the new promise (`feat/crash-consent`)
-
-#### 28. `crates/ironteams/src/backend/reports/crash/mod.rs` (Modify)
-
-*   **Type / Scope**: Rust.
-*   **Proposed Changes**: `SENDING = true`; `CRASH_NOTICE: u32 = 1`.
-
-#### 29. `crates/ironteams/src/ui.rs`, `crates/ironteams/ui/organisms/notice_banner.slint` (Modify)
-
-*   **Type / Scope**: Rust and Slint.
-*   **Proposed Changes**: At start, if `crash_notice < CRASH_NOTICE` and not off by organisation, show the banner "IronTeams now reports crashes and failures without your messages, names or account details." with "Turn off", "Details" and "OK". Any choice saves `crash_notice`; "Turn off" also saves `crash_reports = false`. The banner supports two extra actions if it has only one today.
-
-#### 30. `crates/ironteams/ui/pages/settings_pages.slint`, `crates/ironteams/ui/stores/settings_store.slint`, `crates/ironteams/src/ui/settings/command.rs`, `crates/ironteams/src/ui/settings/push.rs` (Modify)
-
-*   **Type / Scope**: Slint and Rust.
-*   **Proposed Changes**: Privacy page section "Crash reports": switch "Report crashes and failures" (command `crash-reports`), one row per account with a switch "Report from this account" (command `crash-exclude` with the label), and when off by organisation a line "Turned off by your organisation" in place of the switches. Store properties `crash-reports`, `crash-org-off`, `crash-accounts` (`[SCrashAccount {label, name, on}]`). The "Diagnostic data" note at `settings_pages.slint:702-705` is rewritten to describe both kinds of reports.
-
-#### 31. `crates/ironteams/ui/pages/settings_reports_sent.slint`, `crates/ironteams/src/ui/settings/push.rs` (Modify)
-
-*   **Type / Scope**: Slint and Rust.
-*   **Proposed Changes**: Rows carry a `kind` and a plain sentence ("A crash in crates/ironteams/src/backend/outbox.rs", "The window stopped responding for 1 to 5 minutes", "A message could not be sent"), `fixed-in`, and the exact JSON. The page description at line 68 covers both kinds.
-
-#### 32. `crates/ironteams/src/backend/settings/index.rs` (Modify)
-
-*   **Type / Scope**: Rust settings search.
-*   **Proposed Changes**: Entries for "Crash reports" and "Report from this account", with words crash, freeze, failure, telemetry, diagnostic, privacy.
-
-#### 33. Privacy texts (Modify)
-
-*   **Type / Scope**: Documentation, site, packaging, translations.
-*   **Proposed Changes**: Rewrite to say that crash and failure reports are on by default and carry no message text, names or account identifiers, that API drift reports stay opt-in, how to turn either off, and what the log request is: `docs/privacy.md` (also the legal basis and a contact), `README.md:668`, `site/index.html`, `site/install.html`, `site/getting-started.html`, `site/faq.html`, `site/platforms.html`, `site/404.html`, `site/troubleshooting.html`, `packaging/io.github.mohamedeslam04.ironteams.metainfo.xml`, `packaging/rpm/ironteams.spec`, `crates/ironteams/src/sign_in_failure.rs` (comment), `crates/diag/src/lib.rs` (comment), and the Arabic strings in `crates/ironteams/translations/ar/LC_MESSAGES/ironteams.po`.
-
-#### 34. `crates/ironteams/src/backend/reports/crash/promise_tests.rs` (Create)
+#### 10. `crates/ironteams/src/backend/reports/crash/contract_tests.rs` (Create)
 
 *   **Type / Scope**: Rust test.
-*   **Proposed Changes**: Reads the files listed in item 33 with `include_str!` and fails if any still contains "sends nothing about you", "sends no diagnostic data" or "It is off by default" about crash reports, or if `docs/privacy.md` lacks the field list of `CrashReport`.
+*   **Proposed Changes**: Writes `codes.json` (sites from `crates/*/src/**/*.rs` merged with the committed list; commands from `trail::COMMANDS`) and the fixtures to `<target>/api-regen/crash/`, and fails when the committed files differ, as `reports/contract_tests.rs` does.
 
-#### 35. `crates/ironteams/src/ui_tests/settings.rs` (Modify)
-
-*   **Type / Scope**: Rust UI tests.
-*   **Proposed Changes**: The switch is on for a fresh home and for a `general.json` that has `"send_problem_reports": false` but no `crash_reports`; turning it off saves; excluding an account saves its label; the organisation switch shows the line and no switch; the notice shows once and each button saves `crash_notice`; Reports sent lists a crash row with its sentence and "Fixed in X".
-
-### PR 4: The log on request (`feat/crash-log-request`)
-
-Snapshots already exist on installs since PR 2 (item 26a); this PR adds the request, the dialog and the upload.
-
-#### 37. `crates/ironteams/src/backend/reports/crash/log_request.rs` (Create)
+#### 11. `crates/ironteams/src/backend/reports/sender.rs`, `sent_log.rs`, `mod.rs` (Modify)
 
 *   **Type / Scope**: Rust.
-*   **Proposed Changes**: On a reply with `want_log` and an existing snapshot, ask the UI to show the dialog with the snapshot text. On "Send", `POST /v1/crash/log` with the token and the text (refused locally over 64 KiB: the oldest lines are cut first), and save the returned id and delete token in the crash entry. On "Don't send", nothing. A delete from Reports sent calls `DELETE /v1/crash/log/<id>`.
+*   **Proposed Changes**: A `Transport` (URL, retry delay, own `stopped` flag) holding `post`, `deliver` and `is_stop`, used by the drift `Sender` and by crash; `crash_url` and its tests; the drift `enabled` closure in `init` also checks `IRONTEAMS_REPORTS=off`. `SentLog::new` takes the file name; `Entry.report` becomes `SentReport { Drift(ProblemReport), Crash(CrashReport) }`, chosen by the file read; `read_all` reads both files per account folder; one `SentLog` static per file per process. `mod.rs` registers `crash`.
 
-#### 38. `crates/ironteams/ui/dialogs/crash_log_dialog.slint` (Create), `crates/ironteams/ui/app.slint`, `crates/ironteams/src/ui.rs` (Modify)
+#### 12. `crates/ironteams/src/backend/trail.rs` (Modify)
 
-*   **Type / Scope**: Slint and Rust.
-*   **Proposed Changes**: A dialog with a read-only scrollable text box holding the full text, the sentence about 30 days and the maintainer, and "Send" / "Don't send". Opened only by `log_request`.
+*   **Type / Scope**: Rust.
+*   **Proposed Changes**: `name(&Cmd) -> &'static str` (exhaustive, no `_`); `COMMANDS` including feature-gated names; the ring buffer, filled in `log` for commands `describe` logs at INFO; `recent()` with `try_lock`. `trail` stays private to `backend`, since only `backend::reports::crash` reads it, so `backend/mod.rs` does not change.
 
-#### 39. `crates/ironteams/ui/pages/settings_reports_sent.slint`, `crates/ironteams/src/ui/settings/command.rs` (Modify)
+#### 13. `crates/ironteams/src/logging.rs`, `crates/ironteams/src/support/watchdog.rs` (Modify)
 
-*   **Type / Scope**: Slint and Rust.
-*   **Proposed Changes**: "Delete the log I sent" on rows with a log (command `crash-log-delete`), and "Log deleted" after.
+*   **Type / Scope**: Hooks.
+*   **Proposed Changes**: `logging::set_panic_sink(fn(&PanicHookInfo))`; the hook calls the sink before the log line, which is still written when the sink cannot write (test). `watchdog::set_freeze_hook`; `REPORT_AFTER` = 20 s; per side a "reported" and a "slept during" flag beside `Watch`, so `look()` and its tests keep today's `Frozen`/`Back` sequence. Tests: start at 20 s and not at 19 s, end with the gap, the slept flag.
 
-#### 40. Tests for PR 4
+#### 14. `crates/ironteams/src/main.rs`, `crates/diag/src/bundle.rs` (Modify), `crates/ironteams/src/crash_test.rs` (Create)
 
-*   **Type / Scope**: Rust unit and UI tests.
-*   **Proposed Changes**: No dialog without a snapshot; nothing uploaded on "Don't send"; upload with a stub server on "Send"; delete with its token; the dialog shows the exact text (UI test).
+*   **Type / Scope**: Start-up and diagnostics.
+*   **Proposed Changes**: `crash::early_init` after `logging::log_start` (about line 724); `crash::bind_account` in the `relaunch::apply_args` block after `support::account_tag::set` (about 742), kind from `cfg.is_personal()` and `support::account_tag::is_guest()`; `rt.spawn(crash::send_pending_at_start())` after `rt.spawn(app_main(..))` (about 1319); `crash::clean_exit()` before `logging::log_exit()` (about 1356). `crash_test.rs`, compiled only with `debug_assertions`, reads `IRONTEAMS_TEST_CRASH` (`panic`, `panic-task`, `freeze`): a panic on the main thread, a panic in a tokio task, or a 25-second block of the UI thread. `system.txt` lists `IRONTEAMS_REPORTS` and `IRONTEAMS_TEST_CRASH`.
 
-### Documentation for all PRs
+#### 15. `crates/appearance/src/general.rs`, `crates/ironteams/src/backend/settings/prefs.rs`, `crates/ironteams/src/ui/settings/push.rs` (Modify)
 
-#### 41. `docs/designs/crash-reports.md` (Create), `docs/designs/README.md`, `docs/designs/api-drift-phases-2-4.md` (Modify)
+*   **Type / Scope**: Preferences.
+*   **Proposed Changes**: The two fields, defaults and `lenient`; the `round_trip_and_corrupt_file` literal; tests for missing, wrong-type and old files (`"send_problem_reports": false` without `crash_reports` reads on). `save_general` takes `crash_notice` from the file. `apply_general` calls `crash::set_hook_on`. Reports sent rows accept `SentReport` (crash rows show their JSON; sentences in PR 3).
 
-*   **Type / Scope**: Design docs.
-*   **Proposed Changes**: This design saved as `crash-reports.md` and listed in the index; in the drift design, decision row 4 and the D2 item marked "Superseded by crash-reports.md", nothing else changed.
+#### 16. Tests for PR 2 (in the files of items 8 to 13)
 
-#### 42. `EGM.md` files of touched folders (Modify)
+*   **Type / Scope**: Rust unit tests.
+*   **Proposed Changes**: Serialisation and refusal of unknown fields; `site_from` for workspace, Windows, cargo-registry and `/rustc/` paths; keys; each gate row; the pipeline against a local `TcpListener` stub for each outcome row (files kept or deleted, day file rolled back, stop not affecting drift); the daily limit across two threads and a UTC date change; `fatal` with and without the clean marker; `killed` and `unknown`; the 5-file cap and 7-day cleanup; trail names only; `SENDING = false` writes and sends nothing; the URL rule.
 
-*   **Type / Scope**: Folder docs.
-*   **Proposed Changes**: `crates/ironteams/src/backend/EGM.md` (reports/crash), `crates/ironteams/src/ui/settings/EGM.md` (new commands and push functions), `crates/ironteams/src/support/` and `crates/teams-proto/src/` EGM files for the watchdog hooks and the failure sink, in the PR that makes each change.
+### PR 3: Notice, settings and texts; sending on (`feat/crash-consent`)
 
-### Verification Plan
+Blocked until the author has written the legal assessment and the contact in `docs/privacy.md` (OQ1); item 20 enforces it.
 
-*   **Compilation/Build**: CI `check` and `clippy` on `feat/**` branches (Linux). No local `cargo` (the machine runs out of memory).
-*   **Unit Tests**: CI `clippy-tests` and the test job: items 27, 34, 35 and 40; the contract test of item 16 keeps `api/crash/` in step with the Rust types.
-*   **Worker**: `.github/workflows/worker.yml`: `npx tsc --noEmit` and `npx vitest run` (item 9); deploy on merge to `dev`.
-*   **UI pictures**: the existing "Draw the UI pictures" job for the Privacy page, the notice banner, Reports sent and the log dialog.
-*   **End to end, before the release that turns sending on**: a test build pointed at a staging Worker with `IRONTEAMS_REPORTS_URL`; a debug-only `IRONTEAMS_TEST_CRASH=panic|freeze|send` (compiled only with `debug_assertions`) triggers each kind; check one issue per kind in a test repository, counts across two account windows, `fixed-in-X` and `needs-log` round trips, the R2 object and its deletion, and that nothing is sent with the switch off, the account excluded, or `IRONTEAMS_REPORTS=off`.
-*   **After release**: watch the Worker counters and the first day of issues; `ACCEPT_CRASHES=false` is the first response to any surprise.
+#### 17. Notice: `crates/ironteams/src/ui/crash_notice.rs` (Create); `backend/reports/crash/mod.rs`, `src/ui.rs`, `ui/organisms/notice_banner.slint`, `ui/app.slint` (Modify)
+
+*   **Type / Scope**: Rust and Slint.
+*   **Proposed Changes**: `SENDING = true`; `CRASH_NOTICE: u32 = 1`. `crash_notice::show_if_due(&window)` once the window exists; it writes `crash_notice` when shown. `NoticeBanner` gets a `crash-notice` mode with two buttons and callbacks, wired in `app.slint` like `browser-help`. `transient()`, `undo_toast` and `ffmpeg_banner` clear the mode; when their banner closes and the notice was not acted on, it returns.
+
+#### 18. Settings: `crates/ironteams/ui/pages/settings_pages.slint`, `ui/stores/settings_store.slint`, `ui/pages/settings_reports_sent.slint`, `src/ui/settings/command.rs`, `src/ui/settings/push.rs`, `src/backend/settings/index.rs`, `translations/ar/LC_MESSAGES/ironteams.po` (Modify)
+
+*   **Type / Scope**: Slint, Rust, translations.
+*   **Proposed Changes**: The "Crash reports" section (command `crash-reports`); store properties `crash-reports` and `reports-env-off`; the "Diagnostic data" note rewritten for both kinds; crash row sentences and the page description; search words (crash, freeze, telemetry, diagnostic, privacy); Arabic entries for every new string.
+
+#### 19. Texts (Modify)
+
+*   **Type / Scope**: Docs, site, packaging, a code comment.
+*   **Proposed Changes**: "sends nothing unless you turn on problem reports" becomes "IronTeams sends crash reports unless you turn them off in Settings > Privacy. They hold no message text, no names and no account identifiers." in `README.md`, `site/index.html`, `install.html`, `getting-started.html`, `faq.html`, `platforms.html`, `404.html`, `troubleshooting.html`, `packaging/io.github.mohamedeslam04.ironteams.metainfo.xml`, `packaging/rpm/ironteams.spec` and `crates/ironteams/src/sign_in_failure.rs`. `docs/privacy.md`: the first paragraph; a "Crash reports" section with the field table and examples; "Anything about what you do in the app" replaced by what the trail holds; `IRONTEAMS_REPORTS`; the URL rule; the author's "Legal basis" and "Contact" sections.
+
+#### 20. `crates/ironteams/src/backend/reports/crash/promise_tests.rs` (Create)
+
+*   **Type / Scope**: Rust test.
+*   **Proposed Changes**: Reads the item 19 files and `settings_pages.slint` at test time, removes `///` markers, decodes `&gt;`, collapses whitespace, and fails if any contains "sends nothing unless", "sends no diagnostic data" or "sends nothing about you"; if any item 19 file lacks "sends crash reports unless you turn them off"; or if `docs/privacy.md` lacks a row per `CrashReport` field, a `## Legal basis` heading or a `Contact:` line.
+
+#### 21. `crates/ironteams/src/ui_tests/settings.rs` (Modify)
+
+*   **Type / Scope**: UI tests.
+*   **Proposed Changes**: The switch is on for a fresh home and an old `general.json`; turning it off saves; `IRONTEAMS_REPORTS=off` shows the line instead of both switches; the notice shows once, writes `crash_notice`, returns after a transient banner, and "Turn off" saves; a crash row shows its sentence.
+
+### Documentation
+
+#### 22. `docs/designs/README.md`, `docs/designs/api-drift-phases-2-4.md` (PR 1) and `EGM.md` files (each PR) (Modify)
+
+*   **Type / Scope**: Design and folder docs.
+*   **Proposed Changes**: The index row rewritten for revision 2; in the drift design, decision row 4 and the "Crash reports" Future Improvement marked "Superseded by crash-reports.md", with a note that `IRONTEAMS_REPORTS=off` also stops drift reports. EGM.md updates in the PR that changes each folder: `crates/ironteams/src/backend/EGM.md` (reports/crash, trail), `crates/ironteams/src/support/EGM.md` (freeze hook), `crates/ironteams/src/EGM.md` (logging sink, start-up, `crash_test.rs`), `crates/ironteams/src/ui/EGM.md` (notice), `crates/ironteams/src/backend/settings/EGM.md` and `crates/appearance/EGM.md` (prefs), `crates/diag/EGM.md` (env vars).
+
+## Verification Plan
+
+*   **Build**: CI `check` and `clippy` on `feat/**` branches (Linux). No local `cargo` (project rule: local builds run the machine out of memory).
+*   **Unit tests**: CI runs items 7, 10, 13, 15, 16, 20 and 21; the contract test keeps `api/crash/` in step with the Rust types.
+*   **Worker**: `worker.yml` runs `tsc --noEmit` and `vitest run`, and deploys on merge to `dev`.
+*   **UI pictures**: the existing job renders the Privacy page, the notice and Reports sent for review.
+*   **End to end, before PR 3 merges**: deploy `[env.staging]`; run the debug test build of PR 3's branch (CI `test-build.yml`) with `IRONTEAMS_REPORTS_URL` pointing at staging and each `IRONTEAMS_TEST_CRASH` value. Check: nothing sent before the notice was shown; one issue per key in the test repository; counts across two account windows; `fatal: false` for `panic-task` after a clean quit; `fixed-in-X` and not-planned behaviour; nothing sent with the switch off or `IRONTEAMS_REPORTS=off`; drift reports still answered `202`.
+*   **After release**: `wrangler tail` on release day. Set `ACCEPT_CRASHES=false` if more than 10 crash issues open in one day, if an issue body shows a value that should not be there, or if a drift report is answered `429` or `503`.
 
 --------------------------------------------------------------------------------
 
