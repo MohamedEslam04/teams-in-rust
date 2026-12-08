@@ -4,6 +4,11 @@
 //! once more when it beats again. A line every [`ALIVE`] says the watchdog itself still runs, so a
 //! log that stops without a warning means the whole process (or the log) stopped, not one side.
 //!
+//! A side quiet for [`REPORT_AFTER`] is also a freeze worth a crash report
+//! (docs/designs/crash-reports.md): the hook set with [`set_freeze_hook`] hears when that
+//! begins and when the side runs again. The 5-second log warning stays as it is; it also fires
+//! on short stalls of a loaded machine, which a report should not.
+//!
 //! Started by the UI thread (`ui::install_local`) and by the engine (`Engine::start_local`); not in
 //! tests or demo mode.
 
@@ -19,6 +24,37 @@ const STALL: Duration = Duration::from_secs(5);
 const REPEAT: Duration = Duration::from_secs(30);
 /// How often the watchdog says it is alive.
 const ALIVE: Duration = Duration::from_secs(60);
+/// A side that has not run for this long is a freeze for the crash reports.
+const REPORT_AFTER: Duration = Duration::from_secs(20);
+
+/// Which side froze.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Side {
+    /// The UI event loop thread.
+    Ui,
+    /// The async runtime.
+    Runtime,
+}
+
+/// What the freeze hook hears about one side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Freeze {
+    /// The side has not run for [`REPORT_AFTER`].
+    Began,
+    /// It runs again after `gap` without a beat. `slept`: the machine slept, or this thread was
+    /// starved, during the freeze, so the gap says little.
+    Ended { gap: Duration, slept: bool },
+}
+
+/// Called on the watchdog's thread: it may write a file, not wait long.
+pub(crate) type FreezeHook = fn(Side, Freeze);
+
+static FREEZE_HOOK: std::sync::OnceLock<FreezeHook> = std::sync::OnceLock::new();
+
+/// Registers the freeze hook, once per process (the crash reports register theirs).
+pub(crate) fn set_freeze_hook(hook: FreezeHook) {
+    let _ = FREEZE_HOOK.set(hook);
+}
 
 /// The last beat of one side, in ms since [`EPOCH`] plus one (0: not started).
 struct Beat {
@@ -86,6 +122,53 @@ impl Watch {
     }
 }
 
+/// One side as the freeze reports follow it, beside its [`Watch`].
+#[derive(Debug, Default)]
+struct LongFreeze {
+    /// While a freeze is reported: the side's last beat before it, and when its quiet time
+    /// started counting (the later of that beat and [`Self::floor`]) (ms).
+    from: Option<(u64, u64)>,
+    /// A sleep of the machine (or of this thread) was seen while a freeze was reported.
+    slept: bool,
+    /// The look right after the last sleep (ms): quiet time counts from here at the earliest,
+    /// so a suspend is not taken for a freeze.
+    floor: u64,
+}
+
+impl LongFreeze {
+    /// A look at `now` (ms) at a side whose last beat was at `last` (0: not started yet).
+    fn look(&mut self, last: u64, now: u64) -> Option<Freeze> {
+        if last == 0 {
+            return None;
+        }
+        match self.from {
+            Some((from, start)) if last > from => {
+                self.from = None;
+                Some(Freeze::Ended {
+                    gap: Duration::from_millis(last.saturating_sub(start)),
+                    slept: std::mem::take(&mut self.slept),
+                })
+            }
+            Some(_) => None,
+            None => {
+                let start = last.max(self.floor);
+                (now.saturating_sub(start) >= REPORT_AFTER.as_millis() as u64).then(|| {
+                    self.from = Some((last, start));
+                    Freeze::Began
+                })
+            }
+        }
+    }
+
+    /// The watchdog's look at `now` found that it slept.
+    fn slept(&mut self, now: u64) {
+        self.floor = now;
+        if self.from.is_some() {
+            self.slept = true;
+        }
+    }
+}
+
 /// Beats from the UI thread. Call on the UI thread, with the event loop about to run.
 pub(crate) fn start_ui() {
     if crate::external::suppressed() {
@@ -132,6 +215,7 @@ fn start_monitor() {
 
 fn monitor() {
     let (mut ui, mut runtime) = (Watch::default(), Watch::default());
+    let (mut ui_long, mut runtime_long) = (LongFreeze::default(), LongFreeze::default());
     let mut looked = now_ms();
     let mut alive = looked;
     loop {
@@ -142,7 +226,17 @@ fn monitor() {
         let slept = now.saturating_sub(looked) > STALL.as_millis() as u64;
         looked = now;
         if slept {
+            ui_long.slept(now);
+            runtime_long.slept(now);
             continue;
+        }
+        for (side, long) in [(Side::Ui, &mut ui_long), (Side::Runtime, &mut runtime_long)] {
+            let beat = if side == Side::Ui { &UI } else { &RUNTIME };
+            if let Some(freeze) = long.look(beat.last.load(Ordering::Relaxed), now)
+                && let Some(hook) = FREEZE_HOOK.get()
+            {
+                hook(side, freeze);
+            }
         }
         for (beat, watch) in [(&UI, &mut ui), (&RUNTIME, &mut runtime)] {
             match watch.look(beat.last.load(Ordering::Relaxed), now) {
@@ -225,5 +319,79 @@ mod tests {
             "back, after forty seconds without a beat"
         );
         assert_eq!(w.look(beat + S, beat + S + 500), None, "back is said once");
+    }
+
+    #[test]
+    fn a_freeze_report_begins_at_twenty_seconds_not_nineteen() {
+        let mut f = LongFreeze::default();
+        let last = 10 * S;
+        assert_eq!(f.look(last, last + 5 * S), None);
+        assert_eq!(f.look(last, last + 19 * S), None, "nineteen is not yet a freeze");
+        assert_eq!(f.look(last, last + 20 * S), Some(Freeze::Began));
+        assert_eq!(f.look(last, last + 21 * S), None, "it begins once");
+        assert_eq!(f.look(last, last + 300 * S), None);
+    }
+
+    #[test]
+    fn a_freeze_report_ends_with_the_gap_when_the_side_runs_again() {
+        let mut f = LongFreeze::default();
+        let last = 10 * S;
+        assert_eq!(f.look(last, last + 20 * S), Some(Freeze::Began));
+        let beat = last + 120 * S;
+        assert_eq!(
+            f.look(beat, beat + 500),
+            Some(Freeze::Ended {
+                gap: Duration::from_secs(120),
+                slept: false
+            })
+        );
+        assert_eq!(f.look(beat + S, beat + S + 500), None, "it ends once");
+    }
+
+    #[test]
+    fn a_short_stall_and_a_side_not_started_are_no_freeze() {
+        let mut f = LongFreeze::default();
+        assert_eq!(f.look(0, 600 * S), None);
+        let last = 10 * S;
+        assert_eq!(f.look(last, last + 8 * S), None);
+        assert_eq!(f.look(last + 9 * S, last + 9 * S + 500), None, "no end without a begin");
+    }
+
+    #[test]
+    fn a_sleep_during_a_freeze_marks_it_and_a_suspend_is_no_freeze() {
+        let mut f = LongFreeze::default();
+        let last = 10 * S;
+        assert_eq!(f.look(last, last + 20 * S), Some(Freeze::Began));
+        f.slept(last + 600 * S);
+        let beat = last + 601 * S;
+        assert_eq!(
+            f.look(beat, beat + 500),
+            Some(Freeze::Ended {
+                gap: Duration::from_secs(601),
+                slept: true
+            })
+        );
+        // A suspend of an hour: both sides missed their beats; after it the quiet time counts
+        // from the wake-up, so the first look after it is no freeze.
+        let mut f = LongFreeze::default();
+        let last = 10 * S;
+        let woke = last + 3600 * S;
+        f.slept(woke);
+        assert_eq!(f.look(last, woke + S), None);
+        assert_eq!(f.look(last, woke + 19 * S), None);
+        assert_eq!(
+            f.look(last, woke + 20 * S),
+            Some(Freeze::Began),
+            "still quiet twenty seconds after waking"
+        );
+        let beat = woke + 30 * S;
+        assert_eq!(
+            f.look(beat, beat + 500),
+            Some(Freeze::Ended {
+                gap: Duration::from_secs(30),
+                slept: false
+            }),
+            "the hour asleep is not part of the freeze"
+        );
     }
 }
