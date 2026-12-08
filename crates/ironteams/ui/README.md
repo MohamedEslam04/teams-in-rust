@@ -280,8 +280,9 @@ write it) and callbacks:
   list menu's AI view, the meeting control and, per chat row, the overview),
   `AiAccessMenu` (the popover), `AiAccessControl` (chip and popover, fed by properties so the
   pop-out window can use it), `AiAccessHeaderChip` (the main window's, fed by the store; in a
-  channel's header it is `read-only`: channels are Blocked or Can read, so the levels, menu and
-  control take `read-only` and offer two rows),
+  channel's header it sets `channel`: a channel has the same three rows, and the levels, menu and
+  control take `channel` to show the channel notes, where "Can read and draft" says the AI can
+  draft replies and new posts and the user approves each one before it is sent),
   `AiMeetingAccess` (the full event view's control: the setting of a meeting is its Teams chat's, so
   it is the same chip set on `CalStore.peek.meeting-chat`, or the reason when the event has no chat;
   it asks for the chat's level with the `open-meeting` command and reads `meeting-id` and
