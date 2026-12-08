@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { GitHub, LABEL, appJwt, importPkcs8, type CachedToken, type TokenStore } from "../src/github";
+import { GitHub, appJwt, importPkcs8, type CachedToken, type TokenStore } from "../src/github";
 
 let pem = "";
 let publicKey: CryptoKey;
@@ -16,6 +16,8 @@ beforeAll(async () => {
   pem = `-----BEGIN PRIVATE KEY-----\n${b64.match(/.{1,64}/g)!.join("\n")}\n-----END PRIVATE KEY-----\n`;
 });
 
+const LABEL = "api-drift";
+const SPEC = { name: LABEL, color: "d93f0b", description: "d" };
 const NOW = Date.parse("2026-12-04T10:00:00Z");
 
 interface Call {
@@ -115,8 +117,8 @@ describe("issues", () => {
       return undefined;
     });
     const gh = new GitHub(secrets(), memoryStore(), f.fn, () => NOW);
-    expect(await gh.createIssue("t", "b")).toBe(7);
-    expect(await gh.createIssue("t", "b")).toBe(7);
+    expect(await gh.createIssue("t", "b", [SPEC])).toBe(7);
+    expect(await gh.createIssue("t", "b", [SPEC])).toBe(7);
     const labelPosts = f.calls.filter((c) => c.url.endsWith("/repos/owner/repo/labels"));
     expect(labelPosts.length).toBe(1);
     expect((labelPosts[0]!.body as { name: string }).name).toBe(LABEL);
@@ -132,18 +134,26 @@ describe("issues", () => {
       return undefined;
     });
     const gh = new GitHub(secrets(), memoryStore(), f.fn, () => NOW);
-    await gh.createIssue("t", "b");
+    await gh.createIssue("t", "b", [SPEC]);
     expect(f.calls.some((c) => c.method === "POST" && c.url.endsWith("/labels"))).toBe(false);
   });
 
   it("returns the state from an edit and lists labelled issues newest first", async () => {
     const f = fakeFetch((c) => {
-      if (c.method === "PATCH") return Response.json({ state: "closed" });
+      if (c.method === "PATCH") {
+        return Response.json({ state: "closed", state_reason: "not_planned", labels: [{ name: "crash" }, "fixed-in-1.0.0"] });
+      }
       if (c.url.includes("/issues?")) return Response.json([{ number: 3, body: null, state: "open" }]);
       return undefined;
     });
     const gh = new GitHub(secrets(), memoryStore(), f.fn, () => NOW);
-    expect(await gh.updateIssue(3, "x")).toBe("closed");
+    // The state, the reason and the labels all come from the PATCH answer: no other request.
+    expect(await gh.updateIssue(3, "x")).toEqual({
+      state: "closed",
+      state_reason: "not_planned",
+      labels: ["crash", "fixed-in-1.0.0"],
+    });
+    expect(f.calls.filter((c) => c.method !== "POST").map((c) => c.method)).toEqual(["PATCH"]);
     expect(await gh.listRecentIssues(LABEL)).toEqual([{ number: 3, body: "", state: "open" }]);
     const list = f.calls.find((c) => c.url.includes("/issues?"))!;
     expect(list.url).toContain("labels=api-drift");
@@ -152,12 +162,33 @@ describe("issues", () => {
     expect(list.url).toContain("state=all");
   });
 
+  it("creates each missing label once and sends the names, a colon encoded in the lookup", async () => {
+    const f = fakeFetch((c) => {
+      if (c.url.endsWith("/labels/crash")) return Response.json({ name: "crash" });
+      if (c.url.endsWith("/labels/crash%3Apanic")) return new Response("", { status: 404 });
+      if (c.url.endsWith("/labels") && c.method === "POST") return Response.json({}, { status: 201 });
+      if (c.url.endsWith("/issues") && c.method === "POST") return Response.json({ number: 9 }, { status: 201 });
+      return undefined;
+    });
+    const gh = new GitHub(secrets(), memoryStore(), f.fn, () => NOW);
+    const labels = [
+      { name: "crash", color: "b60205", description: "c" },
+      { name: "crash:panic", color: "d93f0b", description: "p" },
+    ];
+    expect(await gh.createIssue("t", "b", labels)).toBe(9);
+    expect(await gh.createIssue("t", "b", labels)).toBe(9);
+    const posts = f.calls.filter((c) => c.method === "POST" && c.url.endsWith("/repos/owner/repo/labels"));
+    expect(posts.map((c) => c.body)).toEqual([{ name: "crash:panic", color: "d93f0b", description: "p" }]);
+    const create = f.calls.find((c) => c.method === "POST" && c.url.endsWith("/repos/owner/repo/issues"))!;
+    expect((create.body as { labels: string[] }).labels).toEqual(["crash", "crash:panic"]);
+  });
+
   it("throws on a failed create", async () => {
     const f = fakeFetch((c) => {
       if (c.url.endsWith(`/labels/${LABEL}`)) return Response.json({ name: LABEL });
       return new Response("", { status: 502 });
     });
     const gh = new GitHub(secrets(), memoryStore(), f.fn, () => NOW);
-    await expect(gh.createIssue("t", "b")).rejects.toThrow(/502/);
+    await expect(gh.createIssue("t", "b", [SPEC])).rejects.toThrow(/502/);
   });
 });

@@ -34,3 +34,43 @@ ACCEPT_REPORTS = "true"
 MIN_APP_VERSION = "0.0.0-0"
 NEW_ISSUES_PER_DAY = "10"
 REPO = "MohamedEslam04/teams-in-rust"
+# Crash reports (docs/designs/crash-reports.md): their own kill switch, minimum version and budget.
+# Anything but "true" in ACCEPT_CRASHES answers 403 {"stop": true}; drift reports are not affected.
+ACCEPT_CRASHES = "true"
+MIN_CRASH_VERSION = "0.0.0-0"
+NEW_CRASH_ISSUES_PER_DAY = "10"
+
+# `wrangler deploy --env staging`: a separate Worker with its own Durable Object storage, rate
+# limits and test repository, for the end-to-end check of a crash build. Nothing is inherited
+# except `main`, so every binding is written again. Install the GitHub App on the test repository
+# and set the three secrets with `wrangler secret put <name> --env staging`.
+[env.staging]
+name = "ironteams-drift-staging"
+
+[[env.staging.durable_objects.bindings]]
+name = "ISSUES"
+class_name = "Issues"
+
+[[env.staging.migrations]]
+tag = "v1"
+new_sqlite_classes = ["Issues"]
+
+[[env.staging.ratelimits]]
+name = "RL_INSTALL"
+namespace_id = "4201"
+simple = { limit = 10, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_IP"
+namespace_id = "4202"
+simple = { limit = 30, period = 60 }
+
+[env.staging.vars]
+ACCEPT_REPORTS = "true"
+MIN_APP_VERSION = "0.0.0-0"
+NEW_ISSUES_PER_DAY = "10"
+ACCEPT_CRASHES = "true"
+MIN_CRASH_VERSION = "0.0.0-0"
+NEW_CRASH_ISSUES_PER_DAY = "10"
+# The test repository (OQ3 of the design); change it if it is named differently.
+REPO = "MohamedEslam04/ironteams-crash-test"

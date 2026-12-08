@@ -1,0 +1,13 @@
+{
+  "account_kind": "personal",
+  "app_version": "0.0.0-fixture",
+  "arch": "x86_64",
+  "fatal": false,
+  "install": "0123456789abcdef0123456789abcdef",
+  "kind": "panic",
+  "line": 88,
+  "os": "linux",
+  "site": "<dependency>",
+  "trail": [],
+  "v": 1
+}

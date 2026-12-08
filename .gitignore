@@ -17,3 +17,5 @@ __pycache__/
 # The drift report Worker (worker/)
 worker/node_modules/
 worker/.wrangler/
+# Written by scripts/crash-sites.sh (CI and `npm run sites`)
+worker/src/generated/
