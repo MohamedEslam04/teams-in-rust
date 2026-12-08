@@ -49,6 +49,12 @@ pub(super) fn gstreamer_missing(e: &str) -> bool {
 pub fn capture_error_text(e: &str) -> String {
     if gstreamer_missing(e) {
         "Sharing your screen needs GStreamer, which isn't installed on this computer.".into()
+    } else if e.contains("no element") {
+        // GStreamer is there but lacks the capture plugin (Windows: `d3d11screencapturesrc`,
+        // GStreamer 1.20 or newer, installed in full).
+        "Sharing your screen needs a complete GStreamer 1.20 or newer: install it again with every \
+         plugin (Complete), then restart IronTeams."
+            .into()
     } else {
         format!("Couldn't share your screen: {e}")
     }
@@ -581,6 +587,14 @@ mod tests {
         assert_eq!(
             capture_error_text(e),
             "Sharing your screen needs GStreamer, which isn't installed on this computer."
+        );
+        assert_eq!(
+            capture_error_text(
+                "media: GStreamer could not capture the screen (d3d11screencapturesrc): \
+                 WARNING: erroneous pipeline: no element \"d3d11screencapturesrc\""
+            ),
+            "Sharing your screen needs a complete GStreamer 1.20 or newer: install it again with \
+             every plugin (Complete), then restart IronTeams."
         );
         assert_eq!(
             capture_error_text("media: portal refused"),
