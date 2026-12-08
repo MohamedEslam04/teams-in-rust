@@ -32,7 +32,7 @@ pub(crate) fn letterbox(source: (u32, u32), out: (u32, u32)) -> (u32, u32, u32, 
 /// `out` must be even; a buffer too short for `source` gives a black frame.
 #[cfg(test)]
 pub(crate) fn to_i420(bgra: &[u8], source: (u32, u32), out: (u32, u32)) -> I420Frame {
-    Scaler::default().to_i420(bgra, source, out)
+    Scaler::default().convert(bgra, source, out)
 }
 
 /// [`to_i420`] with what it works out for a pair of sizes kept between frames: a capture
@@ -60,7 +60,7 @@ fn spans(n: usize, src: usize) -> Vec<(usize, usize)> {
 
 impl Scaler {
     /// `bgra` as an `out`-sized I420 frame, as [`to_i420`] describes.
-    pub(crate) fn to_i420(
+    pub(crate) fn convert(
         &mut self,
         bgra: &[u8],
         source: (u32, u32),
@@ -264,20 +264,20 @@ mod tests {
     fn a_scaler_kept_between_frames_follows_a_change_of_size() {
         let mut scaler = Scaler::default();
         let red = picture(4, 4, |_, _| [255, 0, 0]);
-        let first = scaler.to_i420(&red, (4, 4), (4, 4));
+        let first = scaler.convert(&red, (4, 4), (4, 4));
         assert_eq!(first, to_i420(&red, (4, 4), (4, 4)));
         assert_eq!(
-            scaler.to_i420(&red, (4, 4), (4, 4)),
+            scaler.convert(&red, (4, 4), (4, 4)),
             first,
             "the same again"
         );
         // The window was made wider: letterboxed into the same frame, as a new scaler does.
         let wide = picture(8, 2, |_, _| WHITE);
         assert_eq!(
-            scaler.to_i420(&wide, (8, 2), (4, 4)),
+            scaler.convert(&wide, (8, 2), (4, 4)),
             to_i420(&wide, (8, 2), (4, 4))
         );
-        assert_eq!(scaler.to_i420(&red, (4, 4), (4, 4)), first, "and back");
+        assert_eq!(scaler.convert(&red, (4, 4), (4, 4)), first, "and back");
     }
 
     #[test]

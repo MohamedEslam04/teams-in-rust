@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 /// What a Windows capture reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Only Windows reads the ids; the tests elsewhere only name targets.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) enum Target {
     /// A monitor, by its `HMONITOR` value; 0 is the primary monitor.
     Screen(u64),

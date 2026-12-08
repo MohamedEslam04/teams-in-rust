@@ -311,7 +311,7 @@ fn send_frames(mut g: Box<dyn Grabber>, opened: Opened, fps: u32, link: &Link) {
                     tracing::info!(failed, method, "the shared picture is read again");
                     failed = 0;
                 }
-                let frame = scaler.to_i420(g.pixels(), g.size(), opened.size);
+                let frame = scaler.convert(g.pixels(), g.size(), opened.size);
                 let now = Instant::now();
                 match black.observe(share_rules::looks_black(g.pixels(), g.size()), now) {
                     Some(BlackNews::Hidden) => {
