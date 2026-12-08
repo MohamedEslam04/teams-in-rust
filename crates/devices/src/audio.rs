@@ -2,7 +2,7 @@
 //! mic-to-speaker loopback) over cpal. ALSA on Linux; PipeWire serves ALSA clients.
 
 use crate::dsp::{LevelMeter, MicLevel, Remix, TEST_MELODY_MS, peak, test_melody};
-use crate::{AudioDevice, Error, Result, find_by_name};
+use crate::{AudioDevice, Error, Result, StreamErrorLog, find_by_name};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
 use std::collections::VecDeque;
@@ -390,6 +390,7 @@ where
     f32: FromSample<T>,
 {
     let mut scratch: Vec<f32> = Vec::new();
+    let mut errors = StreamErrorLog::new("devices: input stream");
     device
         .build_input_stream(
             *config,
@@ -398,7 +399,7 @@ where
                 scratch.extend(data.iter().map(|&s| f32::from_sample(s)));
                 on_samples(&scratch);
             },
-            |err| tracing::warn!(%err, "devices: input stream error"),
+            move |err| errors.report(&err),
             None,
         )
         .map_err(|e| audio_err("build input stream", e))
@@ -441,6 +442,7 @@ where
     T: SizedSample + FromSample<f32>,
 {
     let mut scratch: Vec<f32> = Vec::new();
+    let mut errors = StreamErrorLog::new("devices: output stream");
     device
         .build_output_stream(
             *config,
@@ -451,7 +453,7 @@ where
                     *o = T::from_sample(s);
                 }
             },
-            |err| tracing::warn!(%err, "devices: output stream error"),
+            move |err| errors.report(&err),
             None,
         )
         .map_err(|e| audio_err("build output stream", e))

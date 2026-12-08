@@ -1,5 +1,6 @@
 //! Initial sync, conversation history fetching and store writes.
 
+use super::sync_gate::{self, SNAPSHOT_REUSE};
 use super::util::*;
 use super::{Engine, PAGE, WINDOW_ROWS, Window};
 use std::collections::{HashMap, HashSet};
@@ -26,6 +27,17 @@ const PERSONAL_MEMBER_READS: usize = 20;
 /// How many pages [`Engine::fill_history_gaps`] reads per call.
 const GAP_PAGES: usize = 4;
 
+/// How a sync reads the team list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reads {
+    /// As it is now (joins a request in flight).
+    Fresh,
+    /// The first sync of a run: also an answer up to 30 s old.
+    AtStart,
+    /// A push's sync: an answer up to [`SNAPSHOT_REUSE`] old that lists what the push is about.
+    Pushed,
+}
+
 /// Where a channel sits: its team's id and name and its own name.
 type ChannelPlace = (String, String, String);
 
@@ -50,6 +62,21 @@ fn snapshot_maps(
 }
 
 impl Engine {
+    /// The team list for a sync (see [`Reads`]); empty when it cannot be read.
+    async fn read_snapshot(&self, wanted: &[String], reads: Reads) -> teams_proto::csa::Snapshot {
+        let read = match reads {
+            Reads::Fresh => self.client.snapshot().await,
+            Reads::AtStart => self.client.snapshot_recent().await,
+            Reads::Pushed => match self.client.snapshot_within(SNAPSHOT_REUSE).await {
+                Ok(s) if sync_gate::covers(&s, wanted) => Ok(s),
+                // A new chat, team or channel: the answer read earlier is too old for it.
+                Ok(_) => self.client.snapshot().await,
+                Err(e) => Err(e),
+            },
+        };
+        read.unwrap_or_default()
+    }
+
     /// A Teams free account has no aggregator snapshot, so the chat list carries no member lists
     /// and an untitled group chat would stay "Group chat". Reads the members of each such chat
     /// once from its thread (the chat service answers for Teams free too; a refusal is only
@@ -77,27 +104,79 @@ impl Engine {
         }
     }
 
-    /// Fetches conversations, teams and names; writes them to the store.
+    /// Fetches conversations, teams and names; writes them to the store. Reads the team list
+    /// fresh: for the explicit syncs and the periodic one.
     pub async fn sync(self: &Arc<Self>) -> anyhow::Result<()> {
-        self.sync_with(false).await
+        self.sync_with(&[], Reads::Fresh).await
     }
 
     /// The first sync of a run: the team list it reads may be the one the management page read a
     /// moment ago at the same start, so the start sends one 750 KB request, not three.
     pub(super) async fn sync_at_start(self: &Arc<Self>) -> anyhow::Result<()> {
-        self.sync_with(true).await
+        self.sync_with(&[], Reads::AtStart).await
     }
 
-    async fn sync_with(self: &Arc<Self>, at_start: bool) -> anyhow::Result<()> {
+    /// A sync a push asks for: `conv` is the conversation it is about (none after a reconnect).
+    /// One runs at a time and pushes that come meanwhile share one more run; the team list read
+    /// within [`SNAPSHOT_REUSE`] is reused unless it lacks the conversation; a conversation that
+    /// a fresh read does not list is not asked for again for a while (`sync_gate.rs`).
+    pub(super) async fn sync_pushed(self: &Arc<Self>, conv: Option<&str>) {
+        if !self
+            .pushed_syncs
+            .lock()
+            .unwrap()
+            .request(conv, std::time::Instant::now())
+        {
+            return;
+        }
+        loop {
+            let wanted = self.pushed_syncs.lock().unwrap().take_wanted();
+            if let Err(err) = self.sync_with(&wanted, Reads::Pushed).await {
+                tracing::warn!(%err, "sync after a push failed");
+            }
+            for w in &wanted {
+                let known = self
+                    .store
+                    .lock()
+                    .unwrap()
+                    .conversation(w)
+                    .ok()
+                    .flatten()
+                    .is_some();
+                if !known {
+                    self.pushed_syncs
+                        .lock()
+                        .unwrap()
+                        .note_unlisted(w, std::time::Instant::now());
+                }
+            }
+            if !self.pushed_syncs.lock().unwrap().finished() {
+                break;
+            }
+        }
+    }
+
+    /// A sync every [`sync_gate::PERIODIC_EVERY`] while the engine lives, so a rename, a new team
+    /// or a removed channel that no push announced still arrives. Ends with the engine.
+    pub(super) fn sync_periodically(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(sync_gate::PERIODIC_EVERY).await;
+                let Some(e) = weak.upgrade() else { break };
+                if !e.offline.load(std::sync::atomic::Ordering::Relaxed)
+                    && let Err(err) = e.sync().await
+                {
+                    tracing::warn!(%err, "periodic sync failed");
+                }
+            }
+        });
+    }
+
+    async fn sync_with(self: &Arc<Self>, wanted: &[String], reads: Reads) -> anyhow::Result<()> {
         let personal = self.client.is_personal();
         let convs = self.client.conversations(0, 200).await?;
-        // A later sync (a push said a conversation is new) reads the list as it is now.
-        let read = if at_start {
-            self.client.snapshot_recent().await
-        } else {
-            self.client.snapshot().await
-        };
-        let snap = read.unwrap_or_default();
+        let snap = self.read_snapshot(wanted, reads).await;
         self.remember_members(&snap.chats);
         self.lists_note_chats(&snap.chats);
         let (meta, channel_info) = snapshot_maps(&snap);

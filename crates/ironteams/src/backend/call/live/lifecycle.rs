@@ -25,7 +25,11 @@ impl Call {
                         let theirs = calling::media::sdp::directions(&sdp);
                         tracing::info!(%theirs, "1:1 media answer applied");
                     }
+                    if self.answer_wait.waiting() {
+                        tracing::info!("meeting join: its media answer came");
+                    }
                     self.answered = true;
+                    self.answer_wait.answered();
                     self.video
                         .negotiated(&self.media, &sdp, remote_video::Phase::Join)
                         .await;

@@ -100,6 +100,7 @@ mod speech_key;
 mod stickers;
 pub(crate) mod storyline;
 mod sync;
+mod sync_gate;
 mod team_photo;
 #[cfg(feature = "calls")]
 pub(crate) mod test_call;
@@ -522,6 +523,8 @@ pub struct Engine {
     /// The parsed text of the message rows last built (`build_msgs`).
     msg_memo: Mutex<msg_memo::MsgMemo>,
     activity: Mutex<activity::State>,
+    /// The syncs pushes started (`sync_gate.rs`).
+    pushed_syncs: Mutex<sync_gate::PushedSyncs>,
     people: Mutex<people::State>,
     find: Mutex<find::State>,
     manage: Mutex<manage::State>,
@@ -684,6 +687,7 @@ impl Engine {
             render_wake: tokio::sync::Notify::new(),
             msg_memo: Mutex::default(),
             activity: Mutex::new(activity),
+            pushed_syncs: Mutex::default(),
             people: Mutex::new(people::State::default()),
             find: Mutex::new(find::State::default()),
             manage: Mutex::new(manage::State::default()),

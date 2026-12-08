@@ -14,6 +14,7 @@
 //! what the speaker plays, as `call join --mic --speaker` runs it (`IRONTEAMS_NO_AEC=1` turns it off,
 //! like `--no-aec`). `IRONTEAMS_CALL_DUMP=<dir>` writes every raw calling push there.
 
+use super::answer_wait::{self, AnswerWait};
 use super::bots::Bots;
 use super::camera::{self, Camera, CameraMsg};
 use super::ending::{self, Ending};
@@ -255,6 +256,13 @@ pub(super) enum Outcome {
     /// A breakout move: this call was left (or its room closed), and the join loop joins the
     /// room or the main meeting next with `opts` ([`breakout`]).
     Moved { go: breakout::Go, opts: JoinOptions },
+    /// A meeting join whose media answer never came ([`answer_wait`]): this leg was left, and
+    /// the join loop joins once more with `opts`, on hold again when `held`, or shows the end.
+    NoAnswer {
+        why: answer_wait::Why,
+        opts: JoinOptions,
+        held: bool,
+    },
 }
 
 /// One joined call.
@@ -305,6 +313,8 @@ struct Call {
     join_locked: Option<bool>,
     /// Breakout rooms: our room, the way back, a move counting down ([`breakout::Rooms`]).
     rooms: breakout::Rooms,
+    /// A meeting join still waiting for its media answer ([`answer_wait`]).
+    answer_wait: AnswerWait,
 }
 
 /// The ended screen of a test call once the echo bot hung up, as Teams ends it.

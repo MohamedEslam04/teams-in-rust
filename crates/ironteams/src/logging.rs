@@ -25,10 +25,13 @@ use tracing_subscriber::prelude::*;
 /// (`teams_proto::http`, see `reqlog`), which is a warning. The other crates log at info (store,
 /// OneDrive, calendar, devices and the rest). The WebRTC stack's packet handlers
 /// warn about every duplicate SRTP packet and stray STUN reply a relayed call has (20 000 lines
-/// in one evening, none of them actionable), so those two targets only log errors.
+/// in one evening, none of them actionable), so those two targets only log errors. The same goes
+/// for the DTLS handshake's notes on extensions it does not use and on a missing server name,
+/// SCTP's refusal of a first packet it has no server config for, and symphonia's "skipped N
+/// bytes of junk" when it probes a sound file: warnings the app can do nothing about.
 const DEFAULT_FILTER: &str = "ironteams=info,ironteams::ongoing_call::capture=warn,calling=info,teams_proto=info,\
 store=info,onedrive=info,calendar=info,devices=info,voice=info,mcp=info,appearance=info,stt=info,tray=info,webhost=info,session=info,apps=info,preview=info,render=info,diag=info,\
-rtc::peer_connection::handler=error,rtc_ice::agent::agent_selector=error,warn";
+rtc::peer_connection::handler=error,rtc_ice::agent::agent_selector=error,rtc_dtls=error,rtc_sctp::endpoint=error,symphonia_core::formats::probe=error,warn";
 const FILE_NAME: &str = "ironteams.log";
 /// 10 files of up to 10 MiB, 100 MiB at most: `ironteams.log` and the gzipped `ironteams.log.1.gz`
 /// ... `.9.gz`, the oldest deleted.
@@ -329,6 +332,13 @@ mod tests {
         assert!(EnvFilter::try_new(DEFAULT_FILTER).is_ok());
         assert!(DEFAULT_FILTER.contains("rtc::peer_connection::handler=error"));
         assert!(DEFAULT_FILTER.contains("rtc_ice::agent::agent_selector=error"));
+        for target in [
+            "rtc_dtls=error",
+            "rtc_sctp::endpoint=error",
+            "symphonia_core::formats::probe=error",
+        ] {
+            assert!(DEFAULT_FILTER.contains(target), "{target}");
+        }
     }
 
     #[test]
