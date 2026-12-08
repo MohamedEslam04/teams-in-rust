@@ -26,6 +26,8 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 #[cfg(feature = "calls")]
+pub(crate) mod answer_wait;
+#[cfg(feature = "calls")]
 mod bots;
 pub(crate) mod breakout;
 #[cfg(feature = "calls")]

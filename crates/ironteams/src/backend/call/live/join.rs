@@ -16,6 +16,8 @@ pub(super) async fn run_meeting(
     let mut dropped: Option<Ending> = None;
     let mut rejoins = ending::REJOINS;
     let mut held = false;
+    // How many more times a join whose media answer never came is redone ([`answer_wait`]).
+    let mut retries = answer_wait::RETRIES;
     // Breakout rooms: where this meeting's moves stand, and whether the call joined next is the
     // end of one (`target` is then the room, or the main meeting again).
     let mut rooms = breakout::Rooms::main(target.clone());
@@ -83,24 +85,38 @@ pub(super) async fn run_meeting(
                         rejoins -= 1;
                         tracing::info!(left = rejoins, "the meeting dropped; rejoining");
                         (opts, held) = (now, was_held);
-                        // What the dropped call had going is gone with it; the rejoined call says
-                        // its own.
-                        sink.send(Event::Reconnecting);
-                        sink.send(Event::Hand(false));
-                        sink.send(Event::Presenter(String::new()));
-                        sink.send(Event::Captions(false));
-                        sink.send(Event::Share {
-                            available: false,
-                            sharing: false,
-                        });
-                        sink.send(Event::Camera {
-                            available: false,
-                            on: false,
-                        });
+                        forget_call(&sink);
                         sink.send(Event::Notice(ending::REJOINING.into()));
                         dropped = Some(end);
                         continue;
                     }
+                    Outcome::NoAnswer {
+                        why,
+                        opts: now,
+                        held: was_held,
+                    } => match answer_wait::next(why, retries) {
+                        answer_wait::Next::GiveUp => {
+                            tracing::warn!(?why, "meeting join: no media answer again; giving up");
+                            sink.send(Event::Ended(answer_wait::FAILED.into()));
+                            return;
+                        }
+                        answer_wait::Next::Rejoin { fresh_trouter } => {
+                            retries -= 1;
+                            // Its connection may be dead without knowing it yet: the next join's
+                            // callbacks go to a new one.
+                            let restarted = fresh_trouter && hub.restart_trouter();
+                            tracing::info!(
+                                ?why,
+                                fresh_trouter,
+                                restarted,
+                                "meeting join: no media answer; joining again"
+                            );
+                            (opts, held) = (now, was_held);
+                            forget_call(&sink);
+                            sink.send(Event::Notice(answer_wait::RETRYING.into()));
+                            continue;
+                        }
+                    },
                 }
             }
             Err(e) => {
@@ -127,6 +143,23 @@ pub(super) async fn run_meeting(
         sink.send(Event::Connecting);
         sink.send(Event::Notice(fallback::NOTE.into()));
     }
+}
+
+/// The window between a call that is gone and the one joined next: what the old one had going
+/// is gone with it, and the next call says its own.
+fn forget_call(sink: &EventSink) {
+    sink.send(Event::Reconnecting);
+    sink.send(Event::Hand(false));
+    sink.send(Event::Presenter(String::new()));
+    sink.send(Event::Captions(false));
+    sink.send(Event::Share {
+        available: false,
+        sharing: false,
+    });
+    sink.send(Event::Camera {
+        available: false,
+        on: false,
+    });
 }
 
 pub(super) type Joined = (Call, MediaEvents, mpsc::UnboundedReceiver<CallPush>);
@@ -199,6 +232,14 @@ pub(super) async fn join_meeting(
             Err(e) => tracing::warn!(%e, "undecodable inline answer"),
         }
     }
+    if answered {
+        tracing::info!("meeting join: its media answer came inline");
+    } else {
+        tracing::info!(
+            wait_s = answer_wait::ANSWER_WAIT.as_secs(),
+            "meeting join: waiting for its media answer"
+        );
+    }
     let call = Call {
         hub,
         ngc,
@@ -227,6 +268,7 @@ pub(super) async fn join_meeting(
         meeting_ref,
         join_locked: meeting_locked(&conv.raw),
         rooms: breakout::Rooms::default(),
+        answer_wait: AnswerWait::joined(Instant::now(), &surl, answered),
     };
     Ok((call, events, pushes))
 }
@@ -307,6 +349,7 @@ pub fn adopt(
             meeting_ref: None,
             join_locked: None,
             rooms: breakout::Rooms::default(),
+            answer_wait: AnswerWait::done(),
         };
         // A test call's echo bot may be in the roster already (the updates that came with the
         // add): seen now, its leaving ends the call.
@@ -332,8 +375,8 @@ pub fn adopt(
             .run(events, pushes, opts, sink.clone(), &mut rx, vec![])
             .await
         {
-            // An answered call follows no breakout moves.
-            Outcome::Over | Outcome::Moved { .. } => {}
+            // An answered call follows no breakout moves, and has its answer already.
+            Outcome::Over | Outcome::Moved { .. } | Outcome::NoAnswer { .. } => {}
             // No join is known for a group chat's call, so neither is redone here: the ended
             // screen says what happened.
             Outcome::VideoRefused => {
