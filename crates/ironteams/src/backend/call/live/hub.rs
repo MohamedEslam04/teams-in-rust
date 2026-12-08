@@ -96,6 +96,33 @@ impl Hub {
         self.trouter.lock().unwrap().as_ref()?.surl()
     }
 
+    /// The calling trouter's address as it changes (`None` while it is down); `None` before the
+    /// trouter started. A reconnect allocates a new address, which a call's callback links were
+    /// not built on.
+    pub(super) fn surl_watch(&self) -> Option<watch::Receiver<Option<String>>> {
+        Some(self.trouter.lock().unwrap().as_ref()?.surl_watch())
+    }
+
+    /// Starts the calling trouter over: a fresh allocation, connection and address. A meeting
+    /// join whose media answer never came may have had its callbacks sent to a socket that is
+    /// dead without knowing it yet (live 2026-12-07: found "silent for 119 s" only two minutes
+    /// later). Not while another call is live: its callbacks come to the current address.
+    pub(super) fn restart_trouter(self: &Arc<Self>) -> bool {
+        let others = self.sessions.lock().unwrap().len();
+        if others > 0 {
+            tracing::info!(
+                others,
+                "calling trouter not restarted: another call uses it"
+            );
+            return false;
+        }
+        tracing::info!("calling trouter restarted");
+        // Dropping it stops its connection (and the routing task, whose channel closes).
+        drop(self.trouter.lock().unwrap().take());
+        self.start();
+        true
+    }
+
     pub(super) async fn connected_surl(self: &Arc<Self>) -> Option<String> {
         self.start();
         let mut w = self.trouter.lock().unwrap().as_ref()?.surl_watch();
