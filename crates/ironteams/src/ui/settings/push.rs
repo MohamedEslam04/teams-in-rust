@@ -301,6 +301,7 @@ pub(super) fn apply_general(g: &appearance::GeneralPrefs) {
     crate::language::apply(g);
     crate::tray_wiring::set_keep_running(g.keep_running_on_close);
     st::set_link_previews(g.link_previews);
+    crate::backend::reports::crash::set_hook_on(g.crash_reports);
 }
 
 pub(super) fn toggles(rows: Vec<st::ToggleRow>) -> ModelRc<SToggle> {

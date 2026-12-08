@@ -1,30 +1,36 @@
-//! The local record of problem reports: what was sent, when, and what came back.
+//! The local record of problem and crash reports: what was sent, when, and what came back.
 //!
-//! One file per account window: `<data_dir>/reports/<account>/sent.jsonl`, the folder named as
-//! `drift_store` names its account folder. One line per report:
+//! Two files per account window, in `<data_dir>/reports/<account>/` (the folder named as
+//! `drift_store` names its account folder): `sent.jsonl` for problem (API drift) reports and
+//! `crash.jsonl` for crash reports. One line per report:
 //! `{"sent_at":"<ISO UTC>","status":<HTTP code or "not_sent">,"report":<exact JSON as sent>}`.
 //! Each line is written in one append call (mode 0600), and past 1 MiB the file becomes
-//! `sent.jsonl.1`, like `drift_store`'s events.
+//! `<file>.1`, like `drift_store`'s events. Which kind of report a line holds follows from the
+//! file it is in ([`SentReport`]).
 //!
 //! The app runs one process per account window, so normally one process writes a file; the
 //! writer's lock keeps its own threads apart. Should two processes ever share a file, a line is
 //! still never cut in two (one append call each), and the worst a rotation race costs is the
 //! older history.
 //!
-//! "Reports sent" (Settings > Privacy) reads every account's file with [`read_all`].
+//! "Reports sent" (Settings > Privacy) reads every account's files with [`read_all`].
 
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::crash::report::CrashReport;
 use super::report::ProblemReport;
 use crate::backend::util::private_open_options;
 
+/// The record of problem (API drift) reports.
 pub const FILE: &str = "sent.jsonl";
-pub const FILE_OLD: &str = "sent.jsonl.1";
+/// The record of crash reports.
+pub const CRASH_FILE: &str = "crash.jsonl";
 /// `sent.jsonl` is renamed once it is larger than this.
 const MAX_BYTES: u64 = 1 << 20;
 /// A line longer than this is not one of ours (a report is at most 4 KiB).
@@ -76,16 +82,26 @@ impl Status {
     }
 }
 
-/// One line of a record.
+/// A report as it was sent: which kind follows from the file it was read from. It serialises
+/// as the report itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum SentReport {
+    Drift(ProblemReport),
+    Crash(CrashReport),
+}
+
+/// One line of a record. Written with the report type of its file; read back as a
+/// [`SentReport`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry {
+pub struct Entry<R = SentReport> {
     /// ISO UTC, `2026-12-10T08:00:00Z`.
     pub sent_at: String,
     pub status: Status,
-    pub report: ProblemReport,
+    pub report: R,
 }
 
-impl Entry {
+impl<R: Serialize> Entry<R> {
     /// The line, without its newline.
     fn to_line(&self) -> String {
         json!({
@@ -95,40 +111,53 @@ impl Entry {
         })
         .to_string()
     }
+}
 
-    /// Reads a line; `None` for anything that is not an entry of ours (a line torn by a crash).
-    fn from_line(line: &str) -> Option<Entry> {
+impl Entry {
+    /// Reads a line of the file `file`; `None` for anything that is not an entry of ours (a
+    /// line torn by a crash, a report of the other kind).
+    fn from_line(line: &str, file: &str) -> Option<Entry> {
         if line.len() > MAX_LINE_BYTES {
             return None;
         }
         let v: Value = serde_json::from_str(line).ok()?;
         let obj = v.as_object()?;
+        let report = obj.get("report")?.clone();
+        let report = if file == CRASH_FILE {
+            SentReport::Crash(serde_json::from_value(report).ok()?)
+        } else {
+            SentReport::Drift(serde_json::from_value(report).ok()?)
+        };
         Some(Entry {
             sent_at: obj.get("sent_at")?.as_str()?.to_owned(),
             status: Status::from_json(obj.get("status")?)?,
-            report: serde_json::from_value(obj.get("report")?.clone()).ok()?,
+            report,
         })
     }
 }
 
-/// The writer of one account's record.
+/// The writer of one record file of one account.
 pub struct SentLog {
     dir: PathBuf,
+    /// [`FILE`] or [`CRASH_FILE`].
+    file: &'static str,
     max_bytes: u64,
     /// One writer at a time, so a rotation cannot cut between two appends.
     lock: Mutex<()>,
 }
 
 impl SentLog {
-    /// The record of `account_dir` (a folder name as `drift_store::dir_name` makes it) under
-    /// `<data_dir>/reports`.
+    /// The problem report record of `account_dir` (a folder name as `drift_store::dir_name`
+    /// makes it) under `<data_dir>/reports`.
     pub fn new(data_dir: &Path, account_dir: &str) -> SentLog {
-        SentLog::in_dir(data_dir.join("reports").join(account_dir))
+        SentLog::with_file(data_dir, account_dir, FILE)
     }
 
-    fn in_dir(dir: PathBuf) -> SentLog {
+    /// The record `file` ([`FILE`] or [`CRASH_FILE`]) of `account_dir`.
+    pub fn with_file(data_dir: &Path, account_dir: &str, file: &'static str) -> SentLog {
         SentLog {
-            dir,
+            dir: data_dir.join("reports").join(account_dir),
+            file,
             max_bytes: MAX_BYTES,
             lock: Mutex::new(()),
         }
@@ -136,7 +165,7 @@ impl SentLog {
 
     /// Appends one entry, rotating first when the file is over the limit. A failure is logged
     /// and dropped: a report must not fail for its record.
-    pub fn append(&self, entry: &Entry) {
+    pub fn append<R: Serialize>(&self, entry: &Entry<R>) {
         let mut line = entry.to_line();
         line.push('\n');
         let _one_writer = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
@@ -147,9 +176,9 @@ impl SentLog {
 
     fn write_line(&self, line: &str) -> io::Result<()> {
         fs::create_dir_all(&self.dir)?;
-        let path = self.dir.join(FILE);
+        let path = self.dir.join(self.file);
         if fs::metadata(&path).is_ok_and(|m| m.len() > self.max_bytes) {
-            let old = self.dir.join(FILE_OLD);
+            let old = self.dir.join(old_name(self.file));
             // A rename does not replace an existing file on every platform.
             let _ = fs::remove_file(&old);
             // Another process may have rotated just now: then there is nothing left to move.
@@ -163,26 +192,37 @@ impl SentLog {
     }
 }
 
-/// The entries of one file, oldest first; lines that are not ours are skipped.
-fn read_file(path: &Path) -> Vec<Entry> {
-    let Ok(bytes) = fs::read(path) else {
-        return Vec::new();
-    };
-    String::from_utf8_lossy(&bytes)
-        .lines()
-        .filter_map(Entry::from_line)
-        .collect()
+/// The rotated name of a record file: `sent.jsonl.1`.
+fn old_name(file: &str) -> String {
+    format!("{file}.1")
 }
 
-/// The newest [`SHOWN`] entries of every `reports/*/sent.jsonl` (and its `.1`), newest first.
-/// Reads files: not for a runtime thread.
+/// The entries of the record `file` in `dir` (its rotated file first), oldest first; lines that
+/// are not ours are skipped.
+fn read_file(dir: &Path, file: &str) -> Vec<Entry> {
+    let mut entries = Vec::new();
+    for path in [dir.join(old_name(file)), dir.join(file)] {
+        let Ok(bytes) = fs::read(path) else {
+            continue;
+        };
+        entries.extend(
+            String::from_utf8_lossy(&bytes)
+                .lines()
+                .filter_map(|l| Entry::from_line(l, file)),
+        );
+    }
+    entries
+}
+
+/// The newest [`SHOWN`] entries of every `reports/*/sent.jsonl` and `reports/*/crash.jsonl`
+/// (and their `.1`), newest first. Reads files: not for a runtime thread.
 pub fn read_all(data_dir: &Path) -> Vec<Entry> {
     let mut all = Vec::new();
     if let Ok(entries) = fs::read_dir(data_dir.join("reports")) {
         for dir in entries.filter_map(Result::ok).map(|e| e.path()) {
             if dir.is_dir() {
-                all.extend(read_file(&dir.join(FILE_OLD)));
-                all.extend(read_file(&dir.join(FILE)));
+                all.extend(read_file(&dir, FILE));
+                all.extend(read_file(&dir, CRASH_FILE));
             }
         }
     }
@@ -215,7 +255,15 @@ mod tests {
         Entry {
             sent_at: at.into(),
             status,
-            report: report(path),
+            report: SentReport::Drift(report(path)),
+        }
+    }
+
+    /// The drift path of an entry, `crash` for a crash report.
+    fn path_of(e: &Entry) -> &str {
+        match &e.report {
+            SentReport::Drift(r) => &r.path,
+            SentReport::Crash(_) => "crash",
         }
     }
 
@@ -229,8 +277,8 @@ mod tests {
         let n = entry("2026-12-10T08:00:00Z", Status::NotSent, "a.b");
         let v: Value = serde_json::from_str(&n.to_line()).unwrap();
         assert_eq!(v["status"], "not_sent");
-        assert_eq!(Entry::from_line(&e.to_line()), Some(e));
-        assert_eq!(Entry::from_line(&n.to_line()), Some(n));
+        assert_eq!(Entry::from_line(&e.to_line(), FILE), Some(e));
+        assert_eq!(Entry::from_line(&n.to_line(), FILE), Some(n));
     }
 
     #[test]
@@ -259,7 +307,7 @@ mod tests {
             extra_field.as_str(),
             too_long.as_str(),
         ] {
-            assert_eq!(Entry::from_line(bad), None, "{bad:.60}");
+            assert_eq!(Entry::from_line(bad, FILE), None, "{bad:.60}");
         }
     }
 
@@ -272,12 +320,46 @@ mod tests {
         let other = SentLog::new(tmp.path(), "personal");
         other.append(&entry("2026-12-10T08:30:00Z", Status::Http(400), "c"));
         let got = read_all(tmp.path());
-        let paths: Vec<&str> = got.iter().map(|e| e.report.path.as_str()).collect();
+        let paths: Vec<&str> = got.iter().map(path_of).collect();
         assert_eq!(paths, ["b", "c", "a"]);
         assert_eq!(got[0].status, Status::NotSent);
         // The install id file sits next to the account folders and is not one of them.
         fs::write(tmp.path().join("reports/install-id-2026-12"), "x").unwrap();
         assert_eq!(read_all(tmp.path()).len(), 3);
+    }
+
+    #[test]
+    fn crash_reports_have_their_own_file_and_are_read_with_the_others() {
+        use super::super::crash::report::{AccountKind, PendingReport};
+        let tmp = tempfile::tempdir().unwrap();
+        let crash = PendingReport::panic("1-2", AccountKind::Work, "crates/a/src/b.rs", 3)
+            .to_report("0123456789abcdef0123456789abcdef", false);
+        SentLog::with_file(tmp.path(), "work", CRASH_FILE).append(&Entry {
+            sent_at: "2026-12-10T09:00:00Z".into(),
+            status: Status::Http(202),
+            report: crash.clone(),
+        });
+        SentLog::new(tmp.path(), "work").append(&entry(
+            "2026-12-10T08:00:00Z",
+            Status::Http(202),
+            "a",
+        ));
+        let dir = tmp.path().join("reports/work");
+        assert!(dir.join(CRASH_FILE).exists() && dir.join(FILE).exists());
+        let got = read_all(tmp.path());
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].report, SentReport::Crash(crash.clone()));
+        assert_eq!(path_of(&got[1]), "a");
+        // The report serialises as itself, for "Reports sent".
+        assert_eq!(
+            serde_json::to_value(&got[0].report).unwrap(),
+            serde_json::to_value(&crash).unwrap()
+        );
+        // A line of the other kind in a file is not ours.
+        let drift_line = entry("2026-12-10T08:00:00Z", Status::Http(202), "a").to_line();
+        assert_eq!(Entry::from_line(&drift_line, CRASH_FILE), None);
+        let crash_line = got[0].to_line();
+        assert_eq!(Entry::from_line(&crash_line, FILE), None);
     }
 
     #[test]
@@ -306,7 +388,7 @@ mod tests {
         }
         let got = read_all(tmp.path());
         assert_eq!(got.len(), SHOWN);
-        assert_eq!(got[0].report.path, format!("p{}", SHOWN + 4));
+        assert_eq!(path_of(&got[0]), format!("p{}", SHOWN + 4));
     }
 
     #[test]
@@ -323,9 +405,9 @@ mod tests {
             ));
         }
         let current = fs::read_to_string(dir.join(FILE)).unwrap();
-        let old = fs::read_to_string(dir.join(FILE_OLD)).unwrap();
+        let old = fs::read_to_string(dir.join(old_name(FILE))).unwrap();
         for l in current.lines().chain(old.lines()) {
-            assert!(Entry::from_line(l).is_some(), "{l}");
+            assert!(Entry::from_line(l, FILE).is_some(), "{l}");
         }
         assert!(current.contains("\"a19\"") && old.lines().count() > 0);
         assert!(current.len() as u64 <= 600 + 600);
@@ -368,10 +450,10 @@ mod tests {
             t.join().unwrap();
         }
         let dir = tmp.path().join("reports/work");
-        for name in [FILE, FILE_OLD] {
-            let text = fs::read_to_string(dir.join(name)).unwrap_or_default();
+        for name in [FILE.to_owned(), old_name(FILE)] {
+            let text = fs::read_to_string(dir.join(&name)).unwrap_or_default();
             for l in text.lines() {
-                assert!(Entry::from_line(l).is_some(), "{name}: {l}");
+                assert!(Entry::from_line(l, FILE).is_some(), "{name}: {l}");
             }
         }
     }
