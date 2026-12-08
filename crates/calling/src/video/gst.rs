@@ -121,7 +121,9 @@ pub(crate) async fn first_frame(
 pub(crate) struct GstFrames {
     pub frames: mpsc::Receiver<I420Frame>,
     /// Its stderr lines that report an error ([`is_error_line`]); `gst-launch-1.0` can print one
-    /// and then keep its pipes open for a long time, with no frame and no end of file.
+    /// and then keep its pipes open for a long time, with no frame and no end of file. Windows
+    /// runs GStreamer for the camera only, which does not wait on them.
+    #[cfg_attr(windows, allow(dead_code))]
     pub errors: mpsc::Receiver<String>,
     pub child: Child,
     pub reader: JoinHandle<()>,

@@ -65,10 +65,10 @@ pub(crate) fn to_i420(bgra: &[u8], source: (u32, u32), out: (u32, u32)) -> I420F
         for (dx, (l, &(c0, c1))) in line.iter_mut().zip(&cols).enumerate() {
             let mut sum = [0u32; 3];
             for row in bgra[r0 * sw * 4..r1 * sw * 4].chunks_exact(sw * 4) {
-                for p in row[c0 * 4..c1 * 4].chunks_exact(4) {
-                    sum[0] += u32::from(p[2]);
-                    sum[1] += u32::from(p[1]);
-                    sum[2] += u32::from(p[0]);
+                for &[b, g, r, _] in row[c0 * 4..c1 * 4].as_chunks::<4>().0 {
+                    sum[0] += u32::from(r);
+                    sum[1] += u32::from(g);
+                    sum[2] += u32::from(b);
                 }
             }
             let n = ((r1 - r0) * (c1 - c0)) as u32;
@@ -211,7 +211,7 @@ mod tests {
         // A white 8x2 (4:1) screen in an 8x8 frame: rows 2 and 3 (even y), black elsewhere.
         let f = to_i420(&picture(8, 2, |_, _| WHITE), (8, 2), (8, 8));
         let (y, u, v) = f.planes();
-        for (row, line) in y.chunks_exact(8).enumerate() {
+        for (row, line) in y.as_chunks::<8>().0.iter().enumerate() {
             let want = if (2..4).contains(&row) { 235 } else { 16 };
             assert!(line.iter().all(|&l| l == want), "row {row}: {line:?}");
         }
@@ -219,7 +219,7 @@ mod tests {
         // A red one: only its chroma row carries red's chroma.
         let f = to_i420(&picture(8, 2, |_, _| [255, 0, 0]), (8, 2), (8, 8));
         let (_, u, _) = f.planes();
-        for (row, line) in u.chunks_exact(4).enumerate() {
+        for (row, line) in u.as_chunks::<4>().0.iter().enumerate() {
             let want = if row == 1 { 90 } else { 128 };
             assert!(
                 line.iter().all(|&c| c == want),
