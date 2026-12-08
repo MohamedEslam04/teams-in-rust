@@ -1,10 +1,26 @@
-// The `Issues` Durable Object: one global, SQLite-backed instance (D4) that maps each
-// (endpoint, change, path) key to one GitHub issue, keeps the counts, the daily budget and the
-// edit schedule (§3).
+// The `Issues` Durable Object: a SQLite-backed instance (D4) that maps each key to one GitHub
+// issue, keeps the counts, the daily budget and the edit schedule (§3). One class, two instances
+// (docs/designs/crash-reports.md, D6): "global" keeps API drift reports, "crash" keeps crash
+// reports. A `Flavour` holds what differs: the key, the issue text, the labels, the budget
+// variable and, for crashes, the rules that use the `facets` table.
 import { DurableObject } from "cloudflare:workers";
 import { body, keyOf, marker, parseKey, title } from "./body";
+import {
+  closedRule,
+  countOnly,
+  crashBody,
+  crashKey,
+  crashLabels,
+  crashMarker,
+  crashTitle,
+  emptyFacets,
+  learn,
+  tally,
+  type Facets,
+} from "./crash/body";
+import type { CrashReport } from "./crash/validate";
 import type { Env } from "./env";
-import { GitHub, LABEL, type CachedToken, type IssueApi } from "./github";
+import { GitHub, type CachedToken, type IssueApi, type IssueState, type LabelSpec } from "./github";
 import { compareSemver, type Report } from "./validate";
 
 export const EDIT_EVERY_MS = 10 * 60 * 1000;
@@ -19,6 +35,73 @@ export interface Outcome {
   /** The report was counted but no issue could be opened today (daily cap). */
   held: boolean;
 }
+
+/** What every report holds that the counts use. */
+interface Counted {
+  install: string;
+  app_version: string;
+  account_kind: string;
+}
+
+interface RenderInput {
+  key: string;
+  gen: number;
+  prev: number | null;
+  accountKinds: string[];
+  versions: string[];
+  installs: number;
+  firstSeen: string;
+  lastSeen: string;
+  facets: Facets;
+}
+
+/** What only crash keys need: the `facets` table and the rules about closed issues. */
+interface FacetRules<R> {
+  tally(f: Facets, r: R): Facets;
+  /** What the facets learn from the answer of an edit (labels, why it is closed). */
+  learn(f: Facets, s: IssueState): Facets;
+  /** The report opens no issue by itself. */
+  countOnly(r: R): boolean;
+  /** A closed issue only counts the report. */
+  closedRule(f: Facets, r: R): boolean;
+}
+
+export interface Flavour<R extends Counted> {
+  key(r: R): string;
+  title(key: string): string;
+  /** The first label is the one the marker recovery lists by. */
+  labels(key: string): LabelSpec[];
+  marker(key: string, gen: number): string;
+  budget: "NEW_ISSUES_PER_DAY" | "NEW_CRASH_ISSUES_PER_DAY";
+  render(input: RenderInput): string;
+  /** Absent for drift: no facets, and a closed issue always gets a regression issue. */
+  rules?: FacetRules<R>;
+}
+
+export const DRIFT: Flavour<Report> = {
+  key: keyOf,
+  title: (key) => title(parseKey(key)),
+  labels: () => [
+    {
+      name: "api-drift",
+      color: "d93f0b",
+      description: "A breaking change in an internal Teams API, reported by an installed app",
+    },
+  ],
+  marker,
+  budget: "NEW_ISSUES_PER_DAY",
+  render: (i) => body({ ...parseKey(i.key), ...i }),
+};
+
+export const CRASH: Flavour<CrashReport> = {
+  key: crashKey,
+  title: crashTitle,
+  labels: crashLabels,
+  marker: crashMarker,
+  budget: "NEW_CRASH_ISSUES_PER_DAY",
+  render: crashBody,
+  rules: { tally, learn, countOnly, closedRule },
+};
 
 type Row = {
   key: string;
@@ -69,6 +152,8 @@ export class Issues extends DurableObject<Env> {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS seen(key TEXT NOT NULL, install TEXT NOT NULL,
       PRIMARY KEY(key, install))`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS budget(day TEXT PRIMARY KEY, used INTEGER NOT NULL)`);
+    // What a crash key keeps beyond the counts; empty in the drift instance.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS facets(key TEXT PRIMARY KEY, json TEXT NOT NULL)`);
     const storage = ctx.storage;
     this.github = new GitHub(env, {
       get: () => storage.get<CachedToken>("github_token"),
@@ -76,9 +161,18 @@ export class Issues extends DurableObject<Env> {
     });
   }
 
-  /** Records one valid report. Requests run one at a time, even across GitHub calls. */
+  /** Records one valid drift report. Requests run one at a time, even across GitHub calls. */
   report(r: Report): Promise<Outcome> {
-    const run = this.chain.then(() => this.handle(r));
+    return this.enqueue(DRIFT, r);
+  }
+
+  /** Records one valid crash report, on the same chain. */
+  reportCrash(r: CrashReport): Promise<Outcome> {
+    return this.enqueue(CRASH, r);
+  }
+
+  private enqueue<R extends Counted>(fl: Flavour<R>, r: R): Promise<Outcome> {
+    const run = this.chain.then(() => this.handle(fl, r));
     this.chain = run.catch(() => undefined);
     return run;
   }
@@ -94,19 +188,38 @@ export class Issues extends DurableObject<Env> {
     return r?.used ?? 0;
   }
 
-  private async handle(r: Report): Promise<Outcome> {
+  /** The facets of a key (tests and debugging). */
+  facets(key: string): Facets {
+    const rows = this.sql.exec<{ json: string }>("SELECT json FROM facets WHERE key = ?", key).toArray();
+    return rows[0] ? (JSON.parse(rows[0].json) as Facets) : emptyFacets();
+  }
+
+  private saveFacets(key: string, f: Facets): void {
+    this.sql.exec(
+      "INSERT INTO facets(key, json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json",
+      key,
+      JSON.stringify(f),
+    );
+  }
+
+  private async handle<R extends Counted>(fl: Flavour<R>, r: R): Promise<Outcome> {
     const now = this.now();
     const day = utcDay(now);
-    const key = keyOf(r);
-    await this.count(key, r, day);
+    const key = fl.key(r);
+    await this.count(fl, key, r, day);
     let row = this.row(key)!;
-    if (row.issue === null || row.state === "closed") return this.open(row, now, day);
+    if (row.issue === null) {
+      // A crash that did not end the run only counts, until a fatal one opens the issue.
+      if (fl.rules?.countOnly(r)) return { issue: null, held: false };
+      return this.open(fl, row, now, day);
+    }
+    if (row.state === "closed") return this.closed(fl, row, r, now, day);
 
-    const text = await this.render(row, row.gen, row.prev);
+    const text = await this.render(fl, row, row.gen, row.prev);
     if (text.hash !== row.body_hash && now - row.last_edit >= EDIT_EVERY_MS) {
-      let state: "open" | "closed";
+      let answer: IssueState;
       try {
-        state = await this.github.updateIssue(row.issue, text.body);
+        answer = await this.github.updateIssue(row.issue, text.body);
       } catch {
         // The edit is retried with a later report; the counts are kept.
         return { issue: row.issue, held: false };
@@ -115,19 +228,30 @@ export class Issues extends DurableObject<Env> {
         "UPDATE keys SET last_edit = ?, body_hash = ?, state = ? WHERE key = ?",
         now,
         text.hash,
-        state,
+        answer.state,
         key,
       );
-      if (state === "closed") {
+      // The labels and the reason come with the answer; no second request.
+      if (fl.rules) this.saveFacets(key, fl.rules.learn(this.facets(key), answer));
+      if (answer.state === "closed") {
         row = this.row(key)!;
-        return this.open(row, now, day);
+        return this.closed(fl, row, r, now, day);
       }
     }
     return { issue: row.issue, held: false };
   }
 
+  /** The issue of the key is closed: a regression issue, or only the count (crash rules). */
+  private closed<R extends Counted>(fl: Flavour<R>, row: Row, r: R, now: number, day: string): Promise<Outcome> {
+    const rules = fl.rules;
+    if (rules && (rules.closedRule(this.facets(row.key), r) || rules.countOnly(r))) {
+      return Promise.resolve({ issue: row.issue, held: false });
+    }
+    return this.open(fl, row, now, day);
+  }
+
   /** Updates the counts of a key, creating its row on the first report. */
-  private async count(key: string, r: Report, day: string): Promise<void> {
+  private async count<R extends Counted>(fl: Flavour<R>, key: string, r: R, day: string): Promise<void> {
     if (!this.row(key)) {
       this.sql.exec(
         `INSERT INTO keys(key, issue, gen, state, installs, versions, kinds, first_seen, last_day,
@@ -156,12 +280,13 @@ export class Issues extends DurableObject<Env> {
       day,
       key,
     );
+    if (fl.rules) this.saveFacets(key, fl.rules.tally(this.facets(key), r));
   }
 
   /** Takes one slot of today's budget of new issues. Earlier days are dropped lazily. */
-  private takeSlot(day: string): boolean {
+  private takeSlot(fl: Flavour<Counted>, day: string): boolean {
     this.sql.exec("DELETE FROM budget WHERE day <> ?", day);
-    const limit = Number.parseInt(this.env.NEW_ISSUES_PER_DAY, 10);
+    const limit = Number.parseInt(this.env[fl.budget], 10);
     const used = this.budgetUsed(day);
     if (!(used < (Number.isFinite(limit) ? limit : 10))) return false;
     this.sql.exec(
@@ -176,32 +301,34 @@ export class Issues extends DurableObject<Env> {
    * closed), with the marker protocol: slot, pending, create, record; a lost answer is found
    * again through the marker on the next attempt.
    */
-  private async open(row: Row, now: number, day: string): Promise<Outcome> {
+  private async open<R extends Counted>(fl: Flavour<R>, row: Row, now: number, day: string): Promise<Outcome> {
     const gen = row.issue === null ? row.gen : row.gen + 1;
     const prev = row.issue === null ? row.prev : row.issue;
     const pending = row.pending ? (JSON.parse(row.pending) as Pending) : null;
 
     if (pending && pending.gen === gen) {
-      const tag = marker(row.key, gen);
-      const found = (await this.github.listRecentIssues(LABEL)).find((i) => i.body.includes(tag));
+      const tag = fl.marker(row.key, gen);
+      const labels = fl.labels(row.key);
+      const found = (await this.github.listRecentIssues(labels[0]!.name)).find((i) => i.body.includes(tag));
       if (found) {
-        this.record(row.key, found.number, gen, prev, now, await sha256(found.body), found.state);
+        this.record(fl, row.key, found.number, gen, prev, now, await sha256(found.body), found.state);
         return { issue: found.number, held: false };
       }
     } else {
-      if (!this.takeSlot(day)) return { issue: row.issue, held: true };
+      if (!this.takeSlot(fl, day)) return { issue: row.issue, held: true };
       const p: Pending = { gen, started_at: now };
       this.sql.exec("UPDATE keys SET pending = ? WHERE key = ?", JSON.stringify(p), row.key);
     }
 
-    const text = await this.render(row, gen, prev);
+    const text = await this.render(fl, row, gen, prev);
     // A failure here leaves `pending` set: the next attempt looks for the marker first.
-    const issue = await this.github.createIssue(title(parseKey(row.key)), text.body);
-    this.record(row.key, issue, gen, prev, now, text.hash, "open");
+    const issue = await this.github.createIssue(fl.title(row.key), text.body, fl.labels(row.key));
+    this.record(fl, row.key, issue, gen, prev, now, text.hash, "open");
     return { issue, held: false };
   }
 
   private record(
+    fl: Flavour<Counted>,
     key: string,
     issue: number,
     gen: number,
@@ -221,11 +348,17 @@ export class Issues extends DurableObject<Env> {
       hash,
       key,
     );
+    // The new issue has no labels and no reason yet.
+    if (fl.rules) this.saveFacets(key, { ...this.facets(key), fixed_in: null, state_reason: null });
   }
 
-  private async render(row: Row, gen: number, prev: number | null): Promise<{ body: string; hash: string }> {
-    const text = body({
-      ...parseKey(row.key),
+  private async render(
+    fl: Flavour<Counted>,
+    row: Row,
+    gen: number,
+    prev: number | null,
+  ): Promise<{ body: string; hash: string }> {
+    const text = fl.render({
       key: row.key,
       gen,
       prev,
@@ -234,6 +367,7 @@ export class Issues extends DurableObject<Env> {
       installs: row.installs,
       firstSeen: row.first_seen,
       lastSeen: row.last_day,
+      facets: this.facets(row.key),
     });
     return { body: text, hash: await sha256(text) };
   }
