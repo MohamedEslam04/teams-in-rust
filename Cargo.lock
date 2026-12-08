@@ -1035,6 +1035,7 @@ dependencies = [
  "uuid",
  "webpki-roots 1.0.12",
  "webrtc",
+ "windows",
 ]
 
 [[package]]

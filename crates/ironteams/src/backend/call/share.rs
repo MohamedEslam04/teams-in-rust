@@ -50,10 +50,14 @@ pub fn capture_error_text(e: &str) -> String {
     if gstreamer_missing(e) {
         "Sharing your screen needs GStreamer, which isn't installed on this computer.".into()
     } else if e.contains("no element") {
-        // GStreamer is there but lacks the capture plugin (Windows: `d3d11screencapturesrc`,
-        // GStreamer 1.20 or newer, installed in full).
-        "Sharing your screen needs a complete GStreamer 1.20 or newer: install it again with every \
-         plugin (Complete), then restart IronTeams."
+        // GStreamer is there but lacks the capture plugin (macOS: `avfvideosrc`).
+        "Sharing your screen needs a complete GStreamer: install it again with every plugin \
+         (Complete), then restart IronTeams."
+            .into()
+    } else if e.contains("(GDI)") {
+        // Windows reads the screen itself; it cannot while the secure desktop shows.
+        "Couldn't read your screen. Close any Windows permission prompt or lock screen, then try \
+         again."
             .into()
     } else {
         format!("Couldn't share your screen: {e}")
@@ -590,11 +594,19 @@ mod tests {
         );
         assert_eq!(
             capture_error_text(
-                "media: GStreamer could not capture the screen (d3d11screencapturesrc): \
-                 WARNING: erroneous pipeline: no element \"d3d11screencapturesrc\""
+                "media: GStreamer could not capture the screen (avfvideosrc): \
+                 WARNING: erroneous pipeline: no element \"avfvideosrc\""
             ),
-            "Sharing your screen needs a complete GStreamer 1.20 or newer: install it again with \
-             every plugin (Complete), then restart IronTeams."
+            "Sharing your screen needs a complete GStreamer: install it again with every plugin \
+             (Complete), then restart IronTeams."
+        );
+        // Windows reads the screen through GDI, no GStreamer involved.
+        assert_eq!(
+            capture_error_text(
+                "media: could not read the screen (GDI): BitBlt: Access is denied. (0x80070005)"
+            ),
+            "Couldn't read your screen. Close any Windows permission prompt or lock screen, then \
+             try again."
         );
         assert_eq!(
             capture_error_text("media: portal refused"),
