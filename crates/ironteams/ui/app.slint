@@ -202,6 +202,10 @@ export component AppWindow inherits Window {
     in property <string> banner-action;
     // The "no browser found" notice: its text and its two buttons are drawn by NoticeBanner.
     in property <bool> banner-browser-help: false;
+    // The crash reports notice (src/ui/crash_notice.rs), shown once. Any other notice goes over
+    // it; when that one closes the notice is back, until one of its buttons or its close button
+    // is pressed.
+    in-out property <bool> crash-notice: false;
 
     in-out property <string> view: "chat"; // chat | teams | activity | calendar | onedrive
     // Any other page (an app, search, a notification) shrinks a running call to its floating bar.
@@ -888,16 +892,25 @@ export component AppWindow inherits Window {
                                 Image { source: @image-url("icons/teams.svg"); colorize: Theme.border; width: 96px; height: 96px; x: (parent.width - 96px) / 2; }
                                 Text { text: @tr("Pick a channel"); color: Theme.fg-subtle; horizontal-alignment: center; }
                             }
-                            if root.banner != "": NoticeBanner {
+                            if root.banner != "" || root.crash-notice: NoticeBanner {
                                 z: 10;
                                 banner: root.banner;
                                 banner-action: root.banner-action;
                                 banner-action-clicked => { root.banner-action-clicked(); }
-                                browser-help: root.banner-browser-help && root.banner-action == "";
+                                browser-help: root.banner-browser-help && root.banner-action == "" && root.banner != "";
                                 choose-browser => { AppsStore.command("browser-choose", ""); }
                                 get-browser => { AppsStore.command("browser-get", ""); }
+                                crash-notice: root.crash-notice && root.banner == "";
+                                crash-turn-off => { root.crash-notice = false; SettingsStore.command("crash-reports", "0"); }
+                                crash-privacy => { root.crash-notice = false; SettingsStore.show("privacy"); }
                                 banner-info: root.banner-info;
-                                dismiss-banner => { root.dismiss-banner(); }
+                                dismiss-banner => {
+                                    if root.banner == "" {
+                                        root.crash-notice = false;
+                                    } else {
+                                        root.dismiss-banner();
+                                    }
+                                }
                                 area-width: parent.width;
                             }
                             // Another chat or channel: its header, messages and box fade in where the

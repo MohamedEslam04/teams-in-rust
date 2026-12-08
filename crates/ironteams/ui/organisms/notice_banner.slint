@@ -1,6 +1,7 @@
 // The notice over the conversation: an error (red) or an update notice (`banner-info`, blue),
 // with an optional action link and a close button. Centred in `area-width`. `browser-help` swaps
-// the text and the link for the "no browser found" notice with its two buttons.
+// the text and the link for the "no browser found" notice with its two buttons; `crash-notice`
+// for the crash reports notice (src/ui/crash_notice.rs) with "Turn off" and "Privacy settings".
 import { IconButton } from "../atoms/widgets.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Motion } from "../tokens/motion.slint";
@@ -12,6 +13,9 @@ export component NoticeBanner inherits Rectangle {
     in property <bool> browser-help;
     callback choose-browser;
     callback get-browser;
+    in property <bool> crash-notice;
+    callback crash-turn-off;
+    callback crash-privacy;
     in property <bool> banner-info;
     callback dismiss-banner;
     in property <length> area-width;
@@ -25,10 +29,11 @@ export component NoticeBanner inherits Rectangle {
         : root.banner == "Couldn't find the person who left this voicemail." ? @tr("Couldn't find the person who left this voicemail.")
         : root.banner == "This needs a connection to OneDrive or SharePoint" ? @tr("This needs a connection to OneDrive or SharePoint")
         : root.banner;
-    property <string> shown-banner: root.browser-help ? @tr("Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer.") : root.shown-text;
+    property <string> shown-banner: root.crash-notice ? @tr("IronTeams now sends short crash reports. They hold no message text, no names and no account identifiers, and name only the kind of account.")
+        : root.browser-help ? @tr("Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer.") : root.shown-text;
     property <string> shown-action: root.banner-action == "Undo" ? @tr("Undo") : root.banner-action;
     // The room the action, the buttons and the close button take next to the text.
-    property <length> extras-width: 60px + (root.browser-help ? 230px : root.banner-action != "" ? root.action-width + 10px : 0px);
+    property <length> extras-width: 60px + (root.crash-notice ? 220px : root.browser-help ? 230px : root.banner-action != "" ? root.action-width + 10px : 0px);
     // A notice too long for one line wraps to two (then elides) instead of being cut after a few
     // words in a narrow window.
     property <bool> two-lines: text-measure.preferred-width + root.extras-width > root.area-width - 40px;
@@ -46,9 +51,9 @@ export component NoticeBanner inherits Rectangle {
     width: min(root.area-width - 40px, text-measure.preferred-width + root.extras-width);
     height: root.two-lines ? 52px : 36px;
     border-radius: 6px;
-    background: root.banner-info ? Theme.info-soft : Theme.danger-soft;
+    background: root.banner-info || root.crash-notice ? Theme.info-soft : Theme.danger-soft;
     border-width: 1px;
-    border-color: root.banner-info ? Theme.accent : Theme.danger;
+    border-color: root.banner-info || root.crash-notice ? Theme.accent : Theme.danger;
     HorizontalLayout {
         padding-left: 14px;
         padding-right: 6px;
@@ -63,7 +68,7 @@ export component NoticeBanner inherits Rectangle {
             wrap: root.two-lines ? TextWrap.word-wrap : TextWrap.no-wrap;
             overflow: elide;
         }
-        if root.banner-action != "": Rectangle {
+        if root.banner-action != "" && !root.crash-notice: Rectangle {
             width: root.action-width;
             accessible-role: button;
             accessible-label: root.shown-action;
@@ -87,9 +92,25 @@ export component NoticeBanner inherits Rectangle {
             Text { text: @tr("Get Chrome"); color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
             TouchArea { mouse-cursor: pointer; clicked => { root.get-browser(); } }
         }
+        if root.crash-notice: Rectangle {
+            width: 80px;
+            accessible-role: button;
+            accessible-label: @tr("Turn off crash reports");
+            accessible-action-default => { root.crash-turn-off(); }
+            Text { text: @tr("Turn off"); color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+            TouchArea { mouse-cursor: pointer; clicked => { root.crash-turn-off(); } }
+        }
+        if root.crash-notice: Rectangle {
+            width: 120px;
+            accessible-role: button;
+            accessible-label: @tr("Privacy settings");
+            accessible-action-default => { root.crash-privacy(); }
+            Text { text: @tr("Privacy settings"); color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+            TouchArea { mouse-cursor: pointer; clicked => { root.crash-privacy(); } }
+        }
         VerticalLayout {
             alignment: center;
-            IconButton { icon: @image-url("../icons/close.svg"); size: 24px; clicked => { root.dismiss-banner(); } }
+            IconButton { icon: @image-url("../icons/close.svg"); size: 24px; tooltip: root.crash-notice ? @tr("Close the notice") : ""; clicked => { root.dismiss-banner(); } }
         }
     }
     // Measures the text on one line; never drawn.

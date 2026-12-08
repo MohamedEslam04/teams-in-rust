@@ -41,6 +41,7 @@ mod channels;
 mod chat_note;
 mod clip;
 mod composer_apps;
+pub(crate) mod crash_notice;
 mod dictation;
 pub(crate) mod drive;
 mod engage;
@@ -780,10 +781,13 @@ impl UiHandle {
         self.run(move |w| w.set_login_personal_link(shown));
     }
 
+    /// The window is signed in: the main UI shows, and with it the crash reports notice when it
+    /// is due (`crash_notice`).
     pub fn ready(&self, my_initials: String) {
         self.run(move |w| {
             w.set_me_initials(my_initials.into());
             w.set_login_state("ready".into());
+            settings::show_crash_notice(&w);
         });
     }
 

@@ -14,14 +14,17 @@
 //!   [`pipeline`]: the gate (nothing leaves before the notice was shown), the daily limit and the
 //!   shared transport, recorded in `reports/<account>/crash.jsonl`.
 //!
-//! With [`SENDING`] false (this release) the hook flag stays off, the gate always waits, and
-//! nothing is written or sent.
+//! Nothing is sent before the notice (`ui::crash_notice`) has been shown once: the gate waits
+//! while `crash_notice` is below [`CRASH_NOTICE`]. `IRONTEAMS_REPORTS=off` ([`env_off`]) or the
+//! Settings switch turns capture off and deletes what waits.
 
 mod pipeline;
 pub mod report;
 
 #[cfg(test)]
 mod contract_tests;
+#[cfg(test)]
+mod promise_tests;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,8 +36,8 @@ use self::report::{AccountKind, Bucket, PendingReport, Side};
 use super::sender::{self, Transport};
 use crate::support::watchdog;
 
-/// Whether this build sends crash reports. Off until the notice and the new texts ship.
-pub const SENDING: bool = false;
+/// Whether this build sends crash reports (after the notice, unless turned off).
+pub const SENDING: bool = true;
 /// The version of the notice that must have been shown before anything is sent.
 pub const CRASH_NOTICE: u32 = 1;
 /// Panic files one run writes at most.
@@ -153,11 +156,21 @@ impl Capture {
 /// each send's read of the preferences file does too.
 pub(crate) fn set_hook_on(crash_reports: bool) {
     let env_off = EARLY.get().is_some_and(|e| e.env_off);
-    HOOK_ON.store(SENDING && !env_off && crash_reports, Ordering::Relaxed);
+    HOOK_ON.store(hook_flag(env_off, crash_reports), Ordering::Relaxed);
+}
+
+fn hook_flag(env_off: bool, crash_reports: bool) -> bool {
+    SENDING && !env_off && crash_reports
 }
 
 fn hook_on() -> bool {
     HOOK_ON.load(Ordering::Relaxed)
+}
+
+/// `IRONTEAMS_REPORTS=off` is set for this process: no crash and no problem reports, no notice,
+/// and Settings shows a line in place of the switches.
+pub(crate) fn env_off() -> bool {
+    sender::reports_off()
 }
 
 /// The trail of the moment, as owned names.
@@ -386,10 +399,12 @@ mod tests {
     }
 
     #[test]
-    fn this_build_writes_and_sends_nothing() {
-        // `SENDING` is off: the switch cannot turn the hooks on, and the production gate waits.
-        set_hook_on(true);
-        assert_eq!(hook_on(), SENDING);
+    fn this_build_sends_but_a_test_build_never_does() {
+        // `SENDING` is on: the switch turns the hooks on unless `IRONTEAMS_REPORTS=off`.
+        assert!(hook_flag(false, true));
+        assert!(!hook_flag(false, false));
+        assert!(!hook_flag(true, true));
+        // A test build (`network_allowed`) only waits, even after the notice.
         let gate = pipeline::gate(pipeline::GateInputs {
             can_send: SENDING && crate::update_check::network_allowed(),
             stopped: false,
