@@ -5,6 +5,7 @@
 
 use super::{DriveCmd, Engine, FileKind, ViewerKind, drive_open_web_url, file_cache};
 use crate::backend::settings::{OpenFilesIn, files_prefs};
+use crate::support::save_as;
 use onedrive::{DriveItem, browse};
 use std::sync::Arc;
 
@@ -124,24 +125,8 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// A free name for `name` in `dir`: `name`, then `name (1).ext`, `name (2).ext`, ...
-fn free_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
-    let first = dir.join(name);
-    if !first.exists() {
-        return first;
-    }
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((s, e)) if !s.is_empty() => (s, format!(".{e}")),
-        _ => (name, String::new()),
-    };
-    (1..1000)
-        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
-        .find(|p| !p.exists())
-        .unwrap_or(first)
-}
-
 impl Engine {
-    /// The file card's "…" menu: `download` (to the Downloads folder), `copy` (the link),
+    /// The file card's "…" menu: `download` (asks where to save), `copy` (the link),
     /// `share` (the OneDrive share dialog) or `web` (open in OneDrive or SharePoint). `url` is
     /// the file's address as posted.
     pub(in crate::backend) async fn file_card_action(
@@ -164,9 +149,12 @@ impl Engine {
                 if item.is_folder {
                     anyhow::bail!("That link is a folder; open it in the browser instead");
                 }
-                self.ui.banner(format!("Downloading {}...", item.name));
-                let shown = self.save_to_downloads(&item).await?;
-                self.ui.banner(format!("Saved to {}", shown.display()));
+                let Some(path) = save_as::ask(&super::sanitize_file_name(&item.name)).await else {
+                    return Ok(());
+                };
+                self.ui.info(format!("Downloading {}...", item.name));
+                self.save_item_to(&item, path.clone()).await?;
+                self.ui.saved_banner(path);
             }
             "share" => {
                 let item = browse::item_from_share(&self.client, url).await?;
@@ -180,12 +168,13 @@ impl Engine {
         Ok(())
     }
 
-    /// Saves a file of a drive to the Downloads folder under a free name (the copy the viewer
-    /// cached when there is one) and returns where it went.
-    pub(super) async fn save_to_downloads(
+    /// Saves a file of a drive to `path`, the place the user chose (the copy the viewer cached
+    /// when there is one).
+    pub(super) async fn save_item_to(
         &self,
         item: &DriveItem,
-    ) -> anyhow::Result<std::path::PathBuf> {
+        path: std::path::PathBuf,
+    ) -> anyhow::Result<()> {
         let cached = match file_cache::place(item, file_cache::FILE) {
             Some((dir, key)) => tokio::task::spawn_blocking(move || file_cache::read(&dir, &key))
                 .await
@@ -197,11 +186,8 @@ impl Engine {
             Some(bytes) => bytes,
             None => super::ops::download(&self.client, item).await?,
         };
-        let dir = diag::default_output_dir();
-        let path = free_path(&dir, &super::sanitize_file_name(&item.name));
-        let shown = path.clone();
         tokio::task::spawn_blocking(move || std::fs::write(path, bytes)).await??;
-        Ok(shown)
+        Ok(())
     }
 
     /// A file chip was clicked (`arg` is `<TYPE>:<url>`).
@@ -267,18 +253,6 @@ mod tests {
             file_card_labels("https://example.com/a.zip", "ZIP", Desktop),
             ("", "Opens in the browser")
         );
-    }
-
-    #[test]
-    fn downloads_never_overwrite_a_file() {
-        let dir = std::env::temp_dir().join(format!("ironteams-free-path-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(free_path(&dir, "plan.docx"), dir.join("plan.docx"));
-        std::fs::write(dir.join("plan.docx"), b"x").unwrap();
-        assert_eq!(free_path(&dir, "plan.docx"), dir.join("plan (1).docx"));
-        std::fs::write(dir.join("notes"), b"x").unwrap();
-        assert_eq!(free_path(&dir, "notes"), dir.join("notes (1)"));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

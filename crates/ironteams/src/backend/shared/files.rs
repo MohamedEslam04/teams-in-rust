@@ -5,6 +5,7 @@
 //! messages have no drive item, so only Open, Copy link and Open in SharePoint apply to them.
 
 use super::super::Engine;
+use crate::support::save_as;
 use onedrive::{DocKind, DriveItem, ItemRef, LinkScope, LinkType, ops};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -138,13 +139,13 @@ impl Engine {
         } else {
             item.name.clone()
         };
-        let Some(target) = rfd::AsyncFileDialog::new()
-            .set_file_name(super::super::drive::sanitize_file_name(&file_name))
+        let Some(target) = save_as::dialog(&super::super::drive::sanitize_file_name(&file_name))
             .save_file()
             .await
         else {
             return;
         };
+        save_as::remember(target.path());
         self.shared_note(format!("Downloading {}…", item.name));
         let result = async {
             let bytes = ops::download(&self.client, &item).await?;

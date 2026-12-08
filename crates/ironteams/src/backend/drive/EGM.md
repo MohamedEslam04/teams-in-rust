@@ -4,7 +4,7 @@
 OneDrive Files view: pure `Drive` state (sections, breadcrumbs), `DriveCmd` parsing, instant dispatcher, background load, opening, mutating operations, version history and sharing dialog, reusable file/folder picker, chat file-chip open planning, and the app-wide file viewer (PDF/Word/PowerPoint-as-PDF pages drawn as they come on screen, spreadsheet/CSV grids, pictures, text, pretty JSON) with its disk cache.
 
 Files:
-- `chip.rs`: Chat file-chip open plan (browser/desktop/IronTeams viewer), file card labels, the name a chip's address ends in, card menu actions (copy/web/download/share), saving a file to Downloads (`save_to_downloads`, shared with the viewer) and chip click handling.
+- `chip.rs`: Chat file-chip open plan (browser/desktop/IronTeams viewer), file card labels, the name a chip's address ends in, card menu actions (copy/web/download/share), saving a file to the place the user chose (`save_item_to`, shared with the viewer; the Save dialog is `support::save_as::ask`) and chip click handling.
 - `cmd.rs`: DriveCmd enum of OneDrive view commands, string (name,arg) parser, is_instant classifier, and LinkSettings parser for share-link args.
 - `grid.rs`: Pure spreadsheet-grid arithmetic of the viewer: `column_name` (A..Z, AA..), `column_widths` (longest line of the first 300 rows, 7.5 px a character + 16, clamped 56..320), `number_width` (the row-number column).
 - `file_cache.rs`: The viewer's disk cache under the account's `media/viewer/`: pure `key` (sha256 of drive id, item id, modified time, variant `file`/`pdf`), `cacheable` (1 byte to MAX_OPEN_BYTES), `to_evict` (least recently used first down to a cap, the new file kept); blocking `place`/`read` (touches mtime)/`store` (write beside + rename, then trim to CAP_BYTES 300 MiB).
@@ -37,7 +37,7 @@ Files:
 - `[payloads.rs:PickerData]` pub struct Default {purpose, title, folders_only, rows:Vec<RowData>, crumbs, loading, can_choose}
 - `[state.rs:Preview]` pub enum Image|Text|Markdown|Pages|Sheet|Json|Browser|Player; of(&DriveItem)->Preview (spreadsheets `preview::is_sheet` and CSV/TSV `preview::is_csv` -> Sheet, .json -> Json, Word/PowerPoint via preview::can_convert -> Pages; pictures: png jpg jpeg gif webp bmp)
 - `[chip.rs:Engine::open_file_chip]` pub(in crate::backend) async fn(&Arc<Self>, arg: &str); IronTeams plan opens the viewer over the current view (`file_viewer_open_link`), Desktop falls back to the browser on error
-- `[chip.rs:Engine::save_to_downloads]` pub(super) async fn(&self, &DriveItem) -> Result<PathBuf>; the viewer's cached copy when there is one, else Graph download; free name in diag::default_output_dir()
+- `[chip.rs:Engine::save_item_to]` pub(super) async fn(&self, &DriveItem, PathBuf) -> Result<()>; the viewer's cached copy when there is one, else Graph download, written to the chosen path
 - `[payloads.rs:FileViewerData]` pub struct Default {seq, title, state:&'static str (loading|ready|error), kind:&'static str (pages|image|text|markdown|sheet|json), message, image:Option<Pixels>, text, rtl, aspects:Vec<f32>, sheets:Vec<preview::Sheet>}
 - `[viewer.rs:ViewerKind]` pub enum Pages|Image|Text|Markdown|Sheet|Json; of(&DriveItem)->Option (from `Preview::of`), as_str(), max_bytes() (Pages MAX_OPEN_BYTES, others MAX_PREVIEW_BYTES)
 - `[viewer.rs:text_of]` pub(super) fn(ViewerKind, &[u8]) -> String; `preview::decode_text` (UTF-8, UTF-16 with BOM), JSON through `preview::pretty_json` (raw when it does not parse), cut to MAX_TEXT_CHARS
@@ -134,7 +134,7 @@ Files:
 ## Side Effects
 - `[chip.rs:file_card_action]` copy writes the url to the system clipboard via arboard and shows a banner
 - `[load.rs:drive_background_load/drive_load_cards]` Microsoft Graph/insights requests via self.client; tokio::spawn for cards task
-- `[chip.rs:file_card_action]` download fetches via Graph (browse::item_from_share, ops::download) and writes a file into diag::default_output_dir() via spawn_blocking
+- `[chip.rs:file_card_action]` download resolves the link (browse::item_from_share), asks where to save (`save_as::ask`; cancel does nothing), downloads with an info line, writes the chosen path via spawn_blocking and shows `UiHandle::saved_banner`
 - `[load.rs:drive_thumbs]` tokio::spawn task with JoinSet of up to 4 concurrent HTTP downloads plus spawn_blocking image decode; writes thumbs into drive state and pushes UI
 - `[chip.rs:drive_open_web_url / helpers.rs:drive_open_web_url]` opens the url in the default browser through crate::external::open
 - `[load.rs:drive_load]` tokio::spawn of drive_meetings_everywhere for the Meetings section
@@ -144,7 +144,7 @@ Files:
 - `[opening.rs:drive_open_browser_preview/drive_open_web/drive_open_location]` opens URLs in the desktop browser via crate::external::open
 - `[edit.rs:drive_upload_pick/drive_download]` opens native file dialogs (rfd AsyncFileDialog)
 - `[viewer.rs:file_viewer_bytes/file_viewer_show_pages/file_viewer_draw]` Graph download or Office-to-PDF conversion, file cache reads/writes, PDF parse and page renders on spawn_blocking threads; tokio::spawn of the drawing task; UI pushes `ui.file_viewer`, `file_viewer_page`, `file_viewer_status`, `file_viewer_closed`
-- `[viewer.rs:file_viewer_download/viewer_browser]` writes into the Downloads folder; opens the web address or the chip's link in the browser
+- `[viewer.rs:file_viewer_download/viewer_browser]` asks where to save (`save_as::ask`), writes the chosen path, says "Saved <name>" in the viewer's status line and shows `UiHandle::saved_banner`; opens the web address or the chip's link in the browser
 - `[edit.rs:drive_upload_paths]` reads local files/folders and uploads to OneDrive over Graph, then refreshes the listing
 - `[picker.rs:drive_move_copy]` Graph move/copy requests that mutate OneDrive (skipped in demo mode)
 - `[edit.rs:drive_new_*/drive_favorite/drive_rename/drive_delete/drive_bin/drive_shortcut]` Graph network mutations (create, follow/unfollow, rename, delete, restore, add shortcut); shortcut failure logged with tracing::warn

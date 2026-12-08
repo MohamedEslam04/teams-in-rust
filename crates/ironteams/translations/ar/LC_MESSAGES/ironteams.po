@@ -7600,3 +7600,8 @@ msgstr "يمكن للذكاء الاصطناعي قراءة هذه القناة.
 
 msgid "The AI will be able to read these channels, not draft in them. Channels added later stay Blocked."
 msgstr "سيتمكن الذكاء الاصطناعي من قراءة هذه القنوات دون الصياغة فيها. تبقى القنوات المضافة لاحقًا محظورة."
+
+# A saved file's notice (ui/organisms/notice_banner.slint): "Open" and "Saved {}" are above.
+
+msgid "Show in folder"
+msgstr "إظهار في المجلد"
