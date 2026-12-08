@@ -1,0 +1,461 @@
+//! Windows: the chosen screen or window, read in-process on a thread of its own
+//! (`ironteams-screen-capture`) and sent as I420 frames of one fixed size.
+//!
+//! The thread tries the ways to read the target in order (`share_rules::methods`: GDI then
+//! Windows Graphics Capture for a screen, the other way round for a window) until one reads a
+//! first picture, and logs why each one before it failed. Then, every frame: it reads, scales the
+//! picture into the frame size with black borders keeping its shape (`bgra::Scaler`, which also
+//! follows a window resized during the share), and sends it. Along the way it
+//! - sends the last frame again while nothing new comes (Windows Graphics Capture sends only
+//!   changes; a minimized window sends none), so the other side keeps a picture;
+//! - skips frames that cannot be read (a UAC prompt, the lock screen, a display mode change) and
+//!   opens the capture again at the 3rd failure in a row, then ever more rarely;
+//! - ends with [`CaptureNotice::WindowClosed`] when the shared window is closed;
+//! - tells [`CaptureNotice::Hidden`] once when the picture has been black for 3 seconds (protected
+//!   video), and [`CaptureNotice::Shown`] when it shows something again;
+//! - lowers the frame rate (to 5 at the least) while reading and converting take most of a
+//!   frame's time, and raises it again when there is room (`share_rules::FpsGovernor`).
+//!
+//! The thread is per-monitor DPI aware, so scaled displays are read at their real resolution,
+//! and it joins the Windows Runtime's multithreaded apartment for Windows Graphics Capture.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use tokio::sync::mpsc::error::TrySendError;
+use tokio::sync::{mpsc, oneshot};
+use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+};
+
+use super::I420Frame;
+use super::bgra::Scaler;
+use super::screencast::CaptureNotice;
+use super::share_rules::{self, BlackNews, BlackWatch, FpsGovernor, Method, Target, attempts_text};
+
+/// Frames buffered between the capture and its consumer; older ones are dropped, not queued.
+const FRAME_QUEUE: usize = 2;
+/// How long a way of reading waits for its first picture.
+const FIRST_PICTURE: Duration = Duration::from_secs(2);
+/// How long a minimized window is given to come back before it is read.
+const RESTORE_WAIT: Duration = Duration::from_millis(300);
+
+/// What a read gave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Grab {
+    /// A new picture is in [`Grabber::pixels`].
+    New,
+    /// Nothing new: the picture did not change, or the window is minimized.
+    Same,
+    /// The shared window was closed.
+    Closed,
+}
+
+/// One way of reading a screen or a window. It lives on the capture thread.
+pub(crate) trait Grabber {
+    /// Reads the target as it is now.
+    fn grab(&mut self) -> Result<Grab, String>;
+    /// The last new picture: BGRA, rows top to bottom with no padding, [`Grabber::size`] large.
+    fn pixels(&self) -> &[u8];
+    fn size(&self) -> (u32, u32);
+    /// Where the picture's top-left corner is on the virtual desktop.
+    fn origin(&self) -> (i32, i32);
+    /// Opens the capture again after reads kept failing (a display change, a lost graphics
+    /// device).
+    fn reopen(&mut self) -> Result<(), String>;
+    /// News for the user since the last call (the shared screen went away).
+    fn take_notice(&mut self) -> Option<CaptureNotice> {
+        None
+    }
+}
+
+/// Opens `target` with `method` and waits for its first picture.
+fn open(method: Method, target: Target) -> Result<Box<dyn Grabber>, String> {
+    let mut g: Box<dyn Grabber> = match (method, target) {
+        (Method::Gdi, Target::Screen(id)) => Box::new(super::gdi::ScreenGrabber::open(id)?),
+        (Method::Gdi, Target::Window(id)) => Box::new(super::gdi::WindowGrabber::open(id)?),
+        (Method::Wgc, target) => Box::new(super::wgc::Wgc::open(target)?),
+        (Method::GstD3d11, _) => return Err("not read in-process".into()),
+    };
+    let deadline = Instant::now() + FIRST_PICTURE;
+    loop {
+        match g.grab()? {
+            Grab::New => return Ok(g),
+            Grab::Closed => return Err("the window was closed".into()),
+            Grab::Same if Instant::now() >= deadline => {
+                return Err(format!("no picture within {} s", FIRST_PICTURE.as_secs()));
+            }
+            Grab::Same => std::thread::sleep(Duration::from_millis(15)),
+        }
+    }
+}
+
+/// The running capture thread. Dropping it asks the thread to stop; it ends at its next frame.
+pub(crate) struct Capture {
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Capture {
+    /// Stops the thread and waits for it (at most a frame's time).
+    pub(crate) async fn stop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = tokio::task::spawn_blocking(move || thread.join()).await;
+        }
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        // Not joined here: a drop may run on the async runtime's thread.
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// What the thread opened.
+#[derive(Debug, Clone, Copy)]
+struct Opened {
+    method: Method,
+    source: (u32, u32),
+    size: (u32, u32),
+    origin: (i32, i32),
+}
+
+/// A capture that read its first picture.
+pub(crate) struct Started {
+    pub frames: mpsc::Receiver<I420Frame>,
+    pub notices: mpsc::UnboundedReceiver<CaptureNotice>,
+    /// The way that read it.
+    pub method: Method,
+    /// The screen's or window's size when it started.
+    pub source: (u32, u32),
+    /// Its top-left corner on the virtual desktop.
+    pub origin: (i32, i32),
+    /// Every frame's size: the source fitted within the largest size asked.
+    pub size: (u32, u32),
+    pub capture: Capture,
+}
+
+/// Starts capturing `target` at `fps`, scaled to fit `max_size`, with the first of `methods`
+/// that reads a picture. Returns once one did, or with what each one said.
+pub(crate) async fn start(
+    target: Target,
+    methods: Vec<Method>,
+    max_size: (u32, u32),
+    fps: u32,
+) -> Result<Started, Vec<(Method, String)>> {
+    let (tx, frames) = mpsc::channel(FRAME_QUEUE);
+    let (notice_tx, notices) = mpsc::unbounded_channel();
+    let (ready_tx, ready) = oneshot::channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let first = methods.first().copied().unwrap_or(Method::Gdi);
+    let thread = std::thread::Builder::new()
+        .name("ironteams-screen-capture".into())
+        .spawn({
+            let stop = stop.clone();
+            move || {
+                let link = Link {
+                    frames: tx,
+                    notices: notice_tx,
+                    stop,
+                };
+                run(target, &methods, max_size, fps, ready_tx, &link);
+            }
+        })
+        .map_err(|e| vec![(first, format!("capture thread not started: {e}"))])?;
+    let capture = Capture {
+        stop,
+        thread: Some(thread),
+    };
+    match ready.await {
+        Ok(Ok(o)) => Ok(Started {
+            frames,
+            notices,
+            method: o.method,
+            source: o.source,
+            origin: o.origin,
+            size: o.size,
+            capture,
+        }),
+        Ok(Err(tried)) => Err(tried),
+        Err(_) => Err(vec![(first, "the capture thread ended".into())]),
+    }
+}
+
+/// What the thread sends on and listens to.
+struct Link {
+    frames: mpsc::Sender<I420Frame>,
+    notices: mpsc::UnboundedSender<CaptureNotice>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Link {
+    fn running(&self) -> bool {
+        !self.stop.load(Ordering::Relaxed) && !self.frames.is_closed()
+    }
+
+    fn tell(&self, notice: CaptureNotice) {
+        // Nobody listening (a test, a share being stopped) is fine.
+        let _ = self.notices.send(notice);
+    }
+}
+
+/// This thread's place in the Windows Runtime, left when the thread ends.
+struct WinRt(bool);
+
+impl WinRt {
+    fn join() -> WinRt {
+        // SAFETY: joins this thread's apartment; a thread already in one keeps it.
+        WinRt(unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_ok())
+    }
+}
+
+impl Drop for WinRt {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: balances the successful RoInitialize of this thread.
+            unsafe { RoUninitialize() };
+        }
+    }
+}
+
+/// The capture thread: opens `target` with the first of `methods` that works, says on `ready`
+/// what it opened or what every method said, then sends frames until stopped.
+fn run(
+    target: Target,
+    methods: &[Method],
+    max_size: (u32, u32),
+    fps: u32,
+    ready: oneshot::Sender<Result<Opened, Vec<(Method, String)>>>,
+    link: &Link,
+) {
+    // SAFETY: changes this thread's DPI awareness only. Before Windows 10 1607 it fails and the
+    // screen is read at the size Windows scales it to for this process.
+    unsafe {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    let _winrt = WinRt::join();
+    if let Target::Window(id) = target
+        && super::win_sources::restore(id)
+    {
+        tracing::info!("the shared window was minimized: restored");
+        std::thread::sleep(RESTORE_WAIT);
+    }
+    let mut tried = Vec::new();
+    let mut opened = None;
+    for &method in methods {
+        match open(method, target) {
+            Ok(g) => {
+                opened = Some((method, g));
+                break;
+            }
+            Err(e) => {
+                tracing::warn!(method = method.name(), %e, "screen capture method failed");
+                tried.push((method, e));
+            }
+        }
+    }
+    let Some((method, grabber)) = opened else {
+        let _ = ready.send(Err(tried));
+        return;
+    };
+    if !tried.is_empty() {
+        tracing::info!(
+            method = method.name(),
+            failed = %attempts_text(&tried),
+            "screen capture fell back"
+        );
+    }
+    let source = grabber.size();
+    let opened = Opened {
+        method,
+        source,
+        size: super::fit_within(source, max_size),
+        origin: grabber.origin(),
+    };
+    if ready.send(Ok(opened)).is_err() {
+        return;
+    }
+    send_frames(grabber, opened, fps, link);
+}
+
+/// Reads and sends a frame every `1/fps` (lowered while the capture is slow) until stopped. The
+/// first picture is already in `g`.
+fn send_frames(mut g: Box<dyn Grabber>, opened: Opened, fps: u32, link: &Link) {
+    let method = opened.method.name();
+    let mut scaler = Scaler::default();
+    let mut governor = FpsGovernor::new(fps);
+    let mut black = BlackWatch::default();
+    let mut interval = Duration::from_secs(1) / governor.fps();
+    let mut next = Instant::now();
+    let mut last: Option<I420Frame> = None;
+    // Reads failed in a row: logged at the 1st, 2nd, 4th... time.
+    let mut failed = 0u64;
+    let mut fresh = true;
+    while link.running() {
+        let started = Instant::now();
+        let grab = if std::mem::take(&mut fresh) {
+            Ok(Grab::New)
+        } else {
+            g.grab()
+        };
+        if let Some(notice) = g.take_notice() {
+            link.tell(notice);
+        }
+        let frame = match grab {
+            Ok(Grab::New) => {
+                if failed > 0 {
+                    tracing::info!(failed, method, "the shared picture is read again");
+                    failed = 0;
+                }
+                let frame = scaler.to_i420(g.pixels(), g.size(), opened.size);
+                let now = Instant::now();
+                match black.observe(share_rules::looks_black(g.pixels(), g.size()), now) {
+                    Some(BlackNews::Hidden) => {
+                        tracing::info!(method, "the shared picture has been black for 3 s");
+                        link.tell(CaptureNotice::Hidden);
+                    }
+                    Some(BlackNews::Shown) => {
+                        tracing::info!(method, "the shared picture shows again");
+                        link.tell(CaptureNotice::Shown);
+                    }
+                    None => {}
+                }
+                if let Some(fps) = governor.record(now - started, now) {
+                    tracing::info!(
+                        fps,
+                        method,
+                        took_ms = (now - started).as_millis() as u64,
+                        "the share's frame rate changed to fit how long a frame takes to read"
+                    );
+                    interval = Duration::from_secs(1) / fps;
+                }
+                last = Some(frame.clone());
+                Some(frame)
+            }
+            // Nothing new: the last frame again, so the picture stays and a keyframe can follow.
+            Ok(Grab::Same) => last.clone(),
+            Ok(Grab::Closed) => {
+                tracing::info!(method, "the shared window was closed: the share ends");
+                link.tell(CaptureNotice::WindowClosed);
+                return;
+            }
+            Err(e) => {
+                failed += 1;
+                if failed.is_power_of_two() {
+                    tracing::warn!(%e, failed, method, "the shared picture was not read");
+                }
+                if share_rules::reopen_now(failed) {
+                    match g.reopen() {
+                        Ok(()) => tracing::info!(failed, method, "screen capture opened again"),
+                        Err(e) => {
+                            tracing::warn!(%e, failed, method, "screen capture not opened again");
+                        }
+                    }
+                }
+                None
+            }
+        };
+        // A full queue drops this frame: the consumer is behind, a newer one follows.
+        if let Some(frame) = frame
+            && let Err(TrySendError::Closed(_)) = link.frames.try_send(frame)
+        {
+            return;
+        }
+        next += interval;
+        let now = Instant::now();
+        match next.checked_duration_since(now) {
+            Some(wait) => std::thread::sleep(wait),
+            // Behind (a slow read): the next frame is due now, not a burst of missed ones.
+            None => next = now,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::win_sources::test_window::TestWindow;
+    use super::*;
+
+    async fn frame(started: &mut Started) -> I420Frame {
+        tokio::time::timeout(Duration::from_secs(5), started.frames.recv())
+            .await
+            .expect("a frame within 5 s")
+            .expect("the capture is running")
+    }
+
+    // GitHub's windows-latest runners have an interactive desktop.
+    #[tokio::test]
+    async fn a_screen_capture_sends_frames_of_the_screen_fitted_into_the_size() {
+        let mut started = start(Target::Screen(0), vec![Method::Gdi], (1280, 720), 15)
+            .await
+            .expect("the capture starts");
+        assert_eq!(started.method, Method::Gdi);
+        assert_eq!(
+            started.size,
+            super::super::fit_within(started.source, (1280, 720))
+        );
+        for _ in 0..2 {
+            let f = frame(&mut started).await;
+            assert_eq!(
+                (f.width, f.height),
+                (started.size.0 as usize, started.size.1 as usize)
+            );
+            assert_eq!(f.data.len(), I420Frame::len_for(f.width, f.height));
+        }
+        started.capture.stop().await;
+        // The thread ended, and with it the sender.
+        while started.frames.recv().await.is_some() {}
+    }
+
+    #[tokio::test]
+    async fn a_window_is_shared_until_it_is_closed_and_then_the_share_says_so() {
+        let mut window = TestWindow::open();
+        // The window's ways in order; a runner without Windows Graphics Capture uses GDI.
+        let methods = share_rules::methods(Target::Window(window.id)).to_vec();
+        let mut started = start(Target::Window(window.id), methods, (1280, 720), 15)
+            .await
+            .expect("the capture starts");
+        let f = frame(&mut started).await;
+        assert_eq!(
+            (f.width, f.height),
+            (started.size.0 as usize, started.size.1 as usize)
+        );
+        window.close();
+        let said = tokio::time::timeout(Duration::from_secs(5), started.notices.recv())
+            .await
+            .expect("a notice within 5 s");
+        assert_eq!(said, Some(CaptureNotice::WindowClosed));
+        // The frames end with it.
+        while tokio::time::timeout(Duration::from_secs(5), started.frames.recv())
+            .await
+            .expect("the frames end")
+            .is_some()
+        {}
+    }
+
+    #[tokio::test]
+    async fn a_closed_window_cannot_be_shared_and_every_way_says_why() {
+        let mut window = TestWindow::open();
+        let id = window.id;
+        window.close();
+        let tried = match start(
+            Target::Window(id),
+            vec![Method::Wgc, Method::Gdi],
+            (1280, 720),
+            15,
+        )
+        .await
+        {
+            Ok(_) => panic!("a closed window was shared"),
+            Err(tried) => tried,
+        };
+        assert_eq!(
+            tried.iter().map(|(m, _)| *m).collect::<Vec<_>>(),
+            [Method::Wgc, Method::Gdi]
+        );
+    }
+}

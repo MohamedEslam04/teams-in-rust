@@ -80,9 +80,9 @@ pub(crate) fn is_error_line(line: &str) -> bool {
 }
 
 /// How the start of a capture went, see [`first_frame`].
-// Only the macOS share waits with it: Linux's share waits through the portal, Windows reads the
-// screen without GStreamer, and the cameras have their own wait.
-#[cfg_attr(any(target_os = "linux", windows), allow(dead_code))]
+// Only the macOS share and the Windows fallback wait with it: Linux's share waits through the
+// portal, and the cameras have their own wait.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Start {
     /// The first frame came (it is dropped; the next follows a frame later).
@@ -94,7 +94,7 @@ pub(crate) enum Start {
 }
 
 /// Waits up to `wait` for the first frame on `frames`, their end, or an error line on `errors`.
-#[cfg_attr(any(target_os = "linux", windows), allow(dead_code))]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub(crate) async fn first_frame(
     frames: &mut mpsc::Receiver<I420Frame>,
     errors: &mut mpsc::Receiver<String>,
@@ -121,9 +121,7 @@ pub(crate) async fn first_frame(
 pub(crate) struct GstFrames {
     pub frames: mpsc::Receiver<I420Frame>,
     /// Its stderr lines that report an error ([`is_error_line`]); `gst-launch-1.0` can print one
-    /// and then keep its pipes open for a long time, with no frame and no end of file. Windows
-    /// runs GStreamer for the camera only, which does not wait on them.
-    #[cfg_attr(windows, allow(dead_code))]
+    /// and then keep its pipes open for a long time, with no frame and no end of file.
     pub errors: mpsc::Receiver<String>,
     pub child: Child,
     pub reader: JoinHandle<()>,

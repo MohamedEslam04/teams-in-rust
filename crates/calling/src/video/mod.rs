@@ -14,7 +14,8 @@
 
 #[cfg(feature = "camera")]
 pub mod camera;
-// The Windows screen capture's scaler; built for the tests everywhere.
+// The Windows screen capture's scaler and its decisions (which windows to list, the order of
+// the capture methods, black pictures, the frame rate); built for the tests everywhere.
 #[cfg(all(feature = "screen-share", any(windows, test)))]
 mod bgra;
 #[cfg(feature = "screen-share")]
@@ -33,6 +34,14 @@ pub mod receive;
 pub mod remote_input;
 #[cfg(feature = "screen-share")]
 pub mod screencast;
+#[cfg(all(feature = "screen-share", any(windows, test)))]
+mod share_rules;
+#[cfg(all(feature = "screen-share", windows))]
+mod wgc;
+#[cfg(all(feature = "screen-share", windows))]
+mod win_capture;
+#[cfg(all(feature = "screen-share", windows))]
+mod win_sources;
 
 use crate::{Error, Modality, Result};
 
