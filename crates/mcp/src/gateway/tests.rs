@@ -156,11 +156,10 @@ async fn a_thread_permit_stops_when_its_channel_is_blocked_again() {
 }
 
 #[test]
-fn a_channel_never_gets_a_draft_permit_whatever_the_file_holds() {
+fn a_channel_gets_a_draft_permit_only_at_read_and_draft() {
     let h = harness();
-    // Only a hand-edited file can hold `read_draft` for a channel; it still reads only.
-    h.allow(CHANNEL, Level::ReadDraft);
-    for tool in ["draft_message", "draft_reaction", "draft_mark_read"] {
+    h.allow(CHANNEL, Level::Read);
+    for tool in ["draft_message", "draft_reaction"] {
         for id in [CHANNEL.to_string(), thread_of(CHANNEL, ROOT)] {
             assert_eq!(
                 h.gw.conversation(tool, &id).unwrap_err(),
@@ -174,11 +173,52 @@ fn a_channel_never_gets_a_draft_permit_whatever_the_file_holds() {
         h.gw.permit("send_draft", Resource::Channel(CHANNEL.into()))
             .is_err()
     );
+    h.allow(CHANNEL, Level::ReadDraft);
+    for tool in ["draft_message", "draft_reaction"] {
+        let p = h.gw.conversation(tool, CHANNEL).unwrap();
+        assert_eq!(p.need(), Need::Draft);
+        assert_eq!(p.thread(), None);
+        // A thread is decided as its channel and keeps its root for the draft.
+        let t = h.gw.conversation(tool, &thread_of(CHANNEL, ROOT)).unwrap();
+        assert_eq!(t.resource(), &Resource::Channel(CHANNEL.into()));
+        assert_eq!(t.thread(), Some(ROOT));
+    }
+    let send =
+        h.gw.permit("send_draft", Resource::Channel(CHANNEL.into()))
+            .unwrap();
+    assert_eq!(send.need(), Need::Draft);
+    // Another channel stays Blocked.
     assert!(
-        h.gw.permit("send_draft", Resource::Chat(CHANNEL.into()))
-            .is_err(),
-        "a channel key named as a chat is still read-only"
+        h.gw.permit("send_draft", Resource::Channel(CHANNEL_BLOCKED.into()))
+            .is_err()
     );
+}
+
+#[test]
+fn marking_read_takes_a_chat_only() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    h.allow(CHANNEL, Level::ReadDraft);
+    assert!(h.gw.chat_conversation("draft_mark_read", ALLOWED).is_ok());
+    for id in [
+        CHANNEL.to_string(),
+        thread_of(CHANNEL, ROOT),
+        "48:calllogs".into(),
+        "not an id".into(),
+    ] {
+        assert_eq!(
+            h.gw.chat_conversation("draft_mark_read", &id).unwrap_err(),
+            REFUSAL,
+            "{id}"
+        );
+    }
+    let log = h.log();
+    assert_eq!(log.len(), 5);
+    assert!(
+        log[1..].iter().all(|l| l["decision"] == "blocked"),
+        "every refusal is logged"
+    );
+    assert_eq!(log[1]["hashes"][0], hash_id(CHANNEL));
 }
 
 #[test]
@@ -216,11 +256,9 @@ fn a_tool_missing_from_the_table_or_asking_for_the_wrong_kind_is_refused() {
         h.gw.permit("read_chat", Resource::Calendar).unwrap_err(),
         REFUSAL
     );
-    // send_draft takes a chat, calendar or status resource, never a channel.
-    assert!(
-        h.gw.permit("send_draft", Resource::Channel(CHANNEL.into()))
-            .is_err()
-    );
+    // send_draft takes a chat, channel, meeting or status resource, never the calendar or people.
+    assert!(h.gw.permit("send_draft", Resource::Calendar).is_err());
+    assert!(h.gw.permit("send_draft", Resource::Directory).is_err());
 }
 
 #[test]
@@ -370,8 +408,52 @@ fn note_action(chat: &str) -> Action {
         chat_id: chat.into(),
         html: "<p>hi</p>".into(),
         quote: None,
+        subject: None,
         client_message_id: "1".into(),
     }
+}
+
+#[tokio::test]
+async fn a_channel_post_and_a_thread_reply_are_sent_under_the_channels_permit() {
+    let h = harness();
+    h.allow(CHANNEL, Level::ReadDraft);
+    let permit =
+        h.gw.permit("send_draft", Resource::Channel(CHANNEL.into()))
+            .unwrap();
+    let post = Action::Message {
+        subject: Some("Release".into()),
+        ..note_action(CHANNEL)
+    };
+    h.gw.execute(&permit, &post).await.unwrap();
+    let reply = note_action(&thread_of(CHANNEL, ROOT));
+    h.gw.execute(&permit, &reply).await.unwrap();
+    let sent: Vec<String> = h
+        .fake
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("execute"))
+        .collect();
+    assert_eq!(
+        sent,
+        [format!("execute {post:?}"), format!("execute {reply:?}")]
+    );
+    // Another channel's thread is not what this permit covers.
+    let elsewhere = note_action(&thread_of(CHANNEL_BLOCKED, BLOCKED_ROOT));
+    assert_eq!(
+        h.gw.execute(&permit, &elsewhere).await.unwrap_err(),
+        REFUSAL
+    );
+    // The level dropped to Read: nothing more is sent.
+    h.allow(CHANNEL, Level::Read);
+    assert_eq!(h.gw.execute(&permit, &post).await.unwrap_err(), REFUSAL);
+    assert_eq!(
+        h.fake
+            .calls()
+            .iter()
+            .filter(|c| c.starts_with("execute"))
+            .count(),
+        2
+    );
 }
 
 #[tokio::test]
@@ -649,6 +731,9 @@ async fn a_failed_list_read_is_an_error_when_there_is_no_cached_list() {
             Err(ServiceError::Unavailable)
         }
         async fn thread_members(&self, _: &str) -> BResult<(Vec<String>, Option<String>)> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn channel_names(&self, _: &str) -> BResult<Option<(String, String)>> {
             Err(ServiceError::Unavailable)
         }
         async fn search_people(&self, _: &str, _: &str) -> BResult<Vec<Person>> {

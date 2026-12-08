@@ -142,6 +142,7 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
                 chat_id: c(),
                 text: "hi".into(),
                 reply_to_message_id: None,
+                subject: None,
             }))
             .await
         }
@@ -347,13 +348,12 @@ async fn a_blocked_chat_is_never_fetched_by_any_tool_at_any_level() {
 
 #[tokio::test]
 async fn a_blocked_channel_is_never_fetched_by_any_tool_at_any_level() {
-    // The chat gets `level` (ReadDraft only ever on a chat), the allowed channel `Read` whenever
-    // something is allowed; the blocked channel never gets an entry.
+    // The chat and the allowed channel get `level`; the blocked channel never gets an entry.
     for level in [None, Some(Level::Read), Some(Level::ReadDraft)] {
         let h = harness();
         if let Some(l) = level {
             h.allow(ALLOWED, l);
-            h.allow(CHANNEL, Level::Read);
+            h.allow(CHANNEL, l);
         }
         let scope = h.scope.clone();
         h.set(|p| p.scope_entry(&scope).calendar_people = true);
@@ -435,10 +435,9 @@ async fn an_allowed_channel_is_read_listed_searched_and_caught_up_on() {
 }
 
 #[tokio::test]
-async fn no_draft_tool_works_on_a_channel_even_with_a_read_draft_entry() {
+async fn a_channel_at_can_read_drafts_nothing_and_never_marks_read() {
     let h = harness();
-    // Only a hand-edited file can say `read_draft` for a channel: it reads, and drafts nothing.
-    h.allow(CHANNEL, Level::ReadDraft);
+    h.allow(CHANNEL, Level::Read);
     let s = h.server();
     for tool in ["draft_message", "draft_reaction", "draft_mark_read"] {
         for id in [CHANNEL.to_string(), thread_of(CHANNEL, ROOT)] {
@@ -451,6 +450,263 @@ async fn no_draft_tool_works_on_a_channel_even_with_a_read_draft_entry() {
     }
     assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
     assert!(call(&s, "read_chat", CHANNEL).await.is_ok());
+    // Can read and draft opens posts, replies and reactions, never marking a channel read.
+    h.allow(CHANNEL, Level::ReadDraft);
+    let before = h.fake.calls().len();
+    for id in [CHANNEL.to_string(), thread_of(CHANNEL, ROOT)] {
+        assert_eq!(
+            call(&s, "draft_mark_read", &id).await,
+            Err(REFUSAL.to_string()),
+            "{id}"
+        );
+    }
+    assert_eq!(h.fake.calls().len(), before, "nothing fetched");
+}
+
+/// The id a draft tool's answer names.
+fn draft_id_of(answer: &str) -> String {
+    answer
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .trim_end_matches('.')
+        .to_string()
+}
+
+fn channel_message(text: &str, reply_to: Option<&str>, subject: Option<&str>) -> DraftMessage {
+    DraftMessage {
+        chat_id: CHANNEL.into(),
+        text: text.into(),
+        reply_to_message_id: reply_to.map(str::to_string),
+        subject: subject.map(str::to_string),
+    }
+}
+
+/// A channel's page: a post by Sam (`ROOT`) and a reply in its thread (`7000`).
+fn channel_page() -> Vec<teams_proto::model::Message> {
+    let mut post = msg(CHANNEL, OTHER, "Release plan for Friday", 1_700_000_000_000);
+    post.id = ROOT.into();
+    let mut reply = msg(CHANNEL, ME, "Sounds good", 7_000);
+    reply.parent_id = Some(ROOT.into());
+    vec![post, reply]
+}
+
+#[tokio::test]
+async fn a_new_channel_post_is_drafted_with_its_subject_and_sent_to_the_channel() {
+    let h = harness();
+    h.allow(CHANNEL, Level::ReadDraft);
+    let s = h.server();
+    let drafted = s
+        .draft_message(Parameters(channel_message(
+            "Deploy is at 5.",
+            None,
+            Some(" Release "),
+        )))
+        .await
+        .unwrap();
+    assert!(
+        drafted.contains(&format!(
+            "New post in {TEAM_NAME} › {CHANNEL_NAME} ({CHANNEL}) (reaches everyone in the channel):\nSubject: Release\n---\nDeploy is at 5.\n---"
+        )),
+        "{drafted}"
+    );
+    assert!(drafted.contains("Nothing has been sent."));
+    assert!(!h.fake.fetched("execute"));
+    // No thread was looked up for a new post.
+    assert!(!h.fake.fetched("messages"));
+    let done = s
+        .send_draft(Parameters(DraftId {
+            draft_id: draft_id_of(&drafted),
+        }))
+        .await
+        .unwrap();
+    assert!(done.starts_with("Done.\nNew post in"));
+    let sent = h
+        .fake
+        .calls()
+        .into_iter()
+        .find(|c| c.starts_with("execute"))
+        .unwrap();
+    assert!(sent.contains(&format!("chat_id: \"{CHANNEL}\"")), "{sent}");
+    assert!(sent.contains("subject: Some(\"Release\")"), "{sent}");
+    assert!(sent.contains("quote: None"), "{sent}");
+    let writes: Vec<_> = h
+        .log()
+        .into_iter()
+        .filter(|l| l.get("outcome").is_some())
+        .collect();
+    assert_eq!(writes[0]["write"], "post");
+    assert_eq!(writes[0]["outcome"], "sent");
+}
+
+#[tokio::test]
+async fn a_thread_reply_is_drafted_by_thread_id_or_by_the_post_it_answers() {
+    let h = harness();
+    h.allow(CHANNEL, Level::ReadDraft);
+    *h.fake.page.lock().unwrap() = Some(channel_page());
+    let s = h.server();
+    let by_thread = DraftMessage {
+        chat_id: thread_of(CHANNEL, ROOT),
+        ..channel_message("On it.", None, None)
+    };
+    let by_post = channel_message("On it.", Some(ROOT), None);
+    // A reply in the thread names its post's thread too.
+    let by_reply = channel_message("On it.", Some("7000"), None);
+    for (case, p) in [
+        ("thread", by_thread),
+        ("post", by_post),
+        ("reply", by_reply),
+    ] {
+        let drafted = s.draft_message(Parameters(p)).await.unwrap();
+        assert!(
+            drafted.contains(&format!(
+                "Reply in {TEAM_NAME} › {CHANNEL_NAME} ({CHANNEL}), in "
+            )),
+            "{case}: {drafted}"
+        );
+        assert!(
+            drafted.contains("(everyone in the channel can see it)\n---\nOn it.\n---"),
+            "{case}: {drafted}"
+        );
+        if case == "reply" {
+            assert!(
+                drafted.contains("in the same thread as Me's reply"),
+                "{drafted}"
+            );
+        } else {
+            assert!(
+                drafted.contains("in the thread of Sam Example's post (")
+                    && drafted.contains("Release plan for Friday"),
+                "{case}: {drafted}"
+            );
+        }
+        s.send_draft(Parameters(DraftId {
+            draft_id: draft_id_of(&drafted),
+        }))
+        .await
+        .unwrap();
+    }
+    let sent: Vec<String> = h
+        .fake
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("execute"))
+        .collect();
+    assert_eq!(sent.len(), 3);
+    let thread = thread_of(CHANNEL, ROOT);
+    for c in &sent {
+        assert!(c.contains(&format!("chat_id: \"{thread}\"")), "{c}");
+        assert!(
+            c.contains("subject: None") && c.contains("quote: None"),
+            "{c}"
+        );
+    }
+    let writes: Vec<_> = h
+        .log()
+        .into_iter()
+        .filter(|l| l.get("outcome").is_some())
+        .collect();
+    assert!(writes.iter().all(|w| w["write"] == "thread_reply"));
+}
+
+#[tokio::test]
+async fn a_channel_draft_refuses_a_subject_on_a_reply_and_an_unknown_post() {
+    let h = harness();
+    h.allow(CHANNEL, Level::ReadDraft);
+    h.allow(ALLOWED, Level::ReadDraft);
+    *h.fake.page.lock().unwrap() = Some(channel_page());
+    let s = h.server();
+    let subject_on_reply = channel_message("x", Some(ROOT), Some("Hi"));
+    assert!(
+        s.draft_message(Parameters(subject_on_reply))
+            .await
+            .unwrap_err()
+            .contains("only for a new post")
+    );
+    let unknown = channel_message("x", Some("123"), None);
+    assert!(
+        s.draft_message(Parameters(unknown))
+            .await
+            .unwrap_err()
+            .contains("not among the last 50")
+    );
+    let two_lines = channel_message("x", None, Some("a\nb"));
+    assert!(s.draft_message(Parameters(two_lines)).await.is_err());
+    // A chat has no subject line.
+    let in_chat = DraftMessage {
+        chat_id: ALLOWED.into(),
+        ..channel_message("x", None, Some("Hi"))
+    };
+    assert!(
+        s.draft_message(Parameters(in_chat))
+            .await
+            .unwrap_err()
+            .contains("only for a new post in a channel")
+    );
+    assert!(!h.fake.fetched("execute"));
+}
+
+#[tokio::test]
+async fn a_reaction_goes_to_the_channel_for_a_post_and_to_the_thread_for_a_reply() {
+    let h = harness();
+    h.allow(CHANNEL, Level::ReadDraft);
+    *h.fake.page.lock().unwrap() = Some(channel_page());
+    let s = h.server();
+    for (message_id, target, what) in [
+        (ROOT, CHANNEL.to_string(), "Sam Example's post"),
+        ("7000", thread_of(CHANNEL, ROOT), "Me's reply"),
+    ] {
+        let drafted = s
+            .draft_reaction(Parameters(DraftReaction {
+                chat_id: CHANNEL.into(),
+                message_id: message_id.into(),
+                reaction: "like".into(),
+            }))
+            .await
+            .unwrap();
+        assert!(
+            drafted.contains(&format!(
+                "React like in {TEAM_NAME} › {CHANNEL_NAME} ({CHANNEL}) to {what} ("
+            )),
+            "{drafted}"
+        );
+        s.send_draft(Parameters(DraftId {
+            draft_id: draft_id_of(&drafted),
+        }))
+        .await
+        .unwrap();
+        let sent = h
+            .fake
+            .calls()
+            .into_iter()
+            .rfind(|c| c.starts_with("execute"))
+            .unwrap();
+        assert!(sent.contains(&format!("chat_id: \"{target}\"")), "{sent}");
+        assert!(
+            sent.contains(&format!("message_id: \"{message_id}\"")),
+            "{sent}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_channel_draft_is_not_sent_once_the_channel_is_back_to_can_read() {
+    let h = harness();
+    h.allow(CHANNEL, Level::ReadDraft);
+    let s = h.server();
+    let drafted = s
+        .draft_message(Parameters(channel_message("hi all", None, None)))
+        .await
+        .unwrap();
+    h.allow(CHANNEL, Level::Read);
+    assert_eq!(
+        s.send_draft(Parameters(DraftId {
+            draft_id: draft_id_of(&drafted),
+        }))
+        .await,
+        Err(REFUSAL.to_string())
+    );
+    assert!(!h.fake.fetched("execute"), "nothing was sent");
 }
 
 #[tokio::test]
@@ -517,18 +773,24 @@ async fn read_level_opens_read_tools_and_read_draft_level_opens_draft_tools() {
         h.allow(ALLOWED, level);
         h.allow(CHANNEL, level);
         let s = h.server();
-        // A channel reads at either level and never drafts.
+        // A channel reads at either level and drafts posts, replies and reactions only at Can
+        // read and draft; it is never marked read.
         for id in [CHANNEL.to_string(), thread_of(CHANNEL, ROOT)] {
             assert!(
                 call(&s, "read_chat", &id).await.is_ok(),
                 "{id} at {level:?}"
             );
             for tool in draft_tools {
-                assert_eq!(
-                    call(&s, tool, &id).await,
-                    Err(REFUSAL.to_string()),
-                    "{tool} on {id} at {level:?}"
-                );
+                let out = call(&s, tool, &id).await;
+                if drafts_ok && tool != "draft_mark_read" {
+                    let text = out.unwrap_or_else(|e| e);
+                    assert!(
+                        text.starts_with("Draft draft-"),
+                        "{tool} on {id} at {level:?}: {text}"
+                    );
+                } else {
+                    assert_eq!(out, Err(REFUSAL.to_string()), "{tool} on {id} at {level:?}");
+                }
             }
         }
         for tool in [
