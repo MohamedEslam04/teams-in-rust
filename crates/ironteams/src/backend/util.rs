@@ -337,6 +337,15 @@ pub(super) fn decode_image(bytes: &[u8], max_w: u32, max_h: u32) -> Option<Pixel
     ))
 }
 
+/// Whether a message of type `message_type` says someone joined or left the chat: the members
+/// the app keeps for it are then out of date.
+pub(super) fn roster_changed(message_type: &str) -> bool {
+    matches!(
+        message_type.strip_prefix("ThreadActivity/"),
+        Some("AddMember" | "MemberJoined" | "DeleteMember" | "MemberLeft")
+    )
+}
+
 pub(super) fn system_text(m: &MessageRow) -> Option<String> {
     let t = m.message_type.as_str();
     if t.starts_with("ThreadActivity/") {
@@ -710,6 +719,15 @@ mod tests {
             Some("The settings were changed.")
         );
         assert_eq!(system_text(&row("RichText/Html")), None);
+    }
+
+    #[test]
+    fn a_member_added_or_gone_changes_the_roster() {
+        for t in ["AddMember", "MemberJoined", "DeleteMember", "MemberLeft"] {
+            assert!(roster_changed(&format!("ThreadActivity/{t}")), "{t}");
+        }
+        assert!(!roster_changed("ThreadActivity/TopicUpdate"));
+        assert!(!roster_changed("RichText/Html"));
     }
 
     #[test]

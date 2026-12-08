@@ -145,8 +145,18 @@ impl Engine {
         tokio::spawn(async move {
             tokio::join!(
                 async {
+                    // Members kept from the chat list's snapshot show at once, then are read
+                    // again: someone added since (while the app was closed, or with no event)
+                    // was missing from the count and read as "Someone" on the receipts.
+                    let cached = e.members_known(&conv).is_some();
                     let _ = e.ensure_members(&conv).await;
                     e.push_group_header(&conv);
+                    if cached
+                        && e.conv_kind(&conv) == Some(ConvKind::Group)
+                        && !e.offline.load(std::sync::atomic::Ordering::Relaxed)
+                    {
+                        e.read_back_roster(&conv, None, None).await;
+                    }
                     e.refresh_horizons(&conv).await;
                 },
                 e.load_channel_tabs(&conv),
