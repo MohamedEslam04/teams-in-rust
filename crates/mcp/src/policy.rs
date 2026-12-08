@@ -11,7 +11,9 @@
 //!   alone satisfies it ([`conversation_allows`]).
 //! - Calendar, people and the user's own status hang off one on/off switch of the scope.
 //! - A meeting needs both that switch and its meeting chat's level ([`meeting_allows`]).
-//! - A channel is read-only: any level reads it, nothing drafts in it ([`conversation_allows`]).
+//! - A channel decides like a chat: `Read` reads it, `ReadDraft` also drafts a new post, a thread
+//!   reply or a reaction there; a channel thread takes its channel's entry
+//!   ([`conversation_allows`]).
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -82,8 +84,8 @@ pub enum Master {
 pub enum Resource {
     /// A 1:1, group or meeting chat or the user's notes, by canonical key.
     Chat(String),
-    /// A team channel, by canonical key (a thread resolves to its channel). Read-only: no level
-    /// lets the AI draft in it.
+    /// A team channel, by canonical key (a thread resolves to its channel). Its level decides
+    /// like a chat's: only `ReadDraft` lets the AI draft a post, thread reply or reaction there.
     Channel(String),
     /// A calendar meeting, by the canonical key of its meeting chat (`19:meeting_…@thread.v2`):
     /// its setting is the setting of that chat, and it also needs the calendar switch.
@@ -97,8 +99,8 @@ pub enum Resource {
 }
 
 /// The kind of a [`Resource`], without its key: what `TOOL_GATES` and the refusal texts use. A
-/// `Chat` gate also serves a `Channel` (the conversation tools take both); `decide` keeps a
-/// channel read-only.
+/// `Chat` gate also serves a `Channel` (the conversation tools take both); `decide` gives a
+/// channel the same levels as a chat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceKind {
     Chat,
@@ -461,8 +463,7 @@ pub fn decide(policy: &Policy, scope: &ScopeId, resource: &Resource, need: Need)
         return Decision::AccountPaused;
     }
     let allowed = match resource {
-        Resource::Chat(key) => conversation_allows(s, key, need, false),
-        Resource::Channel(key) => conversation_allows(s, key, need, true),
+        Resource::Chat(key) | Resource::Channel(key) => conversation_allows(s, key, need),
         Resource::Meeting(key) => meeting_allows(s, key, need),
         Resource::Calendar | Resource::Directory => s.calendar_people,
         Resource::SelfStatus => SELF_STATUS_ALLOWED && s.calendar_people,
@@ -474,9 +475,10 @@ pub fn decide(policy: &Policy, scope: &ScopeId, resource: &Resource, need: Need)
     }
 }
 
-/// How a conversation's entry decides. A channel is read-only in this version: `Read` (or a
-/// `read_draft` entry, which only a hand-edited file can hold for a channel) reads it, and nothing
-/// lets the AI draft in it.
+/// How a conversation's entry decides. A chat and a channel decide alike: `Read` reads it,
+/// `ReadDraft` also lets the AI draft there (in a channel: a new post, a reply in one of its
+/// threads, or a reaction), and no entry is Blocked. A draft is still only sent by `send_draft`,
+/// after the user approved it, which decides `Need::Draft` again.
 ///
 /// | conversation | its entry   | `Need::Read` | `Need::Draft` |
 /// |--------------|-------------|--------------|---------------|
@@ -485,20 +487,15 @@ pub fn decide(policy: &Policy, scope: &ScopeId, resource: &Resource, need: Need)
 /// | chat         | `ReadDraft` | Allowed      | Allowed       |
 /// | channel      | none        | Blocked      | Blocked       |
 /// | channel      | `Read`      | Allowed      | Blocked       |
-/// | channel      | `ReadDraft` | Allowed      | Blocked       |
+/// | channel      | `ReadDraft` | Allowed      | Allowed       |
 ///
 /// `Need::Attachments` is a read: chats and channels alike, it is Allowed only when the entry has
 /// a level (any) AND the attachments switch of the same key is on. The switch without a level, or
 /// a level without the switch, is Blocked.
 ///
-/// A key of the channel kind is read-only whatever resource names it (`channel` is false only for
-/// a [`Resource::Chat`]), so a channel key put into a chat or meeting resource cannot draft
-/// either.
-fn conversation_allows(s: &Scope, key: &str, need: Need, channel: bool) -> bool {
-    let read_only = channel || conversation_kind(key, None) == ConversationKind::Channel;
-    if read_only && need == Need::Draft {
-        return false;
-    }
+/// A channel thread has no entry of its own: its id resolves to its channel's key
+/// ([`Resource::from_conversation_id`]), so it decides by the channel's entry.
+fn conversation_allows(s: &Scope, key: &str, need: Need) -> bool {
     let Some(level) = s.conversations.get(key) else {
         return false;
     };
@@ -525,7 +522,7 @@ fn conversation_allows(s: &Scope, key: &str, need: Need, channel: bool) -> bool 
 /// is the setting of its chat, so the AI cannot learn the invitation text of a meeting whose chat
 /// it may not read. The pause switches and an unreadable file are decided before this.
 fn meeting_allows(s: &Scope, key: &str, need: Need) -> bool {
-    s.calendar_people && conversation_allows(s, key, need, false)
+    s.calendar_people && conversation_allows(s, key, need)
 }
 
 /// The decision for a call that touches no resource of its own (a tool that only needs a live

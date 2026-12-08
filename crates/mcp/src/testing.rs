@@ -31,6 +31,8 @@ pub const CHANNEL_BLOCKED: &str = "19:hidden@thread.tacv2";
 pub const ROOT: &str = "1700000000000";
 pub const BLOCKED_ROOT: &str = "1700000000001";
 pub const CHANNEL_NAME: &str = "General";
+/// The team of `CHANNEL`, as Teams' list of teams names it.
+pub const TEAM_NAME: &str = "Team";
 pub const BLOCKED_CHANNEL_NAME: &str = "SECRET mergers";
 pub const BLOCKED_CHANNEL_TEXT: &str = "acquisition of Contoso closes Friday";
 pub const BLOCKED_CHANNEL_SENDER: &str = "Eve Insider";
@@ -605,6 +607,11 @@ impl Backend for Fake {
     async fn thread_members(&self, id: &str) -> BResult<(Vec<String>, Option<String>)> {
         self.note(format!("thread_members {id}"));
         Ok((vec![ME.into(), OTHER.into()], Some(ALLOWED_TITLE.into())))
+    }
+
+    async fn channel_names(&self, channel: &str) -> BResult<Option<(String, String)>> {
+        self.note(format!("channel_names {channel}"));
+        Ok((channel == CHANNEL).then(|| (TEAM_NAME.to_string(), CHANNEL_NAME.to_string())))
     }
 
     async fn search_people(&self, _self_mri: &str, query: &str) -> BResult<Vec<Person>> {
