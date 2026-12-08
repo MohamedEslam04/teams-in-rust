@@ -41,6 +41,8 @@ mod wgc;
 #[cfg(all(feature = "screen-share", windows))]
 mod win_capture;
 #[cfg(all(feature = "screen-share", windows))]
+mod win_picker;
+#[cfg(all(feature = "screen-share", windows))]
 mod win_sources;
 
 use crate::{Error, Modality, Result};

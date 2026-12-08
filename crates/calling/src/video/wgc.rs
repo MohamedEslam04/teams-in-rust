@@ -13,6 +13,10 @@
 //! UNVERIFIED on a real Windows machine: CI's windows-latest runner reads frames in the tests,
 //! on whatever graphics device it has (the software one, WARP, when there is no GPU).
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{
     Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
 };
@@ -31,8 +35,9 @@ use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
 };
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
-use windows::core::{Interface, factory};
+use windows::core::{IInspectable, Interface, factory};
 
+use super::screencast::CaptureNotice;
 use super::share_rules::Target;
 use super::win_capture::{Grab, Grabber};
 use super::win_sources;
@@ -75,16 +80,27 @@ fn d3d_device() -> Result<(ID3D11Device, ID3D11DeviceContext), String> {
     Err(last)
 }
 
+/// What a capture reads, and how it learns that it went away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Of {
+    /// A screen or window of the app's own list: a window is checked with `IsWindow`.
+    Target(Target),
+    /// What Windows' own share picker handed back: its `Closed` event says it went away.
+    Picked,
+}
+
 /// A running Windows Graphics Capture of one window or monitor.
 pub(crate) struct Wgc {
-    target: Target,
+    of: Of,
+    item: GraphicsCaptureItem,
+    /// Set by the item's `Closed` event (a picked item), and its registration.
+    closed: Arc<AtomicBool>,
+    closed_token: Option<i64>,
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     d3d: IDirect3DDevice,
     pool: Direct3D11CaptureFramePool,
     session: GraphicsCaptureSession,
-    /// Kept for the session's life.
-    _item: GraphicsCaptureItem,
     pool_size: SizeInt32,
     /// The CPU-readable copy of the last frame, and its size.
     staging: Option<(ID3D11Texture2D, (u32, u32))>,
@@ -93,43 +109,65 @@ pub(crate) struct Wgc {
     origin: (i32, i32),
 }
 
-impl Wgc {
-    /// Starts capturing `target`: a window, or a monitor (0, or one that is gone: the primary).
-    pub(crate) fn open(target: Target) -> Result<Wgc, String> {
-        if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
-            return Err("not supported on this Windows".into());
+fn supported() -> Result<(), String> {
+    if GraphicsCaptureSession::IsSupported().unwrap_or(false) {
+        Ok(())
+    } else {
+        Err("not supported on this Windows".into())
+    }
+}
+
+/// The capture item for `target` (a window, or a monitor: 0, or one that is gone, is the
+/// primary one) and its top-left corner on the virtual desktop.
+pub(crate) fn item_for(target: Target) -> Result<(GraphicsCaptureItem, (i32, i32)), String> {
+    let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
+        .map_err(err("GraphicsCaptureItem"))?;
+    match target {
+        Target::Window(id) => {
+            if !win_sources::alive(id) {
+                return Err("the window was closed".into());
+            }
+            let origin = win_sources::window_frame(id).map_or((0, 0), |f| f.0);
+            // SAFETY: a window handle that was alive a moment ago; a closed one fails.
+            let item: GraphicsCaptureItem =
+                unsafe { interop.CreateForWindow(win_sources::hwnd(id)) }
+                    .map_err(err("CreateForWindow"))?;
+            Ok((item, origin))
         }
+        Target::Screen(id) => {
+            let m = win_sources::find_monitor(id, None)
+                .or_else(win_sources::primary)
+                .ok_or("no screen found")?;
+            // SAFETY: a monitor handle Windows just listed; an unplugged one fails.
+            let item: GraphicsCaptureItem =
+                unsafe { interop.CreateForMonitor(win_sources::hmonitor(m.handle)) }
+                    .map_err(err("CreateForMonitor"))?;
+            Ok((item, m.origin))
+        }
+    }
+}
+
+impl Wgc {
+    /// Starts capturing `target` of the app's own list.
+    pub(crate) fn open(target: Target) -> Result<Wgc, String> {
+        supported()?;
+        let (item, origin) = item_for(target)?;
+        Wgc::start(Of::Target(target), item, origin)
+    }
+
+    /// Starts capturing what Windows' own share picker handed back.
+    pub(crate) fn open_picked(item: GraphicsCaptureItem) -> Result<Wgc, String> {
+        supported()?;
+        Wgc::start(Of::Picked, item, (0, 0))
+    }
+
+    fn start(of: Of, item: GraphicsCaptureItem, origin: (i32, i32)) -> Result<Wgc, String> {
         let (device, context) = d3d_device()?;
         let dxgi: IDXGIDevice = device.cast().map_err(err("IDXGIDevice"))?;
         // SAFETY: a valid DXGI device of the device just made.
         let d3d: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }
             .and_then(|i| i.cast())
             .map_err(err("CreateDirect3D11DeviceFromDXGIDevice"))?;
-        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
-            .map_err(err("GraphicsCaptureItem"))?;
-        let (item, origin) = match target {
-            Target::Window(id) => {
-                if !win_sources::alive(id) {
-                    return Err("the window was closed".into());
-                }
-                let origin = win_sources::window_frame(id).map_or((0, 0), |f| f.0);
-                // SAFETY: a window handle that was alive a moment ago; a closed one fails.
-                let item: GraphicsCaptureItem =
-                    unsafe { interop.CreateForWindow(win_sources::hwnd(id)) }
-                        .map_err(err("CreateForWindow"))?;
-                (item, origin)
-            }
-            Target::Screen(id) => {
-                let m = win_sources::find_monitor(id, None)
-                    .or_else(win_sources::primary)
-                    .ok_or("no screen found")?;
-                // SAFETY: a monitor handle Windows just listed; an unplugged one fails.
-                let item: GraphicsCaptureItem =
-                    unsafe { interop.CreateForMonitor(win_sources::hmonitor(m.handle)) }
-                        .map_err(err("CreateForMonitor"))?;
-                (item, m.origin)
-            }
-        };
         let pool_size = item.Size().map_err(err("Size"))?;
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&d3d, FORMAT, BUFFERS, pool_size)
             .map_err(err("CreateFreeThreaded"))?;
@@ -143,15 +181,31 @@ impl Wgc {
         }
         // The pointer in the picture (on by default; the switch is Windows 10 2004 and later).
         let _ = session.SetIsCursorCaptureEnabled(true);
+        let closed = Arc::new(AtomicBool::new(false));
+        // A picked item has no handle to check: Windows says when it goes away.
+        let closed_token = match of {
+            Of::Picked => {
+                let flag = closed.clone();
+                let handler =
+                    TypedEventHandler::<GraphicsCaptureItem, IInspectable>::new(move |_, _| {
+                        flag.store(true, Ordering::Relaxed);
+                        Ok(())
+                    });
+                Some(item.Closed(&handler).map_err(err("Closed"))?)
+            }
+            Of::Target(_) => None,
+        };
         session.StartCapture().map_err(err("StartCapture"))?;
         Ok(Wgc {
-            target,
+            of,
+            item,
+            closed,
+            closed_token,
             device,
             context,
             d3d,
             pool,
             session,
-            _item: item,
             pool_size,
             staging: None,
             pixels: Vec::new(),
@@ -192,13 +246,18 @@ impl Wgc {
 
 impl Grabber for Wgc {
     fn grab(&mut self) -> Result<Grab, String> {
-        if let Target::Window(id) = self.target {
-            if !win_sources::alive(id) {
-                return Ok(Grab::Closed);
+        match self.of {
+            Of::Target(Target::Window(id)) => {
+                if !win_sources::alive(id) {
+                    return Ok(Grab::Closed);
+                }
+                if win_sources::minimized(id) {
+                    return Ok(Grab::Same);
+                }
             }
-            if win_sources::minimized(id) {
-                return Ok(Grab::Same);
-            }
+            Of::Picked if self.closed.load(Ordering::Relaxed) => return Ok(Grab::Closed),
+            // A picked window that is minimized sends no frames: the last one goes again.
+            Of::Picked | Of::Target(Target::Screen(_)) => {}
         }
         // The newest frame: older ones still waiting are skipped.
         let mut newest = None;
@@ -251,7 +310,7 @@ impl Grabber for Wgc {
         }
         let _ = frame.Close();
         self.size = (w, h);
-        if let Target::Window(id) = self.target
+        if let Of::Target(Target::Window(id)) = self.of
             && let Some(f) = win_sources::window_frame(id)
         {
             self.origin = f.0;
@@ -278,9 +337,22 @@ impl Grabber for Wgc {
         self.origin
     }
 
+    fn closed_notice(&self) -> CaptureNotice {
+        match self.of {
+            Of::Picked => CaptureNotice::SourceClosed,
+            Of::Target(_) => CaptureNotice::WindowClosed,
+        }
+    }
+
     /// A new device, pool and session: what a lost device needs. The last picture is kept.
     fn reopen(&mut self) -> Result<(), String> {
-        let fresh = Wgc::open(self.target)?;
+        let fresh = match self.of {
+            Of::Target(target) => Wgc::open(target)?,
+            Of::Picked if self.closed.load(Ordering::Relaxed) => {
+                return Err("what was picked went away".into());
+            }
+            Of::Picked => Wgc::start(Of::Picked, self.item.clone(), self.origin)?,
+        };
         let pixels = std::mem::take(&mut self.pixels);
         let size = self.size;
         *self = fresh;
@@ -292,6 +364,9 @@ impl Grabber for Wgc {
 
 impl Drop for Wgc {
     fn drop(&mut self) {
+        if let Some(token) = self.closed_token.take() {
+            let _ = self.item.RemoveClosed(token);
+        }
         let _ = self.session.Close();
         let _ = self.pool.Close();
     }
@@ -313,7 +388,7 @@ mod tests {
         Grab::Same
     }
 
-    fn supported() -> bool {
+    fn runner_supports_it() -> bool {
         let yes = GraphicsCaptureSession::IsSupported().unwrap_or(false);
         if !yes {
             eprintln!("Windows Graphics Capture is not supported on this runner: skipped");
@@ -323,7 +398,7 @@ mod tests {
 
     #[test]
     fn the_main_screen_is_read() {
-        if !supported() {
+        if !runner_supports_it() {
             return;
         }
         let mut g = Wgc::open(Target::Screen(0)).expect("the capture opens");
@@ -335,9 +410,47 @@ mod tests {
         assert_eq!(g.size(), (w, h), "the last picture is kept");
     }
 
+    /// What the system picker hands back is an item like these: a screen's is read the same way.
+    #[test]
+    fn a_picked_screen_is_read() {
+        if !runner_supports_it() {
+            return;
+        }
+        let (item, _) = item_for(Target::Screen(0)).expect("an item for the main screen");
+        let mut g = Wgc::open_picked(item).expect("the capture opens");
+        assert_eq!(first_picture(&mut g), Grab::New);
+        assert!(g.size().0 > 0 && g.size().1 > 0);
+        assert_eq!(g.closed_notice(), CaptureNotice::SourceClosed);
+        g.reopen().expect("opened again from the same item");
+        assert_eq!(first_picture(&mut g), Grab::New);
+    }
+
+    /// A picked window has no handle to check: its item's `Closed` event ends the capture.
+    #[test]
+    fn a_picked_window_is_read_until_its_item_says_it_closed() {
+        if !runner_supports_it() {
+            return;
+        }
+        let mut window = TestWindow::open();
+        let (item, _) = item_for(Target::Window(window.id)).expect("an item for the window");
+        let mut g = Wgc::open_picked(item).expect("the capture opens");
+        assert_eq!(first_picture(&mut g), Grab::New);
+        window.close();
+        let mut closed = false;
+        for _ in 0..100 {
+            if g.grab() == Ok(Grab::Closed) {
+                closed = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(closed, "the item said it closed");
+        assert!(g.reopen().is_err());
+    }
+
     #[test]
     fn a_window_is_read_until_it_is_closed() {
-        if !supported() {
+        if !runner_supports_it() {
             return;
         }
         let mut window = TestWindow::open();

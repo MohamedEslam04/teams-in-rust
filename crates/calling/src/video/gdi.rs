@@ -199,6 +199,27 @@ impl Drop for Surface {
     }
 }
 
+/// One picture of the desktop's rectangle at `origin` of `size` (no pointer), as BGRA: a monitor's
+/// picture for the Share picker.
+pub(crate) fn screen_picture(origin: (i32, i32), size: (u32, u32)) -> Result<Vec<u8>, String> {
+    let surface = Surface::open(size)?;
+    surface.copy_screen(origin)?;
+    let mut pixels = Vec::new();
+    surface.read(&mut pixels)?;
+    Ok(pixels)
+}
+
+/// One picture of window `id` as BGRA and its size: a window's picture for the Share picker.
+/// `None` when the window is minimized (nothing drawn to show).
+pub(crate) fn window_picture(id: u64) -> Result<Option<((u32, u32), Vec<u8>)>, String> {
+    let mut g = WindowGrabber::open(id)?;
+    match g.grab()? {
+        Grab::New => Ok(Some((g.size, std::mem::take(&mut g.pixels)))),
+        Grab::Same => Ok(None),
+        Grab::Closed => Err("the window was closed".into()),
+    }
+}
+
 /// A monitor read with `BitBlt`.
 pub(crate) struct ScreenGrabber {
     monitor: Monitor,

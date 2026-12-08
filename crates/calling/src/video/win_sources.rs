@@ -22,14 +22,14 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetShellWindow, GetWindow, GetWindowLongW, GetWindowRect,
-    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-    MONITORINFOF_PRIMARY, SW_RESTORE, ShowWindow, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetShellWindow, GetWindow,
+    GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow,
+    IsIconic, IsWindow, IsWindowVisible, MONITORINFOF_PRIMARY, SW_RESTORE, ShowWindow,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PWSTR};
 
-use super::screencast::{ScreenSource, Sources, WindowSource};
+use super::screencast::{Picture, ScreenSource, Sources, WindowSource};
 use super::share_rules::{WindowFacts, app_name, listable, screen_numbers};
 
 pub(crate) fn hwnd(id: u64) -> HWND {
@@ -222,8 +222,27 @@ fn facts(h: HWND, us: u32, shell: HWND) -> (WindowFacts, u32) {
     }
 }
 
-/// The windows the picker lists ([`listable`]), front to back.
-pub(crate) fn windows() -> Vec<WindowSource> {
+/// The largest picture of a screen or window in the app's own picker.
+const PICTURE: (u32, u32) = (240, 135);
+
+/// `bgra` of `size` as a picture for the picker.
+fn picture(bgra: &[u8], size: (u32, u32)) -> Option<Picture> {
+    super::bgra::thumbnail(bgra, size, PICTURE).map(|(size, rgba)| Picture { size, rgba })
+}
+
+/// A picture of window `h` for the picker: none while it is minimized or not responding
+/// (`PrintWindow` would wait for it).
+fn window_picture(h: HWND) -> Option<Picture> {
+    // SAFETY: plain queries.
+    if unsafe { IsIconic(h).as_bool() || IsHungAppWindow(h).as_bool() } {
+        return None;
+    }
+    let (size, bgra) = super::gdi::window_picture(h.0 as usize as u64).ok()??;
+    picture(&bgra, size)
+}
+
+/// Every top-level window, as Windows lists them, front to back.
+fn top_level() -> Vec<HWND> {
     unsafe extern "system" fn each(h: HWND, data: LPARAM) -> BOOL {
         // SAFETY: `data` is the `Vec` `windows` passed, alive for the whole enumeration.
         unsafe { &mut *(data.0 as *mut Vec<HWND>) }.push(h);
@@ -234,28 +253,67 @@ pub(crate) fn windows() -> Vec<WindowSource> {
     unsafe {
         let _ = EnumWindows(Some(each), LPARAM(&raw mut all as isize));
     }
+    all
+}
+
+/// The windows the picker lists ([`listable`]), front to back, with a picture of each when
+/// `pictures`.
+pub(crate) fn windows(pictures: bool) -> Vec<WindowSource> {
     // SAFETY: plain queries.
     let (us, shell) = unsafe { (GetCurrentProcessId(), GetShellWindow()) };
-    all.into_iter()
+    top_level()
+        .into_iter()
         .filter_map(|h| {
             let (f, pid) = facts(h, us, shell);
             listable(&f).then(|| WindowSource {
                 id: h.0 as usize as u64,
                 title: f.title.trim().to_owned(),
                 app: program_path(pid).map(|p| app_name(&p)).unwrap_or_default(),
+                picture: if pictures { window_picture(h) } else { None },
             })
         })
         .collect()
 }
 
-/// The screens and windows for the Share picker. The screens are numbered left to right and
-/// listed in that order; their sizes are in physical pixels whatever the scaling.
+/// A window of this app to show Windows' share picker over: the one in front when it is ours,
+/// else the first visible one of ours with no owner.
+pub(crate) fn own_window() -> Option<u64> {
+    // SAFETY: plain queries.
+    unsafe {
+        let us = GetCurrentProcessId();
+        let ours = |h: HWND| {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, Some(&raw mut pid));
+            pid == us
+        };
+        let front = GetForegroundWindow();
+        if !front.is_invalid() && ours(front) {
+            return Some(front.0 as usize as u64);
+        }
+        top_level()
+            .into_iter()
+            .find(|&h| ours(h) && IsWindowVisible(h).as_bool() && GetWindow(h, GW_OWNER).is_err())
+            .map(|h| h.0 as usize as u64)
+    }
+}
+
+/// The screens and windows for the app's own Share picker, with a picture of each. The screens
+/// are numbered left to right and listed in that order; their sizes are in physical pixels
+/// whatever the scaling. Reads every screen and window once: call it off the UI thread.
 pub(crate) fn list() -> Sources {
     // SAFETY: changes this thread's DPI awareness for the enumeration only, then puts it back.
     let before =
         unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let found = monitors();
-    let windows = windows();
+    let pictures: Vec<Option<Picture>> = found
+        .iter()
+        .map(|m| {
+            super::gdi::screen_picture(m.origin, m.size)
+                .ok()
+                .and_then(|bgra| picture(&bgra, m.size))
+        })
+        .collect();
+    let windows = windows(true);
     if !before.is_invalid() {
         // SAFETY: as above.
         unsafe {
@@ -266,11 +324,13 @@ pub(crate) fn list() -> Sources {
     let mut screens: Vec<ScreenSource> = found
         .iter()
         .zip(numbers)
-        .map(|(m, number)| ScreenSource {
+        .zip(pictures)
+        .map(|((m, number), picture)| ScreenSource {
             id: m.handle,
             number,
             size: m.size,
             main: m.primary,
+            picture,
         })
         .collect();
     screens.sort_by_key(|s| s.number);
@@ -292,6 +352,13 @@ mod tests {
             assert!(screen.size.0 > 0 && screen.size.1 > 0);
         }
         let main = s.screens.iter().find(|s| s.main).unwrap();
+        // A picture of it for the picker, no larger than the picker shows.
+        let picture = main.picture.as_ref().expect("a picture of the main screen");
+        assert!(picture.size.0 <= PICTURE.0 && picture.size.1 <= PICTURE.1);
+        assert_eq!(
+            picture.rgba.len(),
+            (picture.size.0 * picture.size.1 * 4) as usize
+        );
         assert_eq!(find_monitor(0, None).map(|m| m.handle), Some(main.id));
         assert_eq!(find_monitor(main.id, None).map(|m| m.handle), Some(main.id));
         // A monitor whose handle changed is found by its device name; one that is gone is not.
@@ -308,7 +375,9 @@ mod tests {
         let mut w = test_window::TestWindow::open();
         assert!(alive(w.id));
         assert!(!minimized(w.id));
-        assert!(!windows().iter().any(|s| s.id == w.id));
+        assert!(!windows(false).iter().any(|s| s.id == w.id));
+        // It is ours, so Windows' share picker can be shown over it.
+        assert!(own_window().is_some());
         let (_, (width, height)) = window_rect(w.id).expect("its rectangle");
         assert!(width > 0 && height > 0);
         assert!(window_frame(w.id).is_some());

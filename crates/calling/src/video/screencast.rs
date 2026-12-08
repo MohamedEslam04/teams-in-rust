@@ -8,12 +8,14 @@
 //! frames come back on the child's stdout. Runtime needs GStreamer's PipeWire plugin
 //! (`pipewire-gstreamer` on Fedora, `gstreamer1.0-pipewire` on Debian/Ubuntu).
 //!
-//! Windows has no portal: the app lists the screens and windows itself ([`sources`], shown in its
-//! own Share picker) and shares exactly the one chosen ([`ShareKind::ThisScreen`],
-//! [`ShareKind::ThisWindow`]), read in-process (`super::win_capture`: GDI and Windows Graphics
-//! Capture, no runtime to install). When neither can read a screen, GStreamer's Desktop
-//! Duplication source is tried if GStreamer is installed ([`d3d11_gstreamer_args`]). A share
-//! started with no choice (a shortcut) is the main screen.
+//! Windows has no portal: Windows' own share picker (`GraphicsCapturePicker`, the system dialog
+//! with live pictures of every screen and window, `super::win_picker`) chooses, and the item it
+//! hands back is read in-process with Windows Graphics Capture (`super::win_capture`). Where that
+//! picker is missing (Windows before 10 1903) or did not open ([`system_picker`] is false), the
+//! app's own picker lists the screens and windows with pictures of them ([`sources`]) and shares
+//! the one chosen ([`ShareKind::ThisScreen`], [`ShareKind::ThisWindow`]) through GDI, Windows
+//! Graphics Capture or, for a screen, GStreamer's Desktop Duplication source if GStreamer is
+//! installed ([`d3d11_gstreamer_args`]); with nothing listed, the main screen is shared.
 //!
 //! macOS has no portal either: GStreamer's own source captures the main screen (`avfvideosrc`,
 //! [`native_gstreamer_args`]) with no picker. Runtime needs the GStreamer runtime installed
@@ -66,6 +68,13 @@ impl ShareKind {
     }
 }
 
+/// A small picture of a screen or window for the app's own picker: RGBA rows, top to bottom.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub size: (u32, u32),
+    pub rgba: Vec<u8>,
+}
+
 /// A screen the app lists itself ([`sources`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScreenSource {
@@ -76,6 +85,8 @@ pub struct ScreenSource {
     pub size: (u32, u32),
     /// The main (primary) screen.
     pub main: bool,
+    /// What it shows now, when it could be read.
+    pub picture: Option<Picture>,
 }
 
 /// A window the app lists itself ([`sources`]): the ones the taskbar shows, not this app's own.
@@ -85,6 +96,8 @@ pub struct WindowSource {
     pub title: String,
     /// The program's name (`notepad`), empty when it cannot be read.
     pub app: String,
+    /// What it shows now; `None` when minimized, not responding or unreadable.
+    pub picture: Option<Picture>,
 }
 
 /// The screens and windows to choose from.
@@ -94,12 +107,32 @@ pub struct Sources {
     pub windows: Vec<WindowSource>,
 }
 
-/// Whether this system's Share picker lists the screens and windows itself ([`sources`]).
+/// Whether this system's Share picker may list the screens and windows itself ([`sources`]), when
+/// the system's own picker is missing ([`system_picker`]).
 pub const LISTS_SOURCES: bool = cfg!(windows);
 
-/// The screens and windows the app's own Share picker lists, where it lists them (Windows).
-/// `None` where the desktop's own dialog chooses (Linux's portal) or only the main screen can be
-/// shared (macOS). Quick (no capture is opened), so the picker can ask each time it opens.
+/// The start of the error [`pick`] gives when Windows' own share picker did not open; the next
+/// share lists the screens and windows in the app instead ([`system_picker`] is false from then).
+pub const NO_SYSTEM_PICKER: &str = "the system share picker did not open";
+
+/// Whether a share without a chosen source (`Screen`, `Window`, `Any`) opens the system's own
+/// picker on Windows: it exists there (Windows 10 1903 and later) and has not failed to open.
+/// False elsewhere (Linux's portal dialog is not this) and where the app lists sources itself.
+pub fn system_picker() -> bool {
+    #[cfg(windows)]
+    {
+        super::win_picker::usable()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// The screens and windows the app's own Share picker lists, with a small picture of each, where
+/// it lists them (Windows). `None` where the desktop's own dialog chooses (Linux's portal) or
+/// only the main screen can be shared (macOS). It reads every screen and window once, so it
+/// takes a moment: call it off the UI thread.
 pub fn sources() -> Option<Sources> {
     #[cfg(windows)]
     {
@@ -123,6 +156,9 @@ pub enum CaptureNotice {
     WindowClosed,
     /// The shared screen was disconnected: the main screen is shared instead.
     ScreenGone,
+    /// What was picked in the system's picker went away (a window closed, a screen unplugged):
+    /// the capture ends.
+    SourceClosed,
 }
 
 /// How the frames come out.
@@ -408,19 +444,85 @@ pub fn gstreamer_args(node: u32, size: (u32, u32), fps: u32) -> Vec<String> {
     .collect()
 }
 
-/// Windows: starts sharing the screen or window chosen in the app's own picker ([`sources`]), and
-/// returns once its first frame was read (there is no dialog to cancel). With no choice made
-/// (`Screen`, `Window`, `Any`: a shortcut, "Share screen" in a chat) the main screen is shared.
-/// The ways to read it are tried in order (`share_rules::methods`); the error, when none worked,
-/// lists what each one said, and so does the log at error level.
+/// Windows: with no source chosen (`Screen`, `Window`, `Any`) opens Windows' own share picker
+/// ([`system_picker`]); `Ok(None)` when the user cancels it. A screen or window chosen in the
+/// app's own list ([`sources`]), or the main screen where that list is empty, is shared at once.
+/// Returns once the first frame was read. The ways to read a listed source are tried in order
+/// (`share_rules::methods`); the error, when none worked, lists what each one said, and so does
+/// the log at error level.
 #[cfg(windows)]
 pub async fn pick(kind: ShareKind, settings: CaptureSettings) -> Result<Option<ScreenCapture>> {
-    use super::share_rules::{Method, Target, attempts_text, methods};
+    use super::share_rules::Target;
     let target = match kind {
         ShareKind::ThisWindow(id) => Target::Window(id),
         ShareKind::ThisScreen(id) => Target::Screen(id),
+        ShareKind::Screen | ShareKind::Window | ShareKind::Any if system_picker() => {
+            return pick_with_system_picker(settings).await;
+        }
+        // The app listed no source to choose from: the main screen.
         ShareKind::Screen | ShareKind::Window | ShareKind::Any => Target::Screen(0),
     };
+    pick_target(target, settings).await
+}
+
+/// Windows: shows Windows' own share picker and shares what the user picked there through
+/// Windows Graphics Capture. `Ok(None)` when the user cancelled it. A picker that did not open
+/// gives an error starting with [`NO_SYSTEM_PICKER`], and the app lists sources itself from then.
+#[cfg(windows)]
+async fn pick_with_system_picker(settings: CaptureSettings) -> Result<Option<ScreenCapture>> {
+    let item = match super::win_picker::pick().await {
+        Ok(Some(item)) => item,
+        Ok(None) => {
+            tracing::info!("the system share picker was cancelled");
+            return Ok(None);
+        }
+        Err(e) => {
+            super::win_picker::failed();
+            tracing::warn!(%e, "the system share picker did not open: the app lists sources instead");
+            return Err(Error::Media(format!("{NO_SYSTEM_PICKER}: {e}")));
+        }
+    };
+    match super::win_capture::start_item(item, settings.max_size, settings.fps).await {
+        Ok(started) => {
+            tracing::info!(
+                backend = started.method.name(),
+                picker = "system",
+                source = ?started.source,
+                size = ?started.size,
+                fps = settings.fps,
+                "screen capture started"
+            );
+            Ok(Some(ScreenCapture {
+                frames: started.frames,
+                size: started.size,
+                // Screen or window, the picker does not say.
+                area: ShareArea {
+                    monitor: false,
+                    position: None,
+                    size: started.source,
+                },
+                notices: Some(started.notices),
+                source: Source::Native(started.capture),
+            }))
+        }
+        Err(tried) => {
+            let said = super::share_rules::attempts_text(&tried);
+            tracing::error!(attempts = %said, "what was picked could not be shared");
+            Err(Error::Media(format!(
+                "could not read what was picked (WGC): {said}"
+            )))
+        }
+    }
+}
+
+/// Windows: shares `target` (a screen or window of the app's own list, or the main screen) with
+/// the first way that reads it.
+#[cfg(windows)]
+async fn pick_target(
+    target: super::share_rules::Target,
+    settings: CaptureSettings,
+) -> Result<Option<ScreenCapture>> {
+    use super::share_rules::{Method, Target, attempts_text, methods};
     let window = matches!(target, Target::Window(_));
     let plan = methods(target);
     let in_process: Vec<Method> = plan
@@ -776,8 +878,11 @@ mod tests {
         assert!(!ShareKind::ThisScreen(7).window());
         assert!(!ShareKind::Any.window());
         // Only Windows lists them itself; elsewhere the desktop's dialog chooses.
-        assert_eq!(sources().is_some(), LISTS_SOURCES);
         assert_eq!(LISTS_SOURCES, cfg!(windows));
+        if !cfg!(windows) {
+            assert_eq!(sources(), None);
+            assert!(!system_picker());
+        }
     }
 
     #[cfg(not(windows))]

@@ -30,6 +30,8 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
 };
 
+use windows::Graphics::Capture::GraphicsCaptureItem;
+
 use super::I420Frame;
 use super::bgra::Scaler;
 use super::screencast::CaptureNotice;
@@ -69,16 +71,25 @@ pub(crate) trait Grabber {
     fn take_notice(&mut self) -> Option<CaptureNotice> {
         None
     }
+    /// What the user is told when [`Grab::Closed`] ends the capture.
+    fn closed_notice(&self) -> CaptureNotice {
+        CaptureNotice::WindowClosed
+    }
 }
 
 /// Opens `target` with `method` and waits for its first picture.
 fn open(method: Method, target: Target) -> Result<Box<dyn Grabber>, String> {
-    let mut g: Box<dyn Grabber> = match (method, target) {
+    let g: Box<dyn Grabber> = match (method, target) {
         (Method::Gdi, Target::Screen(id)) => Box::new(super::gdi::ScreenGrabber::open(id)?),
         (Method::Gdi, Target::Window(id)) => Box::new(super::gdi::WindowGrabber::open(id)?),
         (Method::Wgc, target) => Box::new(super::wgc::Wgc::open(target)?),
         (Method::GstD3d11, _) => return Err("not read in-process".into()),
     };
+    first_picture(g)
+}
+
+/// Waits for `g`'s first picture.
+fn first_picture(mut g: Box<dyn Grabber>) -> Result<Box<dyn Grabber>, String> {
     let deadline = Instant::now() + FIRST_PICTURE;
     loop {
         match g.grab()? {
@@ -139,6 +150,14 @@ pub(crate) struct Started {
     pub capture: Capture,
 }
 
+/// What the capture thread reads.
+enum What {
+    /// A screen or window of the app's own list (or the main screen), with the ways to try.
+    Target(Target, Vec<Method>),
+    /// What Windows' own share picker handed back: Windows Graphics Capture only.
+    Picked(GraphicsCaptureItem),
+}
+
 /// Starts capturing `target` at `fps`, scaled to fit `max_size`, with the first of `methods`
 /// that reads a picture. Returns once one did, or with what each one said.
 pub(crate) async fn start(
@@ -147,11 +166,32 @@ pub(crate) async fn start(
     max_size: (u32, u32),
     fps: u32,
 ) -> Result<Started, Vec<(Method, String)>> {
+    spawn(What::Target(target, methods), max_size, fps).await
+}
+
+/// Starts capturing what Windows' own share picker handed back, as [`start`] does. Only Windows
+/// Graphics Capture can read it: there is no window or monitor handle for the other ways.
+pub(crate) async fn start_item(
+    item: GraphicsCaptureItem,
+    max_size: (u32, u32),
+    fps: u32,
+) -> Result<Started, Vec<(Method, String)>> {
+    spawn(What::Picked(item), max_size, fps).await
+}
+
+async fn spawn(
+    what: What,
+    max_size: (u32, u32),
+    fps: u32,
+) -> Result<Started, Vec<(Method, String)>> {
     let (tx, frames) = mpsc::channel(FRAME_QUEUE);
     let (notice_tx, notices) = mpsc::unbounded_channel();
     let (ready_tx, ready) = oneshot::channel();
     let stop = Arc::new(AtomicBool::new(false));
-    let first = methods.first().copied().unwrap_or(Method::Gdi);
+    let first = match &what {
+        What::Target(_, methods) => methods.first().copied().unwrap_or(Method::Gdi),
+        What::Picked(_) => Method::Wgc,
+    };
     let thread = std::thread::Builder::new()
         .name("ironteams-screen-capture".into())
         .spawn({
@@ -162,7 +202,7 @@ pub(crate) async fn start(
                     notices: notice_tx,
                     stop,
                 };
-                run(target, &methods, max_size, fps, ready_tx, &link);
+                run(what, max_size, fps, ready_tx, &link);
             }
         })
         .map_err(|e| vec![(first, format!("capture thread not started: {e}"))])?;
@@ -222,11 +262,10 @@ impl Drop for WinRt {
     }
 }
 
-/// The capture thread: opens `target` with the first of `methods` that works, says on `ready`
-/// what it opened or what every method said, then sends frames until stopped.
+/// The capture thread: opens `what` with the first way that works, says on `ready` what it
+/// opened or what every way said, then sends frames until stopped.
 fn run(
-    target: Target,
-    methods: &[Method],
+    what: What,
     max_size: (u32, u32),
     fps: u32,
     ready: oneshot::Sender<Result<Opened, Vec<(Method, String)>>>,
@@ -238,26 +277,20 @@ fn run(
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let _winrt = WinRt::join();
-    if let Target::Window(id) = target
-        && super::win_sources::restore(id)
-    {
-        tracing::info!("the shared window was minimized: restored");
-        std::thread::sleep(RESTORE_WAIT);
-    }
     let mut tried = Vec::new();
-    let mut opened = None;
-    for &method in methods {
-        match open(method, target) {
-            Ok(g) => {
-                opened = Some((method, g));
-                break;
-            }
-            Err(e) => {
-                tracing::warn!(method = method.name(), %e, "screen capture method failed");
-                tried.push((method, e));
+    let opened = match what {
+        What::Target(target, methods) => open_target(target, &methods, &mut tried),
+        What::Picked(item) => {
+            match super::wgc::Wgc::open_picked(item).and_then(|g| first_picture(Box::new(g))) {
+                Ok(g) => Some((Method::Wgc, g)),
+                Err(e) => {
+                    tracing::warn!(method = "WGC", %e, "the picked item could not be read");
+                    tried.push((Method::Wgc, e));
+                    None
+                }
             }
         }
-    }
+    };
     let Some((method, grabber)) = opened else {
         let _ = ready.send(Err(tried));
         return;
@@ -280,6 +313,31 @@ fn run(
         return;
     }
     send_frames(grabber, opened, fps, link);
+}
+
+/// Opens `target` with the first of `methods` that reads a picture; what the others said goes
+/// to `tried`. A minimized window is restored first.
+fn open_target(
+    target: Target,
+    methods: &[Method],
+    tried: &mut Vec<(Method, String)>,
+) -> Option<(Method, Box<dyn Grabber>)> {
+    if let Target::Window(id) = target
+        && super::win_sources::restore(id)
+    {
+        tracing::info!("the shared window was minimized: restored");
+        std::thread::sleep(RESTORE_WAIT);
+    }
+    for &method in methods {
+        match open(method, target) {
+            Ok(g) => return Some((method, g)),
+            Err(e) => {
+                tracing::warn!(method = method.name(), %e, "screen capture method failed");
+                tried.push((method, e));
+            }
+        }
+    }
+    None
 }
 
 /// Reads and sends a frame every `1/fps` (lowered while the capture is slow) until stopped. The
@@ -339,8 +397,8 @@ fn send_frames(mut g: Box<dyn Grabber>, opened: Opened, fps: u32, link: &Link) {
             // Nothing new: the last frame again, so the picture stays and a keyframe can follow.
             Ok(Grab::Same) => last.clone(),
             Ok(Grab::Closed) => {
-                tracing::info!(method, "the shared window was closed: the share ends");
-                link.tell(CaptureNotice::WindowClosed);
+                tracing::info!(method, "what was shared went away: the share ends");
+                link.tell(g.closed_notice());
                 return;
             }
             Err(e) => {
@@ -435,6 +493,31 @@ mod tests {
             .expect("the frames end")
             .is_some()
         {}
+    }
+
+    /// What the system picker hands back goes through the same loop; its end is a picked item's.
+    #[tokio::test]
+    async fn a_picked_item_is_shared_and_ends_with_what_the_user_is_told() {
+        if !windows::Graphics::Capture::GraphicsCaptureSession::IsSupported().unwrap_or(false) {
+            eprintln!("Windows Graphics Capture is not supported on this runner: skipped");
+            return;
+        }
+        let mut window = TestWindow::open();
+        let (item, _) = super::super::wgc::item_for(Target::Window(window.id)).expect("an item");
+        let mut started = start_item(item, (1280, 720), 15)
+            .await
+            .expect("the capture starts");
+        assert_eq!(started.method, Method::Wgc);
+        let f = frame(&mut started).await;
+        assert_eq!(
+            (f.width, f.height),
+            (started.size.0 as usize, started.size.1 as usize)
+        );
+        window.close();
+        let said = tokio::time::timeout(Duration::from_secs(5), started.notices.recv())
+            .await
+            .expect("a notice within 5 s");
+        assert_eq!(said, Some(CaptureNotice::SourceClosed));
     }
 
     #[tokio::test]

@@ -126,6 +126,48 @@ impl Scaler {
     }
 }
 
+/// `bgra` (`source` wide and high, as [`to_i420`] takes it) shrunk to fit within `max`, its shape
+/// kept, as RGBA rows top to bottom: a picture for the Share picker. Each output pixel is the
+/// average of the source pixels it covers; a picture smaller than `max` keeps its size. `None`
+/// for an empty picture or a buffer too short for `source`.
+pub(crate) fn thumbnail(
+    bgra: &[u8],
+    source: (u32, u32),
+    max: (u32, u32),
+) -> Option<((u32, u32), Vec<u8>)> {
+    let (sw, sh) = (source.0 as usize, source.1 as usize);
+    if sw == 0 || sh == 0 || max.0 == 0 || max.1 == 0 || bgra.len() < sw * sh * 4 {
+        return None;
+    }
+    let scale = f64::min(
+        1.0,
+        f64::min(
+            f64::from(max.0) / f64::from(source.0),
+            f64::from(max.1) / f64::from(source.1),
+        ),
+    );
+    let w = ((f64::from(source.0) * scale) as usize).clamp(1, sw);
+    let h = ((f64::from(source.1) * scale) as usize).clamp(1, sh);
+    let (cols, rows) = (spans(w, sw), spans(h, sh));
+    let mut out = Vec::with_capacity(w * h * 4);
+    for &(r0, r1) in &rows {
+        for &(c0, c1) in &cols {
+            let mut sum = [0u32; 3];
+            for row in bgra[r0 * sw * 4..r1 * sw * 4].chunks_exact(sw * 4) {
+                for &[b, g, r, _] in row[c0 * 4..c1 * 4].as_chunks::<4>().0 {
+                    sum[0] += u32::from(r);
+                    sum[1] += u32::from(g);
+                    sum[2] += u32::from(b);
+                }
+            }
+            let n = ((r1 - r0) * (c1 - c0)) as u32;
+            out.extend(sum.map(|s| ((s + n / 2) / n) as u8));
+            out.push(255);
+        }
+    }
+    Some(((w as u32, h as u32), out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +320,32 @@ mod tests {
             to_i420(&wide, (8, 2), (4, 4))
         );
         assert_eq!(scaler.convert(&red, (4, 4), (4, 4)), first, "and back");
+    }
+
+    #[test]
+    fn a_thumbnail_shrinks_to_fit_keeping_the_shape_as_rgba() {
+        // A 1920x1080 screen into 240x160: 240x135.
+        let p = picture(1920, 1080, |_, _| [255, 0, 0]);
+        let ((w, h), rgba) = thumbnail(&p, (1920, 1080), (240, 160)).unwrap();
+        assert_eq!((w, h), (240, 135));
+        assert_eq!(rgba.len(), 240 * 135 * 4);
+        // Blue first in, red first out.
+        assert_eq!(rgba[..4], [255, 0, 0, 255]);
+        // Halves average: left black, right white, 4x2 into 2x1.
+        let p = picture(4, 2, |x, _| if x < 2 { BLACK } else { WHITE });
+        let (size, rgba) = thumbnail(&p, (4, 2), (2, 2)).unwrap();
+        assert_eq!(size, (2, 1));
+        assert_eq!(rgba, [0, 0, 0, 255, 255, 255, 255, 255]);
+        // A small window keeps its size; a tall one fits the height.
+        assert_eq!(thumbnail(&p, (4, 2), (240, 135)).unwrap().0, (4, 2));
+        let tall = picture(100, 1000, |_, _| WHITE);
+        assert_eq!(
+            thumbnail(&tall, (100, 1000), (240, 135)).unwrap().0,
+            (13, 135)
+        );
+        // Nothing to shrink.
+        assert_eq!(thumbnail(&[], (0, 0), (240, 135)), None);
+        assert_eq!(thumbnail(&[0; 8], (2, 2), (240, 135)), None);
     }
 
     #[test]
