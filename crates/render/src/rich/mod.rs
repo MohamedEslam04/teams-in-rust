@@ -12,8 +12,8 @@ mod encode;
 
 use crate::Span;
 
-pub(crate) use decode::display_table;
 pub use decode::parse_rich_html;
+pub(crate) use decode::{display_table, is_blank_line};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RichDoc {
