@@ -625,16 +625,21 @@ What IronTeams does with this (`calling::video`, `calling::media`, `calling::sig
   node read by a `gst-launch-1.0 pipewiresrc` child (the portal's fd is its stdin) as raw I420
   at up to 1280x720 (the media server's answer allows `max-fs=3600`) and 15 frames a second,
   encoded in-process by OpenH264 at 1.5 Mbit/s (screen-content mode). Runtime needs GStreamer's
-  PipeWire plugin (`pipewire-gstreamer` on Fedora). Windows has no portal: the app's own Share
-  picker lists the monitors and the taskbar's windows (`calling::video::screencast::sources`,
-  the command says `screen:<HMONITOR>` or `window:<HWND>`) and the chosen one is read
-  in-process (`calling::video::win_capture`), scaled to I420 with black borders. A screen tries
-  GDI (`BitBlt` plus the cursor), then Windows Graphics Capture, then
-  `gst-launch-1.0 d3d11screencapturesrc` if GStreamer is installed; a window tries Windows
-  Graphics Capture (reads it while covered; yellow border off where Windows 11 allows), then
-  `PrintWindow`. A closed window ends the share with a note, an unplugged monitor gives way to
-  the main one, a picture black for 3 s (protected video) shows a note, a slow capture lowers its
-  frame rate to 5 at the least. macOS runs `gst-launch-1.0 avfvideosrc`. The capture spike:
+  PipeWire plugin (`pipewire-gstreamer` on Fedora). Windows has no portal: Screen or Window opens
+  Windows' own share picker (`GraphicsCapturePicker`, initialized with one of the app's windows
+  through `IInitializeWithWindow`, on a single-threaded-apartment thread of its own; cancel shares
+  nothing), and the `GraphicsCaptureItem` it returns is read in-process with Windows Graphics
+  Capture (`calling::video::win_capture`, `wgc`), scaled to I420 with black borders; a picked item
+  that cannot be read is an error (there is no handle for another way). Where that picker is
+  missing or failed to open, the app's own Share picker lists the monitors and the taskbar's
+  windows with a picture of each (`calling::video::screencast::sources`, the command says
+  `screen:<HMONITOR>` or `window:<HWND>`): a screen tries GDI (`BitBlt` plus the cursor), then
+  Windows Graphics Capture, then `gst-launch-1.0 d3d11screencapturesrc` if GStreamer is
+  installed; a window tries Windows Graphics Capture (reads it while covered; yellow border off
+  where Windows 11 allows), then `PrintWindow`; with nothing listed, the main screen. A closed
+  window or picked item ends the share with a note, an unplugged monitor gives way to the main
+  one, a picture black for 3 s (protected video) shows a note, a slow capture lowers its frame
+  rate to 5 at the least. macOS runs `gst-launch-1.0 avfvideosrc`. The capture spike:
   `cargo run -p calling --example screencast -- 5 /tmp/share.h264`, then `ffprobe` the file.
 
 UNVERIFIED (each needs a live run with the official client watching): that the media server
@@ -1000,8 +1005,8 @@ channel, "give/request control".
   "sharing" indicator while controlled. A window share can only be controlled if the user picks
   that same window again.
 - Share sources: screens (one monitor) and windows, whatever the desktop's picker offers (on
-  Windows, the app's own list: every monitor and the windows the taskbar shows, not IronTeams's
-  own).
+  Windows, Windows' own share picker; without it, the app's own list: every monitor and the
+  windows the taskbar shows, not IronTeams's own).
   Sharing a single browser TAB is a browser-only feature (Teams web captures with
   `getDisplayMedia`); a native app can only offer screens and windows.
 - The controller's own cursor (as Teams): while someone controls our screen, their pointer is

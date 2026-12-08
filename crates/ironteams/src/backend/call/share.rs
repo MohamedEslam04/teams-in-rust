@@ -22,7 +22,9 @@ use calling::signaling::{CallSession, NgcClient};
 use calling::video::control_overlay::ShareArea;
 use calling::video::h264::{EncoderSettings, H264Encoder};
 use calling::video::remote_input::{InputInjector, request_control};
-use calling::video::screencast::{CaptureNotice, CaptureSettings, ScreenCapture, ShareKind, pick};
+use calling::video::screencast::{
+    CaptureNotice, CaptureSettings, NO_SYSTEM_PICKER, ScreenCapture, ShareKind, pick,
+};
 use calling::video::{VideoRole, pump};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -49,7 +51,12 @@ pub(super) fn gstreamer_missing(e: &str) -> bool {
 pub fn capture_error_text(e: &str) -> String {
     // Windows reads the screen and windows itself and tries every way it has (GStreamer's only
     // as the last one), so its error is never about installing GStreamer.
-    if e.contains("could not read the window") {
+    if e.contains(NO_SYSTEM_PICKER) {
+        // The next Share lists the screens and windows in the app instead.
+        "Windows couldn't open its share picker. Select Share again to choose from a list.".into()
+    } else if e.contains("could not read what was picked") {
+        "Couldn't share what you picked. Try again, or pick something else.".into()
+    } else if e.contains("could not read the window") {
         "Couldn't share that window. Choose it again, or share your screen instead.".into()
     } else if e.contains("could not read the screen") {
         // It cannot while the secure desktop shows.
@@ -106,6 +113,8 @@ pub enum NoticeNews {
 
 /// The note shown when the shared window was closed (the share then ends by itself).
 pub const WINDOW_CLOSED: &str = "The window you shared was closed, so sharing stopped.";
+/// The note shown when what was picked in Windows' share picker went away (the share ends).
+pub const SOURCE_CLOSED: &str = "What you shared was closed, so sharing stopped.";
 /// The note shown when the shared screen was disconnected and the main one is shared instead.
 pub const SCREEN_GONE: &str = "The screen you shared was disconnected. Sharing your main screen.";
 
@@ -116,6 +125,7 @@ pub fn notice_news(n: CaptureNotice) -> NoticeNews {
         CaptureNotice::Shown => NoticeNews::Hidden(false),
         CaptureNotice::WindowClosed => NoticeNews::Note(WINDOW_CLOSED),
         CaptureNotice::ScreenGone => NoticeNews::Note(SCREEN_GONE),
+        CaptureNotice::SourceClosed => NoticeNews::Note(SOURCE_CLOSED),
     }
 }
 
@@ -641,6 +651,10 @@ mod tests {
             notice_news(CaptureNotice::ScreenGone),
             NoticeNews::Note(SCREEN_GONE)
         );
+        assert_eq!(
+            notice_news(CaptureNotice::SourceClosed),
+            NoticeNews::Note(SOURCE_CLOSED)
+        );
     }
 
     #[test]
@@ -696,6 +710,19 @@ mod tests {
                  window was closed"
             ),
             "Couldn't share that window. Choose it again, or share your screen instead."
+        );
+        // Windows' own picker: it did not open, or what was picked could not be read.
+        assert_eq!(
+            capture_error_text(&format!(
+                "media: {NO_SYSTEM_PICKER}: IInitializeWithWindow::Initialize: Invalid window handle."
+            )),
+            "Windows couldn't open its share picker. Select Share again to choose from a list."
+        );
+        assert_eq!(
+            capture_error_text(
+                "media: could not read what was picked (WGC): WGC: no picture within 2 s"
+            ),
+            "Couldn't share what you picked. Try again, or pick something else."
         );
         assert_eq!(
             capture_error_text("media: portal refused"),

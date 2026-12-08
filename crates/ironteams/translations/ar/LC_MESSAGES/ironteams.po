@@ -7153,7 +7153,8 @@ msgstr "الشاشة"
 msgid "Window"
 msgstr "نافذة"
 
-# The Share picker on Windows lists every screen and window itself.
+# The Share picker on Windows lists every screen and window with a picture itself where
+# Windows' own share picker is missing.
 msgid "Screens"
 msgstr "الشاشات"
 
@@ -7164,8 +7165,11 @@ msgstr "النوافذ"
 msgid "Screen {}"
 msgstr "الشاشة {}"
 
-msgid "Main screen, {}"
-msgstr "الشاشة الرئيسية، {}"
+msgid "Main screen"
+msgstr "الشاشة الرئيسية"
+
+msgid "Finding screens and windows…"
+msgstr "جارٍ البحث عن الشاشات والنوافذ…"
 
 msgid "Include computer sound"
 msgstr "تضمين صوت الكمبيوتر"

@@ -477,8 +477,9 @@ fn the_share_picker_sends_the_window_and_the_motion_choice_and_remembers_it() {
     assert_eq!(c.fake.calls().last().unwrap(), "share on any motion");
 }
 
-/// Windows: the picker lists every screen and window itself, and a row shares exactly that one,
-/// with the motion choice.
+/// Windows without its own share picker: the picker lists every screen and window with a
+/// picture itself, and a picture shares exactly that one, with the motion choice. With nothing
+/// found, Screen shares the main screen.
 #[test]
 fn the_share_picker_lists_screens_and_windows_and_shares_the_one_chosen() {
     let c = CallHarness::new();
@@ -488,21 +489,25 @@ fn the_share_picker_lists_screens_and_windows_and_shares_the_one_chosen() {
         sharing: false,
     });
     let s = cs(&c.h.app);
-    s.set_share_lists(true);
-    // What the system found; on Windows the real list was filled as the picker opened.
+    // What the system found, as the list's thread hands it over (on Windows the real one may
+    // also come; this is set after it).
     let found = || {
+        s.set_share_lists(true);
+        s.set_share_listing(false);
         s.set_share_screens(slint::ModelRc::new(slint::VecModel::from(vec![
             crate::ShareScreenRow {
                 id: "11".into(),
                 number: 1,
-                size: "1920 × 1080".into(),
                 main: true,
+                picture: slint::Image::default(),
+                has_picture: false,
             },
             crate::ShareScreenRow {
                 id: "12".into(),
                 number: 2,
-                size: "2560 × 1440".into(),
                 main: false,
+                picture: slint::Image::default(),
+                has_picture: false,
             },
         ])));
         s.set_share_windows(slint::ModelRc::new(slint::VecModel::from(vec![
@@ -510,13 +515,17 @@ fn the_share_picker_lists_screens_and_windows_and_shares_the_one_chosen() {
                 id: "77".into(),
                 title: "Budget.xlsx - Excel".into(),
                 app: "EXCEL".into(),
+                picture: slint::Image::default(),
+                has_picture: false,
             },
         ])));
     };
     click(&c.button("Share"));
     assert_eq!(s.get_menu(), "share-picker");
     found();
-    assert!(!c.shows("Window"), "no generic rows");
+    assert!(!c.shows("Window"), "no plain rows");
+    assert!(!c.shows("Screen"), "no plain rows");
+    assert!(c.shows("Main screen"));
     assert!(c.shows("Windows"));
     click(&c.button("Screen 2"));
     assert_eq!(c.fake.calls().last().unwrap(), "share on screen:12");
@@ -526,6 +535,17 @@ fn the_share_picker_lists_screens_and_windows_and_shares_the_one_chosen() {
     click(&c.button("Optimize for motion and video"));
     click(&c.button("Budget.xlsx - Excel"));
     assert_eq!(c.fake.calls().last().unwrap(), "share on window:77 motion");
+    // Still reading: a line says so. Nothing found: Screen shares the main screen.
+    click(&c.button("Share"));
+    s.set_share_lists(true);
+    s.set_share_listing(true);
+    s.set_share_screens(slint::ModelRc::default());
+    s.set_share_windows(slint::ModelRc::default());
+    assert!(c.shows("Finding screens and windows…"));
+    assert!(!c.shows("Screen"));
+    s.set_share_listing(false);
+    click(&c.button("Screen"));
+    assert_eq!(c.fake.calls().last().unwrap(), "share on screen motion");
 }
 
 #[test]

@@ -49,8 +49,8 @@ Files:
 - `[bots.rs:Bots::roster]` pub(super) fn(&mut self, &Value); tracks recorder bot presence from roster body
 - `[manager.rs:CallManager::start]` pub fn(&self): starts hub (calls trouter) and registers global MANAGER
 - `[remote_control.rs:Ctx]` pub struct {can_give, input_allowed, presenter: Option<(mri,name)>}; the call state the machine needs
-- `[share.rs:capture_error_text]` pub fn(&str) -> String; red-bar text: a Windows `could not read the window|screen` first (never asks for GStreamer), then missing or incomplete GStreamer
-- `[share.rs:notice_news]` pub fn(CaptureNotice) -> NoticeNews; `Hidden`/`Shown` become `Event::ShareHidden(bool)` (the `SHARE_HIDDEN_NOTICE` note, taken back when the picture shows again or the share ends), `WindowClosed`/`ScreenGone` an `Event::Notice` (`WINDOW_CLOSED`, `SCREEN_GONE`); `Share::start` forwards the capture's notices as `ShareMsg::Notice`
+- `[share.rs:capture_error_text]` pub fn(&str) -> String; red-bar text: Windows' `NO_SYSTEM_PICKER` (Share again lists sources in the app), `could not read what was picked`, `could not read the window|screen` first (never asks for GStreamer), then missing or incomplete GStreamer
+- `[share.rs:notice_news]` pub fn(CaptureNotice) -> NoticeNews; `Hidden`/`Shown` become `Event::ShareHidden(bool)` (the `SHARE_HIDDEN_NOTICE` note, taken back when the picture shows again or the share ends), `WindowClosed`/`ScreenGone`/`SourceClosed` an `Event::Notice` (`WINDOW_CLOSED`, `SCREEN_GONE`, `SOURCE_CLOSED`); `Share::start` forwards the capture's notices as `ShareMsg::Notice`
 - `[bots.rs:Bots::conversation]` pub(super) fn(&mut self, &Value) -> Vec<Event>; learns chat thread, emits Recording/Transcribing changes
 - `[manager.rs:CallManager::set_photos]` pub fn(lookup: Fn(&str)->Option<Pixels>)
 - `[remote_control.rs:Step]` pub struct {send: Option<ControlMessage>, inject: Option<InputEvent>, error: Option<String>}
