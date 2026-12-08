@@ -28,7 +28,7 @@ IronTeams diagnostics: a "Report a problem" feature that writes a local `.tar.gz
 ## Side Effects
 - Writes the `.tar.gz` bundle (created or truncated) [bundle.rs:write_bundle].
 - Reads `<config_dir>/config.json`, `<data_dir>/logs/*`, caller-supplied log files and the two OS release files [bundle.rs].
-- Reads env vars via `compat` (`XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`, `IRONTEAMS_RENDERER`, `IRONTEAMS_LOG`, `IRONTEAMS_DRIFT`, `IRONTEAMS_REPORTS_URL`, `LANG` values; `WAYLAND_DISPLAY`, `DISPLAY`, `FLATPAK_ID`, `IRONTEAMS_HOME`, `IRONTEAMS_DEMO` presence only) [bundle.rs:system_info].
+- Reads env vars via `compat` (`XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`, `IRONTEAMS_RENDERER`, `IRONTEAMS_LOG`, `IRONTEAMS_DRIFT`, `IRONTEAMS_REPORTS`, `IRONTEAMS_REPORTS_URL`, `IRONTEAMS_TEST_CRASH`, `LANG` values; `WAYLAND_DISPLAY`, `DISPLAY`, `FLATPAK_ID`, `IRONTEAMS_HOME`, `IRONTEAMS_DEMO` presence only) [bundle.rs:system_info].
 - Reads the local clock and user directories; compiles regexes once in a `LazyLock` [bundle.rs, redact.rs:RULES].
 - No network, no keyring; logs through `tracing` (see Logging).
 

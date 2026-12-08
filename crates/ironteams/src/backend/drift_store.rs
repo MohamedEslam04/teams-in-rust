@@ -109,7 +109,7 @@ pub fn save_now() {
 
 /// The folder name of an account label: its letters, digits, `.`, `_` and `-`, anything else
 /// `_`, never empty and never only dots.
-fn dir_name(label: &str) -> String {
+pub(crate) fn dir_name(label: &str) -> String {
     let name: String = label
         .chars()
         .take(64)

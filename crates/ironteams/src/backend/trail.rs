@@ -5,9 +5,111 @@
 //! Privacy: ids shortened, lengths and kinds only, never message text, names, file names,
 //! search words or links. Typing, scrolling and per-keystroke commands are left out; the busy
 //! ones among the grouped commands log at DEBUG.
+//!
+//! The crash trail (docs/designs/crash-reports.md): the top-level names ([`name`]) of the last
+//! [`TRAIL_LEN`] commands logged at INFO, never their payload, kept in memory for crash reports
+//! ([`recent`]). [`COMMANDS`] is the closed list of names a trail can hold; the Worker accepts
+//! no other (`api/crash/codes.json`).
 
 use super::{Cmd, call};
+use std::collections::VecDeque;
 use std::fmt::{self, Write};
+use std::sync::{Mutex, PoisonError, TryLockError};
+
+/// How many command names the crash trail keeps.
+pub(crate) const TRAIL_LEN: usize = 20;
+
+/// Every name a crash trail can hold: the commands [`describe`] can log at INFO, including those
+/// of optional features, sorted.
+pub(crate) const COMMANDS: &[&str] = &[
+    "Activity",
+    "AddFile",
+    "Apps",
+    "AttachFile",
+    "AttachImage",
+    "Calendar",
+    "Call",
+    "CallsPage",
+    "Channels",
+    "ClearAllCache",
+    "ClearMediaCache",
+    "Clip",
+    "ComposerApps",
+    "CopyLink",
+    "Delete",
+    "Dictation",
+    "DirectCall",
+    "DiscardSend",
+    "Drive",
+    "Edit",
+    "Engage",
+    "Find",
+    "ForwardBegin",
+    "ForwardSend",
+    "Gif",
+    "JumpNewest",
+    "Lists",
+    "MarkAllRead",
+    "MarkChatUnread",
+    "MarkUnread",
+    "McpAccess",
+    "Media",
+    "OpenThread",
+    "OpenUrl",
+    "PasteImage",
+    "People",
+    "Pin",
+    "QuickReply",
+    "Quit",
+    "React",
+    "Remind",
+    "Reply",
+    "RetrySend",
+    "SaveEdit",
+    "Scheduled",
+    "SelectChannel",
+    "SelectChat",
+    "Send",
+    "SendLoop",
+    "SetEnterSends",
+    "Settings",
+    "Speech",
+    "Teams",
+    "ToggleFavorite",
+    "ToggleSave",
+    "Undo",
+    "Viewer",
+    "Voice",
+];
+
+/// The last command names, oldest first.
+struct Ring(Mutex<VecDeque<&'static str>>);
+
+impl Ring {
+    const fn new() -> Ring {
+        Ring(Mutex::new(VecDeque::new()))
+    }
+
+    fn push(&self, name: &'static str) {
+        let mut names = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if names.len() >= TRAIL_LEN {
+            names.pop_front();
+        }
+        names.push_back(name);
+    }
+
+    /// The names, oldest first; empty when another thread holds the lock (the panic hook must
+    /// never wait).
+    fn recent(&self) -> Vec<&'static str> {
+        match self.0.try_lock() {
+            Ok(names) => names.iter().copied().collect(),
+            Err(TryLockError::Poisoned(p)) => p.into_inner().iter().copied().collect(),
+            Err(TryLockError::WouldBlock) => Vec::new(),
+        }
+    }
+}
+
+static TRAIL: Ring = Ring::new();
 
 /// Logs what the user did through `cmd`, if it is worth a line.
 pub(super) fn log(cmd: &Cmd) {
@@ -18,6 +120,117 @@ pub(super) fn log(cmd: &Cmd) {
         tracing::debug!(target: "ironteams::user", "user: {line}");
     } else {
         tracing::info!(target: "ironteams::user", "user: {line}");
+        remember(cmd, &TRAIL);
+    }
+}
+
+/// Adds the name of a command logged at INFO to the trail; a name outside [`COMMANDS`] is left
+/// out, so a trail never holds a name the Worker refuses.
+fn remember(cmd: &Cmd, ring: &Ring) {
+    let name = name(cmd);
+    if COMMANDS.binary_search(&name).is_ok() {
+        ring.push(name);
+    }
+}
+
+/// The names of the last commands logged at INFO, oldest first, at most [`TRAIL_LEN`]. Never
+/// blocks: empty while another thread adds one.
+pub(crate) fn recent() -> Vec<&'static str> {
+    TRAIL.recent()
+}
+
+/// The top-level name of a command, without its payload. No `_` arm: a new command needs a
+/// decision here and, if [`describe`] logs it at INFO, in [`COMMANDS`].
+pub(crate) fn name(cmd: &Cmd) -> &'static str {
+    match cmd {
+        Cmd::RetryLogin => "RetryLogin",
+        Cmd::SelectChat(..) => "SelectChat",
+        Cmd::SelectChannel(..) => "SelectChannel",
+        Cmd::ToggleTeam(..) => "ToggleTeam",
+        Cmd::ToggleFavorite(..) => "ToggleFavorite",
+        Cmd::SetFilter(..) => "SetFilter",
+        Cmd::Search(..) => "Search",
+        Cmd::Send(..) => "Send",
+        Cmd::QuickReply(..) => "QuickReply",
+        Cmd::TypingTick => "TypingTick",
+        Cmd::LoadOlder => "LoadOlder",
+        Cmd::LoadNewer => "LoadNewer",
+        Cmd::JumpNewest => "JumpNewest",
+        Cmd::RowsShown(..) => "RowsShown",
+        Cmd::React(..) => "React",
+        Cmd::Reply(..) => "Reply",
+        Cmd::CancelReply => "CancelReply",
+        Cmd::Edit(..) => "Edit",
+        Cmd::SaveEdit(..) => "SaveEdit",
+        Cmd::Delete(..) => "Delete",
+        Cmd::Undo(..) => "Undo",
+        Cmd::OpenUrl(..) => "OpenUrl",
+        Cmd::OpenLink(..) => "OpenLink",
+        Cmd::OpenThread(..) => "OpenThread",
+        Cmd::CloseThread => "CloseThread",
+        Cmd::AttachImage => "AttachImage",
+        Cmd::AttachFile => "AttachFile",
+        Cmd::CopyLink(..) => "CopyLink",
+        Cmd::ToggleSave(..) => "ToggleSave",
+        Cmd::SetImportant(..) => "SetImportant",
+        Cmd::SetUrgent(..) => "SetUrgent",
+        Cmd::Scheduled(..) => "Scheduled",
+        Cmd::Pin(..) => "Pin",
+        Cmd::MarkUnread(..) => "MarkUnread",
+        Cmd::ForwardBegin(..) => "ForwardBegin",
+        Cmd::ForwardSearch(..) => "ForwardSearch",
+        Cmd::ForwardToggle(..) => "ForwardToggle",
+        Cmd::ForwardSend(..) => "ForwardSend",
+        Cmd::ForwardCancel => "ForwardCancel",
+        Cmd::SelectBegin(..) => "SelectBegin",
+        Cmd::ToggleSelect(..) => "ToggleSelect",
+        Cmd::SelectCancel => "SelectCancel",
+        Cmd::AtBottom(..) => "AtBottom",
+        Cmd::RetrySend(..) => "RetrySend",
+        Cmd::DiscardSend(..) => "DiscardSend",
+        Cmd::MarkChatUnread(..) => "MarkChatUnread",
+        Cmd::MarkAllRead => "MarkAllRead",
+        Cmd::Calendar(..) => "Calendar",
+        Cmd::Activity(..) => "Activity",
+        Cmd::Find(..) => "Find",
+        Cmd::People(..) => "People",
+        Cmd::Teams(..) => "Teams",
+        Cmd::Settings(..) => "Settings",
+        Cmd::Drive(..) => "Drive",
+        Cmd::Viewer(..) => "Viewer",
+        Cmd::Engage(..) => "Engage",
+        Cmd::Gif(..) => "Gif",
+        Cmd::Lists(..) => "Lists",
+        Cmd::Channels(..) => "Channels",
+        Cmd::Media(..) => "Media",
+        Cmd::Apps(..) => "Apps",
+        Cmd::Remind(..) => "Remind",
+        Cmd::Voice(..) => "Voice",
+        Cmd::Speech(..) => "Speech",
+        Cmd::Dictation(..) => "Dictation",
+        Cmd::Clip(..) => "Clip",
+        Cmd::SendLoop(..) => "SendLoop",
+        Cmd::Call(..) => "Call",
+        Cmd::MeetingOptions(..) => "MeetingOptions",
+        Cmd::ComposerApps(..) => "ComposerApps",
+        Cmd::SetEnterSends(..) => "SetEnterSends",
+        Cmd::ClearMediaCache => "ClearMediaCache",
+        Cmd::ClearAllCache => "ClearAllCache",
+        Cmd::DraftEdited(..) => "DraftEdited",
+        Cmd::ComposeTo(..) => "ComposeTo",
+        Cmd::NoteEdited(..) => "NoteEdited",
+        Cmd::McpAccess(..) => "McpAccess",
+        Cmd::Quit(..) => "Quit",
+        Cmd::InFlight => "InFlight",
+        Cmd::EmojiUsed(..) => "EmojiUsed",
+        Cmd::SetSkinTone(..) => "SetSkinTone",
+        Cmd::PasteImage => "PasteImage",
+        Cmd::AddFile(..) => "AddFile",
+        Cmd::RemoveAttachment(..) => "RemoveAttachment",
+        #[cfg(feature = "calls")]
+        Cmd::DirectCall(..) => "DirectCall",
+        #[cfg(feature = "calls")]
+        Cmd::CallsPage(..) => "CallsPage",
     }
 }
 
@@ -219,6 +432,115 @@ mod tests {
     fn typing_is_not_an_action() {
         assert!(describe(&Cmd::DraftEdited("hi".into())).is_none());
         assert!(describe(&Cmd::TypingTick).is_none());
+    }
+
+    /// Commands [`describe`] logs at INFO.
+    fn loud() -> Vec<Cmd> {
+        let t = || "text".to_owned();
+        vec![
+            Cmd::SelectChat(t()),
+            Cmd::SelectChannel(t(), t()),
+            Cmd::Send(t(), t()),
+            Cmd::QuickReply(t(), t()),
+            Cmd::SendLoop(t()),
+            Cmd::SaveEdit(t()),
+            Cmd::React(t(), t()),
+            Cmd::ForwardBegin(None),
+            Cmd::ForwardSend(t()),
+            Cmd::OpenUrl(t()),
+            Cmd::AddFile("a.txt".into()),
+            Cmd::SetEnterSends(true),
+            Cmd::ToggleFavorite(t()),
+            Cmd::Reply(t()),
+            Cmd::Edit(t()),
+            Cmd::Delete(t()),
+            Cmd::Undo(1),
+            Cmd::OpenThread(t()),
+            Cmd::AttachImage,
+            Cmd::AttachFile,
+            Cmd::PasteImage,
+            Cmd::CopyLink(t()),
+            Cmd::ToggleSave(t()),
+            Cmd::Pin(t()),
+            Cmd::MarkUnread(t()),
+            Cmd::MarkChatUnread(t()),
+            Cmd::MarkAllRead,
+            Cmd::RetrySend(t()),
+            Cmd::DiscardSend(t()),
+            Cmd::JumpNewest,
+            Cmd::ClearMediaCache,
+            Cmd::ClearAllCache,
+            Cmd::Calendar(crate::backend::CalCmd::Peek(t())),
+        ]
+    }
+
+    /// Commands [`describe`] leaves out or logs at DEBUG.
+    fn not_loud() -> Vec<Cmd> {
+        vec![
+            Cmd::DraftEdited("secret".into()),
+            Cmd::TypingTick,
+            Cmd::Search("words".into()),
+            Cmd::SetFilter("words".into()),
+            Cmd::ToggleTeam(0),
+            Cmd::EmojiUsed("smile".into()),
+            Cmd::LoadOlder,
+            Cmd::Find(crate::backend::FindCmd::Search("words".into())),
+        ]
+    }
+
+    #[test]
+    fn the_command_list_is_sorted_and_has_no_duplicates() {
+        assert!(COMMANDS.windows(2).all(|w| w[0] < w[1]), "{COMMANDS:?}");
+        assert!(COMMANDS.len() <= 100);
+        for n in COMMANDS {
+            assert!(n.chars().all(|c| c.is_ascii_alphanumeric()), "{n}");
+        }
+    }
+
+    #[test]
+    fn every_command_logged_at_info_is_in_the_list_and_enters_the_trail() {
+        let ring = Ring::new();
+        for cmd in loud() {
+            let (quiet, _) = describe(&cmd).unwrap();
+            assert!(!quiet, "{}", name(&cmd));
+            assert!(COMMANDS.contains(&name(&cmd)), "{}", name(&cmd));
+            remember(&cmd, &ring);
+        }
+        let want: Vec<&str> = loud()
+            .iter()
+            .map(name)
+            .skip(loud().len() - TRAIL_LEN)
+            .collect();
+        assert_eq!(ring.recent(), want, "the newest names only, oldest first");
+    }
+
+    #[test]
+    fn typing_searching_and_debug_commands_never_enter_the_trail() {
+        for cmd in not_loud() {
+            assert!(
+                describe(&cmd).is_none_or(|(quiet, _)| quiet),
+                "{}",
+                name(&cmd)
+            );
+        }
+    }
+
+    #[test]
+    fn the_trail_holds_names_only() {
+        let ring = Ring::new();
+        remember(&Cmd::Send("secret words".into(), "subject".into()), &ring);
+        remember(&Cmd::SelectChat("19:abcdef@thread.v2".into()), &ring);
+        assert_eq!(ring.recent(), ["Send", "SelectChat"]);
+    }
+
+    #[test]
+    fn a_busy_trail_reads_as_empty_instead_of_waiting() {
+        let ring = Ring::new();
+        ring.push("Send");
+        let held = ring.0.lock().unwrap();
+        assert!(ring.recent().is_empty());
+        drop(held);
+        assert_eq!(ring.recent(), ["Send"]);
     }
 
     #[test]
