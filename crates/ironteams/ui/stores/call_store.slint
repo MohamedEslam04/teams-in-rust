@@ -81,6 +81,24 @@ export struct CallCaption {
     text: string,
 }
 
+// A screen the Share picker lists itself (Windows): `id` goes back in the `share` command.
+export struct ShareScreenRow {
+    id: string,
+    // 1, 2, ... left to right ("Screen 1").
+    number: int,
+    // "1920 × 1080".
+    size: string,
+    // The main screen.
+    main: bool,
+}
+
+// A window the Share picker lists itself (Windows): its title and its app's name.
+export struct ShareWindowRow {
+    id: string,
+    title: string,
+    app: string,
+}
+
 // Someone the people search found (the invite box, the transfer dialog).
 export struct CallFound {
     id: string,
@@ -106,6 +124,13 @@ export global CallStore {
     // The Share picker's "Optimize for motion and video": kept for the window's life, and used by
     // the Share button, the picker's rows and the Ctrl+Shift+E chord.
     in-out property <bool> share-motion;
+    // This system lists the screens and windows itself (Windows): the Share picker shows them,
+    // asked for again (`list-share-sources`) each time it opens, and shares exactly the one
+    // chosen. Elsewhere it offers Screen or Window and the desktop's own dialog lists them.
+    in property <bool> share-lists;
+    in property <[ShareScreenRow]> share-screens;
+    in property <[ShareWindowRow]> share-windows;
+    callback list-share-sources();
     // "Include computer sound" is on (sent while sharing); it can be captured here (Linux);
     // the row is absent where it cannot.
     in property <bool> computer-sound;

@@ -314,6 +314,7 @@ component InCall inherits Rectangle {
         x: root.width - self.width - 12px;
         y: 64px;
         z: 30;
+        avail-height: root.height - 64px - 12px;
     }
     // The Share chevron's dropdown (Give control).
     if CallStore.menu == "share": ShareMenu {

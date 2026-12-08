@@ -8,6 +8,10 @@ pub enum ShareSource {
     Any,
     Screen,
     Window,
+    /// One screen of the list the app shows itself (Windows), by its id.
+    ThisScreen(u64),
+    /// One window of the list the app shows itself (Windows), by its id.
+    ThisWindow(u64),
 }
 
 /// What to share and how.
@@ -19,8 +23,9 @@ pub struct ShareOptions {
 }
 
 impl ShareOptions {
-    /// Reads the `share` command's argument: `screen`, `window` or `any`, and `motion`, in any
-    /// order. Empty is the default (any source, sharp). `None` for a word it does not know.
+    /// Reads the `share` command's argument: `screen`, `window`, `any`, `screen:<id>` or
+    /// `window:<id>` (a row of the app's own list), and `motion`, in any order. Empty is the
+    /// default (any source, sharp). `None` for a word it does not know.
     pub fn parse(arg: &str) -> Option<ShareOptions> {
         let mut options = ShareOptions::default();
         for word in arg.split_whitespace() {
@@ -29,7 +34,15 @@ impl ShareOptions {
                 "screen" => options.source = ShareSource::Screen,
                 "window" => options.source = ShareSource::Window,
                 "motion" => options.motion = true,
-                _ => return None,
+                _ => {
+                    let (kind, id) = word.split_once(':')?;
+                    let id = id.parse().ok()?;
+                    options.source = match kind {
+                        "screen" => ShareSource::ThisScreen(id),
+                        "window" => ShareSource::ThisWindow(id),
+                        _ => return None,
+                    };
+                }
             }
         }
         Some(options)
@@ -38,14 +51,16 @@ impl ShareOptions {
     /// The options as `parse` reads them, for a log or a test script.
     pub fn words(self) -> String {
         let source = match self.source {
-            ShareSource::Any => "any",
-            ShareSource::Screen => "screen",
-            ShareSource::Window => "window",
+            ShareSource::Any => "any".to_owned(),
+            ShareSource::Screen => "screen".to_owned(),
+            ShareSource::Window => "window".to_owned(),
+            ShareSource::ThisScreen(id) => format!("screen:{id}"),
+            ShareSource::ThisWindow(id) => format!("window:{id}"),
         };
         if self.motion {
             format!("{source} motion")
         } else {
-            source.into()
+            source
         }
     }
 }
@@ -81,6 +96,24 @@ mod tests {
     }
 
     #[test]
+    fn a_row_of_the_app_s_own_list_is_named_by_its_id() {
+        assert_eq!(
+            ShareOptions::parse("window:131330 motion"),
+            Some(ShareOptions {
+                source: ShareSource::ThisWindow(131_330),
+                motion: true
+            })
+        );
+        assert_eq!(
+            ShareOptions::parse("screen:65537").map(|o| o.source),
+            Some(ShareSource::ThisScreen(65_537))
+        );
+        for bad in ["screen:", "window:x", "tab:3", "screen:-1", ":5"] {
+            assert_eq!(ShareOptions::parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
     fn the_words_read_back_the_same() {
         for arg in [
             "any",
@@ -89,6 +122,8 @@ mod tests {
             "any motion",
             "screen motion",
             "window motion",
+            "screen:65537",
+            "window:131330 motion",
         ] {
             assert_eq!(ShareOptions::parse(arg).unwrap().words(), arg);
         }

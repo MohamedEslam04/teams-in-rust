@@ -58,6 +58,10 @@ impl Call {
                     self.tell_share(false, sink).await;
                 }
             }
+            ShareMsg::Notice(n) => match share::notice_news(n) {
+                share::NoticeNews::Hidden(on) => sink.send(Event::ShareHidden(on)),
+                share::NoticeNews::Note(text) => sink.send(Event::Notice(text.into())),
+            },
             ShareMsg::GrantTimeout(correlation) => {
                 if share::grant_timed_out(&mut self.share, &correlation) && self.share.sharing() {
                     tracing::warn!(

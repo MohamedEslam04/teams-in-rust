@@ -14,6 +14,8 @@ use crate::{
     AppWindow, CallAbsent, CallCaption, CallFound, CallPerson, CallReaction, CallStore,
     SettingsStore, VideoFxStore,
 };
+#[cfg(feature = "calls")]
+use crate::{ShareScreenRow, ShareWindowRow};
 use slint::{ComponentHandle, Image, SharedString};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -566,9 +568,50 @@ pub fn wire(window: &AppWindow) {
     #[cfg(feature = "calls")]
     s.set_camera_available(crate::backend::call::camera::wanted());
     #[cfg(feature = "calls")]
+    {
+        s.set_share_lists(calling::video::screencast::LISTS_SOURCES);
+        let weak = window.as_weak();
+        s.on_list_share_sources(move || {
+            if let (Some(w), Some(found)) = (weak.upgrade(), calling::video::screencast::sources())
+            {
+                let (screens, windows) = share_rows(&found);
+                let s = w.global::<CallStore>();
+                s.set_share_screens(model(screens));
+                s.set_share_windows(model(windows));
+            }
+        });
+    }
+    #[cfg(feature = "calls")]
     s.set_slot_videos(GALLERY.with(|g| slint::ModelRc::from(g.clone())));
     s.set_reactions(REACTIONS_MODEL.with(|m| slint::ModelRc::from(m.clone())));
     start_watch(window);
+}
+
+/// The Share picker's rows for the screens and windows this system lists itself (Windows).
+#[cfg(feature = "calls")]
+fn share_rows(
+    found: &calling::video::screencast::Sources,
+) -> (Vec<ShareScreenRow>, Vec<ShareWindowRow>) {
+    let screens = found
+        .screens
+        .iter()
+        .map(|s| ShareScreenRow {
+            id: s.id.to_string().into(),
+            number: i32::try_from(s.number).unwrap_or(i32::MAX),
+            size: format!("{} × {}", s.size.0, s.size.1).into(),
+            main: s.main,
+        })
+        .collect();
+    let windows = found
+        .windows
+        .iter()
+        .map(|w| ShareWindowRow {
+            id: w.id.to_string().into(),
+            title: w.title.as_str().into(),
+            app: w.app.as_str().into(),
+        })
+        .collect();
+    (screens, windows)
 }
 
 /// How often the open menus are looked at ([`watch`]).
@@ -1049,5 +1092,31 @@ mod tests {
         let (mini, more) = mini_people(&[p("Me", true, false, 0), p("Cy", false, true, 0)]);
         assert_eq!(names(&mini), ["Me"]);
         assert_eq!(more, 0);
+    }
+
+    #[cfg(feature = "calls")]
+    #[test]
+    fn the_share_picker_rows_name_each_screen_and_window_by_id() {
+        use calling::video::screencast::{ScreenSource, Sources, WindowSource};
+        let (screens, windows) = share_rows(&Sources {
+            screens: vec![ScreenSource {
+                id: 65537,
+                number: 1,
+                size: (2560, 1440),
+                main: true,
+            }],
+            windows: vec![WindowSource {
+                id: 131330,
+                title: "Report - Word".into(),
+                app: "WINWORD".into(),
+            }],
+        });
+        assert_eq!(screens[0].id, "65537");
+        assert_eq!(screens[0].number, 1);
+        assert_eq!(screens[0].size, "2560 × 1440");
+        assert!(screens[0].main);
+        assert_eq!(windows[0].id, "131330");
+        assert_eq!(windows[0].title, "Report - Word");
+        assert_eq!(windows[0].app, "WINWORD");
     }
 }

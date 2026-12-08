@@ -398,6 +398,9 @@ fn share_asks_the_engine_and_follows_what_it_reports() {
     click(&c.button("Share"));
     // The Share picker opens first (Screen or Window); the desktop's own dialog comes after.
     assert_eq!(cs(&c.h.app).get_menu(), "share-picker");
+    // Where the picker lists screens and windows itself (Windows), those rows replace Screen and
+    // Window: see the test below. Here the rows of the other systems.
+    cs(&c.h.app).set_share_lists(false);
     assert!(c.shows("Optimize for motion and video"));
     assert_eq!(
         c.shows("Include computer sound"),
@@ -458,6 +461,7 @@ fn the_share_picker_sends_the_window_and_the_motion_choice_and_remembers_it() {
         sharing: false,
     });
     click(&c.button("Share"));
+    cs(&c.h.app).set_share_lists(false);
     assert!(!cs(&c.h.app).get_share_motion());
     click(&c.button("Optimize for motion and video"));
     assert!(cs(&c.h.app).get_share_motion());
@@ -471,6 +475,57 @@ fn the_share_picker_sends_the_window_and_the_motion_choice_and_remembers_it() {
     // The chord starts with the remembered motion choice and no source chosen.
     call_chord(&c, &[Key::Control, Key::Shift], "e");
     assert_eq!(c.fake.calls().last().unwrap(), "share on any motion");
+}
+
+/// Windows: the picker lists every screen and window itself, and a row shares exactly that one,
+/// with the motion choice.
+#[test]
+fn the_share_picker_lists_screens_and_windows_and_shares_the_one_chosen() {
+    let c = CallHarness::new();
+    c.connected();
+    c.fake.emit(Event::Share {
+        available: true,
+        sharing: false,
+    });
+    let s = cs(&c.h.app);
+    s.set_share_lists(true);
+    // What the system found; on Windows the real list was filled as the picker opened.
+    let found = || {
+        s.set_share_screens(slint::ModelRc::new(slint::VecModel::from(vec![
+            crate::ShareScreenRow {
+                id: "11".into(),
+                number: 1,
+                size: "1920 × 1080".into(),
+                main: true,
+            },
+            crate::ShareScreenRow {
+                id: "12".into(),
+                number: 2,
+                size: "2560 × 1440".into(),
+                main: false,
+            },
+        ])));
+        s.set_share_windows(slint::ModelRc::new(slint::VecModel::from(vec![
+            crate::ShareWindowRow {
+                id: "77".into(),
+                title: "Budget.xlsx - Excel".into(),
+                app: "EXCEL".into(),
+            },
+        ])));
+    };
+    click(&c.button("Share"));
+    assert_eq!(s.get_menu(), "share-picker");
+    found();
+    assert!(!c.shows("Window"), "no generic rows");
+    assert!(c.shows("Windows"));
+    click(&c.button("Screen 2"));
+    assert_eq!(c.fake.calls().last().unwrap(), "share on screen:12");
+    assert_eq!(s.get_menu(), "", "choosing closes the picker");
+    click(&c.button("Share"));
+    found();
+    click(&c.button("Optimize for motion and video"));
+    click(&c.button("Budget.xlsx - Excel"));
+    assert_eq!(c.fake.calls().last().unwrap(), "share on window:77 motion");
 }
 
 #[test]
