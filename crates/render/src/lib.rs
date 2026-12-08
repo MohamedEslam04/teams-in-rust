@@ -174,6 +174,9 @@ pub fn plain_text(rt: &RichText) -> String {
     let mut lines: Vec<String> = Vec::with_capacity(rt.blocks.len());
     for block in &rt.blocks {
         match block {
+            // A blank line between paragraphs is for the bubble: a preview or notification gains
+            // no empty line from it.
+            Block::Paragraph { spans, .. } if spans.is_empty() => {}
             Block::Paragraph { spans, .. } => lines.push(spans_text(spans)),
             Block::Quote { preview, .. } => {
                 lines.push(format!("> {}", preview.replace('\n', " ")));

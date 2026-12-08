@@ -209,6 +209,22 @@ fn whatever_is_typed_is_sent_drawn_and_edited_as_typed() {
 }
 
 #[test]
+fn a_blank_line_between_paragraphs_is_drawn_as_an_empty_line() {
+    let blank = "\u{a0}";
+    for html in [
+        "<p>a</p><p>&nbsp;</p><p>b</p><p>&nbsp;</p><p>&nbsp;</p><p>c</p>",
+        "<p>a</p><p>&nbsp;</p><p>b</p><p>&nbsp;</p><p>&nbsp;</p><p><u>c</u></p>",
+    ] {
+        let drawn = shown_body(&bubble(html));
+        assert_eq!(
+            drawn,
+            format!("a\n{blank}\nb\n{blank}\n{blank}\nc"),
+            "{html}"
+        );
+    }
+}
+
+#[test]
 fn a_quote_that_opens_a_message_is_its_card() {
     let html = render::markdown_to_composer_html("> quoted first\nanswer");
     let r = bubble(&html);
