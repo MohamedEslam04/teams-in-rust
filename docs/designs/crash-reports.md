@@ -19,7 +19,7 @@
 | 4 | Per-account exclusion and policy files | Only `IRONTEAMS_REPORTS=off`, per machine or session, which also stops API drift reports | D4 |
 | 5 | Panic key by file in one place, by function in another | `crash:panic:<file>` everywhere, with risk rows | D5 |
 | 6 | New `Crashes` Durable Object class and a copied sender | Second instance of a parameterised `Issues`; shared sender transport | D6 |
-| 7 | `site` checked by a regular expression | `site` in a closed list in `api/crash/codes.json`, or `<dependency>` | T1 |
+| 7 | `site` checked by a regular expression | `site` in a closed list generated from git history when the Worker is deployed, or `<dependency>` | T1 |
 | 8 | `fatal` from `launch.json` | A clean-exit marker written just before `logging::log_exit` | T5 |
 | 9 | Panics inside `drift::guarded` skipped | Every panic reported with `fatal`; a non-fatal panic never opens an issue by itself | T28 |
 | 10 | No wire contract, start-up order, send pipeline or risks | Added | T2 to T4, T8, T13 |
@@ -217,7 +217,8 @@ All required: `v` (`1`), `install` (32 lowercase hex), `app_version` (semver), `
 
 *   **Presence.** `site`, `line`, `fatal` are required for `panic` and absent for `freeze`; `side`, `bucket` are required for `freeze` and absent for `panic`. Never `null`, never `""`. `line` is an integer from 1 to 999999. `bucket` is `20-60s`, `1-5m`, `over-5m`, `killed` or `unknown`.
 *   **`account_kind`.** `guest` when the account works in an organisation that is not its home (the existing account-tag rule), else `personal` for a Microsoft consumer account, else `work`.
-*   **`api/crash/codes.json`.** `{"v": 1, "sites": [...], "commands": [...]}`, arrays sorted, two-space indent, final newline. `sites` holds every `crates/<crate>/src/**/*.rs` path and is append-only: a deleted file keeps its entry, so older installs are not refused. `<dependency>` is accepted without being listed.
+*   **`api/crash/codes.json`.** `{"v": 1, "commands": [...]}`, array sorted, two-space indent, final newline. Committed and checked by the contract test.
+*   **Site list (not committed).** At deploy and test time, `scripts/crash-sites.sh` writes `worker/src/generated/sites.json` (gitignored): every `crates/<crate>/src/**/*.rs` path that has ever existed in git history (`git log --all --name-only --diff-filter=A`, sorted, unique). The list only grows, so a deleted or renamed file keeps its entry and older installs are not refused, and a PR that adds a `.rs` file needs no extra commit. `<dependency>` is accepted without being listed. Worker unit tests use a small fixture list instead.
 *   **Fixtures.** `api/crash/fixtures/valid/{panic,panic_dependency,freeze}.json`, and `api/crash/fixtures/invalid/<rule>.json` for each rule: `extra_field`, `missing_field`, `bad_type`, `bad_v`, `bad_install`, `bad_version`, `bad_enum`, `field_of_other_kind`, `bad_site`, `bad_line`, `bad_trail`. `too_large`, `content_type` and `not_json` are tested in the Worker without fixtures, as for drift.
 
 Answers of `POST /v1/crash` (body at most 4 KiB, `application/json`):
@@ -329,7 +330,7 @@ Answers of `POST /v1/crash` (body at most 4 KiB, `application/json`):
 | Personal data in a field | Permanent public leak | No free-text field; Rust types and Worker checks share the contract and fixtures; Reports sent shows each report | 1, 2 |
 | Trail plus install id as a behavioural fingerprint (the drift design's argument) | One user's actions tracked | Coarse top-level names of logged commands only; the Worker keeps trail counts per key, not per install; public top 3 only after 3 installs; visible in Reports sent; OQ2 | 1, 2 |
 | A panic inside the panic hook | Process abort | No `unwrap`, blocking lock or tracing in the sink; tested with a busy trail and an unwritable folder | 2 |
-| A new `.rs` file missing from `codes.json` | CI fails; with a stale Worker, `bad_site` | The contract test names the paths and the CI artifact has the new file; append-only list | 2 |
+| A new `.rs` file not yet in the Worker's site list | Reports from a build with that file get `bad_site` until the Worker is redeployed | `worker.yml` runs on any change under `crates/*/src/**` and regenerates the list from git history at every deploy to `dev`; a release is always cut from `dev` after that deploy | 1 |
 | Downgrade to a version without the fields, then upgrade | `crash_reports` reads on again | `crash_notice` is lost too, so nothing is sent until the notice is shown again | 2 |
 | Pending files pile up (notice never shown, Worker stopped) | Disk use, stale reports | 5 panic files per run, deleted after 7 days | 2 |
 | A run killed after a caught panic | `fatal: true` for a non-fatal panic | Accepted; it only affects whether that report may open the first issue | 2 |
@@ -380,7 +381,7 @@ Three PRs, merged in order, each buildable alone. No local builds: CI verifies e
 #### 2. `worker/src/crash/validate.ts`, `worker/src/crash/body.ts` (Create), `worker/src/validate.ts` (Modify)
 
 *   **Type / Scope**: Validation and issue text.
-*   **Proposed Changes**: `validateCrash` and a `CrashRule` union whose names are the fixture names, with sites and commands from `api/crash/codes.json`; `validate.ts` exports `INSTALL_RE` and `VERSION_RE`. `crashKey`, `crashTitle`, `crashMarker` and `crashBody` as in the Technical Plan, including the Report a problem sentence.
+*   **Proposed Changes**: `validateCrash` and a `CrashRule` union whose names are the fixture names, with commands from `api/crash/codes.json` and sites from `worker/src/generated/sites.json`; `validate.ts` exports `INSTALL_RE` and `VERSION_RE`. `crashKey`, `crashTitle`, `crashMarker` and `crashBody` as in the Technical Plan, including the Report a problem sentence.
 
 #### 3. `worker/src/issues.ts` (Modify)
 
@@ -395,7 +396,7 @@ Three PRs, merged in order, each buildable alone. No local builds: CI verifies e
 #### 5. `worker/src/env.ts`, `worker/wrangler.toml`, `worker/tsconfig.json`, `.github/workflows/worker.yml`, `worker/README.md` (Modify)
 
 *   **Type / Scope**: Configuration, CI, docs.
-*   **Proposed Changes**: Vars `ACCEPT_CRASHES = "true"`, `MIN_CRASH_VERSION = "0.0.0-0"`, `NEW_CRASH_ISSUES_PER_DAY = "10"`; no new class or migration. `[env.staging]` with its own name, Durable Object binding, rate limits and `REPO` = the test repository (OQ3). `tsconfig.json` includes `../api/crash/codes.json`. `api/crash/**` in both `paths` lists of `worker.yml`. README: the route and answers, kill switches, labels, `fixed-in-X`, `wrangler deploy --env staging`, `wrangler tail` on release day.
+*   **Proposed Changes**: Vars `ACCEPT_CRASHES = "true"`, `MIN_CRASH_VERSION = "0.0.0-0"`, `NEW_CRASH_ISSUES_PER_DAY = "10"`; no new class or migration. `[env.staging]` with its own name, Durable Object binding, rate limits and `REPO` = the test repository (OQ3). `tsconfig.json` includes `../api/crash/codes.json`. `api/crash/**` and `crates/*/src/**` in both `paths` lists of `worker.yml`; its checkout uses `fetch-depth: 0` and runs `scripts/crash-sites.sh` before `tsc`, `vitest` and `wrangler deploy`; `worker/src/generated/` in `.gitignore`. New file `scripts/crash-sites.sh` (Create). README: the route and answers, kill switches, labels, `fixed-in-X`, `wrangler deploy --env staging`, `wrangler tail` on release day.
 
 #### 6. `api/crash/codes.json`, `api/crash/fixtures/**` (Create), `api/README.md` (Modify)
 
@@ -422,7 +423,7 @@ Three PRs, merged in order, each buildable alone. No local builds: CI verifies e
 #### 10. `crates/ironteams/src/backend/reports/crash/contract_tests.rs` (Create)
 
 *   **Type / Scope**: Rust test.
-*   **Proposed Changes**: Writes `codes.json` (sites from `crates/*/src/**/*.rs` merged with the committed list; commands from `trail::COMMANDS`) and the fixtures to `<target>/api-regen/crash/`, and fails when the committed files differ, as `reports/contract_tests.rs` does.
+*   **Proposed Changes**: Writes `codes.json` (commands from `trail::COMMANDS`) and the fixtures to `<target>/api-regen/crash/`, and fails when the committed files differ, as `reports/contract_tests.rs` does. Sites are not part of the committed contract (see `scripts/crash-sites.sh`, PR 1).
 
 #### 11. `crates/ironteams/src/backend/reports/sender.rs`, `sent_log.rs`, `mod.rs` (Modify)
 
