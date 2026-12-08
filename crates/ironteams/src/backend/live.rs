@@ -402,6 +402,7 @@ mod tests {
             importance: Default::default(),
             announcement: None,
             language_stamp: None,
+            acknowledged_by: Vec::new(),
             links: Vec::new(),
         }
     }

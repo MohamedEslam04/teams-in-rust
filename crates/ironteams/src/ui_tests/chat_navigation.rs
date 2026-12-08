@@ -762,6 +762,7 @@ fn live_note(id: &str, from: &str, ms: i64) -> teams_proto::model::Message {
         importance: Default::default(),
         announcement: None,
         language_stamp: None,
+        acknowledged_by: Vec::new(),
         links: vec![],
     }
 }

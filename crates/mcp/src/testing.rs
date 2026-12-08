@@ -289,6 +289,7 @@ pub fn msg(conv: &str, sender: &str, text: &str, at: i64) -> Message {
         importance: Default::default(),
         announcement: None,
         language_stamp: None,
+        acknowledged_by: Vec::new(),
         links: vec![],
     }
 }
