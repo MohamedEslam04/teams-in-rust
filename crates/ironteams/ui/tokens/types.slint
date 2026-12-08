@@ -204,6 +204,7 @@ export struct Msg {
     card: [CardRow],       // an Adaptive Card drawn like Teams does (empty: show the text body)
     headline: string,      // headline of an announcement post
     importance: string,    // "" | "high" | "urgent": a red IMPORTANT! or URGENT! label
+    acked-by: string,      // my urgent message: who acknowledged it ("" for none)
     grid-w: length,        // size of the image grid
     grid-h: length,
     translate: string,     // "" | "can" (menu only) | "offer" (link too) | "busy" | "shown" | "failed"

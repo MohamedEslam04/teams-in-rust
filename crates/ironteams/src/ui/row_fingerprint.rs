@@ -383,6 +383,7 @@ pub(crate) fn of(m: &MsgData) -> u64 {
         card,
         headline,
         importance,
+        acked_by,
         grid_w,
         grid_h,
         translate,
@@ -446,7 +447,7 @@ pub(crate) fn of(m: &MsgData) -> u64 {
         importance,
     )
         .hash(h);
-    (translate, translate_from, pinned, urls, joins).hash(h);
+    (translate, translate_from, pinned, urls, joins, acked_by).hash(h);
     float(h, *grid_w);
     float(h, *grid_h);
     pixels(h, avatar);
@@ -533,6 +534,7 @@ pub(crate) fn sample_row(id: &str, text: &str) -> MsgData {
         card: vec![],
         headline: String::new(),
         importance: String::new(),
+        acked_by: String::new(),
         grid_w: 0.0,
         grid_h: 0.0,
         translate: "",

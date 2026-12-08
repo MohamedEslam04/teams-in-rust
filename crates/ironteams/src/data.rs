@@ -335,6 +335,8 @@ pub struct MsgData {
     pub headline: String,
     /// `""`, `"high"` or `"urgent"`: the red label above the text.
     pub importance: String,
+    /// My urgent message: the names of who acknowledged it (`""` for none).
+    pub acked_by: String,
     /// Size of the image grid.
     pub grid_w: f32,
     pub grid_h: f32,

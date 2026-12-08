@@ -3104,6 +3104,10 @@ msgstr "{} ردود"
 msgid "Seen by {}"
 msgstr "شوهدت بواسطة {}"
 
+# Under my urgent message: who acknowledged it.
+msgid "Acknowledged by {}"
+msgstr "أكّد الاستلام: {}"
+
 msgid "Seen"
 msgstr "تمت المشاهدة"
 

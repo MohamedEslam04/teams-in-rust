@@ -1609,6 +1609,11 @@ impl Engine {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_string(),
+                acked_by: if mine {
+                    self.acked_names(props)
+                } else {
+                    String::new()
+                },
                 grid_w,
                 grid_h,
                 translate: tr.state,

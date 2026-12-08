@@ -40,6 +40,7 @@ pub(super) fn kind_from(k: ConversationKind) -> Option<ConvKind> {
 fn props_json(m: &Message) -> String {
     json!({
         "r": m.reactions.iter().map(|r| json!({"key": r.key, "users": r.users})).collect::<Vec<_>>(),
+        "k": m.acknowledged_by,
         "f": m.files.iter().map(|f| json!({"name": f.name, "url": f.url, "type": f.file_type})).collect::<Vec<_>>(),
         "s": m.subject,
         "m": super::mentions::store_value(&m.mentions),

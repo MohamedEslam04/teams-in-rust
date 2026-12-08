@@ -481,6 +481,33 @@ impl Engine {
 
     // ---- reaction tooltip --------------------------------------------------
 
+    /// Who acknowledged my urgent message, by name: the stored `k` list, or the `acks` entry that
+    /// messages stored before it was split from the reactions still carry in `r`. `""` for none.
+    pub(super) fn acked_names(self: &Arc<Self>, props: &Value) -> String {
+        let users = props
+            .get("k")
+            .and_then(Value::as_array)
+            .filter(|a| !a.is_empty())
+            .or_else(|| {
+                props
+                    .get("r")?
+                    .as_array()?
+                    .iter()
+                    .find(|x| x.get("key").and_then(Value::as_str) == Some("acks"))?
+                    .get("users")?
+                    .as_array()
+            });
+        users
+            .map(|u| {
+                self.reactor_people(u)
+                    .iter()
+                    .map(|p| p.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default()
+    }
+
     /// The people who reacted, for the chip's hover card: name, initials, colour and photo. Names
     /// not cached yet are fetched in the background and the messages re-render when they arrive.
     pub(super) fn reactor_people(self: &Arc<Self>, users: &[Value]) -> Vec<ReactorData> {

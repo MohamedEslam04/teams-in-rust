@@ -946,6 +946,15 @@ export component MessageRow inherits TouchArea {
                 }
             }
 
+            // My urgent message: who acknowledged it, like Teams' "Acknowledged by" line.
+            if root.m.mine && root.m.acked-by != "": Text {
+                text: @tr("Acknowledged by {}", root.m.acked-by);
+                color: Theme.fg-subtle;
+                font-size: 11px * Theme.font-scale;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+
             // An older message of mine that someone read (the full line above stays on the newest
             // one): just an eye and how many read it, at the right. It opens the same "Seen by" list.
             if !root.m.receipt-side && root.m.receipt-compact && root.m.reader-list.length > 0: Rectangle {

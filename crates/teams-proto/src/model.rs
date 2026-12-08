@@ -54,6 +54,8 @@ pub struct Message {
     pub language_stamp: Option<String>,
     /// The link preview cards the sender attached (`properties.links`), see [`crate::urlpreview`].
     pub links: Vec<crate::urlpreview::LinkPreview>,
+    /// Who acknowledged this urgent message (the `acks` mark of `emotions`), MRIs.
+    pub acknowledged_by: Vec<String>,
 }
 
 impl Message {
@@ -104,6 +106,21 @@ pub fn split_thread(conv: &str) -> (String, Option<String>) {
 /// Same list as rusty-teams `chatsvc/src/emotions.rs`.
 pub fn is_mark_key(key: &str) -> bool {
     matches!(key, "follow" | "star" | "acks")
+}
+
+/// Who acknowledged an urgent message: the users of the `acks` mark in `properties.emotions`.
+pub fn parse_acks(props: Option<&Value>) -> Vec<String> {
+    json_or_string(props.and_then(|p| p.get("emotions")))
+        .and_then(|v| {
+            v.as_array()?
+                .iter()
+                .find(|e| str_field(e, "key") == Some("acks"))
+                .and_then(|e| e.get("users")?.as_array().cloned())
+        })
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|x| str_field(x, "mri").map(str::to_owned))
+        .collect()
 }
 
 /// Parses `properties.emotions`: the reactions only, not the marks of [`is_mark_key`].
@@ -283,6 +300,7 @@ pub fn message_from_json(v: &Value, fallback_conversation: &str) -> Option<Messa
         content: message_content(v, props),
         client_message_id: str_field(v, "clientmessageid").map(str::to_owned),
         reactions: parse_reactions(props),
+        acknowledged_by: parse_acks(props),
         files: parse_files(props),
         subject: props
             .and_then(|p| str_field(p, "subject"))
@@ -864,5 +882,8 @@ mod tests {
         assert_eq!(keys, ["like"]);
         assert!(is_mark_key("acks") && is_mark_key("follow") && is_mark_key("star"));
         assert!(!is_mark_key("like"));
+        assert_eq!(parse_acks(Some(&props)), ["8:orgid:b"]);
+        assert!(parse_acks(Some(&json!({"emotions": []}))).is_empty());
+        assert!(parse_acks(None).is_empty());
     }
 }
