@@ -2,6 +2,8 @@
 // with an optional action link and a close button. Centred in `area-width`. `browser-help` swaps
 // the text and the link for the "no browser found" notice with its two buttons; `crash-notice`
 // for the crash reports notice (src/ui/crash_notice.rs) with "Turn off" and "Privacy settings".
+// A saved file's notice (`banner-action` "Open", `banner` the file name) is green and says
+// "Saved <name>" with its Open button and a Show in folder one.
 import { IconButton } from "../atoms/widgets.slint";
 import { Theme } from "../tokens/theme.slint";
 import { Motion } from "../tokens/motion.slint";
@@ -10,6 +12,7 @@ export component NoticeBanner inherits Rectangle {
     in property <string> banner;
     in property <string> banner-action;
     callback banner-action-clicked;
+    callback show-folder-clicked;
     in property <bool> browser-help;
     callback choose-browser;
     callback get-browser;
@@ -19,6 +22,7 @@ export component NoticeBanner inherits Rectangle {
     in property <bool> banner-info;
     callback dismiss-banner;
     in property <length> area-width;
+    property <bool> saved: root.banner-action == "Open";
     // The action is at least 100px wide, wider for a longer label ("Download ffmpeg (about 41 MB)").
     property <length> action-width: max(100px, action-measure.preferred-width + 16px);
     // The notices with an Undo button, and the voicemail and OneDrive ones, are English words from the engine; these show their translation.
@@ -29,11 +33,13 @@ export component NoticeBanner inherits Rectangle {
         : root.banner == "Couldn't find the person who left this voicemail." ? @tr("Couldn't find the person who left this voicemail.")
         : root.banner == "This needs a connection to OneDrive or SharePoint" ? @tr("This needs a connection to OneDrive or SharePoint")
         : root.banner;
+    property <length> folder-width: max(100px, folder-measure.preferred-width + 16px);
     property <string> shown-banner: root.crash-notice ? @tr("IronTeams now sends short crash reports. They hold no message text, no names and no account identifiers, and name only the kind of account.")
-        : root.browser-help ? @tr("Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer.") : root.shown-text;
-    property <string> shown-action: root.banner-action == "Undo" ? @tr("Undo") : root.banner-action;
+        : root.browser-help ? @tr("Teams apps open in Chrome, Edge or another Chromium browser, and none was found on this computer.")
+        : root.saved ? @tr("Saved {}", root.banner) : root.shown-text;
+    property <string> shown-action: root.saved ? @tr("Open") : root.banner-action == "Undo" ? @tr("Undo") : root.banner-action;
     // The room the action, the buttons and the close button take next to the text.
-    property <length> extras-width: 60px + (root.crash-notice ? 220px : root.browser-help ? 230px : root.banner-action != "" ? root.action-width + 10px : 0px);
+    property <length> extras-width: 60px + (root.crash-notice ? 220px : root.browser-help ? 230px : root.banner-action != "" ? root.action-width + 10px + (root.saved ? root.folder-width + 8px : 0px) : 0px);
     // A notice too long for one line wraps to two (then elides) instead of being cut after a few
     // words in a narrow window.
     property <bool> two-lines: text-measure.preferred-width + root.extras-width > root.area-width - 40px;
@@ -51,9 +57,9 @@ export component NoticeBanner inherits Rectangle {
     width: min(root.area-width - 40px, text-measure.preferred-width + root.extras-width);
     height: root.two-lines ? 52px : 36px;
     border-radius: 6px;
-    background: root.banner-info || root.crash-notice ? Theme.info-soft : Theme.danger-soft;
+    background: root.saved ? Theme.success-soft : root.banner-info || root.crash-notice ? Theme.info-soft : Theme.danger-soft;
     border-width: 1px;
-    border-color: root.banner-info || root.crash-notice ? Theme.accent : Theme.danger;
+    border-color: root.saved ? Theme.success : root.banner-info || root.crash-notice ? Theme.accent : Theme.danger;
     HorizontalLayout {
         padding-left: 14px;
         padding-right: 6px;
@@ -75,6 +81,14 @@ export component NoticeBanner inherits Rectangle {
             accessible-action-default => { root.banner-action-clicked(); }
             Text { text: root.shown-action; color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
             TouchArea { mouse-cursor: pointer; clicked => { root.banner-action-clicked(); } }
+        }
+        if root.saved: Rectangle {
+            width: root.folder-width;
+            accessible-role: button;
+            accessible-label: @tr("Show in folder");
+            accessible-action-default => { root.show-folder-clicked(); }
+            Text { text: @tr("Show in folder"); color: Theme.fg-strong; font-size: 12px * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+            TouchArea { mouse-cursor: pointer; clicked => { root.show-folder-clicked(); } }
         }
         if root.browser-help: Rectangle {
             width: 120px;
@@ -115,6 +129,8 @@ export component NoticeBanner inherits Rectangle {
     }
     // Measures the text on one line; never drawn.
     text-measure := Text { text: root.shown-banner; font-size: 12px * Theme.font-scale; visible: false; }
+    // Measures the Show in folder label; never drawn.
+    folder-measure := Text { text: @tr("Show in folder"); font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
     // Measures the action's label; never drawn.
     action-measure := Text { text: root.shown-action; font-size: 12px * Theme.font-scale; font-weight: 700; visible: false; }
 }

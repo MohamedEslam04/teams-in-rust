@@ -8,6 +8,7 @@ use super::byte_lru::{ByteLru, THUMB_BUDGET, pixel_bytes, pixels_cost};
 use super::util::{AVATAR_PX, avatar_key, decode_image, decode_limited};
 use crate::data::{ImgData, LinkData, Pixels};
 use crate::media_data::ViewerData;
+use crate::support::save_as;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -376,6 +377,11 @@ fn language_name(code: &str) -> String {
     .to_string()
 }
 
+/// The file name a picture's save dialog starts with: a safe name with its type's extension.
+fn picture_file_name(name: &str, content_type: &str) -> String {
+    images::with_extension(&images::safe_filename(name), content_type)
+}
+
 /// `""`, `"can"`, `"offer"`, `"busy"`, `"shown"` or `"failed"` (see `Msg.translate`).
 fn translate_state(tr: Option<&Tr>, offer: bool, has_text: bool) -> &'static str {
     if !has_text {
@@ -398,9 +404,13 @@ impl Engine {
             MediaCmd::ImageStep(d) => self.viewer_step(d),
             MediaCmd::ImageClose => self.viewer_close(),
             MediaCmd::ImageSave => {
-                let dir = diag::default_output_dir();
-                if let Some(path) = self.viewer_save_in(dir).await? {
-                    self.ui.banner(format!("Saved to {}", path.display()));
+                let Some((image, name)) = self.viewer_save_source() else {
+                    self.ui.banner("The picture is still loading.".into());
+                    return Ok(());
+                };
+                if let Some(path) = save_as::ask(&name).await {
+                    let path = self.viewer_save_to(image, path).await?;
+                    self.ui.saved_banner(path);
                 }
             }
             MediaCmd::ImageCopy => self.viewer_copy().await?,
@@ -669,33 +679,32 @@ impl Engine {
         self.push_viewer(px, failed, String::new());
     }
 
-    /// Saves the open picture into `dir` and returns the path (`None` while it still loads).
-    pub(crate) async fn viewer_save_in(&self, dir: PathBuf) -> anyhow::Result<Option<PathBuf>> {
-        let (image, name) = {
-            let m = self.media.lock().unwrap();
-            let v = &m.viewer;
-            (
-                v.current.clone(),
-                match &v.photo {
-                    Some((_, name)) => name.clone(),
-                    None => v
-                        .gallery
-                        .get(v.index)
-                        .map(ImageRef::suggested_name)
-                        .unwrap_or_default(),
-                },
-            )
+    /// The open picture and the file name to offer for it (`None` while it still loads).
+    pub(crate) fn viewer_save_source(&self) -> Option<(FetchedImage, String)> {
+        let m = self.media.lock().unwrap();
+        let v = &m.viewer;
+        let image = v.current.clone()?;
+        let name = match &v.photo {
+            Some((_, name)) => name.clone(),
+            None => v
+                .gallery
+                .get(v.index)
+                .map(ImageRef::suggested_name)
+                .unwrap_or_default(),
         };
-        let Some(image) = image else {
-            self.ui.banner("The picture is still loading.".into());
-            return Ok(None);
-        };
-        let path = tokio::task::spawn_blocking(move || {
-            // `save_image` takes a path that is not an existing folder for a file name.
-            std::fs::create_dir_all(&dir)?;
-            images::save_image(&dir, &name, &image.content_type, &image.bytes)
-        })
-        .await??;
+        let name = picture_file_name(&name, &image.content_type);
+        Some((image, name))
+    }
+
+    /// Writes `image` to `path`, the place the user chose (the dialog asked about replacing a
+    /// file), and says so in the viewer's status line.
+    pub(crate) async fn viewer_save_to(
+        &self,
+        image: FetchedImage,
+        path: PathBuf,
+    ) -> anyhow::Result<PathBuf> {
+        let to = path.clone();
+        tokio::task::spawn_blocking(move || std::fs::write(to, image.bytes)).await??;
         self.push_viewer(
             self.viewer_pixels(),
             false,
@@ -704,7 +713,7 @@ impl Engine {
                 path.file_name().unwrap_or_default().to_string_lossy()
             ),
         );
-        Ok(Some(path))
+        Ok(path)
     }
 
     /// The picture the viewer shows, to keep it while the status line changes.
@@ -754,23 +763,24 @@ impl Engine {
                 copy_image_bytes(fetched.bytes).await?;
                 self.ui.banner("Image copied.".into());
             }
-            "download" | "browser" => {
-                let dir = if action == "download" {
-                    diag::default_output_dir()
-                } else {
-                    std::env::temp_dir().join("ironteams-images")
-                };
+            "download" => {
+                let name = picture_file_name(&image.suggested_name(), &fetched.content_type);
+                if let Some(path) = save_as::ask(&name).await {
+                    let to = path.clone();
+                    tokio::task::spawn_blocking(move || std::fs::write(to, fetched.bytes))
+                        .await??;
+                    self.ui.saved_banner(path);
+                }
+            }
+            "browser" => {
+                let dir = std::env::temp_dir().join("ironteams-images");
                 let name = image.suggested_name();
                 let path = tokio::task::spawn_blocking(move || {
                     std::fs::create_dir_all(&dir)?;
                     images::save_image(&dir, &name, &fetched.content_type, &fetched.bytes)
                 })
                 .await??;
-                if action == "download" {
-                    self.ui.banner(format!("Saved to {}", path.display()));
-                } else {
-                    let _ = crate::external::open(&path);
-                }
+                let _ = crate::external::open(&path);
             }
             _ => {}
         }
@@ -1100,6 +1110,17 @@ mod tests {
             height: None,
             name: None,
         }
+    }
+
+    #[test]
+    fn a_picture_is_offered_under_a_safe_name_with_its_extension() {
+        assert_eq!(picture_file_name("holiday", "image/png"), "holiday.png");
+        assert_eq!(
+            picture_file_name("holiday.jpeg", "image/jpeg"),
+            "holiday.jpeg"
+        );
+        assert_eq!(picture_file_name("a/b:c", "image/gif"), "a_b_c.gif");
+        assert_eq!(picture_file_name("", "image/webp"), "image.webp");
     }
 
     #[test]

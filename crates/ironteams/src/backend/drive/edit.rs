@@ -1,4 +1,5 @@
 use super::*;
+use crate::support::save_as;
 
 impl Engine {
     pub(super) async fn drive_new_folder(self: &Arc<Self>, name: &str) -> anyhow::Result<()> {
@@ -371,18 +372,23 @@ impl Engine {
             }
         };
         let targets: Vec<(DriveItem, std::path::PathBuf)> = if let [one] = sel.as_slice() {
-            let Some(f) = rfd::AsyncFileDialog::new()
-                .set_file_name(sanitize_file_name(&file_name(one)))
+            let Some(f) = save_as::dialog(&sanitize_file_name(&file_name(one)))
                 .save_file()
                 .await
             else {
                 return Ok(());
             };
+            save_as::remember(f.path());
             vec![(one.clone(), f.path().to_path_buf())]
         } else {
-            let Some(dir) = rfd::AsyncFileDialog::new().pick_folder().await else {
+            let Some(dir) = rfd::AsyncFileDialog::new()
+                .set_directory(save_as::start_dir())
+                .pick_folder()
+                .await
+            else {
                 return Ok(());
             };
+            save_as::remember_folder(dir.path());
             sel.iter()
                 .map(|i| {
                     (

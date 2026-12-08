@@ -1180,6 +1180,7 @@ fn main() -> anyhow::Result<()> {
             }
         });
     }
+    ui::wire_saved_banner(&window);
     {
         let weak = window.as_weak();
         window.on_copy_code(move || {
