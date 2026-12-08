@@ -159,13 +159,18 @@ pub(super) const INDEX: &[(&str, &str, &str)] = &[
     ("privacy", "Diagnostic data", "telemetry"),
     (
         "privacy",
+        "Send crash reports",
+        "crash freeze hang not responding telemetry diagnostic data privacy report send issue tracker",
+    ),
+    (
+        "privacy",
         "Send problem reports",
         "problem report bug api change telemetry diagnostic data send issue tracker",
     ),
     (
         "privacy",
         "Reports sent",
-        "problem report sent history what was sent see",
+        "problem crash report sent history what was sent see",
     ),
     (
         "notifications",

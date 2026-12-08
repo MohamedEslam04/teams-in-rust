@@ -538,6 +538,18 @@ fn problem_reports_are_found_on_the_privacy_page() {
 }
 
 #[test]
+fn crash_reports_are_found_on_the_privacy_page() {
+    for q in ["crash", "freeze", "telemetry", "diagnostic", "privacy"] {
+        assert!(
+            find(q)
+                .iter()
+                .any(|f| f.page == "privacy" && f.label == "Send crash reports"),
+            "{q}"
+        );
+    }
+}
+
+#[test]
 fn the_chats_page_is_listed_after_general_and_its_settings_are_found() {
     assert_eq!(page_title("chats"), "Chats and channels");
     let keys: Vec<_> = PAGES.iter().map(|(k, _)| *k).collect();

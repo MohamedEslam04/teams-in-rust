@@ -948,6 +948,18 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
             push_local(w, &c);
             saved(w, r);
         }
+        // Settings > Privacy "Send crash reports", and the notice's "Turn off". On by default;
+        // every window re-reads the file before it sends, and what waits is deleted then.
+        "crash-reports" => {
+            let mut c = shared.borrow_mut();
+            c.local.general.crash_reports = bit(arg);
+            let r = c.local.save_general();
+            if c.env.apply_globals {
+                apply_general(&c.local.general);
+            }
+            push_local(w, &c);
+            saved(w, r);
+        }
         "restart-update" => restart_to_update(w, &mut shared.borrow_mut()),
         "release-notes" => {
             let c = shared.borrow();

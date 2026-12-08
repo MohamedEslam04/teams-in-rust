@@ -3509,8 +3509,8 @@ msgstr "لا أحد لديه وصول ذو أولوية."
 msgid "Diagnostic data"
 msgstr "بيانات التشخيص"
 
-msgid "IronTeams sends no diagnostic data. Report a problem (in About) writes a redacted bundle on this computer."
-msgstr "لا يرسل IronTeams أي بيانات تشخيص. الإبلاغ عن مشكلة (في «حول») يكتب حزمة منقّحة على هذا الكمبيوتر."
+msgid "IronTeams sends no reports. Report a problem (in About) writes a redacted bundle on this computer."
+msgstr "لا يرسل IronTeams أي تقارير. الإبلاغ عن مشكلة (في «حول») يكتب حزمة منقّحة على هذا الكمبيوتر."
 
 msgid "Problem reports"
 msgstr "تقارير المشكلات"
@@ -3524,20 +3524,90 @@ msgstr "عندما توقف إحدى خدمات Microsoft إرسال شيء يق
 msgid "Reports sent"
 msgstr "التقارير المرسلة"
 
-msgid "Every report that was sent, exactly as it was sent."
-msgstr "كل تقرير أُرسل، تمامًا كما أُرسل."
+msgid "Every report that was sent, crash reports and problem reports, exactly as it was sent."
+msgstr "كل تقرير أُرسل، من تقارير الأعطال وتقارير المشكلات، تمامًا كما أُرسل."
 
-msgid "Problem reports are on. They go to the IronTeams issue tracker."
-msgstr "تقارير المشكلات مفعّلة. تذهب إلى متتبّع مشكلات IronTeams."
+msgid "Problem reports are on and crash reports are off. Problem reports go to the IronTeams issue tracker."
+msgstr "تقارير المشكلات مفعّلة وتقارير الأعطال متوقفة. تذهب تقارير المشكلات إلى متتبّع مشكلات IronTeams."
 
 msgid "Back to Privacy"
 msgstr "العودة إلى الخصوصية"
 
-msgid "The newest 200 reports, exactly as they were sent. A report has no message text, no names and no account identifiers."
-msgstr "أحدث 200 تقرير، تمامًا كما أُرسلت. لا يحتوي التقرير على نص رسائل ولا أسماء ولا معرّفات حسابات."
+msgid "The newest 200 crash reports and problem reports, exactly as they were sent. A report has no message text, no names and no account identifiers."
+msgstr "أحدث 200 تقرير أعطال وتقرير مشكلات، تمامًا كما أُرسلت. لا يحتوي التقرير على نص رسائل ولا أسماء ولا معرّفات حسابات."
 
 msgid "No reports sent"
 msgstr "لم يُرسل أي تقرير"
+
+# Crash reports (docs/designs/crash-reports.md): Privacy, Reports sent and the notice.
+msgid "Crash reports"
+msgstr "تقارير الأعطال"
+
+msgid "Send crash reports"
+msgstr "إرسال تقارير الأعطال"
+
+msgid "When IronTeams crashes, or stops responding for 20 seconds or more, send a short report. It has the kind of problem, the source file and line of a crash, how long a freeze lasted, the names of the last commands you gave (never what they were about), the IronTeams version, the system, the kind of account and an id that changes each month. No message text, no names and no account identifiers."
+msgstr "عندما يتعطل IronTeams، أو يتوقف عن الاستجابة لمدة 20 ثانية أو أكثر، يُرسَل تقرير قصير. يحتوي على نوع المشكلة، والملف المصدري والسطر في حالة العطل، ومدة التجمّد، وأسماء آخر الأوامر التي نفّذتها (وليس ما كانت تخصّه أبدًا)، وإصدار IronTeams، والنظام، ونوع الحساب، ومعرّفًا يتغيّر كل شهر. لا يحتوي على نص رسائل ولا أسماء ولا معرّفات حسابات."
+
+msgid "Reports are turned off on this computer (IRONTEAMS_REPORTS=off)."
+msgstr "التقارير متوقفة على هذا الكمبيوتر (IRONTEAMS_REPORTS=off)."
+
+msgid "IronTeams sends no reports from this computer. Report a problem (in About) writes a redacted bundle on this computer."
+msgstr "لا يرسل IronTeams أي تقارير من هذا الكمبيوتر. الإبلاغ عن مشكلة (في «حول») يكتب حزمة منقّحة على هذا الكمبيوتر."
+
+msgid "Crash reports and problem reports are on. They go to the IronTeams issue tracker and hold no message text, no names and no account identifiers."
+msgstr "تقارير الأعطال وتقارير المشكلات مفعّلة. تذهب إلى متتبّع مشكلات IronTeams ولا تحتوي على نص رسائل ولا أسماء ولا معرّفات حسابات."
+
+msgid "Crash reports are on and problem reports are off. Crash reports go to the IronTeams issue tracker and hold no message text, no names and no account identifiers."
+msgstr "تقارير الأعطال مفعّلة وتقارير المشكلات متوقفة. تذهب تقارير الأعطال إلى متتبّع مشكلات IronTeams ولا تحتوي على نص رسائل ولا أسماء ولا معرّفات حسابات."
+
+msgid "A crash in {}; the app closed"
+msgstr "عطل في {}؛ وأُغلق التطبيق"
+
+msgid "A crash in {}; the app kept running"
+msgstr "عطل في {}؛ وواصل التطبيق العمل"
+
+msgid "The UI stopped responding for 20 to 60 seconds"
+msgstr "توقفت الواجهة عن الاستجابة لمدة 20 إلى 60 ثانية"
+
+msgid "The UI stopped responding for 1 to 5 minutes"
+msgstr "توقفت الواجهة عن الاستجابة لمدة دقيقة إلى 5 دقائق"
+
+msgid "The UI stopped responding for more than 5 minutes"
+msgstr "توقفت الواجهة عن الاستجابة لأكثر من 5 دقائق"
+
+msgid "The UI stopped responding and the app was closed"
+msgstr "توقفت الواجهة عن الاستجابة وأُغلق التطبيق"
+
+msgid "The UI stopped responding for an unknown time"
+msgstr "توقفت الواجهة عن الاستجابة لمدة غير معروفة"
+
+msgid "Background work stopped for 20 to 60 seconds"
+msgstr "توقف العمل في الخلفية لمدة 20 إلى 60 ثانية"
+
+msgid "Background work stopped for 1 to 5 minutes"
+msgstr "توقف العمل في الخلفية لمدة دقيقة إلى 5 دقائق"
+
+msgid "Background work stopped for more than 5 minutes"
+msgstr "توقف العمل في الخلفية لأكثر من 5 دقائق"
+
+msgid "Background work stopped and the app was closed"
+msgstr "توقف العمل في الخلفية وأُغلق التطبيق"
+
+msgid "Background work stopped for an unknown time"
+msgstr "توقف العمل في الخلفية لمدة غير معروفة"
+
+msgid "IronTeams now sends short crash reports. They hold no message text, no names and no account identifiers, and name only the kind of account."
+msgstr "يرسل IronTeams الآن تقارير أعطال قصيرة. لا تحتوي على نص رسائل ولا أسماء ولا معرّفات حسابات، ولا تذكر إلا نوع الحساب."
+
+msgid "Turn off crash reports"
+msgstr "إيقاف تقارير الأعطال"
+
+msgid "Privacy settings"
+msgstr "إعدادات الخصوصية"
+
+msgid "Close the notice"
+msgstr "إغلاق التنبيه"
 
 msgid "Not sent"
 msgstr "لم يُرسل"
