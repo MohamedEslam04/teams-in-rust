@@ -50,7 +50,8 @@ fn err(what: &str) -> impl Fn(windows::core::Error) -> String + '_ {
 fn d3d_device() -> Result<(ID3D11Device, ID3D11DeviceContext), String> {
     let mut last = String::from("no Direct3D 11 device");
     for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
-        let (mut device, mut context) = (None, None);
+        let mut device: Option<ID3D11Device> = None;
+        let mut context: Option<ID3D11DeviceContext> = None;
         // SAFETY: out pointers to locals; no adapter (the default one for the driver type).
         let made = unsafe {
             D3D11CreateDevice(
@@ -176,7 +177,7 @@ impl Wgc {
             MiscFlags: 0,
             ..*desc
         };
-        let mut texture = None;
+        let mut texture: Option<ID3D11Texture2D> = None;
         // SAFETY: a description and an out pointer to a local.
         unsafe {
             self.device
