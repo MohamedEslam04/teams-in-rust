@@ -40,6 +40,7 @@ pub(super) fn kind_from(k: ConversationKind) -> Option<ConvKind> {
 fn props_json(m: &Message) -> String {
     json!({
         "r": m.reactions.iter().map(|r| json!({"key": r.key, "users": r.users})).collect::<Vec<_>>(),
+        "k": m.acknowledged_by,
         "f": m.files.iter().map(|f| json!({"name": f.name, "url": f.url, "type": f.file_type})).collect::<Vec<_>>(),
         "s": m.subject,
         "m": super::mentions::store_value(&m.mentions),
@@ -335,6 +336,15 @@ pub(super) fn decode_image(bytes: &[u8], max_w: u32, max_h: u32) -> Option<Pixel
         rgba.width(),
         rgba.height(),
     ))
+}
+
+/// Whether a message of type `message_type` says someone joined or left the chat: the members
+/// the app keeps for it are then out of date.
+pub(super) fn roster_changed(message_type: &str) -> bool {
+    matches!(
+        message_type.strip_prefix("ThreadActivity/"),
+        Some("AddMember" | "MemberJoined" | "DeleteMember" | "MemberLeft")
+    )
 }
 
 pub(super) fn system_text(m: &MessageRow) -> Option<String> {
@@ -710,6 +720,15 @@ mod tests {
             Some("The settings were changed.")
         );
         assert_eq!(system_text(&row("RichText/Html")), None);
+    }
+
+    #[test]
+    fn a_member_added_or_gone_changes_the_roster() {
+        for t in ["AddMember", "MemberJoined", "DeleteMember", "MemberLeft"] {
+            assert!(roster_changed(&format!("ThreadActivity/{t}")), "{t}");
+        }
+        assert!(!roster_changed("ThreadActivity/TopicUpdate"));
+        assert!(!roster_changed("RichText/Html"));
     }
 
     #[test]

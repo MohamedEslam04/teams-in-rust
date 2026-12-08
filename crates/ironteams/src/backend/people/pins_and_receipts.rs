@@ -602,12 +602,23 @@ impl Engine {
                 return;
             }
         };
+        // A reader with no profile yet (a member added since the list was read) would show as
+        // "Someone" under the message: their name is read first, only when the marks moved (not
+        // on every poll) and only for the missing ones.
+        let readers: Vec<String> = h
+            .iter()
+            .filter(|r| r.mri != self.me)
+            .map(|r| r.mri.clone())
+            .collect();
         let changed = {
             let mut p = self.people.lock().unwrap();
             let changed = p.horizons.get(conv) != Some(&h);
             p.horizons.insert(conv.to_string(), h);
             changed
         };
+        if changed {
+            self.resolve_names(&readers).await;
+        }
         if changed && self.current_chat().as_deref() == Some(conv) {
             self.mark(|d| d.messages = true);
         }

@@ -17,12 +17,13 @@ const CHANNELS: usize = 200;
 const PER_CHANNEL: usize = 50;
 const SHOWN: usize = 50;
 
-/// Reactions on a message (its `emotions`), not counting the "follow" mark Teams keeps there.
+/// Reactions on a message (its `emotions`), not counting the marks Teams keeps there (`follow`,
+/// `star`, `acks`).
 pub(super) fn reaction_count(reactions_json: &str) -> usize {
     let props: Value = serde_json::from_str(reactions_json).unwrap_or_default();
     teams_proto::model::parse_reactions(Some(&props))
         .iter()
-        .filter(|r| r.key != "follow")
+        .filter(|r| !teams_proto::model::is_mark_key(&r.key))
         .map(|r| r.users.len())
         .sum()
 }
