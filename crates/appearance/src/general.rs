@@ -511,6 +511,14 @@ pub struct GeneralPrefs {
     /// The version of the ElevenLabs notice the user accepted; 0 when none was.
     #[serde(deserialize_with = "lenient")]
     pub elevenlabs_notice: u32,
+    /// Send crash reports (docs/designs/crash-reports.md): on unless the user turns them off. A
+    /// file from before the switch reads as on; a value of the wrong type reads as off.
+    #[serde(deserialize_with = "lenient")]
+    pub crash_reports: bool,
+    /// The version of the crash reports notice that was shown; 0 when none was (nothing is sent
+    /// before it). Written by the notice, not by Settings.
+    #[serde(deserialize_with = "lenient")]
+    pub crash_notice: u32,
 }
 
 impl Default for GeneralPrefs {
@@ -547,6 +555,8 @@ impl Default for GeneralPrefs {
             stt_engine: SttEngine::Whisper,
             elevenlabs_host: None,
             elevenlabs_notice: 0,
+            crash_reports: true,
+            crash_notice: 0,
         }
     }
 }
@@ -650,6 +660,30 @@ mod tests {
         assert!(p.send_problem_reports);
         let p: GeneralPrefs = serde_json::from_str(r#"{"send_problem_reports":"yes"}"#).unwrap();
         assert!(!p.send_problem_reports, "nonsense reads as off");
+    }
+
+    #[test]
+    fn crash_reports_are_on_and_the_notice_unshown_unless_the_file_says_otherwise() {
+        let d = GeneralPrefs::default();
+        assert!(d.crash_reports);
+        assert_eq!(d.crash_notice, 0);
+        // A file from before the fields, of an install that turned problem reports off.
+        let old = r#"{"language":"ar","send_problem_reports":false}"#;
+        let p: GeneralPrefs = serde_json::from_str(old).unwrap();
+        assert!(p.crash_reports && !p.send_problem_reports);
+        assert_eq!(p.crash_notice, 0);
+        let p: GeneralPrefs =
+            serde_json::from_str(r#"{"crash_reports":false,"crash_notice":1}"#).unwrap();
+        assert!(!p.crash_reports);
+        assert_eq!(p.crash_notice, 1);
+        // A damaged file turns reports off and shows the notice again.
+        let p: GeneralPrefs = serde_json::from_str(
+            r#"{"crash_reports":"yes","crash_notice":"1","auto_start":true}"#,
+        )
+        .unwrap();
+        assert!(!p.crash_reports);
+        assert_eq!(p.crash_notice, 0);
+        assert!(p.auto_start, "a bad value only resets its own field");
     }
 
     #[test]
@@ -1142,6 +1176,8 @@ mod tests {
             stt_engine: SttEngine::ElevenLabs,
             elevenlabs_host: Some("api.eu.residency.elevenlabs.io".into()),
             elevenlabs_notice: 1,
+            crash_reports: false,
+            crash_notice: 1,
         };
         p.save_to(&path).unwrap();
         assert_eq!(GeneralPrefs::load_from(&path), p);
