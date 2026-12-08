@@ -604,7 +604,7 @@ has been tried on real Windows or macOS hardware yet.
 | Call audio | works | compile-only | compile-only |
 | Include computer sound (sharing) | sound server monitor through `parec` | not yet (the row is hidden) | not yet (the row is hidden) |
 | Camera | Camera portal / V4L2 through GStreamer | compile-only: GStreamer `mfvideosrc`, needs the GStreamer runtime | compile-only: GStreamer `avfvideosrc`, needs the GStreamer runtime |
-| Screen sharing | ScreenCast portal through GStreamer | compile-only: main screen via `d3d11screencapturesrc`, no picker, needs GStreamer | compile-only: main screen via `avfvideosrc`, no picker, needs GStreamer |
+| Screen sharing | ScreenCast portal through GStreamer | main screen read in-process through GDI, no picker, nothing to install (one frame tested in CI, not yet on real hardware) | compile-only: main screen via `avfvideosrc`, no picker, needs GStreamer |
 | Remote control of a share | RemoteDesktop portal | not yet (the call window says so) | not yet (the call window says so) |
 | Video clips | ffmpeg (a one-click download when it is missing) | needs ffmpeg installed | needs ffmpeg installed |
 | Web apps (web host) | Chromium-family browser | Edge or Chrome, compile-only | Chrome, Edge, Brave… in `/Applications`, compile-only |
@@ -621,8 +621,9 @@ aarch64, checks its SHA-256, keeps only the `ffmpeg` program in `tools/ffmpeg-6.
 folder and runs it once before using it. Nothing is downloaded without the click. ffmpeg is looked
 up in this order: `IRONTEAMS_FFMPEG`, a copy beside the executable, the downloaded one, then
 `ffmpeg` on `PATH`. GStreamer is not bundled: install the runtime from
-[gstreamer.freedesktop.org](https://gstreamer.freedesktop.org/download/) for camera and screen
-sharing on Windows and macOS (`IRONTEAMS_GST_LAUNCH` points at another `gst-launch-1.0`).
+[gstreamer.freedesktop.org](https://gstreamer.freedesktop.org/download/) for the camera on Windows
+and macOS and for screen sharing on macOS (`IRONTEAMS_GST_LAUNCH` points at another
+`gst-launch-1.0`). Screen sharing on Windows needs no GStreamer: IronTeams reads the screen itself.
 
 ### Environment variables
 
