@@ -6,8 +6,10 @@
 //! Each page is drawn in the dark and the light theme at 1920x1080 (what the window shows) and
 //! whole at 900 px wide, whole at 760 px wide (the one-pane width) in the dark theme, and whole
 //! at 900 px in Arabic. Files: `<theme>-<width>-<page>.png`. Then the keyboard's focus ring on a
-//! switch row, a pill, a button and a radio row (`focus-<control>-dark-900-<page>.png`), and Find in
-//! Settings: its results in English and Arabic and the page a result opens (`find-*.png`).
+//! switch row, a pill, a button and a radio row (`focus-<control>-dark-900-<page>.png`), Find in
+//! Settings: its results in English and Arabic and the page a result opens (`find-*.png`), Reports
+//! sent with a crash report of each kind (`dark-900-reports-sent.png`), and the crash reports
+//! notice over the conversation (`notice-*-crash.png`).
 
 use super::settings::{Home, env, server};
 use super::*;
@@ -298,4 +300,83 @@ fn settings_pages_to_png() {
         false,
         &dir.join("find-dark-1920-landed.png"),
     );
+
+    // Reports sent: a crash and a freeze, each in words above its JSON.
+    {
+        use crate::backend::reports::crash::report::{
+            AccountKind, Bucket, CrashReport, Kind, Side,
+        };
+        use crate::backend::reports::sent_log::{CRASH_FILE, Entry, SentLog, Status};
+        let panic = CrashReport {
+            v: 1,
+            install: "0123456789abcdef0123456789abcdef".into(),
+            app_version: "0.3.0".into(),
+            os: "linux".into(),
+            arch: "x86_64".into(),
+            account_kind: AccountKind::Work,
+            kind: Kind::Panic,
+            site: Some("crates/ironteams/src/backend/outbox.rs".into()),
+            line: Some(212),
+            fatal: Some(true),
+            side: None,
+            bucket: None,
+            trail: vec!["SelectChat".into(), "Send".into()],
+        };
+        let freeze = CrashReport {
+            kind: Kind::Freeze,
+            site: None,
+            line: None,
+            fatal: None,
+            side: Some(Side::Ui),
+            bucket: Some(Bucket::UpToFiveMinutes),
+            trail: vec!["Calendar".into()],
+            ..panic.clone()
+        };
+        let log = SentLog::with_file(&home.paths().data_dir, "work", CRASH_FILE);
+        for (at, report) in [
+            ("2026-12-10T08:00:00Z", panic),
+            ("2026-12-10T09:00:00Z", freeze),
+        ] {
+            log.append(&Entry {
+                sent_at: at.into(),
+                status: Status::Http(202),
+                report,
+            });
+        }
+    }
+    g.invoke_show("reports-sent".into());
+    shoot(
+        &window,
+        900,
+        TALL,
+        true,
+        &dir.join("dark-900-reports-sent.png"),
+    );
+
+    // The crash reports notice over the conversation, with Settings closed.
+    g.set_open(false);
+    app.set_crash_notice(true);
+    shoot(
+        &window,
+        1920,
+        1080,
+        false,
+        &dir.join("notice-dark-1920-crash.png"),
+    );
+    shoot(
+        &window,
+        900,
+        1080,
+        false,
+        &dir.join("notice-dark-900-crash.png"),
+    );
+    lang("ar");
+    shoot(
+        &window,
+        900,
+        1080,
+        false,
+        &dir.join("notice-ar-900-crash.png"),
+    );
+    lang("en");
 }

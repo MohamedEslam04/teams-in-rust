@@ -40,6 +40,17 @@ pub(super) fn bit(a: &str) -> bool {
     a == "1" || a == "true"
 }
 
+/// Shows the crash reports notice when this window may show it and it is due
+/// (`ui::crash_notice`). Called once the window is signed in (`UiHandle::ready`). Returns whether
+/// it showed.
+pub fn show_crash_notice(w: &AppWindow) -> bool {
+    let Some(shared) = ctl() else {
+        return false;
+    };
+    let c = shared.borrow();
+    c.env.crash_notice && crate::ui::crash_notice::show_if_due(w, &c.env.paths.config_dir)
+}
+
 /// Wires Settings with the real environment (`main`).
 pub fn install_system(window: &AppWindow, tx: tokio::sync::mpsc::UnboundedSender<Cmd>) {
     match SettingsEnv::system() {

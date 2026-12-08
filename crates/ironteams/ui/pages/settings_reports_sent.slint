@@ -1,17 +1,32 @@
-// The "Reports sent" page of Settings (reached from Privacy > Problem reports): every problem
-// report this computer sent, newest first, exactly as it was sent, with its time and what the
-// service answered. A report that could not be delivered is marked "Not sent". The rows come
-// from `SettingsStore.reports-sent` (src/ui/settings/push.rs); nothing here changes anything.
+// The "Reports sent" page of Settings (reached from Privacy > Problem reports): every crash and
+// problem report this computer sent, newest first, exactly as it was sent, with its time and what
+// the service answered. A crash report says in words what it was about above its JSON. A report
+// that could not be delivered is marked "Not sent". The rows come from `SettingsStore.reports-sent`
+// (src/ui/settings/push.rs); nothing here changes anything.
 import { Theme } from "../tokens/theme.slint";
 import { Space } from "../tokens/space.slint";
 import { SettingsStore, ReportSentRow } from "../stores/settings_store.slint";
 import { SettingsBlock, SettingsNote, SettingsSection, SettingsSections } from "../molecules/settings_kit.slint";
 import { Button, ButtonVariant } from "../atoms/button.slint";
 
-// One report: when it was sent, how it went, and the report itself in a monospace box. The look
-// is in the children (the box, the status text), not on the row itself.
+// One report: when it was sent, how it went, a crash report's sentence, and the report itself in
+// a monospace box. The look is in the children (the box, the status text), not on the row itself.
 component ReportEntry inherits SettingsBlock {
     in property <ReportSentRow> r;
+    property <string> about: root.r.kind == "panic"
+        ? (root.r.fatal ? @tr("A crash in {}; the app closed", root.r.site) : @tr("A crash in {}; the app kept running", root.r.site))
+        : root.r.kind != "freeze" ? ""
+        : root.r.side == "ui"
+        ? (root.r.bucket == "20-60s" ? @tr("The UI stopped responding for 20 to 60 seconds")
+            : root.r.bucket == "1-5m" ? @tr("The UI stopped responding for 1 to 5 minutes")
+            : root.r.bucket == "over-5m" ? @tr("The UI stopped responding for more than 5 minutes")
+            : root.r.bucket == "killed" ? @tr("The UI stopped responding and the app was closed")
+            : @tr("The UI stopped responding for an unknown time"))
+        : (root.r.bucket == "20-60s" ? @tr("Background work stopped for 20 to 60 seconds")
+            : root.r.bucket == "1-5m" ? @tr("Background work stopped for 1 to 5 minutes")
+            : root.r.bucket == "over-5m" ? @tr("Background work stopped for more than 5 minutes")
+            : root.r.bucket == "killed" ? @tr("Background work stopped and the app was closed")
+            : @tr("Background work stopped for an unknown time"));
     property <string> status-text: root.r.delivered ? @tr("Sent")
         : root.r.status == "not_sent" ? @tr("Not sent")
         : @tr("Not accepted ({})", root.r.status);
@@ -36,6 +51,13 @@ component ReportEntry inherits SettingsBlock {
             vertical-alignment: center;
         }
         Rectangle { horizontal-stretch: 1; }
+    }
+    if root.about != "": Text {
+        horizontal-alignment: Theme.start-align;
+        text: root.about;
+        color: Theme.fg;
+        font-size: Theme.font-body;
+        wrap: word-wrap;
     }
     Rectangle {
         height: json.preferred-height + 12px;
@@ -65,7 +87,7 @@ export component ReportsSentPage inherits SettingsSections {
     }
     SettingsSection {
         title: @tr("Reports sent");
-        description: @tr("The newest 200 reports, exactly as they were sent. A report has no message text, no names and no account identifiers.");
+        description: @tr("The newest 200 crash reports and problem reports, exactly as they were sent. A report has no message text, no names and no account identifiers.");
         if SettingsStore.reports-sent.length == 0: SettingsBlock {
             SettingsNote { text: @tr("No reports sent"); }
         }

@@ -1,4 +1,6 @@
 use super::*;
+use crate::backend::reports::crash::report::CrashReport;
+use crate::backend::reports::sent_log::SentReport;
 
 /// The portal state at start, so the first frame already has the right theme.
 pub(super) fn read_portal() -> Option<PortalSettings> {
@@ -374,14 +376,43 @@ pub(super) fn push_reports_sent(w: &AppWindow, c: &Ctl) {
     let rows: Vec<ReportSentRow> =
         crate::backend::reports::sent_log::read_all(&c.env.paths.data_dir)
             .into_iter()
-            .map(|e| ReportSentRow {
-                when: s(sent_time(&e.sent_at)),
-                status: s(e.status.text()),
-                delivered: e.status.delivered(),
-                json: s(serde_json::to_string_pretty(&e.report).unwrap_or_default()),
+            .map(|e| {
+                let mut row = ReportSentRow {
+                    when: s(sent_time(&e.sent_at)),
+                    status: s(e.status.text()),
+                    delivered: e.status.delivered(),
+                    json: s(serde_json::to_string_pretty(&e.report).unwrap_or_default()),
+                    ..ReportSentRow::default()
+                };
+                if let SentReport::Crash(r) = &e.report {
+                    crash_row(&mut row, r);
+                }
+                row
             })
             .collect();
     w.global::<SettingsStore>().set_reports_sent(model(rows));
+}
+
+/// What the page says about a crash report: its kind with the panic's file and whether the app
+/// closed, or the freeze's side and how long it lasted (the words are in the page).
+fn crash_row(row: &mut ReportSentRow, r: &CrashReport) {
+    // The wire names (`panic`, `ui`, `1-5m`), as the report has them.
+    let wire = |v: serde_json::Result<serde_json::Value>| {
+        v.ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default()
+    };
+    row.kind = s(wire(serde_json::to_value(r.kind)));
+    row.site = s(r.site.clone().unwrap_or_default());
+    row.fatal = r.fatal.unwrap_or(false);
+    row.side = s(r
+        .side
+        .map(|v| wire(serde_json::to_value(v)))
+        .unwrap_or_default());
+    row.bucket = s(r
+        .bucket
+        .map(|v| wire(serde_json::to_value(v)))
+        .unwrap_or_default());
 }
 
 /// `2026-12-10T08:00:00Z` as `2026-12-10 08:00 UTC`: the record keeps UTC.
@@ -440,6 +471,8 @@ pub(super) fn push_local(w: &AppWindow, c: &Ctl) {
     g.set_self_update(c.env.hooks.updates.is_some());
     g.set_beta_updates(gp.beta_updates);
     g.set_problem_reports(gp.send_problem_reports);
+    g.set_crash_reports(gp.crash_reports);
+    g.set_reports_env_off(c.env.reports_off);
     g.set_banner_photo(gp.banner_photo);
     g.set_notification_style(s(match gp.notification_style {
         appearance::NotificationStyle::Cards => "cards",
