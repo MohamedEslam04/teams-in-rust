@@ -101,6 +101,8 @@ pub(super) fn env(home: &Home, log: &Log, tokens: Arc<session::MemoryStore>) -> 
         background: false,
         apply_globals: false,
         crash_loop: Default::default(),
+        reports_off: false,
+        crash_notice: false,
         now_min: std::rc::Rc::new(|| CLOCK.with(|c| c.get())),
         hooks: Hooks {
             // The real autostart entry, written under the temp home instead of ~/.config.
@@ -4641,6 +4643,231 @@ fn the_problem_reports_switch_is_off_until_turned_on_and_is_saved() {
     // The list is one press away, with the switch on or off.
     press(app, "Reports sent");
     assert_eq!(store(app).get_page(), "reports-sent");
+}
+
+#[test]
+fn crash_reports_are_on_for_a_fresh_home_and_turning_them_off_is_saved() {
+    let home = Home::new("crash-reports-switch");
+    let dir = home.config_dir();
+    let ui = window(home);
+    let app = &ui.app;
+    open_page(app, "privacy");
+    tall_window(app);
+    assert!(checked(app, "Send crash reports"));
+    assert!(store(app).get_crash_reports());
+    assert!(!store(app).get_reports_env_off());
+    assert!(text_shown(
+        app,
+        "Crash reports are on and problem reports are off. Crash reports go to the IronTeams issue tracker and hold no message text, no names and no account identifiers."
+    ));
+    // This window may not show the notice (a test build): nothing is recorded.
+    assert!(!crate::ui::settings::show_crash_notice(app));
+    assert!(!app.get_crash_notice());
+
+    press(app, "Send crash reports");
+    assert!(!store(app).get_crash_reports());
+    let saved = Local::load(&dir).general;
+    assert!(!saved.crash_reports);
+    assert_eq!(
+        saved.crash_notice, 0,
+        "the switch does not record the notice"
+    );
+    assert_eq!(store(app).get_notice().as_str(), "Saved.");
+    assert!(text_shown(
+        app,
+        "IronTeams sends no reports. Report a problem (in About) writes a redacted bundle on this computer."
+    ));
+
+    press(app, "Send crash reports");
+    assert!(Local::load(&dir).general.crash_reports);
+}
+
+#[test]
+fn crash_reports_are_on_after_an_update_from_a_file_without_them() {
+    let home = Home::new("crash-reports-old-file");
+    let dir = home.config_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    // Saved by a version before crash reports, with problem reports turned off.
+    std::fs::write(
+        dir.join(appearance::general::FILE_NAME),
+        r#"{"send_problem_reports":false}"#,
+    )
+    .unwrap();
+    let ui = window(home);
+    let app = &ui.app;
+    open_page(app, "privacy");
+    tall_window(app);
+    assert!(checked(app, "Send crash reports"));
+    assert!(!checked(app, "Send problem reports"));
+}
+
+#[test]
+fn reports_turned_off_on_the_computer_show_a_line_instead_of_both_switches() {
+    let ui = window_tweaked(Home::new("reports-env-off"), |e| e.reports_off = true);
+    let app = &ui.app;
+    open_page(app, "privacy");
+    tall_window(app);
+    assert!(store(app).get_reports_env_off());
+    assert!(text_shown(
+        app,
+        "Reports are turned off on this computer (IRONTEAMS_REPORTS=off)."
+    ));
+    for label in ["Send crash reports", "Send problem reports"] {
+        let switches = ElementHandle::find_by_accessible_label(app, label)
+            .filter(|e| e.accessible_role() != Some(AccessibleRole::Text))
+            .count();
+        assert_eq!(switches, 0, "{label} is not offered");
+    }
+    assert!(text_shown(
+        app,
+        "IronTeams sends no reports from this computer. Report a problem (in About) writes a redacted bundle on this computer."
+    ));
+    // What was sent before stays one press away.
+    press(app, "Reports sent");
+    assert_eq!(store(app).get_page(), "reports-sent");
+}
+
+const CRASH_NOTICE_TEXT: &str = "IronTeams now sends short crash reports. They hold no message text, no names and no account identifiers, and name only the kind of account.";
+
+#[test]
+fn the_crash_notice_shows_once_when_signed_in_and_comes_back_after_another_notice() {
+    use crate::backend::reports::crash::CRASH_NOTICE;
+    let home = Home::new("crash-notice");
+    let dir = home.config_dir();
+    let ui = window_tweaked(home, |e| e.crash_notice = true);
+    let app = &ui.app;
+    let handle = UiHandle::new(app.as_weak());
+    assert!(!app.get_crash_notice());
+    assert!(!text_shown(app, CRASH_NOTICE_TEXT));
+
+    // Signed in: the notice shows, and general.json says so at once.
+    handle.ready("TU".into());
+    assert!(app.get_crash_notice());
+    assert!(text_shown(app, CRASH_NOTICE_TEXT));
+    assert_eq!(Local::load(&dir).general.crash_notice, CRASH_NOTICE);
+    // Once: the next sign-in does not show it again.
+    assert!(!crate::ui::settings::show_crash_notice(app));
+
+    // Another notice goes over it; once that one is gone the notice is back.
+    handle.banner("Something else".into());
+    assert!(text_shown(app, "Something else"));
+    assert!(!text_shown(app, CRASH_NOTICE_TEXT));
+    testing::mock_elapsed_time(std::time::Duration::from_secs(9));
+    assert_eq!(app.get_banner().as_str(), "");
+    assert!(text_shown(app, CRASH_NOTICE_TEXT));
+
+    // Its close button puts it away; crash reports stay on.
+    press(app, "Close the notice");
+    assert!(!app.get_crash_notice());
+    assert!(!text_shown(app, CRASH_NOTICE_TEXT));
+    assert!(Local::load(&dir).general.crash_reports);
+}
+
+#[test]
+fn turn_off_on_the_crash_notice_saves_the_switch_and_privacy_settings_opens_the_page() {
+    use crate::backend::reports::crash::CRASH_NOTICE;
+    let home = Home::new("crash-notice-off");
+    let dir = home.config_dir();
+    let ui = window_tweaked(home, |e| e.crash_notice = true);
+    let app = &ui.app;
+    assert!(crate::ui::settings::show_crash_notice(app));
+    press(app, "Turn off crash reports");
+    assert!(!app.get_crash_notice());
+    assert!(!store(app).get_crash_reports());
+    let saved = Local::load(&dir).general;
+    assert!(!saved.crash_reports);
+    assert_eq!(
+        saved.crash_notice, CRASH_NOTICE,
+        "turning off keeps the record"
+    );
+
+    // "Privacy settings": the notice goes and Settings opens on Privacy.
+    app.set_crash_notice(true);
+    press(app, "Privacy settings");
+    assert!(!app.get_crash_notice());
+    assert!(store(app).get_open());
+    assert_eq!(store(app).get_page(), "privacy");
+}
+
+#[test]
+fn reports_sent_says_in_words_what_a_crash_report_was_about() {
+    use crate::backend::reports::crash::report::{AccountKind, Bucket, CrashReport, Kind, Side};
+    use crate::backend::reports::sent_log::{CRASH_FILE, Entry, SentLog, Status};
+    use slint::Model;
+
+    let home = Home::new("reports-sent-crash");
+    let data = home.paths().data_dir;
+    let ui = window(home);
+    let app = &ui.app;
+    let panic = CrashReport {
+        v: 1,
+        install: "0123456789abcdef0123456789abcdef".into(),
+        app_version: "0.3.0".into(),
+        os: "windows".into(),
+        arch: "x86_64".into(),
+        account_kind: AccountKind::Work,
+        kind: Kind::Panic,
+        site: Some("crates/ironteams/src/backend/outbox.rs".into()),
+        line: Some(212),
+        fatal: Some(true),
+        side: None,
+        bucket: None,
+        trail: vec!["SelectChat".into(), "Send".into()],
+    };
+    let freeze = CrashReport {
+        kind: Kind::Freeze,
+        site: None,
+        line: None,
+        fatal: None,
+        side: Some(Side::Ui),
+        bucket: Some(Bucket::UpToFiveMinutes),
+        trail: vec!["Calendar".into()],
+        ..panic.clone()
+    };
+    let log = SentLog::with_file(&data, "work", CRASH_FILE);
+    log.append(&Entry {
+        sent_at: "2026-12-10T08:00:00Z".into(),
+        status: Status::Http(202),
+        report: panic,
+    });
+    log.append(&Entry {
+        sent_at: "2026-12-10T09:00:00Z".into(),
+        status: Status::Http(202),
+        report: freeze,
+    });
+    open_page(app, "reports-sent");
+    tall_window(app);
+
+    let rows = store(app).get_reports_sent();
+    assert_eq!(rows.row_count(), 2);
+    let newest = rows.row_data(0).unwrap();
+    assert_eq!(
+        (
+            newest.kind.as_str(),
+            newest.side.as_str(),
+            newest.bucket.as_str()
+        ),
+        ("freeze", "ui", "1-5m")
+    );
+    assert!(
+        newest.json.contains("\"bucket\": \"1-5m\""),
+        "{}",
+        newest.json
+    );
+    let oldest = rows.row_data(1).unwrap();
+    assert_eq!(
+        (oldest.kind.as_str(), oldest.site.as_str(), oldest.fatal),
+        ("panic", "crates/ironteams/src/backend/outbox.rs", true)
+    );
+    assert!(oldest.json.contains("\"line\": 212"), "{}", oldest.json);
+    assert!(text_shown(
+        app,
+        "A crash in crates/ironteams/src/backend/outbox.rs; the app closed"
+    ));
+    assert!(text_shown(
+        app,
+        "The UI stopped responding for 1 to 5 minutes"
+    ));
 }
 
 #[test]
