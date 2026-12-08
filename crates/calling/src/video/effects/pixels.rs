@@ -374,14 +374,8 @@ pub fn yuv_to_rgb(y: u8, u: u8, v: u8) -> [u8; 3] {
     ]
 }
 
-/// The other way: luma, then the two chroma values.
-pub fn rgb_to_yuv([r, g, b]: [u8; 3]) -> [u8; 3] {
-    let (r, g, b) = (i32::from(r), i32::from(g), i32::from(b));
-    let y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
-    let u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
-    let v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
-    [y, u, v].map(|c| c.clamp(0, 255) as u8)
-}
+/// The other way (the screen capture uses it too, so it lives in [`crate::video`]).
+pub use crate::video::rgb_to_yuv;
 
 /// `img` scaled to cover `w` x `h` (what sticks out is cut off, as a wallpaper is), as I420. A
 /// picture shrunk to fit is averaged over what each pixel covers (not picked: that is jagged), one

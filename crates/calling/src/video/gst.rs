@@ -80,8 +80,9 @@ pub(crate) fn is_error_line(line: &str) -> bool {
 }
 
 /// How the start of a capture went, see [`first_frame`].
-// Linux's share waits through the portal instead, and its camera has its own wait.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
+// Only the macOS share waits with it: Linux's share waits through the portal, Windows reads the
+// screen without GStreamer, and the cameras have their own wait.
+#[cfg_attr(any(target_os = "linux", windows), allow(dead_code))]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Start {
     /// The first frame came (it is dropped; the next follows a frame later).
@@ -93,7 +94,7 @@ pub(crate) enum Start {
 }
 
 /// Waits up to `wait` for the first frame on `frames`, their end, or an error line on `errors`.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[cfg_attr(any(target_os = "linux", windows), allow(dead_code))]
 pub(crate) async fn first_frame(
     frames: &mut mpsc::Receiver<I420Frame>,
     errors: &mut mpsc::Receiver<String>,
