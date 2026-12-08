@@ -1,4 +1,5 @@
 use super::*;
+use crate::backend::reports::crash;
 
 /// Plays the test sound on an output (`None`: the default one), telling the meter the loudest
 /// sample (0 to 1) of each buffer handed to the device, on the audio thread.
@@ -147,6 +148,11 @@ pub struct SettingsEnv {
     pub apply_globals: bool,
     /// What the crash-loop guard found at this start.
     pub crash_loop: updater::guard::Verdict,
+    /// `IRONTEAMS_REPORTS=off`: Privacy shows a line in place of the report switches.
+    pub reports_off: bool,
+    /// This window may show the crash reports notice: the build sends crash reports, it is not
+    /// demo mode or a test build, and `IRONTEAMS_REPORTS=off` is not set.
+    pub crash_notice: bool,
     /// The local time in minutes after midnight, for a theme schedule. Tests set the clock.
     pub now_min: Rc<dyn Fn() -> u16>,
     pub hooks: Hooks,
@@ -179,6 +185,10 @@ impl SettingsEnv {
             background: true,
             apply_globals: true,
             crash_loop: updater::guard::verdict(),
+            reports_off: crash::env_off(),
+            crash_notice: crash::SENDING
+                && crate::update_check::network_allowed()
+                && !crash::env_off(),
             now_min: Rc::new(local_minute),
             hooks: Hooks {
                 autostart: Autostart::desktop(None),

@@ -1,0 +1,14 @@
+{
+  "account_kind": "guest",
+  "app_version": "0.0.0-fixture",
+  "arch": "aarch64",
+  "bucket": "1-5m",
+  "install": "0123456789abcdef0123456789abcdef",
+  "kind": "freeze",
+  "os": "macos",
+  "side": "ui",
+  "trail": [
+    "Calendar"
+  ],
+  "v": 1
+}

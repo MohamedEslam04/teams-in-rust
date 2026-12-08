@@ -1016,7 +1016,8 @@ mod tests {
     #[test]
     fn roundtrip_blank_line_and_rtl() {
         let rt = parse_teams_html(&md("مرحبا **بالعالم**\n\nhello"));
-        assert_eq!(rt.blocks.len(), 2);
+        // The two lines and the blank line between them.
+        assert_eq!(rt.blocks.len(), 3);
         assert!(matches!(
             rt.blocks[0],
             Block::Paragraph { dir: Dir::Rtl, .. }

@@ -159,7 +159,7 @@ fn key_of(id: &str) -> String {
 #[tool_router(router = read_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "List the Teams chats and channels the user has shared with AI (1:1, group and meeting chats, the user's notes, and team channels, which are read-only), newest activity first. One line per conversation: id | kind | title | read state | last activity (UTC) | last message. Ends with how many other conversations are not shared.",
+        description = "List the Teams chats and channels the user has shared with AI (1:1, group and meeting chats, the user's notes, and team channels), newest activity first. One line per conversation: id | kind | title | read state | last activity (UTC) | last message. Ends with how many other conversations are not shared.",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     pub(super) async fn list_chats(

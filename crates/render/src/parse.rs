@@ -195,6 +195,11 @@ pub(crate) fn trim_spans(spans: &mut Vec<Span>) {
 impl Walker {
     fn finish(mut self) -> RichText {
         self.flush_paragraph();
+        // A blank line at the end of a message adds space under it, not a line.
+        while matches!(self.blocks.last(), Some(Block::Paragraph { spans, .. }) if spans.is_empty())
+        {
+            self.blocks.pop();
+        }
         RichText {
             blocks: self.blocks,
         }
@@ -333,7 +338,28 @@ impl Walker {
                     self.blocks.push(Block::Table(table));
                 }
             }
-            "p" | "div" | "section" | "article" | "header" | "footer" | "center" | "figure"
+            "p" => {
+                self.block_break();
+                let before = self.blocks.len();
+                self.walk_children(el, ctx, depth);
+                // The composer's blank line (`<p>&nbsp;</p>`) is an empty paragraph, as the rich
+                // decoder keeps it, but only after a paragraph: before a message's text, or after
+                // a reply quote card, it would only push the text down.
+                if self.list.is_none()
+                    && self.blocks.len() == before
+                    && crate::rich::is_blank_line(&el)
+                    && matches!(self.blocks.last(), Some(Block::Paragraph { .. }))
+                {
+                    self.cur.clear();
+                    self.blocks.push(Block::Paragraph {
+                        dir: crate::Dir::Ltr,
+                        spans: Vec::new(),
+                    });
+                } else {
+                    self.block_break();
+                }
+            }
+            "div" | "section" | "article" | "header" | "footer" | "center" | "figure"
             | "figcaption" | "table" | "thead" | "tbody" | "tfoot" | "tr" | "dl" | "dt" | "dd" => {
                 self.block_break();
                 self.walk_children(el, ctx, depth);
@@ -673,6 +699,44 @@ mod tests {
             parse("<p></p><p>&nbsp;</p><p> </p><p>x</p><p><br></p>"),
             vec![ltr("x")]
         );
+    }
+
+    fn blank() -> Block {
+        para(Dir::Ltr, vec![])
+    }
+
+    #[test]
+    fn a_blank_line_between_paragraphs_is_kept() {
+        // What the composer sends for a blank line; one per typed blank line.
+        assert_eq!(
+            parse("<p>a</p><p>&nbsp;</p><p>b</p><p>&nbsp;</p><p>&nbsp;</p><p>c</p>"),
+            vec![ltr("a"), blank(), ltr("b"), blank(), blank(), ltr("c")]
+        );
+        // Not a blank line: nothing typed, or spaces only.
+        assert_eq!(
+            parse("<p>a</p><p></p><p> </p><p><br></p><p>b</p>"),
+            vec![ltr("a"), ltr("b")]
+        );
+    }
+
+    #[test]
+    fn a_blank_line_at_either_end_or_after_a_quote_adds_nothing() {
+        assert_eq!(
+            parse("<p>&nbsp;</p><p>a</p><p>&nbsp;</p><p>&nbsp;</p>"),
+            vec![ltr("a")]
+        );
+        let quote = reply_html("1731234100000", "Sara Hassan", "first");
+        assert_eq!(
+            parse(&format!("{quote}<p>&nbsp;</p><p>my reply</p>")),
+            parse(&format!("{quote}<p>my reply</p>"))
+        );
+    }
+
+    #[test]
+    fn a_blank_line_leaves_previews_alone() {
+        let rt = parse_teams_html("<p>a</p><p>&nbsp;</p><p>b</p>");
+        assert_eq!(rt.blocks.len(), 3);
+        assert_eq!(plain_text(&rt), "a\nb");
     }
 
     #[test]

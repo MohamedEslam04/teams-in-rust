@@ -216,6 +216,8 @@ impl Local {
         general.stt_engine = on_disk.stt_engine;
         general.elevenlabs_host = on_disk.elevenlabs_host;
         general.elevenlabs_notice = on_disk.elevenlabs_notice;
+        // The crash reports notice writes when it was shown; the switch is Settings'.
+        general.crash_notice = on_disk.crash_notice;
         Ok(general.save_to(&path)?)
     }
 
@@ -283,5 +285,32 @@ impl Local {
         }
         self.grants.set(app_id, p, allowed);
         self.save_grants()
+    }
+}
+
+#[cfg(test)]
+mod crash_prefs_tests {
+    use super::*;
+
+    #[test]
+    fn a_settings_save_keeps_the_crash_notice_and_saves_the_switch() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        // Settings loaded its copy before the notice was shown.
+        let mut stale = Local::load(dir);
+        assert!(stale.general.crash_reports, "on for a fresh home");
+        assert_eq!(stale.general.crash_notice, 0);
+        // The notice then wrote that it was shown.
+        let mut shown = Local::load(dir).general;
+        shown.crash_notice = 1;
+        shown
+            .save_to(&dir.join(appearance::general::FILE_NAME))
+            .unwrap();
+        // Turning the switch off from the stale copy keeps the notice as shown.
+        stale.general.crash_reports = false;
+        stale.save_general().unwrap();
+        let saved = Local::load(dir).general;
+        assert!(!saved.crash_reports, "the switch is Settings'");
+        assert_eq!(saved.crash_notice, 1);
     }
 }

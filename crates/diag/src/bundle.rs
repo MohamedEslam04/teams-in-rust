@@ -255,7 +255,9 @@ fn system_info(app_version: &str) -> String {
         "IRONTEAMS_RENDERER",
         "IRONTEAMS_LOG",
         "IRONTEAMS_DRIFT",
+        "IRONTEAMS_REPORTS",
         "IRONTEAMS_REPORTS_URL",
+        "IRONTEAMS_TEST_CRASH",
         "LANG",
     ] {
         out.push_str(&format!(
@@ -506,6 +508,8 @@ mod tests {
         assert!(s.contains("IRONTEAMS_HOME is "));
         assert!(s.contains("IRONTEAMS_DRIFT="));
         assert!(s.contains("IRONTEAMS_REPORTS_URL="));
+        assert!(s.contains("IRONTEAMS_REPORTS="));
+        assert!(s.contains("IRONTEAMS_TEST_CRASH="));
         assert!(!s.contains(&std::env::var("HOME").unwrap_or_else(|_| "/nonexistent".into())));
     }
 

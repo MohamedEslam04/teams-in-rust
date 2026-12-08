@@ -10,6 +10,8 @@ mod catch_up;
 mod composer;
 mod composer_format;
 mod composer_lines;
+#[cfg(debug_assertions)]
+mod crash_test;
 mod data;
 mod demo;
 mod desktop_cards;
@@ -722,6 +724,11 @@ fn main() -> anyhow::Result<()> {
         .map(|paths| paths.data_dir.join("logs"));
     logging::init(logs_dir.as_deref());
     logging::log_start(logs_dir.as_deref().and_then(std::path::Path::parent));
+    // Crash reports: this run's id and the panic and freeze hooks (they write nothing before the
+    // account is bound). Not in demo mode, which has no logs folder.
+    if let Some(data_dir) = logs_dir.as_deref().and_then(std::path::Path::parent) {
+        backend::reports::crash::early_init(data_dir);
+    }
     match (&single, lock_error) {
         (Some(_), _) => tracing::info!("instance: this is the only IronTeams on this data folder"),
         // The data folder cannot be locked (a read-only folder, a file system without locks):
@@ -744,6 +751,14 @@ fn main() -> anyhow::Result<()> {
                 &cfg,
                 session::window_account().is_some(),
             ));
+            // The account crash reports are kept for; a panic before this is not captured.
+            backend::reports::crash::bind_account(
+                &cfg.account,
+                backend::reports::crash::report::AccountKind::of(
+                    cfg.is_personal(),
+                    support::account_tag::is_guest(),
+                ),
+            );
         }
     }
     // `--reset-theme`: the default theme choice, no theme for the active account, the call theme
@@ -1317,6 +1332,10 @@ fn main() -> anyhow::Result<()> {
         .enable_all()
         .build()?;
     rt.spawn(app_main(ui, rx, window_status));
+    // The crash reports earlier runs left: in the background, without waiting for sign-in.
+    rt.spawn(backend::reports::crash::send_pending_at_start());
+    #[cfg(debug_assertions)]
+    crash_test::arm(rt.handle());
     // SIGTERM and SIGINT quit like the tray's Quit, so the shutdown below and `log_exit` run.
     if let Err(e) = shutdown_signal::install(rt.handle(), |_| {
         let _ = slint::invoke_from_event_loop(|| {
@@ -1353,6 +1372,8 @@ fn main() -> anyhow::Result<()> {
     // The shapes drift detection saw since the last save (a blocking call, small files).
     backend::drift_store::save_now();
     rt.shutdown_timeout(std::time::Duration::from_millis(500));
+    // Just before the clean exit line: a crash report of this run is not fatal.
+    backend::reports::crash::clean_exit();
     logging::log_exit();
     // Last: the next process may take the data now. When Settings asked for a relaunch (an
     // account switch, a restart) this also starts it, with the guard marked healthy first.

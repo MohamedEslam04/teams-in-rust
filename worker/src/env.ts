@@ -9,6 +9,10 @@ export interface Env {
   ACCEPT_REPORTS: string;
   MIN_APP_VERSION: string;
   NEW_ISSUES_PER_DAY: string;
+  /** The kill switch of POST /v1/crash: anything but "true" answers 403. */
+  ACCEPT_CRASHES: string;
+  MIN_CRASH_VERSION: string;
+  NEW_CRASH_ISSUES_PER_DAY: string;
   REPO: string;
   GITHUB_APP_ID: string;
   GITHUB_INSTALLATION_ID: string;

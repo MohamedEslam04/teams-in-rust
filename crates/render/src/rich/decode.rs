@@ -366,7 +366,7 @@ impl Walker {
 }
 
 /// `<p>` that only holds `&nbsp;` (the composer's blank line).
-fn is_blank_line(el: &ElementRef) -> bool {
+pub(crate) fn is_blank_line(el: &ElementRef) -> bool {
     let text: String = el.text().collect();
     text.contains('\u{a0}') && text.chars().all(|c| c.is_whitespace())
 }

@@ -259,10 +259,25 @@ fn tilde(path: &Path) -> String {
     }
 }
 
-/// The panic goes to the log first, then to the hook that was there (the message on stderr).
+/// What the panic hook calls before it logs: the crash reports' sink. It runs inside the panic
+/// hook, so it must not panic, log through `tracing`, or wait for a lock.
+pub type PanicSink = fn(&std::panic::PanicHookInfo<'_>);
+
+static PANIC_SINK: OnceLock<PanicSink> = OnceLock::new();
+
+/// Registers the panic sink, once per process (`backend::reports::crash::early_init`).
+pub fn set_panic_sink(sink: PanicSink) {
+    let _ = PANIC_SINK.set(sink);
+}
+
+/// The panic goes to the sink first (a crash report file, when that is on), then to the log,
+/// then to the hook that was there (the message on stderr).
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        if let Some(sink) = PANIC_SINK.get() {
+            sink(info);
+        }
         let backtrace = std::backtrace::Backtrace::force_capture();
         // The hook runs on the thread that panicked, a tokio worker or a task included; `info`
         // holds the location and the message.
@@ -535,5 +550,34 @@ mod tests {
         let thread = thread.name().unwrap_or("<unnamed>");
         assert!(text.contains(&format!("thread: {thread}\n")), "{text}");
         assert!(text.contains("logging.rs"), "the location: {text}");
+    }
+
+    static SINK_CALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// A sink that cannot write its file, as on a full or read-only disk.
+    fn failing_sink(_: &std::panic::PanicHookInfo<'_>) {
+        let _ = fs::write("/nonexistent-ironteams-dir/crash/pending/x.json", b"{}");
+        SINK_CALLED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[test]
+    fn the_panic_is_still_logged_when_the_sink_cannot_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = SharedLog(Arc::new(Mutex::new(
+            RotatingFile::open(dir.path(), "a.log", 100_000, 3).unwrap(),
+        )));
+        let sub = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || log.clone())
+            .finish();
+        set_panic_sink(failing_sink);
+        install_panic_hook();
+        let caught = tracing::subscriber::with_default(sub, || {
+            std::panic::catch_unwind(|| panic!("the sink failed"))
+        });
+        assert!(caught.is_err());
+        assert!(SINK_CALLED.load(std::sync::atomic::Ordering::Relaxed));
+        let text = lines(dir.path(), "a.log");
+        assert!(text.contains("the sink failed"), "{text}");
     }
 }

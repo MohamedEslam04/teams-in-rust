@@ -3,7 +3,6 @@
 // token, cached until 5 minutes before it expires.
 
 const API = "https://api.github.com";
-export const LABEL = "api-drift";
 const REFRESH_BEFORE_MS = 5 * 60 * 1000;
 
 export interface AppSecrets {
@@ -31,11 +30,25 @@ export interface IssueRef {
   state: "open" | "closed";
 }
 
+export interface LabelSpec {
+  name: string;
+  color: string;
+  description: string;
+}
+
+/** What an edit answers with: the issue's state, why it is closed, and its labels. */
+export interface IssueState {
+  state: "open" | "closed";
+  state_reason: string | null;
+  labels: string[];
+}
+
 /** What the Issues object needs from GitHub. Tests replace it with a fake. */
 export interface IssueApi {
-  createIssue(title: string, body: string): Promise<number>;
-  /** Replaces the body and returns the issue's state. */
-  updateIssue(issue: number, body: string): Promise<"open" | "closed">;
+  /** Creates the issue with these labels, creating the ones the repository does not have. */
+  createIssue(title: string, body: string, labels: LabelSpec[]): Promise<number>;
+  /** Replaces the body and returns the issue as GitHub now has it (no second request). */
+  updateIssue(issue: number, body: string): Promise<IssueState>;
   /** Recent issues with the label, newest first, read directly (not through search). */
   listRecentIssues(label: string): Promise<IssueRef[]>;
 }
@@ -77,7 +90,7 @@ export async function appJwt(appId: string, pem: string, nowMs: number): Promise
 
 export class GitHub implements IssueApi {
   private memory: CachedToken | undefined;
-  private labelReady = false;
+  private readonly labelsReady = new Set<string>();
 
   constructor(
     private readonly secrets: AppSecrets,
@@ -127,35 +140,38 @@ export class GitHub implements IssueApi {
     });
   }
 
-  /** Creates the `api-drift` label when the repository does not have it. */
-  async ensureLabel(): Promise<void> {
-    if (this.labelReady) return;
-    const res = await this.call("GET", `/labels/${LABEL}`, "label");
+  /** Creates the label when the repository does not have it, once per name. */
+  async ensureLabel(name: string, color: string, description: string): Promise<void> {
+    if (this.labelsReady.has(name)) return;
+    const res = await this.call("GET", `/labels/${encodeURIComponent(name)}`, "label");
     if (res.status === 404) {
-      const made = await this.call("POST", "/labels", "create label", {
-        name: LABEL,
-        color: "d93f0b",
-        description: "A breaking change in an internal Teams API, reported by an installed app",
-      });
+      const made = await this.call("POST", "/labels", "create label", { name, color, description });
       // 422: another request created it in the meantime.
       if (!made.ok && made.status !== 422) throw new GitHubError(made.status, "create label");
     } else if (!res.ok) {
       throw new GitHubError(res.status, "label");
     }
-    this.labelReady = true;
+    this.labelsReady.add(name);
   }
 
-  async createIssue(title: string, body: string): Promise<number> {
-    await this.ensureLabel();
-    const res = await this.call("POST", "/issues", "create issue", { title, body, labels: [LABEL] });
+  async createIssue(title: string, body: string, labels: LabelSpec[]): Promise<number> {
+    for (const l of labels) await this.ensureLabel(l.name, l.color, l.description);
+    const names = labels.map((l) => l.name);
+    const res = await this.call("POST", "/issues", "create issue", { title, body, labels: names });
     if (!res.ok) throw new GitHubError(res.status, "create issue");
     return ((await res.json()) as { number: number }).number;
   }
 
-  async updateIssue(issue: number, body: string): Promise<"open" | "closed"> {
+  async updateIssue(issue: number, body: string): Promise<IssueState> {
     const res = await this.call("PATCH", `/issues/${issue}`, "update issue", { body });
     if (!res.ok) throw new GitHubError(res.status, "update issue");
-    return ((await res.json()) as { state: "open" | "closed" }).state;
+    const json = (await res.json()) as {
+      state: "open" | "closed";
+      state_reason?: string | null;
+      labels?: Array<string | { name?: string }>;
+    };
+    const labels = (json.labels ?? []).map((l) => (typeof l === "string" ? l : (l.name ?? "")));
+    return { state: json.state, state_reason: json.state_reason ?? null, labels };
   }
 
   async listRecentIssues(label: string): Promise<IssueRef[]> {

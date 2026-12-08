@@ -56,7 +56,7 @@ Files:
 - `[rows.rs:dry_run_text]` pub fn dry_run_text(&PlannedRequest)->String (PlannedRequest::dry_run)
 - `[index.rs:page_title]` pub fn(&str) -> &'static str; falls back to "Settings"
 - `[rows.rs:dry_run_notify]` pub fn dry_run_notify(chat_service,&NotificationSettings,Kind,Delivery)->PlannedRequest
-- `[index.rs:INDEX]` pub(super) const &[(page,label,keywords)]; covers the Privacy page's Send problem reports and Reports sent (the `reports-sent` sub-page is not in `PAGES`), the Storage page (media cache limit, clear media cache, delete old update backups, clear all cached data) and the Speech to text page (Download, Remove speech to text, Run the speed test again, Delete transcripts; each with the words transcribe whisper speech voice) as well as the other pages
+- `[index.rs:INDEX]` pub(super) const &[(page,label,keywords)]; covers the Privacy page's Send crash reports (crash freeze telemetry diagnostic privacy), Send problem reports and Reports sent (the `reports-sent` sub-page is not in `PAGES`), the Storage page (media cache limit, clear media cache, delete old update backups, clear all cached data) and the Speech to text page (Download, Remove speech to text, Run the speed test again, Delete transcripts; each with the words transcribe whisper speech voice) as well as the other pages
 - `[rows.rs:dry_run_pause]` pub fn dry_run_pause(chat_service,&NotificationSettings,until:Option<String>)->PlannedRequest
 - `[index.rs:Found]` pub struct {page,page_title,label}
 - `[rows.rs:dry_run_privacy]` pub fn dry_run_privacy(chat_service,PrivacyFlag,on)->PlannedRequest via us::privacy_flag_request
@@ -95,7 +95,7 @@ Files:
 - `[rows.rs:dry_run_pause]` until=None ends the pause; dry-run builders never send
 - `[prefs.rs:write_json]` atomic write: temp file .name.pid.tmp in same dir then rename; temp removed on rename error
 - `[prefs.rs:Local::set_grant]` re-reads app-grants.json before change so Store-saved grants are kept (both write the whole file)
-- `[prefs.rs:Local::save_general]` overrides focus_until_ms with quiet::focus_override() because tray may have changed Focus mode, and keeps browser_path as the file has it (the browser is chosen from the no-browser notice, not from Settings)
+- `[prefs.rs:Local::save_general]` overrides focus_until_ms with quiet::focus_override() because tray may have changed Focus mode, and keeps browser_path as the file has it (the browser is chosen from the no-browser notice, not from Settings), and crash_notice likewise (the crash notice writes it; the crash_reports switch is Settings')
 
 ## Side Effects
 - `[prefs.rs:write_json/Local::save_*]` creates config dir and writes/renames JSON prefs files (devices, files, calls, sounds, permissions, appearance, general, a11y)

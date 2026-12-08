@@ -1,0 +1,67 @@
+# The staging report Worker (worker/README.md, "Staging"; docs/designs/crash-reports.md OQ3): sets its
+# three GitHub App secrets from the repository secrets, deploys `--env staging`, and posts the valid
+# crash fixtures to it, so a crash issue opens on the test repository
+# (MohamedEslam04/ironteams-crash-test). Run by hand only.
+name: Worker staging
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-staging
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The crash site list is every Rust file that ever existed (scripts/crash-sites.sh).
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+      - name: Crash site list
+        run: ../scripts/crash-sites.sh
+      - name: Deploy
+        run: npx wrangler deploy --env staging
+      - name: Secrets
+        env:
+          APP_ID: ${{ secrets.STAGING_APP_ID }}
+          INSTALLATION_ID: ${{ secrets.STAGING_INSTALLATION_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.STAGING_APP_PRIVATE_KEY }}
+        run: |
+          for v in APP_ID INSTALLATION_ID APP_PRIVATE_KEY; do
+            if [ -z "${!v}" ]; then echo "::error::repository secret STAGING_$v is not set"; exit 1; fi
+          done
+          # GitHub hands out PKCS#1; WebCrypto needs PKCS#8 (worker/README.md, step 2).
+          key="$(printf '%s\n' "$APP_PRIVATE_KEY" | openssl pkcs8 -topk8 -nocrypt -outform PEM)"
+          printf '%s' "$APP_ID" | npx wrangler secret put GITHUB_APP_ID --env staging
+          printf '%s' "$INSTALLATION_ID" | npx wrangler secret put GITHUB_INSTALLATION_ID --env staging
+          printf '%s' "$key" | npx wrangler secret put GITHUB_APP_PRIVATE_KEY --env staging
+      - name: Post the valid crash fixtures
+        run: |
+          url="$(npx wrangler deployments list --env staging 2>/dev/null | grep -o 'https://[^ ]*workers.dev' | head -1)"
+          url="${url:-https://ironteams-drift-staging.mohamedeslam0419.workers.dev}"
+          fail=0
+          for f in ../api/crash/fixtures/valid/*.json; do
+            code="$(curl -sS -o /tmp/answer -w '%{http_code}' -X POST "$url/v1/crash" \
+              -H 'content-type: application/json' --data-binary "@$f")"
+            echo "$(basename "$f"): $code $(cat /tmp/answer)"
+            case "$code" in 2*) ;; *) fail=1 ;; esac
+          done
+          exit "$fail"

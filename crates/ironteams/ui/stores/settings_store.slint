@@ -37,7 +37,10 @@ export struct SAdjusted { token: string, picked: color, drawn: color }
 // One entry of "Reports sent" (Privacy > Problem reports): the time it was sent, the status
 // (the HTTP code as text, or `not_sent`), whether the service took it, and the report as it was
 // sent, as formatted JSON.
-export struct ReportSentRow { when: string, status: string, delivered: bool, json: string }
+// One row of "Reports sent". A crash report also has its sentence's parts: `kind` is `panic` or
+// `freeze` ("" for a problem report), with the panic's `site` and `fatal`, or the freeze's `side`
+// (`ui`, `runtime`) and `bucket` (`20-60s`, `1-5m`, `over-5m`, `killed`, `unknown`).
+export struct ReportSentRow { when: string, status: string, delivered: bool, json: string, kind: string, site: string, fatal: bool, side: string, bucket: string }
 
 export global SettingsStore {
     // --- the page ---
@@ -462,6 +465,10 @@ export global SettingsStore {
     // (newest first, at most 200), read when that page opens.
     in-out property <bool> problem-reports: false;
     in property <[ReportSentRow]> reports-sent;
+    // Privacy > Crash reports: on unless the user turned it off. `reports-env-off`:
+    // IRONTEAMS_REPORTS=off is set, and a line stands in place of both report switches.
+    in-out property <bool> crash-reports: true;
+    in property <bool> reports-env-off: false;
     // A downloaded update waits for "Restart to update" (or the next quit).
     in-out property <bool> update-ready: false;
     // The download shown in the top bar: -1 shows nothing, 0 to 100 is the percent. It follows the

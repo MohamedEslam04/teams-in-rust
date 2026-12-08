@@ -1,0 +1,17 @@
+{
+  "account_kind": "work",
+  "app_version": "0.0.0-fixture",
+  "arch": "x86_64",
+  "fatal": true,
+  "install": "0123456789abcdef0123456789abcdef",
+  "kind": "panic",
+  "line": 212,
+  "os": "windows",
+  "side": "ui",
+  "site": "crates/ironteams/src/backend/outbox.rs",
+  "trail": [
+    "SelectChat",
+    "Send"
+  ],
+  "v": 1
+}

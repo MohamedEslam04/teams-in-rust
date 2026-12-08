@@ -1,6 +1,7 @@
-# The API drift report Worker (worker/, docs/designs/api-drift-phases-2-4.md §3): type check and
-# tests on every change to it or to what it is built from (api/openapi.json, the report fixtures),
-# shellcheck of the drift scripts, and a deploy from dev once the tests pass.
+# The report Worker (worker/, docs/designs/api-drift-phases-2-4.md §3 and
+# docs/designs/crash-reports.md): type check and tests on every change to it or to what it is built
+# from (api/openapi.json, the report fixtures, api/crash/, and the Rust sources whose file names
+# make the crash site list), shellcheck of the scripts, and a deploy from dev once the tests pass.
 name: Worker
 
 on:
@@ -10,6 +11,8 @@ on:
       - 'worker/**'
       - 'api/openapi.json'
       - 'api/reports/**'
+      - 'api/crash/**'
+      - 'crates/*/src/**'
       - 'scripts/**'
       - '.github/workflows/worker.yml'
   pull_request:
@@ -17,6 +20,8 @@ on:
       - 'worker/**'
       - 'api/openapi.json'
       - 'api/reports/**'
+      - 'api/crash/**'
+      - 'crates/*/src/**'
       - 'scripts/**'
       - '.github/workflows/worker.yml'
   workflow_dispatch:
@@ -37,12 +42,17 @@ jobs:
         working-directory: worker
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The crash site list is every Rust file that ever existed (scripts/crash-sites.sh).
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: worker/package-lock.json
       - run: npm ci
+      - name: Crash site list
+        run: ../scripts/crash-sites.sh
       - run: npx tsc --noEmit
       - run: npx vitest run
 
@@ -55,7 +65,7 @@ jobs:
       - name: shellcheck
         run: |
           files=()
-          for f in scripts/drift-pr.sh scripts/canary-issue.sh; do
+          for f in scripts/drift-pr.sh scripts/canary-issue.sh scripts/crash-sites.sh; do
             if [ -f "$f" ]; then files+=("$f"); fi
           done
           if [ "${#files[@]}" -eq 0 ]; then echo "no drift scripts yet"; exit 0; fi
@@ -76,12 +86,16 @@ jobs:
         working-directory: worker
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: worker/package-lock.json
       - run: npm ci
+      - name: Crash site list
+        run: ../scripts/crash-sites.sh
       - run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

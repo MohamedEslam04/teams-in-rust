@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { body, installsLabel, keyOf, marker, parseKey, title } from "../src/body";
-import type { IssueApi, IssueRef } from "../src/github";
+import type { IssueApi, IssueRef, IssueState } from "../src/github";
 import { EDIT_EVERY_MS, utcDay, type Issues } from "../src/issues";
 import { REGISTRY } from "../src/registry";
 import type { Report } from "../src/validate";
@@ -28,11 +28,11 @@ class FakeGitHub implements IssueApi {
     return n;
   }
 
-  async updateIssue(n: number, b: string): Promise<"open" | "closed"> {
+  async updateIssue(n: number, b: string): Promise<IssueState> {
     this.edits++;
     const issue = this.issues.get(n)!;
     issue.body = b;
-    return issue.state;
+    return { state: issue.state, state_reason: null, labels: [] };
   }
 
   async listRecentIssues(): Promise<IssueRef[]> {

@@ -6,8 +6,9 @@ IronTeams account:
 
 - read the chats and team channels you chose to share with AI;
 - read your calendar and people, if you allowed that;
-- draft messages and reactions in chats you allowed it to draft in. Nothing happens until you
-  approve the draft.
+- draft messages and reactions in chats you allowed it to draft in, and new posts, thread replies
+  and reactions in channels you allowed it to draft in. Nothing happens until you approve the
+  draft.
 
 It runs on stdio, uses the session the desktop app already saved in the keyring, and needs no API
 key. It is a mode of the `ironteams` binary, like `--report-problem`: no window opens.
@@ -125,13 +126,21 @@ text transcripts.
 
 ### Channels
 
-A team channel has its own setting too, shown in the channel's header. Channels are **read-only**
-in this version, so a channel is either Blocked or Can read:
+A team channel has its own setting too, shown in the channel's header, with the same three levels
+as a chat:
 
 - **Can read** lets the AI read the channel's posts and their replies (`read_chat`), list it
   (`list_chats`, kind `channel`, titled with the channel's name), find its posts and replies in a
-  search, and see it and its mentions in `catch_up`. No `draft_*` tool works in a channel, whatever
-  the settings file says.
+  search, and see it and its mentions in `catch_up`. No `draft_*` tool works in it.
+- **Can read and draft** also lets the AI draft there: a **new post** (`draft_message` with the
+  channel id, with an optional `subject` line), a **reply in a thread** (`draft_message` with the
+  thread id, or with `reply_to_message_id` naming a post or reply in it) and a **reaction**
+  (`draft_reaction`; a reply in a thread is named by its thread id). Nothing is sent until you
+  approve that exact draft in your AI app and it calls `send_draft`, which checks the channel's
+  setting again. The preview says what it is and where, for example
+  `New post in Contoso › General (19:…) (reaches everyone in the channel)` or
+  `Reply in Contoso › General (19:…), in the thread of Sam's post (…)`: a new post reaches
+  everyone in the channel. The AI never marks a channel read (`draft_mark_read` is for chats).
 - A thread of a channel has the id `<channel id>;messageid=<root message id>`. It follows its
   channel's setting: `read_chat` with a thread id reads that thread of an allowed channel, and the
   access log names the channel. A thread id whose suffix is anything but digits, or a thread suffix
@@ -268,8 +277,8 @@ Times are UTC. A tool that needs something you have not allowed returns a short 
 | `calendar_agenda` | Calendar and people | Your events for a range of days |
 | `meeting_detail` | Calendar and people, and Can read on the meeting's chat | One Teams meeting: attendees, responses, invitation text |
 | `find_free_time` | Calendar and people | Free slots for you and the given attendees |
-| `draft_message` | Can read and draft (chats only) | Drafts a message or a quoted reply |
-| `draft_reaction` | Can read and draft (chats only) | Drafts a reaction (like, heart, laugh, surprised, sad, angry) |
+| `draft_message` | Can read and draft (a chat or a channel) | In a chat: a message or a quoted reply. In a channel: a new post (optional `subject`) with the channel id, or a reply in a thread with the thread id or `reply_to_message_id` |
+| `draft_reaction` | Can read and draft (a chat or a channel) | Drafts a reaction (like, heart, laugh, surprised, sad, angry); in a channel, to a post, or to a reply named by its thread id |
 | `draft_mark_read` | Can read and draft (chats only) | Drafts marking a chat read |
 | `draft_presence` | not allowed yet | Drafts your status. Refused in this version. |
 | `draft_status_note` | not allowed yet | Drafts your status message. Refused in this version. |
@@ -375,8 +384,8 @@ What you see if you had allowed an account in the old `mcp.json`:
 
 ## Not in this version
 
-- Writing to channels: no drafts, replies or reactions in a channel. Channels can be shared for
-  reading only.
+- Marking a channel read, and quoting a message in a channel (a channel draft is a new post or a
+  plain reply in a thread).
 - Opening files and meeting transcripts (images and voice messages work, see "Images, files and
   voice messages").
 - Editing or deleting messages.
@@ -386,4 +395,4 @@ What you see if you had allowed an account in the old `mcp.json`:
 
 ---
 
-Docs synced to commit cdb056ff ("feat(mcp): live watch of chats and channels as Claude Code channel events", 2026-12-07), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels, the attachments switch, image and voice reading, `transcribe_voice`, live watch, and the release switch). The rest of the repository's docs keep their own markers.
+Docs synced to commit 96ec376f ("feat(ai-access): a channel offers Can read and draft, with what it means there", 2026-12-08), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels and drafting in them, the attachments switch, image and voice reading, `transcribe_voice`, live watch, and the release switch). The rest of the repository's docs keep their own markers.

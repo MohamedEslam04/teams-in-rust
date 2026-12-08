@@ -7,6 +7,7 @@
 //! - One report per (endpoint, change, path) per process.
 //! - The switch is read from the preferences file just before each attempt, so every account
 //!   window follows the latest setting at once. Off sends nothing and records nothing.
+//!   `IRONTEAMS_REPORTS=off` in the environment counts as off.
 //! - A 5xx, a 429 or a network error is retried up to [`RETRIES`] times with the back-off of
 //!   `other_accounts::delay_after`; another 4xx ends it. A report that never got an answer is
 //!   recorded as `not_sent`: there is no queue, and the same break is found again in a later
@@ -17,6 +18,9 @@
 //!   demo mode or in tests (`update_check::network_allowed`).
 //!
 //! The URL is [`DEFAULT_URL`]; `IRONTEAMS_REPORTS_URL` replaces it.
+//!
+//! [`Transport`] is the HTTP part (the POST, the retries and the stop answer). Crash reports
+//! (`reports::crash`) use one of their own, so a stop from one route does not stop the other.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -47,19 +51,75 @@ enum Attempt {
     NoAnswer,
 }
 
+/// One route of the Worker: where to post, how long to wait between attempts, and whether the
+/// Worker said stop. Each kind of report has its own, so a stop ends only that kind.
+pub(super) struct Transport {
+    url: String,
+    /// The wait before retry number `n` (from 0).
+    pub(super) retry_delay: fn(u32) -> Duration,
+    /// The Worker said stop.
+    stopped: AtomicBool,
+}
+
+impl Transport {
+    pub(super) fn new(url: String) -> Transport {
+        Transport {
+            url,
+            retry_delay: delay_after,
+            stopped: AtomicBool::new(false),
+        }
+    }
+
+    /// Whether the Worker answered `403 {"stop": true}` on this route in this process.
+    pub(super) fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
+    }
+
+    /// Posts `body`, retrying what may work later. `wanted` is asked (on a blocking thread)
+    /// just before every attempt; `None` when it says no or the route is stopped before an
+    /// attempt: nothing was sent and there is nothing to record.
+    pub(super) async fn deliver<F>(&self, body: &str, wanted: F) -> Option<Status>
+    where
+        F: Fn() -> bool + Clone + Send + 'static,
+    {
+        for attempt in 0..=RETRIES {
+            if attempt > 0 {
+                tokio::time::sleep((self.retry_delay)(attempt - 1)).await;
+            }
+            // Re-read just before every send: the switch may have changed while waiting.
+            let ask = wanted.clone();
+            let on = tokio::task::spawn_blocking(ask).await.unwrap_or(false);
+            if !on || self.stopped() {
+                return None;
+            }
+            match post(&self.url, body, attempt + 1).await {
+                Attempt::Answer(code, text) => match code {
+                    200..=299 => return Some(Status::Http(code)),
+                    403 if is_stop(&text) => {
+                        tracing::info!(url = %self.url, "reports: the service asked senders to stop");
+                        self.stopped.store(true, Ordering::Relaxed);
+                        return Some(Status::Http(code));
+                    }
+                    429 | 500..=599 => {}
+                    // Anything else will not change by asking again.
+                    _ => return Some(Status::Http(code)),
+                },
+                Attempt::NoAnswer => {}
+            }
+        }
+        Some(Status::NotSent)
+    }
+}
+
 /// Everything a send needs. One per process in production; tests build their own.
 struct Sender {
-    url: String,
+    transport: Transport,
     data_dir: PathBuf,
     log: SentLog,
     /// Whether the user has the switch on, read when asked (a file read).
     enabled: Box<dyn Fn() -> bool + Send + Sync>,
-    /// The wait before retry number `n` (from 0).
-    retry_delay: fn(u32) -> Duration,
     /// The keys of the reports this process has taken in hand.
     seen: Mutex<HashSet<String>>,
-    /// The Worker said stop.
-    stopped: AtomicBool,
 }
 
 impl Sender {
@@ -70,20 +130,18 @@ impl Sender {
         enabled: Box<dyn Fn() -> bool + Send + Sync>,
     ) -> Sender {
         Sender {
-            url,
+            transport: Transport::new(url),
             data_dir: data_dir.to_path_buf(),
             log: SentLog::new(data_dir, account_dir),
             enabled,
-            retry_delay: delay_after,
             seen: Mutex::new(HashSet::new()),
-            stopped: AtomicBool::new(false),
         }
     }
 
     /// Takes one drift event: sends its report when that is wanted. Never fails; what happened
     /// is in the record.
     async fn report(&'static self, event: &DriftEvent, account_kind: &str) {
-        if event.kind != Kind::Breaking || self.stopped.load(Ordering::Relaxed) {
+        if event.kind != Kind::Breaking || self.transport.stopped() {
             return;
         }
         let key = format!("{}|{}|{}", event.endpoint, event.change.name(), event.path);
@@ -106,7 +164,10 @@ impl Sender {
         let Ok(body) = serde_json::to_string(&report) else {
             return;
         };
-        let status = self.deliver(&body).await;
+        let status = self
+            .transport
+            .deliver(&body, move || (self.enabled)())
+            .await;
         if let Some(status) = status {
             let entry = Entry {
                 sent_at: iso_utc(now_ms()),
@@ -123,38 +184,6 @@ impl Sender {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(key)
-    }
-
-    /// Posts `body`, retrying what may work later. `None` when the user turned the switch off
-    /// before an attempt: nothing was sent and there is nothing to record.
-    async fn deliver(&'static self, body: &str) -> Option<Status> {
-        for attempt in 0..=RETRIES {
-            if attempt > 0 {
-                tokio::time::sleep((self.retry_delay)(attempt - 1)).await;
-            }
-            // Re-read just before every send: the switch may have changed while waiting.
-            let on = tokio::task::spawn_blocking(move || (self.enabled)())
-                .await
-                .unwrap_or(false);
-            if !on || self.stopped.load(Ordering::Relaxed) {
-                return None;
-            }
-            match post(&self.url, body, attempt + 1).await {
-                Attempt::Answer(code, text) => match code {
-                    200..=299 => return Some(Status::Http(code)),
-                    403 if is_stop(&text) => {
-                        tracing::info!("reports: the service asked senders to stop");
-                        self.stopped.store(true, Ordering::Relaxed);
-                        return Some(Status::Http(code));
-                    }
-                    429 | 500..=599 => {}
-                    // Anything else will not change by asking again.
-                    _ => return Some(Status::Http(code)),
-                },
-                Attempt::NoAnswer => {}
-            }
-        }
-        Some(Status::NotSent)
     }
 }
 
@@ -199,17 +228,40 @@ fn url_from(over: Option<&str>) -> String {
     }
 }
 
+/// The problem reports URL of this process ([`DEFAULT_URL`] or `IRONTEAMS_REPORTS_URL`).
+pub(super) fn reports_url() -> String {
+    url_from(compat::var("IRONTEAMS_REPORTS_URL").ok().as_deref())
+}
+
+/// The crash route next to a reports URL: a trailing `/v1/report` becomes `/v1/crash`; any
+/// other URL gets `/v1/crash` after it, without a doubled `/`.
+pub(super) fn crash_url(reports_url: &str) -> String {
+    match reports_url.strip_suffix("/v1/report") {
+        Some(base) => format!("{base}/v1/crash"),
+        None => format!("{}/v1/crash", reports_url.trim_end_matches('/')),
+    }
+}
+
+/// Whether an `IRONTEAMS_REPORTS` value turns reports off: only `off` does.
+pub(super) fn is_off(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim().eq_ignore_ascii_case("off"))
+}
+
+/// Whether `IRONTEAMS_REPORTS=off` is set for this process: no crash and no problem reports.
+pub(super) fn reports_off() -> bool {
+    is_off(compat::var("IRONTEAMS_REPORTS").ok().as_deref())
+}
+
 static SENDER: OnceLock<Sender> = OnceLock::new();
 
 /// Sets the sender up for the account this process runs. Call once, from `drift_store::start`.
 /// `account_dir` is the account's folder name there.
 pub fn init(data_dir: &Path, account_dir: &str) {
-    let url = url_from(compat::var("IRONTEAMS_REPORTS_URL").ok().as_deref());
     let _ = SENDER.set(Sender::new(
-        url,
+        reports_url(),
         data_dir,
         account_dir,
-        Box::new(|| appearance::GeneralPrefs::load().send_problem_reports),
+        Box::new(|| !reports_off() && appearance::GeneralPrefs::load().send_problem_reports),
     ));
 }
 
@@ -229,69 +281,12 @@ pub fn on_drift(event: &DriftEvent, account_kind: &str) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::stub::stub;
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
     use teams_proto::drift::Change;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
-
-    /// A server that answers each request with the next of `answers` (the last one repeats)
-    /// and keeps the request texts it got.
-    struct Stub {
-        url: String,
-        requests: Arc<Mutex<Vec<String>>>,
-    }
-
-    async fn stub(answers: Vec<(u16, &'static str)>) -> Stub {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/v1/report", listener.local_addr().unwrap());
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let seen = requests.clone();
-        tokio::spawn(async move {
-            let mut n = 0;
-            loop {
-                let Ok((mut sock, _)) = listener.accept().await else {
-                    return;
-                };
-                let mut got = Vec::new();
-                let mut buf = [0u8; 4096];
-                // Read until the whole body (Content-Length) has come.
-                while let Ok(read) = sock.read(&mut buf).await {
-                    if read == 0 {
-                        break;
-                    }
-                    got.extend_from_slice(&buf[..read]);
-                    let text = String::from_utf8_lossy(&got).to_string();
-                    if let Some((head, rest)) = text.split_once("\r\n\r\n") {
-                        let len = head
-                            .lines()
-                            .find_map(|l| {
-                                let l = l.to_ascii_lowercase();
-                                l.strip_prefix("content-length:")
-                                    .and_then(|v| v.trim().parse::<usize>().ok())
-                            })
-                            .unwrap_or(0);
-                        if rest.len() >= len {
-                            break;
-                        }
-                    }
-                }
-                seen.lock()
-                    .unwrap()
-                    .push(String::from_utf8_lossy(&got).into());
-                let (code, body) = answers[n.min(answers.len() - 1)];
-                n += 1;
-                let reply = format!(
-                    "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = sock.write_all(reply.as_bytes()).await;
-                let _ = sock.shutdown().await;
-            }
-        });
-        Stub { url, requests }
-    }
 
     fn no_wait(_: u32) -> Duration {
         Duration::ZERO
@@ -307,7 +302,7 @@ mod tests {
             "work",
             Box::new(move || on.load(Ordering::Relaxed)),
         );
-        s.retry_delay = no_wait;
+        s.transport.retry_delay = no_wait;
         Box::leak(Box::new(s))
     }
 
@@ -322,6 +317,14 @@ mod tests {
 
     fn record(dir: &Path) -> Vec<Entry> {
         super::super::sent_log::read_all(dir)
+    }
+
+    /// The drift report of a record line (every line these tests write is one).
+    fn drift(e: &Entry) -> &ProblemReport {
+        match &e.report {
+            super::super::sent_log::SentReport::Drift(r) => r,
+            other => panic!("not a drift report: {other:?}"),
+        }
     }
 
     fn switch(on: bool) -> Arc<AtomicBool> {
@@ -363,7 +366,7 @@ mod tests {
         let rec = record(tmp.path());
         assert_eq!(rec.len(), 1);
         assert_eq!(rec[0].status, Status::Http(202));
-        assert_eq!(rec[0].report, sent, "the record holds the report as sent");
+        assert_eq!(drift(&rec[0]), &sent, "the record holds the report as sent");
     }
 
     #[tokio::test]
@@ -391,7 +394,7 @@ mod tests {
         s.report(&event("b"), "work").await;
         let rec = record(tmp.path());
         assert_eq!(rec.len(), 2);
-        assert_eq!(rec[0].report.install, rec[1].report.install);
+        assert_eq!(drift(&rec[0]).install, drift(&rec[1]).install);
     }
 
     #[tokio::test]
@@ -424,7 +427,7 @@ mod tests {
         let srv = stub(vec![(403, r#"{"stop":true}"#)]).await;
         let s = sender(&srv.url, tmp.path(), &switch(true));
         s.report(&event("a.b"), "work").await;
-        assert!(s.stopped.load(Ordering::Relaxed));
+        assert!(s.transport.stopped());
         s.report(&event("a.c"), "work").await;
         assert_eq!(srv.requests.lock().unwrap().len(), 1, "no retry, no next");
         assert_eq!(record(tmp.path()).len(), 1);
@@ -436,7 +439,7 @@ mod tests {
         let srv = stub(vec![(403, r#"{"error":"nope"}"#), (202, "")]).await;
         let s = sender(&srv.url, tmp.path(), &switch(true));
         s.report(&event("a.b"), "work").await;
-        assert!(!s.stopped.load(Ordering::Relaxed));
+        assert!(!s.transport.stopped());
         s.report(&event("a.c"), "work").await;
         assert_eq!(srv.requests.lock().unwrap().len(), 2);
     }
@@ -487,7 +490,7 @@ mod tests {
                 }
             }),
         );
-        s.retry_delay = no_wait;
+        s.transport.retry_delay = no_wait;
         let s: &'static Sender = Box::leak(Box::new(s));
         s.report(&event("a.b"), "work").await;
         assert_eq!(srv.requests.lock().unwrap().len(), 1);
@@ -503,6 +506,47 @@ mod tests {
             "http://localhost:8787/v1/report"
         );
         assert!(DEFAULT_URL.starts_with("https://") && DEFAULT_URL.ends_with("/v1/report"));
+    }
+
+    #[test]
+    fn the_crash_url_sits_next_to_the_reports_url() {
+        assert_eq!(
+            crash_url(DEFAULT_URL),
+            "https://ironteams-drift.mohamedeslam0419.workers.dev/v1/crash"
+        );
+        assert_eq!(
+            crash_url("http://127.0.0.1:8787/v1/report"),
+            "http://127.0.0.1:8787/v1/crash"
+        );
+        assert_eq!(
+            crash_url("http://127.0.0.1:8787"),
+            "http://127.0.0.1:8787/v1/crash"
+        );
+        assert_eq!(
+            crash_url("http://127.0.0.1:8787/"),
+            "http://127.0.0.1:8787/v1/crash"
+        );
+    }
+
+    #[test]
+    fn only_off_turns_reports_off() {
+        assert!(is_off(Some("off")) && is_off(Some(" OFF ")));
+        for v in [None, Some(""), Some("on"), Some("0"), Some("false")] {
+            assert!(!is_off(v), "{v:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stop_on_one_route_leaves_another_route_sending() {
+        let srv = stub(vec![(403, r#"{"stop":true}"#), (202, "")]).await;
+        let mut crash = Transport::new(srv.url.clone());
+        crash.retry_delay = no_wait;
+        let drift = Transport::new(srv.url.clone());
+        assert_eq!(crash.deliver("{}", || true).await, Some(Status::Http(403)));
+        assert!(crash.stopped() && !drift.stopped());
+        assert_eq!(crash.deliver("{}", || true).await, None, "stopped");
+        assert_eq!(drift.deliver("{}", || true).await, Some(Status::Http(202)));
+        assert_eq!(srv.requests.lock().unwrap().len(), 2);
     }
 
     #[test]

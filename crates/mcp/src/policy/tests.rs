@@ -229,9 +229,10 @@ fn a_scope_of_another_user_grants_nothing() {
 }
 
 #[test]
-fn a_channel_is_read_only_whatever_level_the_file_holds() {
-    // The channel truth table: (the channel's entry, the need) -> allowed. Channels can be read
-    // and never drafted in, so a `read_draft` entry (only a hand-edited file has one) reads only.
+fn a_channel_drafts_only_with_read_and_draft() {
+    // The channel truth table: (the channel's entry, the need) -> allowed. A channel decides like
+    // a chat: `Read` reads it, `ReadDraft` also lets the AI draft a new post, a thread reply or a
+    // reaction there (sent only after the user approves it), no entry is Blocked.
     use Need::{Draft, Read};
     let table = [
         (None, Read, false),
@@ -239,7 +240,7 @@ fn a_channel_is_read_only_whatever_level_the_file_holds() {
         (Some(Level::Read), Read, true),
         (Some(Level::Read), Draft, false),
         (Some(Level::ReadDraft), Read, true),
-        (Some(Level::ReadDraft), Draft, false),
+        (Some(Level::ReadDraft), Draft, true),
     ];
     for (level, need, allowed) in table {
         let p = policy(|s| {
@@ -261,29 +262,36 @@ fn a_channel_is_read_only_whatever_level_the_file_holds() {
 }
 
 #[test]
-fn a_channel_key_is_read_only_even_named_as_a_chat() {
-    // Whatever kind of resource a caller builds, a channel's key never allows drafting.
+fn a_channel_key_decides_by_its_own_entry_whatever_names_it() {
+    // A channel thread's id resolves to its channel's key, and a chat resource holding a channel
+    // key reads the same entry: `Read` never drafts, `ReadDraft` does.
     for key in [CHANNEL, "19:c@thread.skype"] {
-        let p = policy(|s| {
-            s.calendar_people = true;
-            s.conversations.insert(key.into(), Level::ReadDraft);
-        });
-        assert_eq!(
-            decide(&p, &id(), &chat(key), Need::Read),
-            Decision::Allowed,
-            "{key}"
-        );
-        assert_eq!(
-            decide(&p, &id(), &chat(key), Need::Draft),
-            Decision::Blocked,
-            "{key}"
-        );
-        assert_eq!(
-            decide(&p, &id(), &meeting(key), Need::Draft),
-            Decision::Blocked,
-            "{key}"
-        );
+        for r in [Resource::Channel(key.into()), chat(key)] {
+            let read = policy(|s| {
+                s.conversations.insert(key.into(), Level::Read);
+            });
+            assert_eq!(decide(&read, &id(), &r, Need::Read), Decision::Allowed);
+            assert_eq!(
+                decide(&read, &id(), &r, Need::Draft),
+                Decision::Blocked,
+                "{r:?}"
+            );
+            let draft = policy(|s| {
+                s.conversations.insert(key.into(), Level::ReadDraft);
+            });
+            assert_eq!(
+                decide(&draft, &id(), &r, Need::Draft),
+                Decision::Allowed,
+                "{r:?}"
+            );
+        }
     }
+    let thread = Resource::from_conversation_id(&format!("{CHANNEL};messageid=17")).unwrap();
+    assert_eq!(thread, Resource::Channel(CHANNEL.into()));
+    let p = policy(|s| {
+        s.conversations.insert(CHANNEL.into(), Level::Read);
+    });
+    assert_eq!(decide(&p, &id(), &thread, Need::Draft), Decision::Blocked);
 }
 
 #[test]
@@ -453,9 +461,10 @@ fn the_attachments_switch_never_implies_a_level_or_widens_a_channel() {
             );
         }
     }
-    // A readable channel with the switch on still cannot draft.
+    // A channel that may only be read, with the switch on, still cannot draft: the switch gives
+    // no level.
     let p = policy(|s| {
-        s.conversations.insert(CHANNEL.into(), Level::ReadDraft);
+        s.conversations.insert(CHANNEL.into(), Level::Read);
         s.attachments.insert(CHANNEL.into());
     });
     let chan = Resource::Channel(CHANNEL.into());
