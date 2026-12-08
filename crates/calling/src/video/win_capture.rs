@@ -17,7 +17,10 @@
 //!   frame's time, and raises it again when there is room (`share_rules::FpsGovernor`).
 //!
 //! The thread is per-monitor DPI aware, so scaled displays are read at their real resolution,
-//! and it joins the Windows Runtime's multithreaded apartment for Windows Graphics Capture.
+//! and it joins the Windows Runtime's multithreaded apartment for Windows Graphics Capture; for
+//! Windows' own share picker it joins a single-threaded one and shows the dialog itself, so the
+//! picked item is this thread's. It reads its message queue every frame: Windows tells a picked
+//! item's `Closed` event through it.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,12 +28,16 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot};
-use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
+use windows::Graphics::Capture::GraphicsCaptureItem;
+use windows::Win32::System::WinRT::{
+    RO_INIT_MULTITHREADED, RO_INIT_SINGLETHREADED, RoInitialize, RoUninitialize,
+};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
 };
-
-use windows::Graphics::Capture::GraphicsCaptureItem;
+use windows::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
+};
 
 use super::I420Frame;
 use super::bgra::Scaler;
@@ -98,7 +105,24 @@ fn first_picture(mut g: Box<dyn Grabber>) -> Result<Box<dyn Grabber>, String> {
             Grab::Same if Instant::now() >= deadline => {
                 return Err(format!("no picture within {} s", FIRST_PICTURE.as_secs()));
             }
-            Grab::Same => std::thread::sleep(Duration::from_millis(15)),
+            Grab::Same => {
+                pump_messages();
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        }
+    }
+}
+
+/// Handles the messages waiting for this thread. Windows tells a capture item's `Closed` event
+/// through the message queue of the thread the item was made on (the share picker's dialog
+/// too): a thread that never reads its queue never hears that a picked window closed.
+pub(crate) fn pump_messages() {
+    let mut msg = MSG::default();
+    // SAFETY: this thread's own message queue.
+    unsafe {
+        while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
         }
     }
 }
@@ -154,8 +178,30 @@ pub(crate) struct Started {
 enum What {
     /// A screen or window of the app's own list (or the main screen), with the ways to try.
     Target(Target, Vec<Method>),
-    /// What Windows' own share picker handed back: Windows Graphics Capture only.
+    /// An item like the ones Windows' own share picker hands back, made elsewhere (the tests):
+    /// Windows Graphics Capture only.
+    #[cfg_attr(not(test), allow(dead_code))]
     Picked(GraphicsCaptureItem),
+    /// Windows' own share picker, shown from this thread so the item it hands back is this
+    /// thread's and its `Closed` event comes here; then the item, as `Picked`.
+    Pick,
+}
+
+/// Why a capture did not start.
+#[derive(Debug)]
+pub(crate) enum Failure {
+    /// Windows' own share picker did not open: what went wrong.
+    NoPicker(String),
+    /// Every way of reading it failed: what each one said.
+    Tried(Vec<(Method, String)>),
+}
+
+/// What the capture thread says once it read a first picture, or could not.
+enum Ready {
+    Opened(Opened),
+    /// The user cancelled Windows' share picker.
+    Cancelled,
+    Failed(Failure),
 }
 
 /// Starts capturing `target` at `fps`, scaled to fit `max_size`, with the first of `methods`
@@ -166,31 +212,42 @@ pub(crate) async fn start(
     max_size: (u32, u32),
     fps: u32,
 ) -> Result<Started, Vec<(Method, String)>> {
-    spawn(What::Target(target, methods), max_size, fps).await
+    match spawn(What::Target(target, methods), max_size, fps).await {
+        Ok(Some(started)) => Ok(started),
+        Ok(None) => Err(Vec::new()),
+        Err(Failure::Tried(tried)) => Err(tried),
+        Err(Failure::NoPicker(e)) => Err(vec![(Method::Wgc, e)]),
+    }
 }
 
-/// Starts capturing what Windows' own share picker handed back, as [`start`] does. Only Windows
-/// Graphics Capture can read it: there is no window or monitor handle for the other ways.
+/// Shows Windows' own share picker on the capture thread and captures what the user picked, as
+/// [`start`] does. `Ok(None)` when they cancelled. Only Windows Graphics Capture can read a
+/// picked item: there is no window or monitor handle for the other ways.
+pub(crate) async fn start_picked(
+    max_size: (u32, u32),
+    fps: u32,
+) -> Result<Option<Started>, Failure> {
+    spawn(What::Pick, max_size, fps).await
+}
+
+/// Captures `item` (made by the caller, as the picker would), as [`start_picked`] does.
+#[cfg(test)]
 pub(crate) async fn start_item(
     item: GraphicsCaptureItem,
     max_size: (u32, u32),
     fps: u32,
-) -> Result<Started, Vec<(Method, String)>> {
+) -> Result<Option<Started>, Failure> {
     spawn(What::Picked(item), max_size, fps).await
 }
 
-async fn spawn(
-    what: What,
-    max_size: (u32, u32),
-    fps: u32,
-) -> Result<Started, Vec<(Method, String)>> {
+async fn spawn(what: What, max_size: (u32, u32), fps: u32) -> Result<Option<Started>, Failure> {
     let (tx, frames) = mpsc::channel(FRAME_QUEUE);
     let (notice_tx, notices) = mpsc::unbounded_channel();
     let (ready_tx, ready) = oneshot::channel();
     let stop = Arc::new(AtomicBool::new(false));
     let first = match &what {
         What::Target(_, methods) => methods.first().copied().unwrap_or(Method::Gdi),
-        What::Picked(_) => Method::Wgc,
+        What::Picked(_) | What::Pick => Method::Wgc,
     };
     let thread = std::thread::Builder::new()
         .name("ironteams-screen-capture".into())
@@ -205,13 +262,13 @@ async fn spawn(
                 run(what, max_size, fps, ready_tx, &link);
             }
         })
-        .map_err(|e| vec![(first, format!("capture thread not started: {e}"))])?;
+        .map_err(|e| Failure::Tried(vec![(first, format!("capture thread not started: {e}"))]))?;
     let capture = Capture {
         stop,
         thread: Some(thread),
     };
     match ready.await {
-        Ok(Ok(o)) => Ok(Started {
+        Ok(Ready::Opened(o)) => Ok(Some(Started {
             frames,
             notices,
             method: o.method,
@@ -219,9 +276,13 @@ async fn spawn(
             origin: o.origin,
             size: o.size,
             capture,
-        }),
-        Ok(Err(tried)) => Err(tried),
-        Err(_) => Err(vec![(first, "the capture thread ended".into())]),
+        })),
+        Ok(Ready::Cancelled) => Ok(None),
+        Ok(Ready::Failed(f)) => Err(f),
+        Err(_) => Err(Failure::Tried(vec![(
+            first,
+            "the capture thread ended".into(),
+        )])),
     }
 }
 
@@ -247,9 +308,16 @@ impl Link {
 struct WinRt(bool);
 
 impl WinRt {
-    fn join() -> WinRt {
+    /// Joins the multithreaded apartment, or a single-threaded one of its own (`sta`: the share
+    /// picker's dialog wants one, and this thread handles its messages).
+    fn join(sta: bool) -> WinRt {
+        let kind = if sta {
+            RO_INIT_SINGLETHREADED
+        } else {
+            RO_INIT_MULTITHREADED
+        };
         // SAFETY: joins this thread's apartment; a thread already in one keeps it.
-        WinRt(unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_ok())
+        WinRt(unsafe { RoInitialize(kind) }.is_ok())
     }
 }
 
@@ -264,35 +332,55 @@ impl Drop for WinRt {
 
 /// The capture thread: opens `what` with the first way that works, says on `ready` what it
 /// opened or what every way said, then sends frames until stopped.
-fn run(
-    what: What,
-    max_size: (u32, u32),
-    fps: u32,
-    ready: oneshot::Sender<Result<Opened, Vec<(Method, String)>>>,
-    link: &Link,
-) {
+fn run(what: What, max_size: (u32, u32), fps: u32, ready: oneshot::Sender<Ready>, link: &Link) {
     // SAFETY: changes this thread's DPI awareness only. Before Windows 10 1607 it fails and the
     // screen is read at the size Windows scales it to for this process.
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    let _winrt = WinRt::join();
+    let _winrt = WinRt::join(matches!(what, What::Pick));
     let mut tried = Vec::new();
-    let opened = match what {
-        What::Target(target, methods) => open_target(target, &methods, &mut tried),
-        What::Picked(item) => {
-            match super::wgc::Wgc::open_picked(item).and_then(|g| first_picture(Box::new(g))) {
-                Ok(g) => Some((Method::Wgc, g)),
-                Err(e) => {
-                    tracing::warn!(method = "WGC", %e, "the picked item could not be read");
-                    tried.push((Method::Wgc, e));
-                    None
-                }
+    let item = match what {
+        What::Target(target, methods) => {
+            let opened = open_target(target, &methods, &mut tried);
+            return opened_then_send(opened, tried, max_size, fps, ready, link);
+        }
+        What::Picked(item) => item,
+        What::Pick => match super::win_picker::pick_on_this_thread() {
+            Ok(Some(item)) => item,
+            Ok(None) => {
+                tracing::info!("the system share picker was cancelled");
+                let _ = ready.send(Ready::Cancelled);
+                return;
             }
+            Err(e) => {
+                let _ = ready.send(Ready::Failed(Failure::NoPicker(e)));
+                return;
+            }
+        },
+    };
+    let opened = match super::wgc::Wgc::open_picked(item).and_then(|g| first_picture(Box::new(g))) {
+        Ok(g) => Some((Method::Wgc, g)),
+        Err(e) => {
+            tracing::warn!(method = "WGC", %e, "the picked item could not be read");
+            tried.push((Method::Wgc, e));
+            None
         }
     };
+    opened_then_send(opened, tried, max_size, fps, ready, link);
+}
+
+/// Says on `ready` what was opened (or what every way said), then sends frames until stopped.
+fn opened_then_send(
+    opened: Option<(Method, Box<dyn Grabber>)>,
+    tried: Vec<(Method, String)>,
+    max_size: (u32, u32),
+    fps: u32,
+    ready: oneshot::Sender<Ready>,
+    link: &Link,
+) {
     let Some((method, grabber)) = opened else {
-        let _ = ready.send(Err(tried));
+        let _ = ready.send(Ready::Failed(Failure::Tried(tried)));
         return;
     };
     if !tried.is_empty() {
@@ -309,7 +397,7 @@ fn run(
         size: super::fit_within(source, max_size),
         origin: grabber.origin(),
     };
-    if ready.send(Ok(opened)).is_err() {
+    if ready.send(Ready::Opened(opened)).is_err() {
         return;
     }
     send_frames(grabber, opened, fps, link);
@@ -354,6 +442,8 @@ fn send_frames(mut g: Box<dyn Grabber>, opened: Opened, fps: u32, link: &Link) {
     let mut failed = 0u64;
     let mut fresh = true;
     while link.running() {
+        // Windows' notes for this thread first: a picked item's `Closed` event among them.
+        pump_messages();
         let started = Instant::now();
         let grab = if std::mem::take(&mut fresh) {
             Ok(Grab::New)
@@ -506,7 +596,8 @@ mod tests {
         let (item, _) = super::super::wgc::item_for(Target::Window(window.id)).expect("an item");
         let mut started = start_item(item, (1280, 720), 15)
             .await
-            .expect("the capture starts");
+            .expect("the capture starts")
+            .expect("nothing to cancel");
         assert_eq!(started.method, Method::Wgc);
         let f = frame(&mut started).await;
         assert_eq!(

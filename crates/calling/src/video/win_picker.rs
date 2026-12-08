@@ -4,10 +4,12 @@
 //! (`super::wgc::Wgc::open_picked`).
 //!
 //! A desktop app must tell the picker which window it belongs to (`IInitializeWithWindow`): one
-//! of this app's windows ([`super::win_sources::own_window`]). The picker runs on a thread of its
-//! own in a single-threaded apartment, which handles its window messages while the dialog is up,
-//! so neither Slint's event loop nor the async runtime waits on it. The item is agile, so the
-//! capture thread can use it.
+//! of this app's windows ([`super::win_sources::own_window`]). The picker is shown from the
+//! capture thread itself (`super::win_capture::start_picked`), in a single-threaded apartment
+//! whose messages that thread handles while the dialog is up and for the whole share: Windows
+//! tells the item's `Closed` event (the picked window closed) through the queue of the thread
+//! that has the item, and a thread that does not read it never hears it. Neither Slint's event
+//! loop nor the async runtime waits on the dialog.
 //!
 //! Where the picker does not exist (Windows before 10 1903) or failed to open once, [`usable`]
 //! is false and the app lists the screens and windows itself (`super::win_sources::list`).
@@ -22,13 +24,10 @@ use std::time::Duration;
 use windows::Graphics::Capture::{
     GraphicsCaptureItem, GraphicsCapturePicker, GraphicsCaptureSession,
 };
-use windows::Win32::System::WinRT::{RO_INIT_SINGLETHREADED, RoInitialize};
 use windows::Win32::UI::Shell::IInitializeWithWindow;
-use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
-};
 use windows::core::Interface;
 
+use super::win_capture::pump_messages;
 use super::win_sources;
 
 /// The picker failed to open once in this run: the app's own list is used from then on.
@@ -53,26 +52,11 @@ pub(crate) fn failed() {
     BROKEN.store(true, Ordering::Relaxed);
 }
 
-/// Shows Windows' share picker and waits for the user. `Ok(None)` when they cancelled; an error
-/// when it could not be shown.
-pub(crate) async fn pick() -> Result<Option<GraphicsCaptureItem>, String> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    std::thread::Builder::new()
-        .name("ironteams-share-picker".into())
-        .spawn(move || {
-            let _ = tx.send(pick_here());
-        })
-        .map_err(|e| format!("picker thread not started: {e}"))?;
-    rx.await
-        .map_err(|_| "the picker's thread ended".to_owned())?
-}
-
-/// The picker on this thread: a single-threaded apartment whose messages are handled until the
-/// user is done.
-fn pick_here() -> Result<Option<GraphicsCaptureItem>, String> {
-    // SAFETY: joins this new thread to a single-threaded apartment. It is not left before the
-    // thread ends: the item handed out was made here.
-    let _ = unsafe { RoInitialize(RO_INIT_SINGLETHREADED) };
+/// Shows Windows' share picker over one of this app's windows and waits for the user, handling
+/// this thread's messages meanwhile. The thread must be in a single-threaded apartment and keep
+/// reading its messages while it uses the item. `Ok(None)` when the user cancelled; an error when
+/// the picker could not be shown.
+pub(crate) fn pick_on_this_thread() -> Result<Option<GraphicsCaptureItem>, String> {
     let owner = win_sources::own_window().ok_or("no window of this app to show the picker over")?;
     let picker = GraphicsCapturePicker::new().map_err(|e| format!("GraphicsCapturePicker: {e}"))?;
     let init: IInitializeWithWindow = picker
@@ -90,14 +74,7 @@ fn pick_here() -> Result<Option<GraphicsCaptureItem>, String> {
         if status != STARTED {
             break status;
         }
-        let mut msg = MSG::default();
-        // SAFETY: this thread's own message queue.
-        unsafe {
-            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-        }
+        pump_messages();
         std::thread::sleep(Duration::from_millis(15));
     };
     if status == CANCELED {

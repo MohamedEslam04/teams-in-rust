@@ -122,6 +122,37 @@ pub(crate) fn screen_numbers(origins: &[(i32, i32)]) -> Vec<u32> {
     numbers
 }
 
+/// Which top-level window (`candidates`: id, title, drawn size) an item of Windows' share picker
+/// shows, from the item's name (`title`, a window's title) and size: the one window with that
+/// title, else the one among them whose size is within 2 pixels of the item's. `None` when no
+/// window or several fit (a screen's item, two windows alike): the item's own `Closed` event is
+/// then the only sign it went away.
+pub(crate) fn match_window(
+    candidates: &[(u64, String, (u32, u32))],
+    title: &str,
+    size: (u32, u32),
+) -> Option<u64> {
+    if title.trim().is_empty() {
+        return None;
+    }
+    let named: Vec<&(u64, String, (u32, u32))> =
+        candidates.iter().filter(|(_, t, _)| t == title).collect();
+    let close = |a: u32, b: u32| a.abs_diff(b) <= 2;
+    match named.as_slice() {
+        [only] => Some(only.0),
+        [] => None,
+        several => {
+            let mut fit = several
+                .iter()
+                .filter(|(_, _, s)| close(s.0, size.0) && close(s.1, size.1));
+            match (fit.next(), fit.next()) {
+                (Some(one), None) => Some(one.0),
+                _ => None,
+            }
+        }
+    }
+}
+
 /// The brightest a pixel's colour channels may be and still count as black. Protected video and
 /// the secure desktop come back pure black; a terminal's black is 12,12,12 and must not count.
 const DARK: u8 = 4;
@@ -392,6 +423,34 @@ mod tests {
         assert_eq!(screen_numbers(&[(0, 0), (-1920, 0), (0, -1080)]), [3, 1, 2]);
         assert_eq!(screen_numbers(&[(0, 0)]), [1]);
         assert!(screen_numbers(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_picked_window_is_found_by_its_title_and_then_its_size() {
+        let windows = vec![
+            (1, "Budget.xlsx - Excel".to_owned(), (1200, 800)),
+            (2, "New Tab - Edge".to_owned(), (1000, 700)),
+            (3, "New Tab - Edge".to_owned(), (1600, 900)),
+        ];
+        assert_eq!(
+            match_window(&windows, "Budget.xlsx - Excel", (1, 1)),
+            Some(1)
+        );
+        // Two windows with that title: the one of the item's size, give or take 2 pixels.
+        assert_eq!(
+            match_window(&windows, "New Tab - Edge", (1601, 898)),
+            Some(3)
+        );
+        assert_eq!(match_window(&windows, "New Tab - Edge", (800, 600)), None);
+        // A screen's name, or nothing to go by.
+        assert_eq!(
+            match_window(&windows, "Generic PnP Monitor", (1920, 1080)),
+            None
+        );
+        assert_eq!(match_window(&windows, " ", (1200, 800)), None);
+        // Two alike in both: neither.
+        let twins = vec![(4, "x".to_owned(), (10, 10)), (5, "x".to_owned(), (10, 10))];
+        assert_eq!(match_window(&twins, "x", (10, 10)), None);
     }
 
     /// A `w` x `h` BGRA picture of one colour, with `lit` white pixels at the start.

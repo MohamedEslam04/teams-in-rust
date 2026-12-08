@@ -470,20 +470,9 @@ pub async fn pick(kind: ShareKind, settings: CaptureSettings) -> Result<Option<S
 /// gives an error starting with [`NO_SYSTEM_PICKER`], and the app lists sources itself from then.
 #[cfg(windows)]
 async fn pick_with_system_picker(settings: CaptureSettings) -> Result<Option<ScreenCapture>> {
-    let item = match super::win_picker::pick().await {
-        Ok(Some(item)) => item,
-        Ok(None) => {
-            tracing::info!("the system share picker was cancelled");
-            return Ok(None);
-        }
-        Err(e) => {
-            super::win_picker::failed();
-            tracing::warn!(%e, "the system share picker did not open: the app lists sources instead");
-            return Err(Error::Media(format!("{NO_SYSTEM_PICKER}: {e}")));
-        }
-    };
-    match super::win_capture::start_item(item, settings.max_size, settings.fps).await {
-        Ok(started) => {
+    use super::win_capture::Failure;
+    match super::win_capture::start_picked(settings.max_size, settings.fps).await {
+        Ok(Some(started)) => {
             tracing::info!(
                 backend = started.method.name(),
                 picker = "system",
@@ -505,7 +494,13 @@ async fn pick_with_system_picker(settings: CaptureSettings) -> Result<Option<Scr
                 source: Source::Native(started.capture),
             }))
         }
-        Err(tried) => {
+        Ok(None) => Ok(None),
+        Err(Failure::NoPicker(e)) => {
+            super::win_picker::failed();
+            tracing::warn!(%e, "the system share picker did not open: the app lists sources instead");
+            Err(Error::Media(format!("{NO_SYSTEM_PICKER}: {e}")))
+        }
+        Err(Failure::Tried(tried)) => {
             let said = super::share_rules::attempts_text(&tried);
             tracing::error!(attempts = %said, "what was picked could not be shared");
             Err(Error::Media(format!(

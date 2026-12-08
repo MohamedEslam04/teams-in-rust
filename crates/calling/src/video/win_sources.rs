@@ -30,7 +30,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, PWSTR};
 
 use super::screencast::{Picture, ScreenSource, Sources, WindowSource};
-use super::share_rules::{WindowFacts, app_name, listable, screen_numbers};
+use super::share_rules::{WindowFacts, app_name, listable, match_window, screen_numbers};
 
 pub(crate) fn hwnd(id: u64) -> HWND {
     HWND(id as usize as *mut c_void)
@@ -275,6 +275,30 @@ pub(crate) fn windows(pictures: bool) -> Vec<WindowSource> {
         .collect()
 }
 
+/// The window an item of Windows' share picker shows (`title` is the item's name, `size` its
+/// size), when one visible window fits ([`match_window`]): its handle tells when it closes even
+/// if the item's own `Closed` event does not come.
+pub(crate) fn window_for_item(title: &str, size: (u32, u32)) -> Option<u64> {
+    let candidates: Vec<(u64, String, (u32, u32))> = top_level()
+        .into_iter()
+        .filter_map(|h| {
+            // SAFETY: plain queries; the buffer's length is passed with it.
+            let title = unsafe {
+                if !IsWindowVisible(h).as_bool() {
+                    return None;
+                }
+                let mut buf = [0u16; 512];
+                let n = GetWindowTextW(h, &mut buf).clamp(0, buf.len() as i32) as usize;
+                String::from_utf16_lossy(&buf[..n])
+            };
+            let id = h.0 as usize as u64;
+            let size = window_frame(id).map_or((0, 0), |f| f.1);
+            Some((id, title, size))
+        })
+        .collect();
+    match_window(&candidates, title, size)
+}
+
 /// A window of this app to show Windows' share picker over: the one in front when it is ours,
 /// else the first visible one of ours with no owner.
 pub(crate) fn own_window() -> Option<u64> {
@@ -381,8 +405,13 @@ mod tests {
         let (_, (width, height)) = window_rect(w.id).expect("its rectangle");
         assert!(width > 0 && height > 0);
         assert!(window_frame(w.id).is_some());
+        // An item of the share picker named after it finds it (each test window's title is its
+        // own).
+        let (_, size) = window_frame(w.id).unwrap();
+        assert_eq!(window_for_item(&w.title, size), Some(w.id));
         w.close();
         assert!(!alive(w.id));
+        assert_eq!(window_for_item(&w.title, size), None);
     }
 }
 
@@ -390,26 +419,34 @@ mod tests {
 #[cfg(test)]
 pub(crate) mod test_window {
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::time::Duration;
 
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
         TranslateMessage, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
     };
-    use windows::core::w;
+    use windows::core::{HSTRING, w};
 
     /// A plain 640x400 window, open until [`TestWindow::close`] or a drop. Its messages are
     /// handled on a thread of its own, as an app's are: `PrintWindow` waits for the window to
     /// paint, and Windows Graphics Capture for it to be drawn.
     pub(crate) struct TestWindow {
         pub id: u64,
+        /// "IronTeams capture test N": no two test windows of a run share it.
+        pub title: String,
         stop: Arc<AtomicBool>,
         thread: Option<std::thread::JoinHandle<()>>,
     }
 
     impl TestWindow {
         pub(crate) fn open() -> TestWindow {
+            static COUNT: AtomicU32 = AtomicU32::new(0);
+            let title = format!(
+                "IronTeams capture test {}",
+                COUNT.fetch_add(1, Ordering::Relaxed)
+            );
+            let name = HSTRING::from(title.as_str());
             let stop = Arc::new(AtomicBool::new(false));
             let (tx, rx) = std::sync::mpsc::channel();
             let thread = std::thread::spawn({
@@ -421,7 +458,7 @@ pub(crate) mod test_window {
                         let h = CreateWindowExW(
                             WINDOW_EX_STYLE(0),
                             w!("STATIC"),
-                            w!("IronTeams capture test"),
+                            &name,
                             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                             100,
                             100,
@@ -448,6 +485,7 @@ pub(crate) mod test_window {
             });
             TestWindow {
                 id: rx.recv().expect("the window was made"),
+                title,
                 stop,
                 thread: Some(thread),
             }

@@ -39,7 +39,7 @@ use windows::core::{IInspectable, Interface, factory};
 
 use super::screencast::CaptureNotice;
 use super::share_rules::Target;
-use super::win_capture::{Grab, Grabber};
+use super::win_capture::{Grab, Grabber, pump_messages};
 use super::win_sources;
 
 const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
@@ -85,8 +85,10 @@ fn d3d_device() -> Result<(ID3D11Device, ID3D11DeviceContext), String> {
 enum Of {
     /// A screen or window of the app's own list: a window is checked with `IsWindow`.
     Target(Target),
-    /// What Windows' own share picker handed back: its `Closed` event says it went away.
-    Picked,
+    /// What Windows' own share picker handed back: its `Closed` event says it went away, and so
+    /// does `IsWindow` of the window found for it (`win_sources::window_for_item`), if any: a
+    /// second sign that does not depend on the event reaching us.
+    Picked { window: Option<u64> },
 }
 
 /// A running Windows Graphics Capture of one window or monitor.
@@ -155,10 +157,26 @@ impl Wgc {
         Wgc::start(Of::Target(target), item, origin)
     }
 
-    /// Starts capturing what Windows' own share picker handed back.
+    /// Starts capturing what Windows' own share picker handed back. Its `Closed` event comes
+    /// through the message queue of the thread the item was made on: that thread must read it
+    /// (`win_capture::pump_messages`).
     pub(crate) fn open_picked(item: GraphicsCaptureItem) -> Result<Wgc, String> {
         supported()?;
-        Wgc::start(Of::Picked, item, (0, 0))
+        let size = item.Size().map_err(err("Size"))?;
+        let name = item
+            .DisplayName()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default();
+        let window = win_sources::window_for_item(
+            &name,
+            (size.Width.max(0) as u32, size.Height.max(0) as u32),
+        );
+        // Whether it is a window, never its name: titles stay out of the logs.
+        tracing::info!(window_found = window.is_some(), "capturing what was picked");
+        let origin = window
+            .and_then(win_sources::window_frame)
+            .map_or((0, 0), |f| f.0);
+        Wgc::start(Of::Picked { window }, item, origin)
     }
 
     fn start(of: Of, item: GraphicsCaptureItem, origin: (i32, i32)) -> Result<Wgc, String> {
@@ -184,7 +202,7 @@ impl Wgc {
         let closed = Arc::new(AtomicBool::new(false));
         // A picked item has no handle to check: Windows says when it goes away.
         let closed_token = match of {
-            Of::Picked => {
+            Of::Picked { .. } => {
                 let flag = closed.clone();
                 let handler =
                     TypedEventHandler::<GraphicsCaptureItem, IInspectable>::new(move |_, _| {
@@ -255,9 +273,19 @@ impl Grabber for Wgc {
                     return Ok(Grab::Same);
                 }
             }
-            Of::Picked if self.closed.load(Ordering::Relaxed) => return Ok(Grab::Closed),
-            // A picked window that is minimized sends no frames: the last one goes again.
-            Of::Picked | Of::Target(Target::Screen(_)) => {}
+            Of::Picked { window } => {
+                pump_messages();
+                if self.closed.load(Ordering::Relaxed)
+                    || window.is_some_and(|id| !win_sources::alive(id))
+                {
+                    return Ok(Grab::Closed);
+                }
+                // Minimized, it sends no frames: the last one goes again.
+                if window.is_some_and(win_sources::minimized) {
+                    return Ok(Grab::Same);
+                }
+            }
+            Of::Target(Target::Screen(_)) => {}
         }
         // The newest frame: older ones still waiting are skipped.
         let mut newest = None;
@@ -310,7 +338,7 @@ impl Grabber for Wgc {
         }
         let _ = frame.Close();
         self.size = (w, h);
-        if let Of::Target(Target::Window(id)) = self.of
+        if let Of::Target(Target::Window(id)) | Of::Picked { window: Some(id) } = self.of
             && let Some(f) = win_sources::window_frame(id)
         {
             self.origin = f.0;
@@ -339,7 +367,7 @@ impl Grabber for Wgc {
 
     fn closed_notice(&self) -> CaptureNotice {
         match self.of {
-            Of::Picked => CaptureNotice::SourceClosed,
+            Of::Picked { .. } => CaptureNotice::SourceClosed,
             Of::Target(_) => CaptureNotice::WindowClosed,
         }
     }
@@ -348,10 +376,14 @@ impl Grabber for Wgc {
     fn reopen(&mut self) -> Result<(), String> {
         let fresh = match self.of {
             Of::Target(target) => Wgc::open(target)?,
-            Of::Picked if self.closed.load(Ordering::Relaxed) => {
-                return Err("what was picked went away".into());
+            Of::Picked { window } => {
+                if self.closed.load(Ordering::Relaxed)
+                    || window.is_some_and(|id| !win_sources::alive(id))
+                {
+                    return Err("what was picked went away".into());
+                }
+                Wgc::start(self.of, self.item.clone(), self.origin)?
             }
-            Of::Picked => Wgc::start(Of::Picked, self.item.clone(), self.origin)?,
         };
         let pixels = std::mem::take(&mut self.pixels);
         let size = self.size;
@@ -435,6 +467,9 @@ mod tests {
         let (item, _) = item_for(Target::Window(window.id)).expect("an item for the window");
         let mut g = Wgc::open_picked(item).expect("the capture opens");
         assert_eq!(first_picture(&mut g), Grab::New);
+        // The item was made on this thread, which reads its messages in `grab`: the window was
+        // found for it too.
+        assert!(matches!(g.of, Of::Picked { window: Some(id) } if id == window.id));
         window.close();
         let mut closed = false;
         for _ in 0..100 {
@@ -444,7 +479,13 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert!(closed, "the item said it closed");
+        assert!(closed, "the share saw the window close");
+        // Whether Windows' own `Closed` event came too, with this thread reading its messages
+        // (the window's handle said so in any case).
+        eprintln!(
+            "the item's Closed event came: {}",
+            g.closed.load(Ordering::Relaxed)
+        );
         assert!(g.reopen().is_err());
     }
 
