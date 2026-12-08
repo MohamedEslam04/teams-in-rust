@@ -319,6 +319,14 @@ mod tests {
         super::super::sent_log::read_all(dir)
     }
 
+    /// The drift report of a record line (every line these tests write is one).
+    fn drift(e: &Entry) -> &ProblemReport {
+        match &e.report {
+            super::super::sent_log::SentReport::Drift(r) => r,
+            other => panic!("not a drift report: {other:?}"),
+        }
+    }
+
     fn switch(on: bool) -> Arc<AtomicBool> {
         Arc::new(AtomicBool::new(on))
     }
@@ -358,7 +366,7 @@ mod tests {
         let rec = record(tmp.path());
         assert_eq!(rec.len(), 1);
         assert_eq!(rec[0].status, Status::Http(202));
-        assert_eq!(rec[0].report, sent, "the record holds the report as sent");
+        assert_eq!(drift(&rec[0]), &sent, "the record holds the report as sent");
     }
 
     #[tokio::test]
@@ -386,7 +394,7 @@ mod tests {
         s.report(&event("b"), "work").await;
         let rec = record(tmp.path());
         assert_eq!(rec.len(), 2);
-        assert_eq!(rec[0].report.install, rec[1].report.install);
+        assert_eq!(drift(&rec[0]).install, drift(&rec[1]).install);
     }
 
     #[tokio::test]
