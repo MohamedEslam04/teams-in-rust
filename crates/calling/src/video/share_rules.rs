@@ -122,8 +122,9 @@ pub(crate) fn screen_numbers(origins: &[(i32, i32)]) -> Vec<u32> {
     numbers
 }
 
-/// The brightest a pixel's colour channels may be and still count as black.
-const DARK: u8 = 16;
+/// The brightest a pixel's colour channels may be and still count as black. Protected video and
+/// the secure desktop come back pure black; a terminal's black is 12,12,12 and must not count.
+const DARK: u8 = 4;
 /// Lit samples allowed in a black picture, per thousand: a mouse pointer drawn on black.
 const LIT_PER_MILLE: usize = 1;
 /// Samples taken across each side of the picture, at most.
@@ -408,15 +409,16 @@ mod tests {
             &picture(1920, 1080, [0, 0, 0], 0),
             (1920, 1080)
         ));
-        assert!(looks_black(&picture(64, 64, [12, 16, 8], 0), (64, 64)));
+        assert!(looks_black(&picture(64, 64, [2, 4, 1], 0), (64, 64)));
         // A pointer on black: one lit sample in a 64x64 grid is still black.
         assert!(looks_black(&picture(64, 64, [0, 0, 0], 1), (64, 64)));
     }
 
     #[test]
     fn a_dark_picture_with_content_does_not() {
-        // A dark theme's grey is not black.
+        // A dark theme's grey is not black, nor an empty terminal (Windows' console black).
         assert!(!looks_black(&picture(64, 64, [32, 32, 32], 0), (64, 64)));
+        assert!(!looks_black(&picture(64, 64, [12, 12, 12], 0), (64, 64)));
         // A few dozen lit pixels in a 64x64 picture are content.
         assert!(!looks_black(&picture(64, 64, [0, 0, 0], 40), (64, 64)));
         // A bright red one.
