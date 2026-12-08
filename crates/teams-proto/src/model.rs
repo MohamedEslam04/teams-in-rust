@@ -99,7 +99,14 @@ pub fn split_thread(conv: &str) -> (String, Option<String>) {
     }
 }
 
-/// Parses `properties.emotions`.
+/// Keys Teams keeps in `emotions` that are not reactions: `follow` (a followed thread), `star` (a
+/// saved message) and `acks` (someone acknowledged an urgent message; it showed as an "acks" chip).
+/// Same list as rusty-teams `chatsvc/src/emotions.rs`.
+pub fn is_mark_key(key: &str) -> bool {
+    matches!(key, "follow" | "star" | "acks")
+}
+
+/// Parses `properties.emotions`: the reactions only, not the marks of [`is_mark_key`].
 pub fn parse_reactions(props: Option<&Value>) -> Vec<Reaction> {
     let Some(arr) = json_or_string(props.and_then(|p| p.get("emotions"))) else {
         return vec![];
@@ -108,7 +115,7 @@ pub fn parse_reactions(props: Option<&Value>) -> Vec<Reaction> {
         .map(|a| {
             a.iter()
                 .filter_map(|e| {
-                    let key = str_field(e, "key")?.to_string();
+                    let key = str_field(e, "key").filter(|k| !is_mark_key(k))?.to_string();
                     let users: Vec<String> = e
                         .get("users")
                         .and_then(Value::as_array)
@@ -840,5 +847,22 @@ mod tests {
             reply_quotes("<blockquote itemtype=\"http://schema.skype.com/Reply\">open"),
             ""
         );
+    }
+
+    #[test]
+    fn follow_star_and_urgent_acks_are_marks_not_reactions() {
+        let props = json!({"emotions": [
+            {"key": "follow", "users": [{"mri": "8:orgid:a"}]},
+            {"key": "star", "users": [{"mri": "8:orgid:a"}]},
+            {"key": "acks", "users": [{"mri": "8:orgid:b"}]},
+            {"key": "like", "users": [{"mri": "8:orgid:b"}]}
+        ]});
+        let keys: Vec<String> = parse_reactions(Some(&props))
+            .into_iter()
+            .map(|r| r.key)
+            .collect();
+        assert_eq!(keys, ["like"]);
+        assert!(is_mark_key("acks") && is_mark_key("follow") && is_mark_key("star"));
+        assert!(!is_mark_key("like"));
     }
 }

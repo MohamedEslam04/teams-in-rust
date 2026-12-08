@@ -1420,8 +1420,9 @@ impl Engine {
                                 key,
                             })
                         })
-                        // `follow` (a followed thread) is stored as an emotion but is not a reaction.
-                        .filter(|r| r.count > 0 && r.key != "follow")
+                        // `follow`, `star` and `acks` are stored as emotions but are not reactions
+                        // (messages stored before the parser dropped them still carry them).
+                        .filter(|r| r.count > 0 && !teams_proto::model::is_mark_key(&r.key))
                         .collect()
                 })
                 .unwrap_or_default();
