@@ -89,7 +89,7 @@ impl Engine {
 
     /// Reads the roster and the name back after a change and shows what Teams has. `added` and
     /// `removed` are the change just made: see [`reconciled`]. The name is left alone.
-    pub(super) async fn read_back_roster(
+    pub(in super::super) async fn read_back_roster(
         self: &Arc<Self>,
         conv: &str,
         added: Option<&str>,
@@ -118,11 +118,14 @@ impl Engine {
                 .insert(conv.to_string(), members.clone());
         }
         self.resolve_names(&members).await;
+        let open = self.current_chat().as_deref() == Some(conv);
         self.mark(|d| {
             d.chats = true;
             d.header = true;
+            // The names on the read receipts come from the profiles just read.
+            d.messages |= open;
         });
-        if self.current_chat().as_deref() == Some(conv) {
+        if open {
             self.members_ui(conv);
         }
     }

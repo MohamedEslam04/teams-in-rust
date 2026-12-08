@@ -223,6 +223,12 @@ impl Engine {
             tokio::spawn(async move {
                 let _ = e.sync().await;
             });
+        } else if roster_changed(&m.message_type) {
+            // Someone joined or left: the members the app keeps for the chat (its header's count,
+            // the participants list, the names on read receipts) are read again.
+            let e = self.clone();
+            let conv = m.conversation_id.clone();
+            tokio::spawn(async move { e.read_back_roster(&conv, None, None).await });
         }
         if !mine {
             // Someone who answers has read what came before: their read marks moved.
