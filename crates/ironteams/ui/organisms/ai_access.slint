@@ -6,8 +6,8 @@
 // it, so the components themselves never have to.
 //
 // The chip says the level in words and opens a popover with three radio rows, the switches and
-// the link to the overview. A channel is read-only: its chip offers two rows, Blocked and Can
-// read (`read-only`). A chat or channel the AI can read also offers "Let AI open images, files and
+// the link to the overview. A channel offers the same three rows, with notes that say what each
+// means in a channel (`channel`). A chat or channel the AI can read also offers "Let AI open images, files and
 // voice messages" (`AiAttachmentsToggle`, docs/designs/mcp-attachments-and-transcripts.md) with a
 // one-line warning: in the main window's popover, the chat list menu's AI view, the meeting control
 // and on each row of the overview. It never gives a level, so it shows only above Blocked. The pop-out window has stores of its own, so its chip is the same
@@ -30,7 +30,7 @@ export struct AiAccessRow {
     last-read: string,
     // Its "AI may open attachments" switch is on.
     attachments: bool,
-    // A channel: read-only, so Blocked or Can read.
+    // A channel (the same levels as a chat).
     channel: bool,
 }
 
@@ -42,8 +42,7 @@ export global AiAccessStore {
     in property <bool> account-paused;
     in property <bool> calendar-people;
     // The conversation the chip and popover talk about (the open chat or channel, or the row
-    // whose menu was opened) and its level: "blocked", "read" or "read_draft" (never for a
-    // channel).
+    // whose menu was opened) and its level: "blocked", "read" or "read_draft".
     in property <string> target-id;
     in property <string> target-level: "blocked";
     // The target's "AI may open attachments" switch (only ever on above Blocked).
@@ -77,8 +76,8 @@ export global AiAccessStore {
     // Commands to the backend, (name, arg):
     //   "open"             arg = conversation id: make it the target (the list-row menu)
     //   "open-meeting"     arg = meeting chat id: make it the calendar event view's target
-    //   "set-level"        arg = "<id>\t<level>", level = blocked | read | read_draft (a
-    //                      channel takes blocked | read; read_draft gets a banner)
+    //   "set-level"        arg = "<id>\t<level>", level = blocked | read | read_draft (a chat
+    //                      or a channel; a channel thread's id sets its channel)
     //   "set-attachments"  arg = "<id>\t<on|off>": a chat's or channel's attachments switch (on
     //                      changes nothing for a Blocked conversation)
     //   "master"           arg = "active" | "paused"
@@ -107,9 +106,9 @@ global AiAccessWords {
     public pure function note(l: string) -> string {
         return l == "read_draft" ? @tr("The AI can read this chat and draft replies. You approve every send.") : l == "read" ? @tr("The AI can read this chat.") : @tr("The AI cannot see this chat.");
     }
-    // The same for a channel, which has no draft level.
+    // The same for a channel, where a draft can be a new post that reaches everyone.
     public pure function channel-note(l: string) -> string {
-        return l == "read" ? @tr("The AI can read this channel. It cannot draft in channels.") : @tr("The AI cannot see this channel.");
+        return l == "read_draft" ? @tr("The AI can draft replies and new posts here. You approve each one before it is sent.") : l == "read" ? @tr("The AI can read this channel.") : @tr("The AI cannot see this channel.");
     }
     // The attachments switch and its one-line warning.
     public pure function attachments() -> string {
@@ -166,22 +165,22 @@ export component AiAccessChip inherits Rectangle {
 }
 
 // The three radio-like rows (Blocked, Can read, Can read and draft), the checked one is `level`.
-// `compact` is the chat list menu's: no second line, as the menu is narrow. `read-only` is a
-// channel's: Blocked and Can read only.
+// `compact` is the chat list menu's: no second line, as the menu is narrow. `channel` gives the
+// notes for a channel.
 export component AiAccessLevels inherits Rectangle {
     in property <Tokens> c: Theme.content;
     in property <string> level: "blocked";
     in property <bool> compact: false;
-    in property <bool> read-only: false;
+    in property <bool> channel: false;
     // "blocked", "read" or "read_draft".
     callback picked(string);
     height: lev-lay.preferred-height;
     lev-lay := VerticalLayout {
-        for l in (root.read-only ? ["blocked", "read"] : ["blocked", "read", "read_draft"]): MenuItem {
+        for l in ["blocked", "read", "read_draft"]: MenuItem {
             c: root.c;
             variant: root.compact ? MenuItemVariant.list : MenuItemVariant.parity;
             label: AiAccessWords.level(l);
-            note: root.compact ? "" : root.read-only ? AiAccessWords.channel-note(l) : AiAccessWords.note(l);
+            note: root.compact ? "" : root.channel ? AiAccessWords.channel-note(l) : AiAccessWords.note(l);
             checked: root.level == l;
             clicked => { root.picked(l); }
         }
@@ -227,11 +226,11 @@ export component AiAttachmentsToggle inherits Rectangle {
 
 // The popover's content. `full` adds this account's pause switch, the master switch and the
 // link to the overview (the main window); the pop-out window has the three levels only.
-// `read-only` (a channel) offers Blocked and Can read only.
+// `channel` gives the notes for a channel.
 export component AiAccessMenu inherits Rectangle {
     in property <string> level: "blocked";
     in property <bool> full: false;
-    in property <bool> read-only: false;
+    in property <bool> channel: false;
     // The attachments switch row and its state (its owner decides when it shows).
     in property <bool> show-attachments: false;
     in property <bool> attachments: false;
@@ -249,7 +248,7 @@ export component AiAccessMenu inherits Rectangle {
         padding: 4px;
         AiAccessLevels {
             level: root.level;
-            read-only: root.read-only;
+            channel: root.channel;
             picked(l) => {
                 root.picked(l);
                 root.done();
@@ -292,8 +291,8 @@ export component AiAccessControl inherits Rectangle {
     in property <string> paused-text;
     // The switches and the overview link in the popover (the main window).
     in property <bool> full: false;
-    // A channel: Blocked and Can read only.
-    in property <bool> read-only: false;
+    // A channel: the notes say what each level means there.
+    in property <bool> channel: false;
     // The attachments switch's state; the main window's popover offers it above Blocked.
     in property <bool> attachments: false;
     callback picked(string);
@@ -316,7 +315,7 @@ export component AiAccessControl inherits Rectangle {
         menu := AiAccessMenu {
             level: root.level;
             full: root.full;
-            read-only: root.read-only;
+            channel: root.channel;
             show-attachments: root.full && root.level != "blocked";
             attachments: root.attachments;
             picked(l) => { root.picked(l); }
@@ -327,9 +326,9 @@ export component AiAccessControl inherits Rectangle {
 }
 
 // The chip of the open chat's or channel's header in the main window: the store's target and
-// pauses; a pick sets the open conversation's level. `read-only` for a channel.
+// pauses; a pick sets the open conversation's level. `channel` for a channel.
 export component AiAccessHeaderChip inherits Rectangle {
-    in property <bool> read-only: false;
+    in property <bool> channel: false;
     width: ctl.width;
     height: ctl.height;
     horizontal-stretch: 0;
@@ -337,7 +336,7 @@ export component AiAccessHeaderChip inherits Rectangle {
         level: AiAccessStore.target-level;
         paused-text: AiAccessWords.paused(AiAccessStore.master-paused, AiAccessStore.account-paused);
         full: true;
-        read-only: root.read-only;
+        channel: root.channel;
         attachments: AiAccessStore.target-attachments;
         picked(l) => { AiAccessStore.command("set-level", AiAccessStore.target-id + "\u{9}" + l); }
         attachments-toggled(on) => { AiAccessStore.command("set-attachments", AiAccessStore.target-id + "\u{9}" + (on ? "on" : "off")); }
@@ -609,7 +608,7 @@ export component AiBulkCard inherits Rectangle {
         spacing: 8px;
         Text { text: root.question; color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; wrap: word-wrap; accessible-role: text; }
         Text {
-            text: @tr("The AI will be able to read these channels. It cannot draft in channels. Channels added later stay Blocked.");
+            text: @tr("The AI will be able to read these channels, not draft in them. Channels added later stay Blocked.");
             color: Theme.fg-muted;
             font-size: 13px * Theme.font-scale;
             wrap: word-wrap;

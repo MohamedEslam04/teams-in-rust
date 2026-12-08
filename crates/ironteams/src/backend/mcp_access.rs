@@ -13,8 +13,10 @@
 //! mcp-attachments-and-transcripts.md). It never gives a level: it is offered only above Blocked,
 //! turning it on for a Blocked chat changes nothing, and blocking a chat turns it off.
 //!
-//! Channels are read-only: a channel is Blocked or "Can read", never "Can read and draft", and has
-//! the same attachments switch as a chat (off by default; the policy decides it the same way). The
+//! A channel takes the same levels as a chat: at "Can read and draft" the AI may draft a new post,
+//! a reply in a thread or a reaction there, each sent only after the user approves it in the AI
+//! app. It has the same attachments switch as a chat (off by default; the policy decides it the
+//! same way). The
 //! Team menu's "Let AI read all channels…" sets "Can read" on the team's channels that are Blocked
 //! when the user confirms (a snapshot: channels made later stay Blocked) and keeps one undo of it.
 //!
@@ -32,7 +34,6 @@ use teams_proto::teams::TeamEntry;
 /// Store key of the "the first-time explainer was answered" flag.
 const KV_EXPLAINER: &str = "mcp_ai_explainer_seen";
 
-const CHANNELS_READ_ONLY: &str = "Channels can be shared for reading only.";
 const NO_TEAM_CHANNELS: &str = "The channels of this team are not known yet.";
 const NO_ACCOUNT: &str = "AI access is not available for this account.";
 const NOT_SAVED: &str = "AI access could not be saved. Update IronTeams and try again.";
@@ -323,13 +324,11 @@ impl Engine {
                 self.mcp_access.lock().unwrap().meeting = Some(id);
                 self.push_ai_access();
             }
-            // A channel is Blocked or "Can read": the AI never drafts in a channel.
+            // A chat and a channel take every level (a thread's id is its channel's).
             McpAccessCmd::SetLevel(id, Some(level)) => match Resource::from_conversation_id(&id) {
-                Ok(Resource::Chat(key)) => self.mcp_request(Change::Level(key, Some(level))),
-                Ok(Resource::Channel(key)) if level == Level::Read => {
+                Ok(Resource::Chat(key) | Resource::Channel(key)) => {
                     self.mcp_request(Change::Level(key, Some(level)))
                 }
-                Ok(Resource::Channel(_)) => self.ui.banner(CHANNELS_READ_ONLY.into()),
                 _ => {}
             },
             // Taking a level away is always fine, for any id that has a key.
@@ -1693,18 +1692,20 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_can_be_read_but_never_drafted() {
-        let (e, w, _dir) = work_engine();
+    fn a_channel_takes_every_level_like_a_chat() {
+        let (e, _w, _dir) = work_engine();
         see_explainer(&e);
         set(&e, CHANNEL, Some(Level::ReadDraft));
-        assert_eq!(w.get_banner().as_str(), CHANNELS_READ_ONLY);
-        assert!(
-            !mcp::file_path(&e.mcp_files().unwrap().paths.config_dir).exists(),
-            "nothing written"
-        );
+        assert_eq!(level_of(&e, CHANNEL), Some(Level::ReadDraft));
         set(&e, CHANNEL, Some(Level::Read));
         assert_eq!(level_of(&e, CHANNEL), Some(Level::Read));
         // A thread's id is its channel's.
+        set(
+            &e,
+            &format!("{CHANNEL};messageid=1"),
+            Some(Level::ReadDraft),
+        );
+        assert_eq!(level_of(&e, CHANNEL), Some(Level::ReadDraft));
         set(&e, &format!("{CHANNEL};messageid=1"), None);
         assert_eq!(level_of(&e, CHANNEL), None);
     }

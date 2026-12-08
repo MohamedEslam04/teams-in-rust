@@ -157,7 +157,7 @@ fn a_pause_greys_the_chip_and_says_why_but_keeps_the_level() {
     assert_eq!(chip_label(&h.app), "AI: Can read and draft");
 }
 
-// ---- channels (slice 6): read-only ----------------------------------------------------------
+// ---- channels (slice 6): the three levels, with channel notes --------------------------------
 
 const GENERAL: &str = "19:team1@thread.tacv2";
 
@@ -178,7 +178,7 @@ fn a_channel_has_a_chip_only_while_ai_access_is_available() {
 }
 
 #[test]
-fn a_channels_popover_offers_blocked_and_can_read_but_no_drafting() {
+fn a_channels_popover_offers_the_three_levels_with_channel_notes() {
     let h = open_channel("read");
     let log = wire(&h.app);
     assert_eq!(chip_label(&h.app), "AI: Can read");
@@ -188,6 +188,7 @@ fn a_channels_popover_offers_blocked_and_can_read_but_no_drafting() {
         [
             "Blocked",
             "Can read",
+            "Can read and draft",
             "This account: Active",
             "AI access: Active",
             "Review all AI access…"
@@ -195,28 +196,34 @@ fn a_channels_popover_offers_blocked_and_can_read_but_no_drafting() {
     );
     for (name, note, on) in [
         ("Blocked", "The AI cannot see this channel.", false),
+        ("Can read", "The AI can read this channel.", true),
         (
-            "Can read",
-            "The AI can read this channel. It cannot draft in channels.",
-            true,
+            "Can read and draft",
+            "The AI can draft replies and new posts here. You approve each one before it is sent.",
+            false,
         ),
     ] {
         let item = menu_item(&h.app, name);
         assert_eq!(item.accessible_description().as_deref(), Some(note));
         assert_eq!(item.accessible_checked(), Some(on), "{name}");
     }
-    click(&menu_item(&h.app, "Blocked"));
-    assert_eq!(*log.borrow(), [format!("set-level {GENERAL} | blocked")]);
+    click(&menu_item(&h.app, "Can read and draft"));
+    assert_eq!(*log.borrow(), [format!("set-level {GENERAL} | read_draft")]);
     assert!(menu_items(&h.app).is_empty(), "the popover closed");
 }
 
 #[test]
-fn going_back_from_a_channel_to_a_chat_brings_the_three_levels_back() {
+fn going_back_from_a_channel_to_a_chat_brings_the_chat_notes_back() {
     let h = open_channel("blocked");
     h.select(BACKEND);
     enable(&h.app, BACKEND, "blocked");
     click(&chips(&h.app)[0]);
-    assert!(menu_labels(&h.app).contains(&"Can read and draft".to_string()));
+    assert_eq!(
+        menu_item(&h.app, "Can read and draft")
+            .accessible_description()
+            .as_deref(),
+        Some("The AI can read this chat and draft replies. You approve every send.")
+    );
 }
 
 // ---- the Team menu's bulk change: confirmation and undo ---------------------------------------
