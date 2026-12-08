@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Latest releases
+    url: https://github.com/MohamedEslam04/teams-in-rust/releases
+    about: Check that you run the newest version before reporting a bug.

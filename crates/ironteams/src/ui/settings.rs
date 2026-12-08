@@ -66,6 +66,7 @@ pub(super) use push::*;
 // The UI tests play desktop portal changes.
 #[cfg(test)]
 pub(crate) use push::portal_changed;
+mod issue;
 mod misc;
 use misc::*;
 mod updates;

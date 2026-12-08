@@ -287,7 +287,10 @@ pub(super) fn license_done(w: &AppWindow, r: Result<(), String>) {
 
 pub(super) fn report_done(w: &AppWindow, r: Result<String, String>) {
     match r {
-        Ok(p) => notice(w, format!("Saved the report to {p}. Nothing was uploaded.")),
+        Ok(p) => {
+            notice(w, format!("Saved the report to {p}. Nothing was uploaded."));
+            w.global::<SettingsStore>().set_last_report(p.into());
+        }
         Err(e) => notice(w, format!("Could not write the report: {e}")),
     }
 }

@@ -1,0 +1,25 @@
+name: Feature request
+description: Something Microsoft Teams does that IronTeams should do too, or a new idea.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like IronTeams to do?
+      description: Describe the feature and when you would use it.
+    validations:
+      required: true
+  - type: textarea
+    id: teams
+    attributes:
+      label: How does Microsoft Teams do it?
+      description: If Teams already has it, where it is and how it works. Screenshots help.
+  - type: dropdown
+    id: account
+    attributes:
+      label: Account type
+      options:
+        - Work or school
+        - Personal (Teams free)
+        - Guest in another organization
+        - All of them

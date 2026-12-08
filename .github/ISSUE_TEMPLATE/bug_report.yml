@@ -1,0 +1,73 @@
+name: Bug report
+description: Something in IronTeams is broken or behaves wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. In IronTeams, **Settings › About › Report a problem** saves a log bundle
+        to your Downloads folder with tokens, ids and addresses removed. Please attach it below
+        (drag the `.tar.gz` file into the box). Read it first if you like: nothing is uploaded until you do.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+      placeholder: |
+        1. Opened a chat with …
+        2. Clicked …
+        3. Expected … but saw …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: IronTeams version
+      description: Settings › About shows it.
+      placeholder: "0.2.16"
+    validations:
+      required: true
+  - type: dropdown
+    id: os-family
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - Windows
+        - macOS
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: System details
+      description: Distribution or OS version, and the processor (x86_64 or aarch64).
+      placeholder: "Fedora 44 (x86_64)"
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - AppImage
+        - Windows installer
+        - macOS app
+        - Package manager or Flatpak
+        - Built from source
+  - type: dropdown
+    id: account
+    attributes:
+      label: Account type
+      options:
+        - Work or school
+        - Personal (Teams free)
+        - Guest in another organization
+  - type: input
+    id: report
+    attributes:
+      label: Problem report file
+      description: The name of the bundle from Report a problem. Attach the file itself in the box below.
+  - type: textarea
+    id: attachments
+    attributes:
+      label: Report and screenshots
+      description: Drag the report `.tar.gz` and any screenshots here. Hide anything private first.

@@ -3810,6 +3810,12 @@ msgstr "الإبلاغ عن مشكلة"
 msgid "Writes a bundle of logs with tokens, ids and addresses removed to your Downloads folder. Nothing is uploaded."
 msgstr "يكتب حزمة سجلات أُزيلت منها الرموز والمعرّفات والعناوين في مجلد التنزيلات. لا يُرفع أي شيء."
 
+msgid "Opens a new issue on GitHub with your version and system filled in. Attach the report from your Downloads folder to it."
+msgstr "يفتح مشكلة جديدة على GitHub وفيها إصدارك ونظامك. أرفق بها التقرير من مجلد التنزيلات."
+
+msgid "Open an issue on GitHub"
+msgstr "فتح مشكلة على GitHub"
+
 msgid "You were mentioned"
 msgstr "تمت الإشارة إليك"
 
