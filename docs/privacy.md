@@ -143,8 +143,6 @@ in `/v1/report`.
 
 ## Legal basis
 
-<!-- Draft legal text: maintainer to confirm before release. -->
-
 The controller of the reports is the IronTeams maintainer, [MohamedEslam04 on
 GitHub](https://github.com/MohamedEslam04).
 

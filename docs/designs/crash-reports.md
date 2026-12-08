@@ -66,8 +66,8 @@ This design changes the current promise. The app, `docs/privacy.md`, the README,
 ## Open Questions
 
 *   **OQ1. Legal basis (blocks PR 3).** Default-on sending relies on legitimate interest (GDPR Art. 6(1)(f)) for data that should not identify a person, and the pending files and install id are information stored on the user's device (ePrivacy Directive Art. 5(3)). The author writes the assessment, including whether the install id plus version, OS, architecture, account kind and trail can single out a person in a user base of this size, and names a contact in `docs/privacy.md`. PR 3's promise test fails until both exist.
-*   **OQ2. Trail length.** 20 names give more context and a more specific sequence per install; 10 weaken the fingerprint concern (Risks). Decide before PR 2.
-*   **OQ3. Test repository** for the staging Worker (for example `MohamedEslam04/ironteams-crash-test`), with the GitHub App installed on it.
+*   **OQ2. Trail length.** Decided 2026-12-08: 20 names (`TRAIL_LEN`). More context per report; the fingerprint concern is held by the public top-3-after-3-installs rule (Risks).
+*   **OQ3. Test repository** for the staging Worker. Decided 2026-12-08: private `MohamedEslam04/ironteams-crash-test`, with the GitHub App installed on it.
 
 ## Glossary
 
