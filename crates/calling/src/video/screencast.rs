@@ -31,7 +31,6 @@ use super::I420Frame;
 use super::control_overlay::ShareArea;
 #[cfg(target_os = "linux")]
 use super::fit_within;
-#[cfg(target_os = "linux")]
 use crate::Error;
 use crate::Result;
 
@@ -314,20 +313,46 @@ pub async fn pick(kind: ShareKind, settings: CaptureSettings) -> Result<Option<S
         position: None,
         size,
     };
-    let capture = spawn_gstreamer(
-        native_gstreamer_args(size, settings.fps),
-        Stdio::null(),
-        size,
-        area,
-    )?;
     let backend = if cfg!(target_os = "windows") {
         "d3d11screencapturesrc"
     } else {
         "avfvideosrc"
     };
+    let mut g = super::gst::spawn(
+        native_gstreamer_args(size, settings.fps),
+        Stdio::null(),
+        size,
+        "screen capture",
+    )?;
+    // A pipeline that fails (a GStreamer without the capture plugin, a screen it cannot read)
+    // used to start the share anyway and end it a moment later with nothing said: it is an error
+    // with GStreamer's own words now.
+    match super::gst::first_frame(&mut g.frames, &mut g.errors, NATIVE_FIRST_FRAME).await {
+        super::gst::Start::Frame => {}
+        super::gst::Start::Slow => {
+            tracing::warn!(backend, "no frame yet: sharing anyway");
+        }
+        super::gst::Start::Failed(said) => {
+            tracing::warn!(backend, %said, "screen capture did not start");
+            return Err(Error::Media(format!(
+                "GStreamer could not capture the screen ({backend}): {said}"
+            )));
+        }
+    }
     tracing::info!(backend, ?size, "screen capture started");
-    Ok(Some(capture))
+    Ok(Some(ScreenCapture {
+        frames: g.frames,
+        size,
+        area,
+        child: g.child,
+        reader: g.reader,
+    }))
 }
+
+/// How long a share started without a picker waits for its first frame (or GStreamer's error)
+/// before going out anyway.
+#[cfg(not(target_os = "linux"))]
+const NATIVE_FIRST_FRAME: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The `gst-launch-1.0` arguments capturing the main screen with the system's own source
 /// (Windows: Desktop Duplication through `d3d11screencapturesrc`, GStreamer 1.20 or newer; macOS:
@@ -375,6 +400,7 @@ pub fn native_gstreamer_args(size: (u32, u32), fps: u32) -> Vec<String> {
     args
 }
 
+#[cfg(target_os = "linux")]
 fn spawn_gstreamer(
     args: Vec<String>,
     stdin: Stdio,
