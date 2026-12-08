@@ -11,6 +11,7 @@
 //! frees everything.
 
 use super::*;
+use crate::support::save_as;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -87,7 +88,7 @@ pub enum ViewerCmd {
     ViewRange(usize, usize, u32),
     /// The viewer is this many pixels wide and tall (a picture is decoded to fit).
     ViewSize(u32, u32),
-    /// Save the file to the Downloads folder.
+    /// Save the file where the user chooses.
     Download,
     /// Open the file in the browser.
     Browser,
@@ -592,7 +593,7 @@ impl Engine {
         }
     }
 
-    /// Saves the open file to the Downloads folder and says where it went.
+    /// Asks where to save the open file, saves it and says so.
     async fn file_viewer_download(self: &Arc<Self>) {
         let open = {
             let d = self.drive.lock().unwrap();
@@ -610,19 +611,28 @@ impl Engine {
                 .file_viewer_status(seq, "Demo mode: nothing is saved".into());
             return;
         }
+        let Some(path) = save_as::ask(&sanitize_file_name(&item.name)).await else {
+            return;
+        };
         self.ui
             .file_viewer_status(seq, format!("Downloading {}…", item.name));
-        let said = match self.save_to_downloads(&item).await {
-            Ok(path) => format!("Saved to {}", path.display()),
-            Err(err) => {
-                tracing::warn!(%err, "viewer: download failed");
-                "Couldn't download this file".to_owned()
+        let saved = self.save_item_to(&item, path.clone()).await;
+        if let Err(err) = &saved {
+            tracing::warn!(%err, "viewer: download failed");
+        }
+        let current = self.file_viewer_current(seq);
+        if saved.is_ok() {
+            if current {
+                self.ui
+                    .file_viewer_status(seq, format!("Saved {}", item.name));
             }
-        };
-        if self.file_viewer_current(seq) {
-            self.ui.file_viewer_status(seq, said);
+            // The notice has the Open and Show in folder buttons.
+            self.ui.saved_banner(path);
+        } else if current {
+            self.ui
+                .file_viewer_status(seq, "Couldn't download this file".into());
         } else {
-            self.ui.banner(said);
+            self.ui.banner("Couldn't download this file".into());
         }
     }
 

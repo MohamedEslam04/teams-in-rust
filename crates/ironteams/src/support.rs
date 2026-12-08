@@ -9,4 +9,5 @@ pub(crate) mod error_text;
 pub(crate) mod inline_images;
 pub(crate) mod meter;
 pub(crate) mod quiet;
+pub(crate) mod save_as;
 pub(crate) mod watchdog;

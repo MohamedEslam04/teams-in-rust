@@ -14,6 +14,6 @@ pub struct ViewerData {
     pub pixels: Option<Pixels>,
     /// The download or decoding failed.
     pub failed: bool,
-    /// A short line under the toolbar ("Saved to ...").
+    /// A short line under the toolbar ("Saved <name>").
     pub status: String,
 }

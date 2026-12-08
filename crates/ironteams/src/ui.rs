@@ -720,6 +720,23 @@ pub fn install_local(window: &AppWindow) {
     });
 }
 
+/// The buttons of a saved file's notice (`UiHandle::saved_banner`): Open hands the file to the
+/// desktop's default app, Show in folder opens the folder it is in.
+pub fn wire_saved_banner(window: &AppWindow) {
+    window.on_open_saved(|path| {
+        if let Err(err) = crate::external::open(path.as_str()) {
+            tracing::warn!(%err, "could not open the saved file");
+        }
+    });
+    window.on_show_saved_folder(|path| {
+        if let Some(folder) = std::path::Path::new(path.as_str()).parent()
+            && let Err(err) = crate::external::open(folder)
+        {
+            tracing::warn!(%err, "could not open the folder of the saved file");
+        }
+    });
+}
+
 impl UiHandle {
     pub fn login_checking(&self) {
         self.run(|w| w.set_login_state("checking".into()));
@@ -818,6 +835,34 @@ impl UiHandle {
     /// Shows a transient notice (not an error) for 8 seconds.
     pub fn info(&self, text: String) {
         self.transient(text, true);
+    }
+
+    /// "Saved <file name>" for 15 seconds, in the notice's green with an Open button (the file in
+    /// its default app) and a Show in folder one (`NoticeBanner`; the window's `open-saved` and
+    /// `show-saved-folder`, wired in `main.rs`). The user can close it.
+    pub fn saved_banner(&self, path: std::path::PathBuf) {
+        self.run(move |w| {
+            let name: SharedString = path
+                .file_name()
+                .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
+                .into_owned()
+                .into();
+            w.set_banner_browser_help(false);
+            w.set_banner_info(false);
+            w.set_banner_saved_path(path.to_string_lossy().into_owned().into());
+            w.set_banner_action("Open".into());
+            w.set_banner(name.clone());
+            let weak = w.as_weak();
+            slint::Timer::single_shot(std::time::Duration::from_secs(15), move || {
+                if let Some(w) = weak.upgrade()
+                    && w.get_banner() == name
+                    && w.get_banner_action().as_str() == "Open"
+                {
+                    w.set_banner(SharedString::new());
+                    w.set_banner_action(SharedString::new());
+                }
+            });
+        });
     }
 
     /// The "no browser found" notice with its two buttons, "Choose browser…" and "Get Chrome"

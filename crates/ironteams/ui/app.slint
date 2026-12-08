@@ -200,6 +200,11 @@ export component AppWindow inherits Window {
     // An info notice (update available) instead of an error toast, with one action link.
     in property <bool> banner-info: false;
     in property <string> banner-action;
+    // The file a "Saved <name>" notice (`banner-action` "Open") is about: its Open and Show in
+    // folder buttons hand it to `open-saved` and `show-saved-folder`.
+    in property <string> banner-saved-path;
+    callback open-saved(string);
+    callback show-saved-folder(string);
     // The "no browser found" notice: its text and its two buttons are drawn by NoticeBanner.
     in property <bool> banner-browser-help: false;
     // The crash reports notice (src/ui/crash_notice.rs), shown once. Any other notice goes over
@@ -896,7 +901,14 @@ export component AppWindow inherits Window {
                                 z: 10;
                                 banner: root.banner;
                                 banner-action: root.banner-action;
-                                banner-action-clicked => { root.banner-action-clicked(); }
+                                banner-action-clicked => {
+                                    if root.banner-action == "Open" {
+                                        root.open-saved(root.banner-saved-path);
+                                    } else {
+                                        root.banner-action-clicked();
+                                    }
+                                }
+                                show-folder-clicked => { root.show-saved-folder(root.banner-saved-path); }
                                 browser-help: root.banner-browser-help && root.banner-action == "" && root.banner != "";
                                 choose-browser => { AppsStore.command("browser-choose", ""); }
                                 get-browser => { AppsStore.command("browser-get", ""); }

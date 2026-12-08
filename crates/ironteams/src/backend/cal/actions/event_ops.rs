@@ -1,4 +1,5 @@
 use super::*;
+use crate::support::save_as;
 
 impl Engine {
     // ---- peek and full view ----
@@ -337,13 +338,10 @@ impl Engine {
 
     /// Asks where to save (a native dialog) and writes the bytes.
     pub(super) async fn save_file(self: &Arc<Self>, name: &str, bytes: Vec<u8>) {
-        let Some(file) = rfd::AsyncFileDialog::new()
-            .set_file_name(name)
-            .save_file()
-            .await
-        else {
+        let Some(file) = save_as::dialog(name).save_file().await else {
             return;
         };
+        save_as::remember(file.path());
         match file.write(&bytes).await {
             Ok(()) => self.cal_note(&format!("Saved {}", file.file_name())),
             Err(err) => {

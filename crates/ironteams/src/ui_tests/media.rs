@@ -314,7 +314,7 @@ fn a_downloaded_picture_shows_and_an_answer_for_a_left_picture_is_dropped() {
 }
 
 #[test]
-fn save_writes_the_picture_and_never_overwrites() {
+fn save_writes_the_picture_where_the_user_chose() {
     let h = Harness::new();
     wire(&h);
     put(&h, "p1", &pics(1), json!({}));
@@ -323,11 +323,9 @@ fn save_writes_the_picture_and_never_overwrites() {
 
     let dir = std::env::temp_dir().join(format!("ironteams-save-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
     // Nothing is saved while the picture is still loading.
-    assert_eq!(
-        h.rt.block_on(h.engine.viewer_save_in(dir.clone())).unwrap(),
-        None
-    );
+    assert!(h.engine.viewer_save_source().is_none());
 
     let bytes = png(4, 4);
     h.engine.viewer_done(
@@ -339,19 +337,57 @@ fn save_writes_the_picture_and_never_overwrites() {
         }),
         crate::backend::decode_for_test(&bytes),
     );
-    let a =
-        h.rt.block_on(h.engine.viewer_save_in(dir.clone()))
-            .unwrap()
-            .expect("saved");
-    let b =
-        h.rt.block_on(h.engine.viewer_save_in(dir.clone()))
-            .unwrap()
-            .expect("saved twice");
-    assert_eq!(a.file_name().unwrap(), "1.png");
-    assert_eq!(b.file_name().unwrap(), "1-1.png");
-    assert_eq!(std::fs::read(&a).unwrap(), bytes);
-    assert!(ms(&h.app).get_viewer_status().starts_with("Saved"));
+    // The dialog starts with the picture's name and its type's extension.
+    let (image, name) = h.engine.viewer_save_source().expect("loaded");
+    assert_eq!(name, "1.png");
+    let chosen = dir.join("holiday.png");
+    let saved =
+        h.rt.block_on(h.engine.viewer_save_to(image, chosen.clone()))
+            .unwrap();
+    assert_eq!(saved, chosen);
+    assert_eq!(std::fs::read(&chosen).unwrap(), bytes);
+    assert!(
+        ms(&h.app)
+            .get_viewer_status()
+            .starts_with("Saved holiday.png")
+    );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_saved_file_says_so_in_green_and_offers_open_and_show_in_folder() {
+    let h = Harness::new();
+    crate::ui::wire_saved_banner(&h.app);
+    let ui = crate::ui_api::UiHandle::new(h.app.as_weak());
+    let file = std::path::PathBuf::from("/home/me/Documents/AUD-0014.opus");
+    ui.saved_banner(file.clone());
+    // The notice carries the file name; the window turns it into "Saved <name>".
+    assert_eq!(h.app.get_banner().as_str(), "AUD-0014.opus");
+    assert_eq!(h.app.get_banner_action().as_str(), "Open");
+    assert!(!h.app.get_banner_info());
+    assert!(!h.app.get_banner_browser_help());
+    assert_eq!(
+        h.app.get_banner_saved_path().as_str(),
+        file.to_str().unwrap()
+    );
+    assert!(!find_label(&h.app, "Open").is_empty());
+    assert!(!find_label(&h.app, "Show in folder").is_empty());
+
+    // Open hands over the file, Show in folder the folder it is in.
+    click_label(&h.app, "Open");
+    click_label(&h.app, "Show in folder");
+    let opened = crate::external::suppressed_targets();
+    assert!(
+        opened
+            .iter()
+            .any(|t| t == "/home/me/Documents/AUD-0014.opus")
+    );
+    assert!(opened.iter().any(|t| t == "/home/me/Documents"));
+
+    // Any other notice replaces it: no buttons, back to the plain look.
+    ui.banner("Something else".into());
+    assert_eq!(h.app.get_banner_action().as_str(), "");
+    assert!(find_label(&h.app, "Show in folder").is_empty());
 }
 
 // ---- 9.6 translate -------------------------------------------------------------------
