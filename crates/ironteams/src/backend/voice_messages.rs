@@ -40,6 +40,51 @@ const TEAMS_CACHE_VERSION: u32 = 1;
 /// Teams' "no transcript" answer is asked again once, this long after.
 const TEAMS_RECHECK_MS: i64 = 60 * 60 * 1000;
 
+/// Waits before the retries of a recording download Teams answered with 403. A message that has
+/// just arrived can be refused for a few seconds before its media object is readable (the same
+/// object answers a moment later); a recording that stays refused is a real refusal. The last
+/// retry follows a token refresh.
+const REFUSED_WAITS: [Duration; 3] = [
+    Duration::from_secs(2),
+    Duration::from_secs(5),
+    Duration::from_secs(13),
+];
+
+/// True for the 403 answer of the media service.
+fn is_refused(err: &teams_proto::Error) -> bool {
+    matches!(err, teams_proto::Error::Status { status: 403, .. })
+}
+
+/// Runs `attempt(n)` (`n` counts from 0), and again after each of `waits` while it is refused
+/// with 403. Any other answer, or the last refusal, is returned as it is: one failure, no loop.
+async fn retry_refused<T, F, Fut>(
+    waits: &[Duration],
+    mut attempt: F,
+) -> Result<T, teams_proto::Error>
+where
+    F: FnMut(usize) -> Fut,
+    Fut: std::future::Future<Output = Result<T, teams_proto::Error>>,
+{
+    let mut n = 0;
+    loop {
+        match attempt(n).await {
+            Err(e) if is_refused(&e) && n < waits.len() => {
+                tokio::time::sleep(waits[n]).await;
+                n += 1;
+            }
+            other => return other,
+        }
+    }
+}
+
+/// The host of an address, for a log line (never the path or the query).
+fn host_of(url: &str) -> &str {
+    url.split("://")
+        .nth(1)
+        .and_then(|rest| rest.split(['/', '?']).next())
+        .unwrap_or("")
+}
+
 /// A message's waveform and exact length, as cached next to its recording.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Waveform {
@@ -395,7 +440,8 @@ impl Engine {
         }
         let e = self.clone();
         tokio::spawn(async move {
-            let answer = e.client.voice_teams_transcript(&url).await;
+            let answer =
+                retry_refused(&REFUSED_WAITS, |_| e.client.voice_teams_transcript(&url)).await;
             let fetched = {
                 let mut st = e.voice.lock().unwrap();
                 match answer {
@@ -507,7 +553,28 @@ impl Engine {
         if let Ok(b) = std::fs::read(&path) {
             return Ok(b);
         }
-        let data = self.client.download_media(url, MAX_BYTES).await?;
+        let retries = REFUSED_WAITS.len();
+        let data = retry_refused(&REFUSED_WAITS, |n| async move {
+            if n == retries {
+                // The last retry: the token may be what the service dislikes.
+                if let Err(err) = self.client.refresh_all().await {
+                    tracing::warn!(%err, "token refresh before the last voice download retry failed");
+                }
+            }
+            let got = self.client.download_media(url, MAX_BYTES).await;
+            if let Err(e) = &got
+                && is_refused(e)
+            {
+                tracing::warn!(
+                    host = host_of(url),
+                    token = "skypetoken_asm cookie",
+                    attempt = n + 1,
+                    "voice message download refused (403)"
+                );
+            }
+            got
+        })
+        .await?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -1091,6 +1158,65 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    fn refused() -> teams_proto::Error {
+        teams_proto::Error::status("download", 403, "")
+    }
+
+    #[tokio::test]
+    async fn a_refused_download_is_asked_again_and_the_later_answer_is_taken() {
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let waits = [Duration::from_millis(1); 3];
+        let got = retry_refused(&waits, |_| async {
+            if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2 {
+                Err(refused())
+            } else {
+                Ok(7)
+            }
+        })
+        .await;
+        assert_eq!(got.unwrap(), 7);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn a_download_that_stays_refused_stops_after_the_waits() {
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let waits = [Duration::from_millis(1); 3];
+        let got: Result<u8, _> = retry_refused(&waits, |_| async {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(refused())
+        })
+        .await;
+        assert!(is_refused(&got.unwrap_err()));
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            4,
+            "once, then each wait"
+        );
+    }
+
+    #[tokio::test]
+    async fn other_failures_are_not_asked_again() {
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let waits = [Duration::from_millis(1); 3];
+        let got: Result<u8, _> = retry_refused(&waits, |_| async {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(teams_proto::Error::status("download", 404, ""))
+        })
+        .await;
+        assert!(got.is_err());
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_log_names_the_host_and_nothing_after_it() {
+        assert_eq!(
+            host_of("https://us-api.asm.skype.com/v1/objects/0-x/views/audio?a=b"),
+            "us-api.asm.skype.com"
+        );
+        assert_eq!(host_of("nonsense"), "");
     }
 
     #[test]
