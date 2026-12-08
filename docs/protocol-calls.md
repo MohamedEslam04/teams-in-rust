@@ -625,7 +625,10 @@ What IronTeams does with this (`calling::video`, `calling::media`, `calling::sig
   node read by a `gst-launch-1.0 pipewiresrc` child (the portal's fd is its stdin) as raw I420
   at up to 1280x720 (the media server's answer allows `max-fs=3600`) and 15 frames a second,
   encoded in-process by OpenH264 at 1.5 Mbit/s (screen-content mode). Runtime needs GStreamer's
-  PipeWire plugin (`pipewire-gstreamer` on Fedora). The capture spike:
+  PipeWire plugin (`pipewire-gstreamer` on Fedora). Windows reads the primary screen in-process
+  through GDI (`calling::video::gdi`: `BitBlt` plus the cursor, scaled to I420 with black
+  borders), with no picker and no GStreamer; macOS runs `gst-launch-1.0 avfvideosrc`. The
+  capture spike:
   `cargo run -p calling --example screencast -- 5 /tmp/share.h264`, then `ffprobe` the file.
 
 UNVERIFIED (each needs a live run with the official client watching): that the media server
@@ -688,8 +691,8 @@ What IronTeams does with this (`calling::video::{camera, receive}`, `ironteams/s
 
 - **On by default**: the main-video line is offered unless `IRONTEAMS_CAMERA=0` (like
   `IRONTEAMS_SCREEN_SHARE=0`), first among the video lines, so it is mid 1. With the kill switch the
-  Camera buttons stay disabled. Without GStreamer the camera and the share fail with a calm
-  "needs GStreamer, which isn't installed" message instead of the OS error.
+  Camera buttons stay disabled. Without GStreamer the camera (and, on Linux and macOS, the share)
+  fails with a calm "needs GStreamer, which isn't installed" message instead of the OS error.
 - Capture: the Camera portal (`ashpd` `desktop::camera`: `IsCameraPresent`, `AccessCamera`,
   `OpenPipeWireRemote`); a `gst-launch-1.0 pipewiresrc fd=0` child with no node named reads the
   first camera on that remote. When the portal is missing or sees no camera, `v4l2src` reads

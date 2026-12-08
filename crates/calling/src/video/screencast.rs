@@ -8,11 +8,14 @@
 //! frames come back on the child's stdout. Runtime needs GStreamer's PipeWire plugin
 //! (`pipewire-gstreamer` on Fedora, `gstreamer1.0-pipewire` on Debian/Ubuntu).
 //!
-//! Windows and macOS have no portal: GStreamer's own source captures the main screen
-//! (`d3d11screencapturesrc` on Windows, `avfvideosrc` on macOS; [`native_gstreamer_args`]) with no
-//! picker, so a window share sends the whole screen. Runtime needs the GStreamer runtime installed
+//! Windows has no portal and needs no GStreamer for the screen: the primary screen is read
+//! in-process through GDI (`super::gdi`) with no picker, so a window share sends the whole screen.
+//!
+//! macOS has no portal either: GStreamer's own source captures the main screen (`avfvideosrc`,
+//! [`native_gstreamer_args`]) with no picker. Runtime needs the GStreamer runtime installed
 //! (gstreamer.freedesktop.org); without it starting a share fails with a message saying so.
 
+#[cfg(not(windows))]
 use std::process::Stdio;
 
 #[cfg(target_os = "linux")]
@@ -23,14 +26,17 @@ use ashpd::desktop::Session;
 use ashpd::desktop::screencast::{
     CursorMode, IsScreencastSession, Screencast, SelectSourcesOptions, SourceType, Stream,
 };
+#[cfg(not(windows))]
 use tokio::process::Child;
 use tokio::sync::mpsc;
+#[cfg(not(windows))]
 use tokio::task::JoinHandle;
 
 use super::I420Frame;
 use super::control_overlay::ShareArea;
 #[cfg(target_os = "linux")]
 use super::fit_within;
+#[cfg(not(windows))]
 use crate::Error;
 use crate::Result;
 
@@ -80,17 +86,29 @@ impl CaptureSettings {
     }
 }
 
-/// A running capture. Dropping it stops GStreamer and closes the portal session.
+/// A running capture. Dropping it stops the capture and closes the portal session.
 pub struct ScreenCapture {
     pub frames: mpsc::Receiver<I420Frame>,
     /// The size of every frame.
     pub size: (u32, u32),
     /// What the chosen screen or window covers, as the portal described its stream.
     pub area: ShareArea,
-    child: Child,
-    reader: JoinHandle<()>,
+    source: Source,
     #[cfg(target_os = "linux")]
     session: Option<Session<Screencast>>,
+}
+
+/// What makes the frames.
+enum Source {
+    /// A `gst-launch-1.0` child and the task reading its stdout.
+    #[cfg(not(windows))]
+    Gst {
+        child: Child,
+        reader: JoinHandle<()>,
+    },
+    /// The thread reading the screen through GDI.
+    #[cfg(windows)]
+    Gdi(super::gdi::Capture),
 }
 
 impl ScreenCapture {
@@ -102,8 +120,15 @@ impl ScreenCapture {
 
     /// Stops the capture and ends the portal session (the desktop's "sharing" indicator goes).
     pub async fn stop(mut self) {
-        self.reader.abort();
-        let _ = self.child.kill().await;
+        match &mut self.source {
+            #[cfg(not(windows))]
+            Source::Gst { child, reader } => {
+                reader.abort();
+                let _ = child.kill().await;
+            }
+            #[cfg(windows)]
+            Source::Gdi(capture) => capture.stop().await,
+        }
         #[cfg(target_os = "linux")]
         if let Some(session) = self.session.take() {
             let _ = session.close().await;
@@ -113,8 +138,16 @@ impl ScreenCapture {
 
 impl Drop for ScreenCapture {
     fn drop(&mut self) {
-        self.reader.abort();
-        let _ = self.child.start_kill();
+        match &mut self.source {
+            #[cfg(not(windows))]
+            Source::Gst { child, reader } => {
+                reader.abort();
+                let _ = child.start_kill();
+            }
+            // Dropping the capture stops its thread at the next frame.
+            #[cfg(windows)]
+            Source::Gdi(_) => {}
+        }
     }
 }
 
@@ -298,9 +331,39 @@ pub fn gstreamer_args(node: u32, size: (u32, u32), fps: u32) -> Vec<String> {
     .collect()
 }
 
-/// Windows and macOS: starts capturing the main screen at once (there is no picker to cancel).
-/// A window share sends the whole screen too.
-#[cfg(not(target_os = "linux"))]
+/// Windows: starts reading the primary screen through GDI at once (there is no picker to cancel),
+/// and returns once its first frame was read. A window share sends the whole screen too.
+#[cfg(windows)]
+pub async fn pick(kind: ShareKind, settings: CaptureSettings) -> Result<Option<ScreenCapture>> {
+    if kind == ShareKind::Window {
+        tracing::info!("no window picker on this system: sharing the whole screen");
+    }
+    let started = super::gdi::start(settings.max_size, settings.fps)
+        .await
+        .inspect_err(|e| tracing::warn!(%e, backend = "gdi", "screen capture did not start"))?;
+    tracing::info!(
+        backend = "gdi",
+        screen = ?started.screen,
+        size = ?started.size,
+        fps = settings.fps,
+        "screen capture started"
+    );
+    Ok(Some(ScreenCapture {
+        frames: started.frames,
+        size: started.size,
+        // The primary screen is where the virtual desktop's 0,0 is.
+        area: ShareArea {
+            monitor: true,
+            position: Some((0, 0)),
+            size: started.screen,
+        },
+        source: Source::Gdi(started.capture),
+    }))
+}
+
+/// macOS: starts capturing the main screen at once (there is no picker to cancel). A window
+/// share sends the whole screen too.
+#[cfg(not(any(target_os = "linux", windows)))]
 pub async fn pick(kind: ShareKind, settings: CaptureSettings) -> Result<Option<ScreenCapture>> {
     if kind == ShareKind::Window {
         tracing::info!("no window picker on this system: sharing the whole screen");
@@ -313,11 +376,7 @@ pub async fn pick(kind: ShareKind, settings: CaptureSettings) -> Result<Option<S
         position: None,
         size,
     };
-    let backend = if cfg!(target_os = "windows") {
-        "d3d11screencapturesrc"
-    } else {
-        "avfvideosrc"
-    };
+    let backend = "avfvideosrc";
     let mut g = super::gst::spawn(
         native_gstreamer_args(size, settings.fps),
         Stdio::null(),
@@ -344,34 +403,29 @@ pub async fn pick(kind: ShareKind, settings: CaptureSettings) -> Result<Option<S
         frames: g.frames,
         size,
         area,
-        child: g.child,
-        reader: g.reader,
+        source: Source::Gst {
+            child: g.child,
+            reader: g.reader,
+        },
     }))
 }
 
 /// How long a share started without a picker waits for its first frame (or GStreamer's error)
 /// before going out anyway.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 const NATIVE_FIRST_FRAME: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// The `gst-launch-1.0` arguments capturing the main screen with the system's own source
-/// (Windows: Desktop Duplication through `d3d11screencapturesrc`, GStreamer 1.20 or newer; macOS:
-/// `avfvideosrc`, which needs the Screen Recording permission) as I420 frames of `size` at `fps`
-/// on fd 1. UNVERIFIED on real hardware: only checked to build.
+/// The `gst-launch-1.0` arguments capturing the main screen with macOS's own source
+/// (`avfvideosrc`, which needs the Screen Recording permission) as I420 frames of `size` at `fps`
+/// on fd 1. UNVERIFIED on real hardware: only checked to build. (Windows reads the screen through
+/// GDI instead, `super::gdi`.)
+#[cfg(not(windows))]
 pub fn native_gstreamer_args(size: (u32, u32), fps: u32) -> Vec<String> {
-    let source: &[&str] = if cfg!(windows) {
-        &[
-            "d3d11screencapturesrc",
-            "monitor-index=0",
-            "show-cursor=true",
-        ]
-    } else {
-        &[
-            "avfvideosrc",
-            "capture-screen=true",
-            "capture-screen-cursor=true",
-        ]
-    };
+    let source: &[&str] = &[
+        "avfvideosrc",
+        "capture-screen=true",
+        "capture-screen-cursor=true",
+    ];
     let caps = format!(
         "video/x-raw,format=I420,width={},height={},framerate={fps}/1,pixel-aspect-ratio=1/1",
         size.0, size.1
@@ -412,9 +466,10 @@ fn spawn_gstreamer(
         frames: g.frames,
         size,
         area,
-        child: g.child,
-        reader: g.reader,
-        #[cfg(target_os = "linux")]
+        source: Source::Gst {
+            child: g.child,
+            reader: g.reader,
+        },
         session: None,
     })
 }
@@ -474,15 +529,11 @@ mod tests {
         assert_eq!(args.last().map(String::as_str), Some("sync=false"));
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn the_native_pipeline_scales_the_screen_into_the_frame_size() {
         let args = native_gstreamer_args((1280, 720), 15);
-        let source = if cfg!(windows) {
-            "d3d11screencapturesrc"
-        } else {
-            "avfvideosrc"
-        };
-        assert_eq!(args[..2], ["-q", source]);
+        assert_eq!(args[..2], ["-q", "avfvideosrc"]);
         assert!(args.contains(&"add-borders=true".to_owned()));
         assert!(
             args.iter()

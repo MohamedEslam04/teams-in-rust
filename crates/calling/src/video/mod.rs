@@ -1,7 +1,7 @@
 //! Video we send: frames from any source, encoded to H.264, sent on one m-line of the call.
 //!
 //! The path is the same for every source, so the camera can reuse it: a source produces
-//! [`I420Frame`]s (today the ScreenCast portal, [`screencast`]), [`h264::H264Encoder`] turns them
+//! [`I420Frame`]s (the screen, [`screencast`]), [`h264::H264Encoder`] turns them
 //! into Annex-B access units, and [`crate::media::VideoSender`] packetizes those onto the
 //! sending line of a [`VideoRole`]. [`pump`] wires the three together.
 //!
@@ -14,10 +14,15 @@
 
 #[cfg(feature = "camera")]
 pub mod camera;
+// The Windows screen capture's scaler; built for the tests everywhere.
+#[cfg(all(feature = "screen-share", any(windows, test)))]
+mod bgra;
 #[cfg(feature = "screen-share")]
 pub mod control_overlay;
 #[cfg(feature = "effects")]
 pub mod effects;
+#[cfg(all(feature = "screen-share", windows))]
+mod gdi;
 #[cfg(feature = "screen-share")]
 mod gst;
 pub mod h264;
@@ -176,6 +181,16 @@ pub fn i420_to_rgb(frame: &I420Frame, step: usize, mirror: bool) -> RgbFrame {
         height: h,
         data,
     }
+}
+
+/// RGB as luma, then the two chroma values: BT.601, limited range, as cameras write it (and as
+/// [`i420_to_rgb`] reads it).
+pub fn rgb_to_yuv([r, g, b]: [u8; 3]) -> [u8; 3] {
+    let (r, g, b) = (i32::from(r), i32::from(g), i32::from(b));
+    let y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
+    let u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
+    let v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
+    [y, u, v].map(|c| c.clamp(0, 255) as u8)
 }
 
 /// `frame` at half the width and height (rounded down to even), every 2x2 block averaged: what a
