@@ -31,7 +31,7 @@ pub(crate) fn convert(bytes: Vec<u8>, format: Format) -> Result<Vec<u8>> {
 }
 
 fn is_wav(bytes: &[u8]) -> bool {
-    bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WAVE"
+    bytes.starts_with(b"RIFF") && bytes.get(8..).is_some_and(|rest| rest.starts_with(b"WAVE"))
 }
 
 /// An ID3 tag, or an MPEG audio frame header (sync, and a layer other than AAC's `00`).
@@ -42,7 +42,10 @@ fn is_mp3(bytes: &[u8]) -> bool {
 
 /// An Ogg file whose first packet is Opus' header.
 fn is_ogg_opus(bytes: &[u8]) -> bool {
-    bytes.starts_with(b"OggS") && bytes.len() > 36 && &bytes[28..36] == b"OpusHead"
+    bytes.starts_with(b"OggS")
+        && bytes
+            .get(28..)
+            .is_some_and(|rest| rest.starts_with(b"OpusHead"))
 }
 
 fn decode(bytes: &[u8]) -> Result<Pcm> {
@@ -94,7 +97,7 @@ fn decode_opus(bytes: &[u8]) -> Result<Pcm> {
     let mut reader = ogg::PacketReader::new(Cursor::new(bytes));
     let head = reader.read_packet_expected().map_err(bad)?;
     let h = &head.data;
-    if h.len() < 19 || &h[..8] != b"OpusHead" {
+    if h.len() < 19 || !h.starts_with(b"OpusHead") {
         return Err(Error::Decode("not an Opus file".into()));
     }
     let (channels, pre_skip, family) = (h[9] as usize, u16::from_le_bytes([h[10], h[11]]), h[18]);
