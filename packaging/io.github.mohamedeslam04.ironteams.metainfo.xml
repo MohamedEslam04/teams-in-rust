@@ -14,8 +14,9 @@
       and files. It is built with Rust and Slint and does not embed a browser.
     </p>
     <p>
-      It is not affiliated with or endorsed by Microsoft. IronTeams sends nothing unless you
-      turn on problem reports in Settings &gt; Privacy (see docs/privacy.md in the repository). The
+      It is not affiliated with or endorsed by Microsoft. IronTeams sends crash reports unless you
+      turn them off in Settings &gt; Privacy. They hold no message text, no names and no account
+      identifiers (see docs/privacy.md in the repository). The
       "Report a problem" action writes a local, redacted file and never uploads it.
     </p>
   </description>

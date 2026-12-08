@@ -17,9 +17,9 @@ pub struct Shown {
     pub message: String,
     /// What the "Copy error details" button copies: the AADSTS code, Microsoft's name for it and
     /// a short description. Empty when the failure is not a policy block. It holds no tenant,
-    /// user or trace id, so it is safe to paste into a report (the app sends nothing unless the user
-    /// turned on problem reports, and those hold no such text, so this is how a block gets
-    /// reported).
+    /// user or trace id, so it is safe to paste into a report. IronTeams sends crash reports unless
+    /// you turn them off, and problem reports only when turned on; neither holds such text, so
+    /// this is how a block gets reported.
     pub report: String,
     /// "Sign in with the browser" is the main button: a policy refused the device code.
     pub browser_first: bool,

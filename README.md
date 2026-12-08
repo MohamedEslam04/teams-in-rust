@@ -665,7 +665,8 @@ evicts the oldest files across all accounts; removing an account deletes only it
 
 ### Report a problem
 
-IronTeams sends nothing unless you turn on problem reports in Settings > Privacy (see
+IronTeams sends crash reports unless you turn them off in Settings > Privacy. They hold no message
+text, no names and no account identifiers; problem reports go only after you turn them on (see
 [docs/privacy.md](docs/privacy.md)). If something breaks, write a local bundle and attach it to an
 issue yourself after reading it:
 

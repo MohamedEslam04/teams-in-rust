@@ -1,5 +1,6 @@
-//! Telemetry-free diagnostics: "Report a problem" writes a local `.tar.gz` that the user can
-//! read and attach to a bug report themselves. Nothing is ever uploaded.
+//! Local diagnostics: "Report a problem" writes a local `.tar.gz` that the user can read and
+//! attach to a bug report themselves. The bundle is never uploaded. (Crash reports, which the app
+//! sends unless turned off, are separate typed reports with no log text: docs/privacy.md.)
 //!
 //! Every text that goes into the bundle passes through [`redact`] first.
 
