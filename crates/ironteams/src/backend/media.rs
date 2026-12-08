@@ -408,8 +408,8 @@ impl Engine {
                     self.ui.banner("The picture is still loading.".into());
                     return Ok(());
                 };
-                if let Some(path) = save_as::ask(&name).await {
-                    let path = self.viewer_save_to(image, path).await?;
+                if let Some(pick) = save_as::ask_format(&name).await {
+                    let path = self.viewer_save_to(image, pick.path, pick.format).await?;
                     self.ui.saved_banner(path);
                 }
             }
@@ -696,15 +696,16 @@ impl Engine {
         Some((image, name))
     }
 
-    /// Writes `image` to `path`, the place the user chose (the dialog asked about replacing a
-    /// file), and says so in the viewer's status line.
+    /// Writes `image` to `path` in `format`, the place and format the user chose (the dialog asked
+    /// about replacing a file), and says so in the viewer's status line.
     pub(crate) async fn viewer_save_to(
         &self,
         image: FetchedImage,
         path: PathBuf,
+        format: convert::Format,
     ) -> anyhow::Result<PathBuf> {
         let to = path.clone();
-        tokio::task::spawn_blocking(move || std::fs::write(to, image.bytes)).await??;
+        tokio::task::spawn_blocking(move || save_as::write_as(&to, image.bytes, format)).await??;
         self.push_viewer(
             self.viewer_pixels(),
             false,
@@ -765,11 +766,14 @@ impl Engine {
             }
             "download" => {
                 let name = picture_file_name(&image.suggested_name(), &fetched.content_type);
-                if let Some(path) = save_as::ask(&name).await {
-                    let to = path.clone();
-                    tokio::task::spawn_blocking(move || std::fs::write(to, fetched.bytes))
-                        .await??;
-                    self.ui.saved_banner(path);
+                if let Some(pick) = save_as::ask_format(&name).await {
+                    let to = pick.path.clone();
+                    let format = pick.format;
+                    tokio::task::spawn_blocking(move || {
+                        save_as::write_as(&to, fetched.bytes, format)
+                    })
+                    .await??;
+                    self.ui.saved_banner(pick.path);
                 }
             }
             "browser" => {

@@ -371,15 +371,13 @@ impl Engine {
                 i.name.clone()
             }
         };
-        let targets: Vec<(DriveItem, std::path::PathBuf)> = if let [one] = sel.as_slice() {
-            let Some(f) = save_as::dialog(&sanitize_file_name(&file_name(one)))
-                .save_file()
-                .await
-            else {
+        let targets: Vec<(DriveItem, std::path::PathBuf, convert::Format)> = if let [one] =
+            sel.as_slice()
+        {
+            let Some(pick) = save_as::ask_format(&sanitize_file_name(&file_name(one))).await else {
                 return Ok(());
             };
-            save_as::remember(f.path());
-            vec![(one.clone(), f.path().to_path_buf())]
+            vec![(one.clone(), pick.path, pick.format)]
         } else {
             let Some(dir) = rfd::AsyncFileDialog::new()
                 .set_directory(save_as::start_dir())
@@ -394,15 +392,16 @@ impl Engine {
                     (
                         i.clone(),
                         dir.path().join(sanitize_file_name(&file_name(i))),
+                        convert::Format::Original,
                     )
                 })
                 .collect()
         };
         let mut done = 0;
-        for (item, path) in targets {
+        for (item, path, format) in targets {
             self.drive_status(format!("Downloading {}...", item.name));
             let bytes = ops::download(&self.client, &item).await?;
-            tokio::task::spawn_blocking(move || std::fs::write(path, bytes)).await??;
+            tokio::task::spawn_blocking(move || save_as::write_as(&path, bytes, format)).await??;
             done += 1;
         }
         self.drive_status(format!("Downloaded {done} item{}", plural(done)));

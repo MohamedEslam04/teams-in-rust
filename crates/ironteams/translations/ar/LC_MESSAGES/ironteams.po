@@ -7605,3 +7605,8 @@ msgstr "سيتمكن الذكاء الاصطناعي من قراءة هذه ال
 
 msgid "Show in folder"
 msgstr "إظهار في المجلد"
+
+# Saving an audio file or a picture in another format (support/save_as.rs): the notice when the conversion fails.
+
+msgid "Couldn't convert this file. Save the original instead."
+msgstr "تعذّر تحويل هذا الملف. احفظ النسخة الأصلية بدلًا من ذلك."

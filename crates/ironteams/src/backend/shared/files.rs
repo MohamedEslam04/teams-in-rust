@@ -139,18 +139,16 @@ impl Engine {
         } else {
             item.name.clone()
         };
-        let Some(target) = save_as::dialog(&super::super::drive::sanitize_file_name(&file_name))
-            .save_file()
-            .await
+        let Some(pick) =
+            save_as::ask_format(&super::super::drive::sanitize_file_name(&file_name)).await
         else {
             return;
         };
-        save_as::remember(target.path());
         self.shared_note(format!("Downloading {}…", item.name));
         let result = async {
             let bytes = ops::download(&self.client, &item).await?;
-            let path = target.path().to_path_buf();
-            tokio::task::spawn_blocking(move || std::fs::write(path, bytes)).await??;
+            let (path, format) = (pick.path, pick.format);
+            tokio::task::spawn_blocking(move || save_as::write_as(&path, bytes, format)).await??;
             anyhow::Ok(())
         }
         .await;

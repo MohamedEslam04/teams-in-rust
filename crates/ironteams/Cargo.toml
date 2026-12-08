@@ -18,6 +18,7 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 serde = { version = "1.0.229", features = ["derive"] }
 arboard = { version = "3.7.0", features = ["wayland-data-control"] }
 calendar = { version = "0.0.0", path = "../calendar" }
+convert = { version = "0.0.0", path = "../convert" }
 # Native calls and meetings (the call window); behind `calls` so ironteams still builds without it.
 calling = { version = "0.0.0", path = "../calling", optional = true }
 diag = { version = "0.0.0", path = "../diag" }

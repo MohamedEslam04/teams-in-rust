@@ -7,7 +7,7 @@ IronTeams voice messages with no UI and no network: microphone recording, AAC-in
 - `Error {EncoderMissing, Encode(String), Decode(String), Audio(String)}` (`From<devices::Error>` maps to `Audio`) and `Result<T>` [lib.rs:Error, Result].
 - `Clip {samples: Vec<f32>, sample_rate: u32}` (mono, -1.0..=1.0) with `Clip::new` and `Clip::duration` [lib.rs:Clip].
 - Re-exports [lib.rs]: `decode`, `encode_m4a`, `encoder_available`, `ffmpeg_program`, `ffmpeg_runs`, `no_console`, `set_downloaded_ffmpeg`, `peaks`, `Player`, `PlayerState`, `MAX_DURATION`, `Recorder`. The modules `decode`, `encode`, `native_aac`, `peaks`, `play`, `record`, `stretch` are private.
-- `decode(bytes: &[u8]) -> Result<Clip>` (AAC-in-MP4 or MP3, channels averaged) [decode.rs:decode].
+- `decode(bytes: &[u8]) -> Result<Clip>` (AAC-in-MP4, MP3 or Ogg Vorbis, channels averaged; not Opus, which `convert` reads itself) [decode.rs:decode].
 - `peaks(clip: &Clip, bars: usize) -> Vec<f32>` (0.0..=1.0) [peaks.rs:peaks].
 - `encode_m4a(clip: &Clip) -> Result<Vec<u8>>`, `encoder_available() -> bool`, `ffmpeg_program() -> OsString`, `ffmpeg_runs() -> bool`, `no_console(&mut Command) -> &mut Command`, `set_downloaded_ffmpeg(PathBuf)` (where the app keeps a downloaded ffmpeg; first call wins) [encode.rs].
 - `Recorder::start(input_device: Option<&str>)`, `pause`, `resume`, `is_paused`, `elapsed`, `levels(bars)`, `snapshot`, `take_new() -> Clip` (only the audio since the last call; dictation), `finish`, `cancel`; `MAX_DURATION = 15 min` [record.rs].

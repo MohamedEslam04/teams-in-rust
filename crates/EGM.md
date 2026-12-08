@@ -15,7 +15,7 @@ flowchart TD
   cli[ironteams-cli]
   apps["apps (imported as app_store)"]
   proto[teams-proto]
-  app --> mcp & proto & calendar & onedrive & preview & apps & store & session & appearance & render & emoji & voice & devices & tray & webhost & diag & compat
+  app --> mcp & proto & calendar & onedrive & preview & apps & store & session & appearance & render & emoji & voice & convert & devices & tray & webhost & diag & compat
   render --> emoji
   app -. feature calls .-> calling
   cli --> proto & calendar & onedrive & preview & apps & session & appearance & render & devices & tray & webhost & diag & calling & compat
@@ -36,6 +36,7 @@ flowchart TD
   diag --> session
   diag --> compat
   voice --> devices
+  convert --> voice
   voice --> compat
   appearance --> compat
   webhost --> compat
@@ -47,6 +48,7 @@ flowchart TD
 - **Transcribing one voice message:** `transcribe` runs the engine the user chose in Settings (`Engine::{Whisper, ElevenLabs}`, `select`, `in_use`) on one recording: Whisper's install layout, build pick and job loop, and the ElevenLabs client. The desktop app's Transcribe queue and the MCP server's `transcribe_voice` share it. It depends on `stt`, `voice`, `appearance` and `teams-proto` and may never depend on `store`, `ironteams` or `slint` (`scripts/check-stt-layers.sh`).
 - **Speech to text:** `stt` (the engine: the Whisper helper's protocol and runner, the 16 kHz resampler, pinned downloads, the uncertainty rules, the setup gate and speed test, and with feature `db` the transcripts SQLite database) depends on no workspace crate and may never depend on `teams-proto`, `store`, `session`, `voice`, `ironteams` or `slint`; `mcp` and `transcribe` may never depend on `store`. `scripts/check-stt-layers.sh` reads the three manifests in CI (`architecture_tests.rs` scans source text only). `ironteams` will depend on it from slice 5.
 - **Local and platform crates:** `store` (SQLite), `session` (keyring and config; depends on `teams-proto` and `compat`), `appearance` (prefs and portal), `render` (pure HTML and Markdown), `emoji` (static table), `voice` (depends on `devices`), `devices`, `tray`, `webhost`, `diag` (depends on `session`). `render` depends on `emoji` (Teams' emoticon catalog); `store`, `emoji`, `tray`, `devices` and `teams-proto` have no workspace dependencies.
+- **Saving in another format:** `convert` is pure functions over bytes: which formats a file name is offered (audio: Original, MP3, WAV; pictures: Original, PNG, JPG, WebP; anything else: Original only), the format a chosen path's extension means, and the conversion. It depends on `voice` (to read AAC-in-MP4, MP3 and Ogg Vorbis) and on `image`, `opus`, `ogg`, `hound` and `mp3lame-encoder`; no UI, files or network. Only `ironteams` uses it (`support/save_as.rs`).
 - **`compat`:** reads `KELMA_*` env vars as a fallback and migrates old `kelma` data folders. `appearance`, `calling`, `session`, `diag`, `voice`, `webhost` and both binaries depend on it.
 - **Binaries:** `ironteams` depends on every library (`calling` only through the `calls` feature). `ironteams-cli` depends on all of them except `store`, `emoji` and `voice`; `calling` is not optional there. The `apps` package is imported as `app_store` in both.
 
@@ -72,6 +74,7 @@ flowchart TD
 - diag: [./diag/EGM.md](./diag/EGM.md) - local problem-report bundle (`.tar.gz`) with redaction. Nothing is uploaded.
 - transcribe: [./transcribe/EGM.md](./transcribe/EGM.md) - one voice message through the speech-to-text engine of Settings (Whisper or ElevenLabs): the shared dispatch of the app's Transcribe button and the MCP server's `transcribe_voice`.
 - stt: [./stt/EGM.md](./stt/EGM.md) - on-device speech-to-text engine: Whisper helper protocol and runner, 16 kHz resampling, pinned downloads, uncertainty rules, setup gate and speed test, plus the transcripts database (feature `db`). No workspace dependencies.
+- convert: [./convert/EGM.md](./convert/EGM.md) - the format a saved audio file or picture is written in: `offered`, `format_for`, `convert` (MP3, WAV, PNG, JPG, WebP).
 - compat: [./compat/EGM.md](./compat/EGM.md) - `KELMA_*` env fallbacks and one-time migration of old `kelma` folders to `ironteams`.
 
 ## Global Invariants

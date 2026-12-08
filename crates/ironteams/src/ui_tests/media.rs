@@ -341,15 +341,29 @@ fn save_writes_the_picture_where_the_user_chose() {
     let (image, name) = h.engine.viewer_save_source().expect("loaded");
     assert_eq!(name, "1.png");
     let chosen = dir.join("holiday.png");
-    let saved =
-        h.rt.block_on(h.engine.viewer_save_to(image, chosen.clone()))
-            .unwrap();
+    let saved = h
+        .rt
+        .block_on(
+            h.engine
+                .viewer_save_to(image.clone(), chosen.clone(), convert::Format::Original),
+        )
+        .unwrap();
     assert_eq!(saved, chosen);
     assert_eq!(std::fs::read(&chosen).unwrap(), bytes);
     assert!(
         ms(&h.app)
             .get_viewer_status()
             .starts_with("Saved holiday.png")
+    );
+    // Saved under another picture format, the file is written in it.
+    let as_jpg = dir.join("holiday.jpg");
+    let format = convert::format_for(&name, &as_jpg);
+    assert_eq!(format, convert::Format::Jpg);
+    h.rt.block_on(h.engine.viewer_save_to(image, as_jpg.clone(), format))
+        .unwrap();
+    assert_eq!(
+        image::guess_format(&std::fs::read(&as_jpg).unwrap()).unwrap(),
+        image::ImageFormat::Jpeg
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
