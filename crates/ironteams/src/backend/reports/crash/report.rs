@@ -264,7 +264,10 @@ mod tests {
     #[test]
     fn keys_name_the_file_or_the_side_only() {
         let r = panic_at("crates/ironteams/src/backend/outbox.rs").to_report(INSTALL, false);
-        assert_eq!(r.key(), "crash:panic:crates/ironteams/src/backend/outbox.rs");
+        assert_eq!(
+            r.key(),
+            "crash:panic:crates/ironteams/src/backend/outbox.rs"
+        );
         let r = panic_at("/rustc/abc/library/core/src/option.rs").to_report(INSTALL, false);
         assert_eq!(r.key(), "crash:panic:<dependency>");
         let f = PendingReport::freeze("1-2", AccountKind::Work, Side::Ui);

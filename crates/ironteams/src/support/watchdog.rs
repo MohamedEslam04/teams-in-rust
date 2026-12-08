@@ -326,7 +326,11 @@ mod tests {
         let mut f = LongFreeze::default();
         let last = 10 * S;
         assert_eq!(f.look(last, last + 5 * S), None);
-        assert_eq!(f.look(last, last + 19 * S), None, "nineteen is not yet a freeze");
+        assert_eq!(
+            f.look(last, last + 19 * S),
+            None,
+            "nineteen is not yet a freeze"
+        );
         assert_eq!(f.look(last, last + 20 * S), Some(Freeze::Began));
         assert_eq!(f.look(last, last + 21 * S), None, "it begins once");
         assert_eq!(f.look(last, last + 300 * S), None);
@@ -354,7 +358,11 @@ mod tests {
         assert_eq!(f.look(0, 600 * S), None);
         let last = 10 * S;
         assert_eq!(f.look(last, last + 8 * S), None);
-        assert_eq!(f.look(last + 9 * S, last + 9 * S + 500), None, "no end without a begin");
+        assert_eq!(
+            f.look(last + 9 * S, last + 9 * S + 500),
+            None,
+            "no end without a begin"
+        );
     }
 
     #[test]

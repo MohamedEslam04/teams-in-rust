@@ -281,8 +281,8 @@ pub fn on_drift(event: &DriftEvent, account_kind: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::stub::stub;
+    use super::*;
     use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
     use teams_proto::drift::Change;

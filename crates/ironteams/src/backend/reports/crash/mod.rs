@@ -121,7 +121,10 @@ impl Capture {
         let mut report = PendingReport::freeze(&self.run, self.account_kind, side);
         report.trail = trail;
         let path = self.freeze_path(side);
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
         self.write(name, &report)
     }
 
@@ -349,7 +352,11 @@ mod tests {
     fn a_freeze_file_is_written_without_a_bucket_and_gets_one_when_it_ends() {
         let tmp = tempfile::tempdir().unwrap();
         let c = capture(tmp.path());
-        assert_eq!(c.freeze_ended(Side::Ui, Bucket::UpToAMinute), None, "none began");
+        assert_eq!(
+            c.freeze_ended(Side::Ui, Bucket::UpToAMinute),
+            None,
+            "none began"
+        );
         assert!(c.freeze_began(Side::Ui, vec!["Calendar".into()]));
         let path = c.freeze_path(Side::Ui);
         let p: PendingReport = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();

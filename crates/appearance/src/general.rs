@@ -677,10 +677,9 @@ mod tests {
         assert!(!p.crash_reports);
         assert_eq!(p.crash_notice, 1);
         // A damaged file turns reports off and shows the notice again.
-        let p: GeneralPrefs = serde_json::from_str(
-            r#"{"crash_reports":"yes","crash_notice":"1","auto_start":true}"#,
-        )
-        .unwrap();
+        let p: GeneralPrefs =
+            serde_json::from_str(r#"{"crash_reports":"yes","crash_notice":"1","auto_start":true}"#)
+                .unwrap();
         assert!(!p.crash_reports);
         assert_eq!(p.crash_notice, 0);
         assert!(p.auto_start, "a bad value only resets its own field");
