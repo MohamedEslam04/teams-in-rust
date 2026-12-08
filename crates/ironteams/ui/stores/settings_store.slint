@@ -53,6 +53,9 @@ export global SettingsStore {
     in-out property <[SFind]> found;
     // A short message at the bottom of the page (saved, dry run).
     in-out property <string> notice;
+    // Where "Report a problem" saved its bundle this run ("" before the first one); About then
+    // offers "Open an issue on GitHub" and says which file to attach.
+    in-out property <string> last-report;
     // A refusal that belongs to one box (a call target that matched several people, a time that
     // is not a time): which box (`field-error-key`) and why. The box shows it under itself.
     in-out property <string> field-error-key;

@@ -4644,6 +4644,31 @@ fn the_problem_reports_switch_is_off_until_turned_on_and_is_saved() {
 }
 
 #[test]
+fn a_saved_problem_report_offers_a_github_issue_with_its_file_name() {
+    let ui = window(Home::new("report-issue"));
+    let app = &ui.app;
+    open_page(app, "about");
+    tall_window(app);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(app, "Open an issue on GitHub").count(),
+        0,
+        "no issue button before a report is saved"
+    );
+    press(app, "Report a problem");
+    assert_eq!(store(app).get_last_report().as_str(), "/tmp/report.tar.gz");
+    press(app, "Open an issue on GitHub");
+    let opened = ui.log.borrow().last().unwrap().clone();
+    assert!(
+        opened.starts_with(
+            "open https://github.com/MohamedEslam04/teams-in-rust/issues/new?template=bug_report.yml&version="
+        ),
+        "{opened}"
+    );
+    assert!(opened.ends_with("&report=report.tar.gz"), "{opened}");
+    assert!(!opened.contains("/tmp"), "{opened}");
+}
+
+#[test]
 fn reports_sent_lists_every_report_newest_first_and_marks_one_that_was_not_sent() {
     use crate::backend::reports::report::ProblemReport;
     use crate::backend::reports::sent_log::{Entry, SentLog, Status};

@@ -2025,5 +2025,10 @@ export component AboutPage inherits SettingsSections {
             button-label: @tr("Report a problem");
             clicked => { SettingsStore.command("report-problem", ""); }
         }
+        if SettingsStore.last-report != "": SettingsButtonRow {
+            description: @tr("Opens a new issue on GitHub with your version and system filled in. Attach the report from your Downloads folder to it.");
+            button-label: @tr("Open an issue on GitHub");
+            clicked => { SettingsStore.command("open-issue", ""); }
+        }
     }
 }

@@ -1261,6 +1261,11 @@ pub(super) fn command(shared: &Shared, w: &AppWindow, name: &str, arg: &str) {
                 report_done(w, report());
             }
         }
+        "open-issue" => {
+            let url =
+                super::issue::issue_url(w.global::<SettingsStore>().get_last_report().as_str());
+            (shared.borrow().env.hooks.open_url)(&url);
+        }
         other => tracing::debug!(command = other, "settings: unknown command"),
     }
 }
