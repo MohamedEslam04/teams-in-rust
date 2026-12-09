@@ -122,7 +122,7 @@ pub fn movie(spec: Spec) -> Vec<u8> {
             timescale: track.timescale,
             language: "und".into(),
             media_conf: mp4::MediaConfig::AacConfig(mp4::AacConfig {
-                bitrate: a.bitrate,
+                bitrate: 64_000,
                 profile: mp4::AudioObjectType::try_from(a.profile).unwrap(),
                 freq_index: mp4::SampleFreqIndex::try_from(a.freq_index).unwrap(),
                 chan_conf: mp4::ChannelConfig::try_from(a.chan_conf).unwrap(),
