@@ -50,7 +50,8 @@ pub struct DraftMessage {
     #[serde(default)]
     pub attachments: Vec<String>,
     /// People to @mention, by person id (the sender id read_chat prints, or the person id of
-    /// find_people); in a chat they must be its members. Write `@` and the person's name (or
+    /// find_people) or by name (a chat's member, or someone who wrote in the channel lately; a
+    /// name two people share is refused with their ids); in a chat they must be its members. Write `@` and the person's name (or
     /// first name) in the text where each one goes: it becomes a real mention that Teams shows
     /// and notifies. In a channel, `channel` mentions the whole channel (write `@` and the
     /// channel's name). At most 20.
@@ -154,7 +155,7 @@ impl Server {
             .drafts()
             .add(action, resource, preview.clone(), now_ms());
         tracing::debug!(kind, "mcp: draft kept");
-        draft_reply(&id, &preview)
+        self.with_update_note(draft_reply(&id, &preview))
     }
 
     /// `the group chat "Topic" (5 members)`, as well as the service tells. Only for a chat the
@@ -231,16 +232,49 @@ impl Server {
         if channel.is_none() && conversation_kind(chat_id, None) == ConversationKind::Notes {
             return Err("nobody can be mentioned in your own notes".into());
         }
+        // A name instead of an id: the one person of this chat (its members) or channel (who
+        // wrote among its last 50 messages) it fits.
+        let named: Vec<&String> = ids
+            .iter()
+            .filter(|i| !i.eq_ignore_ascii_case("channel") && !i.starts_with("8:"))
+            .collect();
+        let mut by_name: std::collections::HashMap<String, String> = Default::default();
+        if !named.is_empty() {
+            let mut known: Vec<(String, String)> = Vec::new();
+            let mut members_only: Option<Vec<String>> = None;
+            if channel.is_none() {
+                let (members, _) = self.gw.thread_members(permit).await?;
+                let names = self.gw.mention_names(permit, &members).await?;
+                known.extend(names);
+                members_only = Some(members);
+            }
+            let page = self.gw.messages(permit, None, 50).await?;
+            for m in page.messages {
+                let member = members_only
+                    .as_ref()
+                    .is_none_or(|ms| ms.contains(&m.sender_mri));
+                if member && m.sender_mri.starts_with("8:") && !m.sender_name.trim().is_empty() {
+                    known.push((m.sender_mri, m.sender_name));
+                }
+            }
+            let place = if channel.is_some() {
+                "who wrote in this channel lately"
+            } else {
+                "this chat's members"
+            };
+            for n in named {
+                by_name.insert(n.clone(), mentions::resolve_name(n, &known, place)?);
+            }
+        }
+        let ids: Vec<String> = ids
+            .iter()
+            .map(|i| by_name.get(i).cloned().unwrap_or_else(|| i.clone()))
+            .collect();
         let people: Vec<String> = ids
             .iter()
             .filter(|i| !i.eq_ignore_ascii_case("channel"))
             .cloned()
             .collect();
-        if let Some(bad) = people.iter().find(|i| !i.starts_with("8:")) {
-            return Err(format!(
-                "{bad} is not a person id: use a sender id from read_chat or a person id from find_people"
-            ));
-        }
         if channel.is_none() {
             if people.len() < ids.len() {
                 return Err("`channel` mentions a channel; this is a chat".into());
@@ -452,7 +486,7 @@ fn parse_subject(s: Option<&str>) -> Result<Option<String>, String> {
 #[tool_router(router = write_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "Draft a message in a chat or team channel the user has shared with AI for reading and drafting. In a chat: a message, or a quoted reply with reply_to_message_id. In a channel: the channel id starts a new post that reaches everyone in the channel (optional subject line); a thread id `<channel id>;messageid=<root message id>`, or reply_to_message_id naming a post, replies in that thread. mentions @mentions people by person id (write @Name in the text where each goes); they are notified. attachments sends files from this computer with it, by full path: pictures inside the message, other files (video, PDF, documents...) after it; the preview lists each file with its size and path, and a file that changes before send_draft is not sent. Nothing is sent: returns a draft id and a preview for the user to approve; then send_draft sends it.",
+        description = "Draft a message in a chat or team channel the user has shared with AI for reading and drafting. In a chat: a message, or a quoted reply with reply_to_message_id. In a channel: the channel id starts a new post that reaches everyone in the channel (optional subject line); a thread id `<channel id>;messageid=<root message id>`, or reply_to_message_id naming a post, replies in that thread. mentions @mentions people by person id or name (write @Name in the text where each goes); they are notified. attachments sends files from this computer with it, by full path: pictures inside the message, other files (video, PDF, documents...) after it; the preview lists each file with its size and path, and a file that changes before send_draft is not sent. Nothing is sent: returns a draft id and a preview for the user to approve; then send_draft sends it.",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     pub(super) async fn draft_message(
@@ -786,7 +820,7 @@ impl Server {
             if result.is_ok() { "sent" } else { "failed" },
         );
         match result {
-            Ok(()) => Ok(format!("Done.\n{}", draft.preview)),
+            Ok(()) => Ok(self.with_update_note(format!("Done.\n{}", draft.preview))),
             Err(e) => Err(format!(
                 "{e} The draft is used up; check the chat before you draft it again."
             )),

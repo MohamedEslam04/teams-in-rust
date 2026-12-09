@@ -331,7 +331,7 @@ Times are UTC. A tool that needs something you have not allowed returns a short 
 | `calendar_agenda` | Calendar and people | Your events for a range of days |
 | `meeting_detail` | Calendar and people, and Can read on the meeting's chat | One Teams meeting: attendees, responses, invitation text |
 | `find_free_time` | Calendar and people | Free slots for you and the given attendees |
-| `draft_message` | Can read and draft (a chat or a channel) | In a chat: a message or a quoted reply. In a channel: a new post (optional `subject`) with the channel id, or a reply in a thread with the thread id or `reply_to_message_id`. `attachments`: files from this computer by full path (see [Sending files](#sending-files)). `mentions`: people to @mention by person id (the AI writes `@Name` in the text where each goes); in a chat they must be its members; in a channel `channel` mentions the whole channel. The preview names who Teams notifies |
+| `draft_message` | Can read and draft (a chat or a channel) | In a chat: a message or a quoted reply. In a channel: a new post (optional `subject`) with the channel id, or a reply in a thread with the thread id or `reply_to_message_id`. `attachments`: files from this computer by full path (see [Sending files](#sending-files)). `mentions`: people to @mention by person id or by name (a chat's member, or someone who wrote in the channel lately; a name two people share is refused with their ids; the AI writes `@Name` in the text where each goes); in a chat they must be its members; in a channel `channel` mentions the whole channel. The preview names who Teams notifies |
 | `draft_reaction` | Can read and draft (a chat or a channel) | Drafts a reaction (like, heart, laugh, surprised, sad, angry); in a channel, to a post, or to a reply named by its thread id |
 | `draft_mark_read` | Can read and draft (chats only) | Drafts marking a chat read |
 | `draft_presence` | not allowed yet | Drafts your status. Refused in this version. |
@@ -379,6 +379,14 @@ prompts.
 - **Limits:** at most 5 at once; a watch lasts as long as the server (the Claude Code session) and is
   not saved. The access log gets at most one `watch_conversation` line per followed conversation
   per minute.
+
+## After an update
+
+An AI app keeps the MCP server it started until its session ends, so after IronTeams updates it
+still runs the old version, without the tools and fixes added since. The server notes the installed
+file (the AppImage file, or its program file) when it starts; once that file changes, every draft,
+`send_draft` and list ends with a note telling you to start a new AI app session (and reopen
+IronTeams).
 
 ## How a write happens
 

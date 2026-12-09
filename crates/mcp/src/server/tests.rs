@@ -2841,7 +2841,7 @@ async fn a_mention_must_be_a_member_a_person_and_written_in_the_text() {
             mentioning(ALLOWED, "hi team", &[OTHER]),
             "write @Sam Example in the text",
         ),
-        (mentioning(ALLOWED, "@x", &["Sam"]), "is not a person id"),
+        (mentioning(ALLOWED, "@x", &["Zed"]), "nobody named Zed"),
         (
             mentioning(ALLOWED, "@General", &["channel"]),
             "this is a chat",
@@ -2886,4 +2886,34 @@ async fn a_channel_post_can_mention_the_channel() {
         .unwrap();
     assert!(sent.contains(&format!("mri: \"{CHANNEL}\"")), "{sent}");
     assert!(sent.contains("kind: Channel"), "{sent}");
+}
+
+#[tokio::test]
+async fn a_person_is_mentioned_by_name_in_a_chat_and_in_a_channel() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    h.allow(CHANNEL, Level::ReadDraft);
+    let s = h.server();
+    for chat in [ALLOWED, CHANNEL] {
+        let drafted = s
+            .draft_message(Parameters(mentioning(
+                chat,
+                "@Sam Example over to you",
+                &["Sam Example"],
+            )))
+            .await
+            .unwrap();
+        assert!(
+            drafted.contains("Mentions (Teams notifies them): Sam Example"),
+            "{chat}: {drafted}"
+        );
+        let first = s
+            .draft_message(Parameters(mentioning(chat, "thanks @Sam", &["sam"])))
+            .await
+            .unwrap();
+        assert!(
+            first.contains("Mentions (Teams notifies them): Sam Example"),
+            "{first}"
+        );
+    }
 }
