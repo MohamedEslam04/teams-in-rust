@@ -28,7 +28,7 @@
 //!   downloaded to set an engine up, and a failure is a fixed text.
 //! - A video file opens as pictures of evenly spaced moments, and its sound as text: a transcript
 //!   stored before comes with the first pictures, and the engine runs only when the caller asks
-//!   (`read_attachment` with `transcribe`), on the sound alone (an audio-only MP4 made from the
+//!   (`read_attachment` with `transcribe`), on the sound alone (an ADTS AAC stream copied from the
 //!   video), keyed by the file's address.
 
 use crate::audit::Audit;
@@ -283,7 +283,7 @@ pub trait Backend: Send + Sync {
     /// the account's transcripts file. One job at a time per process. `Err` only when the
     /// recording could not be downloaded.
     async fn transcribe_voice(&self, audio_url: &str, object_id: &str) -> BResult<Transcription>;
-    /// Transcribes `sound`, the sound of a video file as an audio-only MP4, with the engine of the
+    /// Transcribes `sound`, the sound of a video file as an ADTS AAC stream, with the engine of the
     /// user's Settings, and stores the result in the account's transcripts file under `key`
     /// ([`sound_key`]). One job at a time per process, as [`Backend::transcribe_voice`].
     async fn transcribe_sound(&self, _key: &str, _sound: Vec<u8>) -> BResult<Transcription> {
@@ -763,7 +763,7 @@ pub enum FileWay {
 #[derive(Debug)]
 pub struct Prepared<T> {
     pub content: T,
-    /// A video's sound as an audio-only MP4 the speech-to-text engines take, when it has one
+    /// A video's sound as an ADTS AAC stream the speech-to-text engines take, when it has one
     /// IronTeams can send and the caller wants its text; `None` for every other file.
     pub sound: Option<Vec<u8>>,
 }

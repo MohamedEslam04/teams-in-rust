@@ -1,6 +1,6 @@
 //! What `read_attachment` hands to the AI for a video file (MP4, MOV, M4V, 3GP): its facts
 //! (length, picture size, codecs, file size), pictures of evenly spaced moments, and its sound
-//! written again as an audio-only MP4 for the speech-to-text engine. Pure: no network, no policy.
+//! copied out as an ADTS AAC stream for the speech-to-text engine. Pure: no network, no policy.
 //!
 //! - **Reading:** `mp4` reads the boxes; the sample tables are walked here with checked
 //!   arithmetic, so a damaged or hostile file gives a note or an error, never a panic or a huge
@@ -93,7 +93,7 @@ pub struct Video {
 }
 
 /// The video in `bytes`: its facts, the pictures of the moments from `page` (from 1), and, when
-/// `want_sound`, its sound as an audio-only MP4. Fails only when the bytes hold no MP4 or no
+/// `want_sound`, its sound as an ADTS AAC stream. Fails only when the bytes hold no MP4 or no
 /// track, or `page` is past the last moment; a codec IronTeams cannot decode still gives the
 /// facts and a note.
 pub fn read(
@@ -171,7 +171,7 @@ pub fn read(
     let sound = if want_sound {
         let made = sound_track
             .filter(|t| t.is_aac())
-            .map(|t| sound_m4a(t, bytes));
+            .map(|t| sound_adts(t, bytes));
         video.sound_note = match (&made, video.facts.sound.as_deref()) {
             (Some(Some(_)), _) => None,
             (_, None) => Some("This video has no sound.".into()),
@@ -441,7 +441,6 @@ struct Aac {
     profile: u8,
     freq_index: u8,
     chan_conf: u8,
-    bitrate: u32,
 }
 
 /// A track's sample tables, as its boxes hold them (counts and numbers from 1, as in MP4).
@@ -579,7 +578,6 @@ fn tracks(movie: &mp4::Mp4Reader<Cursor<&[u8]>>) -> Vec<Track> {
                             profile: c.dec_specific.profile,
                             freq_index: c.dec_specific.freq_index,
                             chan_conf: c.dec_specific.chan_conf,
-                            bitrate: c.avg_bitrate,
                         }
                     }),
             }
@@ -907,51 +905,46 @@ fn rgb(yuv: &openh264::decoder::DecodedYUV<'_>) -> Option<(u32, u32, Vec<u8>)> {
 
 // ---- the sound ----
 
-/// The AAC track `t` of `bytes` written again as an MP4 of its own (`M4A `), sample by sample:
-/// what the speech-to-text engines take. `None` when its setup or samples cannot be read.
-fn sound_m4a(t: &Track, bytes: &[u8]) -> Option<Vec<u8>> {
+/// The AAC track `t` of `bytes` as an ADTS stream: each sample behind the 7-byte header that
+/// names its profile, rate and channels. Every engine's decoder reads it (`voice::decode`, through
+/// symphonia's ADTS reader), and an engine never gets the pictures. `None` when its setup cannot
+/// be said in ADTS or its samples cannot be read.
+fn sound_adts(t: &Track, bytes: &[u8]) -> Option<Vec<u8>> {
     let a = t.aac.as_ref()?;
-    let config = mp4::AacConfig {
-        bitrate: a.bitrate,
-        profile: mp4::AudioObjectType::try_from(a.profile).ok()?,
-        freq_index: mp4::SampleFreqIndex::try_from(a.freq_index).ok()?,
-        chan_conf: mp4::ChannelConfig::try_from(a.chan_conf).ok()?,
-    };
     let samples = samples(&t.tables, bytes.len())?;
-    if samples.is_empty() || t.timescale == 0 {
+    if samples.is_empty() {
         return None;
     }
-    let brand = |s: &str| s.parse::<mp4::FourCC>().ok();
-    let start = mp4::Mp4Config {
-        major_brand: brand("M4A ")?,
-        minor_version: 0,
-        compatible_brands: vec![brand("M4A ")?, brand("mp42")?, brand("isom")?],
-        timescale: 1000,
-    };
-    let mut w = mp4::Mp4Writer::write_start(Cursor::new(Vec::new()), &start).ok()?;
-    w.add_track(&mp4::TrackConfig {
-        track_type: mp4::TrackType::Audio,
-        timescale: t.timescale,
-        language: "und".to_string(),
-        media_conf: mp4::MediaConfig::AacConfig(config),
-    })
-    .ok()?;
+    let mut out = Vec::with_capacity(samples.iter().map(|s| s.size + 7).sum());
     for s in &samples {
         let data = bytes.get(s.offset..s.offset.checked_add(s.size)?)?;
-        w.write_sample(
-            1,
-            &mp4::Mp4Sample {
-                start_time: s.dts,
-                duration: s.duration,
-                rendering_offset: 0,
-                is_sync: true,
-                bytes: bytes::Bytes::copy_from_slice(data),
-            },
-        )
-        .ok()?;
+        out.extend_from_slice(&adts_header(a, data.len())?);
+        out.extend_from_slice(data);
     }
-    w.write_end().ok()?;
-    Some(w.into_writer().into_inner())
+    Some(out)
+}
+
+/// The ADTS header (no CRC) of one AAC frame of `len` bytes. HE-AAC (object types 5 and 29)
+/// is announced as its AAC LC core, which is how ADTS carries it.
+fn adts_header(a: &Aac, len: usize) -> Option<[u8; 7]> {
+    let profile = match a.profile {
+        1..=4 => a.profile,
+        5 | 29 => 2,
+        _ => return None,
+    };
+    if a.freq_index > 12 || a.chan_conf > 7 {
+        return None;
+    }
+    let frame = len.checked_add(7).filter(|n| *n < 1 << 13)?;
+    Some([
+        0xFF,
+        0xF1,
+        ((profile - 1) << 6) | (a.freq_index << 2) | (a.chan_conf >> 2),
+        ((a.chan_conf & 3) << 6) | ((frame >> 11) as u8 & 0x03),
+        ((frame >> 3) & 0xFF) as u8,
+        (((frame & 7) as u8) << 5) | 0x1F,
+        0xFC,
+    ])
 }
 
 /// `1:05`, or `1:02:03` past an hour.

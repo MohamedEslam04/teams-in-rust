@@ -257,8 +257,7 @@ fn an_h264_video_gives_its_facts_its_pictures_and_its_sound() {
         got.abs_diff(clip) < Duration::from_millis(100),
         "{got:?} {clip:?}"
     );
-    let (again, _) = read(&sound, 1, true).unwrap();
-    assert_eq!(again.facts.video, None, "no pictures in the sound file");
+    assert_eq!(&sound[..2], &[0xFF, 0xF1], "an ADTS stream, no pictures");
 }
 
 #[test]
