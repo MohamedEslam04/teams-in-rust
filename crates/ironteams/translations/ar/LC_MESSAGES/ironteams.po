@@ -7623,3 +7623,21 @@ msgstr "سيتمكن الذكاء الاصطناعي من قراءة هذه ال
 
 msgid "Show in folder"
 msgstr "إظهار في المجلد"
+
+# Saving an audio file or a picture in another format (support/save_as.rs): the notice when the conversion fails.
+
+msgid "Couldn't convert this file. Save the original instead."
+msgstr "تعذّر تحويل هذا الملف. احفظ النسخة الأصلية بدلًا من ذلك."
+
+# The format menu before a file's Save dialog (ui/molecules/save_format_menu.slint); "Original" is above.
+
+msgid "Save as"
+msgstr "حفظ بصيغة"
+
+# The message menu's save of a chat voice message (ui/molecules/message_menu.slint).
+
+msgid "Save voice message"
+msgstr "حفظ الرسالة الصوتية"
+
+msgid "Voice message {}"
+msgstr "رسالة صوتية {}"

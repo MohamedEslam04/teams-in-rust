@@ -20,8 +20,8 @@ use crate::{
     AccountStore, AppWindow, AvatarTile, BodyPart, ChannelRow, ChatRow, ComposerEmoji,
     DirectCallStore, EmojiItem, FileItem, ImageItem, InlineImage, InlineImageStore, LinkCard,
     LoopCard, MeetingCard, MeetingPerson, Msg, PendingAttachment, PostBlock, QuoteItem,
-    ReactionItem, Reactor, ReaderItem, Recipient, SplitStore, TableCellItem, TableRowItem, TeamRow,
-    VideoClipItem, VoiceItem,
+    ReactionItem, Reactor, ReaderItem, Recipient, SaveFormatStore, SplitStore, TableCellItem,
+    TableRowItem, TeamRow, VideoClipItem, VoiceItem,
 };
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, StyledText, VecModel};
 use std::cell::RefCell;
@@ -835,6 +835,18 @@ impl UiHandle {
     /// Shows a transient notice (not an error) for 8 seconds.
     pub fn info(&self, text: String) {
         self.transient(text, true);
+    }
+
+    /// Opens the "Save as" format menu (`SaveFormatStore`) for the file `name`, listing `labels`
+    /// (Original first). The answer comes back as `MediaStore` "save-format" (`main.rs`).
+    pub fn save_format_menu(&self, name: String, labels: Vec<String>) {
+        self.run(move |w| {
+            let store = w.global::<SaveFormatStore>();
+            store.set_file_name(name.into());
+            let labels: Vec<SharedString> = labels.into_iter().map(Into::into).collect();
+            store.set_options(ModelRc::new(VecModel::from(labels)));
+            store.set_open(true);
+        });
     }
 
     /// "Saved <file name>" for 15 seconds, in the notice's green with an Open button (the file in

@@ -17,6 +17,7 @@ use super::Engine;
 use super::ffmpeg_tool::Purpose;
 use super::speech;
 use crate::data::{SegmentData, VoiceData};
+use crate::support::save_as;
 use crate::ui_api::{PlayerView, RecorderView};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -580,6 +581,58 @@ impl Engine {
         }
         std::fs::write(&path, &data)?;
         Ok(data)
+    }
+
+    /// The name the Save dialog starts with for the voice message `msg`: "Voice message" and the
+    /// day and time it was sent, as an `.m4a` (what Teams records).
+    fn voice_file_name(&self, msg: &str) -> String {
+        let sent = self
+            .store
+            .lock()
+            .unwrap()
+            .message(msg)
+            .ok()
+            .flatten()
+            .and_then(|row| chrono::DateTime::from_timestamp_millis(row.compose_ms))
+            .map(|t| t.with_timezone(&chrono::Local).format(" %Y-%m-%d %H.%M"));
+        match sent {
+            Some(when) => format!("Voice message{when}.m4a"),
+            None => "Voice message.m4a".to_string(),
+        }
+    }
+
+    /// "Save voice message": the format menu (Original, MP3, WAV), the Save dialog, then the file
+    /// and the "Saved" notice. The recording is the one the player uses (`voice_bytes`: the cache
+    /// when it was fetched for playing, else one download that fills it).
+    pub(super) async fn voice_save(
+        self: &Arc<Self>,
+        msg: &str,
+        key: &str,
+        url: &str,
+    ) -> anyhow::Result<()> {
+        let Some(pick) = self.ask_save(&self.voice_file_name(msg)).await else {
+            return Ok(());
+        };
+        let path = self.voice_write(key, url, pick.path, pick.format).await?;
+        self.ui.saved_banner(path);
+        Ok(())
+    }
+
+    /// Writes the recording of `key` to `path` in `format`; the path back.
+    pub(crate) async fn voice_write(
+        &self,
+        key: &str,
+        url: &str,
+        path: PathBuf,
+        format: convert::Format,
+    ) -> anyhow::Result<PathBuf> {
+        let bytes = self.speech_audio(key, url).await.map_err(|err| {
+            tracing::warn!(%err, "voice save: the recording did not load");
+            anyhow::anyhow!("Couldn't download the voice message.")
+        })?;
+        let to = path.clone();
+        tokio::task::spawn_blocking(move || save_as::write_as(&to, bytes, format)).await??;
+        Ok(path)
     }
 
     /// Fetches and measures a voice message in the background, once at a time per message.

@@ -69,6 +69,14 @@ pub enum MediaCmd {
     ShareToOutlook(String),
     /// "Report this message" (its id).
     Report(String),
+    /// The save-format menu was answered: the label picked (`"MP3"`), or `""` when it was closed.
+    SaveFormat(String),
+    /// The message menu's "Save voice message": the message id, the recording's key and media URL.
+    VoiceSave {
+        msg: String,
+        key: String,
+        url: String,
+    },
     /// Opens a chat in its own window.
     PopOut(String),
     /// The popped-out chat's (or the split pane's) message box sent: the chat, the importance
@@ -126,6 +134,15 @@ impl MediaCmd {
             "text-copy" => MediaCmd::CopyText(arg.to_string()),
             "outlook" => MediaCmd::ShareToOutlook(arg.to_string()),
             "report" => MediaCmd::Report(arg.to_string()),
+            "save-format" => MediaCmd::SaveFormat(arg.to_string()),
+            "voice-save" => {
+                let mut parts = arg.splitn(3, '\u{1f}');
+                MediaCmd::VoiceSave {
+                    msg: parts.next()?.to_string(),
+                    key: parts.next()?.to_string(),
+                    url: parts.next()?.to_string(),
+                }
+            }
             "popout" => MediaCmd::PopOut(arg.to_string()),
             // The split pane sends the same way as the pop-out window: chat, importance, text.
             "popout-send" | "split-send" | "call-chat-send" => {
@@ -408,8 +425,8 @@ impl Engine {
                     self.ui.banner("The picture is still loading.".into());
                     return Ok(());
                 };
-                if let Some(path) = save_as::ask(&name).await {
-                    let path = self.viewer_save_to(image, path).await?;
+                if let Some(pick) = self.ask_save(&name).await {
+                    let path = self.viewer_save_to(image, pick.path, pick.format).await?;
                     self.ui.saved_banner(path);
                 }
             }
@@ -430,6 +447,8 @@ impl Engine {
             }
             MediaCmd::ShareToOutlook(id) => self.share_to_outlook(&id).await?,
             MediaCmd::Report(id) => self.report_message(&id).await?,
+            MediaCmd::SaveFormat(label) => self.save_format_picked(&label),
+            MediaCmd::VoiceSave { msg, key, url } => self.voice_save(&msg, &key, &url).await?,
             MediaCmd::PopOut(conv) => self.second_open(&conv, Second::PopOut).await?,
             MediaCmd::PopOutSend {
                 conv,
@@ -696,15 +715,16 @@ impl Engine {
         Some((image, name))
     }
 
-    /// Writes `image` to `path`, the place the user chose (the dialog asked about replacing a
-    /// file), and says so in the viewer's status line.
+    /// Writes `image` to `path` in `format`, the place and format the user chose (the dialog asked
+    /// about replacing a file), and says so in the viewer's status line.
     pub(crate) async fn viewer_save_to(
         &self,
         image: FetchedImage,
         path: PathBuf,
+        format: convert::Format,
     ) -> anyhow::Result<PathBuf> {
         let to = path.clone();
-        tokio::task::spawn_blocking(move || std::fs::write(to, image.bytes)).await??;
+        tokio::task::spawn_blocking(move || save_as::write_as(&to, image.bytes, format)).await??;
         self.push_viewer(
             self.viewer_pixels(),
             false,
@@ -765,11 +785,14 @@ impl Engine {
             }
             "download" => {
                 let name = picture_file_name(&image.suggested_name(), &fetched.content_type);
-                if let Some(path) = save_as::ask(&name).await {
-                    let to = path.clone();
-                    tokio::task::spawn_blocking(move || std::fs::write(to, fetched.bytes))
-                        .await??;
-                    self.ui.saved_banner(path);
+                if let Some(pick) = self.ask_save(&name).await {
+                    let to = pick.path.clone();
+                    let format = pick.format;
+                    tokio::task::spawn_blocking(move || {
+                        save_as::write_as(&to, fetched.bytes, format)
+                    })
+                    .await??;
+                    self.ui.saved_banner(pick.path);
                 }
             }
             "browser" => {

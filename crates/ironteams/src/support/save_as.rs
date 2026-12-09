@@ -2,7 +2,9 @@
 //!
 //! The folder is kept in a one-line file next to the preferences (`last_save_folder`), so every
 //! save dialog of the app (a file card, a picture, a OneDrive file, a calendar file) opens in the
-//! place the user chose the time before.
+//! place the user chose the time before. [`ask_in`] opens the dialog for the format the user chose
+//! (the `convert` crate offers audio files and pictures a choice, `Engine::pick_format` asks it),
+//! and [`write_as`] writes the result.
 
 use std::path::{Path, PathBuf};
 
@@ -15,24 +17,70 @@ pub(crate) fn start_dir() -> PathBuf {
     start_dir_in(config.as_deref())
 }
 
-/// A save dialog for `name`, opened in [`start_dir`]. The caller says what it saved with
-/// [`remember`] once the user has picked a place.
+/// A save dialog for `name`, opened in [`start_dir`], for callers that go on themselves (the
+/// calendar save). The caller says what it saved with [`remember`] once the user has picked a place.
 pub(crate) fn dialog(name: &str) -> rfd::AsyncFileDialog {
     rfd::AsyncFileDialog::new()
         .set_directory(start_dir())
         .set_file_name(name)
 }
 
-/// Asks where to save `name`: the native Save dialog, opened in [`start_dir`], with the name
-/// filled in. `None` when the user cancels. The folder chosen is kept for the next dialog. Demo
-/// mode and tests have no dialog and answer `None`.
-pub(crate) async fn ask(name: &str) -> Option<PathBuf> {
+/// Where a file is saved and in which format.
+pub(crate) struct Pick {
+    pub(crate) path: PathBuf,
+    pub(crate) format: convert::Format,
+}
+
+/// The notice for a conversion that failed (translated by `NoticeBanner`); the file is not written.
+pub(crate) const CONVERT_FAILED: &str = "Couldn't convert this file. Save the original instead.";
+
+/// The native Save dialog for `name` in `format`, the one the user chose in the format menu
+/// (`Engine::pick_format`; `Original` when the file has no choice): opened in [`start_dir`], the
+/// name already with the format's extension, and filtered to that one type. `None` when the user
+/// cancels (and in demo mode and tests, which have no dialog). The folder chosen is kept for the
+/// next dialog. The format comes back as chosen, unless the name was edited inside the dialog to
+/// another extension that means a format of this file (`convert::format_after_dialog`).
+pub(crate) async fn ask_in(name: &str, format: convert::Format) -> Option<Pick> {
     if crate::external::suppressed() {
         return None;
     }
-    let path = dialog(name).save_file().await?.path().to_path_buf();
+    let mut picker = dialog(&convert::with_extension(name, format));
+    let own = convert::extension(name);
+    let extensions = match format {
+        convert::Format::Original if own.is_empty() => Vec::new(),
+        convert::Format::Original => vec![own.as_str()],
+        other => other.extensions().to_vec(),
+    };
+    if !extensions.is_empty() {
+        picker = picker.add_filter(format.label(), extensions.as_slice());
+    }
+    let path = picker.save_file().await?.path().to_path_buf();
     remember(&path);
-    Some(path)
+    let format = convert::format_after_dialog(name, format, &path);
+    Some(Pick { path, format })
+}
+
+/// Writes `bytes` to `path` in `format`: converted first (slow for audio: call it from a blocking
+/// task), then written to a temporary file beside `path` and renamed into place, so a failure
+/// leaves no half-written file.
+pub(crate) fn write_as(path: &Path, bytes: Vec<u8>, format: convert::Format) -> anyhow::Result<()> {
+    let bytes = convert::convert(bytes, format).map_err(|err| {
+        tracing::warn!(%err, ?format, "save: conversion failed");
+        anyhow::anyhow!(CONVERT_FAILED)
+    })?;
+    write_atomic(path, &bytes)?;
+    Ok(())
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut part = path.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let result = std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    result
 }
 
 /// Keeps the folder of `saved` (a file the user chose) for the next dialog. A failure only means
@@ -80,6 +128,67 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_save_writes_the_file_and_leaves_no_part_file() {
+        let dir = temp("write");
+        let target = dir.join("a.bin");
+        write_as(&target, b"bytes".to_vec(), convert::Format::Original).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"bytes");
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["a.bin"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_conversion_writes_nothing_and_says_so_plainly() {
+        let dir = temp("convert-fails");
+        let target = dir.join("a.mp3");
+        let err = write_as(&target, b"not audio".to_vec(), convert::Format::Mp3).unwrap_err();
+        assert_eq!(err.to_string(), CONVERT_FAILED);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_write_leaves_no_part_file_and_keeps_the_old_file() {
+        let dir = temp("write-fails");
+        // A directory where the file should go: the rename fails after the part file is written.
+        let target = dir.join("taken");
+        std::fs::create_dir(&target).unwrap();
+        assert!(write_as(&target, b"x".to_vec(), convert::Format::Original).is_err());
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["taken"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_picture_is_converted_when_saved_under_another_extension() {
+        let dir = temp("png-to-jpg");
+        let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            8,
+            8,
+            image::Rgb([10, 200, 30]),
+        ));
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let name = "a.png";
+        let chosen = dir.join("a.jpg");
+        let format = convert::format_for(name, &chosen);
+        write_as(&chosen, png.into_inner(), format).unwrap();
+        let written = std::fs::read(&chosen).unwrap();
+        assert_eq!(
+            image::guess_format(&written).unwrap(),
+            image::ImageFormat::Jpeg
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -2,6 +2,8 @@
 // remove the history, add a tab, leave a channel, the reminders, a chat list section's name and
 // the OneDrive file picker. `app.slint` shows each one while its store says so.
 import { DriveFilePicker } from "drive_file_picker.slint";
+import { SaveFormatMenu } from "../molecules/save_format_menu.slint";
+import { SaveFormatStore } from "../stores/save_format_store.slint";
 import { DriveStore } from "../stores/drive_store.slint";
 import { Theme } from "../tokens/theme.slint";
 import { ListStore, SectionDialog, LeaveChannelDialog } from "lists.slint";
@@ -183,5 +185,32 @@ export component LeaveChatLayer inherits Rectangle {
             PeopleStore.leave-confirm = "";
         }
         cancel => { PeopleStore.leave-confirm = ""; }
+    }
+}
+
+// The format menu before a file's Save dialog: audio and pictures can be saved as another format.
+// A press outside it, or Esc, cancels the save.
+export component SaveFormatLayer inherits Rectangle {
+    background: Theme.scrim;
+    TouchArea {
+        clicked => { SaveFormatStore.open = false; SaveFormatStore.pick(""); }
+    }
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                SaveFormatStore.open = false;
+                SaveFormatStore.pick("");
+                return accept;
+            }
+            reject
+        }
+    }
+    SaveFormatMenu {
+        x: (root.width - self.width) / 2;
+        y: max(8px, (root.height - self.height) / 3);
+        options: SaveFormatStore.options;
+        file-name: SaveFormatStore.file-name;
+        picked(label) => { SaveFormatStore.open = false; SaveFormatStore.pick(label); }
     }
 }

@@ -149,12 +149,13 @@ impl Engine {
                 if item.is_folder {
                     anyhow::bail!("That link is a folder; open it in the browser instead");
                 }
-                let Some(path) = save_as::ask(&super::sanitize_file_name(&item.name)).await else {
+                let Some(pick) = self.ask_save(&super::sanitize_file_name(&item.name)).await else {
                     return Ok(());
                 };
                 self.ui.info(format!("Downloading {}...", item.name));
-                self.save_item_to(&item, path.clone()).await?;
-                self.ui.saved_banner(path);
+                self.save_item_to(&item, pick.path.clone(), pick.format)
+                    .await?;
+                self.ui.saved_banner(pick.path);
             }
             "share" => {
                 let item = browse::item_from_share(&self.client, url).await?;
@@ -168,12 +169,13 @@ impl Engine {
         Ok(())
     }
 
-    /// Saves a file of a drive to `path`, the place the user chose (the copy the viewer cached
-    /// when there is one).
+    /// Saves a file of a drive to `path` in `format`, the place and format the user chose (the
+    /// copy the viewer cached when there is one).
     pub(super) async fn save_item_to(
         &self,
         item: &DriveItem,
         path: std::path::PathBuf,
+        format: convert::Format,
     ) -> anyhow::Result<()> {
         let cached = match file_cache::place(item, file_cache::FILE) {
             Some((dir, key)) => tokio::task::spawn_blocking(move || file_cache::read(&dir, &key))
@@ -186,7 +188,7 @@ impl Engine {
             Some(bytes) => bytes,
             None => super::ops::download(&self.client, item).await?,
         };
-        tokio::task::spawn_blocking(move || std::fs::write(path, bytes)).await??;
+        tokio::task::spawn_blocking(move || save_as::write_as(&path, bytes, format)).await??;
         Ok(())
     }
 

@@ -269,6 +269,8 @@ export component MessageMenuLayer inherits Rectangle {
         urls: root.menu-msg.urls;
         images: root.menu-msg.images;
         files: root.menu-msg.files;
+        voices: root.menu-msg.voices;
+        save-voice(v) => { root.menu-open = false; MediaStore.command("voice-save", root.menu-msg.id + "\u{1f}" + v.key + "\u{1f}" + v.url); }
         image-action(a, u) => { root.menu-open = false; MediaStore.command("image-do", a + "\u{1f}" + root.menu-msg.id + "\u{1f}" + u); }
         file-action(a, f) => {
             root.menu-open = false;

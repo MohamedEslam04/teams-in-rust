@@ -4,7 +4,7 @@ import { Theme } from "../tokens/theme.slint";
 import { Icon } from "../atoms/widgets.slint";
 import { Motion } from "../tokens/motion.slint";
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
-import { FileItem, ImageItem, Tokens } from "../tokens/types.slint";
+import { FileItem, ImageItem, Tokens, VoiceItem } from "../tokens/types.slint";
 
 export component MessageMenu inherits Rectangle {
     in property <Tokens> c: Theme.content;
@@ -28,6 +28,9 @@ export component MessageMenu inherits Rectangle {
     // was under the pointer, so with several each entry lists them.
     in property <[ImageItem]> images;
     in property <[FileItem]> files;
+    // The voice messages of the message: "Save voice message" (the format menu, then the Save
+    // dialog). With several, the entry lists them.
+    in property <[VoiceItem]> voices;
     // How many people have seen my message (`Msg.reader-list`): "Read by" shows when there are some.
     in property <int> reader-count: 0;
     // Opened from the Activity preview: only what works outside the open chat.
@@ -43,6 +46,7 @@ export component MessageMenu inherits Rectangle {
     callback image-action(string, string);
     // "open", "download", "copy" or "share" on one file.
     callback file-action(string, FileItem);
+    callback save-voice(VoiceItem);
     callback immersive-reader();
     callback share-outlook();
     callback report();
@@ -80,6 +84,7 @@ export component MessageMenu inherits Rectangle {
     // Which picture or file entry shows its list when the message has several.
     property <string> image-pick: "";
     property <string> file-pick: "";
+    property <bool> voice-pick: false;
 
     width: 240px;
     height: items.preferred-height + 12px;
@@ -190,6 +195,13 @@ export component MessageMenu inherits Rectangle {
             clicked => { if root.files.length == 1 { root.file-action("share", root.files[0]); } else { root.file-pick = root.file-pick == "share" ? "" : "share"; } }
         }
         if root.file-pick == "share": VerticalLayout { for f in root.files: MenuItem { c: root.c; variant: MenuItemVariant.message; label: f.name; indent: true; clicked => { root.file-action("share", f); } } }
+        if root.voices.length > 0: MenuItem { c: root.c; variant: MenuItemVariant.message;
+            label: @tr("Save voice message");
+            icon: @image-url("../icons/download.svg");
+            chevron: root.voices.length > 1;
+            clicked => { if root.voices.length == 1 { root.save-voice(root.voices[0]); } else { root.voice-pick = !root.voice-pick; } }
+        }
+        if root.voice-pick: VerticalLayout { for v[i] in root.voices: MenuItem { c: root.c; variant: MenuItemVariant.message; label: @tr("Voice message {}", i + 1); indent: true; clicked => { root.save-voice(v); } } }
         if !root.mine: MenuItem { c: root.c; variant: MenuItemVariant.message;
             label: root.saved ? @tr("Unsave this message") : @tr("Save this message");
             icon: @image-url("../icons/star.svg");

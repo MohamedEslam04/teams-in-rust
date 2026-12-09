@@ -44,6 +44,8 @@ export { ShareView, ShareViewApi } from "stores/share_view_store.slint";
 import { ChatColumn } from "organisms/chat_column.slint";
 import { SplitStore } from "stores/split_store.slint";
 export { SplitStore } from "stores/split_store.slint";
+import { SaveFormatStore } from "stores/save_format_store.slint";
+export { SaveFormatStore } from "stores/save_format_store.slint";
 import { CallChatStore } from "stores/call_chat_store.slint";
 export { CallChatStore } from "stores/call_chat_store.slint";
 import { VideoFxStore } from "stores/video_fx_store.slint";
@@ -148,7 +150,7 @@ import { MessagePane } from "organisms/message_pane.slint";
 import { ProfileCardLayer, ParticipantsLayer, ForwardLayer, ReactionPickerLayer, SeenByLayer, MessageMenuLayer } from "organisms/chat_overlays.slint";
 import { AppKeys } from "organisms/app_keys.slint";
 import { NoticeBanner } from "organisms/notice_banner.slint";
-import { DrivePickerLayer, SectionDialogLayer, RemindLayer, MeetingOptionsLayer, LeaveChannelLayer, AddTabLayer, RemoveHistoryLayer, LeaveChatLayer, AiOverviewLayer, AiExplainerLayer, AiConnectLayer, AiBulkLayer } from "organisms/app_dialogs.slint";
+import { DrivePickerLayer, SaveFormatLayer, SectionDialogLayer, RemindLayer, MeetingOptionsLayer, LeaveChannelLayer, AddTabLayer, RemoveHistoryLayer, LeaveChatLayer, AiOverviewLayer, AiExplainerLayer, AiConnectLayer, AiBulkLayer } from "organisms/app_dialogs.slint";
 import { AiAccessStore } from "organisms/ai_access.slint";
 export { WebParityStore } from "organisms/web_parity.slint";
 export { AppsStore, TasksStore, FlowsStore, NotesStore, ListsStore, RecapsStore, AppCard, AppNav, RailApp, RailFixed, PermRow, AppRow, BoardColumn, TableRow } from "stores/apps_store.slint";
@@ -1603,6 +1605,13 @@ export component AppWindow inherits Window {
     if root.login-state == "ready" && (ListStore.dialog == "new-section" || ListStore.dialog == "rename-section"): SectionDialogLayer {
         // Above Settings (z 60): its Chats page has a "New section" button.
         z: 80;
+        width: root.width;
+        height: root.height;
+    }
+
+    // The format menu before a Save dialog (audio and pictures), above everything that can open it.
+    if root.login-state == "ready" && SaveFormatStore.open: SaveFormatLayer {
+        z: 95;
         width: root.width;
         height: root.height;
     }

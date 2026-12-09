@@ -1,0 +1,20 @@
+[package]
+name = "convert"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "IronTeams: the format a saved audio file or picture is written in (MP3 and WAV, PNG, JPG and WebP); pure functions over bytes, no UI, no network"
+publish = false
+
+[dependencies]
+voice = { version = "0.0.0", path = "../voice" }
+thiserror = "2.0.21"
+# The same crates and features the app already builds (`ironteams`, `calling`).
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+opus = "0.4.0"
+hound = "3.5.1"
+# Reads the Opus packets out of an Ogg file (pure Rust).
+ogg = "0.9.2"
+# LAME built from the bundled source by its -sys crate (no system library), the one MP3 encoder.
+mp3lame-encoder = "0.2.2"

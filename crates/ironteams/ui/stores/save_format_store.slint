@@ -1,0 +1,10 @@
+// The format menu shown before a file's Save dialog (audio: Original, MP3, WAV; pictures: Original,
+// PNG, JPG, WebP). Rust opens it (`UiHandle::save_format_menu`) with the file's name and the labels
+// to list; `pick` sends the label chosen, or "" when the menu is closed, as `MediaStore`
+// "save-format". Which formats a file is offered is the `convert` crate's.
+export global SaveFormatStore {
+    in-out property <bool> open;
+    in property <string> file-name;
+    in property <[string]> options;
+    callback pick(/* label, or "" for a cancel */ string);
+}

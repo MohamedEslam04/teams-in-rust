@@ -611,14 +611,19 @@ impl Engine {
                 .file_viewer_status(seq, "Demo mode: nothing is saved".into());
             return;
         }
-        let Some(path) = save_as::ask(&sanitize_file_name(&item.name)).await else {
+        let Some(pick) = self.ask_save(&sanitize_file_name(&item.name)).await else {
             return;
         };
+        let path = pick.path;
         self.ui
             .file_viewer_status(seq, format!("Downloading {}…", item.name));
-        let saved = self.save_item_to(&item, path.clone()).await;
+        let saved = self.save_item_to(&item, path.clone(), pick.format).await;
         if let Err(err) = &saved {
             tracing::warn!(%err, "viewer: download failed");
+            // The status line only says it failed; a conversion needs its own plain words.
+            if err.to_string() == save_as::CONVERT_FAILED {
+                self.ui.banner(save_as::CONVERT_FAILED.into());
+            }
         }
         let current = self.file_viewer_current(seq);
         if saved.is_ok() {
