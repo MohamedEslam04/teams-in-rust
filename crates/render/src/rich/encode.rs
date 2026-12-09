@@ -231,9 +231,12 @@ fn spans_html(spans: &[Span], out: &mut String) -> bool {
 fn span_html(span: &Span, prev_space: &mut bool, out: &mut String) {
     let mut closers: Vec<&'static str> = Vec::new();
     if let Some(url) = span.link.as_deref().filter(|u| is_safe_link(u)) {
+        // As Teams web sends a link: it opens in a new tab there, never in Teams' own.
         out.push_str("<a href=\"");
         escape(url.trim(), out);
-        out.push_str("\">");
+        out.push_str("\" rel=\"noreferrer noopener\" title=\"");
+        escape(url.trim(), out);
+        out.push_str("\" target=\"_blank\">");
         closers.push("</a>");
     }
     let st = &span.style;
