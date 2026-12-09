@@ -470,4 +470,4 @@ What you see if you had allowed an account in the old `mcp.json`:
 
 ---
 
-Docs synced to commit 96ec376f ("feat(ai-access): a channel offers Can read and draft, with what it means there", 2026-12-08), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels and drafting in them, the attachments switch, image and voice reading, `transcribe_voice`, live watch, and the release switch). The rest of the repository's docs keep their own markers.
+Docs synced to commit df41d704 ("chore(release): version 0.2.18", 2026-12-09), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels and drafting in them, the attachments switch, image, file, video and voice reading, `transcribe_voice`, files in drafts, the AI app setup, live watch, and the release switch). The rest of the repository's docs keep their own markers.
