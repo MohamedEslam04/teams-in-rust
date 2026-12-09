@@ -1,0 +1,131 @@
+# Does screen-share capture plus the H.264 encode produce frames on the hosted Windows and macOS
+# runners? Runs the `screencast` example (crates/calling/examples/screencast.rs), the same
+# capture and encoder a call uses, with no picker dialog. Manual or on the fix/share-smoke
+# branch only: it is independent of ci.yml so it never slows normal CI.
+name: share-smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/share-smoke]
+    paths:
+      - .github/workflows/share-smoke.yml
+      - crates/calling/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: share-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: share-smoke-windows
+          cache-on-failure: true
+      - name: Build the example
+        run: cargo build --release --locked -p calling --example screencast
+      - name: Session and displays
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Get-CimInstance Win32_VideoController | Format-List Name, CurrentHorizontalResolution, CurrentVerticalResolution
+          query session
+      - name: Screen (this-screen, 5 s)
+        shell: pwsh
+        env:
+          RUST_LOG: calling=debug,info
+        run: |
+          ./target/release/examples/screencast.exe 5 screen.h264 this-screen
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Window (this-window, 5 s)
+        if: always()
+        shell: pwsh
+        env:
+          RUST_LOG: calling=debug,info
+        run: |
+          Start-Process notepad
+          Start-Sleep -Seconds 3
+          Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Name, MainWindowTitle | Format-Table
+          ./target/release/examples/screencast.exe 5 window.h264 this-window
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: ffprobe frame counts
+        if: always()
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          if (-not (Get-Command ffprobe -ErrorAction SilentlyContinue)) { choco install ffmpeg -y --no-progress | Out-Null }
+          foreach ($f in 'screen.h264', 'window.h264') {
+            if (Test-Path $f) {
+              Write-Host "== $f ($((Get-Item $f).Length) bytes)"
+              ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=codec_name,width,height,nb_read_frames -of default=nw=1 $f
+            }
+          }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: share-smoke-windows
+          path: '*.h264'
+          if-no-files-found: warn
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    name: macos (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: share-smoke-macos-${{ matrix.arch }}
+          cache-on-failure: true
+      - name: GStreamer and ffmpeg
+        run: |
+          brew install gstreamer ffmpeg
+          gst-inspect-1.0 avfvideosrc | head -20
+      - name: Build the example
+        run: cargo build --release --locked -p calling --example screencast
+      - name: Can the runner capture at all?
+        continue-on-error: true
+        run: |
+          sw_vers
+          system_profiler SPDisplaysDataType | head -20
+          screencapture -x /tmp/s.png && ls -l /tmp/s.png && file /tmp/s.png
+          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" 'select service,client,auth_value from access where service like "%ScreenCapture%"' || true
+      - name: Screen (avfvideosrc, 5 s)
+        env:
+          RUST_LOG: calling=debug,info
+        run: ./target/release/examples/screencast 5 screen.h264 screen
+      - name: ffprobe frame counts
+        if: always()
+        continue-on-error: true
+        run: |
+          [ -f screen.h264 ] && ls -l screen.h264 && ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=codec_name,width,height,nb_read_frames -of default=nw=1 screen.h264
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: share-smoke-macos-${{ matrix.arch }}
+          path: |
+            *.h264
+            /tmp/s.png
+          if-no-files-found: warn

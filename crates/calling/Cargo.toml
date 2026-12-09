@@ -106,6 +106,8 @@ windows = { version = "0.62.2", features = [
 [dev-dependencies]
 # Test certificates for the TURN-over-TLS shim (already in the tree through rtc).
 rcgen = "0.14.10"
+# Logs of the `screencast` example (share-smoke.yml reads them on the hosted runners).
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [features]
 default = ["devices", "aec", "screen-share", "camera", "effects"]
