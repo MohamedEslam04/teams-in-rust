@@ -7,7 +7,7 @@ Layers, bottom up: `relay` (TURN) and `media` (WebRTC and SDP dialect), `audio` 
 
 ## Local Interface & Invariants
 - `Cargo.toml` features: default is `devices`, `aec`, `screen-share`, `camera`, `effects`. `devices` is cpal audio I/O plus the sibling `devices` crate (`dep:cpal`, `dep:devices`), `aec` is the microphone processing chain: echo cancellation, noise suppression and AGC (sonora) and RNNoise (nnnoiseless), `screen-share` is the portal, OpenH264, remote desktop and the control overlay, `camera` implies `screen-share`, `effects` implies `camera` and adds tract-onnx.
-- Linux-only dependencies: `ashpd` and `smithay-client-toolkit` (Windows and macOS capture through GStreamer sources and have no remote control or control cursor).
+- Linux-only dependencies: `ashpd` and `smithay-client-toolkit` (Windows reads screens and windows in-process through the `windows` crate, macOS through a GStreamer source; neither has remote control or a control cursor).
 - `examples/screencast.rs` (requires feature `screen-share`): opens the desktop ScreenCast picker (args: seconds, output file, `screen|window|any`), encodes with `H264Encoder` and writes Annex-B to a file.
 - `assets/segmentation/` holds the bundled MediaPipe selfie-segmentation model (`selfie_segmentation.onnx`, Apache-2.0, see its LICENSE and `README.md` with the source, hashes and conversion notes) used by `src/video/effects`, and `convert.py`, the offline script that converts the TFLite original to ONNX (`python3 convert.py <src.tflite> <dst.onnx>`; needs `tflite`, `onnx`, `numpy`). Neither is part of the Rust build besides `include_bytes!`.
 - `tests/` holds integration tests and fixtures and is not documented here.
@@ -31,7 +31,7 @@ Layers, bottom up: `relay` (TURN) and `media` (WebRTC and SDP dialect), `audio` 
 
 ## Global Side Effects
 - Network: Teams trouter (`go.trouter.teams.microsoft.com`), registrar, conversation service, `trap/tokens` and TURN relays (UDP 3478, TLS 443), Graph (voicemail), the chat service (call history).
-- Local devices and processes: cpal audio streams, `gst-launch-1.0`, GDI screen reads on Windows, `pw-dump`, `gst-device-monitor-1.0`, `fc-match`, the XDG desktop portals over D-Bus (ScreenCast, Camera, RemoteDesktop, Registry), a Wayland layer-shell surface.
+- Local devices and processes: cpal audio streams, `gst-launch-1.0`, Windows' share picker and GDI, Windows Graphics Capture and Direct3D 11 screen and window reads on Windows, `pw-dump`, `gst-device-monitor-1.0`, `fc-match`, the XDG desktop portals over D-Bus (ScreenCast, Camera, RemoteDesktop, Registry), a Wayland layer-shell surface.
 - Process-global state: device latency atomics [src/audio/latency.rs], the output volume and mute atomics [src/audio/volume.rs], the portal host app id [src/video/portal.rs].
 - Environment: `IRONTEAMS_GST_LAUNCH` and Windows GStreamer root variables [src/video/gst.rs].
 - Disk: WAV files, the bundled model compiled into the binary, `/.flatpak-info` probe.

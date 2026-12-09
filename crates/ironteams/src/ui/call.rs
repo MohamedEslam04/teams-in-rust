@@ -14,6 +14,8 @@ use crate::{
     AppWindow, CallAbsent, CallCaption, CallFound, CallPerson, CallReaction, CallStore,
     SettingsStore, VideoFxStore,
 };
+#[cfg(feature = "calls")]
+use crate::{ShareScreenRow, ShareWindowRow};
 use slint::{ComponentHandle, Image, SharedString};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -566,9 +568,104 @@ pub fn wire(window: &AppWindow) {
     #[cfg(feature = "calls")]
     s.set_camera_available(crate::backend::call::camera::wanted());
     #[cfg(feature = "calls")]
+    {
+        s.set_share_can_list(calling::video::screencast::LISTS_SOURCES);
+        let weak = window.as_weak();
+        s.on_list_share_sources(move || {
+            if let Some(w) = weak.upgrade() {
+                list_share_sources(&w);
+            }
+        });
+    }
+    #[cfg(feature = "calls")]
     s.set_slot_videos(GALLERY.with(|g| slint::ModelRc::from(g.clone())));
     s.set_reactions(REACTIONS_MODEL.with(|m| slint::ModelRc::from(m.clone())));
     start_watch(window);
+}
+
+/// The Share picker opens (Windows): Screen and Window open Windows' own picker when it can be
+/// used; otherwise the picker lists every screen and window with a picture itself. Reading them
+/// takes a moment (a picture of each), so a thread of its own does it and the rows follow.
+#[cfg(feature = "calls")]
+fn list_share_sources(w: &AppWindow) {
+    let s = w.global::<CallStore>();
+    let lists = !calling::video::screencast::system_picker();
+    s.set_share_lists(lists);
+    if !lists {
+        return;
+    }
+    s.set_share_screens(model(Vec::new()));
+    s.set_share_windows(model(Vec::new()));
+    s.set_share_listing(true);
+    let weak = w.as_weak();
+    let spawned = std::thread::Builder::new()
+        .name("ironteams-share-list".into())
+        .spawn(move || {
+            let found = calling::video::screencast::sources().unwrap_or_default();
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                let (screens, windows) = share_rows(&found);
+                let s = w.global::<CallStore>();
+                s.set_share_screens(model(screens));
+                s.set_share_windows(model(windows));
+                s.set_share_listing(false);
+            });
+        });
+    if let Err(e) = spawned {
+        tracing::warn!(%e, "the screens and windows were not listed");
+        s.set_share_listing(false);
+    }
+}
+
+/// A picture of the Share picker's list as a Slint image.
+#[cfg(feature = "calls")]
+fn share_picture(p: Option<&calling::video::screencast::Picture>) -> (Image, bool) {
+    match p {
+        Some(p) if p.rgba.len() == (p.size.0 as usize) * (p.size.1 as usize) * 4 => (
+            Image::from_rgba8(
+                slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                    &p.rgba, p.size.0, p.size.1,
+                ),
+            ),
+            true,
+        ),
+        _ => (Image::default(), false),
+    }
+}
+
+/// The Share picker's rows for the screens and windows this system lists itself (Windows).
+#[cfg(feature = "calls")]
+fn share_rows(
+    found: &calling::video::screencast::Sources,
+) -> (Vec<ShareScreenRow>, Vec<ShareWindowRow>) {
+    let screens = found
+        .screens
+        .iter()
+        .map(|s| {
+            let (picture, has_picture) = share_picture(s.picture.as_ref());
+            ShareScreenRow {
+                id: s.id.to_string().into(),
+                number: i32::try_from(s.number).unwrap_or(i32::MAX),
+                main: s.main,
+                picture,
+                has_picture,
+            }
+        })
+        .collect();
+    let windows = found
+        .windows
+        .iter()
+        .map(|w| {
+            let (picture, has_picture) = share_picture(w.picture.as_ref());
+            ShareWindowRow {
+                id: w.id.to_string().into(),
+                title: w.title.as_str().into(),
+                app: w.app.as_str().into(),
+                picture,
+                has_picture,
+            }
+        })
+        .collect();
+    (screens, windows)
 }
 
 /// How often the open menus are looked at ([`watch`]).
@@ -1049,5 +1146,46 @@ mod tests {
         let (mini, more) = mini_people(&[p("Me", true, false, 0), p("Cy", false, true, 0)]);
         assert_eq!(names(&mini), ["Me"]);
         assert_eq!(more, 0);
+    }
+
+    #[cfg(feature = "calls")]
+    #[test]
+    fn the_share_picker_rows_name_each_screen_and_window_by_id() {
+        use calling::video::screencast::{Picture, ScreenSource, Sources, WindowSource};
+        let (screens, windows) = share_rows(&Sources {
+            screens: vec![ScreenSource {
+                id: 65537,
+                number: 1,
+                size: (2560, 1440),
+                main: true,
+                picture: Some(Picture {
+                    size: (2, 1),
+                    rgba: vec![255, 0, 0, 255, 0, 0, 255, 255],
+                }),
+            }],
+            windows: vec![WindowSource {
+                id: 131330,
+                title: "Report - Word".into(),
+                app: "WINWORD".into(),
+                // Minimized: no picture.
+                picture: None,
+            }],
+        });
+        assert_eq!(screens[0].id, "65537");
+        assert_eq!(screens[0].number, 1);
+        assert!(screens[0].main);
+        assert!(screens[0].has_picture);
+        let size = screens[0].picture.size();
+        assert_eq!((size.width, size.height), (2, 1));
+        assert_eq!(windows[0].id, "131330");
+        assert_eq!(windows[0].title, "Report - Word");
+        assert_eq!(windows[0].app, "WINWORD");
+        assert!(!windows[0].has_picture);
+        // A picture whose bytes do not match its size is left out, not drawn wrong.
+        let (_, shown) = share_picture(Some(&Picture {
+            size: (4, 4),
+            rgba: vec![0; 8],
+        }));
+        assert!(!shown);
     }
 }

@@ -22,7 +22,9 @@ use calling::signaling::{CallSession, NgcClient};
 use calling::video::control_overlay::ShareArea;
 use calling::video::h264::{EncoderSettings, H264Encoder};
 use calling::video::remote_input::{InputInjector, request_control};
-use calling::video::screencast::{CaptureSettings, ScreenCapture, ShareKind, pick};
+use calling::video::screencast::{
+    CaptureNotice, CaptureSettings, NO_SYSTEM_PICKER, ScreenCapture, ShareKind, pick,
+};
 use calling::video::{VideoRole, pump};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -47,17 +49,26 @@ pub(super) fn gstreamer_missing(e: &str) -> bool {
 
 /// What the red bar says when the screen capture failed: `e` is the media error (logged in full).
 pub fn capture_error_text(e: &str) -> String {
-    if gstreamer_missing(e) {
+    // Windows reads the screen and windows itself and tries every way it has (GStreamer's only
+    // as the last one), so its error is never about installing GStreamer.
+    if e.contains(NO_SYSTEM_PICKER) {
+        // The next Share lists the screens and windows in the app instead.
+        "Windows couldn't open its share picker. Select Share again to choose from a list.".into()
+    } else if e.contains("could not read what was picked") {
+        "Couldn't share what you picked. Try again, or pick something else.".into()
+    } else if e.contains("could not read the window") {
+        "Couldn't share that window. Choose it again, or share your screen instead.".into()
+    } else if e.contains("could not read the screen") {
+        // It cannot while the secure desktop shows.
+        "Couldn't read your screen. Close any Windows permission prompt or lock screen, then try \
+         again."
+            .into()
+    } else if gstreamer_missing(e) {
         "Sharing your screen needs GStreamer, which isn't installed on this computer.".into()
     } else if e.contains("no element") {
         // GStreamer is there but lacks the capture plugin (macOS: `avfvideosrc`).
         "Sharing your screen needs a complete GStreamer: install it again with every plugin \
          (Complete), then restart IronTeams."
-            .into()
-    } else if e.contains("(GDI)") {
-        // Windows reads the screen itself; it cannot while the secure desktop shows.
-        "Couldn't read your screen. Close any Windows permission prompt or lock screen, then try \
-         again."
             .into()
     } else {
         format!("Couldn't share your screen: {e}")
@@ -86,6 +97,35 @@ fn share_kind(source: ShareSource) -> ShareKind {
         ShareSource::Any => ShareKind::Any,
         ShareSource::Screen => ShareKind::Screen,
         ShareSource::Window => ShareKind::Window,
+        ShareSource::ThisScreen(id) => ShareKind::ThisScreen(id),
+        ShareSource::ThisWindow(id) => ShareKind::ThisWindow(id),
+    }
+}
+
+/// What the call shows for something the running capture told ([`CaptureNotice`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoticeNews {
+    /// Part of the shared picture can't be shown (`true`), or it can again (`false`).
+    Hidden(bool),
+    /// A calm note on the call.
+    Note(&'static str),
+}
+
+/// The note shown when the shared window was closed (the share then ends by itself).
+pub const WINDOW_CLOSED: &str = "The window you shared was closed, so sharing stopped.";
+/// The note shown when what was picked in Windows' share picker went away (the share ends).
+pub const SOURCE_CLOSED: &str = "What you shared was closed, so sharing stopped.";
+/// The note shown when the shared screen was disconnected and the main one is shared instead.
+pub const SCREEN_GONE: &str = "The screen you shared was disconnected. Sharing your main screen.";
+
+/// How the call shows a capture's notice.
+pub fn notice_news(n: CaptureNotice) -> NoticeNews {
+    match n {
+        CaptureNotice::Hidden => NoticeNews::Hidden(true),
+        CaptureNotice::Shown => NoticeNews::Hidden(false),
+        CaptureNotice::WindowClosed => NoticeNews::Note(WINDOW_CLOSED),
+        CaptureNotice::ScreenGone => NoticeNews::Note(SCREEN_GONE),
+        CaptureNotice::SourceClosed => NoticeNews::Note(SOURCE_CLOSED),
     }
 }
 
@@ -114,8 +154,11 @@ pub enum ShareMsg {
     /// The desktop answered the input-consent question asked when control was granted
     /// ([`ask_input`]): the injector, `None` when declined, or why it failed.
     Input(Result<Option<Box<InputInjector>>, String>),
-    /// The capture ended on its own (the user stopped it from the desktop's indicator).
+    /// The capture ended on its own (the user stopped it from the desktop's indicator, or closed
+    /// the shared window).
     Ended,
+    /// The running capture told something ([`notice_news`]).
+    Notice(CaptureNotice),
     /// The meeting did not grant the content-sharing session in time (correlation id).
     GrantTimeout(String),
 }
@@ -222,6 +265,18 @@ impl Share {
         tracing::info!(options = %self.options.words(), "screen share started");
         let (keys_tx, keys_rx) = mpsc::unbounded_channel();
         let task = pump(capture.take_frames(), encoder, sender, keys_rx);
+        if let Some(mut notices) = capture.take_notices() {
+            let tx = tx.clone();
+            // Ends with the capture, which drops the sender.
+            tokio::spawn(async move {
+                while let Some(n) = notices.recv().await {
+                    tracing::info!(notice = ?n, "the screen capture told");
+                    if tx.send(ShareMsg::Notice(n)).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
         let tx = tx.clone();
         // The pump ends when the capture does; the watcher reports it unless we stopped it.
         let watcher = tokio::spawn(async move {
@@ -574,6 +629,32 @@ mod tests {
         }
         assert!(encoder_settings(true).fps > encoder_settings(false).fps);
         assert_eq!(share_kind(ShareSource::Screen), ShareKind::Screen);
+        assert_eq!(
+            share_kind(ShareSource::ThisWindow(9)),
+            ShareKind::ThisWindow(9)
+        );
+        assert_eq!(
+            share_kind(ShareSource::ThisScreen(3)),
+            ShareKind::ThisScreen(3)
+        );
+    }
+
+    #[test]
+    fn what_a_capture_tells_becomes_a_note_or_the_hidden_picture_notice() {
+        assert_eq!(notice_news(CaptureNotice::Hidden), NoticeNews::Hidden(true));
+        assert_eq!(notice_news(CaptureNotice::Shown), NoticeNews::Hidden(false));
+        assert_eq!(
+            notice_news(CaptureNotice::WindowClosed),
+            NoticeNews::Note(WINDOW_CLOSED)
+        );
+        assert_eq!(
+            notice_news(CaptureNotice::ScreenGone),
+            NoticeNews::Note(SCREEN_GONE)
+        );
+        assert_eq!(
+            notice_news(CaptureNotice::SourceClosed),
+            NoticeNews::Note(SOURCE_CLOSED)
+        );
     }
 
     #[test]
@@ -600,13 +681,48 @@ mod tests {
             "Sharing your screen needs a complete GStreamer: install it again with every plugin \
              (Complete), then restart IronTeams."
         );
-        // Windows reads the screen through GDI, no GStreamer involved.
+        // Windows reads the screen itself; GStreamer is only its last way, never asked for.
+        let screen = "Couldn't read your screen. Close any Windows permission prompt or lock \
+                      screen, then try again.";
         assert_eq!(
             capture_error_text(
                 "media: could not read the screen (GDI): BitBlt: Access is denied. (0x80070005)"
             ),
-            "Couldn't read your screen. Close any Windows permission prompt or lock screen, then \
-             try again."
+            screen
+        );
+        assert_eq!(
+            capture_error_text(
+                "media: could not read the screen (GDI, WGC, GStreamer): GDI: BitBlt: Access is \
+                 denied.; WGC: no picture within 2 s; GStreamer: GStreamer is not installed"
+            ),
+            screen
+        );
+        assert_eq!(
+            capture_error_text(
+                "media: could not read the screen (GDI, WGC, GStreamer): GDI: x; WGC: y; \
+                 GStreamer: WARNING: erroneous pipeline: no element \"d3d11screencapturesrc\""
+            ),
+            screen
+        );
+        assert_eq!(
+            capture_error_text(
+                "media: could not read the window (WGC, GDI): WGC: the window was closed; GDI: the \
+                 window was closed"
+            ),
+            "Couldn't share that window. Choose it again, or share your screen instead."
+        );
+        // Windows' own picker: it did not open, or what was picked could not be read.
+        assert_eq!(
+            capture_error_text(&format!(
+                "media: {NO_SYSTEM_PICKER}: IInitializeWithWindow::Initialize: Invalid window handle."
+            )),
+            "Windows couldn't open its share picker. Select Share again to choose from a list."
+        );
+        assert_eq!(
+            capture_error_text(
+                "media: could not read what was picked (WGC): WGC: no picture within 2 s"
+            ),
+            "Couldn't share what you picked. Try again, or pick something else."
         );
         assert_eq!(
             capture_error_text("media: portal refused"),

@@ -4,6 +4,9 @@ pub const RECORDING_NOTICE: &str =
     "Recording has started. By attending this meeting, you consent to being included.";
 pub const TRANSCRIPTION_NOTICE: &str =
     "Transcription has started. By attending this meeting, you consent to being included.";
+/// What the call says while part of our shared picture shows black to the others.
+pub const SHARE_HIDDEN_NOTICE: &str =
+    "Part of your screen can't be shared, such as protected video.";
 
 /// What a driver reports.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +67,10 @@ pub enum Event {
     /// A calm note on the call (the blue bar; dismissable): something the call did for the user.
     #[cfg(any(test, feature = "calls"))]
     Notice(String),
+    /// Part of our shared picture shows black to the others (protected video), or no longer
+    /// does: [`SHARE_HIDDEN_NOTICE`] is shown, or taken back if it still shows.
+    #[cfg(any(test, feature = "calls"))]
+    ShareHidden(bool),
     /// Breakout rooms: the room we are in, a move under way, a room we may join
     /// ([`breakout::RoomNews`]).
     Breakout(breakout::RoomNews),

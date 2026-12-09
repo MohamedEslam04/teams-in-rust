@@ -61,7 +61,7 @@ ab_glyph = { version = "0.2.32", optional = true }
 # no C++ toolchain or system library. The model is bundled (`assets/segmentation`, Apache-2.0).
 tract-onnx = { version = "0.23.10", default-features = false, optional = true }
 
-# Linux only: Windows reads the screen through GDI (below), macOS through GStreamer's own screen
+# Linux only: Windows reads the screen in-process (below), macOS through GStreamer's own screen
 # source, and both run the camera through GStreamer (`video::screencast`, `video::camera`); they
 # have no remote control or control cursor yet.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -74,10 +74,34 @@ ashpd = { version = "0.14.1", default-features = false, features = ["tokio", "sc
 # sctk-adwaita); sctk without its xkbcommon feature needs only libwayland, no system xkbcommon.
 smithay-client-toolkit = { version = "0.20.0", default-features = false, features = ["calloop"], optional = true }
 
-# Windows: the screen share reads the primary screen in-process through GDI (`video::gdi`), so it
-# needs no GStreamer. The same `windows` crate as `voice` (already in the tree), more features.
+# Windows: the screen share opens Windows' own share picker (`video::win_picker`), or lists the
+# screens and windows itself where that picker is missing, and reads the chosen one in-process,
+# through Windows Graphics Capture (`video::wgc`, Direct3D 11) or GDI (`video::gdi`), so it needs
+# no GStreamer. The same `windows` crate as `voice` (already in the tree, with its
+# WinRT support crates): features only, no new crate.
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"], optional = true }
+windows = { version = "0.62.2", features = [
+    "Foundation",
+    "Graphics",
+    "Graphics_Capture",
+    "Graphics_DirectX",
+    "Graphics_DirectX_Direct3D11",
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
+    "Win32_System_Threading",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+], optional = true }
 
 [dev-dependencies]
 # Test certificates for the TURN-over-TLS shim (already in the tree through rtc).
@@ -92,7 +116,8 @@ devices = ["dep:cpal", "dep:devices"]
 aec = ["dep:sonora", "dep:nnnoiseless"]
 # Screen sharing: the ScreenCast portal and the H.264 encoder. Runtime needs xdg-desktop-portal and
 # GStreamer's `pipewiresrc` (gstreamer1-plugins / pipewire-gstreamer) on Linux; Windows reads the
-# screen through GDI (`windows`), with nothing to install. The RemoteDesktop portal
+# screen or window through GDI or Windows Graphics Capture (`windows`), with nothing to install.
+# The RemoteDesktop portal
 # (remote control of a share, `video::remote_input`) is the same crate, no new library.
 # The controller's cursor is a wlr-layer-shell overlay (smithay-client-toolkit, ab_glyph).
 screen-share = [

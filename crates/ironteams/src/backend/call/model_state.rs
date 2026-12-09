@@ -210,8 +210,16 @@ impl CallModel {
             #[cfg(any(test, feature = "calls"))]
             Event::Held(h) => return replace(&mut self.held, h),
             Event::Share { available, sharing } => {
+                // A share that ended takes its "can't be shared" note with it.
+                self.noticed(false, !sharing, SHARE_HIDDEN_NOTICE);
                 let a = replace(&mut self.can_share, available);
                 return replace(&mut self.sharing, sharing) || a;
+            }
+            #[cfg(any(test, feature = "calls"))]
+            Event::ShareHidden(on) => {
+                let was = self.notice.clone();
+                self.noticed(on, !on, SHARE_HIDDEN_NOTICE);
+                return self.notice != was;
             }
             #[cfg(any(test, feature = "calls"))]
             Event::Camera { available, on } => {

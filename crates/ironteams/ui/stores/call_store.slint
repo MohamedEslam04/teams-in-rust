@@ -81,6 +81,28 @@ export struct CallCaption {
     text: string,
 }
 
+// A screen the Share picker lists itself (Windows, where the system's own picker is missing):
+// `id` goes back in the `share` command.
+export struct ShareScreenRow {
+    id: string,
+    // 1, 2, ... left to right ("Screen 1").
+    number: int,
+    // The main screen.
+    main: bool,
+    // What it shows, when it could be read.
+    picture: image,
+    has-picture: bool,
+}
+
+// A window the Share picker lists itself, as above: its title, its app's name and a picture.
+export struct ShareWindowRow {
+    id: string,
+    title: string,
+    app: string,
+    picture: image,
+    has-picture: bool,
+}
+
 // Someone the people search found (the invite box, the transfer dialog).
 export struct CallFound {
     id: string,
@@ -106,6 +128,17 @@ export global CallStore {
     // The Share picker's "Optimize for motion and video": kept for the window's life, and used by
     // the Share button, the picker's rows and the Ctrl+Shift+E chord.
     in-out property <bool> share-motion;
+    // Windows: Screen or Window opens Windows' own share picker (with pictures of every screen
+    // and window), as the desktop's dialog does on Linux. Where that picker is missing or did not
+    // open, `list-share-sources` (asked each time the Share picker opens, `share-can-list`) turns
+    // on `share-lists`: the Share picker then shows every screen and window with a picture
+    // itself (`share-listing` while they are read) and shares exactly the one chosen.
+    in property <bool> share-can-list;
+    in property <bool> share-lists;
+    in property <bool> share-listing;
+    in property <[ShareScreenRow]> share-screens;
+    in property <[ShareWindowRow]> share-windows;
+    callback list-share-sources();
     // "Include computer sound" is on (sent while sharing); it can be captured here (Linux);
     // the row is absent where it cannot.
     in property <bool> computer-sound;
