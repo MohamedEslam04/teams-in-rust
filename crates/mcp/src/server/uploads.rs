@@ -287,7 +287,8 @@ mod tests {
     /// (`/tmp/.tmpXXXX` would be refused as hidden), the working folder on Windows (its
     /// temporary folder is inside `AppData`).
     fn base() -> (tempfile::TempDir, PathBuf) {
-        let b = tempfile::Builder::new().prefix("ironteams-upload-test");
+        let mut b = tempfile::Builder::new();
+        b.prefix("ironteams-upload-test");
         #[cfg(windows)]
         let d = b.tempdir_in(std::env::current_dir().unwrap()).unwrap();
         #[cfg(not(windows))]

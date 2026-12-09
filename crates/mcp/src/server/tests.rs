@@ -2560,7 +2560,8 @@ async fn a_switch_turned_off_while_the_engine_runs_returns_nothing() {
 
 /// A folder for files to attach, with no hidden part (see `uploads`' tests).
 fn attach_dir() -> tempfile::TempDir {
-    let b = tempfile::Builder::new().prefix("ironteams-attach-test");
+    let mut b = tempfile::Builder::new();
+    b.prefix("ironteams-attach-test");
     #[cfg(windows)]
     return b.tempdir_in(std::env::current_dir().unwrap()).unwrap();
     #[cfg(not(windows))]
