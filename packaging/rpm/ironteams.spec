@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.19
+Version:        0.2.20
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Wed Dec 09 2026 IronTeams contributors - 0.2.20-1
+- 0.2.20: an AI app can @mention people by name as well as by id; after IronTeams updates, the MCP server an AI app still runs says so in every draft and list, so a new session picks up the new version
+
 * Wed Dec 09 2026 IronTeams contributors - 0.2.19-1
 - 0.2.19: an AI app's drafted message can @mention people and, in a channel, the whole channel, and Teams notifies them; typed web addresses are sent exactly as Teams web sends them, so a click in Teams web opens a new tab
 
