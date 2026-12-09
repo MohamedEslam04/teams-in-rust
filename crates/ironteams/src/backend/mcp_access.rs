@@ -466,6 +466,12 @@ impl Engine {
 
     /// Looks at the AI apps of this computer again, then shows the view.
     pub(super) fn ai_apps_refresh(&self) {
+        // The UI tests run a real engine: what they show must not depend on the AI apps of the
+        // machine that runs them, so they set the status themselves.
+        if cfg!(test) {
+            self.push_ai_access();
+            return;
+        }
         let data_dir = self.mcp_view_files().map(|f| f.paths.data_dir.clone());
         let status = super::ai_app_setup::look(data_dir.as_deref());
         self.mcp_access.lock().unwrap().apps = Some(status);

@@ -772,7 +772,9 @@ fn the_connect_dialog_says_where_things_stand_and_its_buttons_set_up_each_app() 
     // While one runs, both wait; its answer shows.
     s.set_setup_busy(true);
     assert_eq!(
-        ElementHandle::find_by_accessible_label(&h.app, "Setting up…").count(),
+        ElementHandle::find_by_accessible_label(&h.app, "Setting up…")
+            .filter(|e| e.accessible_role() == Some(AccessibleRole::Button))
+            .count(),
         2
     );
     s.set_setup_busy(false);
