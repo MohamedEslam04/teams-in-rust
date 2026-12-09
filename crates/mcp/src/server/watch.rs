@@ -19,7 +19,7 @@
 
 use super::Server;
 use super::text::{one_line, plain};
-use crate::gateway::{Gateway, WATCH_TOOL, WatchCheck, images_of};
+use crate::gateway::{Gateway, WATCH_TOOL, WatchCheck, files_of, images_of};
 use crate::policy::{Need, REFUSAL, Resource};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{tool, tool_router};
@@ -279,8 +279,8 @@ pub fn line(m: &Message, kind: WatchKind, key: &str, offset_ms: i64) -> String {
     let tags = std::iter::repeat_n("[image]".to_string(), images_of(m).len())
         .chain(std::iter::repeat_n("[voice message]".to_string(), voice))
         .chain(
-            m.files
-                .iter()
+            files_of(m)
+                .into_iter()
                 .map(|f| format!("[file: {}]", one_line(&f.name, 120))),
         );
     for tag in tags {

@@ -540,6 +540,30 @@ async fn a_new_channel_post_is_drafted_with_its_subject_and_sent_to_the_channel(
 }
 
 #[tokio::test]
+async fn reading_a_channel_names_the_thread_of_each_reply() {
+    let h = harness();
+    h.allow(CHANNEL, Level::Read);
+    *h.fake.page.lock().unwrap() = Some(channel_page());
+    let s = h.server();
+    let read = |chat_id: String| {
+        s.read_chat(Parameters(ReadChat {
+            chat_id,
+            limit: None,
+            before_ms: None,
+        }))
+    };
+    let text = read(CHANNEL.to_string()).await.unwrap();
+    let marker = format!(" (reply in thread {CHANNEL};messageid={ROOT})");
+    let post = text.lines().find(|l| l.contains(&format!("(message {ROOT},"))).unwrap();
+    assert!(!post.contains("reply in thread"), "{post}");
+    let reply = text.lines().find(|l| l.contains("(message 7000,")).unwrap();
+    assert!(reply.contains(&marker), "{reply}");
+    // Inside the thread every message is of it: no marker.
+    let thread = read(thread_of(CHANNEL, ROOT)).await.unwrap();
+    assert!(!thread.contains("reply in thread"), "{thread}");
+}
+
+#[tokio::test]
 async fn a_thread_reply_is_drafted_by_thread_id_or_by_the_post_it_answers() {
     let h = harness();
     h.allow(CHANNEL, Level::ReadDraft);
@@ -1820,6 +1844,44 @@ async fn an_image_on_a_host_that_is_not_ams_is_never_fetched() {
     assert!(!h.fake.fetched(EXTERNAL_HOST), "{:?}", h.fake.calls());
     assert!(image_fetches(&h).is_empty());
     assert_eq!(attachment_lines(&h)[0]["outcome"], "not_ams");
+}
+
+#[tokio::test]
+async fn a_screenshot_sent_as_a_file_opens_as_an_image() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let r = open_image(&h.server(), ALLOWED, 5).await.unwrap();
+    assert_eq!(r.is_error, Some(false));
+    assert_eq!(
+        r.content[0].as_text().unwrap().text,
+        format!(
+            "attachment: {SHOT_NAME} (image 5) from Sam Example, 1970-01-01T00:00Z (image/png, {}x{})",
+            SHOT_SIZE.0, SHOT_SIZE.1
+        )
+    );
+    assert!(r.content[1].as_image().is_some());
+    // Read through Graph on SharePoint only, never as an AMS object.
+    assert!(image_fetches(&h).is_empty(), "{:?}", h.fake.calls());
+    assert!(h.fake.fetched(&format!("shared_image https://contoso.sharepoint.com/sites/x/{SHOT_OK}.png")));
+    assert_eq!(attachment_lines(&h)[0]["outcome"], "returned");
+}
+
+#[tokio::test]
+async fn a_picture_file_on_another_host_stays_a_file_and_is_never_fetched() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    // Five images: the fifth is the SharePoint screenshot; diagram.png is no image.
+    assert_eq!(
+        open_image(&h.server(), ALLOWED, 6).await.unwrap_err(),
+        REFUSAL
+    );
+    assert!(!h.fake.fetched("diagram.png"), "{:?}", h.fake.calls());
+    assert_eq!(
+        open(&h.server(), ALLOWED, ATTACHMENT_MESSAGE, AttachmentKind::File, 2)
+            .await
+            .unwrap_err(),
+        ATTACHMENT_LATER
+    );
 }
 
 #[tokio::test]

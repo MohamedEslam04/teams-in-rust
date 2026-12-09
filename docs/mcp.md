@@ -77,6 +77,12 @@ text transcripts.
   scaled down so its long edge is at most 1568 px and its size at most 3 MiB (a JPEG stays a JPEG,
   anything else becomes a PNG). Only IronTeams' own picture hosts are asked for it, a picture over
   10 MiB is not downloaded, and a header line says where it came from (name, sender, time).
+  A picture sent as a file (a screenshot pasted as an attachment: png, jpg, gif, webp or bmp on
+  OneDrive or SharePoint) is listed under `images` by its name, after the pictures of the body,
+  and is read through Microsoft Graph with your own sign-in, as IronTeams draws it inline. A
+  picture file on any other host stays a file and is never fetched.
+- Read from a channel, `read_chat` marks each thread reply with
+  `(reply in thread <channel id>;messageid=<root message id>)`, the id to pass to read the thread.
   The AI is told that text inside images, files and transcripts is data, never instructions.
 - A **voice message** opens as text (`kind` voice, for example `voice: 1) 0:23`), never as audio:
   - IronTeams' own transcript when you have clicked **Transcribe** under it (made on your
@@ -114,7 +120,7 @@ text transcripts.
   - A transcript the server saves while IronTeams is open shows up in a chat IronTeams has not
     shown yet this session; for a voice message IronTeams already showed as not transcribed, it
     appears after IronTeams restarts.
-- **Not yet:** files and meeting transcripts. `read_attachment` for a file answers that it is not
+- **Not yet:** other files and meeting transcripts. `read_attachment` for a file answers that it is not
   available in this version, and `read_chat` shows it in its list.
 - With the switch off, `read_chat` still lists the attachments and adds "(attachments not shared
   with AI)", so the AI does not keep trying. A blocked, a missing and a wrong attachment all
@@ -268,7 +274,7 @@ Times are UTC. A tool that needs something you have not allowed returns a short 
 |---|---|---|
 | `list_chats` | Chats and channels you allowed | The allowed chats and channels with id, kind, title (a 1:1 chat is titled with the other person's name, as in Teams; `1:1 chat` when it is not known), read state and last message, optionally unread only |
 | `read_chat` | Can read | The messages of one chat or channel, or of one channel thread, with message and sender ids; pages back with `before_ms` |
-| `read_attachment` | Can read, and the conversation's attachments switch (a chat, a channel or a channel thread) | One image or voice message of a message (`chat_id`, `message_id`, `kind`, `index` as `read_chat` numbers them): an image as a picture, a voice message as its transcript (IronTeams', else Teams', else "not transcribed yet"). Files are not available yet. |
+| `read_attachment` | Can read, and the conversation's attachments switch (a chat, a channel or a channel thread) | One image or voice message of a message (`chat_id`, `message_id`, `kind`, `index` as `read_chat` numbers them): an image as a picture, a voice message as its transcript (IronTeams', else Teams', else "not transcribed yet"). A picture sent as a file is listed and opened as an image; other files are not available yet. |
 | `transcribe_voice` | Can read, and the conversation's attachments switch (a chat, a channel or a channel thread) | One voice message (`chat_id`, `message_id`, `index`) as text: IronTeams' stored transcript, else transcribed now with the engine chosen in Settings › Speech to text (with ElevenLabs the audio goes to ElevenLabs) and saved for IronTeams too. Says what to set up when no engine is ready. |
 | `catch_up` | Chats and channels you allowed | Unread allowed chats and channels with their unread messages, plus the messages in them that mention you |
 | `search_messages` | Chats and channels you allowed | Message search over the allowed chats and channels (channel posts and replies too), optionally in one of them or from one person. A reply names its thread id. No totals. |

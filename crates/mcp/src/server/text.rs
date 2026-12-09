@@ -1,7 +1,8 @@
 //! Compact plain text for the model: one line per chat, message, person or event, with the ids
 //! the other tools take. Times are UTC.
 
-use crate::gateway::{VoiceText, images_of};
+use crate::gateway::{VoiceText, files_of, images_of};
+use teams_proto::images::ImageHost;
 use teams_proto::cards::split_voice;
 use teams_proto::model::{Conversation, ConversationKind, Message};
 
@@ -131,9 +132,8 @@ pub fn attachments_text(m: &Message, shared: bool) -> Option<String> {
             .collect();
         Some(format!("{label}: {}", list.join(" ")))
     }
-    let files = m
-        .files
-        .iter()
+    let files = files_of(m)
+        .into_iter()
         .map(|f| {
             let name = one_line(&f.name, 120);
             let kind = one_line(&f.file_type, 20);
@@ -146,9 +146,16 @@ pub fn attachments_text(m: &Message, shared: bool) -> Option<String> {
         .collect();
     let images = images_of(m)
         .iter()
-        .map(|i| match i.size() {
-            Some((w, h)) => format!("{w}x{h}"),
-            None => "image".to_string(),
+        .map(|i| match (i.size(), &i.host) {
+            (Some((w, h)), _) => format!("{w}x{h}"),
+            // A picture sent as a file is known by its name.
+            (None, ImageHost::SharePoint(_)) => i
+                .name
+                .as_deref()
+                .map(|n| one_line(n, 120))
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "image".to_string()),
+            (None, _) => "image".to_string(),
         })
         .collect();
     let voice = split_voice(&m.content)
@@ -180,8 +187,14 @@ pub fn attachments_text(m: &Message, shared: bool) -> Option<String> {
 }
 
 /// `[time] Sender (message id, sender id) [edited] [deleted]: text  reactions  attachments`, the
-/// attachments as [`attachments_text`] numbers them.
-pub fn message_line(m: &Message, self_mri: &str, attachments_shared: bool) -> String {
+/// attachments as [`attachments_text`] numbers them. Read from a channel (`channel` is its id), a
+/// reply in a thread names its thread after the ids: `(reply in thread <channel id>;messageid=<root>)`.
+pub fn message_line(
+    m: &Message,
+    self_mri: &str,
+    attachments_shared: bool,
+    channel: Option<&str>,
+) -> String {
     let who = if m.sender_mri == self_mri {
         "You".to_string()
     } else {
@@ -193,6 +206,12 @@ pub fn message_line(m: &Message, self_mri: &str, attachments_shared: bool) -> St
     }
     if m.deleted {
         flags.push_str(" [deleted]");
+    }
+    if let (Some(channel), Some(root)) = (channel, m.parent_id.as_deref())
+        && !root.is_empty()
+        && root != m.id
+    {
+        flags.push_str(&format!(" (reply in thread {channel};messageid={root})"));
     }
     let mut out = format!(
         "[{}] {} (message {}, sender {}){}: {}",
@@ -343,12 +362,12 @@ mod tests {
     #[test]
     fn a_message_reads_as_one_line_with_its_ids() {
         let m = msg("8:orgid:other", "<p>Ship it <b>today</b></p>", 0);
-        let line = message_line(&m, "8:orgid:me", false);
+        let line = message_line(&m, "8:orgid:me", false, None);
         assert_eq!(
             line,
             "[1970-01-01T00:00Z] Sam Example (message 1700000000000, sender 8:orgid:other): Ship it today"
         );
-        let mine = message_line(&msg("8:orgid:me", "<p>ok</p>", 0), "8:orgid:me", false);
+        let mine = message_line(&msg("8:orgid:me", "<p>ok</p>", 0), "8:orgid:me", false, None);
         assert!(mine.contains("] You (message"));
     }
 
@@ -386,7 +405,7 @@ mod tests {
             attachments_text(&m, true).unwrap(),
             "files: 1) plan.pdf (pdf) 2) notes second line  images: 1) 800x600 2) image 3) 40x30  voice: 1) 0:23"
         );
-        let line = message_line(&m, "8:orgid:me", true);
+        let line = message_line(&m, "8:orgid:me", true, None);
         assert!(
             line.ends_with("  files: 1) plan.pdf (pdf) 2) notes second line  images: 1) 800x600 2) image 3) 40x30  voice: 1) 0:23"),
             "{line}"
@@ -408,7 +427,7 @@ mod tests {
         let m = msg("8:orgid:other", "<p>plain text</p>", 0);
         assert_eq!(attachments_text(&m, true), None);
         assert_eq!(attachments_text(&m, false), None);
-        assert!(!message_line(&m, "8:orgid:me", false).contains("not shared"));
+        assert!(!message_line(&m, "8:orgid:me", false, None).contains("not shared"));
     }
 
     fn seg(idx: u32, text: &str, low: bool) -> StoredSegment {

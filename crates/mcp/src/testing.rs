@@ -95,7 +95,9 @@ pub const PLAIN_AGENDA: &str = "Dentist";
 /// The message with attachments the fake adds to every page while `attachments` is on: its id,
 /// and the AMS objects of its images. In order, its images are: 1) an AMS picture that opens
 /// (800x600 in the tag, a 1600x800 PNG), 2) a picture on another host, 3) an AMS object over the
-/// download cap, 4) an AMS object whose bytes are no picture. It also has a file and five voice
+/// download cap, 4) an AMS object whose bytes are no picture, 5) a screenshot sent as a file on
+/// SharePoint ([`SHOT_NAME`]). It also has two files (a PDF, a picture on a host that is not
+/// SharePoint, which stays a file) and five voice
 /// messages: 1) with Whisper's transcript (Teams has one too), 2) where Whisper found no speech,
 /// 3) with Teams' transcript only, 4) with neither, 5) on a host that is not AMS.
 pub const ATTACHMENT_MESSAGE: &str = "6000";
@@ -104,6 +106,11 @@ pub const IMG_HUGE: &str = "0-weu-d1-bbbbbbbb";
 pub const IMG_JUNK: &str = "0-weu-d1-cccccccc";
 pub const EXTERNAL_HOST: &str = "evil.example.com";
 pub const IMAGE_NAME: &str = "whiteboard.png";
+/// The screenshot sent as a file: its name and the marker of its SharePoint address.
+pub const SHOT_NAME: &str = "Screenshot_20261209_100203.png";
+pub const SHOT_OK: &str = "shot-aaaaaaaa";
+/// The size of the picture behind the screenshot.
+pub const SHOT_SIZE: (u32, u32) = (640, 360);
 pub const VOICE_WHISPER: &str = "0-weu-d2-11111111";
 pub const VOICE_SILENT: &str = "0-weu-d2-22222222";
 pub const VOICE_TEAMS: &str = "0-weu-d2-33333333";
@@ -116,7 +123,7 @@ pub const TEAMS_SAID: &str = "Teams heard the meeting moved to Friday.";
 /// Teams' text of the message Whisper also transcribed: never returned, Whisper's wins.
 pub const TEAMS_LOSES: &str = "Teams text that Whisper replaces.";
 /// How `read_chat` lists the attachments of that message.
-pub const ATTACHMENTS_LISTED: &str = "files: 1) plan.pdf (pdf)  images: 1) 800x600 2) 10x10 3) 4000x3000 4) image  voice: 1) 0:23 2) 0:05 3) 0:41 4) 0:12 5) 0:09";
+pub const ATTACHMENTS_LISTED: &str = "files: 1) plan.pdf (pdf) 2) diagram.png (png)  images: 1) 800x600 2) 10x10 3) 4000x3000 4) image 5) Screenshot_20261209_100203.png  voice: 1) 0:23 2) 0:05 3) 0:41 4) 0:12 5) 0:09";
 /// The pixel size of the picture behind image 1.
 pub const IMG_OK_SIZE: (u32, u32) = (1600, 800);
 
@@ -190,11 +197,23 @@ fn attachment_message(conv: &str) -> Message {
     .concat();
     let mut m = msg(conv, OTHER, "", 6_000);
     m.content = html;
-    m.files = vec![FileRef {
-        name: "plan.pdf".into(),
-        url: "https://contoso.sharepoint.com/sites/x/plan.pdf".into(),
-        file_type: "pdf".into(),
-    }];
+    m.files = vec![
+        FileRef {
+            name: "plan.pdf".into(),
+            url: "https://contoso.sharepoint.com/sites/x/plan.pdf".into(),
+            file_type: "pdf".into(),
+        },
+        FileRef {
+            name: SHOT_NAME.into(),
+            url: format!("https://contoso.sharepoint.com/sites/x/{SHOT_OK}.png"),
+            file_type: "png".into(),
+        },
+        FileRef {
+            name: "diagram.png".into(),
+            url: format!("https://{EXTERNAL_HOST}/diagram.png"),
+            file_type: "png".into(),
+        },
+    ];
     m
 }
 
@@ -671,6 +690,15 @@ impl Backend for Fake {
 
     /// The pictures of the attachment message. It ignores `max_bytes` on purpose: the gateway
     /// must enforce its own cap whatever the backend hands back.
+    async fn shared_image(&self, url: &str, max_bytes: usize) -> BResult<Vec<u8>> {
+        self.note(format!("shared_image {url} max={max_bytes}"));
+        if url.contains(SHOT_OK) {
+            Ok(png(SHOT_SIZE.0, SHOT_SIZE.1))
+        } else {
+            Err(ServiceError::NotFound)
+        }
+    }
+
     async fn ams_image(&self, url: &str, max_bytes: usize) -> BResult<Vec<u8>> {
         self.note(format!("ams_image {url} max={max_bytes}"));
         let hook = self.during_image.lock().unwrap().take();

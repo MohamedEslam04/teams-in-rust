@@ -48,8 +48,10 @@ use teams_proto::activity::ActivityItem;
 use teams_proto::ams::is_ams_url;
 use teams_proto::cards::split_voice;
 use teams_proto::chatsvc::HistoryPage;
-use teams_proto::images::{ImageHost, ImageRef, image_refs};
-use teams_proto::model::{Conversation, ConversationKind, Message, conversation_kind};
+use teams_proto::images::{
+    ImageHost, ImageRef, image_refs, is_previewable_file, is_sharepoint_url, shared_file_ref,
+};
+use teams_proto::model::{Conversation, ConversationKind, FileRef, Message, conversation_kind};
 use teams_proto::people::Person;
 use teams_proto::presence::Presence;
 use teams_proto::recaps::Cue;
@@ -200,6 +202,12 @@ pub trait Backend: Send + Sync {
     /// The bytes of an AMS image, at most `max_bytes`. Any other host, also after a redirect, is
     /// refused.
     async fn ams_image(&self, url: &str, max_bytes: usize) -> BResult<Vec<u8>>;
+    /// The bytes of a picture file on OneDrive or SharePoint (`url` as the message names it), at
+    /// most `max_bytes`, read with Graph `shares` on the account's own token. Any other address is
+    /// refused.
+    async fn shared_image(&self, _url: &str, _max_bytes: usize) -> BResult<Vec<u8>> {
+        Err(ServiceError::NotAllowed)
+    }
     /// Whisper's stored transcript of the voice object `object_id`, from the account's
     /// transcripts file opened read-only. A missing or unreadable file is `Ok(None)`.
     async fn voice_transcript(&self, object_id: &str) -> BResult<Option<Stored>>;
@@ -409,6 +417,17 @@ impl Backend for Live {
         svc(self.client.download_image_ams_only(url, max_bytes).await)
     }
 
+    async fn shared_image(&self, url: &str, max_bytes: usize) -> BResult<Vec<u8>> {
+        let Some(image) = shared_file_ref(url) else {
+            return Err(ServiceError::NotAllowed);
+        };
+        let fetched = svc(teams_proto::images::fetch(&self.client, &image).await)?;
+        if fetched.bytes.len() > max_bytes {
+            return Err(ServiceError::TooLarge);
+        }
+        Ok(fetched.bytes)
+    }
+
     async fn voice_transcript(&self, object_id: &str) -> BResult<Option<Stored>> {
         let Some(path) = self.transcripts.clone() else {
             return Ok(None);
@@ -598,9 +617,32 @@ pub struct Opened<T> {
 }
 
 /// The images of a message in the order `read_chat` numbers them (from 1): every picture of its
-/// body, whatever its host. Only an AMS one can be opened.
+/// body, whatever its host, then its attached picture files on OneDrive or SharePoint (a
+/// screenshot sent as a file), as the chat draws them inline. An AMS picture and such a file can
+/// be opened.
 pub fn images_of(m: &Message) -> Vec<ImageRef> {
-    image_refs(&m.content)
+    let mut out = image_refs(&m.content);
+    for f in &m.files {
+        if !is_picture_file(f) || out.iter().any(|i| i.url == f.url) {
+            continue;
+        }
+        if let Some(mut r) = shared_file_ref(&f.url) {
+            r.name = Some(f.name.clone()).filter(|n| !n.trim().is_empty());
+            out.push(r);
+        }
+    }
+    out
+}
+
+/// A file of a message that [`images_of`] lists as a picture: a decodable picture on OneDrive or
+/// SharePoint.
+fn is_picture_file(f: &FileRef) -> bool {
+    is_previewable_file(&f.name, &f.file_type, &f.url)
+}
+
+/// The files of a message that are not listed as pictures, in order.
+pub fn files_of(m: &Message) -> Vec<&FileRef> {
+    m.files.iter().filter(|f| !is_picture_file(f)).collect()
 }
 
 /// The send time a message id names: 1 to 20 ASCII digits (Teams message ids are times in
@@ -1314,11 +1356,12 @@ impl Gateway {
     ///
     /// 1. the message is fetched by the gateway itself, from the conversation the permit is for, and the
     ///    image is looked up in it; nothing about it comes from the caller;
-    /// 2. an image that is not on an AMS host is never fetched; the download is capped at
+    /// 2. only an image on an AMS host, or a picture file of the message on OneDrive or
+    ///    SharePoint (read through Graph), is fetched; the download is capped at
     ///    [`MAX_IMAGE_DOWNLOAD`] bytes (by the backend and again here);
     /// 3. the permit is checked before each fetch, after it, and again after `prepare`, so a
     ///    setting changed during the call drops the image;
-    /// 4. a missing message, a number out of range, a host that is not AMS and an image Teams
+    /// 4. a missing message, a number out of range, any other host and an image Teams
     ///    does not have all return [`REFUSAL`], the text of a blocked chat;
     /// 5. every outcome writes an attachment line (hashes, the kind, the bytes read, the
     ///    outcome); when it cannot be written nothing is returned.
@@ -1370,21 +1413,32 @@ impl Gateway {
         let Some(image) = (index as usize).checked_sub(1).and_then(|i| images.get(i)) else {
             return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
         };
-        if image.host != ImageHost::Ams || !is_ams_url(&image.url) {
+        // A picture file on OneDrive or SharePoint: read with Graph on the account's own token.
+        let shared =
+            matches!(image.host, ImageHost::SharePoint(_)) && is_sharepoint_url(&image.url);
+        if !shared && (image.host != ImageHost::Ams || !is_ams_url(&image.url)) {
             return self.attachment_refused(kind, chat, message_id, 0, "not_ams", REFUSAL);
         }
-        // The full-size view first, then the original; both on the image's own AMS host.
-        let urls: Vec<String> = image
-            .candidates()
-            .into_iter()
-            .filter(|u| is_ams_url(u))
-            .collect();
+        // AMS: the full-size view first, then the original; both on the image's own AMS host.
+        let urls: Vec<String> = if shared {
+            vec![image.url.clone()]
+        } else {
+            image
+                .candidates()
+                .into_iter()
+                .filter(|u| is_ams_url(u))
+                .collect()
+        };
         if let Err(text) = self.ensure(p) {
             return self.attachment_refused(kind, chat, message_id, 0, "refused", text.as_str());
         }
         let mut got: BResult<Vec<u8>> = Err(ServiceError::NotFound);
         for url in &urls {
-            got = self.backend.ams_image(url, MAX_IMAGE_DOWNLOAD).await;
+            got = if shared {
+                self.backend.shared_image(url, MAX_IMAGE_DOWNLOAD).await
+            } else {
+                self.backend.ams_image(url, MAX_IMAGE_DOWNLOAD).await
+            };
             if !matches!(got, Err(ServiceError::NotFound | ServiceError::TooLarge)) {
                 break;
             }
