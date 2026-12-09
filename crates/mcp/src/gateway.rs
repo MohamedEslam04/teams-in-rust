@@ -388,6 +388,7 @@ impl Live {
         subject: Option<&str>,
         client_message_id: &str,
         files: &[Upload],
+        mentions: &[teams_proto::mentions::Mention],
         display_name: &str,
     ) -> teams_proto::Result<()> {
         let c = &self.client;
@@ -399,7 +400,18 @@ impl Live {
             let id = c.upload_image(conversation, &u.name, data).await?;
             body.push_str(&teams_proto::ams::image_html(&id, w, h));
         }
-        if !body.is_empty() {
+        if !body.is_empty() && !mentions.is_empty() {
+            c.send_message_with_mentions_as(
+                chat_id,
+                &body,
+                display_name,
+                subject,
+                mentions,
+                quote,
+                client_message_id,
+            )
+            .await?;
+        } else if !body.is_empty() {
             match quote {
                 Some(qtd) => {
                     c.send_quote_reply_as(chat_id, &body, display_name, qtd, client_message_id)
@@ -518,6 +530,7 @@ impl Backend for Live {
                 subject,
                 client_message_id,
                 files,
+                mentions,
             } if !files.is_empty() => {
                 self.send_with_files(
                     chat_id,
@@ -526,7 +539,30 @@ impl Backend for Live {
                     subject.as_deref(),
                     client_message_id,
                     files,
+                    mentions,
                     display_name,
+                )
+                .await
+            }
+            // A message that @mentions people: the spans are in its HTML, `properties.mentions`
+            // makes Teams notify them (the app's outbox call, quote reply included).
+            Action::Message {
+                chat_id,
+                html,
+                quote,
+                subject,
+                client_message_id,
+                mentions,
+                ..
+            } if !mentions.is_empty() => {
+                c.send_message_with_mentions_as(
+                    chat_id,
+                    html,
+                    display_name,
+                    subject.as_deref(),
+                    mentions,
+                    quote.as_deref(),
+                    client_message_id,
                 )
                 .await
             }
@@ -1469,6 +1505,39 @@ impl Gateway {
             .ok()
             .flatten()
             .map(|(team, channel)| (clean_name(&team), clean_name(&channel))))
+    }
+
+    /// The display names of people a draft mentions (`mris`), under the draft's permit: names
+    /// already seen as senders, then Teams' short profiles for the rest in one request. A person
+    /// nobody knows is left out; a failed request is not an error.
+    pub async fn mention_names(
+        &self,
+        p: &Permit,
+        mris: &[String],
+    ) -> Result<HashMap<String, String>, String> {
+        self.ensure(p)?;
+        let missing: Vec<String> = {
+            let names = self.names.lock().unwrap_or_else(|e| e.into_inner());
+            mris.iter()
+                .filter(|m| !names.contains_key(*m))
+                .cloned()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect()
+        };
+        if !missing.is_empty()
+            && let Ok(found) = self.backend.display_names(&missing).await
+        {
+            for (mri, name) in found {
+                self.remember(&mri, &name);
+            }
+        }
+        self.ensure(p)?;
+        let names = self.names.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(mris
+            .iter()
+            .filter_map(|m| names.get(m).map(|n| (m.clone(), n.clone())))
+            .collect())
     }
 
     // ---- watches ----
