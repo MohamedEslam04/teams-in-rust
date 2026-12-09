@@ -398,11 +398,15 @@ mod tests {
         std::fs::write(&p, b"other").unwrap();
         let e = read_checked(&u).unwrap_err();
         assert!(
-            e.contains("notes.txt changed after the draft was made"),
+            e.contains("notes.txt changed or was moved after the draft"),
             "{e}"
         );
+        assert_eq!(verify(&u), Err(e));
+        std::fs::write(&p, b"first").unwrap();
+        assert_eq!(verify(&u), Ok(()));
         std::fs::remove_file(&p).unwrap();
         assert!(read_checked(&u).unwrap_err().contains("could not be read"));
+        assert!(verify(&u).unwrap_err().contains("changed or was moved"));
     }
 
     #[test]
