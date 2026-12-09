@@ -73,11 +73,26 @@ jobs:
               ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=codec_name,width,height,nb_read_frames -of default=nw=1 $f
             }
           }
+      - name: Not black? (luma of the decoded frames, last frame as PNG)
+        if: always()
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          foreach ($f in 'screen', 'window') {
+            if (-not (Test-Path "$f.h264")) { continue }
+            ffmpeg -v error -y -i "$f.h264" -vf "signalstats,metadata=print:key=lavfi.signal_stats.YMAX:file=$f-ymax.txt" -update 1 "$f-last.png"
+            $max = (Select-String -Path "$f-ymax.txt" -Pattern 'YMAX=(\d+)' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value } | Measure-Object -Maximum).Maximum
+            Write-Host "$f: brightest pixel over all frames, YMAX = $max (black is 16)"
+            if ($max -lt 32) { Write-Host "::error::$f frames are black"; $global:bad = 1 }
+          }
+          if ($global:bad) { exit 1 }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: share-smoke-windows
-          path: '*.h264'
+          path: |
+            *.h264
+            *.png
           if-no-files-found: warn
 
   macos:
@@ -121,11 +136,20 @@ jobs:
         continue-on-error: true
         run: |
           [ -f screen.h264 ] && ls -l screen.h264 && ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=codec_name,width,height,nb_read_frames -of default=nw=1 screen.h264
+      - name: Not black? (luma of the decoded frames, last frame as PNG)
+        if: always()
+        continue-on-error: true
+        run: |
+          ffmpeg -v error -y -i screen.h264 -vf "signalstats,metadata=print:key=lavfi.signal_stats.YMAX:file=ymax.txt" -update 1 screen-last.png
+          max=$(sed -n 's/.*YMAX=//p' ymax.txt | sort -n | tail -1)
+          echo "brightest pixel over all frames, YMAX = $max (black is 16)"
+          [ "$max" -ge 32 ]
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: share-smoke-macos-${{ matrix.arch }}
           path: |
             *.h264
+            *.png
             /tmp/s.png
           if-no-files-found: warn
