@@ -529,7 +529,7 @@ fn encode_combined_styles_color_highlight_size_link() {
     assert_eq!(
         doc(vec![para(vec![s])]).to_html(),
         concat!(
-            r#"<p><a href="https://e.test/"><strong><i>"#,
+            r#"<p><a href="https://e.test/" rel="noreferrer noopener" title="https://e.test/" target="_blank"><strong><i>"#,
             r#"<span style="color:#ff0000;"><span style="background-color:#123456;">"#,
             r#"<span style="font-size:x-large;">x</span></span></span></i></strong></a></p>"#
         )
