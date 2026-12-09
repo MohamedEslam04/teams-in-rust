@@ -585,7 +585,7 @@ impl Engine {
                 st.meeting.clone(),
                 bulk,
                 st.undo.is_some(),
-                st.apps.clone().unwrap_or_default(),
+                st.apps.clone(),
                 st.setup_busy,
                 st.setup_result.clone(),
             )
@@ -647,11 +647,14 @@ impl Engine {
             data.bulk_names = names;
         }
         data.can_undo_bulk = can_undo_bulk;
-        data.app_state = apps.state().into();
-        data.app_names = apps.names();
-        data.app_used = apps.used_ago(std::time::SystemTime::now());
-        data.can_setup = apps.claude.is_some();
-        data.can_setup_desktop = !apps.desktop.is_empty();
+        // Before the first look the state stays "" (unknown): nothing is said about AI apps.
+        if let Some(apps) = &apps {
+            data.app_state = apps.state().into();
+            data.app_names = apps.names();
+            data.app_used = apps.used_ago(std::time::SystemTime::now());
+            data.can_setup = apps.claude.is_some();
+            data.can_setup_desktop = !apps.desktop.is_empty();
+        }
         data.setup_prompt = mcp::apps::setup_prompt(&mcp::command_for_this_install(), &label);
         data.setup_busy = setup_busy;
         if let Some(r) = setup_result {
