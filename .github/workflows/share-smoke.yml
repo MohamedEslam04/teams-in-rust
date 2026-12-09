@@ -84,10 +84,10 @@ jobs:
         run: |
           foreach ($f in 'screen', 'window') {
             if (-not (Test-Path "$f.h264")) { continue }
-            ffmpeg -v error -y -i "$f.h264" -vf "signalstats,metadata=print:key=lavfi.signal_stats.YMAX:file=$f-ymax.txt" -update 1 "$f-last.png"
-            $max = (Select-String -Path "$f-ymax.txt" -Pattern 'YMAX=(\d+)' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value } | Measure-Object -Maximum).Maximum
-            Write-Host "${f}: brightest pixel over all frames, YMAX = $max (black is 16)"
-            if ($max -lt 32) { Write-Host "::error::${f} frames are black"; $global:bad = 1 }
+            ffmpeg -v error -y -i "$f.h264" -update 1 "$f-last.png"
+            ffmpeg -v error -y -i "$f.h264" -vf scale=64:36,format=gray -f rawvideo "$f.gray"
+            python scripts/ci/luma-check.py "$f.gray" 40
+            if ($LASTEXITCODE -ne 0) { $global:bad = 1 }
           }
           if ($global:bad) { exit 1 }
       - uses: actions/upload-artifact@v7
@@ -144,10 +144,9 @@ jobs:
         if: always()
         continue-on-error: true
         run: |
-          ffmpeg -v error -y -i screen.h264 -vf "signalstats,metadata=print:key=lavfi.signal_stats.YMAX:file=ymax.txt" -update 1 screen-last.png
-          max=$(sed -n 's/.*YMAX=//p' ymax.txt | sort -n | tail -1)
-          echo "brightest pixel over all frames, YMAX = $max (black is 16)"
-          [ "$max" -ge 32 ]
+          ffmpeg -v error -y -i screen.h264 -update 1 screen-last.png
+          ffmpeg -v error -y -i screen.h264 -vf scale=64:36,format=gray -f rawvideo screen.gray
+          python3 scripts/ci/luma-check.py screen.gray 40
       - uses: actions/upload-artifact@v7
         if: always()
         with:
