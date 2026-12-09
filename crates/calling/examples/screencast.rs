@@ -17,7 +17,16 @@ use calling::video::h264::{EncoderSettings, H264Encoder};
 use calling::video::screencast::{CaptureSettings, ShareKind, pick, sources};
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() {
+    // Said on stdout: a runner's shell can drop what a program writes to stderr.
+    if let Err(e) = run().await {
+        println!("FAILED: {e}");
+        eprintln!("FAILED: {e}");
+        std::process::exit(1);
+    }
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -80,8 +89,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn fail(why: &str) -> Result<(), Box<dyn std::error::Error>> {
-    eprintln!("FAILED: {why}");
-    std::process::exit(1);
+    Err(why.into())
 }
 
 /// The first screen the app lists (the main one where it lists none: id 0).
@@ -139,7 +147,7 @@ fn this_window() -> ShareKind {
         .find(|w| w.picture.is_some())
         .map_or_else(
             || {
-                eprintln!("FAILED: no listed window shows a picture");
+                println!("FAILED: no listed window shows a picture");
                 std::process::exit(1)
             },
             |w| ShareKind::ThisWindow(w.id),
