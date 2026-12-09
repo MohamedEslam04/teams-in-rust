@@ -1614,6 +1614,7 @@ async fn open(
         kind,
         index,
         page: None,
+        transcribe: None,
     }))
     .await
 }
@@ -2005,6 +2006,7 @@ async fn open_file(s: &Server, index: u32, page: Option<u32>) -> Result<CallTool
         kind: AttachmentKind::File,
         index,
         page,
+        transcribe: None,
     }))
     .await
 }

@@ -124,7 +124,30 @@ text transcripts.
   file as a picture, a PDF as pictures of its pages (4 per call, `page` picks where to start), a
   Word, PowerPoint or similar document as the PDF Microsoft Graph converts it to, a spreadsheet or
   CSV as rows of text, and a text or code file as its text (cut at 60 000 characters). At most
-  25 MiB is downloaded. Audio, video, archives and programs are not opened, and say so.
+  25 MiB is downloaded. Audio files, archives and programs are not opened, and say so.
+- **Videos** (MP4 and MOV: `.mp4`, `.mov`, `.m4v`, `.3gp`) open as `kind` file too, up to 100 MB
+  (a larger one is refused before anything is downloaded):
+  - A first line with the video's length, picture size, codecs and file size, for example
+    `(video, 2:31, 1920x1080, H.264, sound AAC, 48.2 MB; pictures 1 to 6 of 31, one every 4.9 s;
+    pass page=7 for the next ones)`.
+  - Pictures of evenly spaced moments: the video is cut into one moment per 5 seconds (at least
+    6, at most 120), 6 pictures per call, each after a line with its time (`picture at 0:12`);
+    `page` picks the first picture of the next call. Only H.264 is decoded (the decoder of
+    IronTeams' calls). An HEVC (H.265) video, as iPhones record by default, a VP9 or AV1 one, or a
+    damaged file still gives its first line and a sentence saying why it has no pictures. Decoding
+    is capped per call (600 frames, 30 seconds), so a picture far from a keyframe may show a
+    moment a little earlier than asked; its line always gives its real time.
+  - Its sound as text, with the first pictures, when IronTeams already has a transcript of it.
+    Otherwise the answer says so, and the AI can call `read_attachment` again with
+    `transcribe=true` to transcribe it now with **the engine you chose in Settings › Speech to
+    text**, as `transcribe_voice` does (same switch, same engines, same 40-minute and 10-minute
+    limits). Only the sound is handed to the engine, copied out of the video into an audio file
+    of its own: **with ElevenLabs the sound goes to ElevenLabs, never the pictures**. The text is
+    saved in the transcripts file under a key made from the file's address, so asking again
+    returns it at once (IronTeams itself does not show video transcripts). Only AAC sound is
+    transcribed; a video with other sound, or none, says so.
+  - Other video formats (`.webm`, `.mkv`, `.avi`, `.wmv`, ...) are refused before any download.
+    Video clips recorded in the Teams composer are not listed by `read_chat` yet.
 - A wrong message id or number gets an answer that says what is wrong and what the message does
   have. `kind` also takes the words people use (`screenshot`, `png`, `picture`, `document`,
   `pdf`, `audio`).
@@ -135,7 +158,9 @@ text transcripts.
 - The access log records each attachment read (kind, size, hashed ids, result), never its content
   or a transcript's text. A voice message's result is `returned` (IronTeams' transcript),
   `returned_teams`, `no_speech`, `not_transcribed`, `missing`, `refused` or `failed`;
-  `transcribe_voice` adds `transcribed` (made now) and `not_ready` (no engine set up).
+  `transcribe_voice` adds `transcribed` (made now) and `not_ready` (no engine set up). A video
+  is `returned`, or `transcribed` when its sound was transcribed in that call; a video that took
+  over 90 seconds to read is `timed_out`.
 
 ### Channels
 
