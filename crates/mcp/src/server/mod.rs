@@ -14,6 +14,7 @@
 
 mod attachments;
 pub mod drafts;
+mod files;
 mod read;
 mod text;
 mod watch;

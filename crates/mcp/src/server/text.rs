@@ -1,9 +1,9 @@
 //! Compact plain text for the model: one line per chat, message, person or event, with the ids
 //! the other tools take. Times are UTC.
 
-use crate::gateway::{VoiceText, files_of, images_of};
-use teams_proto::images::ImageHost;
+use crate::gateway::{VoiceText, images_of};
 use teams_proto::cards::split_voice;
+use teams_proto::images::ImageHost;
 use teams_proto::model::{Conversation, ConversationKind, Message};
 
 /// The longest message body a tool returns, in characters.
@@ -132,19 +132,26 @@ pub fn attachments_text(m: &Message, shared: bool) -> Option<String> {
             .collect();
         Some(format!("{label}: {}", list.join(" ")))
     }
-    let files = files_of(m)
-        .into_iter()
+    let pictures = images_of(m);
+    let files = m
+        .files
+        .iter()
         .map(|f| {
             let name = one_line(&f.name, 120);
             let kind = one_line(&f.file_type, 20);
-            if kind.is_empty() {
+            let mut item = if kind.is_empty() {
                 name
             } else {
                 format!("{name} ({kind})")
+            };
+            // A picture sent as a file opens as either; say which image it is.
+            if let Some(i) = pictures.iter().position(|p| p.url == f.url) {
+                item.push_str(&format!(" = image {}", i + 1));
             }
+            item
         })
         .collect();
-    let images = images_of(m)
+    let images = pictures
         .iter()
         .map(|i| match (i.size(), &i.host) {
             (Some((w, h)), _) => format!("{w}x{h}"),
@@ -367,7 +374,12 @@ mod tests {
             line,
             "[1970-01-01T00:00Z] Sam Example (message 1700000000000, sender 8:orgid:other): Ship it today"
         );
-        let mine = message_line(&msg("8:orgid:me", "<p>ok</p>", 0), "8:orgid:me", false, None);
+        let mine = message_line(
+            &msg("8:orgid:me", "<p>ok</p>", 0),
+            "8:orgid:me",
+            false,
+            None,
+        );
         assert!(mine.contains("] You (message"));
     }
 

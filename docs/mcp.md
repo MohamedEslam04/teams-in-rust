@@ -120,8 +120,15 @@ text transcripts.
   - A transcript the server saves while IronTeams is open shows up in a chat IronTeams has not
     shown yet this session; for a voice message IronTeams already showed as not transcribed, it
     appears after IronTeams restarts.
-- **Not yet:** other files and meeting transcripts. `read_attachment` for a file answers that it is not
-  available in this version, and `read_chat` shows it in its list.
+- **Files** on OneDrive or SharePoint open too (`kind` file, the number in `files:`): a picture
+  file as a picture, a PDF as pictures of its pages (4 per call, `page` picks where to start), a
+  Word, PowerPoint or similar document as the PDF Microsoft Graph converts it to, a spreadsheet or
+  CSV as rows of text, and a text or code file as its text (cut at 60 000 characters). At most
+  25 MiB is downloaded. Audio, video, archives and programs are not opened, and say so.
+- A wrong message id or number gets an answer that says what is wrong and what the message does
+  have. `kind` also takes the words people use (`screenshot`, `png`, `picture`, `document`,
+  `pdf`, `audio`).
+- **Not yet:** meeting transcripts.
 - With the switch off, `read_chat` still lists the attachments and adds "(attachments not shared
   with AI)", so the AI does not keep trying. A blocked, a missing and a wrong attachment all
   get the same refusal.
@@ -274,7 +281,7 @@ Times are UTC. A tool that needs something you have not allowed returns a short 
 |---|---|---|
 | `list_chats` | Chats and channels you allowed | The allowed chats and channels with id, kind, title (a 1:1 chat is titled with the other person's name, as in Teams; `1:1 chat` when it is not known), read state and last message, optionally unread only |
 | `read_chat` | Can read | The messages of one chat or channel, or of one channel thread, with message and sender ids; pages back with `before_ms` |
-| `read_attachment` | Can read, and the conversation's attachments switch (a chat, a channel or a channel thread) | One image or voice message of a message (`chat_id`, `message_id`, `kind`, `index` as `read_chat` numbers them): an image as a picture, a voice message as its transcript (IronTeams', else Teams', else "not transcribed yet"). A picture sent as a file is listed and opened as an image; other files are not available yet. |
+| `read_attachment` | Can read, and the conversation's attachments switch (a chat, a channel or a channel thread) | One image or voice message of a message (`chat_id`, `message_id`, `kind`, `index` as `read_chat` numbers them): an image as a picture, a voice message as its transcript (IronTeams', else Teams', else "not transcribed yet"). A file as a picture, page pictures (PDF, Office documents), rows (sheets, CSV) or text. |
 | `transcribe_voice` | Can read, and the conversation's attachments switch (a chat, a channel or a channel thread) | One voice message (`chat_id`, `message_id`, `index`) as text: IronTeams' stored transcript, else transcribed now with the engine chosen in Settings › Speech to text (with ElevenLabs the audio goes to ElevenLabs) and saved for IronTeams too. Says what to set up when no engine is ready. |
 | `catch_up` | Chats and channels you allowed | Unread allowed chats and channels with their unread messages, plus the messages in them that mention you |
 | `search_messages` | Chats and channels you allowed | Message search over the allowed chats and channels (channel posts and replies too), optionally in one of them or from one person. A reply names its thread id. No totals. |
@@ -392,8 +399,8 @@ What you see if you had allowed an account in the old `mcp.json`:
 
 - Marking a channel read, and quoting a message in a channel (a channel draft is a new post or a
   plain reply in a thread).
-- Opening files and meeting transcripts (images and voice messages work, see "Images, files and
-  voice messages").
+- Meeting transcripts, and files outside OneDrive and SharePoint (images, files and voice
+  messages work, see "Images, files and voice messages").
 - Editing or deleting messages.
 - Scheduled messages.
 - Calls.

@@ -4253,6 +4253,8 @@ dependencies = [
  "calendar",
  "chrono",
  "image",
+ "onedrive",
+ "preview",
  "render",
  "rmcp",
  "schemars",

@@ -88,8 +88,52 @@ pub const REFUSAL_LOG: &str = "The access log could not be written, so this call
 pub const ATTACHMENT_TOO_LARGE: &str = "The attachment is too large for IronTeams to give to AI.";
 /// An attachment whose bytes are not a picture IronTeams can read.
 pub const ATTACHMENT_UNREADABLE: &str = "The attachment could not be opened.";
-/// `read_attachment` for a file, after its gate: a later slice of the design.
-pub const ATTACHMENT_LATER: &str = "Opening files is not available in this version of IronTeams; images and voice messages can be opened.";
+/// The most bytes of one file the gateway downloads for the AI (a PDF, a document, a sheet).
+pub const MAX_FILE_DOWNLOAD: usize = 25 * 1024 * 1024;
+/// An attachment Teams no longer has, or that the account cannot reach (deleted, moved, its
+/// sharing changed).
+pub const ATTACHMENT_GONE: &str = "Teams no longer has this attachment, or this account cannot open it (it may have been deleted, moved or unshared).";
+/// A picture on a site outside Teams and Microsoft 365: never downloaded.
+pub const ATTACHMENT_OUTSIDE: &str = "This attachment is on a site outside Teams and Microsoft 365, so IronTeams does not download it.";
+
+/// `read_attachment` named a message the conversation does not have (or a deleted one).
+pub fn no_message(message_id: &str) -> String {
+    let id: String = message_id.chars().take(40).collect();
+    format!(
+        "There is no message {id} in this conversation, or it was deleted. Use a message id read_chat printed for the same chat_id; for a reply in a channel thread, pass the thread id (`<channel id>;messageid=<root message id>`)."
+    )
+}
+
+/// `read_attachment` named a number the message does not have for that kind: what it does have.
+pub fn no_such_attachment(m: &Message, kind: AttachmentKind, index: u32) -> String {
+    let voice = split_voice(&m.content).map_or(0, |(_, clips)| clips.len());
+    let count = |n: usize, one: &str, many: &str| match n {
+        0 => format!("no {many}"),
+        1 => format!("1 {one}"),
+        n => format!("{n} {many}"),
+    };
+    let has = format!(
+        "{}, {} and {}",
+        count(images_of(m).len(), "image", "images"),
+        count(m.files.len(), "file", "files"),
+        count(voice, "voice message", "voice messages"),
+    );
+    let what = match kind {
+        AttachmentKind::Image => "image",
+        AttachmentKind::File => "file",
+        AttachmentKind::Voice => "voice message",
+    };
+    if index == 0 {
+        return format!(
+            "Attachments are numbered from 1. Message {} has {has}.",
+            m.id
+        );
+    }
+    format!(
+        "Message {} has no {what} {index}: it has {has}. Use the kind and number read_chat printed next to it.",
+        m.id
+    )
+}
 
 /// The tool whose access lines a watch's polls write (`server::watch`).
 pub const WATCH_TOOL: &str = "watch_conversation";
@@ -206,6 +250,12 @@ pub trait Backend: Send + Sync {
     /// most `max_bytes`, read with Graph `shares` on the account's own token. Any other address is
     /// refused.
     async fn shared_image(&self, _url: &str, _max_bytes: usize) -> BResult<Vec<u8>> {
+        Err(ServiceError::NotAllowed)
+    }
+    /// The bytes of a file on OneDrive or SharePoint (`url` as the message names it), at most
+    /// `max_bytes`, read with Graph on the account's own token; with `as_pdf`, the PDF Graph
+    /// converts it to (a Word, PowerPoint or similar document). Any other address is refused.
+    async fn shared_file(&self, _url: &str, _max_bytes: usize, _as_pdf: bool) -> BResult<Vec<u8>> {
         Err(ServiceError::NotAllowed)
     }
     /// Whisper's stored transcript of the voice object `object_id`, from the account's
@@ -428,6 +478,36 @@ impl Backend for Live {
         Ok(fetched.bytes)
     }
 
+    async fn shared_file(&self, url: &str, max_bytes: usize, as_pdf: bool) -> BResult<Vec<u8>> {
+        if !is_sharepoint_url(url) {
+            return Err(ServiceError::NotAllowed);
+        }
+        let item = svc(onedrive::browse::item_from_share(&self.client, url).await)?;
+        if item.is_folder {
+            return Err(ServiceError::NotFound);
+        }
+        // Known before any byte is read: a file over the cap is not downloaded.
+        if !as_pdf && usize::try_from(item.size).unwrap_or(usize::MAX) > max_bytes {
+            return Err(ServiceError::TooLarge);
+        }
+        let bytes = if as_pdf {
+            match preview::office_to_pdf(&self.client, &item.drive_id, &item.id, &item.name).await {
+                Ok(b) => b,
+                Err(preview::Error::Graph(e)) => return svc(Err(e)),
+                Err(e) => {
+                    tracing::warn!(err = %e, "mcp: a document could not be converted to pdf");
+                    return Err(ServiceError::Unavailable);
+                }
+            }
+        } else {
+            svc(onedrive::ops::download(&self.client, &item).await)?
+        };
+        if bytes.len() > max_bytes {
+            return Err(ServiceError::TooLarge);
+        }
+        Ok(bytes)
+    }
+
     async fn voice_transcript(&self, object_id: &str) -> BResult<Option<Stored>> {
         let Some(path) = self.transcripts.clone() else {
             return Ok(None);
@@ -539,8 +619,25 @@ pub struct Call {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum AttachmentKind {
+    /// Also taken as `picture`, `photo`, `screenshot`, `png`, `jpg`, `jpeg` or `gif`.
+    #[serde(
+        alias = "picture",
+        alias = "photo",
+        alias = "screenshot",
+        alias = "png"
+    )]
+    #[serde(alias = "jpg", alias = "jpeg", alias = "gif", alias = "images")]
     Image,
+    /// Also taken as `document`, `attachment`, `pdf` or `files`.
+    #[serde(
+        alias = "document",
+        alias = "attachment",
+        alias = "pdf",
+        alias = "files"
+    )]
     File,
+    /// Also taken as `audio` or `voice_message`.
+    #[serde(alias = "audio", alias = "voice_message")]
     Voice,
 }
 
@@ -570,7 +667,7 @@ impl AttachmentFailure {
         }
     }
 
-    fn outcome(self) -> &'static str {
+    pub fn outcome(self) -> &'static str {
         match self {
             AttachmentFailure::TooLarge => "too_large",
             AttachmentFailure::Unreadable => "unreadable",
@@ -602,6 +699,20 @@ impl VoiceText {
             VoiceText::NotTranscribed => "not_transcribed",
         }
     }
+}
+
+/// How a file is read for the AI: its own bytes, or the PDF Graph converts it to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileWay {
+    Bytes,
+    Pdf,
+}
+
+/// Why a file was not handed to the AI: the attachment line's outcome and the text returned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileFailure {
+    pub outcome: &'static str,
+    pub text: String,
 }
 
 /// An opened attachment and what its header line names: never more of the message than that.
@@ -1332,22 +1443,167 @@ impl Gateway {
         Err(text.to_string())
     }
 
-    /// The answer to a `read_attachment` call for a kind this version does not open (a file),
-    /// after its permit: logged, and the fixed text.
-    pub fn attachment_not_available(
+    /// Opens file `index` (from 1, as `read_chat` numbers them) of message `message_id` in the
+    /// permit's chat, channel or channel thread, the same way as [`Gateway::image`]:
+    ///
+    /// 1. the message is fetched by the gateway itself, and the file is looked up in it;
+    /// 2. only a file on OneDrive or SharePoint is read, through Graph with the account's own
+    ///    token; `way` decides first (from its name and type) whether it is read as it is, as the
+    ///    PDF Graph converts it to, or not at all (its text is returned, nothing is downloaded);
+    /// 3. the download is capped at [`MAX_FILE_DOWNLOAD`] bytes;
+    /// 4. the permit is checked before the download, after it, and again after `prepare`;
+    /// 5. every outcome writes an attachment line; when it cannot be written nothing is returned.
+    pub async fn file<T, W, F>(
         &self,
         p: &Permit,
-        kind: AttachmentKind,
         message_id: &str,
-    ) -> String {
-        let chat = match Self::attachment_chat(p) {
-            Ok(chat) => chat,
-            Err(text) => return text,
+        index: u32,
+        way: W,
+        prepare: F,
+    ) -> Result<Opened<T>, String>
+    where
+        T: Send,
+        W: FnOnce(&FileRef) -> Result<FileWay, String> + Send,
+        F: FnOnce(&FileRef, Vec<u8>) -> Result<T, FileFailure> + Send,
+    {
+        let kind = AttachmentKind::File;
+        let chat = Self::attachment_chat(p)?;
+        let fetch = Self::attachment_fetch(p)?;
+        let Some(at) = message_time(message_id) else {
+            return self.attachment_refused(
+                kind,
+                chat,
+                message_id,
+                0,
+                "missing",
+                &no_message(message_id),
+            );
         };
-        match self.attachment_row(kind, chat, message_id, 0, "not_available") {
-            Ok(()) => ATTACHMENT_LATER.to_string(),
-            Err(text) => text,
+        let fetched = self
+            .read(
+                p,
+                self.backend
+                    .messages(&fetch, Some(at.saturating_add(FIND_MARGIN_MS)), FIND_PAGE),
+            )
+            .await;
+        let page = match fetched {
+            Ok(page) => page,
+            Err(text) => {
+                return self.attachment_refused(
+                    kind,
+                    chat,
+                    message_id,
+                    0,
+                    self.failed_or_refused(p),
+                    text.as_str(),
+                );
+            }
+        };
+        let Some(m) = page
+            .messages
+            .iter()
+            .find(|m| m.id == message_id && m.is_chat_content() && !m.deleted)
+        else {
+            return self.attachment_refused(
+                kind,
+                chat,
+                message_id,
+                0,
+                "missing",
+                &no_message(message_id),
+            );
+        };
+        let Some(file) = (index as usize).checked_sub(1).and_then(|i| m.files.get(i)) else {
+            return self.attachment_refused(
+                kind,
+                chat,
+                message_id,
+                0,
+                "missing",
+                &no_such_attachment(m, kind, index),
+            );
+        };
+        if !is_sharepoint_url(&file.url) {
+            return self.attachment_refused(
+                kind,
+                chat,
+                message_id,
+                0,
+                "not_sharepoint",
+                ATTACHMENT_OUTSIDE,
+            );
         }
+        let how = match way(file) {
+            Ok(how) => how,
+            Err(text) => {
+                return self.attachment_refused(kind, chat, message_id, 0, "unsupported", &text);
+            }
+        };
+        if let Err(text) = self.ensure(p) {
+            return self.attachment_refused(kind, chat, message_id, 0, "refused", text.as_str());
+        }
+        let got = self
+            .backend
+            .shared_file(&file.url, MAX_FILE_DOWNLOAD, how == FileWay::Pdf)
+            .await;
+        if let Err(text) = self.ensure(p) {
+            return self.attachment_refused(kind, chat, message_id, 0, "refused", text.as_str());
+        }
+        let bytes = match got {
+            Ok(b) if b.len() <= MAX_FILE_DOWNLOAD => b,
+            Ok(b) => {
+                return self.attachment_refused(
+                    kind,
+                    chat,
+                    message_id,
+                    b.len(),
+                    "too_large",
+                    ATTACHMENT_TOO_LARGE,
+                );
+            }
+            Err(ServiceError::TooLarge) => {
+                return self.attachment_refused(
+                    kind,
+                    chat,
+                    message_id,
+                    0,
+                    "too_large",
+                    ATTACHMENT_TOO_LARGE,
+                );
+            }
+            Err(ServiceError::NotFound | ServiceError::NotAllowed) => {
+                return self.attachment_refused(
+                    kind,
+                    chat,
+                    message_id,
+                    0,
+                    "missing",
+                    ATTACHMENT_GONE,
+                );
+            }
+            Err(e) => {
+                return self.attachment_refused(kind, chat, message_id, 0, "failed", e.text());
+            }
+        };
+        let size = bytes.len();
+        let content = match prepare(file, bytes) {
+            Ok(c) => c,
+            Err(f) => {
+                return self.attachment_refused(kind, chat, message_id, size, f.outcome, &f.text);
+            }
+        };
+        // Checked once more right before the content goes out.
+        if let Err(text) = self.ensure(p) {
+            return self.attachment_refused(kind, chat, message_id, size, "refused", text.as_str());
+        }
+        self.attachment_row(kind, chat, message_id, size, "returned")?;
+        Ok(Opened {
+            content,
+            name: Some(file.name.clone()).filter(|n| !n.trim().is_empty()),
+            sender_name: m.sender_name.clone(),
+            sender_mri: m.sender_mri.clone(),
+            sent_ms: m.compose_ms,
+        })
     }
 
     /// Opens image `index` (from 1, as `read_chat` numbers them) of message `message_id` in the
@@ -1380,7 +1636,14 @@ impl Gateway {
         let chat = Self::attachment_chat(p)?;
         let fetch = Self::attachment_fetch(p)?;
         let Some(at) = message_time(message_id) else {
-            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+            return self.attachment_refused(
+                kind,
+                chat,
+                message_id,
+                0,
+                "missing",
+                &no_message(message_id),
+            );
         };
         let fetched = self
             .read(
@@ -1407,17 +1670,38 @@ impl Gateway {
             .iter()
             .find(|m| m.id == message_id && m.is_chat_content() && !m.deleted)
         else {
-            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+            return self.attachment_refused(
+                kind,
+                chat,
+                message_id,
+                0,
+                "missing",
+                &no_message(message_id),
+            );
         };
         let images = images_of(m);
         let Some(image) = (index as usize).checked_sub(1).and_then(|i| images.get(i)) else {
-            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+            return self.attachment_refused(
+                kind,
+                chat,
+                message_id,
+                0,
+                "missing",
+                &no_such_attachment(m, kind, index),
+            );
         };
         // A picture file on OneDrive or SharePoint: read with Graph on the account's own token.
         let shared =
             matches!(image.host, ImageHost::SharePoint(_)) && is_sharepoint_url(&image.url);
         if !shared && (image.host != ImageHost::Ams || !is_ams_url(&image.url)) {
-            return self.attachment_refused(kind, chat, message_id, 0, "not_ams", REFUSAL);
+            return self.attachment_refused(
+                kind,
+                chat,
+                message_id,
+                0,
+                "not_ams",
+                ATTACHMENT_OUTSIDE,
+            );
         }
         // AMS: the full-size view first, then the original; both on the image's own AMS host.
         let urls: Vec<String> = if shared {
@@ -1469,7 +1753,14 @@ impl Gateway {
                 );
             }
             Err(ServiceError::NotFound | ServiceError::NotAllowed) => {
-                return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+                return self.attachment_refused(
+                    kind,
+                    chat,
+                    message_id,
+                    0,
+                    "missing",
+                    ATTACHMENT_GONE,
+                );
             }
             Err(e) => {
                 return self.attachment_refused(kind, chat, message_id, 0, "failed", e.text());
@@ -1525,7 +1816,14 @@ impl Gateway {
         let kind = AttachmentKind::Voice;
         let fetch = Self::attachment_fetch(p)?;
         let Some(at) = message_time(message_id) else {
-            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+            return self.attachment_refused(
+                kind,
+                chat,
+                message_id,
+                0,
+                "missing",
+                &no_message(message_id),
+            );
         };
         let fetched = self
             .read(
@@ -1552,16 +1850,37 @@ impl Gateway {
             .into_iter()
             .find(|m| m.id == message_id && m.is_chat_content() && !m.deleted)
         else {
-            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+            return self.attachment_refused(
+                kind,
+                chat,
+                message_id,
+                0,
+                "missing",
+                &no_message(message_id),
+            );
         };
         let clips = split_voice(&m.content)
             .map(|(_, clips)| clips)
             .unwrap_or_default();
         let Some(clip) = (index as usize).checked_sub(1).and_then(|i| clips.get(i)) else {
-            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+            return self.attachment_refused(
+                kind,
+                chat,
+                message_id,
+                0,
+                "missing",
+                &no_such_attachment(&m, kind, index),
+            );
         };
         if !is_ams_url(&clip.url) {
-            return self.attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+            return self.attachment_refused(
+                kind,
+                chat,
+                message_id,
+                0,
+                "missing",
+                ATTACHMENT_OUTSIDE,
+            );
         }
         let url = clip.url.clone();
         Ok((m, url))
@@ -1690,8 +2009,14 @@ impl Gateway {
                         return self.attachment_refused(kind, chat, message_id, 0, "failed", text);
                     }
                     Err(ServiceError::NotFound | ServiceError::NotAllowed) => {
-                        return self
-                            .attachment_refused(kind, chat, message_id, 0, "missing", REFUSAL);
+                        return self.attachment_refused(
+                            kind,
+                            chat,
+                            message_id,
+                            0,
+                            "missing",
+                            ATTACHMENT_GONE,
+                        );
                     }
                     Err(e) => {
                         return self.attachment_refused(

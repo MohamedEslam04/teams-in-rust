@@ -18,8 +18,9 @@ use super::write::{
 };
 use crate::access_log::{AUDIT_FILE, hash_id};
 use crate::gateway::{
-    ATTACHMENT_LATER, ATTACHMENT_TOO_LARGE, ATTACHMENT_UNREADABLE, AttachmentKind,
-    MAX_IMAGE_DOWNLOAD, NOTHING_ENABLED, REFUSAL_LOG, Transcription, transcribe_not_ready,
+    ATTACHMENT_OUTSIDE, ATTACHMENT_TOO_LARGE, ATTACHMENT_UNREADABLE, AttachmentKind,
+    MAX_IMAGE_DOWNLOAD, NOTHING_ENABLED, REFUSAL_LOG, Transcription, no_message,
+    transcribe_not_ready,
 };
 use crate::policy::{
     Gate, Level, Master, Need, REFUSAL, REFUSAL_ACCOUNT_PAUSED, REFUSAL_CALENDAR_PEOPLE,
@@ -554,7 +555,10 @@ async fn reading_a_channel_names_the_thread_of_each_reply() {
     };
     let text = read(CHANNEL.to_string()).await.unwrap();
     let marker = format!(" (reply in thread {CHANNEL};messageid={ROOT})");
-    let post = text.lines().find(|l| l.contains(&format!("(message {ROOT},"))).unwrap();
+    let post = text
+        .lines()
+        .find(|l| l.contains(&format!("(message {ROOT},")))
+        .unwrap();
     assert!(!post.contains("reply in thread"), "{post}");
     let reply = text.lines().find(|l| l.contains("(message 7000,")).unwrap();
     assert!(reply.contains(&marker), "{reply}");
@@ -1607,6 +1611,7 @@ async fn open(
         message_id: message.to_string(),
         kind,
         index,
+        page: None,
     }))
     .await
 }
@@ -1799,13 +1804,13 @@ async fn a_pause_beats_the_switch() {
 }
 
 #[tokio::test]
-async fn a_number_out_of_range_or_a_bad_message_id_gets_the_same_fixed_text() {
+async fn a_number_out_of_range_or_a_bad_message_id_says_what_is_wrong() {
     let h = harness();
     share(&h, ALLOWED, Level::Read, true);
     let s = h.server();
     for (message, index) in [
         (ATTACHMENT_MESSAGE, 0),
-        (ATTACHMENT_MESSAGE, 5),
+        (ATTACHMENT_MESSAGE, 6),
         (ATTACHMENT_MESSAGE, u32::MAX),
         // A message with no image at all.
         ("5000", 1),
@@ -1815,13 +1820,27 @@ async fn a_number_out_of_range_or_a_bad_message_id_gets_the_same_fixed_text() {
         ("123456789012345678901", 1),
         ("6000;messageid=1", 1),
     ] {
-        assert_eq!(
-            open(&s, ALLOWED, message, AttachmentKind::Image, index)
-                .await
-                .unwrap_err(),
-            REFUSAL,
-            "{message:?} {index}"
-        );
+        let said = open(&s, ALLOWED, message, AttachmentKind::Image, index)
+            .await
+            .unwrap_err();
+        let expected = if message == ATTACHMENT_MESSAGE || message == "5000" {
+            // The message is there: what it does have.
+            let has = if message == "5000" {
+                "no images, no files and no voice messages"
+            } else {
+                "5 images, 6 files and 5 voice messages"
+            };
+            if index == 0 {
+                format!("Attachments are numbered from 1. Message {message} has {has}.")
+            } else {
+                format!(
+                    "Message {message} has no image {index}: it has {has}. Use the kind and number read_chat printed next to it."
+                )
+            }
+        } else {
+            no_message(message)
+        };
+        assert_eq!(said, expected, "{message:?} {index}");
     }
     assert!(image_fetches(&h).is_empty(), "{:?}", h.fake.calls());
     let lines = attachment_lines(&h);
@@ -1839,7 +1858,7 @@ async fn an_image_on_a_host_that_is_not_ams_is_never_fetched() {
     share(&h, ALLOWED, Level::Read, true);
     assert_eq!(
         open_image(&h.server(), ALLOWED, 2).await.unwrap_err(),
-        REFUSAL
+        ATTACHMENT_OUTSIDE
     );
     assert!(!h.fake.fetched(EXTERNAL_HOST), "{:?}", h.fake.calls());
     assert!(image_fetches(&h).is_empty());
@@ -1862,7 +1881,9 @@ async fn a_screenshot_sent_as_a_file_opens_as_an_image() {
     assert!(r.content[1].as_image().is_some());
     // Read through Graph on SharePoint only, never as an AMS object.
     assert!(image_fetches(&h).is_empty(), "{:?}", h.fake.calls());
-    assert!(h.fake.fetched(&format!("shared_image https://contoso.sharepoint.com/sites/x/{SHOT_OK}.png")));
+    assert!(h.fake.fetched(&format!(
+        "shared_image https://contoso.sharepoint.com/sites/x/{SHOT_OK}.png"
+    )));
     assert_eq!(attachment_lines(&h)[0]["outcome"], "returned");
 }
 
@@ -1870,18 +1891,21 @@ async fn a_screenshot_sent_as_a_file_opens_as_an_image() {
 async fn a_picture_file_on_another_host_stays_a_file_and_is_never_fetched() {
     let h = harness();
     share(&h, ALLOWED, Level::Read, true);
-    // Five images: the fifth is the SharePoint screenshot; diagram.png is no image.
-    assert_eq!(
-        open_image(&h.server(), ALLOWED, 6).await.unwrap_err(),
-        REFUSAL
+    let s = h.server();
+    // Five images: the fifth is the SharePoint screenshot; diagram.png (file 3) is no image.
+    assert!(
+        open_image(&s, ALLOWED, 6)
+            .await
+            .unwrap_err()
+            .starts_with("Message 6000 has no image 6")
     );
-    assert!(!h.fake.fetched("diagram.png"), "{:?}", h.fake.calls());
     assert_eq!(
-        open(&h.server(), ALLOWED, ATTACHMENT_MESSAGE, AttachmentKind::File, 2)
+        open(&s, ALLOWED, ATTACHMENT_MESSAGE, AttachmentKind::File, 3)
             .await
             .unwrap_err(),
-        ATTACHMENT_LATER
+        ATTACHMENT_OUTSIDE
     );
+    assert!(!h.fake.fetched("diagram.png"), "{:?}", h.fake.calls());
 }
 
 #[tokio::test]
@@ -1970,19 +1994,24 @@ async fn an_attachment_line_that_cannot_be_written_refuses_the_image() {
     );
 }
 
+async fn open_file(s: &Server, index: u32, page: Option<u32>) -> Result<CallToolResult, String> {
+    s.read_attachment(Parameters(ReadAttachment {
+        chat_id: ALLOWED.to_string(),
+        message_id: ATTACHMENT_MESSAGE.to_string(),
+        kind: AttachmentKind::File,
+        index,
+        page,
+    }))
+    .await
+}
+
 #[tokio::test]
-async fn files_pass_the_same_gate_then_are_not_available() {
+async fn files_pass_the_same_gate() {
     let h = harness();
     share(&h, ALLOWED, Level::Read, true);
     share(&h, NOTES, Level::Read, false);
     let s = h.server();
     let kind = AttachmentKind::File;
-    assert_eq!(
-        open(&s, ALLOWED, ATTACHMENT_MESSAGE, kind, 1)
-            .await
-            .unwrap_err(),
-        ATTACHMENT_LATER
-    );
     for id in [NOTES, BLOCKED, CHANNEL] {
         assert_eq!(
             open(&s, id, ATTACHMENT_MESSAGE, kind, 1).await.unwrap_err(),
@@ -1991,10 +2020,106 @@ async fn files_pass_the_same_gate_then_are_not_available() {
         );
     }
     assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
-    let lines = attachment_lines(&h);
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0]["attachment"], "file");
-    assert_eq!(lines[0]["outcome"], "not_available");
+    assert!(attachment_lines(&h).is_empty());
+}
+
+#[tokio::test]
+async fn a_pdf_opens_as_its_pages_four_at_a_time() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let s = h.server();
+    let r = open_file(&s, 1, None).await.unwrap();
+    assert_eq!(
+        r.content[0].as_text().unwrap().text,
+        "attachment: plan.pdf (file 1) from Sam Example, 1970-01-01T00:00Z (pages 1 to 4 of 6, as pictures; pass page=5 for the next pages)"
+    );
+    assert_eq!(r.content.len(), 5);
+    assert!(r.content[1..].iter().all(|c| c.as_image().is_some()));
+    let rest = open_file(&s, 1, Some(5)).await.unwrap();
+    assert_eq!(rest.content.len(), 3);
+    assert!(
+        rest.content[0]
+            .as_text()
+            .unwrap()
+            .text
+            .ends_with("(pages 5 to 6 of 6, as pictures)")
+    );
+    assert_eq!(
+        open_file(&s, 1, Some(9)).await.unwrap_err(),
+        "This document has 6 pages; there is no page 9."
+    );
+    assert!(
+        h.fake
+            .fetched("shared_file https://contoso.sharepoint.com/sites/x/plan.pdf")
+    );
+}
+
+#[tokio::test]
+async fn a_screenshot_a_text_file_and_a_document_open_by_their_file_number() {
+    let h = harness();
+    share(&h, ALLOWED, Level::Read, true);
+    let s = h.server();
+    // The screenshot is file 2 and image 5: either way it is the picture.
+    let shot = open_file(&s, 2, None).await.unwrap();
+    assert!(
+        shot.content[0]
+            .as_text()
+            .unwrap()
+            .text
+            .starts_with(&format!(
+                "attachment: {SHOT_NAME} (file 2) from Sam Example"
+            ))
+    );
+    assert!(shot.content[1].as_image().is_some());
+    let notes = open_file(&s, 4, None).await.unwrap();
+    assert!(notes.content[0].as_text().unwrap().text.ends_with("(text)"));
+    assert_eq!(notes.content[1].as_text().unwrap().text, NOTES_TEXT);
+    // A Word document is read as the PDF Graph converts it to.
+    let spec = open_file(&s, 5, None).await.unwrap();
+    assert!(
+        spec.content[0]
+            .as_text()
+            .unwrap()
+            .text
+            .ends_with("(pages 1 to 1 of 1, as pictures)")
+    );
+    assert!(h.fake.fetched(
+        "shared_file https://contoso.sharepoint.com/sites/x/spec.docx max=26214400 pdf=true"
+    ));
+    // An archive is refused before anything is downloaded.
+    assert!(
+        open_file(&s, 6, None)
+            .await
+            .unwrap_err()
+            .starts_with("IronTeams does not open archives (.zip)")
+    );
+    assert!(!h.fake.fetched("logs.zip"));
+    let outcomes: Vec<String> = attachment_lines(&h)
+        .iter()
+        .map(|l| l["outcome"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        outcomes,
+        ["returned", "returned", "returned", "unsupported"]
+    );
+}
+
+#[test]
+fn a_kind_can_be_named_the_way_people_say_it() {
+    for (said, kind) in [
+        ("image", AttachmentKind::Image),
+        ("screenshot", AttachmentKind::Image),
+        ("png", AttachmentKind::Image),
+        ("picture", AttachmentKind::Image),
+        ("file", AttachmentKind::File),
+        ("document", AttachmentKind::File),
+        ("pdf", AttachmentKind::File),
+        ("voice", AttachmentKind::Voice),
+        ("audio", AttachmentKind::Voice),
+    ] {
+        let k: AttachmentKind = serde_json::from_value(serde_json::json!(said)).unwrap();
+        assert_eq!(k, kind, "{said}");
+    }
 }
 
 // --- voice messages (docs/designs/speech-to-text.md, section 10; CUJ 5) ---
@@ -2035,10 +2160,17 @@ async fn voice_messages_open_as_whispers_text_teams_text_or_not_transcribed_yet(
         open_voice(&s, ALLOWED, 4).await.unwrap(),
         format!("{}\n{VOICE_NOT_TRANSCRIBED}", header(4))
     );
-    // Not AMS, and a number out of range: the text of a missing attachment.
-    for index in [5, 9] {
-        assert_eq!(open_voice(&s, ALLOWED, index).await.unwrap_err(), REFUSAL);
-    }
+    // Not AMS, and a number out of range: each says why.
+    assert_eq!(
+        open_voice(&s, ALLOWED, 5).await.unwrap_err(),
+        ATTACHMENT_OUTSIDE
+    );
+    assert!(
+        open_voice(&s, ALLOWED, 9)
+            .await
+            .unwrap_err()
+            .starts_with("Message 6000 has no voice message 9")
+    );
     let lines = attachment_lines(&h);
     let outcomes: Vec<&str> = lines
         .iter()
