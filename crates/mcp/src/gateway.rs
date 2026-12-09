@@ -26,6 +26,10 @@
 //!   which sends the audio to ElevenLabs), stores the result in that file so the desktop app shows
 //!   it too, and returns it. One job at a time, a length cap and a timeout; nothing is ever
 //!   downloaded to set an engine up, and a failure is a fixed text.
+//! - A video file opens as pictures of evenly spaced moments, and its sound as text: a transcript
+//!   stored before comes with the first pictures, and the engine runs only when the caller asks
+//!   (`read_attachment` with `transcribe`), on the sound alone (an ADTS AAC stream copied from the
+//!   video), keyed by the file's address.
 
 use crate::audit::Audit;
 use crate::policy::{
@@ -91,6 +95,16 @@ pub const ATTACHMENT_TOO_LARGE: &str = "The attachment is too large for IronTeam
 pub const ATTACHMENT_UNREADABLE: &str = "The attachment could not be opened.";
 /// The most bytes of one file the gateway downloads for the AI (a PDF, a document, a sheet).
 pub const MAX_FILE_DOWNLOAD: usize = 25 * 1024 * 1024;
+/// The most bytes of one video file the gateway downloads for the AI. A phone records about
+/// a minute of 1080p video in this; a larger file is refused before any byte is downloaded.
+pub const MAX_VIDEO_DOWNLOAD: usize = 100 * 1024 * 1024;
+/// A video file over [`MAX_VIDEO_DOWNLOAD`].
+pub const VIDEO_TOO_LARGE: &str = "This video is larger than 100 MB, the most IronTeams downloads for AI. The user can open it in Teams.";
+/// How long reading one file (pages drawn, a video's frames decoded) may take before the call
+/// gives up on it.
+pub const PREPARE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
+/// A file whose reading passed [`PREPARE_TIMEOUT`].
+pub const ATTACHMENT_TOO_SLOW: &str = "Opening this file took too long, so IronTeams stopped.";
 /// An attachment Teams no longer has, or that the account cannot reach (deleted, moved, its
 /// sharing changed).
 pub const ATTACHMENT_GONE: &str = "Teams no longer has this attachment, or this account cannot open it (it may have been deleted, moved or unshared).";
@@ -270,6 +284,12 @@ pub trait Backend: Send + Sync {
     /// the account's transcripts file. One job at a time per process. `Err` only when the
     /// recording could not be downloaded.
     async fn transcribe_voice(&self, audio_url: &str, object_id: &str) -> BResult<Transcription>;
+    /// Transcribes `sound`, the sound of a video file as an ADTS AAC stream, with the engine of the
+    /// user's Settings, and stores the result in the account's transcripts file under `key`
+    /// ([`sound_key`]). One job at a time per process, as [`Backend::transcribe_voice`].
+    async fn transcribe_sound(&self, _key: &str, _sound: Vec<u8>) -> BResult<Transcription> {
+        Err(ServiceError::NotAllowed)
+    }
 }
 
 /// What a `transcribe_voice` job of the backend ended with.
@@ -294,6 +314,28 @@ pub fn transcribe_not_ready(n: transcribe::NotReady) -> String {
         "Speech to text is not set up in IronTeams, so this voice message cannot be transcribed. Ask the user to set up {} in IronTeams.",
         n.what()
     )
+}
+
+/// `read_attachment` with `transcribe` on a video when the engine the user chose is not set up.
+pub fn sound_not_ready(n: transcribe::NotReady) -> String {
+    format!(
+        "Speech to text is not set up in IronTeams, so this video's sound cannot be transcribed. Ask the user to set up {} in IronTeams.",
+        n.what()
+    )
+}
+
+/// A video longer than the engines take (`transcriber::MAX_TRANSCRIBE_MS`).
+pub const SOUND_TOO_LONG: &str = "The video is too long to transcribe (over 40 minutes).";
+
+/// The key of a video file's transcript in the transcripts file: `video-` and 32 hex characters
+/// of the SHA-256 of its address. It never matches a voice message's AMS object id.
+pub fn sound_key(url: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut key = String::from("video-");
+    for b in Sha256::digest(url.as_bytes()).iter().take(16) {
+        key.push_str(&format!("{b:02x}"));
+    }
+    key
 }
 
 /// The backend over the real client. This is the only place the client is named.
@@ -626,6 +668,13 @@ impl Backend for Live {
             })
             .await
     }
+
+    async fn transcribe_sound(&self, key: &str, sound: Vec<u8>) -> BResult<Transcription> {
+        // Nothing to download: the sound was read with the video.
+        self.transcriber
+            .run(key, move || async move { Ok(sound) })
+            .await
+    }
 }
 
 /// Proof that one resource may be used for one tool. Only the gateway makes them: the fields are
@@ -785,11 +834,35 @@ impl VoiceText {
     }
 }
 
-/// How a file is read for the AI: its own bytes, or the PDF Graph converts it to.
+/// How a file is read for the AI: its own bytes, the PDF Graph converts it to, or a video's bytes
+/// (under [`MAX_VIDEO_DOWNLOAD`] instead of [`MAX_FILE_DOWNLOAD`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileWay {
     Bytes,
     Pdf,
+    Video,
+}
+
+/// What `prepare` made of a file's bytes for [`Gateway::file`].
+#[derive(Debug)]
+pub struct Prepared<T> {
+    pub content: T,
+    /// A video's sound as an ADTS AAC stream the speech-to-text engines take, when it has one
+    /// IronTeams can send and the caller wants its text; `None` for every other file.
+    pub sound: Option<Vec<u8>>,
+}
+
+/// What a video's sound gave, next to its pictures.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Speech {
+    /// A transcript of any engine (`status` `no_speech` when it found none): stored before, or
+    /// made now (`made_now`).
+    Text { transcript: Stored, made_now: bool },
+    /// No transcript is stored, and the caller did not ask for one.
+    NotTranscribed,
+    /// The engine of Settings is not set up ([`sound_not_ready`]), or it gave no transcript (a
+    /// fixed text).
+    Failed(String),
 }
 
 /// Why a file was not handed to the AI: the attachment line's outcome and the text returned.
@@ -1534,21 +1607,30 @@ impl Gateway {
     /// 2. only a file on OneDrive or SharePoint is read, through Graph with the account's own
     ///    token; `way` decides first (from its name and type) whether it is read as it is, as the
     ///    PDF Graph converts it to, or not at all (its text is returned, nothing is downloaded);
-    /// 3. the download is capped at [`MAX_FILE_DOWNLOAD`] bytes;
-    /// 4. the permit is checked before the download, after it, and again after `prepare`;
-    /// 5. every outcome writes an attachment line; when it cannot be written nothing is returned.
+    /// 3. the download is capped at [`MAX_FILE_DOWNLOAD`] bytes ([`MAX_VIDEO_DOWNLOAD`] for a
+    ///    video);
+    /// 4. `prepare` runs off the async threads, for at most [`PREPARE_TIMEOUT`];
+    /// 5. for a video whose sound `prepare` handed back: its stored transcript (any engine),
+    ///    else, only when `transcribe` is true, the engine of the user's Settings on that sound
+    ///    (stored under [`sound_key`] of the file's address); an engine not set up or failing
+    ///    still returns the pictures, with [`Speech::Failed`];
+    /// 6. the permit is checked before the download, after it, after `prepare`, and before and
+    ///    after each transcript step;
+    /// 7. every outcome writes one attachment line (`transcribed` when the engine ran); when it
+    ///    cannot be written nothing is returned.
     pub async fn file<T, W, F>(
         &self,
         p: &Permit,
         message_id: &str,
         index: u32,
         way: W,
+        transcribe: bool,
         prepare: F,
-    ) -> Result<Opened<T>, String>
+    ) -> Result<Opened<(T, Option<Speech>)>, String>
     where
-        T: Send,
+        T: Send + 'static,
         W: FnOnce(&FileRef) -> Result<FileWay, String> + Send,
-        F: FnOnce(&FileRef, Vec<u8>) -> Result<T, FileFailure> + Send,
+        F: FnOnce(&FileRef, Vec<u8>) -> Result<Prepared<T>, FileFailure> + Send + 'static,
     {
         let kind = AttachmentKind::File;
         let chat = Self::attachment_chat(p)?;
@@ -1626,15 +1708,20 @@ impl Gateway {
         if let Err(text) = self.ensure(p) {
             return self.attachment_refused(kind, chat, message_id, 0, "refused", text.as_str());
         }
+        let (cap, too_large) = if how == FileWay::Video {
+            (MAX_VIDEO_DOWNLOAD, VIDEO_TOO_LARGE)
+        } else {
+            (MAX_FILE_DOWNLOAD, ATTACHMENT_TOO_LARGE)
+        };
         let got = self
             .backend
-            .shared_file(&file.url, MAX_FILE_DOWNLOAD, how == FileWay::Pdf)
+            .shared_file(&file.url, cap, how == FileWay::Pdf)
             .await;
         if let Err(text) = self.ensure(p) {
             return self.attachment_refused(kind, chat, message_id, 0, "refused", text.as_str());
         }
         let bytes = match got {
-            Ok(b) if b.len() <= MAX_FILE_DOWNLOAD => b,
+            Ok(b) if b.len() <= cap => b,
             Ok(b) => {
                 return self.attachment_refused(
                     kind,
@@ -1642,18 +1729,11 @@ impl Gateway {
                     message_id,
                     b.len(),
                     "too_large",
-                    ATTACHMENT_TOO_LARGE,
+                    too_large,
                 );
             }
             Err(ServiceError::TooLarge) => {
-                return self.attachment_refused(
-                    kind,
-                    chat,
-                    message_id,
-                    0,
-                    "too_large",
-                    ATTACHMENT_TOO_LARGE,
-                );
+                return self.attachment_refused(kind, chat, message_id, 0, "too_large", too_large);
             }
             Err(ServiceError::NotFound | ServiceError::NotAllowed) => {
                 return self.attachment_refused(
@@ -1670,23 +1750,106 @@ impl Gateway {
             }
         };
         let size = bytes.len();
-        let content = match prepare(file, bytes) {
-            Ok(c) => c,
-            Err(f) => {
+        // Pages drawn and frames decoded take CPU: off the async threads, under a time limit. The
+        // video reader stops itself well before it (`files::video`).
+        let named = file.clone();
+        let job = tokio::task::spawn_blocking(move || prepare(&named, bytes));
+        let prepared = match tokio::time::timeout(PREPARE_TIMEOUT, job).await {
+            Ok(Ok(Ok(prepared))) => prepared,
+            Ok(Ok(Err(f))) => {
                 return self.attachment_refused(kind, chat, message_id, size, f.outcome, &f.text);
             }
+            Ok(Err(err)) => {
+                tracing::warn!(%err, "mcp: reading a file failed");
+                return self.attachment_refused(
+                    kind,
+                    chat,
+                    message_id,
+                    size,
+                    "unreadable",
+                    ATTACHMENT_UNREADABLE,
+                );
+            }
+            Err(_) => {
+                tracing::warn!("mcp: reading a file passed its time limit");
+                return self.attachment_refused(
+                    kind,
+                    chat,
+                    message_id,
+                    size,
+                    "timed_out",
+                    ATTACHMENT_TOO_SLOW,
+                );
+            }
+        };
+        if let Err(text) = self.ensure(p) {
+            return self.attachment_refused(kind, chat, message_id, size, "refused", text.as_str());
+        }
+        let speech = match prepared.sound {
+            Some(sound) => match self.speech(p, &file.url, sound, transcribe).await {
+                Ok(speech) => Some(speech),
+                Err(text) => {
+                    return self.attachment_refused(kind, chat, message_id, size, "refused", &text);
+                }
+            },
+            None => None,
+        };
+        let outcome = match &speech {
+            Some(Speech::Text { made_now: true, .. }) => "transcribed",
+            _ => "returned",
         };
         // Checked once more right before the content goes out.
         if let Err(text) = self.ensure(p) {
             return self.attachment_refused(kind, chat, message_id, size, "refused", text.as_str());
         }
-        self.attachment_row(kind, chat, message_id, size, "returned")?;
+        self.attachment_row(kind, chat, message_id, size, outcome)?;
         Ok(Opened {
-            content,
+            content: (prepared.content, speech),
             name: Some(file.name.clone()).filter(|n| !n.trim().is_empty()),
             sender_name: m.sender_name.clone(),
             sender_mri: m.sender_mri.clone(),
             sent_ms: m.compose_ms,
+        })
+    }
+
+    /// The text of a video's `sound`: the transcript stored under [`sound_key`] of its `url`, else
+    /// (when `transcribe`) the engine of Settings now, else [`Speech::NotTranscribed`]. The permit
+    /// is checked before and after each step; `Err` is the refusal when it no longer holds.
+    async fn speech(
+        &self,
+        p: &Permit,
+        url: &str,
+        sound: Vec<u8>,
+        transcribe: bool,
+    ) -> Result<Speech, String> {
+        let key = sound_key(url);
+        self.ensure(p)?;
+        let stored = self.backend.voice_transcript(&key).await;
+        self.ensure(p)?;
+        match stored {
+            Ok(Some(t)) => {
+                return Ok(Speech::Text {
+                    transcript: t,
+                    made_now: false,
+                });
+            }
+            Ok(None) if !transcribe => return Ok(Speech::NotTranscribed),
+            Ok(None) => {}
+            Err(e) => return Ok(Speech::Failed(e.text().to_string())),
+        }
+        let job = self.backend.transcribe_sound(&key, sound).await;
+        self.ensure(p)?;
+        Ok(match job {
+            Ok(Transcription::Done(t)) => Speech::Text {
+                transcript: t,
+                made_now: true,
+            },
+            Ok(Transcription::NotReady(n)) => Speech::Failed(sound_not_ready(n)),
+            Ok(Transcription::Failed(text)) if text == transcribe::CLIP_TOO_LONG => {
+                Speech::Failed(SOUND_TOO_LONG.to_string())
+            }
+            Ok(Transcription::Failed(text)) => Speech::Failed(text.to_string()),
+            Err(e) => Speech::Failed(e.text().to_string()),
         })
     }
 

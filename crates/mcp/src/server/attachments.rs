@@ -26,7 +26,7 @@ const JPEG_QUALITY: u8 = 85;
 const JPEG_FALLBACK_QUALITY: u8 = 70;
 
 /// A picture ready for an MCP image block.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct PreparedImage {
     pub bytes: Vec<u8>,
     /// `image/png` or `image/jpeg`.
@@ -102,6 +102,29 @@ pub fn prepare_image(raw: &[u8]) -> Result<PreparedImage, AttachmentFailure> {
         ImageError::Limits(_) => AttachmentFailure::TooLarge,
         _ => AttachmentFailure::Unreadable,
     })?;
+    let first = if format == ImageFormat::Jpeg {
+        ImageFormat::Jpeg
+    } else {
+        ImageFormat::Png
+    };
+    finish(img, first)
+}
+
+/// A picture from raw RGB pixels, `width` x `height` (a frame of a video): scaled down to
+/// [`MAX_SIDE`] and encoded as JPEG, never larger than [`MAX_OUTPUT_BYTES`]. Pixels that do not
+/// fill that size are [`AttachmentFailure::Unreadable`].
+pub fn prepare_rgb(
+    width: u32,
+    height: u32,
+    rgb: Vec<u8>,
+) -> Result<PreparedImage, AttachmentFailure> {
+    let img = image::RgbImage::from_raw(width, height, rgb).ok_or(AttachmentFailure::Unreadable)?;
+    finish(DynamicImage::ImageRgb8(img), ImageFormat::Jpeg)
+}
+
+/// Scales a decoded picture down to [`MAX_SIDE`] and encodes it, `first` (PNG or JPEG) first,
+/// then JPEG when that is over [`MAX_OUTPUT_BYTES`].
+fn finish(img: DynamicImage, first: ImageFormat) -> Result<PreparedImage, AttachmentFailure> {
     let (width, height) = (img.width(), img.height());
     if width == 0 || height == 0 {
         return Err(AttachmentFailure::Unreadable);
@@ -110,11 +133,6 @@ pub fn prepare_image(raw: &[u8]) -> Result<PreparedImage, AttachmentFailure> {
         img.resize(MAX_SIDE, MAX_SIDE, FilterType::Triangle)
     } else {
         img
-    };
-    let first = if format == ImageFormat::Jpeg {
-        ImageFormat::Jpeg
-    } else {
-        ImageFormat::Png
     };
     let mut attempts = vec![
         (first, JPEG_QUALITY),

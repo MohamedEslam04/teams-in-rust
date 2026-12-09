@@ -336,6 +336,11 @@ pub struct Fake {
     pub page: Mutex<Option<Vec<Message>>>,
     /// When set, every page of messages fails with this.
     pub messages_error: Mutex<Option<ServiceError>>,
+    /// The bytes of every `.mp4` or `.mov` file on SharePoint (one whose name holds `huge` is over
+    /// the cap); none: Teams does not have it.
+    pub video: Mutex<Option<Vec<u8>>>,
+    /// A transcript is stored for every video's sound.
+    pub sound_stored: std::sync::atomic::AtomicBool,
 }
 
 impl Fake {
@@ -776,6 +781,15 @@ impl Backend for Fake {
             Ok(NOTES_TEXT.as_bytes().to_vec())
         } else if url.contains(SHOT_OK) && !as_pdf {
             Ok(png(SHOT_SIZE.0, SHOT_SIZE.1))
+        } else if url.contains("huge") {
+            // What the backend answers for a file over the cap, known before any download.
+            Err(ServiceError::TooLarge)
+        } else if (url.ends_with(".mp4") || url.ends_with(".mov")) && !as_pdf {
+            self.video
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or(ServiceError::NotFound)
         } else {
             Err(ServiceError::NotFound)
         }
@@ -807,6 +821,11 @@ impl Backend for Fake {
         Ok(match object_id {
             VOICE_WHISPER => Some(stored(object_id, Status::Done)),
             VOICE_SILENT => Some(stored(object_id, Status::NoSpeech)),
+            id if id.starts_with("video-")
+                && self.sound_stored.load(std::sync::atomic::Ordering::SeqCst) =>
+            {
+                Some(stored(object_id, Status::Done))
+            }
             _ => None,
         })
     }
@@ -840,6 +859,21 @@ impl Backend for Fake {
             .unwrap()
             .take()
             .unwrap_or_else(|| Transcription::Done(stored(object_id, Status::Done))))
+    }
+
+    /// The engine of Settings on a video's sound, faked like `transcribe_voice`.
+    async fn transcribe_sound(&self, key: &str, sound: Vec<u8>) -> BResult<Transcription> {
+        self.note(format!("transcribe_sound {key} bytes={}", sound.len()));
+        let hook = self.during_transcribe.lock().unwrap().take();
+        if let Some(h) = hook {
+            h();
+        }
+        Ok(self
+            .transcription
+            .lock()
+            .unwrap()
+            .take()
+            .unwrap_or_else(|| Transcription::Done(stored(key, Status::Done))))
     }
 }
 

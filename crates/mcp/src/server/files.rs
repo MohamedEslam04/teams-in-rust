@@ -1,10 +1,13 @@
 //! What `read_attachment` hands to the AI for a file of a message, from the bytes the gateway
 //! fetched: a picture file as a picture, a PDF (or a document Graph converts to PDF) as pictures
-//! of its pages, a spreadsheet or CSV as text rows, a text or code file as its text. Pure: no
-//! network, no policy. The readers are the desktop app's file viewer's (`preview`).
+//! of its pages, a spreadsheet or CSV as text rows, a text or code file as its text, a video as
+//! pictures of its moments and its sound ([`video`]). Pure: no network, no policy. The readers are
+//! the desktop app's file viewer's (`preview`).
+
+pub mod video;
 
 use super::attachments::{PreparedImage, prepare_image};
-use crate::gateway::{FileFailure, FileWay};
+use crate::gateway::{FileFailure, FileWay, Prepared};
 use teams_proto::model::FileRef;
 
 /// The most pages of a PDF or document one call returns, from the page asked for.
@@ -28,6 +31,8 @@ pub enum FileContent {
     },
     /// Text; `cut` when the file had more than [`MAX_TEXT`] characters or a sheet was cut.
     Text { text: String, cut: bool },
+    /// A video: its facts and the pictures of some of its moments.
+    Video(video::Video),
 }
 
 /// What a file is, from its type (or the extension of its name), before anything is read.
@@ -40,6 +45,8 @@ enum Sort {
     Sheet,
     Csv,
     Text,
+    /// An MP4 or MOV video.
+    Video,
     /// Nothing known: read, then told apart by its first bytes.
     Unknown,
 }
@@ -132,10 +139,14 @@ const TEXTS: &[&str] = &[
     "tex",
     "blade",
 ];
+/// Videos in an MP4 or QuickTime file: read ([`video`]).
+const VIDEOS: &[&str] = &["mp4", "m4v", "mov", "qt", "3gp", "3g2"];
 /// Kinds of files nothing here can read: refused before any download, with a reason.
-const AUDIO_VIDEO: &[&str] = &[
-    "mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac", "wma", "amr", "mp4", "m4v", "mov",
-    "avi", "mkv", "webm", "wmv", "3gp",
+const AUDIO: &[&str] = &[
+    "mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac", "wma", "amr",
+];
+const OTHER_VIDEOS: &[&str] = &[
+    "avi", "mkv", "webm", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts", "ogv",
 ];
 const ARCHIVES: &[&str] = &["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst"];
 const PROGRAMS: &[&str] = &[
@@ -163,6 +174,8 @@ fn sort_of(ext: &str) -> Sort {
     let fake_name = format!("f.{ext}");
     if PICTURES.contains(&ext) {
         Sort::Picture
+    } else if VIDEOS.contains(&ext) {
+        Sort::Video
     } else if ext == "pdf" {
         Sort::Pdf
     } else if preview::is_csv(&fake_name) {
@@ -183,9 +196,14 @@ fn sort_of(ext: &str) -> Sort {
 pub fn way(f: &FileRef) -> Result<FileWay, String> {
     let ext = extension(f);
     let e = ext.as_str();
-    if AUDIO_VIDEO.contains(&e) {
+    if AUDIO.contains(&e) {
         return Err(format!(
-            "IronTeams cannot give an audio or video file (.{e}) to AI. A Teams voice message opens with kind voice."
+            "IronTeams cannot give an audio file (.{e}) to AI. A Teams voice message opens with kind voice."
+        ));
+    }
+    if OTHER_VIDEOS.contains(&e) {
+        return Err(format!(
+            "IronTeams opens MP4 and MOV videos only, so it cannot open this .{e} video. The user can open it in Teams."
         ));
     }
     if ARCHIVES.contains(&e) {
@@ -205,25 +223,52 @@ pub fn way(f: &FileRef) -> Result<FileWay, String> {
     }
     Ok(match sort_of(e) {
         Sort::Document => FileWay::Pdf,
+        Sort::Video => FileWay::Video,
         _ => FileWay::Bytes,
     })
 }
 
-/// The content of file `f` from its `bytes` (as [`way`] had them read), its pages from `page`
-/// (from 1) for a PDF or document.
-pub fn read(f: &FileRef, bytes: Vec<u8>, page: u32) -> Result<FileContent, FileFailure> {
-    let ext = extension(f);
-    let sort = match sort_of(&ext) {
+/// What file `f` is, from its name and its `bytes`.
+fn sort_for(ext: &str, bytes: &[u8]) -> Sort {
+    match sort_of(ext) {
         // The bytes are the PDF Graph converted it to.
         Sort::Document => Sort::Pdf,
-        Sort::Unknown => sniff(&bytes),
+        Sort::Unknown => sniff(bytes),
         // A misnamed file: what its bytes are wins for pictures and PDFs.
-        s => match sniff(&bytes) {
+        s => match sniff(bytes) {
             sniffed @ (Sort::Picture | Sort::Pdf) => sniffed,
             _ => s,
         },
-    };
-    match sort {
+    }
+}
+
+/// [`read`], and for a video also its sound when `sound` (for the transcript; the pictures of
+/// later pages come without it).
+pub fn open(
+    f: &FileRef,
+    bytes: Vec<u8>,
+    page: u32,
+    sound: bool,
+) -> Result<Prepared<FileContent>, FileFailure> {
+    if sort_for(&extension(f), &bytes) == Sort::Video {
+        let (v, sound) = video::read(&bytes, page, sound)?;
+        return Ok(Prepared {
+            content: FileContent::Video(v),
+            sound,
+        });
+    }
+    read(f, bytes, page).map(|content| Prepared {
+        content,
+        sound: None,
+    })
+}
+
+/// The content of file `f` from its `bytes` (as [`way`] had them read), its pages from `page`
+/// (from 1) for a PDF or document, its moments from `page` for a video.
+pub fn read(f: &FileRef, bytes: Vec<u8>, page: u32) -> Result<FileContent, FileFailure> {
+    let ext = extension(f);
+    match sort_for(&ext, &bytes) {
+        Sort::Video => video::read(&bytes, page, false).map(|(v, _)| FileContent::Video(v)),
         Sort::Picture => prepare_image(&bytes)
             .map(FileContent::Image)
             .map_err(|e| failure(e.outcome(), e.text())),
@@ -270,7 +315,7 @@ pub fn read(f: &FileRef, bytes: Vec<u8>, page: u32) -> Result<FileContent, FileF
     }
 }
 
-/// What a file is from its first bytes: a picture, a PDF, text, or unknown.
+/// What a file is from its first bytes: a picture, a PDF, a video, text, or unknown.
 fn sniff(bytes: &[u8]) -> Sort {
     let starts = |magic: &[u8]| bytes.starts_with(magic);
     if starts(b"\x89PNG")
@@ -283,6 +328,14 @@ fn sniff(bytes: &[u8]) -> Sort {
         Sort::Picture
     } else if starts(b"%PDF") {
         Sort::Pdf
+    } else if matches!(bytes.get(4..8), Some(b"ftyp"))
+        // HEIF and AVIF pictures are `ftyp` files too.
+        && !matches!(
+            bytes.get(8..12),
+            Some(b"heic" | b"heix" | b"mif1" | b"msf1" | b"avif" | b"avis")
+        )
+    {
+        Sort::Video
     } else if !bytes.is_empty() && !looks_binary(bytes) {
         Sort::Text
     } else {
@@ -385,6 +438,9 @@ fn preview_failure(e: preview::Error) -> FileFailure {
 }
 
 #[cfg(test)]
+mod tool_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -422,8 +478,15 @@ mod tests {
             Ok(FileWay::Bytes),
             "sniffed after"
         );
+        for name in ["call.mp4", "clip.MOV", "screen.m4v", "phone.3gp"] {
+            assert_eq!(way(&file(name, "")), Ok(FileWay::Video), "{name}");
+        }
+        assert_eq!(way(&file("call", "mp4")), Ok(FileWay::Video));
         for (name, word) in [
-            ("call.mp4", "audio or video"),
+            ("song.mp3", "audio file (.mp3)"),
+            ("note.m4a", "audio file (.m4a)"),
+            ("talk.webm", "MP4 and MOV videos only"),
+            ("old.avi", "cannot open this .avi video"),
             ("logs.zip", "archives"),
             ("setup.exe", "programs"),
             ("photo.HEIC", "cannot read .heic"),

@@ -1084,6 +1084,38 @@ fn the_attachment_texts_are_pinned_and_name_nothing() {
     assert_eq!(AttachmentFailure::Unreadable.text(), ATTACHMENT_UNREADABLE);
 }
 
+#[test]
+fn the_video_texts_are_pinned_and_a_sound_key_names_nothing() {
+    assert_eq!(
+        VIDEO_TOO_LARGE,
+        "This video is larger than 100 MB, the most IronTeams downloads for AI. The user can open it in Teams."
+    );
+    assert_eq!(
+        ATTACHMENT_TOO_SLOW,
+        "Opening this file took too long, so IronTeams stopped."
+    );
+    assert_eq!(
+        SOUND_TOO_LONG,
+        "The video is too long to transcribe (over 40 minutes)."
+    );
+    assert_eq!(
+        sound_not_ready(transcribe::NotReady::Whisper),
+        "Speech to text is not set up in IronTeams, so this video's sound cannot be transcribed. Ask the user to set up Whisper (Download in Settings › Speech to text) in IronTeams."
+    );
+    let url = "https://contoso.sharepoint.com/sites/x/clip.mp4";
+    let key = sound_key(url);
+    assert_eq!(key.len(), "video-".len() + 32);
+    assert!(
+        key.starts_with("video-") && !key.contains("contoso"),
+        "{key}"
+    );
+    assert_eq!(key, sound_key(url));
+    assert_ne!(
+        key,
+        sound_key("https://contoso.sharepoint.com/sites/x/other.mp4")
+    );
+}
+
 // --- attachments ---
 
 /// `id` allowed at `Read` with its attachments switch on, and the fake's message with attachments.
@@ -1284,7 +1316,13 @@ async fn a_read_permit_does_not_open_attachments() {
             ATTACHMENT_MESSAGE,
             1,
             |_| Ok(FileWay::Bytes),
-            |_, b| Ok(b.len()),
+            false,
+            |_, b| {
+                Ok(Prepared {
+                    content: b.len(),
+                    sound: None,
+                })
+            },
         )
         .await;
     assert_eq!(out.unwrap_err(), REFUSAL);
