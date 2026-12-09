@@ -27,6 +27,8 @@ pub enum Action {
         subject: Option<String>,
         client_message_id: String,
         files: Vec<super::uploads::Upload>,
+        /// The people (or channel) the message @mentions: its HTML holds one span for each.
+        mentions: Vec<teams_proto::mentions::Mention>,
     },
     /// A reaction; in a channel `chat_id` is the channel for a post and the thread for a reply.
     Reaction {
@@ -279,6 +281,7 @@ mod tests {
             subject: None,
             client_message_id: "1".into(),
             files: Vec::new(),
+            mentions: Vec::new(),
         };
         assert_eq!(
             msg.resource(),
@@ -292,6 +295,7 @@ mod tests {
             subject: None,
             client_message_id: "1".into(),
             files: Vec::new(),
+            mentions: Vec::new(),
         };
         assert_eq!(
             in_channel.resource(),
@@ -338,6 +342,7 @@ mod tests {
             subject: None,
             client_message_id: "1".into(),
             files: Vec::new(),
+            mentions: Vec::new(),
         };
         assert_eq!(reply.kind(), "reply");
         let in_channel = |chat_id: &str| Action::Message {
@@ -347,6 +352,7 @@ mod tests {
             subject: Some("Release".into()),
             client_message_id: "1".into(),
             files: Vec::new(),
+            mentions: Vec::new(),
         };
         assert_eq!(in_channel("19:c@thread.tacv2").kind(), "post");
         let thread = in_channel("19:c@thread.tacv2;messageid=17");
