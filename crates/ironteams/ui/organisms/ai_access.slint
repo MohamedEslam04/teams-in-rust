@@ -20,6 +20,7 @@ import { Button, ButtonVariant } from "../atoms/button.slint";
 import { Switch, SwitchTrack, SwitchVariant } from "../atoms/check.slint";
 import { ListView } from "std-widgets.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { MediaStore } from "media.slint";
 
 export struct AiAccessRow {
     id: string,
@@ -58,6 +59,24 @@ export global AiAccessStore {
     // The text of the copy-only connect dialog, and the label of the account it connects.
     in property <string> connect-text;
     in property <string> account-label;
+    // Is an AI app set up on this computer: "none", "set-up" (an AI app's configuration names
+    // the server) or "used" (an AI app has used it); the apps in words ("Claude Code"), and how
+    // long ago it was last used ("5 minutes ago", "" when never).
+    // "" until the backend first looked (nothing is claimed then).
+    in property <string> app-state;
+    in property <string> app-names;
+    in property <string> app-used;
+    // Claude Code was found, so "Set up Claude Code" can run (`connect-setup`); Claude Desktop
+    // was found, so "Set up the Claude app" can write its settings (`connect-setup-desktop`).
+    in property <bool> can-setup;
+    in property <bool> can-setup-desktop;
+    // The prompt that lets Claude Code set the server up itself.
+    in property <string> setup-prompt;
+    // "Set up Claude Code" is running; the answer of the last one ("" when none) and whether it
+    // worked.
+    in property <bool> setup-busy;
+    in property <bool> setup-ok;
+    in property <string> setup-result;
     // The Team menu's "Let AI read all channels…" (`team-channels`) waiting for its answer: the
     // team's name and the names and number of its channels that are Blocked now, which the
     // confirmation sets to "Can read". Empty and 0 when nothing waits.
@@ -86,13 +105,26 @@ export global AiAccessStore {
     //   "block"            arg = conversation id (the overview's one-click Block)
     //   "block-all"        arg = ""
     //   "overview"         arg = "": refresh the overview's data
-    //   "connect"          arg = "": refresh the connect dialog's data
+    //   "connect"          arg = "": refresh the connect dialog's data (and look at the AI apps)
+    //   "connect-setup"    arg = "": add the server to Claude Code and the ask rule for sends
+    //   "connect-setup-desktop" arg = "": add the server to Claude Desktop's settings file
     //   "explainer-confirm" / "explainer-cancel"  arg = "": answer the first-time explainer
     //   "team-channels"    arg = team id: ask to let the AI read the team's channels that are
     //                      Blocked now (Rust fills `bulk-*` and opens `bulk-open`)
     //   "team-channels-confirm" / "team-channels-cancel"  arg = "": answer that confirmation
     //   "team-channels-undo"  arg = "": put back the channels the last bulk change set
     callback command(string, string);
+}
+
+// Whether an AI app is set up, in one sentence, from the store.
+export global AiAppWords {
+    public pure function status() -> string {
+        return AiAccessStore.app-state == "used"
+            ? (AiAccessStore.app-names != "" ? @tr("{} is connected. Last used {}.", AiAccessStore.app-names, AiAccessStore.app-used) : @tr("An AI app is connected. Last used {}.", AiAccessStore.app-used))
+            : AiAccessStore.app-state == "set-up"
+            ? @tr("Set up in {}. Not used yet: start a new session of it.", AiAccessStore.app-names)
+            : @tr("No AI app is set up on this computer yet.");
+    }
 }
 
 // The words for a level and for a pause, in one place. The bare word "Off" is left out on purpose
@@ -131,6 +163,8 @@ export component AiAccessChip inherits Rectangle {
     in property <string> level: "blocked";
     // "Paused by master switch", "Paused for this account" or "".
     in property <string> paused-text;
+    // A second line when nothing pauses it, such as "No AI app set up" (or "").
+    in property <string> app-note;
     callback clicked();
     property <string> words: @tr("AI: {}", AiAccessWords.level(root.level));
     property <bool> paused: root.paused-text != "";
@@ -141,7 +175,7 @@ export component AiAccessChip inherits Rectangle {
     border-color: Theme.border;
     background: chip-touch.has-hover ? Theme.surface-hover : transparent;
     accessible-role: button;
-    accessible-label: root.paused ? root.words + ". " + root.paused-text : root.words;
+    accessible-label: root.paused ? root.words + ". " + root.paused-text : root.app-note != "" ? root.words + ". " + root.app-note : root.words;
     accessible-action-default => { root.clicked(); }
     chip-lay := VerticalLayout {
         padding-left: 12px;
@@ -157,6 +191,12 @@ export component AiAccessChip inherits Rectangle {
         if root.paused: Text {
             text: root.paused-text;
             color: Theme.fg-subtle;
+            font-size: 10px * Theme.font-scale;
+            accessible-role: none;
+        }
+        if !root.paused && root.app-note != "": Text {
+            text: root.app-note;
+            color: Theme.warning;
             font-size: 10px * Theme.font-scale;
             accessible-role: none;
         }
@@ -281,6 +321,16 @@ export component AiAccessMenu inherits Rectangle {
                     root.done();
                 }
             }
+            // Whether an AI app is set up, and the way to set one up, always one click away.
+            MenuItem { variant: MenuItemVariant.parity;
+                label: AiAccessStore.app-state == "none" ? @tr("Set up an AI app…") : @tr("AI app setup…");
+                note: AiAppWords.status();
+                clicked => {
+                    AiAccessStore.connect-open = true;
+                    AiAccessStore.command("connect", "");
+                    root.done();
+                }
+            }
         }
     }
 }
@@ -295,6 +345,8 @@ export component AiAccessControl inherits Rectangle {
     in property <bool> channel: false;
     // The attachments switch's state; the main window's popover offers it above Blocked.
     in property <bool> attachments: false;
+    // The chip's second line when nothing pauses it (the main window: no AI app set up).
+    in property <string> app-note;
     callback picked(string);
     callback attachments-toggled(bool);
     property <length> popup-width: 420px;
@@ -303,6 +355,7 @@ export component AiAccessControl inherits Rectangle {
     chip := AiAccessChip {
         level: root.level;
         paused-text: root.paused-text;
+        app-note: root.app-note;
         clicked => { ai-popup.show(); }
     }
     ai-popup := PopupWindow {
@@ -335,6 +388,8 @@ export component AiAccessHeaderChip inherits Rectangle {
     ctl := AiAccessControl {
         level: AiAccessStore.target-level;
         paused-text: AiAccessWords.paused(AiAccessStore.master-paused, AiAccessStore.account-paused);
+        // Shared with the AI, but no AI app can read it yet: say so where the user looks.
+        app-note: AiAccessStore.target-level != "blocked" && AiAccessStore.app-state == "none" ? @tr("No AI app set up") : "";
         full: true;
         channel: root.channel;
         attachments: AiAccessStore.target-attachments;
@@ -546,7 +601,7 @@ export component AiOverviewCard inherits Rectangle {
 // backend learns which one was pressed.
 export component AiExplainerCard inherits Rectangle {
     width: 440px;
-    height: 330px;
+    height: AiAccessStore.app-state == "none" ? 380px : 330px;
     border-radius: 8px;
     background: Theme.surface;
     border-width: 1px;
@@ -563,6 +618,7 @@ export component AiExplainerCard inherits Rectangle {
         Text { text: @tr("A work account's policy may forbid this."); color: Theme.fg; font-size: 13px * Theme.font-scale; wrap: word-wrap; accessible-role: text; }
         Text { text: @tr("Content that is sent cannot be recalled."); color: Theme.fg; font-size: 13px * Theme.font-scale; wrap: word-wrap; accessible-role: text; }
         Text { text: @tr("Turning access off stops new reads. It does not remove what the AI app already read."); color: Theme.fg; font-size: 13px * Theme.font-scale; wrap: word-wrap; vertical-stretch: 1; accessible-role: text; }
+        if AiAccessStore.app-state == "none": Text { text: @tr("No AI app is set up on this computer yet. After Continue, IronTeams shows how to set one up."); color: Theme.warning; font-size: 13px * Theme.font-scale; wrap: word-wrap; accessible-role: text; }
         HorizontalLayout {
             height: 32px;
             spacing: 8px;
@@ -582,6 +638,11 @@ export component AiExplainerCard inherits Rectangle {
                 clicked => {
                     AiAccessStore.explainer-open = false;
                     AiAccessStore.command("explainer-confirm", "");
+                    // Nothing can read it yet: the setup comes next, so it is not missed.
+                    if AiAccessStore.app-state == "none" {
+                        AiAccessStore.connect-open = true;
+                        AiAccessStore.command("connect", "");
+                    }
                 }
             }
         }
@@ -657,10 +718,24 @@ export component AiBulkCard inherits Rectangle {
     }
 }
 
-// The connect dialog: the commands and rules to copy into the AI app. It changes no file.
+// The connect dialog, for people who never used a terminal: whether an AI app is set up, then
+// numbered steps for the Claude app (Claude Desktop) with a button that writes its settings file,
+// then Claude Code for terminal users (a button that runs `claude mcp add` and adds the ask rule
+// for sends, or a prompt Claude runs itself), and the raw commands behind "Show the commands".
+// Each button changes only the server's own entry and that rule.
+component StepText inherits Text {
+    color: Theme.fg;
+    font-size: 13px * Theme.font-scale;
+    wrap: word-wrap;
+    accessible-role: text;
+}
+
 export component AiConnectCard inherits Rectangle {
+    // The prompt was copied (shows "Prompt copied" until the dialog closes).
+    property <bool> prompt-copied;
+    property <bool> show-commands;
     width: 600px;
-    height: 400px;
+    height: 600px;
     border-radius: 8px;
     background: Theme.surface;
     border-width: 1px;
@@ -671,53 +746,142 @@ export component AiConnectCard inherits Rectangle {
     accessible-label: @tr("Connect an AI app");
     VerticalLayout {
         padding: 16px;
-        spacing: 8px;
+        spacing: 10px;
         Text { text: @tr("Connect an AI app"); color: Theme.fg; font-size: 17px * Theme.font-scale; font-weight: 700; accessible-role: text; }
-        Text {
-            text: AiAccessStore.account-label != "" ? @tr("For the account {}. IronTeams does not change any file: copy these into your AI app yourself.", AiAccessStore.account-label) : @tr("IronTeams does not change any file: copy these into your AI app yourself.");
-            color: Theme.fg-muted;
+        // Where things stand, first: set up or not, and when it was last used.
+        Rectangle {
+            height: status-text.preferred-height + 16px;
+            border-radius: 6px;
+            background: AiAccessStore.app-state == "none" ? Theme.warning-soft : Theme.success-soft;
+            accessible-role: text;
+            accessible-label: AiAppWords.status();
+            status-text := Text {
+                x: 10px;
+                width: parent.width - 20px;
+                text: AiAppWords.status();
+                color: Theme.fg;
+                font-size: 13px * Theme.font-scale;
+                wrap: word-wrap;
+                accessible-role: none;
+            }
+        }
+        if AiAccessStore.setup-result != "": Text {
+            text: AiAccessStore.setup-result;
+            color: AiAccessStore.setup-ok ? Theme.success : Theme.danger-text;
             font-size: 13px * Theme.font-scale;
+            font-weight: 600;
             wrap: word-wrap;
             accessible-role: text;
         }
         Rectangle {
             vertical-stretch: 1;
-            border-radius: 4px;
-            background: Theme.panel;
-            border-width: 1px;
-            border-color: Theme.border;
             clip: true;
-            Flickable {
-                content-height: connect-input.preferred-height + 16px;
-                connect-input := TextInput {
-                    x: 8px;
-                    y: 8px;
-                    width: parent.width - 16px;
-                    text: AiAccessStore.connect-text;
-                    read-only: true;
-                    wrap: word-wrap;
-                    color: Theme.fg;
-                    font-size: 12px * Theme.font-scale;
-                    font-family: Theme.font-code;
-                    accessible-role: text-input;
-                    accessible-label: @tr("Connect commands");
-                    accessible-value: self.text;
+            steps-scroll := Flickable {
+                width: parent.width;
+                height: parent.height;
+                viewport-height: steps.preferred-height;
+                steps := VerticalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: steps-scroll.width;
+                    spacing: 8px;
+                    // The Claude app: no terminal at all.
+                    Text { text: @tr("With the Claude app (easiest, no terminal)"); color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 700; wrap: word-wrap; accessible-role: text; }
+                    StepText { text: @tr("1. Install the Claude app from claude.ai/download and sign in. Skip this if you already have it."); }
+                    StepText { text: @tr("2. Press the button below. IronTeams adds itself to the Claude app's settings."); }
+                    HorizontalLayout {
+                        height: 36px;
+                        alignment: start;
+                        Button {
+                            variant: ButtonVariant.dialog;
+                            primary: true;
+                            label: AiAccessStore.setup-busy ? @tr("Setting up…") : @tr("Set up the Claude app");
+                            enabled: AiAccessStore.can-setup-desktop && !AiAccessStore.setup-busy;
+                            tip: AiAccessStore.can-setup-desktop ? @tr("Adds IronTeams to the Claude app. Nothing else in it changes.") : @tr("The Claude app was not found. Install it and open it once first.");
+                            clicked => { AiAccessStore.command("connect-setup-desktop", ""); }
+                        }
+                    }
+                    if !AiAccessStore.can-setup-desktop: StepText {
+                        text: @tr("The Claude app was not found on this computer. Install it, open it once, then close this window and open it again.");
+                        color: Theme.fg-muted;
+                    }
+                    StepText { text: @tr("3. Quit the Claude app completely and open it again. On Windows, right-click the Claude icon next to the clock and choose Quit; closing the window is not enough."); }
+                    StepText { text: @tr("4. In a new chat, ask Claude something like \"What did I miss in Teams today?\". The first time, Claude asks before it uses IronTeams: choose Allow."); }
+                    StepText { text: @tr("5. The AI only sees the chats you allow here: open a chat, press the AI button at its top, and choose Can read."); }
+                    Rectangle { height: 1px; background: Theme.border; }
+                    // Claude Code: for terminal users.
+                    Text { text: @tr("With Claude Code (for people who use a terminal)"); color: Theme.fg; font-size: 15px * Theme.font-scale; font-weight: 700; wrap: word-wrap; accessible-role: text; }
+                    StepText { text: @tr("Press Set up Claude Code, or copy the prompt and paste it into Claude Code: Claude then does the setup and checks it. Start a new Claude Code session afterwards."); }
+                    HorizontalLayout {
+                        height: 36px;
+                        spacing: 8px;
+                        alignment: start;
+                        Button {
+                            variant: ButtonVariant.dialog;
+                            label: AiAccessStore.setup-busy ? @tr("Setting up…") : @tr("Set up Claude Code");
+                            enabled: AiAccessStore.can-setup && !AiAccessStore.setup-busy;
+                            tip: AiAccessStore.can-setup ? @tr("Adds IronTeams to Claude Code for every project, and makes it ask you before any message is sent.") : @tr("Claude Code was not found on this computer. Use the prompt or the commands below.");
+                            clicked => { AiAccessStore.command("connect-setup", ""); }
+                        }
+                        Button {
+                            variant: ButtonVariant.dialog;
+                            label: root.prompt-copied ? @tr("Prompt copied") : @tr("Copy a prompt for Claude");
+                            tip: @tr("Paste it into Claude Code: it sets everything up and checks it.");
+                            clicked => {
+                                MediaStore.command("text-copy", AiAccessStore.setup-prompt);
+                                root.prompt-copied = true;
+                            }
+                        }
+                    }
+                    if root.prompt-copied: StepText {
+                        text: @tr("Paste the prompt into Claude Code and send it. Claude runs the setup and tells you when it is done.");
+                        color: Theme.fg-muted;
+                    }
+                    if root.show-commands: Text {
+                        text: AiAccessStore.account-label != "" ? @tr("The commands, for the account {}:", AiAccessStore.account-label) : @tr("The commands:");
+                        color: Theme.fg-muted;
+                        font-size: 13px * Theme.font-scale;
+                        wrap: word-wrap;
+                        accessible-role: text;
+                    }
+                    if root.show-commands: Rectangle {
+                        height: connect-input.preferred-height + 16px;
+                        border-radius: 4px;
+                        background: Theme.panel;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        connect-input := TextInput {
+                            x: 8px;
+                            y: 8px;
+                            width: parent.width - 16px;
+                            text: AiAccessStore.connect-text;
+                            read-only: true;
+                            wrap: word-wrap;
+                            color: Theme.fg;
+                            font-size: 12px * Theme.font-scale;
+                            font-family: Theme.font-code;
+                            accessible-role: text-input;
+                            accessible-label: @tr("Connect commands");
+                            accessible-value: self.text;
+                        }
+                    }
                 }
             }
         }
         HorizontalLayout {
             height: 32px;
             spacing: 8px;
-            alignment: end;
-            // Select all and copy, as an input's own Ctrl+A and Ctrl+C would.
             Button {
                 variant: ButtonVariant.dialog;
-                label: @tr("Copy");
-                clicked => {
-                    connect-input.select-all();
-                    connect-input.copy();
-                }
+                label: root.show-commands ? @tr("Hide the commands") : @tr("Show the commands");
+                clicked => { root.show-commands = !root.show-commands; }
             }
+            if root.show-commands: Button {
+                variant: ButtonVariant.dialog;
+                label: @tr("Copy commands");
+                clicked => { MediaStore.command("text-copy", AiAccessStore.connect-text); }
+            }
+            Rectangle { horizontal-stretch: 1; }
             Button { variant: ButtonVariant.dialog; label: @tr("Close"); primary: true; clicked => { AiAccessStore.connect-open = false; } }
         }
     }

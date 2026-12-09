@@ -110,10 +110,12 @@ pub fn setup_text(exe: &str, label: &str, data_dir: &str) -> String {
 /// [`setup_text`] for the command chosen by [`command_for_install`]: its warning comes first.
 pub fn setup_text_for(choice: &CommandChoice, label: &str, data_dir: &str) -> String {
     let args = choice.args(label);
-    let command_line = std::iter::once(choice.command.as_str())
-        .chain(args.iter().map(String::as_str))
-        .collect::<Vec<_>>()
-        .join(" ");
+    // Quoted where a word has a space (a Windows user folder such as `C:\Users\Sara Ali`).
+    let command_line = crate::apps::shell_line(
+        &std::iter::once(choice.command.clone())
+            .chain(args.iter().cloned())
+            .collect::<Vec<_>>(),
+    );
     let desktop = serde_json::json!({
         "mcpServers": {
             "ironteams": { "command": choice.command, "args": args }

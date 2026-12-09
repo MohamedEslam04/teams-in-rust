@@ -19,6 +19,7 @@ use teams_proto::delivery::Importance;
 mod account_gate;
 mod actions;
 mod activity;
+mod ai_app_setup;
 pub(crate) mod appstore;
 mod attach;
 mod avatar_placeholder;
@@ -1318,6 +1319,19 @@ impl Engine {
             Cmd::DraftEdited(text) => self.draft_edited(text),
             Cmd::NoteEdited(text) => self.note_edited(text),
             Cmd::ComposeTo(to) => self.set_compose_to(to),
+            // Starts `claude`: off the lane, so the other AI access commands are not held up.
+            Cmd::McpAccess(McpAccessCmd::ConnectSetup) => {
+                tokio::spawn(
+                    self.clone()
+                        .ai_app_setup(ai_app_setup::SetupKind::ClaudeCode),
+                );
+            }
+            Cmd::McpAccess(McpAccessCmd::ConnectSetupDesktop) => {
+                tokio::spawn(
+                    self.clone()
+                        .ai_app_setup(ai_app_setup::SetupKind::ClaudeDesktop),
+                );
+            }
             Cmd::McpAccess(c) => self.mcp_access_cmd(c),
             Cmd::Quit(done) => self.quit(done).await,
             Cmd::InFlight => self.answer_in_flight(),

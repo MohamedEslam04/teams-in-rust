@@ -11,6 +11,7 @@
 //! through the `transcribe` crate).
 
 mod access_log;
+pub mod apps;
 mod connect;
 mod policy;
 mod state;

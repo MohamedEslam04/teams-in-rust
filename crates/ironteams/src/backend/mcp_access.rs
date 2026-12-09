@@ -65,6 +65,10 @@ pub enum McpAccessCmd {
     /// The overview and the connect dialog open: their data is refreshed.
     Overview,
     Connect,
+    /// The connect dialog's "Set up Claude Code" and "Set up Claude Desktop" (run off the lane,
+    /// `ai_app_setup`).
+    ConnectSetup,
+    ConnectSetupDesktop,
     /// The first-time explainer's answer.
     ExplainerConfirm,
     ExplainerCancel,
@@ -126,6 +130,8 @@ impl McpAccessCmd {
             "block-all" => McpAccessCmd::BlockAll,
             "overview" => McpAccessCmd::Overview,
             "connect" => McpAccessCmd::Connect,
+            "connect-setup" => McpAccessCmd::ConnectSetup,
+            "connect-setup-desktop" => McpAccessCmd::ConnectSetupDesktop,
             "explainer-confirm" => McpAccessCmd::ExplainerConfirm,
             "explainer-cancel" => McpAccessCmd::ExplainerCancel,
             "team-channels" => McpAccessCmd::TeamChannels(id()?),
@@ -289,6 +295,11 @@ pub(super) struct State {
     bulk: Option<Bulk>,
     /// The undo of the last bulk change that was written (one level).
     undo: Option<Undo>,
+    /// The AI apps as last looked at (`ai_apps_refresh`); `None` before the first look.
+    apps: Option<super::ai_app_setup::AppStatus>,
+    /// "Set up Claude Code" is running, and the answer of the last one.
+    pub(super) setup_busy: bool,
+    pub(super) setup_result: Option<super::ai_app_setup::SetupResult>,
     /// Tests: the directories to use instead of the user's.
     #[cfg(test)]
     paths: Option<session::Paths>,
@@ -356,7 +367,10 @@ impl Engine {
             McpAccessCmd::AccountPause(paused) => self.mcp_request(Change::AccountPaused(paused)),
             McpAccessCmd::CalendarPeople(on) => self.mcp_request(Change::CalendarPeople(on)),
             McpAccessCmd::BlockAll => self.mcp_request(Change::BlockAll),
-            McpAccessCmd::Overview | McpAccessCmd::Connect => self.push_ai_access(),
+            // Opening them is when the AI apps' files are read again.
+            McpAccessCmd::Overview | McpAccessCmd::Connect => self.ai_apps_refresh(),
+            // Dispatched off the lane (`Engine::handle_inner`); a direct call only shows the view.
+            McpAccessCmd::ConnectSetup | McpAccessCmd::ConnectSetupDesktop => self.push_ai_access(),
             McpAccessCmd::ExplainerConfirm => {
                 if let Err(err) = self.store.lock().unwrap().set_kv(KV_EXPLAINER, "1") {
                     tracing::warn!(%err, "saving the AI access explainer answer failed");
@@ -447,6 +461,20 @@ impl Engine {
             );
             self.ui.info(MIGRATED_NOTICE.into());
         }
+        self.ai_apps_refresh();
+    }
+
+    /// Looks at the AI apps of this computer again, then shows the view.
+    pub(super) fn ai_apps_refresh(&self) {
+        // The UI tests run a real engine: what they show must not depend on the AI apps of the
+        // machine that runs them, so they set the status themselves.
+        if cfg!(test) {
+            self.push_ai_access();
+            return;
+        }
+        let data_dir = self.mcp_view_files().map(|f| f.paths.data_dir.clone());
+        let status = super::ai_app_setup::look(data_dir.as_deref());
+        self.mcp_access.lock().unwrap().apps = Some(status);
         self.push_ai_access();
     }
 
@@ -545,8 +573,8 @@ impl Engine {
     }
 
     /// Builds the whole view and hands it to the UI.
-    fn push_ai_access(&self) {
-        let (target, meeting, bulk, can_undo_bulk) = {
+    pub(super) fn push_ai_access(&self) {
+        let (target, meeting, bulk, can_undo_bulk, apps, setup_busy, setup_result) = {
             let st = self.mcp_access.lock().unwrap();
             let bulk = st.bulk.as_ref().map(|b| {
                 let names: Vec<String> = b.channels.iter().map(|(_, n)| n.clone()).collect();
@@ -557,6 +585,9 @@ impl Engine {
                 st.meeting.clone(),
                 bulk,
                 st.undo.is_some(),
+                st.apps.clone(),
+                st.setup_busy,
+                st.setup_result.clone(),
             )
         };
         let (label, scope) = {
@@ -616,6 +647,20 @@ impl Engine {
             data.bulk_names = names;
         }
         data.can_undo_bulk = can_undo_bulk;
+        // Before the first look the state stays "" (unknown): nothing is said about AI apps.
+        if let Some(apps) = &apps {
+            data.app_state = apps.state().into();
+            data.app_names = apps.names();
+            data.app_used = apps.used_ago(std::time::SystemTime::now());
+            data.can_setup = apps.claude.is_some();
+            data.can_setup_desktop = !apps.desktop.is_empty();
+        }
+        data.setup_prompt = mcp::apps::setup_prompt(&mcp::command_for_this_install(), &label);
+        data.setup_busy = setup_busy;
+        if let Some(r) = setup_result {
+            data.setup_ok = r.ok;
+            data.setup_result = r.text;
+        }
         self.ui.ai_access(data);
     }
 
@@ -869,6 +914,8 @@ mod tests {
         assert_eq!(p("block-all", ""), Some(C::BlockAll));
         assert_eq!(p("overview", ""), Some(C::Overview));
         assert_eq!(p("connect", ""), Some(C::Connect));
+        assert_eq!(p("connect-setup", ""), Some(C::ConnectSetup));
+        assert_eq!(p("connect-setup-desktop", ""), Some(C::ConnectSetupDesktop));
         assert_eq!(p("explainer-confirm", ""), Some(C::ExplainerConfirm));
         assert_eq!(p("explainer-cancel", ""), Some(C::ExplainerCancel));
         assert_eq!(p("team-channels", TEAM), Some(C::TeamChannels(TEAM.into())));
