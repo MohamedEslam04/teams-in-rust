@@ -176,6 +176,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   - a message's right-click menu also has Copy image, Open in Browser, Download and Share for its
     pictures, Open file, Download file, Copy file link and Share file for its files, and Save voice
     message for its voice messages
+  - links (0.2.18) are sent as real links, so they can be clicked in Teams and every other client,
+    and the composer's preview shows the message the way Teams will show it
   - saving a file (0.2.17) asks where to save it, starting in the last folder used; audio can be
     saved as MP3 or WAV and pictures as PNG, JPG or WebP from a small menu before that; a green
     notice then offers Open and Show in folder
@@ -739,7 +741,13 @@ cargo run -p ironteams-cli -- login | chats | teams | read <id> | send <id> <tex
 [`docs/protocol.md`](docs/protocol.md) documents every endpoint and what has been verified.
 [`docs/mcp.md`](docs/mcp.md) explains `ironteams --mcp-serve`, an MCP server that lets Claude Code or Claude
 Desktop read the chats you share with it and draft replies you approve. Every conversation starts blocked.
-It is not in release builds yet (`--features mcp`).
+Since 0.2.18 an AI app is set up from the app itself, with no terminal: Settings › Privacy › AI apps (or
+a chat's AI chip) says whether one is connected and when it was last used, and gives numbered steps
+with a button that sets up the Claude app (Claude Desktop) or Claude Code; a shared chat's chip says
+"No AI app set up" while none is. The AI can open any file of a shared message (screenshots sent as
+files, PDFs, documents, sheets, text) and MP4 or MOV videos, as pictures of evenly spaced moments
+and, on request, a transcript of their sound; and a drafted message can carry files from the computer
+(pictures shown in the message, any other file after it), listed in the preview you approve.
 The same server can follow chats and channels live: `watch_conversation`, `unwatch_conversation` and
 `list_watches` push new messages into a Claude Code session through channels, which needs Claude Code
 started with `claude --dangerously-load-development-channels server:ironteams`. Not yet confirmed live
