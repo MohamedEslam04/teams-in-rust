@@ -419,7 +419,9 @@ export component Composer inherits Rectangle {
                     sel-cursor: composer-input.cursor-position-byte-offset;
                     action(a, s, c) => { root.format(a, s, c); }
                 }
-                if root.format-open && FormatApi.has-format(root.draft): FormatPreview {
+                // Shown whenever the message will look different from the typed text (formatting,
+                // a link), with the toolbar open or not.
+                if FormatApi.has-format(root.draft): FormatPreview {
                     source: root.draft;
                 }
                 Rectangle {

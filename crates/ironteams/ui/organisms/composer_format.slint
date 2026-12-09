@@ -10,6 +10,10 @@ import { Motion } from "../tokens/motion.slint";
 import { ScrollView } from "std-widgets.slint";
 import { MenuItem, MenuItemVariant } from "../atoms/menu.slint";
 import { Fixed } from "../tokens/fixed.slint";
+import { BodyPart } from "../tokens/types.slint";
+import { CodeBlock } from "../molecules/code_block.slint";
+import { MessageTable } from "../molecules/message_table.slint";
+import { MediaStore } from "media.slint";
 
 // The result of an action: the new text and selection (byte offsets). `ok` false: nothing changed.
 export struct FormatEdit { ok: bool, text: string, anchor: int, cursor: int }
@@ -25,7 +29,12 @@ export global FormatApi {
     pure callback shortcut(string, bool, bool, bool) -> string;
     // the Markdown-style source as the message will look
     pure callback preview(string) -> styled-text;
-    // true when the source has formatting (the preview strip only shows then)
+    // the Markdown-style source as the sent message's bubble draws it: text runs, code, tables
+    pure callback preview-parts(string) -> [BodyPart];
+    // the words of the sent message, for a screen reader
+    pure callback preview-plain(string) -> string;
+    // true when the message will look different from the typed text: formatting or a link
+    // (the preview strip only shows then)
     pure callback has-format(string) -> bool;
     // text, cursor -> true inside a ``` code block still open at the cursor's line (Enter adds a line)
     pure callback in-open-fence(string, int) -> bool;
@@ -147,25 +156,62 @@ export component FormatToggle inherits Rectangle {
     }
 }
 
-// The message as it will look, under the toolbar while the source has formatting.
+// The message as people will see it in Teams: the HTML the send builds, drawn the way a message
+// bubble draws it (same size, sides, code boxes and tables). Only real links are links.
 export component FormatPreview inherits Rectangle {
     in property <string> source;
-    height: min(body.preferred-height + 22px, 150px);
+    property <[BodyPart]> parts: FormatApi.preview-parts(root.source);
+    // Taller than this, the preview scrolls (the wheel, a drag) instead of pushing the box away.
+    property <length> max-body: 160px;
+    height: frame.preferred-height;
     background: Theme.panel;
     border-radius: 4px;
     clip: true;
     accessible-role: groupbox;
-    accessible-label: @tr("Formatting preview");
-    body := VerticalLayout {
+    accessible-label: @tr("Message preview");
+    accessible-description: FormatApi.preview-plain(root.source);
+    frame := VerticalLayout {
         padding: 8px;
         padding-top: 4px;
-        spacing: 2px;
-        Text { text: @tr("Preview"); color: Theme.fg-subtle; font-size: 10px * Theme.font-scale; font-weight: 600; }
-        StyledText {
-            text: FormatApi.preview(root.source);
-            default-color: Theme.fg;
-            default-font-size: 13px * Theme.font-scale;
-            link-color: Theme.accent;
+        spacing: 4px;
+        Text {
+            text: @tr("Preview: how people will see it");
+            color: Theme.fg-subtle;
+            font-size: 11px * Theme.font-scale;
+            font-weight: 600;
+            accessible-role: none;
+        }
+        Rectangle {
+            height: min(parts-col.preferred-height, root.max-body);
+            scroller := Flickable {
+                width: parent.width;
+                height: parent.height;
+                viewport-height: parts-col.preferred-height;
+                parts-col := VerticalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: scroller.width;
+                    spacing: 6px;
+                    for p in root.parts: VerticalLayout {
+                        if !p.is-code && !p.is-table: StyledText {
+                            text: p.body;
+                            min-width: 0px;
+                            default-color: Theme.fg;
+                            default-font-size: 14px * Theme.font-scale;
+                            link-color: Theme.accent;
+                            horizontal-alignment: p.rtl ? right : left;
+                        }
+                        if p.is-code: CodeBlock {
+                            code: p.code;
+                            copy(c) => { MediaStore.command("text-copy", c); }
+                        }
+                        if p.is-table: MessageTable {
+                            rows: p.rows;
+                            chars: p.table-chars;
+                        }
+                    }
+                }
+            }
         }
     }
 }
