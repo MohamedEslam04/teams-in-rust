@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.17
+Version:        0.2.18
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Wed Dec 09 2026 IronTeams contributors - 0.2.18-1
+- 0.2.18: links are sent as real links that every Teams client can click, and the composer's preview shows the message as Teams will; an AI app is set up from the app with no terminal (Settings > Privacy > AI apps, or a chat's AI chip), with its status shown; the MCP server opens screenshots sent as files and any other file of a shared message, reads MP4 and MOV videos as pictures and, on request, a transcript of their sound, and a drafted message can carry files from the computer
+
 * Wed Dec 09 2026 IronTeams contributors - 0.2.17-1
 - 0.2.17: short crash reports go to the project automatically (off in Settings > Privacy) and Report a problem can open a GitHub issue; Save asks where to save and in which format (MP3 or WAV for audio, PNG, JPG or WebP for pictures), then offers Open and Show in folder; voice messages can be saved; Windows screen sharing uses the system picker and says why when it cannot start; live group call roster, reaction names, blank lines in messages kept, voice messages retry after a 403, meeting joins no longer wait forever for an answer, fewer repeated log warnings
 
