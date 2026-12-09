@@ -567,7 +567,7 @@ impl Engine {
     }
 
     /// Builds the whole view and hands it to the UI.
-    fn push_ai_access(&self) {
+    pub(super) fn push_ai_access(&self) {
         let (target, meeting, bulk, can_undo_bulk, apps, setup_busy, setup_result) = {
             let st = self.mcp_access.lock().unwrap();
             let bulk = st.bulk.as_ref().map(|b| {

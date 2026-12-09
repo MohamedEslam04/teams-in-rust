@@ -148,6 +148,7 @@ mod tests {
             bulk_names: vec!["General".into(), "Roadmap".into()],
             bulk_count: 2,
             can_undo_bulk: true,
+            ..AiAccessData::default()
         });
         let s = w.global::<AiAccessStore>();
         assert!(s.get_master_paused() && s.get_account_paused() && s.get_calendar_people());
