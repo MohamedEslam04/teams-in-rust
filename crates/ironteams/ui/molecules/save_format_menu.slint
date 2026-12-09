@@ -1,0 +1,38 @@
+// The small "Save as" menu before a file's Save dialog: one row per format, Original first. It
+// is the app screens' popup card (`MenuColumn`) with `kit` rows, like the other option menus.
+// "Original" is translated here; the other labels (MP3, WAV, PNG, JPG, WebP) are format names.
+import { MenuColumn, MenuItem, MenuItemVariant } from "../atoms/menu.slint";
+import { Theme } from "../tokens/theme.slint";
+
+export component SaveFormatMenu inherits MenuColumn {
+    in property <[string]> options;
+    in property <string> file-name;
+    callback picked(string);
+    menu-width: 240px;
+    accessible-role: groupbox;
+    accessible-label: @tr("Save as");
+    Text {
+        text: @tr("Save as");
+        color: root.c.fg;
+        font-size: 14px * Theme.font-scale;
+        font-weight: 700;
+        height: 28px;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+    }
+    Text {
+        text: root.file-name;
+        color: root.c.fg-muted;
+        font-size: 12px * Theme.font-scale;
+        overflow: elide;
+        height: 20px;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+    }
+    for option in root.options: MenuItem {
+        c: root.c;
+        variant: MenuItemVariant.kit;
+        label: option == "Original" ? @tr("Original") : option;
+        clicked => { root.picked(option); }
+    }
+}

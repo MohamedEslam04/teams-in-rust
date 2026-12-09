@@ -1131,6 +1131,13 @@ fn main() -> anyhow::Result<()> {
         });
     }
     {
+        // The "Save as" format menu's answer: the label picked, or "" for a cancel.
+        let tx = tx.clone();
+        window.global::<SaveFormatStore>().on_pick(move |label| {
+            let _ = tx.send(Cmd::Media(backend::MediaCmd::SaveFormat(label.to_string())));
+        });
+    }
+    {
         let tx = tx.clone();
         window.global::<GifStore>().on_command(move |name, arg| {
             if let Some(c) = backend::GifCmd::parse(&name, &arg) {

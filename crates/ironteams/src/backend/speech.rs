@@ -764,7 +764,7 @@ impl Engine {
     }
 
     /// The recording of `key`: the cache or the network (`voice_bytes`); a test's bytes in tests.
-    async fn speech_audio(&self, key: &str, url: &str) -> anyhow::Result<Vec<u8>> {
+    pub(super) async fn speech_audio(&self, key: &str, url: &str) -> anyhow::Result<Vec<u8>> {
         #[cfg(test)]
         {
             let bytes = self.speech.lock().unwrap().test_audio.get(key).cloned();

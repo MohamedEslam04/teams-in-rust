@@ -2,8 +2,9 @@
 //!
 //! The folder is kept in a one-line file next to the preferences (`last_save_folder`), so every
 //! save dialog of the app (a file card, a picture, a OneDrive file, a calendar file) opens in the
-//! place the user chose the time before. [`ask_format`] also lets the user save an audio file or a
-//! picture in another format (the `convert` crate), and [`write_as`] writes the result.
+//! place the user chose the time before. [`ask_in`] opens the dialog for the format the user chose
+//! (the `convert` crate offers audio files and pictures a choice, `Engine::pick_format` asks it),
+//! and [`write_as`] writes the result.
 
 use std::path::{Path, PathBuf};
 
@@ -33,33 +34,29 @@ pub(crate) struct Pick {
 /// The notice for a conversion that failed (translated by `NoticeBanner`); the file is not written.
 pub(crate) const CONVERT_FAILED: &str = "Couldn't convert this file. Save the original instead.";
 
-/// Asks where to save `name`: the native Save dialog, opened in [`start_dir`], with the name
-/// filled in; an audio file or a picture gets the formats of `convert::offered` as the dialog's
-/// file types, `Original` first, anything else the plain dialog. `None` when the user cancels
-/// (and in demo mode and tests, which have no dialog). The folder chosen is kept for the next
-/// dialog. The format is decided by the extension of the path chosen
-/// (`convert::format_for`), because not every platform says which file type was picked: typing
-/// `.mp3`, or picking MP3 where the platform changes the extension, saves an MP3; an extension that
-/// is none of the offered ones saves the original bytes.
-pub(crate) async fn ask_format(name: &str) -> Option<Pick> {
+/// The native Save dialog for `name` in `format`, the one the user chose in the format menu
+/// (`Engine::pick_format`; `Original` when the file has no choice): opened in [`start_dir`], the
+/// name already with the format's extension, and filtered to that one type. `None` when the user
+/// cancels (and in demo mode and tests, which have no dialog). The folder chosen is kept for the
+/// next dialog. The format comes back as chosen, unless the name was edited inside the dialog to
+/// another extension that means a format of this file (`convert::format_after_dialog`).
+pub(crate) async fn ask_in(name: &str, format: convert::Format) -> Option<Pick> {
     if crate::external::suppressed() {
         return None;
     }
-    let formats = convert::offered(name);
-    let mut picker = dialog(name);
-    if formats.len() > 1 {
-        let own = convert::extension(name);
-        for format in &formats {
-            let extensions = match format {
-                convert::Format::Original => vec![own.as_str()],
-                other => other.extensions().to_vec(),
-            };
-            picker = picker.add_filter(format.label(), extensions.as_slice());
-        }
+    let mut picker = dialog(&convert::with_extension(name, format));
+    let own = convert::extension(name);
+    let extensions = match format {
+        convert::Format::Original if own.is_empty() => Vec::new(),
+        convert::Format::Original => vec![own.as_str()],
+        other => other.extensions().to_vec(),
+    };
+    if !extensions.is_empty() {
+        picker = picker.add_filter(format.label(), extensions.as_slice());
     }
     let path = picker.save_file().await?.path().to_path_buf();
     remember(&path);
-    let format = convert::format_for(name, &path);
+    let format = convert::format_after_dialog(name, format, &path);
     Some(Pick { path, format })
 }
 

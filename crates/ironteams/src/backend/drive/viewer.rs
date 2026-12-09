@@ -611,7 +611,7 @@ impl Engine {
                 .file_viewer_status(seq, "Demo mode: nothing is saved".into());
             return;
         }
-        let Some(pick) = save_as::ask_format(&sanitize_file_name(&item.name)).await else {
+        let Some(pick) = self.ask_save(&sanitize_file_name(&item.name)).await else {
             return;
         };
         let path = pick.path;

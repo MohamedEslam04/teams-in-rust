@@ -528,3 +528,180 @@ fn a_file_chip_sends_its_type_and_address_so_settings_can_choose_where_it_opens(
         vec!["kelma-file:DOCX:https://contoso.sharepoint.com/sites/t/plan.docx".to_string()]
     );
 }
+
+// ---- Save as: the format menu and the voice message's Save ------------------------------
+
+fn save_format(app: &AppWindow) -> crate::SaveFormatStore<'_> {
+    app.global::<crate::SaveFormatStore>()
+}
+
+fn options(app: &AppWindow) -> Vec<String> {
+    save_format(app)
+        .get_options()
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+}
+
+#[test]
+fn a_file_with_only_its_original_format_skips_the_menu() {
+    let h = Harness::new();
+    for name in ["clip.mp4", "report.docx", "bundle.zip"] {
+        let format = h.rt.block_on(h.engine.pick_format(name));
+        assert_eq!(format, Some(convert::Format::Original), "{name}");
+        assert!(!save_format(&h.app).get_open(), "{name}");
+    }
+}
+
+#[test]
+fn audio_and_pictures_ask_for_a_format_first_and_the_pick_names_the_file() {
+    let h = Harness::new();
+    let engine = h.engine.clone();
+    let app = &h.app;
+    // Audio: Original, MP3, WAV; the pick is what the Save dialog then starts with.
+    let (picked, ()) = h.rt.block_on(async {
+        tokio::join!(engine.pick_format("AUD-1.m4a"), async {
+            assert!(save_format(app).get_open());
+            assert_eq!(save_format(app).get_file_name(), "AUD-1.m4a");
+            assert_eq!(options(app), ["Original", "MP3", "WAV"]);
+            engine
+                .clone()
+                .handle(Cmd::Media(MediaCmd::SaveFormat("MP3".into())))
+                .await;
+        })
+    });
+    assert_eq!(picked, Some(convert::Format::Mp3));
+    assert_eq!(
+        convert::with_extension("AUD-1.m4a", picked.unwrap()),
+        "AUD-1.mp3"
+    );
+    // A picture: the formats other than its own.
+    let (picked, ()) = h.rt.block_on(async {
+        tokio::join!(engine.pick_format("photo.png"), async {
+            assert_eq!(options(app), ["Original", "JPG", "WebP"]);
+            engine
+                .clone()
+                .handle(Cmd::Media(MediaCmd::SaveFormat("WebP".into())))
+                .await;
+        })
+    });
+    assert_eq!(picked, Some(convert::Format::WebP));
+    assert_eq!(
+        convert::with_extension("photo.png", picked.unwrap()),
+        "photo.webp"
+    );
+    // Original is the first row and stays the file as it is.
+    let (picked, ()) = h.rt.block_on(async {
+        tokio::join!(engine.pick_format("AUD-1.m4a"), async {
+            engine
+                .clone()
+                .handle(Cmd::Media(MediaCmd::SaveFormat("Original".into())))
+                .await;
+        })
+    });
+    assert_eq!(picked, Some(convert::Format::Original));
+}
+
+#[test]
+fn closing_the_menu_saves_nothing() {
+    let h = Harness::new();
+    let engine = h.engine.clone();
+    let (picked, ()) = h.rt.block_on(async {
+        tokio::join!(engine.pick_format("a.png"), async {
+            engine
+                .clone()
+                .handle(Cmd::Media(MediaCmd::SaveFormat(String::new())))
+                .await;
+        })
+    });
+    assert_eq!(picked, None);
+}
+
+/// A tiny 16-bit mono WAV of a tone.
+fn wav(rate: u32, frames: u32) -> Vec<u8> {
+    let data: Vec<u8> = (0..frames)
+        .flat_map(|i| {
+            let s =
+                ((i as f32 / rate as f32 * 440.0 * std::f32::consts::TAU).sin() * 12_000.0) as i16;
+            s.to_le_bytes()
+        })
+        .collect();
+    let mut out = b"RIFF".to_vec();
+    out.extend((36 + data.len() as u32).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    out.extend(16u32.to_le_bytes());
+    out.extend([1, 0, 1, 0]);
+    out.extend(rate.to_le_bytes());
+    out.extend((rate * 2).to_le_bytes());
+    out.extend([2, 0, 16, 0]);
+    out.extend(b"data");
+    out.extend((data.len() as u32).to_le_bytes());
+    out.extend(data);
+    out
+}
+
+#[test]
+fn saving_a_voice_message_writes_the_file_in_the_format_chosen() {
+    let h = Harness::new();
+    let source = wav(44_100, 13_000);
+    h.engine.test_speech_audio("voice-1", &source);
+    let dir = std::env::temp_dir().join(format!("ironteams-voice-save-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let url = "https://media.invalid/v1/objects/voice-1/views/audio";
+
+    // MP3: converted from the recording the player holds, no second download.
+    let mp3 = dir.join("Voice message.mp3");
+    let saved =
+        h.rt.block_on(
+            h.engine
+                .voice_write("voice-1", url, mp3.clone(), convert::Format::Mp3),
+        )
+        .unwrap();
+    assert_eq!(saved, mp3);
+    let bytes = std::fs::read(&mp3).unwrap();
+    assert!(
+        bytes.starts_with(b"ID3") || (bytes[0] == 0xFF && bytes[1] & 0xE0 == 0xE0),
+        "not an MP3: {:02x?}",
+        &bytes[..4]
+    );
+    // Original: the recording as it came.
+    let original = dir.join("Voice message.m4a");
+    h.rt.block_on(h.engine.voice_write(
+        "voice-1",
+        url,
+        original.clone(),
+        convert::Format::Original,
+    ))
+    .unwrap();
+    assert_eq!(std::fs::read(&original).unwrap(), source);
+    // A recording that cannot be read leaves no file and says so plainly.
+    h.engine.test_speech_audio("voice-2", b"not audio");
+    let broken = dir.join("broken.mp3");
+    let err =
+        h.rt.block_on(
+            h.engine
+                .voice_write("voice-2", url, broken.clone(), convert::Format::Mp3),
+        )
+        .unwrap_err();
+    assert_eq!(err.to_string(), crate::support::save_as::CONVERT_FAILED);
+    assert!(!broken.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_message_menu_sends_a_voice_save_with_the_message_and_recording() {
+    assert_eq!(
+        MediaCmd::parse("voice-save", "m1\u{1f}k1\u{1f}https://x.invalid/o/k1"),
+        Some(MediaCmd::VoiceSave {
+            msg: "m1".into(),
+            key: "k1".into(),
+            url: "https://x.invalid/o/k1".into(),
+        })
+    );
+    assert_eq!(
+        MediaCmd::parse("save-format", "MP3"),
+        Some(MediaCmd::SaveFormat("MP3".into()))
+    );
+    assert_eq!(MediaCmd::parse("voice-save", "only-one"), None);
+}

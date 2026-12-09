@@ -139,8 +139,9 @@ impl Engine {
         } else {
             item.name.clone()
         };
-        let Some(pick) =
-            save_as::ask_format(&super::super::drive::sanitize_file_name(&file_name)).await
+        let Some(pick) = self
+            .ask_save(&super::super::drive::sanitize_file_name(&file_name))
+            .await
         else {
             return;
         };

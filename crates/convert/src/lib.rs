@@ -60,6 +60,20 @@ impl Format {
         }
     }
 
+    /// The format a [`label`](Format::label) names (what the format menu sends back).
+    pub fn from_label(label: &str) -> Option<Format> {
+        [
+            Format::Original,
+            Format::Mp3,
+            Format::Wav,
+            Format::Png,
+            Format::Jpg,
+            Format::WebP,
+        ]
+        .into_iter()
+        .find(|f| f.label() == label)
+    }
+
     /// The file extensions that mean this format (none for `Original`).
     pub fn extensions(self) -> &'static [&'static str] {
         match self {
@@ -122,6 +136,33 @@ pub fn format_for(source_name: &str, chosen: &std::path::Path) -> Format {
         .into_iter()
         .find(|f| f.extensions().contains(&ext.as_str()))
         .unwrap_or(Format::Original)
+}
+
+/// `name` with the extension of `format` (`Original` and a name without an extension are kept):
+/// what the Save dialog starts with after the format menu, `AUD-1.m4a` as MP3 is `AUD-1.mp3`.
+pub fn with_extension(name: &str, format: Format) -> String {
+    let Some(new) = format.extensions().first() else {
+        return name.to_string();
+    };
+    match std::path::Path::new(name).extension() {
+        Some(old) => format!("{}{new}", &name[..name.len() - old.len()]),
+        None => name.to_string(),
+    }
+}
+
+/// The format to save in when the user chose `chosen` in the format menu and then picked `path`
+/// in the Save dialog. The menu's choice stands, unless the name was edited inside the dialog to
+/// another extension that means a format of this file (or back to the file's own extension):
+/// then that one wins.
+pub fn format_after_dialog(source_name: &str, chosen: Format, path: &std::path::Path) -> Format {
+    let ext = extension(&path.to_string_lossy());
+    if !ext.is_empty() && ext == extension(source_name) {
+        return Format::Original;
+    }
+    match format_for(source_name, path) {
+        Format::Original => chosen,
+        edited => edited,
+    }
 }
 
 /// `bytes` in `format`. `Original`, and a file that already is in the format, are returned as
@@ -206,6 +247,54 @@ mod tests {
         assert_eq!(pick("a.png", "/x/a.mp3"), Format::Original);
         // A file of another kind never converts, whatever the name chosen.
         assert_eq!(pick("report.docx", "/x/report.mp3"), Format::Original);
+    }
+
+    #[test]
+    fn the_dialog_starts_with_the_extension_of_the_format_chosen() {
+        assert_eq!(with_extension("AUD-1.m4a", Format::Mp3), "AUD-1.mp3");
+        assert_eq!(with_extension("AUD-1.m4a", Format::Wav), "AUD-1.wav");
+        assert_eq!(with_extension("a.b.PNG", Format::Jpg), "a.b.jpg");
+        assert_eq!(with_extension("pic.png", Format::WebP), "pic.webp");
+        assert_eq!(with_extension("AUD-1.m4a", Format::Original), "AUD-1.m4a");
+        assert_eq!(with_extension("noext", Format::Mp3), "noext");
+    }
+
+    #[test]
+    fn labels_round_trip_and_an_unknown_one_is_none() {
+        for f in [
+            Format::Original,
+            Format::Mp3,
+            Format::Wav,
+            Format::Png,
+            Format::Jpg,
+            Format::WebP,
+        ] {
+            assert_eq!(Format::from_label(f.label()), Some(f));
+        }
+        assert_eq!(Format::from_label(""), None);
+        assert_eq!(Format::from_label("OGG"), None);
+    }
+
+    #[test]
+    fn the_menus_choice_stands_unless_the_name_was_edited_to_another_format() {
+        let after = |name: &str, chosen: Format, path: &str| {
+            format_after_dialog(name, chosen, Path::new(path))
+        };
+        // Left as the dialog offered it.
+        assert_eq!(after("v.m4a", Format::Mp3, "/x/v.mp3"), Format::Mp3);
+        assert_eq!(
+            after("v.m4a", Format::Original, "/x/v.m4a"),
+            Format::Original
+        );
+        // The menu said MP3 and the extension is something else unknown: the menu stands.
+        assert_eq!(after("v.m4a", Format::Mp3, "/x/v.dat"), Format::Mp3);
+        assert_eq!(after("v.m4a", Format::Mp3, "/x/v"), Format::Mp3);
+        // Edited to another known format of this file, or back to the original extension.
+        assert_eq!(after("v.m4a", Format::Mp3, "/x/v.wav"), Format::Wav);
+        assert_eq!(after("v.m4a", Format::Mp3, "/x/v.m4a"), Format::Original);
+        assert_eq!(after("v.m4a", Format::Original, "/x/v.WAV"), Format::Wav);
+        // A format that is not this kind's is no format.
+        assert_eq!(after("v.m4a", Format::Mp3, "/x/v.png"), Format::Mp3);
     }
 
     #[test]

@@ -89,6 +89,7 @@ mod remind;
 mod render;
 pub(crate) mod reports;
 pub(crate) mod ringtone;
+mod save_choice;
 mod scheduled;
 mod send;
 pub(crate) mod settings;
@@ -600,6 +601,9 @@ pub struct Engine {
     /// One lane per store (Find, People, Calendar, ...): each command's ordered part runs in the
     /// order the store's commands were sent (`in_order::store_lane`).
     store_lanes: Mutex<HashMap<&'static str, tokio::sync::mpsc::UnboundedSender<Cmd>>>,
+    /// Where the answer of the open save-format menu goes (`save_choice`); `None` while no menu
+    /// is waiting.
+    save_pick: Mutex<Option<tokio::sync::oneshot::Sender<Option<convert::Format>>>>,
     /// Teams settings writes, one at a time in the order they were made (tokio's mutex is
     /// first come, first served), and the number of the latest settings read.
     settings_writes: tokio::sync::Mutex<()>,
@@ -732,6 +736,7 @@ impl Engine {
             last_cmid: AtomicI64::new(0),
             calls_lane: std::sync::OnceLock::new(),
             store_lanes: Mutex::default(),
+            save_pick: Mutex::new(None),
             settings_writes: tokio::sync::Mutex::new(()),
             settings_reads: std::sync::atomic::AtomicU64::new(0),
         });

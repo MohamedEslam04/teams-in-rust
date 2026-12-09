@@ -149,8 +149,7 @@ impl Engine {
                 if item.is_folder {
                     anyhow::bail!("That link is a folder; open it in the browser instead");
                 }
-                let Some(pick) = save_as::ask_format(&super::sanitize_file_name(&item.name)).await
-                else {
+                let Some(pick) = self.ask_save(&super::sanitize_file_name(&item.name)).await else {
                     return Ok(());
                 };
                 self.ui.info(format!("Downloading {}...", item.name));

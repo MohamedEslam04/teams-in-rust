@@ -371,32 +371,31 @@ impl Engine {
                 i.name.clone()
             }
         };
-        let targets: Vec<(DriveItem, std::path::PathBuf, convert::Format)> = if let [one] =
-            sel.as_slice()
-        {
-            let Some(pick) = save_as::ask_format(&sanitize_file_name(&file_name(one))).await else {
-                return Ok(());
+        let targets: Vec<(DriveItem, std::path::PathBuf, convert::Format)> =
+            if let [one] = sel.as_slice() {
+                let Some(pick) = self.ask_save(&sanitize_file_name(&file_name(one))).await else {
+                    return Ok(());
+                };
+                vec![(one.clone(), pick.path, pick.format)]
+            } else {
+                let Some(dir) = rfd::AsyncFileDialog::new()
+                    .set_directory(save_as::start_dir())
+                    .pick_folder()
+                    .await
+                else {
+                    return Ok(());
+                };
+                save_as::remember_folder(dir.path());
+                sel.iter()
+                    .map(|i| {
+                        (
+                            i.clone(),
+                            dir.path().join(sanitize_file_name(&file_name(i))),
+                            convert::Format::Original,
+                        )
+                    })
+                    .collect()
             };
-            vec![(one.clone(), pick.path, pick.format)]
-        } else {
-            let Some(dir) = rfd::AsyncFileDialog::new()
-                .set_directory(save_as::start_dir())
-                .pick_folder()
-                .await
-            else {
-                return Ok(());
-            };
-            save_as::remember_folder(dir.path());
-            sel.iter()
-                .map(|i| {
-                    (
-                        i.clone(),
-                        dir.path().join(sanitize_file_name(&file_name(i))),
-                        convert::Format::Original,
-                    )
-                })
-                .collect()
-        };
         let mut done = 0;
         for (item, path, format) in targets {
             self.drive_status(format!("Downloading {}...", item.name));
