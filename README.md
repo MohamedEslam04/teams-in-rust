@@ -174,7 +174,11 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     and the reaction picker sends the same ids as the official client and finds emoji by name or
     shortcut (`flex`, `(flex)`)
   - a message's right-click menu also has Copy image, Open in Browser, Download and Share for its
-    pictures, and Open file, Download file, Copy file link and Share file for its files
+    pictures, Open file, Download file, Copy file link and Share file for its files, and Save voice
+    message for its voice messages
+  - saving a file (0.2.17) asks where to save it, starting in the last folder used; audio can be
+    saved as MP3 or WAV and pictures as PNG, JPG or WebP from a small menu before that; a green
+    notice then offers Open and Show in folder
   - bot and workflow cards (Adaptive Cards) with their inputs (text, choice sets, switches) and
     buttons that go back to the bot (a poll's Vote, an approval's Approve and Reject), and the
     composer's apps: message extension search, action commands (their page, or their card form,
@@ -213,7 +217,7 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
   share dialog, recycle bin and the file viewer below.
 - **File viewer (0.2.15):** one viewer for the whole app, opened on top of the current view so the
   chat stays where it was; a file chip in a chat opens in it too, for every type it can show. It has
-  zoom, Save to Downloads, Open in browser and Close (Esc); "Opening…" shows as soon as you click,
+  zoom, Save, Open in browser and Close (Esc); "Opening…" shows as soon as you click,
   and an error shows inside the viewer with a button that opens the file in the browser.
   - PDF, Word and PowerPoint (Word and PowerPoint through Graph's PDF conversion): all pages in one
     scrolling column, with a page indicator. Only the pages on screen and one on each side are drawn,
@@ -790,4 +794,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 67596be9 ("chore(release): version 0.2.16", 2026-12-08)
+Docs synced to commit 8a57c3f9 ("chore(release): version 0.2.17", 2026-12-09)
