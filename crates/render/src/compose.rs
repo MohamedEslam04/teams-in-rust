@@ -65,9 +65,13 @@ fn linked_line(line: &str, out: &mut String) {
     for (start, end) in crate::links::find_urls(line) {
         escape(&line[at..start], out);
         let url = &line[start..end];
+        let href = crate::links::url_href(url);
+        // What Teams web sends for a typed address: opens in a new tab there, never in Teams'.
         out.push_str("<a href=\"");
-        escape(&crate::links::url_href(url), out);
-        out.push_str("\">");
+        escape(&href, out);
+        out.push_str("\" rel=\"noreferrer noopener\" title=\"");
+        escape(&href, out);
+        out.push_str("\" target=\"_blank\">");
         escape(url, out);
         out.push_str("</a>");
         at = end;
@@ -146,11 +150,11 @@ mod tests {
         // address as plain text that cannot be clicked.
         assert_eq!(
             text_to_teams_html("PR: https://github.com/o/r/pull/1379 ok"),
-            "<p>PR: <a href=\"https://github.com/o/r/pull/1379\">https://github.com/o/r/pull/1379</a> ok</p>"
+            "<p>PR: <a href=\"https://github.com/o/r/pull/1379\" rel=\"noreferrer noopener\" title=\"https://github.com/o/r/pull/1379\" target=\"_blank\">https://github.com/o/r/pull/1379</a> ok</p>"
         );
         assert_eq!(
             text_to_teams_html("see www.example.com/a?b=1&c=2"),
-            "<p>see <a href=\"https://www.example.com/a?b=1&amp;c=2\">www.example.com/a?b=1&amp;c=2</a></p>"
+            "<p>see <a href=\"https://www.example.com/a?b=1&amp;c=2\" rel=\"noreferrer noopener\" title=\"https://www.example.com/a?b=1&amp;c=2\" target=\"_blank\">www.example.com/a?b=1&amp;c=2</a></p>"
         );
         assert_eq!(
             text_to_teams_html("notes.txt and a.b"),
@@ -197,7 +201,7 @@ mod tests {
         assert_eq!(
             html,
             format!(
-                "<p dir=\"ltr\">Abdullah Fouad</p><p dir=\"ltr\"><a href=\"https://claude.ai/artifact/abc\">https://claude.ai/artifact/abc</a></p><p dir=\"rtl\">{ARABIC_LINE}</p>"
+                "<p dir=\"ltr\">Abdullah Fouad</p><p dir=\"ltr\"><a href=\"https://claude.ai/artifact/abc\" rel=\"noreferrer noopener\" title=\"https://claude.ai/artifact/abc\" target=\"_blank\">https://claude.ai/artifact/abc</a></p><p dir=\"rtl\">{ARABIC_LINE}</p>"
             )
         );
     }

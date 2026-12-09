@@ -2733,3 +2733,39 @@ async fn files_are_not_looked_at_where_drafting_is_not_allowed() {
         .unwrap_err();
     assert_eq!(e, REFUSAL);
 }
+
+#[tokio::test]
+async fn a_web_address_in_a_channel_post_is_sent_as_a_link_that_opens_in_a_new_tab() {
+    let h = harness();
+    h.allow(CHANNEL, Level::ReadDraft);
+    let s = h.server();
+    let drafted = s
+        .draft_message(Parameters(channel_message(
+            "PR: https://github.com/o/r/pull/1387",
+            None,
+            None,
+        )))
+        .await
+        .unwrap();
+    s.send_draft(Parameters(DraftId {
+        draft_id: draft_id_of(&drafted),
+    }))
+    .await
+    .unwrap();
+    let sent = h
+        .fake
+        .calls()
+        .into_iter()
+        .find(|c| c.starts_with("execute"))
+        .unwrap();
+    assert!(
+        sent.contains(
+            r#"<a href=\"https://github.com/o/r/pull/1387\" rel=\"noreferrer noopener\""#
+        ),
+        "{sent}"
+    );
+    assert!(
+        sent.contains(r#"target=\"_blank\">https://github.com/o/r/pull/1387</a>"#),
+        "{sent}"
+    );
+}
