@@ -46,6 +46,15 @@ impl UiHandle {
             ));
             s.set_bulk_count(i32::try_from(d.bulk_count).unwrap_or(i32::MAX));
             s.set_can_undo_bulk(d.can_undo_bulk);
+            s.set_app_state(d.app_state.into());
+            s.set_app_names(d.app_names.into());
+            s.set_app_used(d.app_used.into());
+            s.set_can_setup(d.can_setup);
+            s.set_can_setup_desktop(d.can_setup_desktop);
+            s.set_setup_prompt(d.setup_prompt.into());
+            s.set_setup_busy(d.setup_busy);
+            s.set_setup_ok(d.setup_ok);
+            s.set_setup_result(d.setup_result.into());
             super::popout::sync_ai_access(&w);
         });
     }
@@ -139,6 +148,7 @@ mod tests {
             bulk_names: vec!["General".into(), "Roadmap".into()],
             bulk_count: 2,
             can_undo_bulk: true,
+            ..AiAccessData::default()
         });
         let s = w.global::<AiAccessStore>();
         assert!(s.get_master_paused() && s.get_account_paused() && s.get_calendar_people());

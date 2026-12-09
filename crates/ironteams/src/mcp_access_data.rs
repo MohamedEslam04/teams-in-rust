@@ -53,4 +53,21 @@ pub struct AiAccessData {
     pub bulk_count: usize,
     /// The last bulk change can be undone.
     pub can_undo_bulk: bool,
+    /// Is an AI app set up on this computer: `none`, `set-up` (an app's configuration names the
+    /// server) or `used` (the server has been used); the apps in words ("Claude Code"), and how
+    /// long ago it was last used ("5 minutes ago", "" when never).
+    pub app_state: String,
+    pub app_names: String,
+    pub app_used: String,
+    /// `claude` was found, so "Set up Claude Code" can run it; Claude Desktop was found, so
+    /// "Set up Claude Desktop" can write its settings.
+    pub can_setup: bool,
+    pub can_setup_desktop: bool,
+    /// The prompt that lets Claude Code set the server up itself.
+    pub setup_prompt: String,
+    /// "Set up Claude Code" is running; the answer of the last one (`setup_result` empty when
+    /// none) and whether it worked.
+    pub setup_busy: bool,
+    pub setup_ok: bool,
+    pub setup_result: String,
 }
