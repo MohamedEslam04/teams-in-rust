@@ -2,19 +2,51 @@
 //! composer's text is Markdown-style source; `render::edit` rewrites it for each toolbar action or
 //! shortcut, and the preview strip shows the source as the message will look once sent.
 
-use crate::{AppWindow, FormatApi, FormatEdit};
+use crate::markdown::Rendered;
+use crate::{AppWindow, BodyPart, FormatApi, FormatEdit};
 use render::edit::{self, History, Snapshot};
-use slint::{ComponentHandle, SharedString, StyledText};
+use slint::{ComponentHandle, ModelRc, SharedString, StyledText, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
+
+/// `src` as it will be sent (the same HTML the send path builds), read back the way a message
+/// bubble reads it. Only the links the HTML really has are links: a bare address Teams would show
+/// as text stays text here too.
+fn preview_rendered(src: &str) -> Rendered {
+    let src = render::lines::trimmed_for_send(src);
+    let html = render::markdown_to_composer_html(src);
+    let mut r = crate::markdown::render_blocks(&render::parse_teams_html(&html));
+    crate::markdown::upgrade_rich_as(&mut r, &html, false);
+    r
+}
 
 /// The Markdown dialect `StyledText` parses for `src`: the sent HTML's structure, drawn the way
 /// an incoming message is drawn.
 pub fn preview_markdown(src: &str) -> String {
-    let html = render::markdown_to_composer_html(src);
-    let mut r = crate::markdown::render_blocks(&render::parse_teams_html(&html));
-    crate::markdown::upgrade_rich(&mut r, &html);
-    r.markdown
+    preview_rendered(src).markdown
+}
+
+/// The preview as the bubble draws the sent message: runs of text (each on its own side), code
+/// boxes and tables, in order.
+pub fn preview_parts(src: &str) -> Vec<BodyPart> {
+    let r = preview_rendered(src);
+    if r.segments.is_empty() {
+        return vec![BodyPart {
+            body: styled(&r.markdown),
+            rtl: r.rtl,
+            ..BodyPart::default()
+        }];
+    }
+    let mut no_grids = std::iter::empty::<(Vec<crate::data::ImgData>, f32, f32)>();
+    r.segments
+        .iter()
+        .map(|s| crate::ui::body_part(s, &mut no_grids))
+        .collect()
+}
+
+/// The preview's words, for a screen reader.
+pub fn preview_plain(src: &str) -> String {
+    preview_rendered(src).plain
 }
 
 fn styled(markdown: &str) -> StyledText {
@@ -91,6 +123,10 @@ pub fn wire(window: &AppWindow) {
         edit::shortcut(&key, ctrl, alt, shift).unwrap_or("").into()
     });
     api.on_preview(|text: SharedString| styled(&preview_markdown(&text)));
+    api.on_preview_parts(|text: SharedString| {
+        ModelRc::new(VecModel::from(preview_parts(&text)))
+    });
+    api.on_preview_plain(|text: SharedString| preview_plain(&text).into());
     api.on_has_format(|text: SharedString| edit::has_formatting(&text));
     api.on_in_open_fence(|text: SharedString, cursor| {
         render::lines::in_open_fence(&text, offset(cursor))
@@ -118,5 +154,26 @@ mod tests {
     #[test]
     fn a_plain_draft_previews_as_itself() {
         assert_eq!(preview_markdown("hello"), "hello");
+    }
+
+    #[test]
+    fn a_typed_address_previews_as_the_link_it_is_sent_as() {
+        assert_eq!(
+            preview_markdown("PR: https://a.io/p/1"),
+            "PR: [https://a.io/p/1](https://a.io/p/1)"
+        );
+        // Inside code it is sent as text, and the preview does not make a link of it.
+        assert!(!preview_markdown("`https://a.io/p/1`").contains("]("));
+        assert_eq!(preview_plain("PR: https://a.io/p/1"), "PR: https://a.io/p/1");
+    }
+
+    #[test]
+    fn the_preview_parts_are_the_bubble_parts() {
+        let parts = preview_parts("intro\n```\nlet x = 1;\n```\n| a | b |\n| --- | --- |\n| 1 | 2 |");
+        assert!(parts.iter().any(|p| p.is_code), "a code box");
+        assert!(parts.iter().any(|p| p.is_table), "a table");
+        let one = preview_parts("مرحبا https://a.io");
+        assert_eq!(one.len(), 1);
+        assert!(one[0].rtl, "a right-to-left line keeps its side");
     }
 }

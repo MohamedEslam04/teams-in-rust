@@ -93,11 +93,11 @@ pub fn shortcut(key: &str, ctrl: bool, alt: bool, shift: bool) -> Option<&'stati
     }
 }
 
-/// True when the source has any formatting, that is, when sending it as plain text would lose
-/// something (the live preview strip only shows then).
+/// True when the message will look different from the text as typed: it has formatting, or a
+/// web address that goes out as a link (the live preview strip only shows then).
 pub fn has_formatting(src: &str) -> bool {
     let html = crate::markdown_to_composer_html(src);
-    html != crate::text_to_teams_html(src)
+    html != crate::compose::paragraphs_html(src, false)
 }
 
 // ---- helpers --------------------------------------------------------------------------
@@ -1225,5 +1225,9 @@ mod tests {
         assert!(has_formatting("# x"));
         assert!(!has_formatting("plain text"));
         assert!(!has_formatting("two\nlines"));
+        // A typed address goes out as a link: the preview shows how it will look.
+        assert!(has_formatting("PR: https://github.com/o/r/pull/1"));
+        assert!(has_formatting("see www.example.com"));
+        assert!(!has_formatting("notes.txt"));
     }
 }

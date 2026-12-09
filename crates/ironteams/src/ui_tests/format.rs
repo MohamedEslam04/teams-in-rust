@@ -140,9 +140,23 @@ fn the_preview_strip_shows_only_while_the_text_has_formatting() {
     click_el(&button(&app, "Show formatting options"));
     focused_composer(&app);
     type_text(&app, "plain");
-    assert!(find_label(&app, "Formatting preview").is_empty());
+    assert!(find_label(&app, "Message preview").is_empty());
     type_text(&app, " **bold**");
-    assert!(!find_label(&app, "Formatting preview").is_empty());
+    assert!(!find_label(&app, "Message preview").is_empty());
+}
+
+#[test]
+fn a_typed_link_shows_the_preview_with_the_toolbar_closed() {
+    let app = app_with_messages(vec![]);
+    focused_composer(&app);
+    type_text(&app, "PR: https://github.com/o/r/pull/1");
+    let preview = find_label(&app, "Message preview");
+    assert!(!preview.is_empty(), "a link goes out as a link: the preview shows it");
+    // A screen reader hears the message's words.
+    assert_eq!(
+        preview[0].accessible_description().as_deref(),
+        Some("PR: https://github.com/o/r/pull/1")
+    );
 }
 
 #[test]

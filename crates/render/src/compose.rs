@@ -31,6 +31,11 @@ pub(crate) fn dir_attr(dir: Option<Dir>, mixed: bool) -> &'static str {
 /// right-to-left every line with a strong character says its own direction
 /// (`dir="rtl"` or `dir="ltr"`), so a mixed message keeps each line's side.
 pub fn text_to_teams_html(text: &str) -> String {
+    paragraphs_html(text, true)
+}
+
+/// [`text_to_teams_html`], with the web addresses left as text when `links` is false.
+pub(crate) fn paragraphs_html(text: &str, links: bool) -> String {
     let mut out = String::with_capacity(text.len() + 16);
     let lines = || {
         text.split('\n')
@@ -43,8 +48,10 @@ pub fn text_to_teams_html(text: &str) -> String {
         out.push('>');
         if line.trim().is_empty() {
             out.push_str("&nbsp;");
-        } else {
+        } else if links {
             linked_line(line, &mut out);
+        } else {
+            escape(line, &mut out);
         }
         out.push_str("</p>");
     }
