@@ -751,7 +751,10 @@ and, on request, a transcript of their sound; and a drafted message can carry fi
 (pictures shown in the message, any other file after it), listed in the preview you approve.
 Since 0.2.19 a drafted message can @mention people (by the person ids `read_chat` and `find_people`
 give; in a chat only its members) and, in a channel, the whole channel: they become real mentions
-that Teams notifies, and the preview names who is notified.
+that Teams notifies, and the preview names who is notified. Since 0.2.20 a person can also be
+named by name (a chat's member, or someone who wrote in the channel lately), and after IronTeams
+updates, the MCP server still running in an AI app says so in every draft and list, so you know to
+start a new AI app session.
 The same server can follow chats and channels live: `watch_conversation`, `unwatch_conversation` and
 `list_watches` push new messages into a Claude Code session through channels, which needs Claude Code
 started with `claude --dangerously-load-development-channels server:ironteams`. Not yet confirmed live
