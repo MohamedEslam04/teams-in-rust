@@ -23,6 +23,7 @@ import { DirectCallStore } from "../organisms/call_incoming.slint";
 import { PersonPicker } from "../molecules/person_picker.slint";
 import { DateTimeField } from "../molecules/date_time_field.slint";
 import { DatePick } from "../stores/pick_store.slint";
+import { AiAccessStore, AiAppWords } from "../organisms/ai_access.slint";
 
 // The Teams changes that were only planned, so the user sees exactly what was not sent.
 component DryRuns inherits SettingsSection {
@@ -645,6 +646,31 @@ export component AccountsPage inherits SettingsSections {
 }
 
 export component PrivacyPage inherits SettingsSections {
+    // Whether an AI app can use IronTeams, and the way to set one up, where people look for it
+    // after the first dialog is closed. Only in a build with the MCP server.
+    if AiAccessStore.available: SettingsSection {
+        title: @tr("AI apps");
+        description: @tr("An AI app such as Claude Code can read the chats you allow, through IronTeams.");
+        SettingsButtonRow {
+            label: AiAccessStore.app-state == "used" || AiAccessStore.app-state == "set-up" ? @tr("Set up") : @tr("Not set up");
+            description: AiAppWords.status();
+            button-label: AiAccessStore.app-state == "used" || AiAccessStore.app-state == "set-up" ? @tr("Setup…") : @tr("Set up an AI app…");
+            primary: AiAccessStore.app-state != "used" && AiAccessStore.app-state != "set-up";
+            clicked => {
+                AiAccessStore.connect-open = true;
+                AiAccessStore.command("connect", "");
+            }
+        }
+        SettingsButtonRow {
+            label: @tr("What the AI can read");
+            description: @tr("Every chat and channel an AI app can read or draft in, and when it last read them.");
+            button-label: @tr("Review…");
+            clicked => {
+                AiAccessStore.overview-open = true;
+                AiAccessStore.command("overview", "");
+            }
+        }
+    }
     SettingsSection {
         title: @tr("Privacy");
         description: @tr("These are Teams settings.");

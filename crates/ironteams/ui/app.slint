@@ -1482,12 +1482,15 @@ export component AppWindow inherits Window {
     // AI access: the explainer is last, so it covers the others. The bulk confirmation comes
     // from the Team menu, which the Teams page (z 40) also shows, so it and the explainer it may
     // lead to sit over that page, like the Teams dialogs (z 50).
+    // Above the settings page (z 60): Settings › Privacy › AI apps opens them too.
     if root.login-state == "ready" && AiAccessStore.available && AiAccessStore.overview-open: AiOverviewLayer {
+        z: 61;
         width: root.width;
         height: root.height;
     }
 
     if root.login-state == "ready" && AiAccessStore.available && AiAccessStore.connect-open: AiConnectLayer {
+        z: 62;
         width: root.width;
         height: root.height;
     }

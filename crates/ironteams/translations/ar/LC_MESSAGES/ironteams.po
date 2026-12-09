@@ -7647,3 +7647,138 @@ msgstr "حفظ الرسالة الصوتية"
 
 msgid "Voice message {}"
 msgstr "رسالة صوتية {}"
+
+msgid "{} is connected. Last used {}."
+msgstr "{} متصل. آخر استخدام {}."
+
+msgid "An AI app is connected. Last used {}."
+msgstr "تطبيق ذكاء اصطناعي متصل. آخر استخدام {}."
+
+msgid "Set up in {}. Not used yet: start a new session of it."
+msgstr "تم الإعداد في {}. لم يُستخدم بعد: ابدأ جلسة جديدة منه."
+
+msgid "No AI app is set up on this computer yet."
+msgstr "لم يتم إعداد أي تطبيق ذكاء اصطناعي على هذا الكمبيوتر بعد."
+
+msgid "No AI app set up"
+msgstr "لا يوجد تطبيق ذكاء اصطناعي"
+
+msgid "Set up an AI app…"
+msgstr "إعداد تطبيق ذكاء اصطناعي…"
+
+msgid "AI app setup…"
+msgstr "إعداد تطبيق الذكاء الاصطناعي…"
+
+msgid "No AI app is set up on this computer yet. After Continue, IronTeams shows how to set one up."
+msgstr "لم يتم إعداد أي تطبيق ذكاء اصطناعي على هذا الكمبيوتر بعد. بعد المتابعة، يعرض IronTeams طريقة إعداده."
+
+msgid "Setting up…"
+msgstr "جارٍ الإعداد…"
+
+msgid "Set up Claude Code"
+msgstr "إعداد Claude Code"
+
+msgid "Set up Claude Code again"
+msgstr "إعداد Claude Code مرة أخرى"
+
+msgid "Adds IronTeams to Claude Code for every project, and makes it ask you before any message is sent."
+msgstr "يضيف IronTeams إلى Claude Code لكل المشاريع، ويجعله يسألك قبل إرسال أي رسالة."
+
+msgid "Claude Code was not found on this computer. Use the prompt or the commands below."
+msgstr "لم يتم العثور على Claude Code على هذا الكمبيوتر. استخدم الطلب أو الأوامر أدناه."
+
+msgid "Prompt copied"
+msgstr "تم نسخ الطلب"
+
+msgid "Copy a prompt for Claude"
+msgstr "نسخ طلب لـ Claude"
+
+msgid "Paste it into Claude Code: it sets everything up and checks it."
+msgstr "الصقه في Claude Code: سيُعد كل شيء ويتحقق منه."
+
+msgid "Claude Code was not found on this computer. Copy the prompt into the AI app you use, or copy the commands below."
+msgstr "لم يتم العثور على Claude Code على هذا الكمبيوتر. انسخ الطلب إلى تطبيق الذكاء الاصطناعي الذي تستخدمه، أو انسخ الأوامر أدناه."
+
+msgid "Paste the prompt into Claude Code and send it. Claude runs the setup and tells you when it is done."
+msgstr "الصق الطلب في Claude Code وأرسله. سيُجري Claude الإعداد ويخبرك عند الانتهاء."
+
+msgid "Or copy the commands yourself (for the account {}):"
+msgstr "أو انسخ الأوامر بنفسك (للحساب {}):"
+
+msgid "Or copy the commands yourself:"
+msgstr "أو انسخ الأوامر بنفسك:"
+
+msgid "Copy commands"
+msgstr "نسخ الأوامر"
+
+msgid "AI apps"
+msgstr "تطبيقات الذكاء الاصطناعي"
+
+msgid "An AI app such as Claude Code can read the chats you allow, through IronTeams."
+msgstr "يمكن لتطبيق ذكاء اصطناعي مثل Claude Code قراءة المحادثات التي تسمح بها عبر IronTeams."
+
+msgid "Not set up"
+msgstr "غير مُعد"
+
+msgid "Set up"
+msgstr "مُعد"
+
+msgid "Setup…"
+msgstr "الإعداد…"
+
+msgid "What the AI can read"
+msgstr "ما يمكن للذكاء الاصطناعي قراءته"
+
+msgid "Every chat and channel an AI app can read or draft in, and when it last read them."
+msgstr "كل محادثة وقناة يمكن لتطبيق الذكاء الاصطناعي قراءتها أو كتابة مسودات فيها، ومتى قرأها آخر مرة."
+
+msgid "Review…"
+msgstr "مراجعة…"
+
+msgid "With the Claude app (easiest, no terminal)"
+msgstr "عن طريق تطبيق Claude (الأسهل، بدون terminal)"
+
+msgid "1. Install the Claude app from claude.ai/download and sign in. Skip this if you already have it."
+msgstr "1. ثبّت تطبيق Claude من claude.ai/download وسجّل الدخول. تخطَّ هذه الخطوة إن كان لديك بالفعل."
+
+msgid "2. Press the button below. IronTeams adds itself to the Claude app's settings."
+msgstr "2. اضغط الزر بالأسفل. سيضيف IronTeams نفسه إلى إعدادات تطبيق Claude."
+
+msgid "Set up the Claude app"
+msgstr "إعداد تطبيق Claude"
+
+msgid "Adds IronTeams to the Claude app. Nothing else in it changes."
+msgstr "يضيف IronTeams إلى تطبيق Claude. لا يتغير أي شيء آخر فيه."
+
+msgid "The Claude app was not found. Install it and open it once first."
+msgstr "لم يتم العثور على تطبيق Claude. ثبّته وافتحه مرة واحدة أولًا."
+
+msgid "The Claude app was not found on this computer. Install it, open it once, then close this window and open it again."
+msgstr "لم يتم العثور على تطبيق Claude على هذا الكمبيوتر. ثبّته وافتحه مرة واحدة، ثم أغلق هذه النافذة وافتحها مرة أخرى."
+
+msgid "3. Quit the Claude app completely and open it again. On Windows, right-click the Claude icon next to the clock and choose Quit; closing the window is not enough."
+msgstr "3. أغلق تطبيق Claude تمامًا وافتحه من جديد. على Windows، انقر بزر الماوس الأيمن على أيقونة Claude بجوار الساعة واختر Quit؛ إغلاق النافذة وحده لا يكفي."
+
+msgid "4. In a new chat, ask Claude something like \"What did I miss in Teams today?\". The first time, Claude asks before it uses IronTeams: choose Allow."
+msgstr "4. في محادثة جديدة، اسأل Claude شيئًا مثل \"ما الذي فاتني في Teams اليوم؟\". في المرة الأولى سيسألك Claude قبل استخدام IronTeams: اختر Allow."
+
+msgid "5. The AI only sees the chats you allow here: open a chat, press the AI button at its top, and choose Can read."
+msgstr "5. لا يرى الذكاء الاصطناعي إلا المحادثات التي تسمح بها هنا: افتح محادثة، واضغط زر AI في أعلاها، واختر Can read."
+
+msgid "With Claude Code (for people who use a terminal)"
+msgstr "عن طريق Claude Code (لمن يستخدم terminal)"
+
+msgid "Press Set up Claude Code, or copy the prompt and paste it into Claude Code: Claude then does the setup and checks it. Start a new Claude Code session afterwards."
+msgstr "اضغط إعداد Claude Code، أو انسخ الطلب والصقه في Claude Code: سيقوم Claude بالإعداد ويتحقق منه. بعدها ابدأ جلسة Claude Code جديدة."
+
+msgid "The commands, for the account {}:"
+msgstr "الأوامر، للحساب {}:"
+
+msgid "The commands:"
+msgstr "الأوامر:"
+
+msgid "Show the commands"
+msgstr "عرض الأوامر"
+
+msgid "Hide the commands"
+msgstr "إخفاء الأوامر"

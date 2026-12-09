@@ -191,7 +191,8 @@ fn a_channels_popover_offers_the_three_levels_with_channel_notes() {
             "Can read and draft",
             "This account: Active",
             "AI access: Active",
-            "Review all AI access…"
+            "Review all AI access…",
+            "AI app setup…"
         ]
     );
     for (name, note, on) in [
@@ -335,7 +336,8 @@ fn the_popover_has_three_levels_with_what_each_means_and_the_switches() {
             "Can read and draft",
             "This account: Active",
             "AI access: Active",
-            "Review all AI access…"
+            "Review all AI access…",
+            "AI app setup…"
         ]
     );
     for (name, note) in [
@@ -441,7 +443,8 @@ fn the_popover_offers_the_attachments_switch_with_its_warning_above_blocked() {
             "Can read and draft",
             "This account: Active",
             "AI access: Active",
-            "Review all AI access…"
+            "Review all AI access…",
+            "AI app setup…"
         ]
     );
 }
@@ -717,11 +720,17 @@ fn the_explainer_says_where_the_text_goes_and_both_buttons_close_it() {
 // ---- the connect dialog ------------------------------------------------------------------
 
 #[test]
-fn the_connect_dialog_shows_the_text_to_copy_and_closes() {
+fn the_connect_dialog_shows_the_commands_on_request_and_closes() {
     let h = open_chat("blocked");
     let s = h.app.global::<AiAccessStore>();
     s.set_connect_text("claude mcp add --scope user ironteams".into());
     s.set_connect_open(true);
+    // The steps come first; the commands only when asked for.
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&h.app, "Connect commands").count(),
+        0
+    );
+    click(&control(&h.app, "Show the commands"));
     let boxes: Vec<_> =
         ElementHandle::find_by_accessible_label(&h.app, "Connect commands").collect();
     assert_eq!(boxes.len(), 1, "the selectable text");
@@ -729,10 +738,71 @@ fn the_connect_dialog_shows_the_text_to_copy_and_closes() {
         boxes[0].accessible_value().as_deref(),
         Some("claude mcp add --scope user ironteams")
     );
-    // Copy selects the text and copies it through the window's clipboard.
-    click(&control(&h.app, "Copy"));
+    click(&control(&h.app, "Copy commands"));
     click(&control(&h.app, "Close"));
     assert!(!s.get_connect_open());
+}
+
+#[test]
+fn the_connect_dialog_says_where_things_stand_and_its_buttons_set_up_each_app() {
+    let h = open_chat("read");
+    let log = wire(&h.app);
+    let s = h.app.global::<AiAccessStore>();
+    s.set_app_state("none".into());
+    s.set_connect_open(true);
+    assert!(has_text(
+        &h.app,
+        "No AI app is set up on this computer yet."
+    ));
+    // Not found: the buttons cannot run, and the steps say why.
+    assert!(
+        !control(&h.app, "Set up the Claude app")
+            .accessible_enabled()
+            .unwrap_or(true)
+    );
+    assert!(has_text(
+        &h.app,
+        "The Claude app was not found on this computer. Install it, open it once, then close this window and open it again."
+    ));
+    s.set_can_setup_desktop(true);
+    s.set_can_setup(true);
+    click(&control(&h.app, "Set up the Claude app"));
+    click(&control(&h.app, "Set up Claude Code"));
+    assert_eq!(*log.borrow(), ["connect-setup-desktop ", "connect-setup "]);
+    // While one runs, both wait; its answer shows.
+    s.set_setup_busy(true);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&h.app, "Setting up…").count(),
+        2
+    );
+    s.set_setup_busy(false);
+    s.set_setup_ok(true);
+    s.set_setup_result("Claude Desktop is set up.".into());
+    assert!(has_text(&h.app, "Claude Desktop is set up."));
+    s.set_app_state("used".into());
+    s.set_app_names("Claude Desktop".into());
+    s.set_app_used("5 minutes ago".into());
+    assert!(has_text(
+        &h.app,
+        "Claude Desktop is connected. Last used 5 minutes ago."
+    ));
+}
+
+#[test]
+fn a_shared_chat_with_no_ai_app_says_so_on_its_chip_and_the_popover_offers_the_setup() {
+    let h = open_chat("read");
+    let log = wire(&h.app);
+    let s = h.app.global::<AiAccessStore>();
+    assert_eq!(chip_label(&h.app), "AI: Can read");
+    s.set_app_state("none".into());
+    assert_eq!(chip_label(&h.app), "AI: Can read. No AI app set up");
+    click(&chips(&h.app)[0]);
+    click(&menu_item(&h.app, "Set up an AI app…"));
+    assert!(s.get_connect_open());
+    assert_eq!(*log.borrow(), ["connect "]);
+    // A Blocked chat is not nagged about it.
+    s.set_target_level("blocked".into());
+    assert_eq!(chip_label(&h.app), "AI: Blocked");
 }
 
 // ---- the command palette -----------------------------------------------------------------

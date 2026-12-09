@@ -208,6 +208,22 @@ so and asks the user to update IronTeams and restart the server. The server does
 
 ## Setup
 
+**In the app (no terminal needed):** Settings › Privacy › AI apps, or the AI chip of any chat ›
+"Set up an AI app…", opens the connect dialog. It says whether an AI app is set up and when it was
+last used, then gives numbered steps:
+
+- **Claude app (Claude Desktop):** "Set up the Claude app" adds the `ironteams` entry to its
+  `claude_desktop_config.json` (every other server and setting is kept; the Microsoft Store copy's
+  folder is found too). Then quit Claude completely, open it again, and allow IronTeams the first
+  time Claude asks.
+- **Claude Code:** "Set up Claude Code" runs `claude mcp add --scope user ironteams …` (replacing an
+  older `ironteams` entry) and adds the `send_draft` ask rule to `~/.claude/settings.json`; or
+  "Copy a prompt for Claude" copies a prompt that makes Claude Code do the same steps and check
+  them.
+- "Show the commands" shows what follows, to copy by hand.
+
+The chat's AI chip says "No AI app set up" while a chat is shared and no AI app names the server.
+
 ```sh
 ironteams --mcp-setup --account <label>
 ```
