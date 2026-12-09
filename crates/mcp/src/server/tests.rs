@@ -1721,7 +1721,7 @@ async fn an_attachment_line_is_written_without_any_content() {
 }
 
 #[tokio::test]
-async fn with_the_switch_off_the_refusal_is_the_text_of_a_missing_attachment() {
+async fn with_the_switch_off_the_refusal_is_the_text_of_a_blocked_chat() {
     let h = harness();
     share(&h, ALLOWED, Level::ReadDraft, false);
     let s = h.server();
@@ -1732,7 +1732,8 @@ async fn with_the_switch_off_the_refusal_is_the_text_of_a_missing_attachment() {
         "nothing fetched: {:?}",
         h.fake.calls()
     );
-    // The switch on, a message that does not exist: the same words.
+    // The switch on, a message that does not exist: the conversation is allowed, so the answer
+    // says what is wrong instead of the words of a blocked one.
     let (scope, w) = (h.scope.clone(), h.writer.clone());
     w.update(|p| {
         p.scope_entry(&scope)
@@ -1743,7 +1744,8 @@ async fn with_the_switch_off_the_refusal_is_the_text_of_a_missing_attachment() {
     let missing = open(&s, ALLOWED, "9999", AttachmentKind::Image, 1)
         .await
         .unwrap_err();
-    assert_eq!(missing, off);
+    assert_eq!(missing, no_message("9999"));
+    assert_ne!(missing, off);
     assert!(image_fetches(&h).is_empty());
 }
 
