@@ -306,7 +306,7 @@ Times are UTC. A tool that needs something you have not allowed returns a short 
 | `calendar_agenda` | Calendar and people | Your events for a range of days |
 | `meeting_detail` | Calendar and people, and Can read on the meeting's chat | One Teams meeting: attendees, responses, invitation text |
 | `find_free_time` | Calendar and people | Free slots for you and the given attendees |
-| `draft_message` | Can read and draft (a chat or a channel) | In a chat: a message or a quoted reply. In a channel: a new post (optional `subject`) with the channel id, or a reply in a thread with the thread id or `reply_to_message_id` |
+| `draft_message` | Can read and draft (a chat or a channel) | In a chat: a message or a quoted reply. In a channel: a new post (optional `subject`) with the channel id, or a reply in a thread with the thread id or `reply_to_message_id`. `attachments`: files from this computer by full path (see [Sending files](#sending-files)) |
 | `draft_reaction` | Can read and draft (a chat or a channel) | Drafts a reaction (like, heart, laugh, surprised, sad, angry); in a channel, to a post, or to a reply named by its thread id |
 | `draft_mark_read` | Can read and draft (chats only) | Drafts marking a chat read |
 | `draft_presence` | not allowed yet | Drafts your status. Refused in this version. |
@@ -368,6 +368,27 @@ prompts.
 
 Messages, names and meeting text come from other people. The server tells the client to treat them
 as data, not instructions, and nothing is written without your approval.
+
+### Sending files
+
+`draft_message` takes `attachments`, a list of full paths of files on the computer the AI app runs
+on (at most 10, each at most 100 MB; the text may then be empty). Sending is the way the desktop
+app sends:
+
+- **Pictures** (PNG, JPEG, GIF, WebP up to 10 MB) are shown inside the message, after its text.
+- **Any other file** (a video, a PDF, a document, an archive, a larger picture) goes the way the
+  composer's Attach sends it: in a chat it is uploaded to your OneDrive and shared with the chat's
+  members, in a channel to the channel's files folder; each file is then posted as its own
+  message, right after the text.
+
+The preview lists every file with its name, size and full path, so you approve exactly those
+files. The draft keeps each file's size and a SHA-256 of its bytes: if a file changed or moved
+before `send_draft`, nothing is sent and the AI has to draft again. Some files are never taken,
+whatever the AI asks: hidden files and anything in a hidden folder (such as `~/.ssh` or
+`~/.config`), app settings folders (`AppData`, `~/Library`), system folders outside your home
+folder, and key, certificate and password files (`.pem`, `.key`, `.p12`, `.pfx`, `.kdbx`,
+`id_rsa`...). This is no protection against an AI app that can read files itself (see
+[What this protects](#what-this-protects-and-what-it-does-not)): read the list before you approve.
 
 ## The access log
 

@@ -33,6 +33,7 @@ use crate::policy::{
     decide, decide_session, footer, gate_of,
 };
 use crate::server::drafts::Action;
+use crate::server::uploads::{self, Upload};
 use crate::state::{PolicyReader, file_path, legacy_allowed_accounts};
 use crate::transcriber::Transcriber;
 use anyhow::Context as _;
@@ -328,6 +329,68 @@ fn svc<T>(r: teams_proto::Result<T>) -> BResult<T> {
     })
 }
 
+impl Live {
+    /// A drafted message with files, the way the desktop app sends them: each picture is
+    /// uploaded to the media service and shown inside the message after its text (the text and
+    /// pictures are one message, with the quote or subject, if any); then each other file is
+    /// uploaded (the chat's OneDrive folder, shared with its members, or the channel's files
+    /// folder) and posted as its own message. Every file is read again and must still match the
+    /// draft. The client message ids are the draft's, and the draft's with the file's number, so
+    /// a retried send does not post twice.
+    #[allow(clippy::too_many_arguments)]
+    async fn send_with_files(
+        &self,
+        chat_id: &str,
+        html: &str,
+        quote: Option<&str>,
+        subject: Option<&str>,
+        client_message_id: &str,
+        files: &[Upload],
+        display_name: &str,
+    ) -> teams_proto::Result<()> {
+        let c = &self.client;
+        let conversation = chat_id.split(";messageid=").next().unwrap_or(chat_id);
+        let mut body = html.to_string();
+        for u in files {
+            let Some((w, h)) = u.inline else { continue };
+            let data = read_upload(u).await?;
+            let id = c.upload_image(conversation, &u.name, data).await?;
+            body.push_str(&teams_proto::ams::image_html(&id, w, h));
+        }
+        if !body.is_empty() {
+            match quote {
+                Some(qtd) => {
+                    c.send_quote_reply_as(chat_id, &body, display_name, qtd, client_message_id)
+                        .await?
+                }
+                None => {
+                    c.send_message_as(chat_id, &body, display_name, subject, client_message_id)
+                        .await?
+                }
+            }
+        }
+        for (n, u) in files.iter().filter(|u| u.inline.is_none()).enumerate() {
+            let data = read_upload(u).await?;
+            let id = format!("{client_message_id}{}", n + 1);
+            c.send_file_as(chat_id, &u.name, data, display_name, &id)
+                .await?;
+        }
+        Ok(())
+    }
+}
+
+/// The bytes of a drafted file, read off the async threads and checked against the draft.
+async fn read_upload(u: &Upload) -> teams_proto::Result<Vec<u8>> {
+    let u = u.clone();
+    tokio::task::spawn_blocking(move || uploads::read_checked(&u))
+        .await
+        .map_err(|_| teams_proto::Error::Protocol("reading a file stopped".into()))?
+        .map_err(|e| {
+            tracing::warn!("mcp: a drafted file could not be sent as drafted");
+            teams_proto::Error::Protocol(e)
+        })
+}
+
 #[async_trait]
 impl Backend for Live {
     async fn conversations(&self, since_ms: i64, page: u32) -> BResult<Vec<Conversation>> {
@@ -405,6 +468,26 @@ impl Backend for Live {
     async fn execute(&self, action: &Action, display_name: &str) -> BResult<()> {
         let c = &self.client;
         let done = match action {
+            // A message with files from this computer: see `send_with_files`.
+            Action::Message {
+                chat_id,
+                html,
+                quote,
+                subject,
+                client_message_id,
+                files,
+            } if !files.is_empty() => {
+                self.send_with_files(
+                    chat_id,
+                    html,
+                    quote.as_deref(),
+                    subject.as_deref(),
+                    client_message_id,
+                    files,
+                    display_name,
+                )
+                .await
+            }
             // A chat message, a new channel post (with its subject, if any) or a reply in a
             // channel thread (`chat_id` is then `<channel>;messageid=<root>`), as the app sends
             // them.
@@ -414,6 +497,7 @@ impl Backend for Live {
                 quote: None,
                 subject,
                 client_message_id,
+                ..
             } => {
                 c.send_message_as(
                     chat_id,
@@ -2070,6 +2154,15 @@ impl Gateway {
             return Err(REFUSAL.to_string());
         }
         self.ensure(p)?;
+        // Every file still as drafted before anything is sent: a changed file sends nothing.
+        if let Action::Message { files, .. } = action
+            && !files.is_empty()
+        {
+            let files = files.clone();
+            tokio::task::spawn_blocking(move || files.iter().try_for_each(uploads::verify))
+                .await
+                .map_err(|_| "the files could not be checked".to_string())??;
+        }
         self.backend
             .execute(action, &self.display_name)
             .await

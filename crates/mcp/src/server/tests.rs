@@ -144,6 +144,7 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
                 text: "hi".into(),
                 reply_to_message_id: None,
                 subject: None,
+                attachments: vec![],
             }))
             .await
         }
@@ -480,6 +481,7 @@ fn channel_message(text: &str, reply_to: Option<&str>, subject: Option<&str>) ->
         text: text.into(),
         reply_to_message_id: reply_to.map(str::to_string),
         subject: subject.map(str::to_string),
+        attachments: vec![],
     }
 }
 
@@ -2552,4 +2554,180 @@ async fn a_switch_turned_off_while_the_engine_runs_returns_nothing() {
     assert!(ran(&h), "the engine ran");
     assert!(!err.contains(WHISPER_SAID));
     assert_eq!(attachment_lines(&h)[0]["outcome"], "refused");
+}
+
+// --- files from this computer ---
+
+/// A folder for files to attach, with no hidden part (see `uploads`' tests).
+fn attach_dir() -> tempfile::TempDir {
+    let mut b = tempfile::Builder::new();
+    b.prefix("ironteams-attach-test");
+    #[cfg(windows)]
+    return b.tempdir_in(std::env::current_dir().unwrap()).unwrap();
+    #[cfg(not(windows))]
+    b.tempdir().unwrap()
+}
+
+fn attach(dir: &tempfile::TempDir, name: &str, data: &[u8]) -> String {
+    let p = dir.path().join(name);
+    if let Some(parent) = p.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(&p, data).unwrap();
+    p.to_string_lossy().into_owned()
+}
+
+fn with_files(chat_id: &str, text: &str, files: Vec<String>) -> DraftMessage {
+    DraftMessage {
+        chat_id: chat_id.into(),
+        text: text.into(),
+        reply_to_message_id: None,
+        subject: None,
+        attachments: files,
+    }
+}
+
+#[tokio::test]
+async fn a_message_with_a_picture_and_a_file_lists_both_and_sends_them_as_drafted() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    let s = h.server();
+    let d = attach_dir();
+    let pic = attach(&d, "shot.png", &png(800, 600));
+    let doc = attach(&d, "clip.mp4", b"not really a video");
+    let drafted = s
+        .draft_message(Parameters(with_files(
+            ALLOWED,
+            "Here it is",
+            vec![pic, doc],
+        )))
+        .await
+        .unwrap();
+    assert!(drafted.contains("---\nHere it is\n---"), "{drafted}");
+    assert!(
+        drafted.contains("Files from this computer (2), sent as they are now:"),
+        "{drafted}"
+    );
+    assert!(
+        drafted.contains("- shot.png (") && drafted.contains("picture, shown in the message)"),
+        "{drafted}"
+    );
+    assert!(
+        drafted.contains("- clip.mp4 (18 bytes, file) from "),
+        "{drafted}"
+    );
+    assert!(!h.fake.fetched("execute"));
+    s.send_draft(Parameters(DraftId {
+        draft_id: draft_id_of(&drafted),
+    }))
+    .await
+    .unwrap();
+    let sent = h
+        .fake
+        .calls()
+        .into_iter()
+        .find(|c| c.starts_with("execute"))
+        .unwrap();
+    assert!(sent.contains("name: \"shot.png\""), "{sent}");
+    assert!(sent.contains("inline: Some((400, 300))"), "{sent}");
+    assert!(sent.contains("name: \"clip.mp4\""), "{sent}");
+    assert!(sent.contains("inline: None"), "{sent}");
+}
+
+#[tokio::test]
+async fn files_alone_need_no_text_but_a_subject_or_a_quote_does() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    h.allow(CHANNEL, Level::ReadDraft);
+    let s = h.server();
+    let d = attach_dir();
+    let doc = attach(&d, "notes.txt", b"hello");
+    let drafted = s
+        .draft_message(Parameters(with_files(ALLOWED, " ", vec![doc.clone()])))
+        .await
+        .unwrap();
+    assert!(
+        drafted.contains("(no text, only the files below)"),
+        "{drafted}"
+    );
+    assert_eq!(
+        s.draft_message(Parameters(with_files(ALLOWED, " ", vec![])))
+            .await,
+        Err("empty message".into())
+    );
+    let mut quoted = with_files(ALLOWED, "", vec![doc.clone()]);
+    quoted.reply_to_message_id = Some("5000".into());
+    assert!(
+        s.draft_message(Parameters(quoted))
+            .await
+            .unwrap_err()
+            .contains("needs text")
+    );
+    let mut post = with_files(CHANNEL, "", vec![doc]);
+    post.subject = Some("Release".into());
+    assert!(
+        s.draft_message(Parameters(post))
+            .await
+            .unwrap_err()
+            .contains("needs a message text")
+    );
+}
+
+#[tokio::test]
+async fn a_file_changed_after_the_draft_is_not_sent_and_nothing_else_is() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    let s = h.server();
+    let d = attach_dir();
+    let doc = attach(&d, "plan.txt", b"v1");
+    let drafted = s
+        .draft_message(Parameters(with_files(ALLOWED, "plan", vec![doc.clone()])))
+        .await
+        .unwrap();
+    std::fs::write(&doc, b"v2 with a secret").unwrap();
+    let e = s
+        .send_draft(Parameters(DraftId {
+            draft_id: draft_id_of(&drafted),
+        }))
+        .await
+        .unwrap_err();
+    assert!(e.contains("plan.txt changed or was moved"), "{e}");
+    assert!(!h.fake.fetched("execute"), "nothing was sent");
+}
+
+#[tokio::test]
+async fn hidden_and_key_files_are_refused_and_no_draft_is_kept() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    let s = h.server();
+    let d = attach_dir();
+    for (path, why) in [
+        (attach(&d, ".config/app/token.json", b"x"), "hidden"),
+        (attach(&d, "certs/server.key", b"x"), "key, certificate"),
+        ("relative.txt".to_string(), "full path"),
+    ] {
+        let e = s
+            .draft_message(Parameters(with_files(ALLOWED, "x", vec![path.clone()])))
+            .await
+            .unwrap_err();
+        assert!(e.contains(why), "{path}: {e}");
+    }
+    assert_eq!(s.drafts().count(), 0);
+}
+
+#[tokio::test]
+async fn files_are_not_looked_at_where_drafting_is_not_allowed() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    let s = h.server();
+    // The path does not exist: a refusal by the gate says nothing about it.
+    let e = s
+        .draft_message(Parameters(with_files(
+            ALLOWED,
+            "x",
+            vec!["/nowhere/at/all.txt".into()],
+        )))
+        .await
+        .unwrap_err();
+    assert_eq!(e, REFUSAL);
 }

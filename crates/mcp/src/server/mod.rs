@@ -17,6 +17,7 @@ pub mod drafts;
 mod files;
 mod read;
 mod text;
+pub mod uploads;
 mod watch;
 mod write;
 

@@ -17,13 +17,16 @@ pub enum Action {
     /// A message; `quote` is the `qtdMsgs` property of a reply in a chat. In a channel `chat_id`
     /// is the channel for a new post (with its `subject` line, if any) or the thread
     /// (`<channel>;messageid=<root>`) for a reply in it. The client message id is fixed when the
-    /// draft is made, so a retried send does not post twice.
+    /// draft is made, so a retried send does not post twice. `files` are files from this
+    /// computer, frozen with their size and hash (`uploads`): pictures go inside the message,
+    /// other files follow it, one message each. `html` is empty when only files are sent.
     Message {
         chat_id: String,
         html: String,
         quote: Option<String>,
         subject: Option<String>,
         client_message_id: String,
+        files: Vec<super::uploads::Upload>,
     },
     /// A reaction; in a channel `chat_id` is the channel for a post and the thread for a reply.
     Reaction {
@@ -189,6 +192,12 @@ impl DraftStore {
     }
 
     /// Drops a draft; false when there was none.
+    /// How many drafts are kept.
+    #[cfg(test)]
+    pub fn count(&self) -> usize {
+        self.drafts.len()
+    }
+
     pub fn discard(&mut self, id: &str) -> bool {
         self.drafts.remove(id).is_some()
     }
@@ -269,6 +278,7 @@ mod tests {
             quote: None,
             subject: None,
             client_message_id: "1".into(),
+            files: Vec::new(),
         };
         assert_eq!(
             msg.resource(),
@@ -281,6 +291,7 @@ mod tests {
             quote: None,
             subject: None,
             client_message_id: "1".into(),
+            files: Vec::new(),
         };
         assert_eq!(
             in_channel.resource(),
@@ -326,6 +337,7 @@ mod tests {
             quote: Some("[]".into()),
             subject: None,
             client_message_id: "1".into(),
+            files: Vec::new(),
         };
         assert_eq!(reply.kind(), "reply");
         let in_channel = |chat_id: &str| Action::Message {
@@ -334,6 +346,7 @@ mod tests {
             quote: None,
             subject: Some("Release".into()),
             client_message_id: "1".into(),
+            files: Vec::new(),
         };
         assert_eq!(in_channel("19:c@thread.tacv2").kind(), "post");
         let thread = in_channel("19:c@thread.tacv2;messageid=17");
