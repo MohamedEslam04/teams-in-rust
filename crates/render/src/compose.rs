@@ -152,7 +152,10 @@ mod tests {
             text_to_teams_html("see www.example.com/a?b=1&c=2"),
             "<p>see <a href=\"https://www.example.com/a?b=1&amp;c=2\">www.example.com/a?b=1&amp;c=2</a></p>"
         );
-        assert_eq!(text_to_teams_html("notes.txt and a.b"), "<p>notes.txt and a.b</p>");
+        assert_eq!(
+            text_to_teams_html("notes.txt and a.b"),
+            "<p>notes.txt and a.b</p>"
+        );
     }
 
     #[test]
@@ -194,7 +197,7 @@ mod tests {
         assert_eq!(
             html,
             format!(
-                "<p dir=\"ltr\">Abdullah Fouad</p><p dir=\"ltr\">https://claude.ai/artifact/abc</p><p dir=\"rtl\">{ARABIC_LINE}</p>"
+                "<p dir=\"ltr\">Abdullah Fouad</p><p dir=\"ltr\"><a href=\"https://claude.ai/artifact/abc\">https://claude.ai/artifact/abc</a></p><p dir=\"rtl\">{ARABIC_LINE}</p>"
             )
         );
     }

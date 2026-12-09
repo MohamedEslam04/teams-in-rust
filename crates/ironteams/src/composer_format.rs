@@ -123,9 +123,7 @@ pub fn wire(window: &AppWindow) {
         edit::shortcut(&key, ctrl, alt, shift).unwrap_or("").into()
     });
     api.on_preview(|text: SharedString| styled(&preview_markdown(&text)));
-    api.on_preview_parts(|text: SharedString| {
-        ModelRc::new(VecModel::from(preview_parts(&text)))
-    });
+    api.on_preview_parts(|text: SharedString| ModelRc::new(VecModel::from(preview_parts(&text))));
     api.on_preview_plain(|text: SharedString| preview_plain(&text).into());
     api.on_has_format(|text: SharedString| edit::has_formatting(&text));
     api.on_in_open_fence(|text: SharedString, cursor| {
@@ -164,12 +162,16 @@ mod tests {
         );
         // Inside code it is sent as text, and the preview does not make a link of it.
         assert!(!preview_markdown("`https://a.io/p/1`").contains("]("));
-        assert_eq!(preview_plain("PR: https://a.io/p/1"), "PR: https://a.io/p/1");
+        assert_eq!(
+            preview_plain("PR: https://a.io/p/1"),
+            "PR: https://a.io/p/1"
+        );
     }
 
     #[test]
     fn the_preview_parts_are_the_bubble_parts() {
-        let parts = preview_parts("intro\n```\nlet x = 1;\n```\n| a | b |\n| --- | --- |\n| 1 | 2 |");
+        let parts =
+            preview_parts("intro\n```\nlet x = 1;\n```\n| a | b |\n| --- | --- |\n| 1 | 2 |");
         assert!(parts.iter().any(|p| p.is_code), "a code box");
         assert!(parts.iter().any(|p| p.is_table), "a table");
         let one = preview_parts("مرحبا https://a.io");

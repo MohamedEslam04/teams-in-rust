@@ -1075,8 +1075,12 @@ mod tests {
 
     #[test]
     fn a_bare_address_in_a_formatted_message_is_sent_as_a_link() {
-        let html = crate::markdown_to_composer_html("**PR** https://a.io/p/1 and `https://a.io/code`");
-        assert!(html.contains("<a href=\"https://a.io/p/1\">https://a.io/p/1</a>"), "{html}");
+        let html =
+            crate::markdown_to_composer_html("**PR** https://a.io/p/1 and `https://a.io/code`");
+        assert!(
+            html.contains("<a href=\"https://a.io/p/1\">https://a.io/p/1</a>"),
+            "{html}"
+        );
         // An address inside code stays text.
         assert!(!html.contains("href=\"https://a.io/code\""), "{html}");
     }

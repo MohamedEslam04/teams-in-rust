@@ -151,7 +151,10 @@ fn a_typed_link_shows_the_preview_with_the_toolbar_closed() {
     focused_composer(&app);
     type_text(&app, "PR: https://github.com/o/r/pull/1");
     let preview = find_label(&app, "Message preview");
-    assert!(!preview.is_empty(), "a link goes out as a link: the preview shows it");
+    assert!(
+        !preview.is_empty(),
+        "a link goes out as a link: the preview shows it"
+    );
     // A screen reader hears the message's words.
     assert_eq!(
         preview[0].accessible_description().as_deref(),
