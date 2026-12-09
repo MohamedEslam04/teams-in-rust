@@ -168,7 +168,7 @@ pub fn renamed_codec(mut movie: Vec<u8>, codec: &[u8; 4]) -> Vec<u8> {
 }
 
 /// The tables of the video track of `movie`, for tests that change them.
-pub fn video_tables(movie: &[u8]) -> Tables {
+pub(super) fn video_tables(movie: &[u8]) -> Tables {
     let m = mp4::Mp4Reader::read_header(Cursor::new(movie), movie.len() as u64).unwrap();
     tracks(&m)
         .into_iter()
