@@ -20,8 +20,8 @@ use crate::{
     AccountStore, AppWindow, AvatarTile, BodyPart, ChannelRow, ChatRow, ComposerEmoji,
     DirectCallStore, EmojiItem, FileItem, ImageItem, InlineImage, InlineImageStore, LinkCard,
     LoopCard, MeetingCard, MeetingPerson, Msg, PendingAttachment, PostBlock, QuoteItem,
-    ReactionItem, Reactor, ReaderItem, Recipient, SaveFormatStore, SplitStore, TableCellItem, TableRowItem, TeamRow,
-    VideoClipItem, VoiceItem,
+    ReactionItem, Reactor, ReaderItem, Recipient, SaveFormatStore, SplitStore, TableCellItem,
+    TableRowItem, TeamRow, VideoClipItem, VoiceItem,
 };
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, StyledText, VecModel};
 use std::cell::RefCell;
