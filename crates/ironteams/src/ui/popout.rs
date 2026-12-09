@@ -209,6 +209,8 @@ fn wire_composer(app: &AppWindow, cw: &ChatWindow) {
         on_redo => invoke_redo(a, b, c),
         on_shortcut => invoke_shortcut(a, b, c, d),
         on_preview => invoke_preview(a),
+        on_preview_parts => invoke_preview_parts(a),
+        on_preview_plain => invoke_preview_plain(a),
         on_has_format => invoke_has_format(a),
     );
     forward!(cw, app, LineApi:

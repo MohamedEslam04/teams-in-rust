@@ -142,9 +142,18 @@ fn has_host(url: &str) -> bool {
     well_formed && long_enough
 }
 
+/// Where a found address points: `www.` addresses get `https://`.
+pub(crate) fn url_href(url: &str) -> String {
+    if url.len() > 4 && url[..4].eq_ignore_ascii_case("www.") {
+        format!("https://{url}")
+    } else {
+        url.to_owned()
+    }
+}
+
 /// The byte ranges of the web addresses in `text`: `http://`, `https://` or `www.` at the start
 /// of a word. A bare `name.ext` is not one.
-fn find_urls(text: &str) -> Vec<(usize, usize)> {
+pub(crate) fn find_urls(text: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut from = 0;
     let bytes = text.as_bytes();
@@ -196,12 +205,7 @@ pub fn linkify_spans(spans: Vec<Span>) -> Vec<Span> {
                 out.push(piece(&span.text[at..start], None));
             }
             let url = &span.text[start..end];
-            let href = if url.len() > 4 && url[..4].eq_ignore_ascii_case("www.") {
-                format!("https://{url}")
-            } else {
-                url.to_owned()
-            };
-            out.push(piece(url, Some(href)));
+            out.push(piece(url, Some(url_href(url))));
             at = end;
         }
         if at < span.text.len() {

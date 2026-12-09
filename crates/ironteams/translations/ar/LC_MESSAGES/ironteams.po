@@ -2725,6 +2725,12 @@ msgstr "إظهار خيارات التنسيق"
 msgid "Formatting preview"
 msgstr "معاينة التنسيق"
 
+msgid "Message preview"
+msgstr "معاينة الرسالة"
+
+msgid "Preview: how people will see it"
+msgstr "معاينة: هكذا ستظهر للآخرين"
+
 msgid "Preview"
 msgstr "معاينة"
 

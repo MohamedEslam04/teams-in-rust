@@ -164,14 +164,15 @@ fn styled(span: &Span, piece: &str, out: &mut String) {
     if let Some(url) = &span.link
         && is_linkable(url)
     {
-        body =
-            if core == url && body == escape(core) && !url.contains(['_', '~', '+', ' ', '(', ')'])
-            {
-                // A pasted address stays the address, not `[a](a)`.
-                core.to_string()
-            } else {
-                format!("[{body}]({})", link_target(url))
-            };
+        body = if (core == url || crate::links::url_href(core) == *url)
+            && body == escape(core)
+            && !url.contains(['_', '~', '+', ' ', '(', ')'])
+        {
+            // A pasted address stays the address, not `[a](a)`.
+            core.to_string()
+        } else {
+            format!("[{body}]({})", link_target(url))
+        };
     }
     if let Some(c) = &st.highlight {
         body = format!("{{bg:{c}}}{body}{{/}}");

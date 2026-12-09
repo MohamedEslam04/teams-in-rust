@@ -31,6 +31,11 @@ pub(crate) fn dir_attr(dir: Option<Dir>, mixed: bool) -> &'static str {
 /// right-to-left every line with a strong character says its own direction
 /// (`dir="rtl"` or `dir="ltr"`), so a mixed message keeps each line's side.
 pub fn text_to_teams_html(text: &str) -> String {
+    paragraphs_html(text, true)
+}
+
+/// [`text_to_teams_html`], with the web addresses left as text when `links` is false.
+pub(crate) fn paragraphs_html(text: &str, links: bool) -> String {
     let mut out = String::with_capacity(text.len() + 16);
     let lines = || {
         text.split('\n')
@@ -43,12 +48,31 @@ pub fn text_to_teams_html(text: &str) -> String {
         out.push('>');
         if line.trim().is_empty() {
             out.push_str("&nbsp;");
+        } else if links {
+            linked_line(line, &mut out);
         } else {
             escape(line, &mut out);
         }
         out.push_str("</p>");
     }
     out
+}
+
+/// One escaped line with its web addresses as `<a href>`, the way Teams web sends a typed
+/// address: other clients show a bare address as text that cannot be clicked.
+fn linked_line(line: &str, out: &mut String) {
+    let mut at = 0;
+    for (start, end) in crate::links::find_urls(line) {
+        escape(&line[at..start], out);
+        let url = &line[start..end];
+        out.push_str("<a href=\"");
+        escape(&crate::links::url_href(url), out);
+        out.push_str("\">");
+        escape(url, out);
+        out.push_str("</a>");
+        at = end;
+    }
+    escape(&line[at..], out);
 }
 
 /// Teams reply: a quote block of the original message followed by the reply
@@ -117,6 +141,24 @@ mod tests {
     }
 
     #[test]
+    fn web_addresses_are_sent_as_links() {
+        // Teams web wraps a typed address in `<a href>` when it sends; other clients show a bare
+        // address as plain text that cannot be clicked.
+        assert_eq!(
+            text_to_teams_html("PR: https://github.com/o/r/pull/1379 ok"),
+            "<p>PR: <a href=\"https://github.com/o/r/pull/1379\">https://github.com/o/r/pull/1379</a> ok</p>"
+        );
+        assert_eq!(
+            text_to_teams_html("see www.example.com/a?b=1&c=2"),
+            "<p>see <a href=\"https://www.example.com/a?b=1&amp;c=2\">www.example.com/a?b=1&amp;c=2</a></p>"
+        );
+        assert_eq!(
+            text_to_teams_html("notes.txt and a.b"),
+            "<p>notes.txt and a.b</p>"
+        );
+    }
+
+    #[test]
     fn crlf_lines() {
         assert_eq!(text_to_teams_html("a\r\nb"), "<p>a</p><p>b</p>");
     }
@@ -155,7 +197,7 @@ mod tests {
         assert_eq!(
             html,
             format!(
-                "<p dir=\"ltr\">Abdullah Fouad</p><p dir=\"ltr\">https://claude.ai/artifact/abc</p><p dir=\"rtl\">{ARABIC_LINE}</p>"
+                "<p dir=\"ltr\">Abdullah Fouad</p><p dir=\"ltr\"><a href=\"https://claude.ai/artifact/abc\">https://claude.ai/artifact/abc</a></p><p dir=\"rtl\">{ARABIC_LINE}</p>"
             )
         );
     }

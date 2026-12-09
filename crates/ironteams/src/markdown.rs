@@ -842,11 +842,19 @@ fn table_seg(table: &RichTable, dir: Dir) -> Option<TableSeg> {
 /// built from the richer [`RichDoc`] (a heading becomes a bold line, a table a segment of its own,
 /// a color a `<font>` span). `r.markdown` is left alone for a plain message.
 pub fn upgrade_rich(r: &mut Rendered, html: &str) {
+    upgrade_rich_as(r, html, true);
+}
+
+/// [`upgrade_rich`]; `linkify` false leaves a bare address as text, as Teams draws it (the
+/// composer's preview shows only the links the message really has).
+pub fn upgrade_rich_as(r: &mut Rendered, html: &str, linkify: bool) {
     let mut doc = render::parse_rich_html(html);
     if !needs_rich(&doc) {
         return;
     }
-    render::linkify_doc(&mut doc);
+    if linkify {
+        render::linkify_doc(&mut doc);
+    }
     let mut md: Vec<Piece> = Vec::new();
     // The reply quotes are drawn as cards: leave out as many quote blocks as there are cards.
     let mut cards = r.quotes.len();
