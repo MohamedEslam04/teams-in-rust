@@ -1074,6 +1074,14 @@ mod tests {
     }
 
     #[test]
+    fn a_bare_address_in_a_formatted_message_is_sent_as_a_link() {
+        let html = crate::markdown_to_composer_html("**PR** https://a.io/p/1 and `https://a.io/code`");
+        assert!(html.contains("<a href=\"https://a.io/p/1\">https://a.io/p/1</a>"), "{html}");
+        // An address inside code stays text.
+        assert!(!html.contains("href=\"https://a.io/code\""), "{html}");
+    }
+
+    #[test]
     fn table_inserts_header_separator_and_rows_with_the_first_cell_selected() {
         let e = apply("table:3x2", "", 0, 0).unwrap();
         assert_eq!(
@@ -1197,6 +1205,8 @@ mod tests {
             "مرحبا بك",
             "price $5 - $6",
             "see http://a.io/x_y_z",
+            "PR: https://github.com/o/r/pull/1379\nnaqla trunk",
+            "شوف https://linear.app/velents/issue/PRO-1602",
             "#hashtag",
             "snake_case_name",
             "\u{E000}0\u{E001} hi \u{E000}1\u{E001}",

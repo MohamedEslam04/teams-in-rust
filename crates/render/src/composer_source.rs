@@ -165,7 +165,9 @@ fn styled(span: &Span, piece: &str, out: &mut String) {
         && is_linkable(url)
     {
         body =
-            if core == url && body == escape(core) && !url.contains(['_', '~', '+', ' ', '(', ')'])
+            if (core == url || crate::links::url_href(core) == *url)
+                && body == escape(core)
+                && !url.contains(['_', '~', '+', ' ', '(', ')'])
             {
                 // A pasted address stays the address, not `[a](a)`.
                 core.to_string()
