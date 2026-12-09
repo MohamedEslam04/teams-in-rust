@@ -5,6 +5,7 @@ use super::Server;
 use super::drafts::{Action, DraftError, LIFETIME_MS};
 use super::read::chat_kind_name;
 use super::text::{clip, iso_minute, plain};
+use super::uploads::{self, Upload};
 use crate::gateway::Permit;
 use crate::policy::{REFUSAL_MEETING, Resource};
 use calendar::Rsvp;
@@ -39,6 +40,13 @@ pub struct DraftMessage {
     /// Only for a new channel post: its subject line (one line, optional).
     #[serde(default)]
     pub subject: Option<String>,
+    /// Files from this computer to send with the message, by full path (at most 10, each at most
+    /// 100 MB): pictures (PNG, JPEG, GIF, WebP) are shown inside the message, any other file
+    /// (video, PDF, document, archive...) follows it as a file. Hidden files, files in hidden or
+    /// app settings folders, system files and key files are refused. The text may be empty when
+    /// files are given.
+    #[serde(default)]
+    pub attachments: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -215,6 +223,7 @@ impl Server {
         text: &str,
         reply_to: Option<&str>,
         subject: Option<String>,
+        files: Vec<Upload>,
     ) -> Result<String, String> {
         let channel = permit.conversation_id().unwrap_or_default().to_string();
         if subject.is_some() && (permit.thread().is_some() || reply_to.is_some()) {
@@ -233,7 +242,9 @@ impl Server {
                 (
                     channel,
                     format!(
-                        "New post in {place} (reaches everyone in the channel):{subject_line}\n---\n{text}\n---"
+                        "New post in {place} (reaches everyone in the channel):{subject_line}\n---\n{}\n---{}",
+                        shown_text(text),
+                        uploads::preview(&files)
                     ),
                 )
             }
@@ -248,20 +259,47 @@ impl Server {
                 (
                     format!("{channel};messageid={root}"),
                     format!(
-                        "Reply in {place}, {under}\n(everyone in the channel can see it)\n---\n{text}\n---"
+                        "Reply in {place}, {under}\n(everyone in the channel can see it)\n---\n{}\n---{}",
+                        shown_text(text),
+                        uploads::preview(&files)
                     ),
                 )
             }
         };
         let action = Action::Message {
             chat_id,
-            html: render::text_to_teams_html(text),
+            html: text_html(text),
             quote: None,
             subject,
             client_message_id: now_ms().to_string(),
+            files,
         };
         Ok(self.keep(action, permit.resource().clone(), preview))
     }
+}
+
+/// The message's HTML; empty when only files are sent.
+fn text_html(text: &str) -> String {
+    if text.trim().is_empty() {
+        String::new()
+    } else {
+        render::text_to_teams_html(text)
+    }
+}
+
+/// The text as the preview shows it.
+fn shown_text(text: &str) -> &str {
+    if text.trim().is_empty() {
+        "(no text, only the files below)"
+    } else {
+        text
+    }
+}
+
+/// The user's home folder, for `uploads`' rules.
+#[allow(deprecated)]
+fn home_folder() -> Option<std::path::PathBuf> {
+    std::env::home_dir().and_then(|h| std::fs::canonicalize(h).ok())
 }
 
 /// What a draft tool answers when the message named is not on the page it fetched.
@@ -297,7 +335,7 @@ fn parse_subject(s: Option<&str>) -> Result<Option<String>, String> {
 #[tool_router(router = write_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "Draft a message in a chat or team channel the user has shared with AI for reading and drafting. In a chat: a message, or a quoted reply with reply_to_message_id. In a channel: the channel id starts a new post that reaches everyone in the channel (optional subject line); a thread id `<channel id>;messageid=<root message id>`, or reply_to_message_id naming a post, replies in that thread. Nothing is sent: returns a draft id and a preview for the user to approve; then send_draft sends it.",
+        description = "Draft a message in a chat or team channel the user has shared with AI for reading and drafting. In a chat: a message, or a quoted reply with reply_to_message_id. In a channel: the channel id starts a new post that reaches everyone in the channel (optional subject line); a thread id `<channel id>;messageid=<root message id>`, or reply_to_message_id naming a post, replies in that thread. attachments sends files from this computer with it, by full path: pictures inside the message, other files (video, PDF, documents...) after it; the preview lists each file with its size and path, and a file that changes before send_draft is not sent. Nothing is sent: returns a draft id and a preview for the user to approve; then send_draft sends it.",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     pub(super) async fn draft_message(
@@ -306,7 +344,7 @@ impl Server {
     ) -> Result<String, String> {
         let permit = self.gw.conversation("draft_message", &p.chat_id)?;
         let text = p.text.trim_end();
-        if text.trim().is_empty() {
+        if text.trim().is_empty() && p.attachments.is_empty() {
             return Err("empty message".into());
         }
         if text.chars().count() > MAX_MESSAGE {
@@ -315,10 +353,28 @@ impl Server {
             ));
         }
         let subject = parse_subject(p.subject.as_deref())?;
+        if text.trim().is_empty() && subject.is_some() {
+            return Err("a subject line needs a message text".into());
+        }
+        if text.trim().is_empty()
+            && p.reply_to_message_id.is_some()
+            && !matches!(permit.resource(), Resource::Channel(_))
+        {
+            return Err("a quoted reply needs text".into());
+        }
+        let files = if p.attachments.is_empty() {
+            Vec::new()
+        } else {
+            let paths = p.attachments.clone();
+            // Hashing up to 10 files of 100 MB reads the disk: off the async threads.
+            tokio::task::spawn_blocking(move || uploads::prepare(&paths, home_folder().as_deref()))
+                .await
+                .map_err(|_| "the files could not be checked".to_string())??
+        };
         if matches!(permit.resource(), Resource::Channel(_)) {
             let reply_to = p.reply_to_message_id.as_deref();
             return self
-                .draft_in_channel(&permit, text, reply_to, subject)
+                .draft_in_channel(&permit, text, reply_to, subject, files)
                 .await;
         }
         if subject.is_some() {
@@ -326,7 +382,7 @@ impl Server {
         }
         let chat_id = permit.chat_id().unwrap_or_default().to_string();
         let (html, quote, answering) = match &p.reply_to_message_id {
-            None => (render::text_to_teams_html(text), None, String::new()),
+            None => (text_html(text), None, String::new()),
             Some(id) => {
                 let orig = self.recent_message(&permit, id).await?;
                 let quoted = plain(&orig.content);
@@ -349,13 +405,18 @@ impl Server {
             }
         };
         let to = self.describe_chat(&permit).await;
-        let preview = format!("Send to {to}:{answering}\n---\n{text}\n---");
+        let preview = format!(
+            "Send to {to}:{answering}\n---\n{}\n---{}",
+            shown_text(text),
+            uploads::preview(&files)
+        );
         let action = Action::Message {
             chat_id,
             html,
             quote,
             subject: None,
             client_message_id: now_ms().to_string(),
+            files,
         };
         Ok(self.keep(action, permit.resource().clone(), preview))
     }

@@ -410,6 +410,7 @@ fn note_action(chat: &str) -> Action {
         quote: None,
         subject: None,
         client_message_id: "1".into(),
+        files: Vec::new(),
     }
 }
 
@@ -426,6 +427,7 @@ async fn a_channel_post_and_a_thread_reply_are_sent_under_the_channels_permit() 
         quote: None,
         subject: Some("Release".into()),
         client_message_id: "1".into(),
+        files: Vec::new(),
     };
     h.gw.execute(&permit, &post).await.unwrap();
     let reply = note_action(&thread_of(CHANNEL, ROOT));
