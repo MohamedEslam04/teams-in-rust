@@ -17,6 +17,7 @@ pub mod drafts;
 mod files;
 mod mentions;
 mod read;
+mod stale;
 mod text;
 pub mod uploads;
 mod watch;
@@ -43,6 +44,8 @@ pub struct Server {
     gw: Arc<Gateway>,
     drafts: Arc<Mutex<DraftStore>>,
     watches: Arc<Watches>,
+    /// The installed file as it was at start: drafts and lists say when it was updated since.
+    install: Arc<stale::Install>,
 }
 
 /// What the server tells the AI app about itself when it connects.
@@ -73,7 +76,26 @@ impl Server {
         Server {
             drafts: Arc::new(Mutex::new(DraftStore::new(teams_proto::time::now_ms()))),
             watches: Arc::new(Watches::new(gw.clone())),
+            install: Arc::new(stale::Install::this()),
             gw,
+        }
+    }
+
+    /// The notes a list ends with: IronTeams updated since this server started, then nothing
+    /// enabled for an account of the old allow list.
+    fn list_note(&self) -> Option<String> {
+        let notes: Vec<&str> = [self.install.note(), self.gw.nothing_enabled_note()]
+            .into_iter()
+            .flatten()
+            .collect();
+        (!notes.is_empty()).then(|| notes.join("\n\n"))
+    }
+
+    /// `text`, then the update note when IronTeams was updated since this server started.
+    fn with_update_note(&self, text: String) -> String {
+        match self.install.note() {
+            Some(note) => format!("{text}\n\n{note}"),
+            None => text,
         }
     }
 

@@ -190,10 +190,7 @@ impl Server {
             .collect();
         let lines: Vec<String> = shown.iter().map(|c| chat_line(c, me)).collect();
         let ids: Vec<String> = shown.iter().map(|c| key_of(&c.id)).collect();
-        let footer = tail(
-            self.gw.nothing_enabled_note(),
-            &self.gw.footer(&call).await?,
-        );
+        let footer = tail(self.list_note().as_deref(), &self.gw.footer(&call).await?);
         self.gw.finish(call, &ids)?;
         let empty = if p.unread_only {
             "No unread chats."
@@ -431,10 +428,7 @@ impl Server {
         }
         ids.sort();
         ids.dedup();
-        let footer = tail(
-            self.gw.nothing_enabled_note(),
-            &self.gw.footer(&call).await?,
-        );
+        let footer = tail(self.list_note().as_deref(), &self.gw.footer(&call).await?);
         self.gw.finish(call, &ids)?;
         out.push(String::new());
         out.push(footer);
@@ -499,10 +493,7 @@ impl Server {
         let mut ids: Vec<String> = hits.iter().map(|h| key_of(&h.conversation_id)).collect();
         ids.sort();
         ids.dedup();
-        let footer = tail(
-            self.gw.nothing_enabled_note(),
-            &self.gw.footer(&call).await?,
-        );
+        let footer = tail(self.list_note().as_deref(), &self.gw.footer(&call).await?);
         self.gw.finish(call, &ids)?;
         Ok(with_footer(&lines, "No matching messages.", &footer))
     }

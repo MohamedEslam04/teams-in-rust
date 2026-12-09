@@ -106,6 +106,44 @@ pub fn place(text: &str, people: &[Who]) -> Result<Placed, String> {
     })
 }
 
+/// The person id a name stands for among `known` (person id, name; repeats allowed): the one
+/// whose whole name it is, ignoring case and a leading `@`, else the one whose first name it is.
+/// No one, or two people, is an error that says what to do; `place` says where IronTeams looked.
+pub fn resolve_name(name: &str, known: &[(String, String)], place: &str) -> Result<String, String> {
+    let want = name.trim().trim_start_matches('@').trim().to_lowercase();
+    if want.is_empty() {
+        return Err("an empty name cannot be mentioned".into());
+    }
+    let fits = |test: &dyn Fn(&str) -> bool| {
+        let mut ids: Vec<&(String, String)> = known
+            .iter()
+            .filter(|(_, n)| test(&n.trim().to_lowercase()))
+            .collect();
+        ids.sort();
+        ids.dedup_by(|a, b| a.0 == b.0);
+        ids
+    };
+    let mut found = fits(&|n| n == want);
+    if found.is_empty() {
+        found = fits(&|n| n.split_whitespace().next() == Some(want.as_str()));
+    }
+    match found.as_slice() {
+        [(id, _)] => Ok(id.clone()),
+        [] => Err(format!(
+            "nobody named {} among {place}: give their person id (find_people)",
+            name.trim()
+        )),
+        many => Err(format!(
+            "{} could be {}: give the person id of the one you mean",
+            name.trim(),
+            many.iter()
+                .map(|(id, n)| format!("{n} ({id})"))
+                .collect::<Vec<_>>()
+                .join(" or ")
+        )),
+    }
+}
+
 /// Swaps the placeholders in `html` (made from [`Placed::text`]) for mention spans.
 pub fn finish(html: &str, mentions: &[Mention]) -> String {
     let mut out = html.to_string();
@@ -199,6 +237,30 @@ mod tests {
         let p = place("@Sara Ali and @Sara Omar", &people).unwrap();
         assert_eq!(p.mentions[0].mri, "8:orgid:a");
         assert_eq!(p.mentions[1].mri, "8:orgid:b");
+    }
+
+    #[test]
+    fn a_name_is_the_one_person_it_fits() {
+        let known = vec![
+            ("8:orgid:h".to_string(), "Mahmod Harby".to_string()),
+            ("8:orgid:n".to_string(), "Nahed Fathy".to_string()),
+            ("8:orgid:h".to_string(), "Mahmod Harby".to_string()),
+            ("8:orgid:m".to_string(), "Mahmod Ali".to_string()),
+        ];
+        let r = |n: &str| resolve_name(n, &known, "here");
+        assert_eq!(r("Mahmod Harby"), Ok("8:orgid:h".into()));
+        assert_eq!(r("@mahmod harby "), Ok("8:orgid:h".into()));
+        assert_eq!(r("Nahed"), Ok("8:orgid:n".into()));
+        let two = r("Mahmod").unwrap_err();
+        assert!(
+            two.contains("Mahmod Ali (8:orgid:m)") && two.contains("Mahmod Harby (8:orgid:h)"),
+            "{two}"
+        );
+        assert_eq!(
+            r("Zed"),
+            Err("nobody named Zed among here: give their person id (find_people)".into())
+        );
+        assert!(r(" @ ").is_err());
     }
 
     #[test]
