@@ -3,6 +3,7 @@
 
 use super::Server;
 use super::drafts::{Action, DraftError, LIFETIME_MS};
+use super::mentions::{self, Who};
 use super::read::chat_kind_name;
 use super::text::{clip, iso_minute, plain};
 use super::uploads::{self, Upload};
@@ -14,6 +15,7 @@ use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use teams_proto::chatsvc::quoted_messages_property;
+use teams_proto::mentions::MentionKind;
 use teams_proto::model::{ConversationKind, Message, conversation_kind};
 use teams_proto::presence::Availability;
 use teams_proto::time::now_ms;
@@ -47,6 +49,13 @@ pub struct DraftMessage {
     /// files are given.
     #[serde(default)]
     pub attachments: Vec<String>,
+    /// People to @mention, by person id (the sender id read_chat prints, or the person id of
+    /// find_people); in a chat they must be its members. Write `@` and the person's name (or
+    /// first name) in the text where each one goes: it becomes a real mention that Teams shows
+    /// and notifies. In a channel, `channel` mentions the whole channel (write `@` and the
+    /// channel's name). At most 20.
+    #[serde(default)]
+    pub mentions: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -187,6 +196,106 @@ impl Server {
         })
     }
 
+    /// The people (and, in a channel, the channel) a draft mentions, checked and named, with the
+    /// text's mention tokens swapped for placeholders. In a chat every person must be a member;
+    /// a name IronTeams cannot find is refused, so the preview always names who is notified.
+    async fn draft_mentions(
+        &self,
+        permit: &Permit,
+        text: &str,
+        ids: &[String],
+    ) -> Result<(mentions::Placed, Vec<Who>), String> {
+        let ids: Vec<String> = ids
+            .iter()
+            .map(|i| i.trim().to_string())
+            .filter(|i| !i.is_empty())
+            .collect();
+        if ids.is_empty() {
+            let placed = mentions::Placed {
+                text: text.to_string(),
+                mentions: Vec::new(),
+            };
+            return Ok((placed, Vec::new()));
+        }
+        if ids.len() > mentions::MAX_MENTIONS {
+            return Err(format!(
+                "a message mentions at most {} people",
+                mentions::MAX_MENTIONS
+            ));
+        }
+        let channel = match permit.resource() {
+            Resource::Channel(key) => Some(key.clone()),
+            _ => None,
+        };
+        let chat_id = permit.chat_id().unwrap_or_default();
+        if channel.is_none() && conversation_kind(chat_id, None) == ConversationKind::Notes {
+            return Err("nobody can be mentioned in your own notes".into());
+        }
+        let people: Vec<String> = ids
+            .iter()
+            .filter(|i| !i.eq_ignore_ascii_case("channel"))
+            .cloned()
+            .collect();
+        if let Some(bad) = people.iter().find(|i| !i.starts_with("8:")) {
+            return Err(format!(
+                "{bad} is not a person id: use a sender id from read_chat or a person id from find_people"
+            ));
+        }
+        if channel.is_none() {
+            if people.len() < ids.len() {
+                return Err("`channel` mentions a channel; this is a chat".into());
+            }
+            let (members, _) = self.gw.thread_members(permit).await?;
+            if let Some(out) = people.iter().find(|i| !members.contains(*i)) {
+                return Err(format!(
+                    "{out} is not a member of this chat, so they cannot be mentioned here"
+                ));
+            }
+        }
+        let mut names = self.gw.mention_names(permit, &people).await?;
+        // Someone Teams' profiles do not name: the name they write under in this conversation.
+        if people.iter().any(|i| !names.contains_key(i)) {
+            let page = self.gw.messages(permit, None, 50).await?;
+            for m in page.messages {
+                if people.contains(&m.sender_mri) && !m.sender_name.trim().is_empty() {
+                    names.entry(m.sender_mri).or_insert(m.sender_name);
+                }
+            }
+        }
+        let mut who = Vec::with_capacity(ids.len());
+        for id in &ids {
+            if id.eq_ignore_ascii_case("channel") {
+                let key = channel.clone().unwrap_or_default();
+                let name = match self.gw.channel_names(permit).await? {
+                    Some((_, name)) => name,
+                    None => {
+                        return Err(
+                            "IronTeams does not know this channel's name, so it cannot be mentioned".into(),
+                        );
+                    }
+                };
+                who.push(Who {
+                    mri: key,
+                    name,
+                    kind: MentionKind::Channel,
+                });
+                continue;
+            }
+            let Some(name) = names.get(id) else {
+                return Err(format!(
+                    "IronTeams does not know who {id} is: use a sender id from read_chat or a person id from find_people"
+                ));
+            };
+            who.push(Who {
+                mri: id.clone(),
+                name: name.clone(),
+                kind: MentionKind::Person,
+            });
+        }
+        let placed = mentions::place(text, &who)?;
+        Ok((placed, who))
+    }
+
     /// The thread a channel draft goes to, as its root message id and the message the caller
     /// named (`None` when that is the root and it is older than the thread's last 50 messages).
     /// The thread is the one the permit names, or the thread of `reply_to`: a post, or a reply in
@@ -224,6 +333,7 @@ impl Server {
         reply_to: Option<&str>,
         subject: Option<String>,
         files: Vec<Upload>,
+        mention_ids: &[String],
     ) -> Result<String, String> {
         let channel = permit.conversation_id().unwrap_or_default().to_string();
         if subject.is_some() && (permit.thread().is_some() || reply_to.is_some()) {
@@ -233,6 +343,7 @@ impl Server {
         }
         let thread = self.channel_thread(permit, reply_to).await?;
         let place = self.describe_channel(permit).await?;
+        let (placed, who) = self.draft_mentions(permit, text, mention_ids).await?;
         let (chat_id, preview) = match thread {
             None => {
                 let subject_line = subject
@@ -244,7 +355,7 @@ impl Server {
                     format!(
                         "New post in {place} (reaches everyone in the channel):{subject_line}\n---\n{}\n---{}",
                         shown_text(text),
-                        uploads::preview(&files)
+                        extras(&files, &who)
                     ),
                 )
             }
@@ -261,21 +372,27 @@ impl Server {
                     format!(
                         "Reply in {place}, {under}\n(everyone in the channel can see it)\n---\n{}\n---{}",
                         shown_text(text),
-                        uploads::preview(&files)
+                        extras(&files, &who)
                     ),
                 )
             }
         };
         let action = Action::Message {
             chat_id,
-            html: text_html(text),
+            html: mentions::finish(&text_html(&placed.text), &placed.mentions),
             quote: None,
             subject,
             client_message_id: now_ms().to_string(),
             files,
+            mentions: placed.mentions,
         };
         Ok(self.keep(action, permit.resource().clone(), preview))
     }
+}
+
+/// The preview lines after the text: the files, then who is mentioned.
+fn extras(files: &[Upload], who: &[Who]) -> String {
+    format!("{}{}", uploads::preview(files), mentions::preview(who))
 }
 
 /// The message's HTML; empty when only files are sent.
@@ -335,7 +452,7 @@ fn parse_subject(s: Option<&str>) -> Result<Option<String>, String> {
 #[tool_router(router = write_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "Draft a message in a chat or team channel the user has shared with AI for reading and drafting. In a chat: a message, or a quoted reply with reply_to_message_id. In a channel: the channel id starts a new post that reaches everyone in the channel (optional subject line); a thread id `<channel id>;messageid=<root message id>`, or reply_to_message_id naming a post, replies in that thread. attachments sends files from this computer with it, by full path: pictures inside the message, other files (video, PDF, documents...) after it; the preview lists each file with its size and path, and a file that changes before send_draft is not sent. Nothing is sent: returns a draft id and a preview for the user to approve; then send_draft sends it.",
+        description = "Draft a message in a chat or team channel the user has shared with AI for reading and drafting. In a chat: a message, or a quoted reply with reply_to_message_id. In a channel: the channel id starts a new post that reaches everyone in the channel (optional subject line); a thread id `<channel id>;messageid=<root message id>`, or reply_to_message_id naming a post, replies in that thread. mentions @mentions people by person id (write @Name in the text where each goes); they are notified. attachments sends files from this computer with it, by full path: pictures inside the message, other files (video, PDF, documents...) after it; the preview lists each file with its size and path, and a file that changes before send_draft is not sent. Nothing is sent: returns a draft id and a preview for the user to approve; then send_draft sends it.",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     pub(super) async fn draft_message(
@@ -374,15 +491,16 @@ impl Server {
         if matches!(permit.resource(), Resource::Channel(_)) {
             let reply_to = p.reply_to_message_id.as_deref();
             return self
-                .draft_in_channel(&permit, text, reply_to, subject, files)
+                .draft_in_channel(&permit, text, reply_to, subject, files, &p.mentions)
                 .await;
         }
         if subject.is_some() {
             return Err("a subject line is only for a new post in a channel".into());
         }
         let chat_id = permit.chat_id().unwrap_or_default().to_string();
+        let (placed, who) = self.draft_mentions(&permit, text, &p.mentions).await?;
         let (html, quote, answering) = match &p.reply_to_message_id {
-            None => (text_html(text), None, String::new()),
+            None => (text_html(&placed.text), None, String::new()),
             Some(id) => {
                 let orig = self.recent_message(&permit, id).await?;
                 let quoted = plain(&orig.content);
@@ -392,7 +510,7 @@ impl Server {
                     &orig.sender_name,
                     orig.compose_ms,
                     &quoted,
-                    text,
+                    &placed.text,
                 );
                 let qtd = quoted_messages_property(&orig.id, &orig.sender_mri, orig.compose_ms);
                 let answering = format!(
@@ -404,11 +522,12 @@ impl Server {
                 (html, Some(qtd), answering)
             }
         };
+        let html = mentions::finish(&html, &placed.mentions);
         let to = self.describe_chat(&permit).await;
         let preview = format!(
             "Send to {to}:{answering}\n---\n{}\n---{}",
             shown_text(text),
-            uploads::preview(&files)
+            extras(&files, &who)
         );
         let action = Action::Message {
             chat_id,
@@ -417,6 +536,7 @@ impl Server {
             subject: None,
             client_message_id: now_ms().to_string(),
             files,
+            mentions: placed.mentions,
         };
         Ok(self.keep(action, permit.resource().clone(), preview))
     }

@@ -145,6 +145,7 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
                 reply_to_message_id: None,
                 subject: None,
                 attachments: vec![],
+                mentions: vec![],
             }))
             .await
         }
@@ -482,6 +483,7 @@ fn channel_message(text: &str, reply_to: Option<&str>, subject: Option<&str>) ->
         reply_to_message_id: reply_to.map(str::to_string),
         subject: subject.map(str::to_string),
         attachments: vec![],
+        mentions: vec![],
     }
 }
 
@@ -2586,6 +2588,7 @@ fn with_files(chat_id: &str, text: &str, files: Vec<String>) -> DraftMessage {
         reply_to_message_id: None,
         subject: None,
         attachments: files,
+        mentions: vec![],
     }
 }
 
@@ -2768,4 +2771,119 @@ async fn a_web_address_in_a_channel_post_is_sent_as_a_link_that_opens_in_a_new_t
         sent.contains(r#"target=\"_blank\">https://github.com/o/r/pull/1387</a>"#),
         "{sent}"
     );
+}
+
+// --- @mentions ---
+
+fn mentioning(chat_id: &str, text: &str, ids: &[&str]) -> DraftMessage {
+    DraftMessage {
+        chat_id: chat_id.into(),
+        text: text.into(),
+        reply_to_message_id: None,
+        subject: None,
+        attachments: vec![],
+        mentions: ids.iter().map(|i| i.to_string()).collect(),
+    }
+}
+
+#[tokio::test]
+async fn a_chat_member_is_mentioned_by_id_and_the_send_carries_the_mention() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    let s = h.server();
+    let drafted = s
+        .draft_message(Parameters(mentioning(
+            ALLOWED,
+            "@Sam please look at this",
+            &[OTHER],
+        )))
+        .await
+        .unwrap();
+    assert!(
+        drafted.contains("---\n@Sam please look at this\n---"),
+        "{drafted}"
+    );
+    assert!(
+        drafted.contains("Mentions (Teams notifies them): Sam Example"),
+        "{drafted}"
+    );
+    s.send_draft(Parameters(DraftId {
+        draft_id: draft_id_of(&drafted),
+    }))
+    .await
+    .unwrap();
+    let sent = h
+        .fake
+        .calls()
+        .into_iter()
+        .find(|c| c.starts_with("execute"))
+        .unwrap();
+    assert!(sent.contains(&format!("mri: \"{OTHER}\"")), "{sent}");
+    assert!(sent.contains("display_name: \"Sam\""), "{sent}");
+    assert!(sent.contains("kind: Person"), "{sent}");
+    assert!(
+        sent.contains(r#"itemid=\"0\">Sam</span>"#),
+        "the HTML holds the span: {sent}"
+    );
+}
+
+#[tokio::test]
+async fn a_mention_must_be_a_member_a_person_and_written_in_the_text() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    let s = h.server();
+    for (p, want) in [
+        (
+            mentioning(ALLOWED, "@Pat hi", &[PEER_MRI]),
+            "is not a member of this chat",
+        ),
+        (
+            mentioning(ALLOWED, "hi team", &[OTHER]),
+            "write @Sam Example in the text",
+        ),
+        (mentioning(ALLOWED, "@x", &["Sam"]), "is not a person id"),
+        (
+            mentioning(ALLOWED, "@General", &["channel"]),
+            "this is a chat",
+        ),
+    ] {
+        let e = s.draft_message(Parameters(p)).await.unwrap_err();
+        assert!(e.contains(want), "{e}");
+    }
+    assert_eq!(s.drafts().count(), 0);
+    assert!(!h.fake.fetched("execute"));
+}
+
+#[tokio::test]
+async fn a_channel_post_can_mention_the_channel() {
+    let h = harness();
+    h.allow(CHANNEL, Level::ReadDraft);
+    let s = h.server();
+    let drafted = s
+        .draft_message(Parameters(mentioning(
+            CHANNEL,
+            &format!("@{CHANNEL_NAME} deploy at 5"),
+            &["channel"],
+        )))
+        .await
+        .unwrap();
+    assert!(
+        drafted.contains(&format!(
+            "Mentions (Teams notifies them): everyone in the channel ({CHANNEL_NAME})"
+        )),
+        "{drafted}"
+    );
+    s.send_draft(Parameters(DraftId {
+        draft_id: draft_id_of(&drafted),
+    }))
+    .await
+    .unwrap();
+    let sent = h
+        .fake
+        .calls()
+        .into_iter()
+        .find(|c| c.starts_with("execute"))
+        .unwrap();
+    assert!(sent.contains(&format!("mri: \"{CHANNEL}\"")), "{sent}");
+    assert!(sent.contains("kind: Channel"), "{sent}");
 }

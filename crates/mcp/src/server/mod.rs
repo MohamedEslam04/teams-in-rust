@@ -15,6 +15,7 @@
 mod attachments;
 pub mod drafts;
 mod files;
+mod mentions;
 mod read;
 mod text;
 pub mod uploads;
