@@ -177,7 +177,8 @@ Teams-like layout and uses a fraction of that memory: see [Memory](#memory).
     pictures, Open file, Download file, Copy file link and Share file for its files, and Save voice
     message for its voice messages
   - links (0.2.18) are sent as real links, so they can be clicked in Teams and every other client,
-    and the composer's preview shows the message the way Teams will show it
+    and the composer's preview shows the message the way Teams will show it; since 0.2.19 they go
+    out exactly as Teams web sends them, so a click in Teams web opens a new tab
   - saving a file (0.2.17) asks where to save it, starting in the last folder used; audio can be
     saved as MP3 or WAV and pictures as PNG, JPG or WebP from a small menu before that; a green
     notice then offers Open and Show in folder
@@ -748,6 +749,9 @@ with a button that sets up the Claude app (Claude Desktop) or Claude Code; a sha
 files, PDFs, documents, sheets, text) and MP4 or MOV videos, as pictures of evenly spaced moments
 and, on request, a transcript of their sound; and a drafted message can carry files from the computer
 (pictures shown in the message, any other file after it), listed in the preview you approve.
+Since 0.2.19 a drafted message can @mention people (by the person ids `read_chat` and `find_people`
+give; in a chat only its members) and, in a channel, the whole channel: they become real mentions
+that Teams notifies, and the preview names who is notified.
 The same server can follow chats and channels live: `watch_conversation`, `unwatch_conversation` and
 `list_watches` push new messages into a Claude Code session through channels, which needs Claude Code
 started with `claude --dangerously-load-development-channels server:ironteams`. Not yet confirmed live
@@ -802,4 +806,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit df41d704 ("chore(release): version 0.2.18", 2026-12-09)
+Docs synced to commit 328bcb8e ("chore(release): version 0.2.19", 2026-12-09)
