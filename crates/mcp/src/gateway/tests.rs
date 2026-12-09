@@ -1071,8 +1071,12 @@ fn the_attachment_texts_are_pinned_and_name_nothing() {
     );
     assert_eq!(ATTACHMENT_UNREADABLE, "The attachment could not be opened.");
     assert_eq!(
-        ATTACHMENT_LATER,
-        "Opening files is not available in this version of IronTeams; images and voice messages can be opened."
+        ATTACHMENT_GONE,
+        "Teams no longer has this attachment, or this account cannot open it (it may have been deleted, moved or unshared)."
+    );
+    assert_eq!(
+        ATTACHMENT_OUTSIDE,
+        "This attachment is on a site outside Teams and Microsoft 365, so IronTeams does not download it."
     );
     assert_eq!(AttachmentFailure::TooLarge.text(), ATTACHMENT_TOO_LARGE);
     assert_eq!(AttachmentFailure::Unreadable.text(), ATTACHMENT_UNREADABLE);
@@ -1265,16 +1269,24 @@ async fn a_channel_switch_turned_off_during_the_message_fetch_returns_nothing() 
     assert!(!h.fake.fetched("ams_image"), "{:?}", h.fake.calls());
 }
 
-#[test]
-fn a_read_permit_does_not_open_attachments() {
+#[tokio::test]
+async fn a_read_permit_does_not_open_attachments() {
     let h = harness();
     h.allow(ALLOWED, Level::ReadDraft);
+    h.fake.attachments.store(true, Ordering::SeqCst);
     let p = h.gw.conversation("read_chat", ALLOWED).unwrap();
     assert!(!h.gw.attachments_shared(p.resource()));
-    assert_eq!(
-        h.gw.attachment_not_available(&p, AttachmentKind::File, "6000"),
-        REFUSAL
-    );
+    let out =
+        h.gw.file(
+            &p,
+            ATTACHMENT_MESSAGE,
+            1,
+            |_| Ok(FileWay::Bytes),
+            |_, b| Ok(b.len()),
+        )
+        .await;
+    assert_eq!(out.unwrap_err(), REFUSAL);
+    assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
 }
 
 #[tokio::test]
@@ -1482,22 +1494,34 @@ async fn teams_failing_to_answer_is_a_service_error_not_a_missing_transcript() {
 async fn a_bad_number_a_bad_message_id_and_a_deleted_message_are_missing() {
     let h = harness();
     let p = voice_permit(&h);
-    for (message, index) in [
-        (ATTACHMENT_MESSAGE, 0),
-        (ATTACHMENT_MESSAGE, 6),
-        ("5999", 1),
-        ("not-an-id", 1),
+    // Each answer says what is wrong, and what the message does have.
+    let has = "5 images, 6 files and 5 voice messages";
+    for (message, index, said) in [
+        (
+            ATTACHMENT_MESSAGE,
+            0,
+            format!("Attachments are numbered from 1. Message 6000 has {has}."),
+        ),
+        (
+            ATTACHMENT_MESSAGE,
+            6,
+            format!(
+                "Message 6000 has no voice message 6: it has {has}. Use the kind and number read_chat printed next to it."
+            ),
+        ),
+        ("5999", 1, no_message("5999")),
+        ("not-an-id", 1, no_message("not-an-id")),
     ] {
         assert_eq!(
             h.gw.voice(&p, message, index).await.unwrap_err(),
-            REFUSAL,
+            said,
             "{message} {index}"
         );
     }
     h.fake.attachment_deleted.store(true, Ordering::SeqCst);
     assert_eq!(
         h.gw.voice(&p, ATTACHMENT_MESSAGE, 1).await.unwrap_err(),
-        REFUSAL
+        no_message(ATTACHMENT_MESSAGE)
     );
     assert!(transcript_reads(&h).is_empty(), "{:?}", h.fake.calls());
     assert_eq!(voice_outcomes(&h), ["missing"; 5]);
@@ -1509,7 +1533,7 @@ async fn a_clip_on_a_host_that_is_not_ams_is_refused_and_nothing_is_read() {
     let p = voice_permit(&h);
     assert_eq!(
         h.gw.voice(&p, ATTACHMENT_MESSAGE, 5).await.unwrap_err(),
-        REFUSAL
+        ATTACHMENT_OUTSIDE
     );
     assert!(transcript_reads(&h).is_empty(), "{:?}", h.fake.calls());
     assert!(!h.fake.fetched(VOICE_ELSEWHERE));

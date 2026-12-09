@@ -95,7 +95,9 @@ pub const PLAIN_AGENDA: &str = "Dentist";
 /// The message with attachments the fake adds to every page while `attachments` is on: its id,
 /// and the AMS objects of its images. In order, its images are: 1) an AMS picture that opens
 /// (800x600 in the tag, a 1600x800 PNG), 2) a picture on another host, 3) an AMS object over the
-/// download cap, 4) an AMS object whose bytes are no picture. It also has a file and five voice
+/// download cap, 4) an AMS object whose bytes are no picture, 5) a screenshot sent as a file on
+/// SharePoint ([`SHOT_NAME`]). It also has two files (a PDF, a picture on a host that is not
+/// SharePoint, which stays a file) and five voice
 /// messages: 1) with Whisper's transcript (Teams has one too), 2) where Whisper found no speech,
 /// 3) with Teams' transcript only, 4) with neither, 5) on a host that is not AMS.
 pub const ATTACHMENT_MESSAGE: &str = "6000";
@@ -104,6 +106,11 @@ pub const IMG_HUGE: &str = "0-weu-d1-bbbbbbbb";
 pub const IMG_JUNK: &str = "0-weu-d1-cccccccc";
 pub const EXTERNAL_HOST: &str = "evil.example.com";
 pub const IMAGE_NAME: &str = "whiteboard.png";
+/// The screenshot sent as a file: its name and the marker of its SharePoint address.
+pub const SHOT_NAME: &str = "Screenshot_20261209_100203.png";
+pub const SHOT_OK: &str = "shot-aaaaaaaa";
+/// The size of the picture behind the screenshot.
+pub const SHOT_SIZE: (u32, u32) = (640, 360);
 pub const VOICE_WHISPER: &str = "0-weu-d2-11111111";
 pub const VOICE_SILENT: &str = "0-weu-d2-22222222";
 pub const VOICE_TEAMS: &str = "0-weu-d2-33333333";
@@ -116,7 +123,10 @@ pub const TEAMS_SAID: &str = "Teams heard the meeting moved to Friday.";
 /// Teams' text of the message Whisper also transcribed: never returned, Whisper's wins.
 pub const TEAMS_LOSES: &str = "Teams text that Whisper replaces.";
 /// How `read_chat` lists the attachments of that message.
-pub const ATTACHMENTS_LISTED: &str = "files: 1) plan.pdf (pdf)  images: 1) 800x600 2) 10x10 3) 4000x3000 4) image  voice: 1) 0:23 2) 0:05 3) 0:41 4) 0:12 5) 0:09";
+pub const ATTACHMENTS_LISTED: &str = "files: 1) plan.pdf (pdf) 2) Screenshot_20261209_100203.png (png) = image 5 3) diagram.png (png) 4) notes.txt (txt) 5) spec.docx (docx) 6) logs.zip (zip)  images: 1) 800x600 2) 10x10 3) 4000x3000 4) image 5) Screenshot_20261209_100203.png  voice: 1) 0:23 2) 0:05 3) 0:41 4) 0:12 5) 0:09";
+/// The pages of the fixture's plan.pdf, and the text of its notes.txt.
+pub const PLAN_PAGES: usize = 6;
+pub const NOTES_TEXT: &str = "Deploy at 5.\nRollback plan: revert the tag.";
 /// The pixel size of the picture behind image 1.
 pub const IMG_OK_SIZE: (u32, u32) = (1600, 800);
 
@@ -190,15 +200,91 @@ fn attachment_message(conv: &str) -> Message {
     .concat();
     let mut m = msg(conv, OTHER, "", 6_000);
     m.content = html;
-    m.files = vec![FileRef {
-        name: "plan.pdf".into(),
-        url: "https://contoso.sharepoint.com/sites/x/plan.pdf".into(),
-        file_type: "pdf".into(),
-    }];
+    m.files = vec![
+        FileRef {
+            name: "plan.pdf".into(),
+            url: "https://contoso.sharepoint.com/sites/x/plan.pdf".into(),
+            file_type: "pdf".into(),
+        },
+        FileRef {
+            name: SHOT_NAME.into(),
+            url: format!("https://contoso.sharepoint.com/sites/x/{SHOT_OK}.png"),
+            file_type: "png".into(),
+        },
+        FileRef {
+            name: "diagram.png".into(),
+            url: format!("https://{EXTERNAL_HOST}/diagram.png"),
+            file_type: "png".into(),
+        },
+        FileRef {
+            name: "notes.txt".into(),
+            url: "https://contoso.sharepoint.com/sites/x/notes.txt".into(),
+            file_type: "txt".into(),
+        },
+        FileRef {
+            name: "spec.docx".into(),
+            url: "https://contoso.sharepoint.com/sites/x/spec.docx".into(),
+            file_type: "docx".into(),
+        },
+        FileRef {
+            name: "logs.zip".into(),
+            url: "https://contoso.sharepoint.com/sites/x/logs.zip".into(),
+            file_type: "zip".into(),
+        },
+    ];
     m
 }
 
 /// A one-colour PNG of `w` x `h` pixels.
+/// A minimal valid PDF (as `preview`'s own tests build it): one page per `(width, height)` in points, each with a black square
+/// filling the top-left quarter. The xref offsets are computed, so hayro reads it as is.
+pub fn synthetic_pdf(pages: &[(u32, u32)]) -> Vec<u8> {
+    let n = pages.len();
+    // Objects: 1 catalog, 2 pages, then a page and its content stream per page.
+    let mut objects: Vec<String> = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        format!(
+            "<< /Type /Pages /Count {n} /Kids [{}] >>",
+            (0..n)
+                .map(|i| format!("{} 0 R", 3 + 2 * i))
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
+    ];
+    for (i, (w, h)) in pages.iter().enumerate() {
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Contents {} 0 R >>",
+            4 + 2 * i
+        ));
+        let content = format!("0 0 0 rg 0 {} {} {} re f", h / 2, w / 2, h / 2);
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ));
+    }
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for off in offsets {
+        out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
 pub fn png(w: u32, h: u32) -> Vec<u8> {
     let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
         w,
@@ -671,6 +757,30 @@ impl Backend for Fake {
 
     /// The pictures of the attachment message. It ignores `max_bytes` on purpose: the gateway
     /// must enforce its own cap whatever the backend hands back.
+    async fn shared_image(&self, url: &str, max_bytes: usize) -> BResult<Vec<u8>> {
+        self.note(format!("shared_image {url} max={max_bytes}"));
+        if url.contains(SHOT_OK) {
+            Ok(png(SHOT_SIZE.0, SHOT_SIZE.1))
+        } else {
+            Err(ServiceError::NotFound)
+        }
+    }
+
+    async fn shared_file(&self, url: &str, max_bytes: usize, as_pdf: bool) -> BResult<Vec<u8>> {
+        self.note(format!("shared_file {url} max={max_bytes} pdf={as_pdf}"));
+        if url.ends_with("/plan.pdf") && !as_pdf {
+            Ok(synthetic_pdf(&[(612, 792); PLAN_PAGES]))
+        } else if url.ends_with("/spec.docx") && as_pdf {
+            Ok(synthetic_pdf(&[(612, 792)]))
+        } else if url.ends_with("/notes.txt") && !as_pdf {
+            Ok(NOTES_TEXT.as_bytes().to_vec())
+        } else if url.contains(SHOT_OK) && !as_pdf {
+            Ok(png(SHOT_SIZE.0, SHOT_SIZE.1))
+        } else {
+            Err(ServiceError::NotFound)
+        }
+    }
+
     async fn ams_image(&self, url: &str, max_bytes: usize) -> BResult<Vec<u8>> {
         self.note(format!("ams_image {url} max={max_bytes}"));
         let hook = self.during_image.lock().unwrap().take();

@@ -17,6 +17,11 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock", "s
 # The images `read_attachment` hands to the AI are decoded, downscaled and encoded again. The same
 # version and formats as the desktop app, so a build with both compiles it once.
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"], optional = true }
+# `read_attachment` for a file: the item behind a chat attachment's link and its bytes (Graph).
+onedrive = { version = "0.0.0", path = "../onedrive", optional = true }
+# `read_attachment` for a file: PDF pages to pictures, Office documents to PDF (Graph), sheets,
+# CSV and text, the same readers as the desktop app's file viewer.
+preview = { version = "0.0.0", path = "../preview", optional = true }
 render = { version = "0.0.0", path = "../render", optional = true }
 rmcp = { version = "3.11.0", features = ["transport-io"], optional = true }
 schemars = { version = "1.0", optional = true }
@@ -50,6 +55,8 @@ server = [
     "dep:calendar",
     "dep:chrono",
     "dep:image",
+    "dep:onedrive",
+    "dep:preview",
     "dep:render",
     "dep:rmcp",
     "dep:schemars",
