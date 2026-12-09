@@ -136,6 +136,33 @@ fn share_is_asked_only_in_a_call_that_can_share_and_follows_the_driver() {
     assert_eq!(m.toggle_share(sharp), None);
 }
 
+/// A share whose picture turns black (protected video) says so once in the notice bar; the
+/// note goes when the picture shows again or the share ends, and never takes another note away.
+#[test]
+fn a_hidden_shared_picture_is_noted_until_it_shows_again_or_the_share_ends() {
+    let now = Instant::now();
+    let mut m = ready();
+    m.joining();
+    let sharing = |on| Event::Share {
+        available: true,
+        sharing: on,
+    };
+    m.apply(sharing(true), now);
+    assert!(m.apply(Event::ShareHidden(true), now));
+    assert_eq!(m.notice, SHARE_HIDDEN_NOTICE);
+    assert!(!m.apply(Event::ShareHidden(true), now), "said once");
+    assert!(m.apply(Event::ShareHidden(false), now));
+    assert_eq!(m.notice, "");
+    // Shown again when the picture shows something else: another note stays.
+    m.apply(Event::Notice("Joined with audio.".into()), now);
+    assert!(!m.apply(Event::ShareHidden(false), now));
+    assert_eq!(m.notice, "Joined with audio.");
+    // The share ends: its note goes with it.
+    m.apply(Event::ShareHidden(true), now);
+    m.apply(sharing(false), now);
+    assert_eq!(m.notice, "");
+}
+
 #[test]
 fn the_camera_is_chosen_before_joining_and_follows_the_driver_in_a_call() {
     let mut m = ready();

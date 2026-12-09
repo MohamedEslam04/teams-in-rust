@@ -9,6 +9,7 @@ import { CallChatStore } from "../stores/call_chat_store.slint";
 import { ComposeStore } from "../stores/compose_store.slint";
 import { CountBadge } from "../atoms/chip.slint";
 import { MediaStore } from "media.slint";
+import { ScrollView } from "std-widgets.slint";
 
 // The call's chat beside the stage opens or closes (the Chat button, a new message's toast).
 export global CallChat {
@@ -242,6 +243,9 @@ export component TopBar inherits Rectangle {
                     if CallStore.sharing {
                         CallStore.command("share", "");
                     } else {
+                        if CallStore.menu != "share-picker" && CallStore.share-can-list {
+                            CallStore.list-share-sources();
+                        }
                         CallStore.menu = CallStore.menu == "share-picker" ? "" : "share-picker";
                     }
                 }
@@ -380,13 +384,73 @@ export component LeaveConfirm inherits Rectangle {
     }
 }
 
+// A screen or window of the Share picker's own list: its picture, its name under it.
+component ShareTile inherits Rectangle {
+    in property <Tokens> c: Theme.call;
+    in property <image> picture;
+    in property <bool> has-picture;
+    in property <string> title;
+    in property <string> note;
+    callback clicked();
+    width: 146px;
+    height: 118px;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.note;
+    accessible-action-default => { root.clicked(); }
+    // The look is on this child, not the root (ui/README.md, "Shared components").
+    Rectangle {
+        border-radius: 6px;
+        background: touch.has-hover ? root.c.surface-hover : transparent;
+        VerticalLayout {
+            padding: 4px;
+            spacing: 2px;
+            Rectangle {
+                height: 76px;
+                border-radius: 4px;
+                background: root.c.border;
+                clip: true;
+                if root.has-picture: Image {
+                    source: root.picture;
+                    width: parent.width;
+                    height: parent.height;
+                    image-fit: contain;
+                    accessible-role: none;
+                }
+            }
+            Text {
+                text: root.title;
+                color: root.c.fg;
+                font-size: 12px * Theme.font-scale;
+                overflow: elide;
+                horizontal-alignment: Theme.start-align;
+                accessible-role: none;
+            }
+            if root.note != "": Text {
+                text: root.note;
+                color: root.c.fg-subtle;
+                font-size: 11px * Theme.font-scale;
+                overflow: elide;
+                horizontal-alignment: Theme.start-align;
+                accessible-role: none;
+            }
+        }
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
 // The Share button's picker while we are not sharing: a screen or a window (the desktop's own
-// dialog then lists them), and how the picture is sent. A start sends `share` with the choice
-// (`ShareOptions::parse`).
+// dialog then lists them, on Windows Windows' own picker; where that is missing the picker shows
+// every screen and window with a picture itself), and how the picture is sent. A start sends `share` with the choice (`ShareOptions::parse`). It scrolls
+// when the window is shorter than it.
 export component SharePicker inherits Rectangle {
     in property <Tokens> c: Theme.call;
-    width: 280px;
-    height: card.preferred-height;
+    // The tallest it may be (the window under the top bar).
+    in property <length> avail-height: 600px;
+    width: CallStore.share-lists ? 320px : 280px;
+    height: min(card.preferred-height, root.avail-height);
     border-radius: Theme.radius;
     border-width: 1px;
     border-color: root.c.border;
@@ -398,47 +462,111 @@ export component SharePicker inherits Rectangle {
     pure function arg(source: string) -> string {
         return CallStore.share-motion ? source + " motion" : source;
     }
-    card := VerticalLayout {
-        padding: 6px;
-        spacing: 2px;
-        // Lined up with the items' labels.
-        HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 8px;
-            Text {
-                text: @tr("Share");
-                color: root.c.fg-subtle;
-                font-size: 12px * Theme.font-scale;
-                height: 24px;
-                vertical-alignment: center;
-                horizontal-alignment: Theme.start-align;
+    ScrollView {
+        width: root.width;
+        height: root.height;
+        content-width: self.width;
+        card := VerticalLayout {
+            width: parent.width;
+            padding: 6px;
+            spacing: 2px;
+            // Lined up with the items' labels.
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                Text {
+                    text: CallStore.share-lists ? @tr("Screens") : @tr("Share");
+                    color: root.c.fg-subtle;
+                    font-size: 12px * Theme.font-scale;
+                    height: 24px;
+                    vertical-alignment: center;
+                    horizontal-alignment: Theme.start-align;
+                }
             }
-        }
-        MenuItem { c: root.c; variant: MenuItemVariant.share;
-            label: @tr("Screen");
-            clicked => {
-                CallStore.command("share", root.arg("screen"));
-                CallStore.menu = "";
+            // Also where the list found nothing: the main screen is shared.
+            if !CallStore.share-lists || (!CallStore.share-listing && CallStore.share-screens.length == 0 && CallStore.share-windows.length == 0): MenuItem { c: root.c; variant: MenuItemVariant.share;
+                label: @tr("Screen");
+                clicked => {
+                    CallStore.command("share", root.arg("screen"));
+                    CallStore.menu = "";
+                }
             }
-        }
-        MenuItem { c: root.c; variant: MenuItemVariant.share;
-            label: @tr("Window");
-            clicked => {
-                CallStore.command("share", root.arg("window"));
-                CallStore.menu = "";
+            if !CallStore.share-lists: MenuItem { c: root.c; variant: MenuItemVariant.share;
+                label: @tr("Window");
+                clicked => {
+                    CallStore.command("share", root.arg("window"));
+                    CallStore.menu = "";
+                }
             }
-        }
-        // The options below are kept for the next start. "Include computer sound" is also in the
-        // Sharing options menu (ShareMenu) while we share; it is sent only while sharing.
-        if CallStore.computer-sound-supported: MenuItem { c: root.c; variant: MenuItemVariant.list;
-            label: @tr("Include computer sound");
-            checked: CallStore.computer-sound;
-            clicked => { CallStore.command("computer-sound", CallStore.computer-sound ? "off" : "on"); }
-        }
-        MenuItem { c: root.c; variant: MenuItemVariant.list;
-            label: @tr("Optimize for motion and video");
-            checked: CallStore.share-motion;
-            clicked => { CallStore.share-motion = !CallStore.share-motion; }
+            if CallStore.share-lists && CallStore.share-listing: HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                Text {
+                    text: @tr("Finding screens and windows…");
+                    color: root.c.fg-subtle;
+                    font-size: 12px * Theme.font-scale;
+                    height: 32px;
+                    vertical-alignment: center;
+                    horizontal-alignment: Theme.start-align;
+                }
+            }
+            // Windows without its own picker: every screen, then every window, two pictures a
+            // row, as they were when the picker opened (the lists stay empty elsewhere).
+            if CallStore.share-lists: Rectangle {
+                height: ceil(CallStore.share-screens.length / 2) * 122px;
+                for screen[i] in CallStore.share-screens: ShareTile {
+                    c: root.c;
+                    x: 4px + mod(i, 2) * 154px;
+                    y: floor(i / 2) * 122px;
+                    picture: screen.picture;
+                    has-picture: screen.has-picture;
+                    title: screen.main ? @tr("Main screen") : @tr("Screen {}", screen.number);
+                    clicked => {
+                        CallStore.command("share", root.arg("screen:" + screen.id));
+                        CallStore.menu = "";
+                    }
+                }
+            }
+            if CallStore.share-lists && CallStore.share-windows.length > 0: HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                Text {
+                    text: @tr("share picker" => "Windows");
+                    color: root.c.fg-subtle;
+                    font-size: 12px * Theme.font-scale;
+                    height: 24px;
+                    vertical-alignment: center;
+                    horizontal-alignment: Theme.start-align;
+                }
+            }
+            if CallStore.share-lists: Rectangle {
+                height: ceil(CallStore.share-windows.length / 2) * 122px;
+                for window[i] in CallStore.share-windows: ShareTile {
+                    c: root.c;
+                    x: 4px + mod(i, 2) * 154px;
+                    y: floor(i / 2) * 122px;
+                    picture: window.picture;
+                    has-picture: window.has-picture;
+                    title: window.title;
+                    note: window.app;
+                    clicked => {
+                        CallStore.command("share", root.arg("window:" + window.id));
+                        CallStore.menu = "";
+                    }
+                }
+            }
+            // The options below are kept for the next start. "Include computer sound" is also in the
+            // Sharing options menu (ShareMenu) while we share; it is sent only while sharing.
+            if CallStore.computer-sound-supported: MenuItem { c: root.c; variant: MenuItemVariant.list;
+                label: @tr("Include computer sound");
+                checked: CallStore.computer-sound;
+                clicked => { CallStore.command("computer-sound", CallStore.computer-sound ? "off" : "on"); }
+            }
+            MenuItem { c: root.c; variant: MenuItemVariant.list;
+                label: @tr("Optimize for motion and video");
+                checked: CallStore.share-motion;
+                clicked => { CallStore.share-motion = !CallStore.share-motion; }
+            }
         }
     }
 }

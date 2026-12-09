@@ -1,6 +1,7 @@
-//! A BGRA picture (what GDI hands back) as an I420 frame of a fixed size, for the Windows screen
-//! capture (`super::gdi`): scaled to fit, its shape kept with black borders, as GStreamer's
-//! `videoscale add-borders=true` does on the other systems.
+//! A BGRA picture (what GDI and Windows Graphics Capture hand back) as an I420 frame of a fixed
+//! size, for the Windows screen and window capture (`super::win_capture`): scaled to fit, its
+//! shape kept with black borders, as GStreamer's `videoscale add-borders=true` does on the other
+//! systems.
 
 use super::{I420Frame, rgb_to_yuv};
 
@@ -29,40 +30,128 @@ pub(crate) fn letterbox(source: (u32, u32), out: (u32, u32)) -> (u32, u32, u32, 
 /// padding) as an `out`-sized I420 frame: scaled into [`letterbox`]'s rectangle, each output
 /// pixel the average of the source pixels it covers, black around it. BT.601, limited range.
 /// `out` must be even; a buffer too short for `source` gives a black frame.
+#[cfg(test)]
 pub(crate) fn to_i420(bgra: &[u8], source: (u32, u32), out: (u32, u32)) -> I420Frame {
-    let (ow, oh) = (out.0 as usize, out.1 as usize);
-    let mut data = vec![128u8; I420Frame::len_for(ow, oh)];
-    let (luma, chroma) = data.split_at_mut(ow * oh);
-    luma.fill(16);
-    let (u, v) = chroma.split_at_mut(ow * oh / 4);
-    let (sw, sh) = (source.0 as usize, source.1 as usize);
-    if sw == 0 || sh == 0 || bgra.len() < sw * sh * 4 {
-        return I420Frame {
+    Scaler::default().convert(bgra, source, out)
+}
+
+/// [`to_i420`] with what it works out for a pair of sizes kept between frames: a capture
+/// converts every frame at the same sizes, so only the frame itself is allocated each time.
+#[derive(Debug, Default)]
+pub(crate) struct Scaler {
+    /// The sizes `cols` and `rows` were made for: (source, out).
+    sizes: Option<((u32, u32), (u32, u32))>,
+    /// The source columns (rows) each output column (row) averages, as `start..end`.
+    cols: Vec<(usize, usize)>,
+    rows: Vec<(usize, usize)>,
+    /// The RGB sums of each 2x2 block of the row pair being made, for its chroma.
+    blocks: Vec<[u32; 3]>,
+}
+
+/// The source columns (rows) output column (row) `i` of `n` averages: at least one.
+fn spans(n: usize, src: usize) -> Vec<(usize, usize)> {
+    (0..n)
+        .map(|i| {
+            let a = (i * src / n).min(src - 1);
+            (a, ((i + 1) * src / n).clamp(a + 1, src))
+        })
+        .collect()
+}
+
+impl Scaler {
+    /// `bgra` as an `out`-sized I420 frame, as [`to_i420`] describes.
+    pub(crate) fn convert(
+        &mut self,
+        bgra: &[u8],
+        source: (u32, u32),
+        out: (u32, u32),
+    ) -> I420Frame {
+        let (ow, oh) = (out.0 as usize, out.1 as usize);
+        let mut data = vec![128u8; I420Frame::len_for(ow, oh)];
+        let (luma, chroma) = data.split_at_mut(ow * oh);
+        luma.fill(16);
+        let (u, v) = chroma.split_at_mut(ow * oh / 4);
+        let (sw, sh) = (source.0 as usize, source.1 as usize);
+        if sw == 0 || sh == 0 || bgra.len() < sw * sh * 4 {
+            return I420Frame {
+                width: ow,
+                height: oh,
+                data,
+            };
+        }
+        let (x0, y0, w, h) = letterbox(source, out);
+        let (x0, y0, w, h) = (x0 as usize, y0 as usize, w as usize, h as usize);
+        if self.sizes != Some((source, out)) {
+            self.sizes = Some((source, out));
+            self.cols = spans(w, sw);
+            self.rows = spans(h, sh);
+            self.blocks = vec![[0u32; 3]; w / 2];
+        }
+        let (cols, rows, blocks) = (&self.cols, &self.rows, &mut self.blocks);
+        for (dy, &(r0, r1)) in rows.iter().enumerate() {
+            if dy.is_multiple_of(2) {
+                blocks.fill([0; 3]);
+            }
+            let line = &mut luma[(y0 + dy) * ow + x0..][..w];
+            for (dx, (l, &(c0, c1))) in line.iter_mut().zip(cols).enumerate() {
+                let mut sum = [0u32; 3];
+                for row in bgra[r0 * sw * 4..r1 * sw * 4].chunks_exact(sw * 4) {
+                    for &[b, g, r, _] in row[c0 * 4..c1 * 4].as_chunks::<4>().0 {
+                        sum[0] += u32::from(r);
+                        sum[1] += u32::from(g);
+                        sum[2] += u32::from(b);
+                    }
+                }
+                let n = ((r1 - r0) * (c1 - c0)) as u32;
+                let rgb = sum.map(|s| ((s + n / 2) / n) as u8);
+                *l = rgb_to_yuv(rgb)[0];
+                for (b, c) in blocks[dx / 2].iter_mut().zip(rgb) {
+                    *b += u32::from(c);
+                }
+            }
+            if !dy.is_multiple_of(2) {
+                let at = (y0 + dy) / 2 * (ow / 2) + x0 / 2;
+                for (i, b) in blocks.iter().enumerate() {
+                    let [_, cu, cv] = rgb_to_yuv(b.map(|s| ((s + 2) / 4) as u8));
+                    u[at + i] = cu;
+                    v[at + i] = cv;
+                }
+            }
+        }
+        I420Frame {
             width: ow,
             height: oh,
             data,
-        };
-    }
-    let (x0, y0, w, h) = letterbox(source, out);
-    let (x0, y0, w, h) = (x0 as usize, y0 as usize, w as usize, h as usize);
-    // The source columns (rows) output column (row) `i` averages: at least one.
-    let spans = |n: usize, src: usize| -> Vec<(usize, usize)> {
-        (0..n)
-            .map(|i| {
-                let a = (i * src / n).min(src - 1);
-                (a, ((i + 1) * src / n).clamp(a + 1, src))
-            })
-            .collect()
-    };
-    let (cols, rows) = (spans(w, sw), spans(h, sh));
-    // The RGB sums of each 2x2 block of the row pair being made, for its chroma.
-    let mut blocks = vec![[0u32; 3]; w / 2];
-    for (dy, &(r0, r1)) in rows.iter().enumerate() {
-        if dy.is_multiple_of(2) {
-            blocks.fill([0; 3]);
         }
-        let line = &mut luma[(y0 + dy) * ow + x0..][..w];
-        for (dx, (l, &(c0, c1))) in line.iter_mut().zip(&cols).enumerate() {
+    }
+}
+
+/// `bgra` (`source` wide and high, as [`to_i420`] takes it) shrunk to fit within `max`, its shape
+/// kept, as RGBA rows top to bottom: a picture for the Share picker. Each output pixel is the
+/// average of the source pixels it covers; a picture smaller than `max` keeps its size. `None`
+/// for an empty picture or a buffer too short for `source`.
+pub(crate) fn thumbnail(
+    bgra: &[u8],
+    source: (u32, u32),
+    max: (u32, u32),
+) -> Option<((u32, u32), Vec<u8>)> {
+    let (sw, sh) = (source.0 as usize, source.1 as usize);
+    if sw == 0 || sh == 0 || max.0 == 0 || max.1 == 0 || bgra.len() < sw * sh * 4 {
+        return None;
+    }
+    let scale = f64::min(
+        1.0,
+        f64::min(
+            f64::from(max.0) / f64::from(source.0),
+            f64::from(max.1) / f64::from(source.1),
+        ),
+    );
+    let w = ((f64::from(source.0) * scale) as usize).clamp(1, sw);
+    let h = ((f64::from(source.1) * scale) as usize).clamp(1, sh);
+    let (cols, rows) = (spans(w, sw), spans(h, sh));
+    let mut out = Vec::with_capacity(w * h * 4);
+    for &(r0, r1) in &rows {
+        for &(c0, c1) in &cols {
             let mut sum = [0u32; 3];
             for row in bgra[r0 * sw * 4..r1 * sw * 4].chunks_exact(sw * 4) {
                 for &[b, g, r, _] in row[c0 * 4..c1 * 4].as_chunks::<4>().0 {
@@ -72,26 +161,11 @@ pub(crate) fn to_i420(bgra: &[u8], source: (u32, u32), out: (u32, u32)) -> I420F
                 }
             }
             let n = ((r1 - r0) * (c1 - c0)) as u32;
-            let rgb = sum.map(|s| ((s + n / 2) / n) as u8);
-            *l = rgb_to_yuv(rgb)[0];
-            for (b, c) in blocks[dx / 2].iter_mut().zip(rgb) {
-                *b += u32::from(c);
-            }
-        }
-        if !dy.is_multiple_of(2) {
-            let at = (y0 + dy) / 2 * (ow / 2) + x0 / 2;
-            for (i, b) in blocks.iter().enumerate() {
-                let [_, cu, cv] = rgb_to_yuv(b.map(|s| ((s + 2) / 4) as u8));
-                u[at + i] = cu;
-                v[at + i] = cv;
-            }
+            out.extend(sum.map(|s| ((s + n / 2) / n) as u8));
+            out.push(255);
         }
     }
-    I420Frame {
-        width: ow,
-        height: oh,
-        data,
-    }
+    Some(((w as u32, h as u32), out))
 }
 
 #[cfg(test)]
@@ -226,6 +300,52 @@ mod tests {
                 "chroma row {row}: {line:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_scaler_kept_between_frames_follows_a_change_of_size() {
+        let mut scaler = Scaler::default();
+        let red = picture(4, 4, |_, _| [255, 0, 0]);
+        let first = scaler.convert(&red, (4, 4), (4, 4));
+        assert_eq!(first, to_i420(&red, (4, 4), (4, 4)));
+        assert_eq!(
+            scaler.convert(&red, (4, 4), (4, 4)),
+            first,
+            "the same again"
+        );
+        // The window was made wider: letterboxed into the same frame, as a new scaler does.
+        let wide = picture(8, 2, |_, _| WHITE);
+        assert_eq!(
+            scaler.convert(&wide, (8, 2), (4, 4)),
+            to_i420(&wide, (8, 2), (4, 4))
+        );
+        assert_eq!(scaler.convert(&red, (4, 4), (4, 4)), first, "and back");
+    }
+
+    #[test]
+    fn a_thumbnail_shrinks_to_fit_keeping_the_shape_as_rgba() {
+        // A 1920x1080 screen into 240x160: 240x135.
+        let p = picture(1920, 1080, |_, _| [255, 0, 0]);
+        let ((w, h), rgba) = thumbnail(&p, (1920, 1080), (240, 160)).unwrap();
+        assert_eq!((w, h), (240, 135));
+        assert_eq!(rgba.len(), 240 * 135 * 4);
+        // Blue first in, red first out.
+        assert_eq!(rgba[..4], [255, 0, 0, 255]);
+        // Halves average: left black, right white, 4x2 into 2x1.
+        let p = picture(4, 2, |x, _| if x < 2 { BLACK } else { WHITE });
+        let (size, rgba) = thumbnail(&p, (4, 2), (2, 2)).unwrap();
+        assert_eq!(size, (2, 1));
+        assert_eq!(rgba, [0, 0, 0, 255, 255, 255, 255, 255]);
+        // A small window keeps its size; a tall one fits the height.
+        assert_eq!(thumbnail(&p, (4, 2), (240, 135)).unwrap().0, (4, 2));
+        let tall = picture(100, 1000, |_, _| WHITE);
+        assert_eq!(
+            thumbnail(&tall, (100, 1000), (240, 135)).unwrap().0,
+            (13, 135)
+        );
+        // Nothing to shrink.
+        assert_eq!(thumbnail(&[], (0, 0), (240, 135)), None);
+        assert_eq!(thumbnail(&[0; 8], (2, 2), (240, 135)), None);
     }
 
     #[test]
