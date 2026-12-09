@@ -92,6 +92,10 @@ impl Call {
         // first pass ends at once (`video_check`'s first tick is immediate); a pass cut short
         // (`continue`) leaves it for the next.
         let mut first_pass = true;
+        // A meeting join waits so long for its media answer, and gives up early when the calling
+        // trouter registers on another address ([`answer_wait`]); the join loop joins again.
+        let mut trouter = self.hub.surl_watch();
+        let mut no_answer: Option<answer_wait::Why> = None;
         let ended: Option<Ending> = loop {
             let mut roster_changed = first_pass;
             let mut standing_changed = false;
@@ -128,6 +132,27 @@ impl Call {
                     }
                 }
                 Some(m) = share_rx.recv() => self.share_msg(m, &share_tx, &sink).await,
+                // The join's media answer never came, or can no longer come: this leg is left,
+                // and the join loop joins once more.
+                _ = breakout::at(self.answer_wait.deadline()), if self.answer_wait.waiting() => {
+                    if let Some(why) = self.answer_wait.expired(std::time::Instant::now()) {
+                        tracing::warn!(
+                            wait_s = answer_wait::ANSWER_WAIT.as_secs(),
+                            "meeting join: no media answer came; leaving this leg"
+                        );
+                        no_answer = Some(why);
+                        break Some(Ending::Over(answer_wait::FAILED.into()));
+                    }
+                }
+                surl = registered(&mut trouter), if self.answer_wait.waiting() => {
+                    if let Some(why) = self.answer_wait.registered(&surl) {
+                        tracing::warn!(
+                            "meeting join: the calling trouter registered on a new address before the media answer came; leaving this leg"
+                        );
+                        no_answer = Some(why);
+                        break Some(Ending::Over(answer_wait::FAILED.into()));
+                    }
+                }
                 // Role sizes refused or a resized line stalled: the slots go back to the gallery
                 // size, re-planned below like a view change.
                 _ = video_check.tick() => {
@@ -290,6 +315,9 @@ impl Call {
                             self.links.0.extend(links.0);
                         }
                         CallEvent::MediaRenegotiation { offer, links } => {
+                            // Their offer reached us: the join's callbacks come, and the media
+                            // is negotiated on it, answer or not.
+                            self.answer_wait.answered();
                             let held = audio.held.load(Ordering::Relaxed);
                             // A restart's session takes over once connected (`next_state` above);
                             // `renegotiate` keeps the links.
@@ -644,6 +672,7 @@ impl Call {
             left_by_us = ended.is_none() || hang_up,
             lost,
             video_refused,
+            ?no_answer,
             "call over"
         );
         // We leave (Leave, or a finished transfer): the window already shows the end, so nothing
@@ -652,7 +681,9 @@ impl Call {
         if ended.is_none() || hang_up {
             audio.held.store(true, Ordering::Relaxed);
         }
-        if ended.is_none() || hang_up || lost {
+        // A join whose answer never came leaves its leg too: the meeting shows us in it meanwhile.
+        let gave_up = no_answer.is_some();
+        if ended.is_none() || hang_up || lost || gave_up {
             let leave = async {
                 if self.links.get("leave").is_some() || self.links.get("callLeg").is_some() {
                     self.ngc.hang_up(&self.s, &self.links).await
@@ -662,7 +693,11 @@ impl Call {
             };
             // With the network gone the request may hang: the ended screen (or the rejoin) does
             // not wait for it long.
-            let wait = if lost { LOST_LEAVE_WAIT } else { LEAVE_WAIT };
+            let wait = if lost || gave_up {
+                LOST_LEAVE_WAIT
+            } else {
+                LEAVE_WAIT
+            };
             match tokio::time::timeout(wait, leave).await {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => tracing::warn!(%e, lost, "leave failed"),
@@ -694,6 +729,16 @@ impl Call {
             opts.camera = camera_on || camera_wanted;
             return Outcome::Moved { go, opts };
         }
+        // The join loop joins once more, or shows the end ([`answer_wait::next`]).
+        if let Some(why) = no_answer {
+            opts.mic_on = !audio.muted.load(Ordering::Relaxed);
+            opts.camera = camera_on || camera_wanted;
+            return Outcome::NoAnswer {
+                why,
+                opts,
+                held: audio.held.load(Ordering::Relaxed),
+            };
+        }
         match ended {
             None => Outcome::Over,
             Some(_) if video_refused => Outcome::VideoRefused,
@@ -712,6 +757,23 @@ impl Call {
                 sink.send(Event::Ended(ending.text().to_owned()));
                 Outcome::Over
             }
+        }
+    }
+}
+
+/// The calling trouter's address each time it registers (again), the current one first; never
+/// resolves once the trouter is gone (or before it started).
+async fn registered(w: &mut Option<watch::Receiver<Option<String>>>) -> String {
+    loop {
+        let Some(rx) = w.as_mut() else {
+            return std::future::pending().await;
+        };
+        if rx.changed().await.is_err() {
+            *w = None;
+            continue;
+        }
+        if let Some(surl) = rx.borrow_and_update().clone() {
+            return surl;
         }
     }
 }

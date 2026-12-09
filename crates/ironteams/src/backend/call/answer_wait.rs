@@ -1,0 +1,214 @@
+//! A meeting join whose media answer never comes.
+//!
+//! A meeting's media answer comes inline in the join's 200, or as a `call/acceptance` callback on
+//! the calling trouter: in the six meeting joins logged 2026-12-07 and 2026-12-08 it was always
+//! the callback, 0.4 to 2.8 s after the 200 in the four that connected. A callback the trouter
+//! does not deliver is gone: nothing re-sends it, and no endpoint with live evidence returns it
+//! again. Twice the join was taken (200) and the call then sat at Connecting with nothing to send
+//! audio on until the user left:
+//!
+//! - 2026-12-07 14:10:36, a rejoin after "Network is unreachable": the calling trouter's socket was
+//!   already dead (it was found "silent for 119 s" only at 14:11:42), so the join's callbacks
+//!   went nowhere.
+//! - 2026-12-08 09:24:15: the calling trouter was reset ("Connection reset by peer") 0.25 s after
+//!   the join's 200 and registered again at 09:24:19 on a new allocation; the acceptance, built on
+//!   the old address, never came.
+//!
+//! So a meeting join waits [`ANSWER_WAIT`] for its answer, and less when the calling trouter
+//! registers again on another address (the join's callback links point at the old one). Then it
+//! leaves that leg and joins once more ([`RETRIES`]), on a fresh trouter connection when the old
+//! one may be the dead one ([`Next::Rejoin`]); a second miss ends the call with [`FAILED`].
+
+use std::time::{Duration, Instant};
+
+/// How long a meeting join waits for its media answer after the join's 200.
+pub const ANSWER_WAIT: Duration = Duration::from_secs(15);
+
+/// How many times a meeting joins again by itself after a join whose answer never came.
+pub const RETRIES: u32 = 1;
+
+/// The call's notice while it joins again.
+pub const RETRYING: &str = "IronTeams couldn't connect to the meeting, so it is joining again.";
+
+/// The ended screen's text once the join that followed did not get an answer either.
+pub const FAILED: &str = "You couldn't join the meeting: Teams didn't finish connecting the call. \
+     Check your connection and join again.";
+
+/// Why the join gave up waiting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// [`ANSWER_WAIT`] passed with no answer.
+    TimedOut,
+    /// The calling trouter registered again on another address: the join's callbacks, the answer
+    /// among them, were built on the old one.
+    TrouterMoved,
+}
+
+/// Whether one joined meeting still waits for its media answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnswerWait {
+    /// When the join was taken; `None`: nothing to wait for (answered, or not a meeting join).
+    since: Option<Instant>,
+    /// The calling trouter address the join's callback links were built on.
+    surl: String,
+}
+
+impl AnswerWait {
+    /// A meeting join taken at `at` on the trouter address `surl`; `answered`: its 200 carried the
+    /// answer.
+    pub fn joined(at: Instant, surl: &str, answered: bool) -> Self {
+        AnswerWait {
+            since: (!answered).then_some(at),
+            surl: surl.to_owned(),
+        }
+    }
+
+    /// A call with its answer already applied (an answered ring): nothing to wait for.
+    pub fn done() -> Self {
+        AnswerWait {
+            since: None,
+            surl: String::new(),
+        }
+    }
+
+    /// The answer came and was applied.
+    pub fn answered(&mut self) {
+        self.since = None;
+    }
+
+    pub fn waiting(&self) -> bool {
+        self.since.is_some()
+    }
+
+    /// When the wait runs out; `None` once answered.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.since.map(|s| s + ANSWER_WAIT)
+    }
+
+    /// The deadline came at `now`: gives up when still waiting.
+    pub fn expired(&self, now: Instant) -> Option<Why> {
+        self.deadline().filter(|d| now >= *d).map(|_| Why::TimedOut)
+    }
+
+    /// The calling trouter registered on `surl`: gives up when still waiting and the address is
+    /// not the one the join's callbacks were built on.
+    pub fn registered(&self, surl: &str) -> Option<Why> {
+        (self.waiting() && trimmed(surl) != trimmed(&self.surl)).then_some(Why::TrouterMoved)
+    }
+}
+
+/// `CallbackLinks` adds the trailing slash an address may lack.
+fn trimmed(surl: &str) -> &str {
+    surl.trim_end_matches('/')
+}
+
+/// What the join loop does after a join whose answer never came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Next {
+    /// Join again. `fresh_trouter`: start the calling trouter over first, since its connection
+    /// may be dead without knowing it yet (a half-open socket is found only after two silent
+    /// minutes); after [`Why::TrouterMoved`] it is new already.
+    Rejoin { fresh_trouter: bool },
+    /// No retry left: the call ends with [`FAILED`].
+    GiveUp,
+}
+
+/// The step after a join that gave up for `why`, with `left` retries.
+pub fn next(why: Why, left: u32) -> Next {
+    if left == 0 {
+        return Next::GiveUp;
+    }
+    Next::Rejoin {
+        fresh_trouter: why == Why::TimedOut,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SURL: &str = "https://pub-ent-euno-01-t.trouter.teams.microsoft.com:3443/v4/f/abc/";
+
+    #[test]
+    fn a_join_without_an_answer_gives_up_after_the_wait() {
+        // Live 2026-12-07 14:10:36 and 2026-12-08 09:24:15: the join's 200 had no answer and none
+        // came; the call sat at Connecting until the user left 40 s later.
+        let t0 = Instant::now();
+        let wait = AnswerWait::joined(t0, SURL, false);
+        assert!(wait.waiting());
+        assert_eq!(wait.deadline(), Some(t0 + ANSWER_WAIT));
+        assert_eq!(wait.expired(t0 + Duration::from_secs(3)), None);
+        assert_eq!(
+            wait.expired(t0 + ANSWER_WAIT - Duration::from_millis(1)),
+            None
+        );
+        assert_eq!(wait.expired(t0 + ANSWER_WAIT), Some(Why::TimedOut));
+    }
+
+    #[test]
+    fn an_answer_ends_the_wait() {
+        let t0 = Instant::now();
+        let mut wait = AnswerWait::joined(t0, SURL, false);
+        wait.answered();
+        assert!(!wait.waiting());
+        assert_eq!(wait.deadline(), None);
+        assert_eq!(wait.expired(t0 + Duration::from_secs(600)), None);
+        assert_eq!(wait.registered("https://elsewhere/v4/f/xyz/"), None);
+    }
+
+    #[test]
+    fn an_answer_inline_in_the_join_waits_for_nothing() {
+        let t0 = Instant::now();
+        let wait = AnswerWait::joined(t0, SURL, true);
+        assert!(!wait.waiting());
+        assert_eq!(wait.expired(t0 + ANSWER_WAIT), None);
+        assert!(!AnswerWait::done().waiting());
+        assert_eq!(AnswerWait::done().deadline(), None);
+    }
+
+    #[test]
+    fn the_trouter_registering_elsewhere_gives_up_at_once() {
+        // Live 2026-12-08: reset 0.25 s after the join's 200, registered again 4 s later.
+        let wait = AnswerWait::joined(Instant::now(), SURL, false);
+        assert_eq!(
+            wait.registered("https://pub-ent-euno-02-t.trouter.teams.microsoft.com:3443/v4/f/def/"),
+            Some(Why::TrouterMoved)
+        );
+    }
+
+    #[test]
+    fn the_trouter_registering_on_the_same_address_keeps_waiting() {
+        // A renewal, or the same allocation: the join's callbacks still reach us.
+        let wait = AnswerWait::joined(Instant::now(), SURL, false);
+        assert_eq!(wait.registered(SURL), None);
+        assert_eq!(wait.registered(SURL.trim_end_matches('/')), None);
+    }
+
+    #[test]
+    fn one_retry_then_the_call_ends() {
+        assert_eq!(
+            next(Why::TimedOut, RETRIES),
+            Next::Rejoin {
+                fresh_trouter: true
+            },
+            "a silent trouter may be dead without knowing it: start it over"
+        );
+        assert_eq!(
+            next(Why::TrouterMoved, RETRIES),
+            Next::Rejoin {
+                fresh_trouter: false
+            },
+            "it is new already"
+        );
+        assert_eq!(RETRIES, 1, "never a loop");
+        assert_eq!(next(Why::TimedOut, RETRIES - 1), Next::GiveUp);
+        assert_eq!(next(Why::TrouterMoved, 0), Next::GiveUp);
+    }
+
+    #[test]
+    fn the_texts_say_what_happens_without_tech_words() {
+        for text in [RETRYING, FAILED] {
+            assert!(!text.contains("trouter") && !text.contains("SDP") && !text.contains("answer"));
+        }
+    }
+}

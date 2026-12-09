@@ -1161,6 +1161,40 @@ an update refused with 400, 10146, then the call ended with 410, 301999,
   info level, so a live run shows why.
 - The rejoin declares no lines, so a refusal there ends the call as before (no loop).
 
+## A meeting join whose media answer never came (live 2026-12-07 and 2026-12-08; fix UNVERIFIED live)
+
+A meeting's media answer comes inline in the join's 200, or as a `call/acceptance` callback on the
+calling trouter. In the six meeting joins logged on 2026-12-07 and 2026-12-08, the 200 never
+carried it. In the four that connected, the acceptance came 0.4 to 2.8 s after the 200. No endpoint with live evidence returns the answer
+again (rusty-teams has none either), and nothing re-sends a callback the trouter did not deliver.
+
+- **2026-12-07 14:10:36.** The meeting dropped (ICE failed after "Network is unreachable") and the
+  rejoin's join was taken (200). The calling trouter's socket was already dead: the last callback
+  came at 14:09:38, and the trouter was found "silent for 119 s" only at 14:11:42. No callback came,
+  so no answer, no ICE and no audio ("audio is not negotiated yet", failed=1024). The user left 40 s
+  later.
+- **2026-12-08 09:24:15.** The join's 200 came at 09:24:15.705. Both trouter links were reset
+  ("Connection reset by peer") at 09:24:15.955, and the calling trouter registered again at
+  09:24:19 on a new allocation. The acceptance, sent to the old address, never came, and the call
+  sat at Connecting (failed=2048) until the user left. The next manual join had its acceptance
+  2.8 s after the 200 and connected 9 s later.
+
+What IronTeams does now (`call/answer_wait.rs`):
+
+- It waits 15 s after the join for the answer. When the calling trouter registers on another address
+  first, it gives up at once, because the join's callback links name the old address.
+- It then leaves that leg and joins once more. After a timeout it first restarts the calling
+  trouter, unless another call is live, since a half-open socket is found only after two silent
+  minutes. The window shows "Reconnecting…" and "IronTeams couldn't connect to the meeting, so it
+  is joining again."
+- If the second join gets no answer either, the call ends with "You couldn't join the meeting:
+  Teams didn't finish connecting the call. Check your connection and join again." There is no
+  further retry.
+- Each step is logged at info or warn (`meeting join: …`).
+
+Still open: a call that is already connected loses its callbacks (roster, re-offers, end) when the
+calling trouter reconnects on a new address. Nothing re-arms them yet.
+
 ## The meeting's own time in the call header (2026-11-23)
 
 The header timer used to count from our join, so every rejoin restarted it at 00:00. It now counts
