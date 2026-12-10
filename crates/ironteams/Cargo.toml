@@ -93,6 +93,9 @@ mcp = ["mcp/server"]
 
 [build-dependencies]
 slint-build = "1.19"
+# The icon, name and version inside IronTeams.exe (build.rs), for Explorer, shortcuts and the
+# taskbar. Only used when the target is Windows.
+winresource = "0.1"
 
 [dev-dependencies]
 i-slint-backend-testing = "=1.19.0"

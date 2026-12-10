@@ -26,4 +26,23 @@ fn main() {
         .with_bundled_translations("translations")
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     slint_build::compile_with_config("ui/app.slint", config).expect("compile ui/app.slint");
+    windows_resources();
+}
+
+/// Puts the app icon and name inside IronTeams.exe. Without them Windows shows a blank icon
+/// for the file, the Start menu and desktop shortcuts and a pinned taskbar button, which all
+/// take the icon from the .exe, and Task Manager names the process by the crate description.
+/// `app.ico` is the 16-256 px render of the app SVG (packaging/release/icons.sh makes the same
+/// for the installers). The target, not the host, decides: build.rs runs on the host.
+fn windows_resources() {
+    println!("cargo:rerun-if-changed=app.ico");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let mut res = winresource::WindowsResource::new();
+    res.set_icon("app.ico")
+        .set("FileDescription", "IronTeams")
+        .set("ProductName", "IronTeams");
+    res.compile()
+        .expect("embed the Windows icon and version information");
 }
