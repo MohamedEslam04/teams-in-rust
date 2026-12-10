@@ -43,5 +43,6 @@ fn windows_resources() {
     res.set_icon("app.ico")
         .set("FileDescription", "IronTeams")
         .set("ProductName", "IronTeams");
-    res.compile().expect("embed the Windows icon and version information");
+    res.compile()
+        .expect("embed the Windows icon and version information");
 }
