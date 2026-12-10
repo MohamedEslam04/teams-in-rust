@@ -57,18 +57,60 @@ pub enum Action {
     /// Replaces the content of one of the user's own messages. In a channel `chat_id` is the
     /// channel for a post and the thread (`<channel>;messageid=<root>`) for a reply. `html` is the
     /// whole new content; `mentions` are the people (or channel) it @mentions, and an edit drops
-    /// every mention not sent again.
+    /// every mention not sent again. `files` are pictures from this computer (never other files),
+    /// frozen like a message's: each is uploaded at send time and shown at the end of the
+    /// message.
     EditMessage {
         chat_id: String,
         message_id: String,
         html: String,
         mentions: Vec<teams_proto::mentions::Mention>,
+        files: Vec<super::uploads::Upload>,
     },
-    /// A reaction; in a channel `chat_id` is the channel for a post and the thread for a reply.
+    /// Deletes one of the user's own messages (Teams keeps a soft-deleted message for a moment,
+    /// so [`Action::UndeleteMessage`] can bring it back). In a channel `chat_id` is the channel
+    /// for a post and the thread for a reply.
+    DeleteMessage { chat_id: String, message_id: String },
+    /// Brings back one of the user's own messages deleted a moment ago.
+    UndeleteMessage { chat_id: String, message_id: String },
+    /// A reaction, or (with `remove`) the user's own reaction taken away again; in a channel
+    /// `chat_id` is the channel for a post and the thread for a reply.
     Reaction {
         chat_id: String,
         message_id: String,
         key: String,
+        remove: bool,
+    },
+    /// Forwards one message of `from` (a chat, a channel, or a channel thread
+    /// `<channel>;messageid=<root>`) to the chat or channel `to`, with an optional note (`note_html`
+    /// is empty without one; `mentions` are the people the note @mentions). Both conversations
+    /// are checked when it is sent.
+    Forward {
+        from: String,
+        message_id: String,
+        to: String,
+        note_html: String,
+        mentions: Vec<teams_proto::mentions::Mention>,
+    },
+    /// Pins (`pinned`) or unpins a message of a chat for everyone in it.
+    PinMessage {
+        chat_id: String,
+        message_id: String,
+        pinned: bool,
+    },
+    /// Saves (`saved`) or unsaves a message for the user only. `chat_id` is the chat or channel
+    /// (never the thread); `root_id` is the post a channel reply belongs to, else the message
+    /// itself.
+    SaveMessage {
+        chat_id: String,
+        root_id: String,
+        message_id: String,
+        saved: bool,
+    },
+    /// Marks a chat unread from the message after `previous_id` (`"0"` for the whole chat).
+    MarkUnread {
+        chat_id: String,
+        previous_id: String,
     },
     /// Marks everything up to `message` (the newest one when the draft was made) as read.
     MarkRead {
@@ -110,7 +152,16 @@ impl Action {
             Action::Message { quote: None, .. } => "message",
             Action::Message { quote: Some(_), .. } => "reply",
             Action::EditMessage { .. } => "edit_message",
-            Action::Reaction { .. } => "reaction",
+            Action::DeleteMessage { .. } => "delete_message",
+            Action::UndeleteMessage { .. } => "undelete_message",
+            Action::Reaction { remove: false, .. } => "reaction",
+            Action::Reaction { remove: true, .. } => "remove_reaction",
+            Action::Forward { .. } => "forward",
+            Action::PinMessage { pinned: true, .. } => "pin_message",
+            Action::PinMessage { pinned: false, .. } => "unpin_message",
+            Action::SaveMessage { saved: true, .. } => "save_message",
+            Action::SaveMessage { saved: false, .. } => "unsave_message",
+            Action::MarkUnread { .. } => "mark_unread",
             Action::MarkRead { .. } => "mark_read",
             Action::Presence { .. } => "presence",
             Action::StatusNote { .. } => "status_note",
@@ -118,13 +169,19 @@ impl Action {
         }
     }
 
-    /// The chat or meeting it writes to, if any.
+    /// The chat or meeting it writes to, if any (for a forward, the chat it goes to).
     pub fn target(&self) -> Option<&str> {
         match self {
             Action::Message { chat_id, .. }
             | Action::EditMessage { chat_id, .. }
+            | Action::DeleteMessage { chat_id, .. }
+            | Action::UndeleteMessage { chat_id, .. }
             | Action::Reaction { chat_id, .. }
+            | Action::PinMessage { chat_id, .. }
+            | Action::SaveMessage { chat_id, .. }
+            | Action::MarkUnread { chat_id, .. }
             | Action::MarkRead { chat_id, .. } => Some(chat_id),
+            Action::Forward { to, .. } => Some(to),
             Action::MeetingResponse { event_id, .. } => Some(event_id),
             Action::Presence { .. } | Action::StatusNote { .. } => None,
         }
@@ -133,15 +190,33 @@ impl Action {
     /// What it touches, for the access check at send time: the chat (by canonical key), the
     /// meeting (by its chat's key) for a meeting answer, the user's own status for presence and
     /// status message. A channel or channel thread id gives the channel, whose level `send_draft`
-    /// checks like a chat's.
+    /// checks like a chat's. A forward touches the conversation it goes to; the one it comes from
+    /// is [`Action::source`].
     pub fn resource(&self) -> Result<Resource, KeyError> {
         match self {
             Action::Message { chat_id, .. }
             | Action::EditMessage { chat_id, .. }
+            | Action::DeleteMessage { chat_id, .. }
+            | Action::UndeleteMessage { chat_id, .. }
             | Action::Reaction { chat_id, .. }
+            | Action::PinMessage { chat_id, .. }
+            | Action::SaveMessage { chat_id, .. }
+            | Action::MarkUnread { chat_id, .. }
             | Action::MarkRead { chat_id, .. } => Resource::from_conversation_id(chat_id),
+            Action::Forward { to, .. } => Resource::from_conversation_id(to),
             Action::MeetingResponse { meeting_chat, .. } => Resource::meeting(meeting_chat),
             Action::Presence { .. } | Action::StatusNote { .. } => Ok(Resource::SelfStatus),
+        }
+    }
+}
+
+impl Action {
+    /// The conversation a forward takes its message from, which send time checks as well as the
+    /// one it goes to; `None` for every other action.
+    pub fn source(&self) -> Option<Result<Resource, KeyError>> {
+        match self {
+            Action::Forward { from, .. } => Some(Resource::from_conversation_id(from)),
+            _ => None,
         }
     }
 }
@@ -364,12 +439,14 @@ mod tests {
             chat_id: "48:calllogs".into(),
             message_id: "1".into(),
             key: "like".into(),
+            remove: false,
         };
         assert_eq!(unknown.resource(), Err(KeyError::Unknown));
         let bad = Action::Reaction {
             chat_id: "a b".into(),
             message_id: "1".into(),
             key: "like".into(),
+            remove: false,
         };
         assert_eq!(bad.resource(), Err(KeyError::Malformed));
         let rsvp = Action::MeetingResponse {
@@ -429,6 +506,7 @@ mod tests {
             message_id: "18".into(),
             html: String::new(),
             mentions: Vec::new(),
+            files: Vec::new(),
         };
         assert_eq!(edit.kind(), "edit_message");
         assert_eq!(edit.target(), Some("19:c@thread.tacv2;messageid=17"));
@@ -437,5 +515,76 @@ mod tests {
             Ok(Resource::Channel("19:c@thread.tacv2".into()))
         );
         assert_eq!(note("x").target(), None);
+    }
+    #[test]
+    fn the_message_actions_name_their_kind_target_and_resource() {
+        let chat = "19:abc@thread.v2".to_string();
+        let thread = "19:c@thread.tacv2;messageid=17".to_string();
+        let channel = Ok(Resource::Channel("19:c@thread.tacv2".into()));
+        let delete = Action::DeleteMessage {
+            chat_id: thread.clone(),
+            message_id: "18".into(),
+        };
+        assert_eq!(delete.kind(), "delete_message");
+        assert_eq!(delete.target(), Some(thread.as_str()));
+        assert_eq!(delete.resource(), channel);
+        let undelete = Action::UndeleteMessage {
+            chat_id: chat.clone(),
+            message_id: "18".into(),
+        };
+        assert_eq!(undelete.kind(), "undelete_message");
+        assert_eq!(undelete.resource(), Ok(Resource::Chat(chat.clone())));
+        let reaction = |remove| Action::Reaction {
+            chat_id: chat.clone(),
+            message_id: "18".into(),
+            key: "like".into(),
+            remove,
+        };
+        assert_eq!(reaction(false).kind(), "reaction");
+        assert_eq!(reaction(true).kind(), "remove_reaction");
+        let pin = |pinned| Action::PinMessage {
+            chat_id: chat.clone(),
+            message_id: "18".into(),
+            pinned,
+        };
+        assert_eq!(pin(true).kind(), "pin_message");
+        assert_eq!(pin(false).kind(), "unpin_message");
+        let save = |saved| Action::SaveMessage {
+            chat_id: "19:c@thread.tacv2".into(),
+            root_id: "17".into(),
+            message_id: "18".into(),
+            saved,
+        };
+        assert_eq!(save(true).kind(), "save_message");
+        assert_eq!(save(false).kind(), "unsave_message");
+        assert_eq!(save(true).resource(), channel);
+        let unread = Action::MarkUnread {
+            chat_id: chat.clone(),
+            previous_id: "0".into(),
+        };
+        assert_eq!(unread.kind(), "mark_unread");
+        assert_eq!(unread.resource(), Ok(Resource::Chat(chat)));
+    }
+
+    #[test]
+    fn a_forward_touches_where_it_goes_and_names_where_it_comes_from() {
+        let forward = Action::Forward {
+            from: "19:c@thread.tacv2;messageid=17".into(),
+            message_id: "18".into(),
+            to: "19:abc@thread.v2".into(),
+            note_html: String::new(),
+            mentions: Vec::new(),
+        };
+        assert_eq!(forward.kind(), "forward");
+        assert_eq!(forward.target(), Some("19:abc@thread.v2"));
+        assert_eq!(
+            forward.resource(),
+            Ok(Resource::Chat("19:abc@thread.v2".into()))
+        );
+        assert_eq!(
+            forward.source(),
+            Some(Ok(Resource::Channel("19:c@thread.tacv2".into())))
+        );
+        assert_eq!(note("x").source(), None);
     }
 }

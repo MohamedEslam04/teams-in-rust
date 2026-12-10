@@ -588,8 +588,16 @@ pub const TOOL_GATES: &[ToolGate] = &[
     row("find_free_time", ResourceKind::Calendar, Need::Read),
     row("draft_message", ResourceKind::Chat, Need::Draft),
     row("draft_edit_message", ResourceKind::Chat, Need::Draft),
+    row("draft_delete_message", ResourceKind::Chat, Need::Draft),
+    row("draft_undelete_message", ResourceKind::Chat, Need::Draft),
     row("draft_reaction", ResourceKind::Chat, Need::Draft),
+    // Both conversations (the one the message is in, the one it goes to) need the same level.
+    row("draft_forward", ResourceKind::Chat, Need::Draft),
+    // Chats only: a channel is refused with its own text (the pin bar API is for chats).
+    row("draft_pin_message", ResourceKind::Chat, Need::Draft),
+    row("draft_save_message", ResourceKind::Chat, Need::Draft),
     row("draft_mark_read", ResourceKind::Chat, Need::Draft),
+    row("draft_mark_unread", ResourceKind::Chat, Need::Draft),
     row("draft_presence", ResourceKind::SelfStatus, Need::Draft),
     row("draft_status_note", ResourceKind::SelfStatus, Need::Draft),
     row("draft_meeting_response", ResourceKind::Meeting, Need::Draft),

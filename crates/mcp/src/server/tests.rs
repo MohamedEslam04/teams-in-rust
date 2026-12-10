@@ -13,8 +13,9 @@ use super::text::{
 };
 use super::watch::{UnwatchConversation, WatchConversation};
 use super::write::{
-    DraftEditMessage, DraftId, DraftMarkRead, DraftMeetingResponse, DraftMessage, DraftPresence,
-    DraftReaction, DraftStatusNote,
+    DraftDeleteMessage, DraftEditMessage, DraftForward, DraftId, DraftMarkRead, DraftMarkUnread,
+    DraftMeetingResponse, DraftMessage, DraftPinMessage, DraftPresence, DraftReaction,
+    DraftSaveMessage, DraftStatusNote, DraftUndeleteMessage,
 };
 use crate::access_log::{AUDIT_FILE, hash_id};
 use crate::gateway::{
@@ -34,7 +35,9 @@ use rmcp::model::CallToolResult;
 use std::sync::atomic::Ordering;
 use stt::db::Status;
 
-const ALL_TOOLS: [&str; 23] = [
+mod message_actions;
+
+const ALL_TOOLS: [&str; 29] = [
     "list_chats",
     "read_chat",
     "catch_up",
@@ -48,8 +51,14 @@ const ALL_TOOLS: [&str; 23] = [
     "find_free_time",
     "draft_message",
     "draft_edit_message",
+    "draft_delete_message",
+    "draft_undelete_message",
     "draft_reaction",
+    "draft_forward",
+    "draft_pin_message",
+    "draft_save_message",
     "draft_mark_read",
+    "draft_mark_unread",
     "draft_presence",
     "draft_status_note",
     "draft_meeting_response",
@@ -156,6 +165,21 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
                 message_id: "5000".into(),
                 text: "hi".into(),
                 mentions: vec![],
+                attachments: vec![],
+            }))
+            .await
+        }
+        "draft_delete_message" => {
+            s.draft_delete_message(Parameters(DraftDeleteMessage {
+                chat_id: c(),
+                message_id: "5000".into(),
+            }))
+            .await
+        }
+        "draft_undelete_message" => {
+            s.draft_undelete_message(Parameters(DraftUndeleteMessage {
+                chat_id: c(),
+                message_id: "5000".into(),
             }))
             .await
         }
@@ -164,11 +188,43 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
                 chat_id: c(),
                 message_id: "5000".into(),
                 reaction: "like".into(),
+                remove: false,
+            }))
+            .await
+        }
+        "draft_forward" => {
+            s.draft_forward(Parameters(DraftForward {
+                chat_id: c(),
+                message_id: "5000".into(),
+                // Another conversation than the one named, so only the gate can refuse it.
+                to_chat_id: if chat == NOTES { ALLOWED } else { NOTES }.into(),
+                note: None,
+                mentions: vec![],
+            }))
+            .await
+        }
+        "draft_pin_message" => {
+            s.draft_pin_message(Parameters(DraftPinMessage {
+                chat_id: c(),
+                message_id: "5000".into(),
+                unpin: false,
+            }))
+            .await
+        }
+        "draft_save_message" => {
+            s.draft_save_message(Parameters(DraftSaveMessage {
+                chat_id: c(),
+                message_id: "5000".into(),
+                unsave: false,
             }))
             .await
         }
         "draft_mark_read" => {
             s.draft_mark_read(Parameters(DraftMarkRead { chat_id: c() }))
+                .await
+        }
+        "draft_mark_unread" => {
+            s.draft_mark_unread(Parameters(DraftMarkUnread { chat_id: c() }))
                 .await
         }
         "draft_presence" => {
@@ -480,7 +536,18 @@ async fn a_channel_at_can_read_drafts_nothing_and_never_marks_read() {
     let h = harness();
     h.allow(CHANNEL, Level::Read);
     let s = h.server();
-    for tool in ["draft_message", "draft_reaction", "draft_mark_read"] {
+    for tool in [
+        "draft_message",
+        "draft_edit_message",
+        "draft_delete_message",
+        "draft_undelete_message",
+        "draft_reaction",
+        "draft_forward",
+        "draft_pin_message",
+        "draft_save_message",
+        "draft_mark_read",
+        "draft_mark_unread",
+    ] {
         for id in [CHANNEL.to_string(), thread_of(CHANNEL, ROOT)] {
             assert_eq!(
                 call(&s, tool, &id).await,
@@ -495,11 +562,13 @@ async fn a_channel_at_can_read_drafts_nothing_and_never_marks_read() {
     h.allow(CHANNEL, Level::ReadDraft);
     let before = h.fake.calls().len();
     for id in [CHANNEL.to_string(), thread_of(CHANNEL, ROOT)] {
-        assert_eq!(
-            call(&s, "draft_mark_read", &id).await,
-            Err(REFUSAL.to_string()),
-            "{id}"
-        );
+        for tool in ["draft_mark_read", "draft_mark_unread"] {
+            assert_eq!(
+                call(&s, tool, &id).await,
+                Err(REFUSAL.to_string()),
+                "{tool} {id}"
+            );
+        }
     }
     assert_eq!(h.fake.calls().len(), before, "nothing fetched");
 }
@@ -731,6 +800,7 @@ async fn a_reaction_goes_to_the_channel_for_a_post_and_to_the_thread_for_a_reply
                 chat_id: CHANNEL.into(),
                 message_id: message_id.into(),
                 reaction: "like".into(),
+                remove: false,
             }))
             .await
             .unwrap();
@@ -795,8 +865,14 @@ async fn a_bad_thread_suffix_gets_the_one_refusal_and_fetches_nothing() {
             "read_chat",
             "draft_message",
             "draft_edit_message",
+            "draft_delete_message",
+            "draft_undelete_message",
             "draft_reaction",
+            "draft_forward",
+            "draft_pin_message",
+            "draft_save_message",
             "draft_mark_read",
+            "draft_mark_unread",
         ] {
             assert_eq!(
                 call(&s, tool, &id).await,
@@ -954,8 +1030,14 @@ async fn every_kind_of_unusable_id_gets_the_same_refusal_text() {
             "read_chat",
             "draft_message",
             "draft_edit_message",
+            "draft_delete_message",
+            "draft_undelete_message",
             "draft_reaction",
+            "draft_forward",
+            "draft_pin_message",
+            "draft_save_message",
             "draft_mark_read",
+            "draft_mark_unread",
         ] {
             assert_eq!(
                 call(&s, tool, id).await,
@@ -3041,6 +3123,7 @@ fn edit(chat: &str, message_id: &str, text: &str) -> DraftEditMessage {
         message_id: message_id.into(),
         text: text.into(),
         mentions: vec![],
+        attachments: vec![],
     }
 }
 
