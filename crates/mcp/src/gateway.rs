@@ -596,6 +596,26 @@ impl Backend for Live {
                 c.send_quote_reply_as(chat_id, html, display_name, qtd, client_message_id)
                     .await
             }
+            // An edit of one of the user's own messages; one that @mentions people resends the
+            // mentions, or Teams would drop them.
+            Action::EditMessage {
+                chat_id,
+                message_id,
+                html,
+                mentions,
+            } if !mentions.is_empty() => {
+                c.edit_message_with_mentions(chat_id, message_id, html, display_name, mentions)
+                    .await
+            }
+            Action::EditMessage {
+                chat_id,
+                message_id,
+                html,
+                ..
+            } => {
+                c.edit_message(chat_id, message_id, html, display_name)
+                    .await
+            }
             Action::Reaction {
                 chat_id,
                 message_id,

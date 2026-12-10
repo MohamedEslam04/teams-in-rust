@@ -54,6 +54,16 @@ pub enum Action {
         /// The people (or channel) the message @mentions: its HTML holds one span for each.
         mentions: Vec<teams_proto::mentions::Mention>,
     },
+    /// Replaces the content of one of the user's own messages. In a channel `chat_id` is the
+    /// channel for a post and the thread (`<channel>;messageid=<root>`) for a reply. `html` is the
+    /// whole new content; `mentions` are the people (or channel) it @mentions, and an edit drops
+    /// every mention not sent again.
+    EditMessage {
+        chat_id: String,
+        message_id: String,
+        html: String,
+        mentions: Vec<teams_proto::mentions::Mention>,
+    },
     /// A reaction; in a channel `chat_id` is the channel for a post and the thread for a reply.
     Reaction {
         chat_id: String,
@@ -99,6 +109,7 @@ impl Action {
             }
             Action::Message { quote: None, .. } => "message",
             Action::Message { quote: Some(_), .. } => "reply",
+            Action::EditMessage { .. } => "edit_message",
             Action::Reaction { .. } => "reaction",
             Action::MarkRead { .. } => "mark_read",
             Action::Presence { .. } => "presence",
@@ -111,6 +122,7 @@ impl Action {
     pub fn target(&self) -> Option<&str> {
         match self {
             Action::Message { chat_id, .. }
+            | Action::EditMessage { chat_id, .. }
             | Action::Reaction { chat_id, .. }
             | Action::MarkRead { chat_id, .. } => Some(chat_id),
             Action::MeetingResponse { event_id, .. } => Some(event_id),
@@ -125,6 +137,7 @@ impl Action {
     pub fn resource(&self) -> Result<Resource, KeyError> {
         match self {
             Action::Message { chat_id, .. }
+            | Action::EditMessage { chat_id, .. }
             | Action::Reaction { chat_id, .. }
             | Action::MarkRead { chat_id, .. } => Resource::from_conversation_id(chat_id),
             Action::MeetingResponse { meeting_chat, .. } => Resource::meeting(meeting_chat),
@@ -411,6 +424,18 @@ mod tests {
             comment: String::new(),
         };
         assert_eq!(rsvp.target(), Some("E1"));
+        let edit = Action::EditMessage {
+            chat_id: "19:c@thread.tacv2;messageid=17".into(),
+            message_id: "18".into(),
+            html: String::new(),
+            mentions: Vec::new(),
+        };
+        assert_eq!(edit.kind(), "edit_message");
+        assert_eq!(edit.target(), Some("19:c@thread.tacv2;messageid=17"));
+        assert_eq!(
+            edit.resource(),
+            Ok(Resource::Channel("19:c@thread.tacv2".into()))
+        );
         assert_eq!(note("x").target(), None);
     }
 }

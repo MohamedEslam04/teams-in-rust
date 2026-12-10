@@ -63,6 +63,23 @@ pub struct DraftMessage {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct DraftEditMessage {
+    /// The chat or channel id, from list_chats or catch_up; for a reply in a channel thread, the
+    /// thread id `<channel id>;messageid=<root message id>`.
+    pub chat_id: String,
+    /// The user's own message to fix (one of the last 50 of the chat, channel or thread, as
+    /// read_chat names it). A message of somebody else is refused.
+    pub message_id: String,
+    /// The whole new text of the message, in Markdown, exactly as `draft_message` takes it. It
+    /// replaces the old text.
+    pub text: String,
+    /// People to @mention in the new text, as in `draft_message`. An edit drops every @mention of
+    /// the old message that is not named here again.
+    #[serde(default)]
+    pub mentions: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct DraftReaction {
     /// The chat or channel id; for a reply in a channel thread, the thread id
     /// `<channel id>;messageid=<root message id>`.
@@ -636,6 +653,80 @@ impl Server {
             subject: None,
             client_message_id: client_message_id(now_ms()),
             files,
+            mentions: placed.mentions,
+        };
+        Ok(self.keep(action, permit.resource().clone(), preview))
+    }
+
+    #[tool(
+        description = "Draft the fix of a message the user already sent, in a chat or team channel they have shared with AI for reading and drafting. message_id must be one of the user's own messages among the last 50 there (read_chat shows the ids); somebody else's message is refused. For a reply in a channel thread, name the thread id `<channel id>;messageid=<root message id>` as chat_id. text is the whole new message and replaces the old one; it is Markdown, written like a draft_message text. mentions @mentions people as in draft_message; an edit drops every @mention of the old message that is not named again. The preview shows the old text and the new one. Nothing changes until send_draft.",
+        annotations(read_only_hint = true, open_world_hint = true)
+    )]
+    pub(super) async fn draft_edit_message(
+        &self,
+        Parameters(p): Parameters<DraftEditMessage>,
+    ) -> Result<String, String> {
+        let permit = self.gw.conversation("draft_edit_message", &p.chat_id)?;
+        let text = p.text.trim_end();
+        if text.trim().is_empty() {
+            return Err("empty message".into());
+        }
+        if text.chars().count() > MAX_MESSAGE {
+            return Err(format!(
+                "the message is longer than {MAX_MESSAGE} characters"
+            ));
+        }
+        let old = self.recent_message(&permit, &p.message_id).await?;
+        if old.sender_mri != self.gw.self_mri() {
+            return Err("you can only edit your own messages".into());
+        }
+        if old.deleted || !old.is_chat_content() {
+            return Err("that message is not a text message that can be edited".into());
+        }
+        let (placed, who) = self.draft_mentions(&permit, text, &p.mentions).await?;
+        // An edit replaces the whole body: the quote blocks of a reply (`schema.skype.com/Reply`)
+        // and of a forward are kept byte for byte, and only the user's own text changes.
+        let quotes = render::split_quote_blocks(&old.content);
+        let html = format!(
+            "{}{}{}",
+            quotes.before,
+            mentions::finish(&text_html(&placed.text), &placed.mentions),
+            quotes.after
+        );
+        // A post is edited in its channel, a reply in its thread, as the app does.
+        let (chat_id, place) = match permit.resource() {
+            Resource::Channel(channel) => {
+                let root = permit
+                    .thread()
+                    .map(str::to_string)
+                    .or_else(|| old.parent_id.clone());
+                let chat_id = match root {
+                    Some(root) if root != old.id => format!("{channel};messageid={root}"),
+                    _ => channel.clone(),
+                };
+                (chat_id, self.describe_channel(&permit).await?)
+            }
+            _ => (
+                permit.chat_id().unwrap_or_default().to_string(),
+                self.describe_chat(&permit).await,
+            ),
+        };
+        let dropped = if old.mentions.is_empty() {
+            ""
+        } else {
+            "\nThe old message @mentions people: the ones not named again in mentions are removed."
+        };
+        let preview = format!(
+            "Edit your message in {place} (sent {}):\n{}\n---\n{}\n---{}{dropped}",
+            iso_minute(old.compose_ms),
+            clip(&plain(&old.content).replace('\n', " "), 200),
+            shown_text(text),
+            extras(text, &[], &who)
+        );
+        let action = Action::EditMessage {
+            chat_id,
+            message_id: old.id,
+            html,
             mentions: placed.mentions,
         };
         Ok(self.keep(action, permit.resource().clone(), preview))

@@ -587,6 +587,7 @@ pub const TOOL_GATES: &[ToolGate] = &[
     row("meeting_detail", ResourceKind::Meeting, Need::Read),
     row("find_free_time", ResourceKind::Calendar, Need::Read),
     row("draft_message", ResourceKind::Chat, Need::Draft),
+    row("draft_edit_message", ResourceKind::Chat, Need::Draft),
     row("draft_reaction", ResourceKind::Chat, Need::Draft),
     row("draft_mark_read", ResourceKind::Chat, Need::Draft),
     row("draft_presence", ResourceKind::SelfStatus, Need::Draft),
