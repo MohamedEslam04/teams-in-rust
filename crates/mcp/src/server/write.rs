@@ -2,7 +2,7 @@
 //! return a preview. `send_draft` does one approved draft, once.
 
 use super::Server;
-use super::drafts::{Action, DraftError, LIFETIME_MS};
+use super::drafts::{Action, DraftError, LIFETIME_MS, client_message_id};
 use super::mentions::{self, Who};
 use super::read::chat_kind_name;
 use super::text::{clip, iso_minute, plain};
@@ -416,7 +416,7 @@ impl Server {
             html: mentions::finish(&text_html(&placed.text), &placed.mentions),
             quote: None,
             subject,
-            client_message_id: now_ms().to_string(),
+            client_message_id: client_message_id(now_ms()),
             files,
             mentions: placed.mentions,
         };
@@ -568,7 +568,7 @@ impl Server {
             html,
             quote,
             subject: None,
-            client_message_id: now_ms().to_string(),
+            client_message_id: client_message_id(now_ms()),
             files,
             mentions: placed.mentions,
         };
