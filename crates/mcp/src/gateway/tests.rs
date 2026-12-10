@@ -766,6 +766,9 @@ async fn a_failed_list_read_is_an_error_when_there_is_no_cached_list() {
         async fn execute(&self, _: &Action, _: &str) -> BResult<()> {
             Err(ServiceError::Unavailable)
         }
+        async fn scheduled(&self) -> BResult<Vec<teams_proto::scheduled::ScheduledMessage>> {
+            Err(ServiceError::Unavailable)
+        }
         async fn ams_image(&self, _: &str, _: usize) -> BResult<Vec<u8>> {
             Err(ServiceError::Unavailable)
         }

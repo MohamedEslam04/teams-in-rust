@@ -512,6 +512,7 @@ impl Server {
 
     /// `draft_message` in a channel: a new post (with an optional subject line) or a reply in a
     /// thread. The preview says which, and where.
+    #[allow(clippy::too_many_arguments)]
     async fn draft_in_channel(
         &self,
         permit: &Permit,
