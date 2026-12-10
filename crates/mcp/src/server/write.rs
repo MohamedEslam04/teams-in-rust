@@ -32,7 +32,10 @@ pub struct DraftMessage {
     /// new post; a thread id `<channel id>;messageid=<root message id>` (as read_chat and
     /// search_messages name it) replies in that thread.
     pub chat_id: String,
-    /// The message, as plain text (new lines are kept).
+    /// The message, in Markdown as the IronTeams message box takes it: each line stays a line;
+    /// **bold**, *italic*, `code`, ``` code blocks, `- ` and `1. ` lists, `> ` quotes, tables;
+    /// `[text](https://...)` puts a link on words (a ticket id: `[AGH-12326](https://...)`), and
+    /// a bare web address becomes a link. Raw HTML is shown as text.
     pub text: String,
     /// In a chat: to reply with a quote, the id of the message you answer (one of the chat's last
     /// 50). In a channel: the id of a post or reply among the last 50 messages of the channel
@@ -389,7 +392,7 @@ impl Server {
                     format!(
                         "New post in {place} (reaches everyone in the channel):{subject_line}\n---\n{}\n---{}",
                         shown_text(text),
-                        extras(&files, &who)
+                        extras(text, &files, &who)
                     ),
                 )
             }
@@ -406,7 +409,7 @@ impl Server {
                     format!(
                         "Reply in {place}, {under}\n(everyone in the channel can see it)\n---\n{}\n---{}",
                         shown_text(text),
-                        extras(&files, &who)
+                        extras(text, &files, &who)
                     ),
                 )
             }
@@ -425,17 +428,80 @@ impl Server {
 }
 
 /// The preview lines after the text: the files, then who is mentioned.
-fn extras(files: &[Upload], who: &[Who]) -> String {
-    format!("{}{}", uploads::preview(files), mentions::preview(who))
+fn extras(text: &str, files: &[Upload], who: &[Who]) -> String {
+    format!(
+        "{}{}{}",
+        links_preview(text),
+        uploads::preview(files),
+        mentions::preview(who)
+    )
 }
 
-/// The message's HTML; empty when only files are sent.
+/// The message's HTML; empty when only files are sent. The text is Markdown, sent the way the
+/// app's own message box sends it (`render::markdown_to_composer_html`): **bold**, *italic*,
+/// `code`, code blocks, `- ` and `1. ` lists, `> ` quotes, tables, `[text](https://...)` links
+/// and bare web addresses as links; every line keeps its own direction, so Arabic and English
+/// lines sit on their own sides. Raw HTML is shown as text, never passed through.
 fn text_html(text: &str) -> String {
     if text.trim().is_empty() {
         String::new()
     } else {
-        render::text_to_teams_html(text)
+        render::markdown_to_composer_html(text)
     }
+}
+
+#[cfg(test)]
+pub(super) fn text_html_for_tests(text: &str) -> String {
+    text_html(text)
+}
+
+/// The preview's list of words that link somewhere else than they read (`[AGH-1](https://...)`),
+/// so the user sees where each one goes before approving: `\nLinks: AGH-1 -> https://...`.
+fn links_preview(text: &str) -> String {
+    let linked = linked_words(&text_html(text));
+    if linked.is_empty() {
+        return String::new();
+    }
+    let shown: Vec<String> = linked
+        .iter()
+        .map(|(words, url)| format!("{words} -> {url}"))
+        .collect();
+    format!("\nLinks: {}", shown.join(", "))
+}
+
+/// The links of `html` whose text is not their own address, as (text, address), in order.
+fn linked_words(html: &str) -> Vec<(String, String)> {
+    let doc = render::parse_teams_html(html);
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut take = |spans: &[render::Span]| {
+        let mut last: Option<(String, String)> = None;
+        for s in spans {
+            match (&s.link, &mut last) {
+                (Some(url), Some((words, at))) if at == url => words.push_str(&s.text),
+                (Some(url), _) => {
+                    out.extend(last.take());
+                    last = Some((s.text.clone(), url.clone()));
+                }
+                (None, _) => out.extend(last.take()),
+            }
+        }
+        out.extend(last);
+    };
+    for b in &doc.blocks {
+        match b {
+            render::Block::Paragraph { spans, .. } => take(spans),
+            render::Block::List { items, .. } => items.iter().for_each(|i| take(i)),
+            render::Block::Table(t) => t.rows.iter().flatten().for_each(|c| take(&c.spans)),
+            _ => {}
+        }
+    }
+    out.retain(|(words, url)| {
+        let words = words.trim();
+        // A bare `www.` address links to its `https://` form: it reads as its address.
+        words != url && format!("https://{words}") != *url
+    });
+    out.iter_mut().for_each(|(w, _)| *w = w.trim().to_string());
+    out
 }
 
 /// The text as the preview shows it.
@@ -486,7 +552,7 @@ fn parse_subject(s: Option<&str>) -> Result<Option<String>, String> {
 #[tool_router(router = write_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "Draft a message in a chat or team channel the user has shared with AI for reading and drafting. In a chat: a message, or a quoted reply with reply_to_message_id. In a channel: the channel id starts a new post that reaches everyone in the channel (optional subject line); a thread id `<channel id>;messageid=<root message id>`, or reply_to_message_id naming a post, replies in that thread. mentions @mentions people by person id or name (write @Name in the text where each goes); they are notified. attachments sends files from this computer with it, by full path: pictures inside the message, other files (video, PDF, documents...) after it; the preview lists each file with its size and path, and a file that changes before send_draft is not sent. Nothing is sent: returns a draft id and a preview for the user to approve; then send_draft sends it. Write a draft the way the user would type it in chat, not like an agent: short and direct, like a colleague replying. Use the language the user already uses in that conversation (read it first): English with people the user writes to in English, such as colleagues abroad, Arabic only where the user writes Arabic there; when unsure, ask the user. Arabic is Egyptian colloquial, the way Egyptian engineers talk, never formal MSA and never jargon translated into Arabic: tech terms stay in English (تيم not فريق, service not خدمة, reprocess not إعادة معالجة; fail, retry, deploy, fix, call, load and the like stay English). Put ticket ids (AGH-…, PRO-…) and links each on a line of their own: Teams scrambles a line that mixes them with Arabic. Example of the tone: \"لقيت المشكلة. الـ judge service بترجع 503 والسيستم بيعمل mark للـ call إنها failed من غير retry.\"",
+        description = "Draft a message in a chat or team channel the user has shared with AI for reading and drafting. In a chat: a message, or a quoted reply with reply_to_message_id. In a channel: the channel id starts a new post that reaches everyone in the channel (optional subject line); a thread id `<channel id>;messageid=<root message id>`, or reply_to_message_id naming a post, replies in that thread. mentions @mentions people by person id or name (write @Name in the text where each goes); they are notified. attachments sends files from this computer with it, by full path: pictures inside the message, other files (video, PDF, documents...) after it; the preview lists each file with its size and path, and a file that changes before send_draft is not sent. Nothing is sent: returns a draft id and a preview for the user to approve; then send_draft sends it. The text is Markdown, sent the way the IronTeams message box sends it: **bold**, *italic*, `code`, ``` code blocks for logs and commands, `- ` and `1. ` lists for several points, `> ` quotes, tables; [text](https://...) puts a link on words, so a ticket id can carry its link: [AGH-12326](https://linear.app/...). Bare web addresses become links. Each line keeps its own direction, so Arabic and English lines sit on their own sides. The preview lists every word that links elsewhere and where it goes. Write a draft the way the user would type it in chat, not like an agent: short and direct, like a colleague replying. Use the language the user already uses in that conversation (read it first): English with people the user writes to in English, such as colleagues abroad, Arabic only where the user writes Arabic there; when unsure, ask the user. Arabic is Egyptian colloquial, the way Egyptian engineers talk, never formal MSA and never jargon translated into Arabic: tech terms stay in English (تيم not فريق, service not خدمة, reprocess not إعادة معالجة; fail, retry, deploy, fix, call, load and the like stay English). Put ticket ids (AGH-…, PRO-…) and links each on a line of their own: Teams scrambles a line that mixes them with Arabic. Example of the tone: \"لقيت المشكلة. الـ judge service بترجع 503 والسيستم بيعمل mark للـ call إنها failed من غير retry.\"",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     pub(super) async fn draft_message(
@@ -538,14 +604,14 @@ impl Server {
             Some(id) => {
                 let orig = self.recent_message(&permit, id).await?;
                 let quoted = plain(&orig.content);
-                let html = render::reply_html(
+                let mut html = render::reply_quote_html(
                     &orig.id,
                     &orig.sender_mri,
                     &orig.sender_name,
                     orig.compose_ms,
                     &quoted,
-                    &placed.text,
                 );
+                html.push_str(&text_html(&placed.text));
                 let qtd = quoted_messages_property(&orig.id, &orig.sender_mri, orig.compose_ms);
                 let answering = format!(
                     "\nIn reply to {} ({}): {}",
@@ -561,7 +627,7 @@ impl Server {
         let preview = format!(
             "Send to {to}:{answering}\n---\n{}\n---{}",
             shown_text(text),
-            extras(&files, &who)
+            extras(text, &files, &who)
         );
         let action = Action::Message {
             chat_id,

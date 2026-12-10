@@ -2801,6 +2801,79 @@ async fn a_web_address_in_a_channel_post_is_sent_as_a_link_that_opens_in_a_new_t
     );
 }
 
+/// Drafts `text` as a new channel post, sends it and gives the preview and the sent request.
+async fn post_and_send(text: &str) -> (String, String) {
+    let h = harness();
+    h.allow(CHANNEL, Level::ReadDraft);
+    let s = h.server();
+    let drafted = s
+        .draft_message(Parameters(channel_message(text, None, None)))
+        .await
+        .unwrap();
+    s.send_draft(Parameters(DraftId {
+        draft_id: draft_id_of(&drafted),
+    }))
+    .await
+    .unwrap();
+    let sent = h
+        .fake
+        .calls()
+        .into_iter()
+        .find(|c| c.starts_with("execute"))
+        .unwrap();
+    (drafted, sent)
+}
+
+#[tokio::test]
+async fn a_ticket_id_can_carry_its_link_and_the_preview_says_where_it_goes() {
+    let (drafted, sent) =
+        post_and_send("[AGH-12326](https://linear.app/velents/issue/AGH-12326) is ready").await;
+    assert!(
+        sent.contains(r#"<a href=\"https://linear.app/velents/issue/AGH-12326\""#),
+        "{sent}"
+    );
+    assert!(
+        sent.contains(r#"target=\"_blank\">AGH-12326</a>"#),
+        "{sent}"
+    );
+    assert!(!sent.contains("[AGH-12326]"), "{sent}");
+    assert!(
+        drafted.contains("Links: AGH-12326 -> https://linear.app/velents/issue/AGH-12326"),
+        "{drafted}"
+    );
+}
+
+#[tokio::test]
+async fn only_web_and_mail_addresses_become_links_on_words() {
+    let (drafted, sent) = post_and_send("[click](javascript:alert(1)) <b>raw</b>").await;
+    assert!(!sent.contains("href=\\\"javascript"), "{sent}");
+    assert!(sent.contains("&lt;b&gt;raw&lt;/b&gt;"), "{sent}");
+    assert!(!drafted.contains("Links:"), "{drafted}");
+}
+
+#[tokio::test]
+async fn markdown_formats_the_message_like_the_app_message_box_does() {
+    let (drafted, sent) = post_and_send(
+        "**Done**\n- backend: https://github.com/o/r/pull/1\n- `tenants:migrate` needed\n- بعد الـ deploy اعمل reprocess",
+    )
+    .await;
+    assert!(sent.contains("<strong>Done</strong>"), "{sent}");
+    assert!(
+        sent.contains("<ul>") && sent.matches("<li").count() == 3,
+        "{sent}"
+    );
+    assert!(sent.contains("<code>tenants:migrate</code>"), "{sent}");
+    assert!(sent.contains(r#"dir=\"rtl\""#), "{sent}");
+    // A bare address reads as itself: the preview has nothing to add.
+    assert!(!drafted.contains("Links:"), "{drafted}");
+}
+
+#[test]
+fn identifiers_with_underscores_and_stars_stay_as_typed() {
+    let html = super::write::text_html_for_tests("support_ticket_fields and 2*3*4");
+    assert!(html.contains("support_ticket_fields and 2*3*4"), "{html}");
+}
+
 // --- @mentions ---
 
 fn mentioning(chat_id: &str, text: &str, ids: &[&str]) -> DraftMessage {
