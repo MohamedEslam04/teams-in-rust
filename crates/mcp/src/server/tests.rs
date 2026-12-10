@@ -2872,11 +2872,12 @@ async fn markdown_formats_the_message_like_the_app_message_box_does() {
 async fn english_inside_an_arabic_line_is_isolated_so_teams_keeps_it_in_order() {
     let (drafted, sent) =
         post_and_send("يقدر يضيف ticket fields بتاعته (text, number, file)، ويقفلها").await;
+    // The fake records the request's debug form, which writes the marks as `\u{2066}`.
     assert!(
-        sent.contains("(\u{2066}text, number, file\u{2069})"),
+        sent.contains(r"(\u{2066}text, number, file\u{2069})"),
         "{sent}"
     );
-    assert!(sent.contains("\u{2066}ticket fields\u{2069}"), "{sent}");
+    assert!(sent.contains(r"\u{2066}ticket fields\u{2069}"), "{sent}");
     // The preview shows the text as written, without the invisible marks.
     assert!(!drafted.contains('\u{2066}'), "{drafted}");
 }
