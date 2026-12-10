@@ -5,11 +5,35 @@
 use crate::policy::{KeyError, Resource};
 use calendar::Rsvp;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
 use teams_proto::model::Message;
 use teams_proto::presence::Availability;
 
 /// How long a draft can be sent: 10 minutes.
 pub const LIFETIME_MS: i64 = 10 * 60 * 1000;
+
+/// The last client message id this server handed out (see [`client_message_id`]).
+static LAST_CLIENT_MESSAGE_ID: AtomicI64 = AtomicI64::new(0);
+
+/// A client message id for a new message draft: `now` in milliseconds, or one more than the last
+/// id handed out when that is not later. Two drafts made in the same millisecond (parallel
+/// `draft_message` calls) must not share one: the official Teams client shows the messages that
+/// carry the same client message id as one message, so all but one of them vanish there. Numeric,
+/// like Teams' own ids; the files sent after a message add one digit to it (`gateway`).
+pub fn client_message_id(now: i64) -> String {
+    next_client_message_id(&LAST_CLIENT_MESSAGE_ID, now)
+}
+
+fn next_client_message_id(last: &AtomicI64, now: i64) -> String {
+    let mut prev = last.load(Ordering::SeqCst);
+    loop {
+        let next = now.max(prev + 1);
+        match last.compare_exchange(prev, next, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return next.to_string(),
+            Err(actual) => prev = actual,
+        }
+    }
+}
 
 /// What sending a draft does.
 #[derive(Debug, Clone, PartialEq)]
@@ -219,6 +243,28 @@ mod tests {
             text: text.into(),
             until_iso: None,
         }
+    }
+
+    #[test]
+    fn client_message_ids_never_repeat_within_a_millisecond_or_go_backwards() {
+        let last = AtomicI64::new(0);
+        let ids: Vec<i64> = [1000, 1000, 1000, 999, 5000]
+            .into_iter()
+            .map(|now| next_client_message_id(&last, now).parse().unwrap())
+            .collect();
+        assert_eq!(ids, [1000, 1001, 1002, 1003, 5000]);
+    }
+
+    #[test]
+    fn parallel_drafts_get_different_client_message_ids() {
+        let now = 1_796_888_903_256;
+        let ids: std::collections::HashSet<String> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..16)
+                .map(|_| s.spawn(|| client_message_id(now)))
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert_eq!(ids.len(), 16);
     }
 
     #[test]
