@@ -1039,6 +1039,7 @@ fn every_tool_has_exactly_one_gate_and_the_table_is_pinned() {
         ("meeting_detail", gate(Meeting, Read)),
         ("find_free_time", gate(Calendar, Read)),
         ("draft_message", gate(Chat, Draft)),
+        ("draft_edit_message", gate(Chat, Draft)),
         ("draft_reaction", gate(Chat, Draft)),
         ("draft_mark_read", gate(Chat, Draft)),
         ("draft_presence", gate(SelfStatus, Draft)),
