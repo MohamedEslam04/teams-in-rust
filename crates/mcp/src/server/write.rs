@@ -446,7 +446,7 @@ fn text_html(text: &str) -> String {
     if text.trim().is_empty() {
         String::new()
     } else {
-        render::markdown_to_composer_html(text)
+        render::markdown_to_message_html(text)
     }
 }
 

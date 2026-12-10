@@ -2868,6 +2868,19 @@ async fn markdown_formats_the_message_like_the_app_message_box_does() {
     assert!(!drafted.contains("Links:"), "{drafted}");
 }
 
+#[tokio::test]
+async fn english_inside_an_arabic_line_is_isolated_so_teams_keeps_it_in_order() {
+    let (drafted, sent) =
+        post_and_send("يقدر يضيف ticket fields بتاعته (text, number, file)، ويقفلها").await;
+    assert!(
+        sent.contains("(\u{2066}text, number, file\u{2069})"),
+        "{sent}"
+    );
+    assert!(sent.contains("\u{2066}ticket fields\u{2069}"), "{sent}");
+    // The preview shows the text as written, without the invisible marks.
+    assert!(!drafted.contains('\u{2066}'), "{drafted}");
+}
+
 #[test]
 fn identifiers_with_underscores_and_stars_stay_as_typed() {
     let html = super::write::text_html_for_tests("support_ticket_fields and 2*3*4");

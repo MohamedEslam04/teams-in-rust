@@ -4,6 +4,7 @@
 //! [`RichText`] a UI can render; [`text_to_teams_html`] and [`reply_html`] go
 //! the other way for the composer.
 
+mod bidi;
 mod compose;
 mod composer_source;
 pub mod edit;
@@ -14,6 +15,7 @@ mod parse;
 mod quotes;
 mod rich;
 
+pub use bidi::isolate_ltr_runs;
 pub use compose::{reply_html, reply_quote_html, text_to_teams_html};
 pub use composer_source::{composer_source, image_blocks};
 pub use links::{
@@ -24,7 +26,7 @@ pub use parse::parse_teams_html;
 pub use quotes::{QuoteSplit, split_quote_blocks};
 pub use rich::{
     ListItem, RichBlock, RichDoc, RichList, RichTable, TableCell, markdown_to_composer_html,
-    markdown_to_rich, parse_rich_html,
+    markdown_to_message_html, markdown_to_rich, parse_rich_html,
 };
 
 use unicode_bidi::BidiClass;

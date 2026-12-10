@@ -122,10 +122,25 @@ pub fn markdown_to_rich(src: &str) -> RichDoc {
 /// nothing visible (a lone fence, `>`, `- `, `---`) is sent as its text: the bubble of an empty
 /// `<pre>`, quote, list or rule shows nothing at all.
 pub fn markdown_to_composer_html(src: &str) -> String {
+    composer_html(src, false)
+}
+
+/// [`markdown_to_composer_html`], with the English runs of right-to-left lines isolated
+/// ([`crate::isolate_ltr_runs`]) so Teams keeps ticket ids, addresses and bracketed English
+/// in order inside Arabic lines. For messages written for the user by an AI app (the MCP
+/// server), which mix the two the most.
+pub fn markdown_to_message_html(src: &str) -> String {
+    composer_html(src, true)
+}
+
+fn composer_html(src: &str, isolate: bool) -> String {
     let mut doc = markdown_to_rich(src);
     // A typed address goes out as a link, as Teams web sends it: other clients do not make
     // a bare address clickable.
     crate::linkify_doc(&mut doc);
+    if isolate {
+        crate::isolate_ltr_runs(&mut doc);
+    }
     let html = doc.to_html();
     let shown = crate::plain_text(&crate::parse_teams_html(&html));
     if shown.trim().is_empty() && !src.trim().is_empty() {
