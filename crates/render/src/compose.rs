@@ -1,6 +1,6 @@
 //! Composer text -> Teams HTML.
 
-use crate::{Dir, text_direction};
+use crate::{Dir, send_direction};
 
 pub(crate) fn escape(s: &str, out: &mut String) {
     for c in s.chars() {
@@ -41,10 +41,10 @@ pub(crate) fn paragraphs_html(text: &str, links: bool) -> String {
         text.split('\n')
             .map(|line| line.strip_suffix('\r').unwrap_or(line))
     };
-    let mixed = lines().any(|line| text_direction(line) == Some(Dir::Rtl));
+    let mixed = lines().any(|line| send_direction(line) == Some(Dir::Rtl));
     for line in lines() {
         out.push_str("<p");
-        out.push_str(dir_attr(text_direction(line), mixed));
+        out.push_str(dir_attr(send_direction(line), mixed));
         out.push('>');
         if line.trim().is_empty() {
             out.push_str("&nbsp;");
@@ -176,7 +176,7 @@ mod tests {
     fn right_to_left_lines_carry_their_direction() {
         assert_eq!(
             text_to_teams_html("Hi team\nحاضر\nok تمام"),
-            "<p dir=\"ltr\">Hi team</p><p dir=\"rtl\">حاضر</p><p dir=\"ltr\">ok تمام</p>"
+            "<p dir=\"ltr\">Hi team</p><p dir=\"rtl\">حاضر</p><p dir=\"rtl\">ok تمام</p>"
         );
         assert_eq!(text_to_teams_html("حاضر"), "<p dir=\"rtl\">حاضر</p>");
         // No strong character, no direction; an escaped character is still escaped.

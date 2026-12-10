@@ -927,7 +927,13 @@ fn markdown_to_composer_html_uses_teams_tags() {
 fn right_to_left_blocks_carry_their_direction() {
     assert_eq!(
         markdown_to_composer_html("Hi team\nحاضر\nok تمام"),
-        r#"<p dir="ltr">Hi team</p><p dir="rtl">حاضر</p><p dir="ltr">ok تمام</p>"#
+        r#"<p dir="ltr">Hi team</p><p dir="rtl">حاضر</p><p dir="rtl">ok تمام</p>"#
+    );
+    // A mostly Arabic line that starts with an English word is sent right to left, so Teams
+    // keeps its question mark at the end and its words in order.
+    assert_eq!(
+        markdown_to_composer_html("PR اترفع على main\nPR merged, all green"),
+        r#"<p dir="rtl">PR اترفع على main</p><p dir="ltr">PR merged, all green</p>"#
     );
     // Formatting does not hide the direction, and blocks without text stay plain.
     assert_eq!(

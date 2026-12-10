@@ -121,6 +121,56 @@ pub fn text_direction(text: &str) -> Option<Dir> {
         })
 }
 
+/// The direction a line is SENT with (`dir` of its `<p>`), which Teams then shows everywhere.
+/// Like [`text_direction`], except for a line that starts with an English word but is mostly
+/// Arabic: `@Mohamed Hamed ممكن تعمل retest؟` or `PR اترفع على main`. Sent left to right, Teams
+/// would put the `؟` at its start and glue the English to the wrong Arabic word, so such a line
+/// goes right to left when its Arabic words are at least as many as its English ones. Web
+/// addresses and mention placeholders (private-use characters) do not count: a link or a name
+/// does not make a sentence English. A line that starts in Arabic stays right to left.
+pub fn send_direction(text: &str) -> Option<Dir> {
+    let placeholder = |c: char| ('\u{E000}'..='\u{F8FF}').contains(&c);
+    let first = text
+        .chars()
+        .filter(|c| !placeholder(*c))
+        .find_map(strong_dir);
+    if first != Some(Dir::Ltr) {
+        return first;
+    }
+    let (mut ltr, mut rtl) = (0usize, 0usize);
+    for word in text.split_whitespace() {
+        let lower = word.to_ascii_lowercase();
+        if lower.starts_with("http://")
+            || lower.starts_with("https://")
+            || lower.starts_with("www.")
+        {
+            continue;
+        }
+        match word
+            .chars()
+            .filter(|c| !placeholder(*c))
+            .find_map(strong_dir)
+        {
+            Some(Dir::Ltr) => ltr += 1,
+            Some(Dir::Rtl) => rtl += 1,
+            None => {}
+        }
+    }
+    if rtl > 0 && rtl >= ltr {
+        Some(Dir::Rtl)
+    } else {
+        Some(Dir::Ltr)
+    }
+}
+
+fn strong_dir(c: char) -> Option<Dir> {
+    match unicode_bidi::bidi_class(c) {
+        BidiClass::L => Some(Dir::Ltr),
+        BidiClass::R | BidiClass::AL => Some(Dir::Rtl),
+        _ => None,
+    }
+}
+
 /// [`text_direction`], `Ltr` when the text has no strong character.
 pub fn base_direction(text: &str) -> Dir {
     text_direction(text).unwrap_or(Dir::Ltr)
@@ -241,6 +291,31 @@ mod tests {
         assert_eq!(text_direction("123 حاضر"), Some(Dir::Rtl));
         assert_eq!(text_direction("  @Ahmed حاضر"), Some(Dir::Ltr));
         assert_eq!(text_direction("  @أحمد hello"), Some(Dir::Rtl));
+    }
+
+    #[test]
+    fn a_mostly_arabic_line_that_starts_in_english_is_sent_right_to_left() {
+        // The line that came out scrambled in a group (the mention is a placeholder by then).
+        assert_eq!(
+            send_direction("\u{E000}0\u{E001} ممكن تعمل retest؟ ولو تمام نطلع 2 و3 برودكشن"),
+            Some(Dir::Rtl)
+        );
+        assert_eq!(send_direction("PR اترفع على main"), Some(Dir::Rtl));
+        assert_eq!(send_direction("ok تمام"), Some(Dir::Rtl));
+        assert_eq!(
+            send_direction("PR https://github.com/o/r/pull/1395 اترفع"),
+            Some(Dir::Rtl)
+        );
+        assert_eq!(
+            send_direction("Thanks يا Ahmed, see you tomorrow"),
+            Some(Dir::Ltr)
+        );
+        assert_eq!(
+            send_direction("AGH-12162: https://linear.app/x"),
+            Some(Dir::Ltr)
+        );
+        assert_eq!(send_direction("حاضر, PR done"), Some(Dir::Rtl));
+        assert_eq!(send_direction("123 ..."), None);
     }
 
     #[test]
