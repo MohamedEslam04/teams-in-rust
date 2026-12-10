@@ -2,7 +2,7 @@
 %global debug_package %{nil}
 
 Name:           ironteams
-Version:        0.2.20
+Version:        0.2.21
 Release:        1%{?dist}
 Summary:        An unofficial native Microsoft Teams client written in Rust
 
@@ -123,6 +123,9 @@ install -Dm644 packaging/io.github.mohamedeslam04.ironteams.metainfo.xml %{build
 %{_metainfodir}/io.github.mohamedeslam04.ironteams.metainfo.xml
 
 %changelog
+* Thu Dec 10 2026 IronTeams contributors - 0.2.21-1
+- 0.2.21: an AI app drafts messages the way the user writes in that conversation (English where they write English; Egyptian Arabic with English tech terms where they write Arabic; ticket ids and links on their own line); two drafts made at the same moment no longer share a message id, which made official Teams show only one of them; the Windows .exe carries the app icon, so shortcuts and the pinned taskbar button show it
+
 * Wed Dec 09 2026 IronTeams contributors - 0.2.20-1
 - 0.2.20: an AI app can @mention people by name as well as by id; after IronTeams updates, the MCP server an AI app still runs says so in every draft and list, so a new session picks up the new version
 
