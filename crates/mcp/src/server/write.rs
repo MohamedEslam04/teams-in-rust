@@ -684,7 +684,15 @@ impl Server {
             return Err("that message is not a text message that can be edited".into());
         }
         let (placed, who) = self.draft_mentions(&permit, text, &p.mentions).await?;
-        let html = mentions::finish(&text_html(&placed.text), &placed.mentions);
+        // An edit replaces the whole body: the quote blocks of a reply (`schema.skype.com/Reply`)
+        // and of a forward are kept byte for byte, and only the user's own text changes.
+        let quotes = render::split_quote_blocks(&old.content);
+        let html = format!(
+            "{}{}{}",
+            quotes.before,
+            mentions::finish(&text_html(&placed.text), &placed.mentions),
+            quotes.after
+        );
         // A post is edited in its channel, a reply in its thread, as the app does.
         let (chat_id, place) = match permit.resource() {
             Resource::Channel(channel) => {

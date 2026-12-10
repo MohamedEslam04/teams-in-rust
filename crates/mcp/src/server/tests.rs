@@ -3054,6 +3054,33 @@ fn last_execute(h: &Harness) -> String {
 }
 
 #[tokio::test]
+async fn editing_a_quoted_reply_keeps_its_quote_and_changes_only_my_text() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    let quote = r#"<blockquote itemscope itemtype="http://schema.skype.com/Reply" itemid="5000"><strong itemprop="mri" itemid="8:orgid:other">Sam</strong><p itemprop="preview">lunch?</p></blockquote>"#;
+    let mut mine = msg(ALLOWED, ME, "yes, at noon", 6_000);
+    mine.content = format!("{quote}<p>yes, at noon</p>");
+    *h.fake.page.lock().unwrap() = Some(vec![msg(ALLOWED, OTHER, "lunch?", 5_000), mine]);
+    let s = h.server();
+    let drafted = s
+        .draft_edit_message(Parameters(edit(ALLOWED, "6000", "yes, at one")))
+        .await
+        .unwrap();
+    s.send_draft(Parameters(DraftId {
+        draft_id: draft_id_of(&drafted),
+    }))
+    .await
+    .unwrap();
+    let sent = last_execute(&h);
+    assert!(
+        sent.contains("schema.skype.com/Reply"),
+        "the quote stays: {sent}"
+    );
+    assert!(sent.contains("yes, at one"), "{sent}");
+    assert!(!sent.contains("yes, at noon"), "{sent}");
+}
+
+#[tokio::test]
 async fn editing_my_own_chat_message_shows_old_and_new_and_sends_an_edit_on_approval() {
     let h = harness();
     h.allow(ALLOWED, Level::ReadDraft);
