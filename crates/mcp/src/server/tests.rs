@@ -872,7 +872,7 @@ async fn read_level_opens_read_tools_and_read_draft_level_opens_draft_tools() {
             "draft_mark_read",
         ] {
             let out = call(&s, tool, ALLOWED).await;
-            let is_draft = draft_tools.contains(&tool);
+            let is_draft = draft_tools.contains(&tool) || tool == "draft_edit_message";
             if is_draft && !drafts_ok {
                 assert_eq!(out, Err(REFUSAL.to_string()), "{tool} at {level:?}");
             } else {
@@ -3206,7 +3206,7 @@ async fn an_edit_can_mention_people_and_warns_that_old_mentions_not_repeated_are
         display_name: "Sam".into(),
         kind: teams_proto::mentions::MentionKind::Person,
     }];
-    *h.fake.page.lock().unwrap() = Some(vec![mine]);
+    *h.fake.page.lock().unwrap() = Some(vec![msg(ALLOWED, OTHER, "hi", 5_000), mine]);
     let s = h.server();
     // No mentions sent again: the preview says the old one goes away.
     let drafted = s
