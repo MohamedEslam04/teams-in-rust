@@ -296,7 +296,9 @@ jobs:
       - name: Smoke test (the packaged app)
         run: |
           mkdir smoke
-          unzip -q "$(ls velopack-out/*Portable.zip | head -1)" -d smoke
+          # The runner's Git Bash has no unzip (since 2026-12): PowerShell unpacks the zip.
+          zip=$(ls velopack-out/*Portable.zip | head -1)
+          powershell -NoProfile -Command "Expand-Archive -LiteralPath '$zip' -DestinationPath smoke"
           exe=$(find smoke -path '*current*' -name "$BIN.exe" | head -1)
           "$exe" --self-check --packaged
       - uses: actions/upload-artifact@v7
