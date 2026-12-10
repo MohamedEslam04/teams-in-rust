@@ -279,6 +279,32 @@ fn every_registered_tool_has_a_gate_and_every_gate_a_tool() {
     assert_eq!(registered, mine, "a tool has no row in this test's matrix");
 }
 
+#[test]
+fn drafts_are_asked_to_sound_like_a_person_in_the_tool_and_the_server_instructions() {
+    let tools = Server::write_router().list_all();
+    let draft = tools
+        .iter()
+        .find(|t| t.name == "draft_message")
+        .expect("draft_message");
+    let description = draft.description.as_deref().unwrap_or_default();
+    for text in [description, super::INSTRUCTIONS] {
+        for needle in [
+            "not like an agent",
+            "Egyptian colloquial",
+            "never formal MSA",
+            "تيم not فريق",
+            "service not خدمة",
+            "reprocess not إعادة معالجة",
+            "AGH-",
+            "PRO-",
+            "a line of their own",
+            "الـ judge service بترجع 503",
+        ] {
+            assert!(text.contains(needle), "missing {needle:?} in {text}");
+        }
+    }
+}
+
 // --- the matrix: every tool under every condition ---
 
 #[tokio::test]
