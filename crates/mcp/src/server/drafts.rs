@@ -6,6 +6,7 @@ use crate::policy::{KeyError, Resource};
 use calendar::Rsvp;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
+use teams_proto::delivery::Importance;
 use teams_proto::model::Message;
 use teams_proto::presence::Availability;
 
@@ -53,7 +54,19 @@ pub enum Action {
         files: Vec<super::uploads::Upload>,
         /// The people (or channel) the message @mentions: its HTML holds one span for each.
         mentions: Vec<teams_proto::mentions::Mention>,
+        /// Standard, Important (a red "IMPORTANT!" label) or Urgent (Teams repeats the
+        /// notification until it is read).
+        importance: Importance,
     },
+    /// A chat message Teams sends at `send_at_ms` (the user's scheduled send): text only, no
+    /// files, mentions or quote, which the scheduled-message service does not carry.
+    Schedule {
+        chat_id: String,
+        html: String,
+        send_at_ms: i64,
+    },
+    /// Cancels a scheduled message of `chat_id` (`id` from the scheduled-message list).
+    CancelScheduled { chat_id: String, id: String },
     /// Replaces the content of one of the user's own messages. In a channel `chat_id` is the
     /// channel for a post and the thread (`<channel>;messageid=<root>`) for a reply. `html` is the
     /// whole new content; `mentions` are the people (or channel) it @mentions, and an edit drops
@@ -162,6 +175,8 @@ impl Action {
             Action::SaveMessage { saved: true, .. } => "save_message",
             Action::SaveMessage { saved: false, .. } => "unsave_message",
             Action::MarkUnread { .. } => "mark_unread",
+            Action::Schedule { .. } => "schedule_message",
+            Action::CancelScheduled { .. } => "cancel_scheduled",
             Action::MarkRead { .. } => "mark_read",
             Action::Presence { .. } => "presence",
             Action::StatusNote { .. } => "status_note",
@@ -180,6 +195,8 @@ impl Action {
             | Action::PinMessage { chat_id, .. }
             | Action::SaveMessage { chat_id, .. }
             | Action::MarkUnread { chat_id, .. }
+            | Action::Schedule { chat_id, .. }
+            | Action::CancelScheduled { chat_id, .. }
             | Action::MarkRead { chat_id, .. } => Some(chat_id),
             Action::Forward { to, .. } => Some(to),
             Action::MeetingResponse { event_id, .. } => Some(event_id),
@@ -202,6 +219,8 @@ impl Action {
             | Action::PinMessage { chat_id, .. }
             | Action::SaveMessage { chat_id, .. }
             | Action::MarkUnread { chat_id, .. }
+            | Action::Schedule { chat_id, .. }
+            | Action::CancelScheduled { chat_id, .. }
             | Action::MarkRead { chat_id, .. } => Resource::from_conversation_id(chat_id),
             Action::Forward { to, .. } => Resource::from_conversation_id(to),
             Action::MeetingResponse { meeting_chat, .. } => Resource::meeting(meeting_chat),
@@ -416,6 +435,7 @@ mod tests {
             client_message_id: "1".into(),
             files: Vec::new(),
             mentions: Vec::new(),
+            importance: Importance::Standard,
         };
         assert_eq!(
             msg.resource(),
@@ -430,6 +450,7 @@ mod tests {
             client_message_id: "1".into(),
             files: Vec::new(),
             mentions: Vec::new(),
+            importance: Importance::Standard,
         };
         assert_eq!(
             in_channel.resource(),
@@ -479,6 +500,7 @@ mod tests {
             client_message_id: "1".into(),
             files: Vec::new(),
             mentions: Vec::new(),
+            importance: Importance::Standard,
         };
         assert_eq!(reply.kind(), "reply");
         let in_channel = |chat_id: &str| Action::Message {
@@ -489,6 +511,7 @@ mod tests {
             client_message_id: "1".into(),
             files: Vec::new(),
             mentions: Vec::new(),
+            importance: Importance::Standard,
         };
         assert_eq!(in_channel("19:c@thread.tacv2").kind(), "post");
         let thread = in_channel("19:c@thread.tacv2;messageid=17");

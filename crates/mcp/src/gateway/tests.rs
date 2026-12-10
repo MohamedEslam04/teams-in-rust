@@ -412,6 +412,7 @@ fn note_action(chat: &str) -> Action {
         client_message_id: "1".into(),
         files: Vec::new(),
         mentions: Vec::new(),
+        importance: teams_proto::delivery::Importance::Standard,
     }
 }
 
@@ -430,6 +431,7 @@ async fn a_channel_post_and_a_thread_reply_are_sent_under_the_channels_permit() 
         client_message_id: "1".into(),
         files: Vec::new(),
         mentions: Vec::new(),
+        importance: teams_proto::delivery::Importance::Standard,
     };
     h.gw.execute(&permit, &post).await.unwrap();
     let reply = note_action(&thread_of(CHANNEL, ROOT));
@@ -762,6 +764,9 @@ async fn a_failed_list_read_is_an_error_when_there_is_no_cached_list() {
             Err(ServiceError::Unavailable)
         }
         async fn execute(&self, _: &Action, _: &str) -> BResult<()> {
+            Err(ServiceError::Unavailable)
+        }
+        async fn scheduled(&self) -> BResult<Vec<teams_proto::scheduled::ScheduledMessage>> {
             Err(ServiceError::Unavailable)
         }
         async fn ams_image(&self, _: &str, _: usize) -> BResult<Vec<u8>> {

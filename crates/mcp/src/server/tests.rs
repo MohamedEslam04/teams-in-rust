@@ -13,9 +13,10 @@ use super::text::{
 };
 use super::watch::{UnwatchConversation, WatchConversation};
 use super::write::{
-    DraftDeleteMessage, DraftEditMessage, DraftForward, DraftId, DraftMarkRead, DraftMarkUnread,
-    DraftMeetingResponse, DraftMessage, DraftPinMessage, DraftPresence, DraftReaction,
-    DraftSaveMessage, DraftStatusNote, DraftUndeleteMessage,
+    DraftCancelScheduled, DraftDeleteMessage, DraftEditMessage, DraftForward, DraftId,
+    DraftMarkRead, DraftMarkUnread, DraftMeetingResponse, DraftMessage, DraftPinMessage,
+    DraftPresence, DraftReaction, DraftSaveMessage, DraftStatusNote, DraftUndeleteMessage,
+    ListScheduled,
 };
 use crate::access_log::{AUDIT_FILE, hash_id};
 use crate::gateway::{
@@ -37,7 +38,7 @@ use stt::db::Status;
 
 mod message_actions;
 
-const ALL_TOOLS: [&str; 29] = [
+const ALL_TOOLS: [&str; 31] = [
     "list_chats",
     "read_chat",
     "catch_up",
@@ -67,6 +68,8 @@ const ALL_TOOLS: [&str; 29] = [
     "watch_conversation",
     "unwatch_conversation",
     "list_watches",
+    "list_scheduled",
+    "draft_cancel_scheduled",
 ];
 
 /// A tool result as text: its text blocks, and `[image <type>]` for each image block.
@@ -156,6 +159,8 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
                 subject: None,
                 attachments: vec![],
                 mentions: vec![],
+                importance: None,
+                send_at: None,
             }))
             .await
         }
@@ -226,6 +231,17 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
         "draft_mark_unread" => {
             s.draft_mark_unread(Parameters(DraftMarkUnread { chat_id: c() }))
                 .await
+        }
+        "list_scheduled" => {
+            s.list_scheduled(Parameters(ListScheduled { chat_id: c() }))
+                .await
+        }
+        "draft_cancel_scheduled" => {
+            s.draft_cancel_scheduled(Parameters(DraftCancelScheduled {
+                chat_id: c(),
+                scheduled_id: "s1".into(),
+            }))
+            .await
         }
         "draft_presence" => {
             s.draft_presence(Parameters(DraftPresence {
@@ -591,6 +607,8 @@ fn channel_message(text: &str, reply_to: Option<&str>, subject: Option<&str>) ->
         subject: subject.map(str::to_string),
         attachments: vec![],
         mentions: vec![],
+        importance: None,
+        send_at: None,
     }
 }
 
@@ -2712,6 +2730,8 @@ fn with_files(chat_id: &str, text: &str, files: Vec<String>) -> DraftMessage {
         subject: None,
         attachments: files,
         mentions: vec![],
+        importance: None,
+        send_at: None,
     }
 }
 
@@ -2979,6 +2999,8 @@ fn mentioning(chat_id: &str, text: &str, ids: &[&str]) -> DraftMessage {
         subject: None,
         attachments: vec![],
         mentions: ids.iter().map(|i| i.to_string()).collect(),
+        importance: None,
+        send_at: None,
     }
 }
 
@@ -3367,4 +3389,221 @@ async fn a_chat_or_channel_at_can_read_refuses_edit_drafts_and_fetches_nothing()
     }
     assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
     assert_eq!(s.drafts().count(), 0);
+}
+
+// --- delivery options and scheduled messages ---
+
+fn chat_text(text: &str) -> DraftMessage {
+    mentioning(ALLOWED, text, &[])
+}
+
+#[tokio::test]
+async fn an_important_message_says_so_in_the_preview_and_is_sent_as_important() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    let s = h.server();
+    let drafted = s
+        .draft_message(Parameters(DraftMessage {
+            importance: Some("important".into()),
+            ..chat_text("deploy at 5")
+        }))
+        .await
+        .unwrap();
+    assert!(drafted.contains("Delivered as Important"), "{drafted}");
+    s.send_draft(Parameters(DraftId {
+        draft_id: draft_id_of(&drafted),
+    }))
+    .await
+    .unwrap();
+    let sent = h
+        .fake
+        .calls()
+        .into_iter()
+        .find(|c| c.starts_with("execute"))
+        .unwrap();
+    assert!(sent.contains("importance: Important"), "{sent}");
+}
+
+#[tokio::test]
+async fn urgent_warns_about_repeated_notifications_and_is_refused_in_a_channel() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    h.allow(CHANNEL, Level::ReadDraft);
+    let s = h.server();
+    let drafted = s
+        .draft_message(Parameters(DraftMessage {
+            importance: Some("urgent".into()),
+            ..chat_text("prod is down")
+        }))
+        .await
+        .unwrap();
+    assert!(drafted.contains("Delivered as Urgent"), "{drafted}");
+    let e = s
+        .draft_message(Parameters(DraftMessage {
+            importance: Some("urgent".into()),
+            ..channel_message("prod is down", None, None)
+        }))
+        .await
+        .unwrap_err();
+    assert!(e.contains("urgent is for chats"), "{e}");
+    let e = s
+        .draft_message(Parameters(DraftMessage {
+            importance: Some("loud".into()),
+            ..chat_text("x")
+        }))
+        .await
+        .unwrap_err();
+    assert!(e.contains("normal, important or urgent"), "{e}");
+}
+
+#[tokio::test]
+async fn a_message_can_be_scheduled_in_a_chat_for_later() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    let s = h.server();
+    let at = teams_proto::time::now_ms() + 3_600_000;
+    let drafted = s
+        .draft_message(Parameters(DraftMessage {
+            send_at: Some(calendar::format_iso_ms(at)),
+            ..chat_text("good morning")
+        }))
+        .await
+        .unwrap();
+    assert!(drafted.contains("Schedule for"), "{drafted}");
+    assert!(!h.fake.fetched("execute"), "nothing before send_draft");
+    s.send_draft(Parameters(DraftId {
+        draft_id: draft_id_of(&drafted),
+    }))
+    .await
+    .unwrap();
+    let sent = h
+        .fake
+        .calls()
+        .into_iter()
+        .find(|c| c.starts_with("execute"))
+        .unwrap();
+    assert!(sent.starts_with("execute Schedule {"), "{sent}");
+    assert!(
+        sent.contains(&format!("send_at_ms: {}", at / 1000 * 1000))
+            || sent.contains(&format!("send_at_ms: {at}")),
+        "{sent}"
+    );
+}
+
+#[tokio::test]
+async fn a_scheduled_message_is_text_only_in_a_chat_and_in_the_future() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    h.allow(CHANNEL, Level::ReadDraft);
+    let s = h.server();
+    let later = calendar::format_iso_ms(teams_proto::time::now_ms() + 3_600_000);
+    let refused = |e: Result<String, String>| e.unwrap_err();
+    let e = refused(
+        s.draft_message(Parameters(DraftMessage {
+            send_at: Some("2020-01-01T09:00:00Z".into()),
+            ..chat_text("x")
+        }))
+        .await,
+    );
+    assert!(e.contains("at least 2 minutes"), "{e}");
+    let e = refused(
+        s.draft_message(Parameters(DraftMessage {
+            send_at: Some("2030-01-01T09:00:00".into()),
+            ..chat_text("x")
+        }))
+        .await,
+    );
+    assert!(e.contains("with its offset"), "{e}");
+    let e = refused(
+        s.draft_message(Parameters(DraftMessage {
+            send_at: Some(later.clone()),
+            importance: Some("important".into()),
+            ..chat_text("x")
+        }))
+        .await,
+    );
+    assert!(e.contains("text only"), "{e}");
+    let e = refused(
+        s.draft_message(Parameters(DraftMessage {
+            send_at: Some(later),
+            ..channel_message("x", None, None)
+        }))
+        .await,
+    );
+    assert!(e.contains("not in a channel"), "{e}");
+    assert!(!h.fake.fetched("execute"));
+}
+
+fn scheduled(
+    id: &str,
+    chat: &str,
+    at: i64,
+    text: &str,
+) -> teams_proto::scheduled::ScheduledMessage {
+    teams_proto::scheduled::ScheduledMessage {
+        id: id.into(),
+        conversation_id: chat.into(),
+        send_at_ms: at,
+        html: format!("<p>{text}</p>"),
+        client_message_id: "1".into(),
+    }
+}
+
+#[tokio::test]
+async fn list_scheduled_shows_only_the_chat_asked_for_and_a_cancel_needs_approval() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    *h.fake.scheduled.lock().unwrap() = vec![
+        scheduled("s2", ALLOWED, 2_000_000_000_000, "second"),
+        scheduled("s1", ALLOWED, 1_900_000_000_000, "first"),
+        scheduled("s9", NOTES, 1_900_000_000_000, "elsewhere"),
+    ];
+    let s = h.server();
+    let list = s
+        .list_scheduled(Parameters(ListScheduled {
+            chat_id: ALLOWED.into(),
+        }))
+        .await
+        .unwrap();
+    assert!(list.starts_with("s1 | "), "soonest first: {list}");
+    assert!(
+        list.contains("second") && !list.contains("elsewhere"),
+        "{list}"
+    );
+    let drafted = s
+        .draft_cancel_scheduled(Parameters(DraftCancelScheduled {
+            chat_id: ALLOWED.into(),
+            scheduled_id: "s2".into(),
+        }))
+        .await
+        .unwrap();
+    assert!(
+        drafted.contains("Cancel the message scheduled"),
+        "{drafted}"
+    );
+    assert!(drafted.contains("second"), "{drafted}");
+    assert!(!h.fake.fetched("execute"));
+    s.send_draft(Parameters(DraftId {
+        draft_id: draft_id_of(&drafted),
+    }))
+    .await
+    .unwrap();
+    let sent = h
+        .fake
+        .calls()
+        .into_iter()
+        .find(|c| c.starts_with("execute"))
+        .unwrap();
+    assert!(
+        sent.contains("CancelScheduled") && sent.contains("\"s2\""),
+        "{sent}"
+    );
+    let e = s
+        .draft_cancel_scheduled(Parameters(DraftCancelScheduled {
+            chat_id: ALLOWED.into(),
+            scheduled_id: "s9".into(),
+        }))
+        .await
+        .unwrap_err();
+    assert!(e.contains("no message with that id"), "{e}");
 }
