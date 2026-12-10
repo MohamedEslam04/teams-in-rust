@@ -754,7 +754,10 @@ give; in a chat only its members) and, in a channel, the whole channel: they bec
 that Teams notifies, and the preview names who is notified. Since 0.2.20 a person can also be
 named by name (a chat's member, or someone who wrote in the channel lately), and after IronTeams
 updates, the MCP server still running in an AI app says so in every draft and list, so you know to
-start a new AI app session.
+start a new AI app session. Since 0.2.21 the server asks the AI app to draft the way you write in
+that conversation: English where you write English, Egyptian Arabic with English tech terms where
+you write Arabic, ticket ids and links on a line of their own, short like a chat reply. Two drafts
+made at the same moment no longer share a message id (official Teams showed only one of them).
 The same server can follow chats and channels live: `watch_conversation`, `unwatch_conversation` and
 `list_watches` push new messages into a Claude Code session through channels, which needs Claude Code
 started with `claude --dangerously-load-development-channels server:ironteams`. Not yet confirmed live
@@ -809,4 +812,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 39995b98 ("chore(release): version 0.2.20", 2026-12-09)
+Docs synced to commit 1a57f84f ("chore(release): version 0.2.21", 2026-12-10)
