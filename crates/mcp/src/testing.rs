@@ -334,6 +334,8 @@ pub struct Fake {
     pub names_fail: std::sync::atomic::AtomicBool,
     /// When set, every page of messages is these (a watch's polls), whatever the conversation.
     pub page: Mutex<Option<Vec<Message>>>,
+    /// The user's scheduled messages, in every conversation.
+    pub scheduled: Mutex<Vec<teams_proto::scheduled::ScheduledMessage>>,
     /// When set, every page of messages fails with this.
     pub messages_error: Mutex<Option<ServiceError>>,
     /// The bytes of every `.mp4` or `.mov` file on SharePoint (one whose name holds `huge` is over
@@ -758,6 +760,11 @@ impl Backend for Fake {
     async fn execute(&self, action: &Action, _display_name: &str) -> BResult<()> {
         self.note(format!("execute {action:?}"));
         Ok(())
+    }
+
+    async fn scheduled(&self) -> BResult<Vec<teams_proto::scheduled::ScheduledMessage>> {
+        self.note("scheduled".to_string());
+        Ok(self.scheduled.lock().unwrap().clone())
     }
 
     /// The pictures of the attachment message. It ignores `max_bytes` on purpose: the gateway

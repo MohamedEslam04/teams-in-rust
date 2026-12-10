@@ -53,6 +53,7 @@ use teams_proto::activity::ActivityItem;
 use teams_proto::ams::is_ams_url;
 use teams_proto::cards::split_voice;
 use teams_proto::chatsvc::HistoryPage;
+use teams_proto::delivery::Importance;
 use teams_proto::images::{
     ImageHost, ImageRef, image_refs, is_previewable_file, is_sharepoint_url, shared_file_ref,
 };
@@ -258,6 +259,8 @@ pub trait Backend: Send + Sync {
     async fn find_times(&self, q: &FindTimes) -> BResult<FoundTimes>;
     /// Does what a draft froze.
     async fn execute(&self, action: &Action, display_name: &str) -> BResult<()>;
+    /// The user's scheduled messages, in every conversation.
+    async fn scheduled(&self) -> BResult<Vec<teams_proto::scheduled::ScheduledMessage>>;
     /// The bytes of an AMS image, at most `max_bytes`. Any other host, also after a redirect, is
     /// refused.
     async fn ams_image(&self, url: &str, max_bytes: usize) -> BResult<Vec<u8>>;
@@ -362,6 +365,15 @@ pub fn read_transcript(path: &Path, object_id: &str) -> Option<Stored> {
     })
 }
 
+/// The delivery option that sends a message with `importance`.
+fn delivery_of(importance: Importance) -> teams_proto::delivery::Delivery {
+    match importance {
+        Importance::Standard => teams_proto::delivery::Delivery::Standard,
+        Importance::Important => teams_proto::delivery::Delivery::Important,
+        Importance::Urgent => teams_proto::delivery::Delivery::Urgent,
+    }
+}
+
 fn svc<T>(r: teams_proto::Result<T>) -> BResult<T> {
     r.map_err(|e| {
         let kind = service_error(&e);
@@ -389,6 +401,7 @@ impl Live {
         client_message_id: &str,
         files: &[Upload],
         mentions: &[teams_proto::mentions::Mention],
+        importance: Importance,
         display_name: &str,
     ) -> teams_proto::Result<()> {
         let c = &self.client;
@@ -400,7 +413,19 @@ impl Live {
             let id = c.upload_image(conversation, &u.name, data).await?;
             body.push_str(&teams_proto::ams::image_html(&id, w, h));
         }
-        if !body.is_empty() && !mentions.is_empty() {
+        if !body.is_empty() && importance != Importance::Standard {
+            c.send_outgoing_delivery_as(
+                chat_id,
+                &body,
+                display_name,
+                subject,
+                mentions,
+                quote,
+                &delivery_of(importance),
+                client_message_id,
+            )
+            .await?;
+        } else if !body.is_empty() && !mentions.is_empty() {
             c.send_message_with_mentions_as(
                 chat_id,
                 &body,
@@ -480,6 +505,10 @@ async fn read_upload(u: &Upload) -> teams_proto::Result<Vec<u8>> {
 impl Backend for Live {
     async fn conversations(&self, since_ms: i64, page: u32) -> BResult<Vec<Conversation>> {
         svc(self.client.conversations(since_ms, page).await)
+    }
+
+    async fn scheduled(&self) -> BResult<Vec<teams_proto::scheduled::ScheduledMessage>> {
+        svc(self.client.scheduled_messages().await)
     }
 
     async fn messages(
@@ -562,6 +591,7 @@ impl Backend for Live {
                 client_message_id,
                 files,
                 mentions,
+                importance,
             } if !files.is_empty() => {
                 self.send_with_files(
                     chat_id,
@@ -571,10 +601,44 @@ impl Backend for Live {
                     client_message_id,
                     files,
                     mentions,
+                    *importance,
                     display_name,
                 )
                 .await
             }
+            // An Important or Urgent message: the app outbox's delivery send, which also carries
+            // the mentions, the subject line and the quote of a reply.
+            Action::Message {
+                chat_id,
+                html,
+                quote,
+                subject,
+                client_message_id,
+                mentions,
+                importance,
+                ..
+            } if *importance != Importance::Standard => {
+                c.send_outgoing_delivery_as(
+                    chat_id,
+                    html,
+                    display_name,
+                    subject.as_deref(),
+                    mentions,
+                    quote.as_deref(),
+                    &delivery_of(*importance),
+                    client_message_id,
+                )
+                .await
+            }
+            Action::Schedule {
+                chat_id,
+                html,
+                send_at_ms,
+            } => c
+                .schedule_message(chat_id, html, display_name, *send_at_ms)
+                .await
+                .map(|_| ()),
+            Action::CancelScheduled { id, .. } => c.cancel_scheduled(id).await,
             // A message that @mentions people: the spans are in its HTML, `properties.mentions`
             // makes Teams notify them (the app's outbox call, quote reply included).
             Action::Message {
@@ -1604,6 +1668,18 @@ impl Gateway {
     ) -> Result<HistoryPage, String> {
         let id = p.fetch_id().ok_or_else(|| REFUSAL.to_string())?;
         self.read(p, self.backend.messages(&id, before_ms, n)).await
+    }
+
+    /// The user's scheduled messages in the permit's chat, soonest first.
+    pub async fn scheduled(
+        &self,
+        p: &Permit,
+    ) -> Result<Vec<teams_proto::scheduled::ScheduledMessage>, String> {
+        let id = p.chat_id().ok_or_else(|| REFUSAL.to_string())?.to_string();
+        let mut all = self.read(p, self.backend.scheduled()).await?;
+        all.retain(|m| m.conversation_id == id);
+        all.sort_by_key(|m| m.send_at_ms);
+        Ok(all)
     }
 
     pub async fn thread_members(

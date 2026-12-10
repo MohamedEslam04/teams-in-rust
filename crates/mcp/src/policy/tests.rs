@@ -1048,6 +1048,8 @@ fn every_tool_has_exactly_one_gate_and_the_table_is_pinned() {
         ("draft_save_message", gate(Chat, Draft)),
         ("draft_mark_read", gate(Chat, Draft)),
         ("draft_mark_unread", gate(Chat, Draft)),
+        ("list_scheduled", gate(Chat, Read)),
+        ("draft_cancel_scheduled", gate(Chat, Draft)),
         ("draft_presence", gate(SelfStatus, Draft)),
         ("draft_status_note", gate(SelfStatus, Draft)),
         ("draft_meeting_response", gate(Meeting, Draft)),

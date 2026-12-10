@@ -15,6 +15,7 @@ use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use teams_proto::chatsvc::quoted_messages_property;
+use teams_proto::delivery::Importance;
 use teams_proto::mentions::MentionKind;
 use teams_proto::model::{ConversationKind, Message, conversation_kind};
 use teams_proto::presence::Availability;
@@ -60,6 +61,16 @@ pub struct DraftMessage {
     /// channel's name). At most 20.
     #[serde(default)]
     pub mentions: Vec<String>,
+    /// How it is delivered: "normal" (the default), "important" (a red IMPORTANT! label) or
+    /// "urgent" (Teams notifies the people again and again until they read it; chats only).
+    #[serde(default)]
+    pub importance: Option<String>,
+    /// To send it later instead of now (a chat only, text only: no files, mentions, quote or
+    /// importance): when, as ISO 8601 with its offset, for example `2026-12-11T09:00:00+02:00`
+    /// or `2026-12-11T07:00:00Z`; between 2 minutes and 30 days from now. list_scheduled shows
+    /// what waits, draft_cancel_scheduled takes one back.
+    #[serde(default)]
+    pub send_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -145,6 +156,20 @@ pub struct DraftSaveMessage {
     /// True to take it off the user's saved messages instead (default false).
     #[serde(default)]
     pub unsave: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ListScheduled {
+    /// The chat id (not a channel).
+    pub chat_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DraftCancelScheduled {
+    /// The chat id (not a channel).
+    pub chat_id: String,
+    /// The scheduled message's id, as list_scheduled shows it.
+    pub scheduled_id: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -495,7 +520,11 @@ impl Server {
         subject: Option<String>,
         files: Vec<Upload>,
         mention_ids: &[String],
+        importance: Importance,
     ) -> Result<String, String> {
+        if importance == Importance::Urgent {
+            return Err("urgent is for chats; in a channel a message can be important".into());
+        }
         let channel = permit.conversation_id().unwrap_or_default().to_string();
         if subject.is_some() && (permit.thread().is_some() || reply_to.is_some()) {
             return Err(
@@ -514,9 +543,10 @@ impl Server {
                 (
                     channel,
                     format!(
-                        "New post in {place} (reaches everyone in the channel):{subject_line}\n---\n{}\n---{}",
+                        "New post in {place} (reaches everyone in the channel):{subject_line}\n---\n{}\n---{}{}",
                         shown_text(text),
-                        extras(text, &files, &who)
+                        extras(text, &files, &who),
+                        importance_line(importance)
                     ),
                 )
             }
@@ -531,9 +561,10 @@ impl Server {
                 (
                     format!("{channel};messageid={root}"),
                     format!(
-                        "Reply in {place}, {under}\n(everyone in the channel can see it)\n---\n{}\n---{}",
+                        "Reply in {place}, {under}\n(everyone in the channel can see it)\n---\n{}\n---{}{}",
                         shown_text(text),
-                        extras(text, &files, &who)
+                        extras(text, &files, &who),
+                        importance_line(importance)
                     ),
                 )
             }
@@ -546,9 +577,57 @@ impl Server {
             client_message_id: client_message_id(now_ms()),
             files,
             mentions: placed.mentions,
+            importance,
         };
         Ok(self.keep(action, permit.resource().clone(), preview))
     }
+}
+
+/// The importance a draft asked for: "normal" (or nothing), "important" or "urgent".
+fn parse_importance(s: Option<&str>) -> Result<Importance, String> {
+    match s.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("" | "normal" | "standard") => Ok(Importance::Standard),
+        Some("important" | "high") => Ok(Importance::Important),
+        Some("urgent") => Ok(Importance::Urgent),
+        Some(other) => Err(format!(
+            "importance is normal, important or urgent, not {other:?}"
+        )),
+    }
+}
+
+/// The preview line of a delivery option; empty for a normal message.
+fn importance_line(importance: Importance) -> &'static str {
+    match importance {
+        Importance::Standard => "",
+        Importance::Important => "\nDelivered as Important (a red IMPORTANT! label).",
+        Importance::Urgent => {
+            "\nDelivered as Urgent: Teams notifies them again every 2 minutes for 20 minutes until they read it."
+        }
+    }
+}
+
+/// The earliest and latest a scheduled message may go: 2 minutes and 30 days from now.
+const SCHEDULE_MIN_MS: i64 = 2 * 60 * 1000;
+const SCHEDULE_MAX_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
+/// When a scheduled message goes, from its ISO 8601 time with an offset, checked against `now`.
+fn parse_send_at(s: &str, now: i64) -> Result<i64, String> {
+    let s = s.trim();
+    let has_offset = s.ends_with(['Z', 'z']) || s.get(19..).is_some_and(|t| t.contains(['+', '-']));
+    let at = teams_proto::time::parse_iso_ms(s)
+        .filter(|_| has_offset)
+        .ok_or_else(|| {
+            format!(
+                "send_at {s:?} is not a time with its offset, such as 2026-12-11T09:00:00+02:00"
+            )
+        })?;
+    if at < now + SCHEDULE_MIN_MS {
+        return Err("send_at must be at least 2 minutes from now".into());
+    }
+    if at > now + SCHEDULE_MAX_MS {
+        return Err("send_at can be at most 30 days from now".into());
+    }
+    Ok(at)
 }
 
 /// The preview lines after the text: the files, then who is mentioned.
@@ -677,6 +756,52 @@ fn parse_subject(s: Option<&str>) -> Result<Option<String>, String> {
     Ok(Some(s.to_string()))
 }
 
+impl Server {
+    /// `draft_message` with `send_at`: a chat message Teams sends later. Text only: the
+    /// scheduled-message service carries no files, mentions, quote or delivery option.
+    async fn draft_scheduled(
+        &self,
+        permit: &Permit,
+        text: &str,
+        when: &str,
+        p: &DraftMessage,
+        importance: Importance,
+    ) -> Result<String, String> {
+        if matches!(permit.resource(), Resource::Channel(_)) {
+            return Err("a message can be scheduled in a chat, not in a channel".into());
+        }
+        if !p.attachments.is_empty()
+            || !p.mentions.is_empty()
+            || p.reply_to_message_id.is_some()
+            || p.subject.as_deref().is_some_and(|s| !s.trim().is_empty())
+            || importance != Importance::Standard
+        {
+            return Err(
+                "a scheduled message is text only: no files, mentions, quote, subject or importance"
+                    .into(),
+            );
+        }
+        if text.trim().is_empty() {
+            return Err("empty message".into());
+        }
+        let send_at_ms = parse_send_at(when, now_ms())?;
+        let chat_id = permit.chat_id().unwrap_or_default().to_string();
+        let to = self.describe_chat(permit).await;
+        let preview = format!(
+            "Schedule for {to}, sent by Teams at {} (UTC):\n---\n{}\n---{}",
+            iso_minute(send_at_ms),
+            shown_text(text),
+            links_preview(text)
+        );
+        let action = Action::Schedule {
+            chat_id,
+            html: text_html(text),
+            send_at_ms,
+        };
+        Ok(self.keep(action, permit.resource().clone(), preview))
+    }
+}
+
 #[tool_router(router = write_router, vis = "pub(super)")]
 impl Server {
     #[tool(
@@ -701,6 +826,12 @@ impl Server {
         if text.trim().is_empty() && subject.is_some() {
             return Err("a subject line needs a message text".into());
         }
+        let importance = parse_importance(p.importance.as_deref())?;
+        if let Some(when) = p.send_at.as_deref() {
+            return self
+                .draft_scheduled(&permit, text, when, &p, importance)
+                .await;
+        }
         if text.trim().is_empty()
             && p.reply_to_message_id.is_some()
             && !matches!(permit.resource(), Resource::Channel(_))
@@ -719,7 +850,15 @@ impl Server {
         if matches!(permit.resource(), Resource::Channel(_)) {
             let reply_to = p.reply_to_message_id.as_deref();
             return self
-                .draft_in_channel(&permit, text, reply_to, subject, files, &p.mentions)
+                .draft_in_channel(
+                    &permit,
+                    text,
+                    reply_to,
+                    subject,
+                    files,
+                    &p.mentions,
+                    importance,
+                )
                 .await;
         }
         if subject.is_some() {
@@ -753,9 +892,10 @@ impl Server {
         let html = mentions::finish(&html, &placed.mentions);
         let to = self.describe_chat(&permit).await;
         let preview = format!(
-            "Send to {to}:{answering}\n---\n{}\n---{}",
+            "Send to {to}:{answering}\n---\n{}\n---{}{}",
             shown_text(text),
-            extras(text, &files, &who)
+            extras(text, &files, &who),
+            importance_line(importance)
         );
         let action = Action::Message {
             chat_id,
@@ -765,6 +905,7 @@ impl Server {
             client_message_id: client_message_id(now_ms()),
             files,
             mentions: placed.mentions,
+            importance,
         };
         Ok(self.keep(action, permit.resource().clone(), preview))
     }
@@ -1047,6 +1188,62 @@ impl Server {
             root_id,
             message_id: m.id,
             saved: !p.unsave,
+        };
+        Ok(self.keep(action, permit.resource().clone(), preview))
+    }
+
+    #[tool(
+        description = "List the messages the user scheduled in a chat shared with AI (draft_message with send_at makes them): id | sends at (UTC) | text. draft_cancel_scheduled takes one back.",
+        annotations(read_only_hint = true, open_world_hint = true)
+    )]
+    pub(super) async fn list_scheduled(
+        &self,
+        Parameters(p): Parameters<ListScheduled>,
+    ) -> Result<String, String> {
+        let permit = self.gw.chat_conversation("list_scheduled", &p.chat_id)?;
+        let waiting = self.gw.scheduled(&permit).await?;
+        if waiting.is_empty() {
+            return Ok("No scheduled messages in this chat.".into());
+        }
+        Ok(waiting
+            .iter()
+            .map(|m| {
+                format!(
+                    "{} | {} | {}",
+                    m.id,
+                    iso_minute(m.send_at_ms),
+                    clip(&plain(&m.html).replace('\n', " "), 200)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+
+    #[tool(
+        description = "Draft cancelling a message the user scheduled in a chat shared with AI for reading and drafting (scheduled_id from list_scheduled). The preview shows the message and when it would have gone. Nothing changes until send_draft.",
+        annotations(read_only_hint = true, open_world_hint = true)
+    )]
+    pub(super) async fn draft_cancel_scheduled(
+        &self,
+        Parameters(p): Parameters<DraftCancelScheduled>,
+    ) -> Result<String, String> {
+        let permit = self
+            .gw
+            .chat_conversation("draft_cancel_scheduled", &p.chat_id)?;
+        let waiting = self.gw.scheduled(&permit).await?;
+        let id = p.scheduled_id.trim();
+        let Some(m) = waiting.iter().find(|m| m.id == id) else {
+            return Err("no message with that id is scheduled in this chat".into());
+        };
+        let to = self.describe_chat(&permit).await;
+        let preview = format!(
+            "Cancel the message scheduled for {to} at {} (UTC); it will not be sent:\n---\n{}\n---",
+            iso_minute(m.send_at_ms),
+            clip(&plain(&m.html), 2000)
+        );
+        let action = Action::CancelScheduled {
+            chat_id: permit.chat_id().unwrap_or_default().to_string(),
+            id: m.id.clone(),
         };
         Ok(self.keep(action, permit.resource().clone(), preview))
     }
