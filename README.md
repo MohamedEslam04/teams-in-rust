@@ -758,6 +758,13 @@ start a new AI app session. Since 0.2.21 the server asks the AI app to draft the
 that conversation: English where you write English, Egyptian Arabic with English tech terms where
 you write Arabic, ticket ids and links on a line of their own, short like a chat reply. Two drafts
 made at the same moment no longer share a message id (official Teams showed only one of them).
+Since 0.2.22 a draft's text is Markdown, sent like the message box sends it: `[AGH-12326](https://...)`
+puts the link on the ticket id (the preview lists where each linked word goes), plus lists, code,
+quotes and tables. The AI app can also draft fixes to your own messages (`draft_edit_message`, with
+pictures), delete them and bring them back, take a reaction off, forward, pin, save and mark unread
+a message, send as Important or Urgent, and schedule a chat message (`send_at`, `list_scheduled`,
+`draft_cancel_scheduled`); every one waits for your approval like any draft. A mostly Arabic line
+that starts with an English word or a mention is now sent right to left, so Teams keeps it in order.
 The same server can follow chats and channels live: `watch_conversation`, `unwatch_conversation` and
 `list_watches` push new messages into a Claude Code session through channels, which needs Claude Code
 started with `claude --dangerously-load-development-channels server:ironteams`. Not yet confirmed live
@@ -812,4 +819,4 @@ panel's other backgrounds are drawn by IronTeams itself.
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
-Docs synced to commit 1a57f84f ("chore(release): version 0.2.21", 2026-12-10)
+Docs synced to commit 33d8783d ("chore(release): version 0.2.22", 2026-12-10)
