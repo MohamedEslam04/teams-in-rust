@@ -12,7 +12,7 @@ use super::{
     TableCell, clean_language, is_http_url, is_safe_link, parse_css_color,
 };
 use crate::compose::{dir_attr, escape};
-use crate::{Dir, FontSize, Span, spans_text, text_direction};
+use crate::{Dir, FontSize, Span, send_direction, spans_text};
 
 impl RichDoc {
     /// Teams message HTML for this document. When a block is right-to-left,
@@ -28,8 +28,9 @@ impl RichDoc {
     }
 }
 
+/// The direction a block is sent with ([`send_direction`]).
 fn spans_dir(spans: &[Span]) -> Option<Dir> {
-    text_direction(&spans_text(spans))
+    send_direction(&spans_text(spans))
 }
 
 fn block_is_rtl(block: &RichBlock) -> bool {
