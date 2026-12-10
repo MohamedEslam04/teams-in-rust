@@ -491,4 +491,4 @@ What you see if you had allowed an account in the old `mcp.json`:
 
 ---
 
-Docs synced to commit 1a57f84f ("chore(release): version 0.2.21", 2026-12-10), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels and drafting in them, the attachments switch, image, file, video and voice reading, `transcribe_voice`, files and mentions in drafts, the update note, the drafting tone and language, unique draft message ids, the AI app setup, live watch, and the release switch). The rest of the repository's docs keep their own markers.
+Docs synced to commit 33d8783d ("chore(release): version 0.2.22", 2026-12-10), for the MCP access control only (the `mcp` crate, the desktop controls, meetings, channels and drafting in them, the attachments switch, image, file, video and voice reading, `transcribe_voice`, files and mentions in drafts, the update note, the drafting tone and language, unique draft message ids, Markdown drafts, editing, deleting, forwarding, pinning, saving and marking unread, importance and scheduled messages, the AI app setup, live watch, and the release switch). The rest of the repository's docs keep their own markers.
