@@ -13,8 +13,8 @@ use super::text::{
 };
 use super::watch::{UnwatchConversation, WatchConversation};
 use super::write::{
-    DraftId, DraftMarkRead, DraftMeetingResponse, DraftMessage, DraftPresence, DraftReaction,
-    DraftStatusNote,
+    DraftEditMessage, DraftId, DraftMarkRead, DraftMeetingResponse, DraftMessage, DraftPresence,
+    DraftReaction, DraftStatusNote,
 };
 use crate::access_log::{AUDIT_FILE, hash_id};
 use crate::gateway::{
@@ -34,7 +34,7 @@ use rmcp::model::CallToolResult;
 use std::sync::atomic::Ordering;
 use stt::db::Status;
 
-const ALL_TOOLS: [&str; 22] = [
+const ALL_TOOLS: [&str; 23] = [
     "list_chats",
     "read_chat",
     "catch_up",
@@ -47,6 +47,7 @@ const ALL_TOOLS: [&str; 22] = [
     "meeting_detail",
     "find_free_time",
     "draft_message",
+    "draft_edit_message",
     "draft_reaction",
     "draft_mark_read",
     "draft_presence",
@@ -145,6 +146,15 @@ async fn call(s: &Server, tool: &str, chat: &str) -> Result<String, String> {
                 reply_to_message_id: None,
                 subject: None,
                 attachments: vec![],
+                mentions: vec![],
+            }))
+            .await
+        }
+        "draft_edit_message" => {
+            s.draft_edit_message(Parameters(DraftEditMessage {
+                chat_id: c(),
+                message_id: "5000".into(),
+                text: "hi".into(),
                 mentions: vec![],
             }))
             .await
@@ -784,6 +794,7 @@ async fn a_bad_thread_suffix_gets_the_one_refusal_and_fetches_nothing() {
         for tool in [
             "read_chat",
             "draft_message",
+            "draft_edit_message",
             "draft_reaction",
             "draft_mark_read",
         ] {
@@ -856,6 +867,7 @@ async fn read_level_opens_read_tools_and_read_draft_level_opens_draft_tools() {
         for tool in [
             "read_chat",
             "draft_message",
+            "draft_edit_message",
             "draft_reaction",
             "draft_mark_read",
         ] {
@@ -941,6 +953,7 @@ async fn every_kind_of_unusable_id_gets_the_same_refusal_text() {
         for tool in [
             "read_chat",
             "draft_message",
+            "draft_edit_message",
             "draft_reaction",
             "draft_mark_read",
         ] {
@@ -3017,4 +3030,231 @@ async fn a_person_is_mentioned_by_name_in_a_chat_and_in_a_channel() {
             "{first}"
         );
     }
+}
+
+// --- draft_edit_message ---
+
+/// An edit of `message_id` in `chat`, with `text` and no mentions.
+fn edit(chat: &str, message_id: &str, text: &str) -> DraftEditMessage {
+    DraftEditMessage {
+        chat_id: chat.into(),
+        message_id: message_id.into(),
+        text: text.into(),
+        mentions: vec![],
+    }
+}
+
+/// The last `execute` call the fake recorded.
+fn last_execute(h: &Harness) -> String {
+    h.fake
+        .calls()
+        .into_iter()
+        .rfind(|c| c.starts_with("execute"))
+        .expect("an execute call")
+}
+
+#[tokio::test]
+async fn editing_my_own_chat_message_shows_old_and_new_and_sends_an_edit_on_approval() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    *h.fake.page.lock().unwrap() = Some(vec![
+        msg(ALLOWED, OTHER, "lunch?", 5_000),
+        msg(ALLOWED, ME, "see you at noon, teh door", 6_000),
+    ]);
+    let s = h.server();
+    let drafted = s
+        .draft_edit_message(Parameters(edit(
+            ALLOWED,
+            "6000",
+            "see you at noon, **the** door",
+        )))
+        .await
+        .unwrap();
+    assert!(drafted.contains("Edit your message in "), "{drafted}");
+    assert!(drafted.contains(ALLOWED), "{drafted}");
+    assert!(
+        drafted.contains("see you at noon, teh door\n---\nsee you at noon, **the** door\n---"),
+        "old text, then the new one: {drafted}"
+    );
+    assert!(drafted.contains("(sent "), "{drafted}");
+    assert!(drafted.contains("Nothing has been sent."), "{drafted}");
+    assert!(
+        !h.fake.fetched("execute"),
+        "nothing happens before send_draft"
+    );
+    s.send_draft(Parameters(DraftId {
+        draft_id: draft_id_of(&drafted),
+    }))
+    .await
+    .unwrap();
+    let sent = last_execute(&h);
+    assert!(sent.starts_with("execute EditMessage {"), "{sent}");
+    assert!(sent.contains(&format!("chat_id: \"{ALLOWED}\"")), "{sent}");
+    assert!(sent.contains("message_id: \"6000\""), "{sent}");
+    assert!(
+        sent.contains("<b>the</b> door") || sent.contains("<strong>the</strong> door"),
+        "the new text is rendered like a draft_message text: {sent}"
+    );
+    assert!(sent.contains("mentions: []"), "{sent}");
+    let writes: Vec<_> = h
+        .log()
+        .into_iter()
+        .filter(|l| l.get("outcome").is_some())
+        .collect();
+    assert_eq!(writes.len(), 1, "{writes:?}");
+    assert_eq!(writes[0]["write"], "edit_message");
+    assert_eq!(writes[0]["outcome"], "sent");
+}
+
+#[tokio::test]
+async fn editing_somebody_elses_message_is_refused_and_no_draft_is_kept() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    *h.fake.page.lock().unwrap() = Some(vec![
+        msg(ALLOWED, OTHER, "lunch?", 5_000),
+        msg(ALLOWED, ME, "sure", 6_000),
+    ]);
+    let s = h.server();
+    let err = s
+        .draft_edit_message(Parameters(edit(ALLOWED, "5000", "lunch at one")))
+        .await
+        .unwrap_err();
+    assert!(err.contains("you can only edit your own messages"), "{err}");
+    let err = s
+        .draft_edit_message(Parameters(edit(ALLOWED, "9999", "x")))
+        .await
+        .unwrap_err();
+    assert!(err.contains("not among the last 50"), "{err}");
+    let err = s
+        .draft_edit_message(Parameters(edit(ALLOWED, "6000", "  ")))
+        .await
+        .unwrap_err();
+    assert!(err.contains("empty message"), "{err}");
+    assert_eq!(s.drafts().count(), 0, "no draft is kept");
+    assert!(!h.fake.fetched("execute"));
+}
+
+#[tokio::test]
+async fn a_deleted_message_cannot_be_edited() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    let mut gone = msg(ALLOWED, ME, "oops", 6_000);
+    gone.deleted = true;
+    *h.fake.page.lock().unwrap() = Some(vec![gone]);
+    let s = h.server();
+    assert!(
+        s.draft_edit_message(Parameters(edit(ALLOWED, "6000", "fixed")))
+            .await
+            .is_err()
+    );
+    assert_eq!(s.drafts().count(), 0);
+}
+
+#[tokio::test]
+async fn editing_in_a_channel_thread_goes_to_the_thread_whichever_id_names_the_chat() {
+    let h = harness();
+    h.allow(CHANNEL, Level::ReadDraft);
+    // The page: Sam's post (ROOT), my reply in its thread (7000), and my own post (8000).
+    let mut page = channel_page();
+    page.push(msg(CHANNEL, ME, "my own post", 8_000));
+    *h.fake.page.lock().unwrap() = Some(page);
+    let s = h.server();
+    let thread = thread_of(CHANNEL, ROOT);
+    for (chat, message_id, target) in [
+        (thread.as_str(), "7000", thread.as_str()),
+        (CHANNEL, "7000", thread.as_str()),
+        (CHANNEL, "8000", CHANNEL),
+    ] {
+        let drafted = s
+            .draft_edit_message(Parameters(edit(chat, message_id, "Sounds great")))
+            .await
+            .unwrap();
+        assert!(
+            drafted.contains(&format!(
+                "Edit your message in {TEAM_NAME} › {CHANNEL_NAME} ({CHANNEL}) (sent "
+            )),
+            "{drafted}"
+        );
+        s.send_draft(Parameters(DraftId {
+            draft_id: draft_id_of(&drafted),
+        }))
+        .await
+        .unwrap();
+        let sent = last_execute(&h);
+        assert!(sent.contains(&format!("chat_id: \"{target}\"")), "{sent}");
+        assert!(
+            sent.contains(&format!("message_id: \"{message_id}\"")),
+            "{sent}"
+        );
+    }
+    // Sam's post is not mine, in a thread or not.
+    let err = s
+        .draft_edit_message(Parameters(edit(&thread, ROOT, "x")))
+        .await
+        .unwrap_err();
+    assert!(err.contains("you can only edit your own messages"), "{err}");
+}
+
+#[tokio::test]
+async fn an_edit_can_mention_people_and_warns_that_old_mentions_not_repeated_are_removed() {
+    let h = harness();
+    h.allow(ALLOWED, Level::ReadDraft);
+    let mut mine = msg(ALLOWED, ME, "@Sam look", 6_000);
+    mine.mentions = vec![teams_proto::mentions::Mention {
+        item_id: 0,
+        mri: OTHER.into(),
+        display_name: "Sam".into(),
+        kind: teams_proto::mentions::MentionKind::Person,
+    }];
+    *h.fake.page.lock().unwrap() = Some(vec![mine]);
+    let s = h.server();
+    // No mentions sent again: the preview says the old one goes away.
+    let drafted = s
+        .draft_edit_message(Parameters(edit(ALLOWED, "6000", "look at this")))
+        .await
+        .unwrap();
+    assert!(drafted.contains("are removed"), "{drafted}");
+    // Sam named again: kept, and Teams is told.
+    let drafted = s
+        .draft_edit_message(Parameters(DraftEditMessage {
+            mentions: vec![OTHER.into()],
+            ..edit(ALLOWED, "6000", "@Sam please look")
+        }))
+        .await
+        .unwrap();
+    assert!(
+        drafted.contains("Mentions (Teams notifies them): Sam Example"),
+        "{drafted}"
+    );
+    s.send_draft(Parameters(DraftId {
+        draft_id: draft_id_of(&drafted),
+    }))
+    .await
+    .unwrap();
+    let sent = last_execute(&h);
+    assert!(sent.contains(&format!("mri: \"{OTHER}\"")), "{sent}");
+    assert!(sent.contains("kind: Person"), "{sent}");
+}
+
+#[tokio::test]
+async fn a_chat_or_channel_at_can_read_refuses_edit_drafts_and_fetches_nothing() {
+    let h = harness();
+    h.allow(ALLOWED, Level::Read);
+    h.allow(CHANNEL, Level::Read);
+    let s = h.server();
+    for id in [
+        ALLOWED.to_string(),
+        BLOCKED.to_string(),
+        CHANNEL.to_string(),
+        thread_of(CHANNEL, ROOT),
+        CHANNEL_BLOCKED.to_string(),
+    ] {
+        assert_eq!(
+            call(&s, "draft_edit_message", &id).await,
+            Err(REFUSAL.to_string()),
+            "{id}"
+        );
+    }
+    assert!(h.fake.calls().is_empty(), "{:?}", h.fake.calls());
+    assert_eq!(s.drafts().count(), 0);
 }
