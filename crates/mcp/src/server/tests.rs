@@ -2590,13 +2590,15 @@ async fn a_switch_turned_off_while_the_engine_runs_returns_nothing() {
 
 // --- files from this computer ---
 
-/// A folder for files to attach, with no hidden part (see `uploads`' tests).
+/// A folder for files to attach, with no hidden part (see `uploads`' tests). Not the system temp
+/// folder on Windows and macOS: it lies under AppData there, and under /var (a system folder
+/// `uploads` refuses) on macOS.
 fn attach_dir() -> tempfile::TempDir {
     let mut b = tempfile::Builder::new();
     b.prefix("ironteams-attach-test");
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     return b.tempdir_in(std::env::current_dir().unwrap()).unwrap();
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     b.tempdir().unwrap()
 }
 
