@@ -8,7 +8,7 @@ use super::read::chat_kind_name;
 use super::text::{clip, iso_minute, plain};
 use super::uploads::{self, Upload};
 use crate::gateway::Permit;
-use crate::policy::{REFUSAL_MEETING, Resource};
+use crate::policy::{REFUSAL, REFUSAL_MEETING, Resource};
 use calendar::Rsvp;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{tool, tool_router};
@@ -77,6 +77,80 @@ pub struct DraftEditMessage {
     /// the old message that is not named here again.
     #[serde(default)]
     pub mentions: Vec<String>,
+    /// Pictures from this computer to show in the edited message, by full path (PNG, JPEG, GIF,
+    /// WebP; at most 10): they are added at the end of the message. Only pictures: any other
+    /// file is refused (send it as a new message with draft_message). An edit removes the
+    /// pictures the old message held (the preview says so); only the pictures named here are
+    /// in the new message. The text may be empty when pictures are given.
+    #[serde(default)]
+    pub attachments: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DraftDeleteMessage {
+    /// The chat or channel id; for a reply in a channel thread, the thread id
+    /// `<channel id>;messageid=<root message id>`.
+    pub chat_id: String,
+    /// The user's own message to delete (one of the last 50 there, as read_chat names it). A
+    /// message of somebody else is refused.
+    pub message_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DraftUndeleteMessage {
+    /// The chat or channel id; for a reply in a channel thread, the thread id
+    /// `<channel id>;messageid=<root message id>`.
+    pub chat_id: String,
+    /// The user's own message that was deleted a moment ago (one of the last 50 there, shown as
+    /// deleted).
+    pub message_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DraftForward {
+    /// The chat or channel the message is in; for a reply in a channel thread, the thread id
+    /// `<channel id>;messageid=<root message id>`.
+    pub chat_id: String,
+    /// The message to forward: one of the last 50 of that chat, channel or thread.
+    pub message_id: String,
+    /// The chat or channel to forward it to. A channel gets it as a new post for everyone in
+    /// it; a thread id is refused.
+    pub to_chat_id: String,
+    /// A note to send with it, in Markdown as in draft_message (optional).
+    #[serde(default)]
+    pub note: Option<String>,
+    /// People to @mention in the note, as in draft_message. Needs a note.
+    #[serde(default)]
+    pub mentions: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DraftPinMessage {
+    /// The chat id (not a channel).
+    pub chat_id: String,
+    /// The message to pin (one of the last 50 of the chat).
+    pub message_id: String,
+    /// True to unpin a pinned message instead (default false).
+    #[serde(default)]
+    pub unpin: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DraftSaveMessage {
+    /// The chat or channel id; for a reply in a channel thread, the thread id
+    /// `<channel id>;messageid=<root message id>`.
+    pub chat_id: String,
+    /// The message to save for the user (one of the last 50 there).
+    pub message_id: String,
+    /// True to take it off the user's saved messages instead (default false).
+    #[serde(default)]
+    pub unsave: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DraftMarkUnread {
+    /// The chat id (not a channel).
+    pub chat_id: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -88,6 +162,10 @@ pub struct DraftReaction {
     pub message_id: String,
     /// `like`, `heart`, `laugh`, `surprised`, `sad` or `angry`.
     pub reaction: String,
+    /// True to take the user's own reaction off the message instead (default false). Refused
+    /// when the user has not reacted that way.
+    #[serde(default)]
+    pub remove: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -205,6 +283,35 @@ impl Server {
             .into_iter()
             .find(|m| m.id == message_id)
             .ok_or_else(|| NOT_RECENT.to_string())
+    }
+
+    /// Where Teams addresses a message and how a preview says it: its chat id (a post is in its
+    /// channel, a reply in its thread `<channel>;messageid=<root>`, as the app addresses them),
+    /// what it is called (`post`, `reply` or `message`) and its place (`describe_chat` or
+    /// `describe_channel`). Only for a message of the permit's chat or channel.
+    async fn message_address(
+        &self,
+        permit: &Permit,
+        m: &Message,
+    ) -> Result<(String, &'static str, String), String> {
+        match permit.resource() {
+            Resource::Channel(channel) => {
+                let root = permit
+                    .thread()
+                    .map(str::to_string)
+                    .or_else(|| m.parent_id.clone());
+                let (chat_id, what) = match root {
+                    Some(root) if root != m.id => (format!("{channel};messageid={root}"), "reply"),
+                    _ => (channel.clone(), "post"),
+                };
+                Ok((chat_id, what, self.describe_channel(permit).await?))
+            }
+            _ => Ok((
+                permit.chat_id().unwrap_or_default().to_string(),
+                "message",
+                self.describe_chat(permit).await,
+            )),
+        }
     }
 
     /// `Team › Channel (<id>)`, or `the channel <id>` when Teams' list of teams does not name
@@ -536,6 +643,10 @@ fn home_folder() -> Option<std::path::PathBuf> {
     std::env::home_dir().and_then(|h| std::fs::canonicalize(h).ok())
 }
 
+/// What `draft_pin_message` answers for a channel: Teams' pin bar API is for chats.
+const PIN_NOT_IN_CHANNELS: &str =
+    "pinning is only for chats in IronTeams; the user can pin a channel post in Teams itself";
+
 /// What a draft tool answers when the message named is not on the page it fetched.
 const NOT_RECENT: &str = "that message is not among the last 50 messages there";
 
@@ -659,7 +770,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Draft the fix of a message the user already sent, in a chat or team channel they have shared with AI for reading and drafting. message_id must be one of the user's own messages among the last 50 there (read_chat shows the ids); somebody else's message is refused. For a reply in a channel thread, name the thread id `<channel id>;messageid=<root message id>` as chat_id. text is the whole new message and replaces the old one; it is Markdown, written like a draft_message text. mentions @mentions people as in draft_message; an edit drops every @mention of the old message that is not named again. The preview shows the old text and the new one. Nothing changes until send_draft.",
+        description = "Draft the fix of a message the user already sent, in a chat or team channel they have shared with AI for reading and drafting. message_id must be one of the user's own messages among the last 50 there (read_chat shows the ids); somebody else's message is refused. For a reply in a channel thread, name the thread id `<channel id>;messageid=<root message id>` as chat_id. text is the whole new message and replaces the old one; it is Markdown, written like a draft_message text. mentions @mentions people as in draft_message; an edit drops every @mention of the old message that is not named again. attachments adds pictures from this computer (full paths; PNG, JPEG, GIF, WebP) at the end of the message; any other file is refused, and an edit removes the pictures the old message held (the preview says so). The preview shows the old text and the new one. Nothing changes until send_draft.",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     pub(super) async fn draft_edit_message(
@@ -668,7 +779,7 @@ impl Server {
     ) -> Result<String, String> {
         let permit = self.gw.conversation("draft_edit_message", &p.chat_id)?;
         let text = p.text.trim_end();
-        if text.trim().is_empty() {
+        if text.trim().is_empty() && p.attachments.is_empty() {
             return Err("empty message".into());
         }
         if text.chars().count() > MAX_MESSAGE {
@@ -683,6 +794,24 @@ impl Server {
         if old.deleted || !old.is_chat_content() {
             return Err("that message is not a text message that can be edited".into());
         }
+        let files = if p.attachments.is_empty() {
+            Vec::new()
+        } else {
+            let paths = p.attachments.clone();
+            let files = tokio::task::spawn_blocking(move || {
+                uploads::prepare(&paths, home_folder().as_deref())
+            })
+            .await
+            .map_err(|_| "the files could not be checked".to_string())??;
+            // An edit carries pictures inside the message, nothing else.
+            if let Some(f) = files.iter().find(|f| f.inline.is_none()) {
+                return Err(format!(
+                    "{}: an edit can add pictures only; send other files as a new message with draft_message",
+                    f.name
+                ));
+            }
+            files
+        };
         let (placed, who) = self.draft_mentions(&permit, text, &p.mentions).await?;
         // An edit replaces the whole body: the quote blocks of a reply (`schema.skype.com/Reply`)
         // and of a forward are kept byte for byte, and only the user's own text changes.
@@ -694,46 +823,271 @@ impl Server {
             quotes.after
         );
         // A post is edited in its channel, a reply in its thread, as the app does.
-        let (chat_id, place) = match permit.resource() {
-            Resource::Channel(channel) => {
-                let root = permit
-                    .thread()
-                    .map(str::to_string)
-                    .or_else(|| old.parent_id.clone());
-                let chat_id = match root {
-                    Some(root) if root != old.id => format!("{channel};messageid={root}"),
-                    _ => channel.clone(),
-                };
-                (chat_id, self.describe_channel(&permit).await?)
-            }
-            _ => (
-                permit.chat_id().unwrap_or_default().to_string(),
-                self.describe_chat(&permit).await,
-            ),
-        };
+        let (chat_id, _, place) = self.message_address(&permit, &old).await?;
         let dropped = if old.mentions.is_empty() {
             ""
         } else {
             "\nThe old message @mentions people: the ones not named again in mentions are removed."
         };
+        let lost = match render::image_blocks(&quotes.body).len() {
+            0 => String::new(),
+            n => format!(
+                "\nThe old message holds {n} picture(s): this edit removes them; only pictures named in attachments are in the new message."
+            ),
+        };
         let preview = format!(
-            "Edit your message in {place} (sent {}):\n{}\n---\n{}\n---{}{dropped}",
+            "Edit your message in {place} (sent {}):\n{}\n---\n{}\n---{}{dropped}{lost}",
             iso_minute(old.compose_ms),
             clip(&plain(&old.content).replace('\n', " "), 200),
             shown_text(text),
-            extras(text, &[], &who)
+            extras(text, &files, &who)
         );
         let action = Action::EditMessage {
             chat_id,
             message_id: old.id,
             html,
             mentions: placed.mentions,
+            files,
         };
         Ok(self.keep(action, permit.resource().clone(), preview))
     }
 
     #[tool(
-        description = "Draft a reaction to a message in a chat or team channel the user has shared with AI for reading and drafting. For a reply in a channel thread, name the thread id `<channel id>;messageid=<root message id>` as chat_id. Nothing is sent until send_draft.",
+        description = "Draft deleting one of the user's own recent messages (one of the last 50 of the chat, channel or thread; a post or a reply) in a chat or team channel shared with AI for reading and drafting. Somebody else's message is refused. For a reply in a channel thread, name the thread id `<channel id>;messageid=<root message id>` as chat_id. The preview shows the text being deleted. Everyone in the conversation sees it removed; draft_undelete_message can bring it back only right after. Nothing is deleted until send_draft.",
+        annotations(read_only_hint = true, open_world_hint = true)
+    )]
+    pub(super) async fn draft_delete_message(
+        &self,
+        Parameters(p): Parameters<DraftDeleteMessage>,
+    ) -> Result<String, String> {
+        let permit = self.gw.conversation("draft_delete_message", &p.chat_id)?;
+        let m = self.recent_message(&permit, &p.message_id).await?;
+        if m.sender_mri != self.gw.self_mri() {
+            return Err("you can only delete your own messages".into());
+        }
+        if m.deleted {
+            return Err("that message is already deleted".into());
+        }
+        if !m.is_chat_content() {
+            return Err("that is not a message that can be deleted".into());
+        }
+        let (chat_id, what, place) = self.message_address(&permit, &m).await?;
+        let text = plain(&m.content).replace('\n', " ");
+        let shown = if text.is_empty() {
+            "(no text: a picture, a file or a voice message)".to_string()
+        } else {
+            clip(&text, 200)
+        };
+        let preview = format!(
+            "Delete your {what} in {place} (sent {}); everyone there sees it removed:\n---\n{shown}\n---\nIt can only be brought back right after, with draft_undelete_message.",
+            iso_minute(m.compose_ms)
+        );
+        let action = Action::DeleteMessage {
+            chat_id,
+            message_id: m.id,
+        };
+        Ok(self.keep(action, permit.resource().clone(), preview))
+    }
+
+    #[tool(
+        description = "Draft bringing back one of the user's own messages that was deleted a moment ago (it must still show as deleted among the last 50 messages of the chat, channel or thread, and Teams only allows it for a short time). For a reply in a channel thread, name the thread id `<channel id>;messageid=<root message id>` as chat_id. Nothing changes until send_draft.",
+        annotations(read_only_hint = true, open_world_hint = true)
+    )]
+    pub(super) async fn draft_undelete_message(
+        &self,
+        Parameters(p): Parameters<DraftUndeleteMessage>,
+    ) -> Result<String, String> {
+        let permit = self.gw.conversation("draft_undelete_message", &p.chat_id)?;
+        let m = self.recent_message(&permit, &p.message_id).await?;
+        // A deleted message may come back without its sender: Teams only restores the user's own.
+        if !m.sender_mri.is_empty() && m.sender_mri != self.gw.self_mri() {
+            return Err("you can only bring back your own messages".into());
+        }
+        if !m.deleted {
+            return Err("that message is not deleted".into());
+        }
+        let (chat_id, what, place) = self.message_address(&permit, &m).await?;
+        let preview = format!(
+            "Bring back your {what} in {place} that was sent {} and deleted; everyone there sees it again.",
+            iso_minute(m.compose_ms)
+        );
+        let action = Action::UndeleteMessage {
+            chat_id,
+            message_id: m.id,
+        };
+        Ok(self.keep(action, permit.resource().clone(), preview))
+    }
+
+    #[tool(
+        description = "Draft forwarding one recent message (one of the last 50) of a chat, channel or channel thread to another chat or channel, with an optional note. Both conversations must be shared with AI for reading and drafting. A channel gets it as a new post that reaches everyone in the channel; forwarding into a thread is refused. For a message in a channel thread, name the thread id `<channel id>;messageid=<root message id>` as chat_id. The note is Markdown like a draft_message text; mentions @mentions people in it as in draft_message. The preview names the message, where it comes from and where it goes. Nothing is sent until send_draft.",
+        annotations(read_only_hint = true, open_world_hint = true)
+    )]
+    pub(super) async fn draft_forward(
+        &self,
+        Parameters(p): Parameters<DraftForward>,
+    ) -> Result<String, String> {
+        // Both ends are decided and logged before anything is fetched.
+        let from = self.gw.conversation("draft_forward", &p.chat_id)?;
+        let to = self.gw.conversation("draft_forward", &p.to_chat_id)?;
+        if to.thread().is_some() {
+            return Err("forward to a chat or to a channel itself, not into a thread".into());
+        }
+        if from.resource() == to.resource() {
+            return Err("forward it to another conversation than the one it is in".into());
+        }
+        let note = p.note.as_deref().map(str::trim).unwrap_or_default();
+        if note.chars().count() > MAX_MESSAGE {
+            return Err(format!("the note is longer than {MAX_MESSAGE} characters"));
+        }
+        if note.is_empty() && p.mentions.iter().any(|m| !m.trim().is_empty()) {
+            return Err("mentions need a note to carry them".into());
+        }
+        let m = self.recent_message(&from, &p.message_id).await?;
+        if m.deleted || !m.is_chat_content() {
+            return Err("that message cannot be forwarded".into());
+        }
+        let (from_id, what, from_place) = self.message_address(&from, &m).await?;
+        let (placed, who) = self.draft_mentions(&to, note, &p.mentions).await?;
+        let (to_place, reach) = match to.resource() {
+            Resource::Channel(_) => (
+                self.describe_channel(&to).await?,
+                " (a new post that reaches everyone in the channel)",
+            ),
+            _ => (self.describe_chat(&to).await, ""),
+        };
+        let with_note = if note.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\nWith the note:\n---\n{note}\n---{}",
+                extras(note, &[], &who)
+            )
+        };
+        let preview = format!(
+            "Forward {} from {from_place} to {to_place}{reach}.{with_note}",
+            about(&m, what)
+        );
+        let action = Action::Forward {
+            from: from_id,
+            message_id: m.id,
+            to: to.conversation_id().unwrap_or_default().to_string(),
+            note_html: if note.is_empty() {
+                String::new()
+            } else {
+                mentions::finish(&text_html(&placed.text), &placed.mentions)
+            },
+            mentions: placed.mentions,
+        };
+        Ok(self.keep(action, to.resource().clone(), preview))
+    }
+
+    #[tool(
+        description = "Draft pinning a recent message (one of the last 50) of a chat shared with AI for reading and drafting, for everyone in the chat, or with unpin=true unpinning it. Chats only: pinning in a team channel is not supported by IronTeams, so a channel is refused. Nothing changes until send_draft.",
+        annotations(read_only_hint = true, open_world_hint = true)
+    )]
+    pub(super) async fn draft_pin_message(
+        &self,
+        Parameters(p): Parameters<DraftPinMessage>,
+    ) -> Result<String, String> {
+        let permit = self.gw.conversation("draft_pin_message", &p.chat_id)?;
+        if matches!(permit.resource(), Resource::Channel(_)) {
+            return Err(PIN_NOT_IN_CHANNELS.into());
+        }
+        let m = self.recent_message(&permit, &p.message_id).await?;
+        if m.deleted || !m.is_chat_content() {
+            return Err("that message cannot be pinned".into());
+        }
+        let to = self.describe_chat(&permit).await;
+        let verb = if p.unpin { "Unpin" } else { "Pin" };
+        let preview = format!(
+            "{verb} this message for everyone in {to}: {}",
+            about(&m, "message")
+        );
+        let action = Action::PinMessage {
+            chat_id: permit.chat_id().unwrap_or_default().to_string(),
+            message_id: m.id,
+            pinned: !p.unpin,
+        };
+        Ok(self.keep(action, permit.resource().clone(), preview))
+    }
+
+    #[tool(
+        description = "Draft saving a recent message (one of the last 50) of a chat or team channel shared with AI for reading and drafting, to the user's saved messages in Teams (only the user sees that), or with unsave=true taking it off again. For a reply in a channel thread, name the thread id `<channel id>;messageid=<root message id>` as chat_id. Nothing changes until send_draft.",
+        annotations(read_only_hint = true, open_world_hint = true)
+    )]
+    pub(super) async fn draft_save_message(
+        &self,
+        Parameters(p): Parameters<DraftSaveMessage>,
+    ) -> Result<String, String> {
+        let permit = self.gw.conversation("draft_save_message", &p.chat_id)?;
+        let m = self.recent_message(&permit, &p.message_id).await?;
+        if m.deleted || !m.is_chat_content() {
+            return Err("that message cannot be saved".into());
+        }
+        let (_, what, place) = self.message_address(&permit, &m).await?;
+        // Teams keys a saved message by its conversation and by the post it belongs to.
+        let root_id = permit
+            .thread()
+            .map(str::to_string)
+            .or_else(|| m.parent_id.clone())
+            .unwrap_or_else(|| m.id.clone());
+        let preview = if p.unsave {
+            format!(
+                "Take this message off the user's saved messages in {place}: {} (only the user sees their saved messages)",
+                about(&m, what)
+            )
+        } else {
+            format!(
+                "Save this message for the user in {place}: {} (it shows in their saved messages; only the user sees that)",
+                about(&m, what)
+            )
+        };
+        let action = Action::SaveMessage {
+            chat_id: permit.conversation_id().unwrap_or_default().to_string(),
+            root_id,
+            message_id: m.id,
+            saved: !p.unsave,
+        };
+        Ok(self.keep(action, permit.resource().clone(), preview))
+    }
+
+    #[tool(
+        description = "Draft marking a chat (shared with AI for reading and drafting; not a channel) as unread again, from its newest message on, so it shows as unread for the user. Nothing changes until send_draft.",
+        annotations(read_only_hint = true, open_world_hint = true)
+    )]
+    pub(super) async fn draft_mark_unread(
+        &self,
+        Parameters(p): Parameters<DraftMarkUnread>,
+    ) -> Result<String, String> {
+        let permit = self.gw.chat_conversation("draft_mark_unread", &p.chat_id)?;
+        let page = self.gw.messages(&permit, None, 20).await?;
+        let mut shown: Vec<Message> = page
+            .messages
+            .into_iter()
+            .filter(Message::is_chat_content)
+            .collect();
+        shown.sort_by_key(|m| m.compose_ms);
+        let newest = shown.last().ok_or("the chat has no messages")?;
+        // The chat turns unread from the newest message: the one before it is the bookmark, and
+        // a chat with a single message is marked from its very start.
+        let previous_id = match shown.len().checked_sub(2).and_then(|i| shown.get(i)) {
+            Some(prev) => prev.id.clone(),
+            None => "0".to_string(),
+        };
+        let to = self.describe_chat(&permit).await;
+        let preview = format!(
+            "Mark {to} as unread, from the message of {} on.",
+            iso_minute(newest.compose_ms)
+        );
+        let action = Action::MarkUnread {
+            chat_id: permit.chat_id().unwrap_or_default().to_string(),
+            previous_id,
+        };
+        Ok(self.keep(action, permit.resource().clone(), preview))
+    }
+
+    #[tool(
+        description = "Draft a reaction to a message in a chat or team channel the user has shared with AI for reading and drafting, or with remove=true the removal of the user's own reaction (refused when the user has not reacted that way). For a reply in a channel thread, name the thread id `<channel id>;messageid=<root message id>` as chat_id. Nothing is sent until send_draft.",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     pub(super) async fn draft_reaction(
@@ -748,31 +1102,32 @@ impl Server {
             ));
         }
         let m = self.recent_message(&permit, &p.message_id).await?;
-        let (chat_id, preview) = match permit.resource() {
-            // A post is reacted to in its channel, a reply in its thread, as the app does.
-            Resource::Channel(channel) => {
-                let root = permit
-                    .thread()
-                    .map(str::to_string)
-                    .or_else(|| m.parent_id.clone());
-                let (chat_id, what) = match root {
-                    Some(root) if root != m.id => (format!("{channel};messageid={root}"), "reply"),
-                    _ => (channel.clone(), "post"),
-                };
-                let place = self.describe_channel(&permit).await?;
-                let preview = format!("React {} in {place} to {}", p.reaction, about(&m, what));
-                (chat_id, preview)
+        // A post is reacted to in its channel, a reply in its thread, as the app does.
+        let (chat_id, what, place) = self.message_address(&permit, &m).await?;
+        let preview = if p.remove {
+            let mine = m
+                .reactions
+                .iter()
+                .any(|r| r.key == p.reaction && r.users.iter().any(|u| u == self.gw.self_mri()));
+            if !mine {
+                return Err(format!(
+                    "the user has not reacted {} to that message, so there is nothing to remove",
+                    p.reaction
+                ));
             }
-            _ => {
-                let to = self.describe_chat(&permit).await;
-                let preview = format!("React {} in {to} to {}", p.reaction, about(&m, "message"));
-                (permit.chat_id().unwrap_or_default().to_string(), preview)
-            }
+            format!(
+                "Remove your {} reaction in {place} from {}",
+                p.reaction,
+                about(&m, what)
+            )
+        } else {
+            format!("React {} in {place} to {}", p.reaction, about(&m, what))
         };
         let action = Action::Reaction {
             chat_id,
             message_id: p.message_id,
             key: p.reaction,
+            remove: p.remove,
         };
         Ok(self.keep(action, permit.resource().clone(), preview))
     }
@@ -951,7 +1306,16 @@ impl Server {
             draft.action.target().map(str::to_string),
         );
         // The same resource the draft froze, with the level it needs now, checked again.
-        let permit = match self.gw.permit("send_draft", draft.resource.clone()) {
+        // A forward needs the conversation it comes from as well as the one it goes to.
+        let checked = self
+            .gw
+            .permit("send_draft", draft.resource.clone())
+            .and_then(|permit| match draft.action.source() {
+                None => Ok(permit),
+                Some(Ok(from)) => self.gw.permit("send_draft", from).map(|_| permit),
+                Some(Err(_)) => Err(REFUSAL.to_string()),
+            });
+        let permit = match checked {
             Ok(permit) => permit,
             Err(refusal) => {
                 self.gw

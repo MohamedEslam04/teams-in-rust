@@ -431,6 +431,37 @@ impl Live {
         }
         Ok(())
     }
+
+    /// An edit with pictures from this computer: each is uploaded to the media service (visible
+    /// to the conversation) and shown at the end of the new content, the way `send_with_files`
+    /// puts a message's pictures. UNVERIFIED live: whether Teams keeps a picture added to a
+    /// message by an edit.
+    async fn edit_with_pictures(
+        &self,
+        chat_id: &str,
+        message_id: &str,
+        html: &str,
+        mentions: &[teams_proto::mentions::Mention],
+        files: &[Upload],
+        display_name: &str,
+    ) -> teams_proto::Result<()> {
+        let c = &self.client;
+        let conversation = chat_id.split(";messageid=").next().unwrap_or(chat_id);
+        let mut body = html.to_string();
+        for u in files {
+            let Some((w, h)) = u.inline else { continue };
+            let data = read_upload(u).await?;
+            let id = c.upload_image(conversation, &u.name, data).await?;
+            body.push_str(&teams_proto::ams::image_html(&id, w, h));
+        }
+        if mentions.is_empty() {
+            c.edit_message(chat_id, message_id, &body, display_name)
+                .await
+        } else {
+            c.edit_message_with_mentions(chat_id, message_id, &body, display_name, mentions)
+                .await
+        }
+    }
 }
 
 /// The bytes of a drafted file, read off the async threads and checked against the draft.
@@ -596,6 +627,17 @@ impl Backend for Live {
                 c.send_quote_reply_as(chat_id, html, display_name, qtd, client_message_id)
                     .await
             }
+            // An edit with pictures: see `edit_with_pictures`.
+            Action::EditMessage {
+                chat_id,
+                message_id,
+                html,
+                mentions,
+                files,
+            } if !files.is_empty() => {
+                self.edit_with_pictures(chat_id, message_id, html, mentions, files, display_name)
+                    .await
+            }
             // An edit of one of the user's own messages; one that @mentions people resends the
             // mentions, or Teams would drop them.
             Action::EditMessage {
@@ -603,6 +645,7 @@ impl Backend for Live {
                 message_id,
                 html,
                 mentions,
+                ..
             } if !mentions.is_empty() => {
                 c.edit_message_with_mentions(chat_id, message_id, html, display_name, mentions)
                     .await
@@ -616,11 +659,71 @@ impl Backend for Live {
                 c.edit_message(chat_id, message_id, html, display_name)
                     .await
             }
+            Action::DeleteMessage {
+                chat_id,
+                message_id,
+            } => c.delete_message(chat_id, message_id).await,
+            Action::UndeleteMessage {
+                chat_id,
+                message_id,
+            } => c.undelete_message(chat_id, message_id).await,
             Action::Reaction {
                 chat_id,
                 message_id,
                 key,
+                remove: false,
             } => c.add_reaction(chat_id, message_id, key).await,
+            Action::Reaction {
+                chat_id,
+                message_id,
+                key,
+                remove: true,
+            } => c.remove_reaction(chat_id, message_id, key).await,
+            Action::Forward {
+                from,
+                message_id,
+                to,
+                note_html,
+                mentions,
+            } => {
+                let note = (!note_html.is_empty()).then_some(note_html.as_str());
+                let sent = c
+                    .forward_with_mentions(
+                        from,
+                        std::slice::from_ref(message_id),
+                        std::slice::from_ref(to),
+                        note,
+                        display_name,
+                        mentions,
+                    )
+                    .await;
+                // Teams answers one status per target: anything but 2xx is a forward that did
+                // not happen.
+                sent.and_then(
+                    |results| match results.iter().find(|r| r.status / 100 != 2) {
+                        Some(r) => Err(teams_proto::Error::status("forward", r.status, "")),
+                        None => Ok(()),
+                    },
+                )
+            }
+            Action::PinMessage {
+                chat_id,
+                message_id,
+                pinned,
+            } => c.set_pinned(chat_id, message_id, *pinned).await,
+            Action::SaveMessage {
+                chat_id,
+                root_id,
+                message_id,
+                saved,
+            } => c.set_saved(chat_id, root_id, message_id, *saved).await,
+            Action::MarkUnread {
+                chat_id,
+                previous_id,
+            } => {
+                c.mark_unread(chat_id, previous_id, &now_ms().to_string())
+                    .await
+            }
             Action::MarkRead { chat_id, message } => c.mark_read(chat_id, message).await,
             Action::Presence {
                 availability: Some(av),
@@ -2407,7 +2510,7 @@ impl Gateway {
         }
         self.ensure(p)?;
         // Every file still as drafted before anything is sent: a changed file sends nothing.
-        if let Action::Message { files, .. } = action
+        if let Action::Message { files, .. } | Action::EditMessage { files, .. } = action
             && !files.is_empty()
         {
             let files = files.clone();
