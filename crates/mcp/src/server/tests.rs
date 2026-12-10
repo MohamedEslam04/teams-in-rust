@@ -290,6 +290,8 @@ fn drafts_are_asked_to_sound_like_a_person_in_the_tool_and_the_server_instructio
     for text in [description, super::INSTRUCTIONS] {
         for needle in [
             "not like an agent",
+            "the language the user already uses in that conversation",
+            "English with people the user writes to in English",
             "Egyptian colloquial",
             "never formal MSA",
             "تيم not فريق",
