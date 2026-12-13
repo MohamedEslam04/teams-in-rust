@@ -147,6 +147,10 @@ pub struct Client {
     /// True while the session is lost (`State::lost`), for the app to sign in again
     /// ([`Client::session_lost`]).
     session_lost: Arc<tokio::sync::watch::Sender<bool>>,
+    /// Held while the tokens are refreshed, so callers that find them due together (every request
+    /// after a wake from sleep) send one refresh: each refresh is up to five token requests, and
+    /// refused ones count against the account.
+    refreshing: Arc<Mutex<()>>,
 }
 
 /// The last answers of `GET csa/api/v1/teams/users/me` (chats and teams) and `.../v3/...` (teams
@@ -663,6 +667,7 @@ impl Client {
             property_bag: Arc::default(),
             csa_reads: Arc::default(),
             session_lost: Arc::new(tokio::sync::watch::Sender::new(false)),
+            refreshing: Arc::default(),
         }
     }
 
@@ -701,6 +706,7 @@ impl Client {
             property_bag: Arc::default(),
             csa_reads: Arc::default(),
             session_lost: Arc::new(tokio::sync::watch::Sender::new(false)),
+            refreshing: Arc::default(),
         })
     }
 
@@ -723,10 +729,27 @@ impl Client {
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = Result<()>>,
     {
+        self.refresh_once(|_| false, refresh).await
+    }
+
+    /// Runs `refresh` (the network half of [`Client::refresh_all`]) one caller at a time, unless
+    /// `done` says, once this caller holds the refresh lock, that the refresh it waited for is no
+    /// longer needed (another caller refreshed meanwhile). A lost session answers its rejection
+    /// without calling `refresh`; a rejection marks the session lost.
+    async fn refresh_once<D, F, Fut>(&self, done: D, refresh: F) -> Result<()>
+    where
+        D: FnOnce(&State) -> bool,
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<()>>,
+    {
+        let _one = self.refreshing.lock().await;
         let used = {
             let st = self.state.lock().await;
             if let Some(lost) = &st.lost {
                 return Err(copy_rejection(lost));
+            }
+            if done(&st) {
+                return Ok(());
             }
             st.refresh_token.clone()
         };
@@ -931,14 +954,46 @@ impl Client {
         Ok(())
     }
 
-    /// Refreshes tokens if any of them expires soon.
+    /// Refreshes tokens if any of them expires soon. Callers that find them due together send
+    /// one refresh: the others wait for it and find the tokens fresh.
     pub async fn ensure_fresh(&self) -> Result<()> {
+        self.ensure_fresh_with(|| Box::pin(self.refresh_network()))
+            .await
+    }
+
+    /// [`Client::ensure_fresh`] with its network half given as `refresh`.
+    async fn ensure_fresh_with<F, Fut>(&self, refresh: F) -> Result<()>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<()>>,
+    {
         let due = refresh_due(self.state.lock().await.expires_at, SystemTime::now());
-        if due {
-            self.refresh_all().await
-        } else {
-            Ok(())
+        if !due {
+            return Ok(());
         }
+        self.refresh_once(|st| !refresh_due(st.expires_at, SystemTime::now()), refresh)
+            .await
+    }
+
+    /// The refresh after a request sent with `used` was answered 401: none when the tokens
+    /// changed since (another caller refreshed while it was on its way), so a burst of 401s
+    /// sends one refresh.
+    async fn refresh_after_401(&self, used: &Tokens) -> Result<()> {
+        self.refresh_after_401_with(used, || Box::pin(self.refresh_network()))
+            .await
+    }
+
+    /// [`Client::refresh_after_401`] with its network half given as `refresh`.
+    async fn refresh_after_401_with<F, Fut>(&self, used: &Tokens, refresh: F) -> Result<()>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<()>>,
+    {
+        self.refresh_once(
+            |st| st.tokens.skype != used.skype || st.tokens.spaces != used.spaces,
+            refresh,
+        )
+        .await
     }
 
     /// An access token for `aud`, minted with the refresh token on first use and again shortly
@@ -1277,7 +1332,7 @@ impl Client {
                 rq.done(None);
                 tracing::warn!(req = %rq.label(), "401, refreshing tokens");
                 refreshed = true;
-                self.refresh_all().await?;
+                self.refresh_after_401(&tokens).await?;
                 continue;
             }
             let location = resp
@@ -2129,6 +2184,67 @@ mod tests {
         };
         assert!(c.refresh_all_with(late_refusal).await.is_err());
         assert!(!*c.session_lost().borrow());
+    }
+
+    #[tokio::test]
+    async fn callers_that_find_the_tokens_due_together_send_one_refresh() {
+        // After a wake from sleep every request finds the tokens due at once.
+        let c = Client::restore(stored("RT")).unwrap();
+        let sent = std::sync::atomic::AtomicUsize::new(0);
+        let (client, counter) = (&c, &sent);
+        let refresh = move || async move {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            // The token service takes a moment: the other callers arrive meanwhile.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            client.state.lock().await.expires_at = SystemTime::now() + Duration::from_secs(3600);
+            Ok(())
+        };
+        let answers = tokio::join!(
+            c.ensure_fresh_with(refresh),
+            c.ensure_fresh_with(refresh),
+            c.ensure_fresh_with(refresh),
+            c.ensure_fresh_with(refresh),
+            c.ensure_fresh_with(refresh),
+            c.ensure_fresh_with(refresh),
+        );
+        for answer in [
+            answers.0, answers.1, answers.2, answers.3, answers.4, answers.5,
+        ] {
+            answer.unwrap();
+        }
+        assert_eq!(
+            sent.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "one refresh for every caller"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_401_after_another_caller_refreshed_sends_no_second_refresh() {
+        let c = Client::restore(stored("RT")).unwrap();
+        let sent = std::sync::atomic::AtomicUsize::new(0);
+        let counter = &sent;
+        let refresh = move || async move {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        };
+        let used = Tokens {
+            skype: Some("OLD".into()),
+            ..Tokens::default()
+        };
+        c.state.lock().await.tokens = used.clone();
+        // The request went with the tokens the client still holds: they are refreshed.
+        c.refresh_after_401_with(&used, refresh).await.unwrap();
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        // Another caller's refresh replaced them while this request was on its way.
+        c.state.lock().await.tokens.skype = Some("NEW".into());
+        c.refresh_after_401_with(&used, refresh).await.unwrap();
+        assert_eq!(
+            sent.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the request is sent again with the new tokens, no second refresh"
+        );
     }
 
     #[test]
