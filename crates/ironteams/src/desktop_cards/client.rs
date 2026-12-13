@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -26,6 +27,9 @@ pub const START_TIMEOUT: Duration = Duration::from_secs(5);
 pub const MAX_STARTS: u32 = 3;
 /// How many cards taken away before they were shown are remembered.
 const WITHDRAWN_KEPT: usize = 16;
+/// Lines waiting for the host's stdin. A host that stops reading fills the pipe and then this
+/// queue: it is taken for stuck, killed, and started again by the next card.
+const QUEUED_LINES: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -40,7 +44,9 @@ enum Phase {
 struct Inner {
     phase: Phase,
     starts: u32,
-    stdin: Option<ChildStdin>,
+    /// The lines for the host's stdin, written by a thread of its own ([`feed`]): the callers
+    /// (runtime workers) hold the lock and must never wait on the pipe (issue #287).
+    out: Option<SyncSender<String>>,
     child: Option<Child>,
     handlers: HashMap<u32, Arc<Handler>>,
     /// Cards taken away before the host had them (a call stopped ringing while the host was
@@ -59,7 +65,7 @@ fn client() -> &'static Client {
         inner: Mutex::new(Inner {
             phase: Phase::Stopped,
             starts: 0,
-            stdin: None,
+            out: None,
             child: None,
             handlers: HashMap::new(),
             withdrawn: Vec::new(),
@@ -78,13 +84,44 @@ pub fn next_id() -> u32 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-fn write(g: &mut Inner, msg: &ToHost) -> std::io::Result<()> {
-    let stdin = g
-        .stdin
-        .as_mut()
-        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?;
-    writeln!(stdin, "{}", protocol::line(msg))?;
-    stdin.flush()
+/// Queues `msg` for the host; never waits. False when the host is gone, or stuck: a full queue
+/// means it stopped reading, so it is killed (logged once) and the next card starts it again.
+fn write(g: &mut Inner, msg: &ToHost) -> bool {
+    let Some(out) = &g.out else {
+        return false;
+    };
+    match out.try_send(protocol::line(msg)) {
+        Ok(()) => true,
+        // The writing thread ended: it logged why.
+        Err(TrySendError::Disconnected(_)) => {
+            g.out = None;
+            false
+        }
+        Err(TrySendError::Full(_)) => {
+            tracing::warn!(
+                "desktop cards: the card host stopped reading; it starts again with the next card"
+            );
+            g.out = None;
+            if let Some(child) = g.child.as_mut() {
+                let _ = child.kill();
+            }
+            false
+        }
+    }
+}
+
+/// The host's stdin, on a thread of its own: a host that stops reading blocks this thread, never
+/// a caller of [`write`].
+fn feed(mut stdin: ChildStdin, lines: Receiver<String>) {
+    for line in lines {
+        if writeln!(stdin, "{line}")
+            .and_then(|()| stdin.flush())
+            .is_err()
+        {
+            tracing::warn!("desktop cards: the card host went away");
+            return;
+        }
+    }
 }
 
 fn start(g: &mut Inner) {
@@ -105,7 +142,15 @@ fn start(g: &mut Inner) {
     });
     match spawned {
         Ok(mut child) => {
-            g.stdin = child.stdin.take();
+            g.out = child.stdin.take().and_then(|stdin| {
+                let (tx, rx) = sync_channel(QUEUED_LINES);
+                std::thread::Builder::new()
+                    .name("ironteams-card-writer".into())
+                    .spawn(move || feed(stdin, rx))
+                    .inspect_err(|err| tracing::warn!(%err, "desktop cards: no writing thread"))
+                    .ok()
+                    .map(|_| tx)
+            });
             let stdout = child.stdout.take();
             let stderr = child.stderr.take();
             g.child = Some(child);
@@ -173,7 +218,7 @@ fn read(stdout: ChildStdout) {
         if g.phase != Phase::Failed {
             g.phase = Phase::Stopped;
         }
-        g.stdin = None;
+        g.out = None;
         g.handlers.clear();
         g.child.take()
     };
@@ -223,10 +268,8 @@ pub fn show(card: Card, on_action: Handler) -> bool {
         return false;
     }
     g.handlers.insert(id, Arc::new(on_action));
-    if let Err(err) = write(&mut g, &ToHost::Show(card)) {
-        tracing::warn!(%err, "desktop cards: the card host went away");
+    if !write(&mut g, &ToHost::Show(card)) {
         g.handlers.remove(&id);
-        g.stdin = None;
         return false;
     }
     true
@@ -238,7 +281,7 @@ pub fn dismiss(id: u32) {
     let mut g = lock(c);
     if g.handlers.remove(&id).is_some() {
         if g.phase == Phase::Ready {
-            let _ = write(&mut g, &ToHost::Dismiss { id });
+            write(&mut g, &ToHost::Dismiss { id });
         }
     } else {
         // Not shown (yet): `show` must not put it up later.
@@ -262,10 +305,7 @@ pub fn mention_items(id: u32, items: Vec<MentionItem>) {
         if g.phase != Phase::Ready || !g.handlers.contains_key(&id) {
             return;
         }
-        if let Err(err) = write(&mut g, &ToHost::MentionItems { id, items }) {
-            tracing::warn!(%err, "desktop cards: the card host went away");
-            g.stdin = None;
-        }
+        write(&mut g, &ToHost::MentionItems { id, items });
     }
 }
 
@@ -287,4 +327,55 @@ pub(crate) fn test_sent_items(id: u32) -> Vec<Vec<MentionItem>> {
         .filter(|(i, _)| *i == id)
         .map(|(_, items)| items.clone())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inner(out: Option<SyncSender<String>>) -> Inner {
+        Inner {
+            phase: Phase::Ready,
+            starts: 1,
+            out,
+            child: None,
+            handlers: HashMap::new(),
+            withdrawn: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_host_that_stops_reading_never_holds_the_caller() {
+        // Issue #287: the lines were written to the pipe under the client lock, on runtime
+        // workers; a host that stopped reading held them there.
+        let (tx, unread) = sync_channel(QUEUED_LINES);
+        let mut g = inner(Some(tx));
+        let started = std::time::Instant::now();
+        for id in 0..QUEUED_LINES as u32 {
+            assert!(
+                write(&mut g, &ToHost::Dismiss { id }),
+                "line {id} is queued"
+            );
+        }
+        assert!(
+            !write(&mut g, &ToHost::Dismiss { id: 99 }),
+            "a full queue is a stuck host"
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "the caller waited"
+        );
+        assert!(g.out.is_none(), "the next card starts the host again");
+        assert!(!write(&mut g, &ToHost::Dismiss { id: 100 }));
+        assert_eq!(unread.try_iter().count(), QUEUED_LINES);
+    }
+
+    #[test]
+    fn a_host_gone_is_forgotten_at_the_next_line() {
+        let (tx, rx) = sync_channel(QUEUED_LINES);
+        drop(rx);
+        let mut g = inner(Some(tx));
+        assert!(!write(&mut g, &ToHost::Dismiss { id: 1 }));
+        assert!(g.out.is_none());
+    }
 }
