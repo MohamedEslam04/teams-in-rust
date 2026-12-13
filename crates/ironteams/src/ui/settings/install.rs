@@ -93,7 +93,7 @@ pub fn install(
         checking: false,
         update_auto_done: false,
         update_url: None,
-        updater: updater::Core::new(Instant::now()),
+        updater: updater::Core::new(std::time::SystemTime::now()),
         _update_timer: None,
         update_dl_since: None,
         update_failed_shown: false,

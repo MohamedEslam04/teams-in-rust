@@ -14,6 +14,9 @@ pub const LIMIT: u32 = 3;
 /// How long a run must last before its start counts as clean.
 pub const HEALTHY_AFTER: Duration = Duration::from_secs(60);
 const FILE_NAME: &str = "launch.json";
+/// The version a rollback went back from. Its own file, so an older version that rewrites
+/// `launch.json` (and drops the fields it does not know) cannot lose it.
+const SKIP_FILE: &str = "skip-version";
 
 /// What the marker file keeps.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +102,28 @@ fn save(data_dir: &Path, g: &Guard) {
     }
 }
 
+/// The version the user went back from: updates to it or anything older are ignored, or the
+/// next check would bring the broken version straight back.
+pub fn skip_in(data_dir: &Path) -> Option<String> {
+    let v = std::fs::read_to_string(data_dir.join(SKIP_FILE)).ok()?;
+    let v = v.trim();
+    (!v.is_empty()).then(|| v.to_string())
+}
+
+/// Remembers that the user went back from `version`.
+pub fn set_skip_in(data_dir: &Path, version: &str) {
+    let r = std::fs::create_dir_all(data_dir)
+        .and_then(|()| std::fs::write(data_dir.join(SKIP_FILE), version));
+    if let Err(e) = r {
+        tracing::warn!(error = %e, "could not remember the version that was gone back from");
+    }
+}
+
+/// A version newer than the skipped one is out: nothing is skipped any more.
+pub fn clear_skip_in(data_dir: &Path) {
+    let _ = std::fs::remove_file(data_dir.join(SKIP_FILE));
+}
+
 /// Records the start of `version` and returns what it means for this run.
 pub fn start_in(data_dir: &Path, version: &str) -> Verdict {
     let g = load(data_dir).launch(version);
@@ -115,6 +140,12 @@ pub fn start_in(data_dir: &Path, version: &str) -> Verdict {
         );
     }
     v
+}
+
+/// Whether a start of `version` now would be a crash loop (updates paused), without writing the
+/// marker: the start has not begun yet (`apply_at_start`).
+pub fn would_pause_in(data_dir: &Path, version: &str) -> bool {
+    load(data_dir).launch(version).crash_loop()
 }
 
 /// Clears the marker: this run is healthy.
@@ -192,6 +223,59 @@ mod tests {
         // A broken file is a first start, never a crash loop.
         std::fs::write(dir.join(FILE_NAME), b"{{").unwrap();
         assert!(!start_in(&dir, "1.1.0").paused);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_start_that_has_not_begun_can_be_judged_without_marking_it() {
+        let dir = tempfile_dir("guard-would");
+        for _ in 0..2 {
+            start_in(&dir, "1.0.0");
+        }
+        assert!(
+            !would_pause_in(&dir, "1.0.0"),
+            "the third start is the second unclean one"
+        );
+        start_in(&dir, "1.0.0");
+        assert!(
+            would_pause_in(&dir, "1.0.0"),
+            "the fourth would be the third"
+        );
+        assert!(would_pause_in(&dir, "1.0.0"), "asking changes nothing");
+        assert!(!would_pause_in(&dir, "1.1.0"), "a new version starts clean");
+        healthy_in(&dir);
+        assert!(!would_pause_in(&dir, "1.0.0"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_version_gone_back_from_is_remembered_until_cleared() {
+        let dir = tempfile_dir("guard-skip");
+        assert_eq!(skip_in(&dir), None);
+        set_skip_in(&dir, "1.1.0");
+        assert_eq!(skip_in(&dir).as_deref(), Some("1.1.0"));
+        // Runs of other versions rewrite launch.json; the skip is its own file.
+        start_in(&dir, "1.0.0");
+        healthy_in(&dir);
+        assert_eq!(skip_in(&dir).as_deref(), Some("1.1.0"));
+        clear_skip_in(&dir);
+        assert_eq!(skip_in(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn quick_quits_that_mark_the_run_healthy_never_pause_updates() {
+        let dir = tempfile_dir("guard-quick-quit");
+        // Without the mark at a clean exit the third quick quit paused updates for the next run.
+        for _ in 0..3 {
+            start_in(&dir, "1.0.0");
+        }
+        assert!(start_in(&dir, "1.0.0").paused, "markers never cleared");
+        healthy_in(&dir);
+        for _ in 0..5 {
+            assert!(!start_in(&dir, "1.0.0").paused);
+            healthy_in(&dir);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

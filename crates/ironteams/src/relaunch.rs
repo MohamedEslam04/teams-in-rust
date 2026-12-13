@@ -65,6 +65,11 @@ pub fn request(r: Relaunch) {
     *RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
 }
 
+/// Whether a request is pending (it stays pending).
+pub fn requested() -> bool {
+    RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+}
+
 /// The pending request, if any; it is cleared.
 pub fn take() -> Option<Relaunch> {
     RELAUNCH.lock().unwrap_or_else(|e| e.into_inner()).take()
@@ -741,9 +746,16 @@ mod tests {
     fn a_request_is_taken_once() {
         // The only test that uses the process-wide slot.
         assert_eq!(take(), None);
+        assert!(!requested());
         request(req(false, Some("b")));
+        assert!(
+            requested(),
+            "asking does not take it (a quit applies no update then)"
+        );
+        assert!(requested());
         assert_eq!(take(), Some(req(false, Some("b"))));
         assert_eq!(take(), None);
+        assert!(!requested());
     }
 
     fn temp_dir(tag: &str) -> PathBuf {

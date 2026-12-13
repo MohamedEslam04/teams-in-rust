@@ -3848,6 +3848,28 @@ fn an_automatic_check_that_fails_stays_silent() {
 }
 
 #[test]
+fn automatic_checks_that_keep_failing_say_so_in_settings() {
+    let src = Arc::new(FakeSource::default());
+    let ui = self_updating(Home::new("update-check-failed-repeated"), &src);
+    let app = &ui.app;
+    let fail = || {
+        crate::ui::settings::report_update_event(
+            app,
+            crate::updater::Event::Checked(Err("403".into())),
+        )
+    };
+    for _ in 1..crate::updater::FAILING_AFTER {
+        fail();
+        assert!(!store(app).get_update_check_failed(), "still silent");
+    }
+    fail();
+    assert!(store(app).get_update_check_failed());
+    assert_eq!(update_chips(app), 0, "Settings only, not the top bar");
+    crate::ui::settings::report_update_event(app, crate::updater::Event::Checked(Ok(None)));
+    assert!(!store(app).get_update_check_failed(), "an answer ends it");
+}
+
+#[test]
 fn a_failed_apply_shows_update_failed() {
     let src = Arc::new(FakeSource::with_latest("999.1.0"));
     *src.fail_apply.lock().unwrap() = true;
@@ -4060,6 +4082,64 @@ fn a_crash_loop_pauses_updates_and_offers_the_previous_version() {
         ["find 0.0.9", "download 0.0.9", "apply 0.0.9 restart=true"]
     );
     assert_eq!(*ui.log.borrow(), ["quit"]);
+}
+
+#[test]
+fn going_back_remembers_the_version_so_the_next_check_does_not_undo_it() {
+    use crate::updater::guard;
+    let current = env!("CARGO_PKG_VERSION");
+    // The broken version is still the newest on the feed.
+    let src = Arc::new(FakeSource::with_latest(current));
+    src.versions.lock().unwrap().push("0.0.9".into());
+    let home = Home::new("update-go-back-remembered");
+    let data_dir = home.paths().data_dir;
+    assert_eq!(guard::skip_in(&data_dir), None);
+    let ui = after_a_crash_loop(home, &src);
+    ui.app.invoke_banner_action_clicked();
+    assert_eq!(
+        src.calls(),
+        ["find 0.0.9", "download 0.0.9", "apply 0.0.9 restart=true"]
+    );
+    assert_eq!(guard::skip_in(&data_dir).as_deref(), Some(current));
+    drop(ui);
+
+    // The rolled-back copy starts: the feed still offers the version it went back from.
+    let src = Arc::new(FakeSource::with_latest(current));
+    let home = Home::new("update-go-back-remembered-2");
+    guard::set_skip_in(&home.paths().data_dir, current);
+    let ui = self_updating(home, &src);
+    let app = &ui.app;
+    open_page(app, "about");
+    press(app, "Check now");
+    assert_eq!(src.calls(), ["check beta=false"], "nothing is downloaded");
+    assert_eq!(store(app).get_update_status().as_str(), "Up to date");
+    assert!(ui.log.borrow().is_empty(), "no restart either");
+}
+
+#[test]
+fn a_release_newer_than_the_one_gone_back_from_is_taken_and_clears_the_memory() {
+    use crate::updater::guard;
+    let src = Arc::new(FakeSource::with_latest("999.1.0"));
+    let home = Home::new("update-go-back-cleared");
+    let data_dir = home.paths().data_dir;
+    guard::set_skip_in(&data_dir, "0.0.9");
+    let ui = self_updating(home, &src);
+    let app = &ui.app;
+    open_page(app, "about");
+    press(app, "Check now");
+    assert_eq!(src.calls(), ["check beta=false", "download 999.1.0"]);
+    assert_eq!(guard::skip_in(&data_dir), None);
+}
+
+#[test]
+fn a_downloaded_package_of_the_version_gone_back_from_is_not_offered() {
+    use crate::updater::guard;
+    let src = Arc::new(FakeSource::default());
+    *src.pending.lock().unwrap() = Some("0.0.9".into());
+    let home = Home::new("update-go-back-pending");
+    guard::set_skip_in(&home.paths().data_dir, "0.0.9");
+    let ui = self_updating(home, &src);
+    assert!(!store(&ui.app).get_update_ready(), "it was gone back from");
 }
 
 #[test]

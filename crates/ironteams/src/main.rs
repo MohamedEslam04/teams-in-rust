@@ -720,10 +720,13 @@ fn main() -> anyhow::Result<()> {
     start_timing::init();
     // Before any thread exists: two malloc arenas instead of one per thread (`malloc_arenas`).
     malloc_arenas::limit();
-    // Then Velopack's install, update and uninstall hooks run (and exit) here. A
-    // downloaded update is never applied at the start; only on "Restart to update" or on quit.
+    // Then Velopack's install, update and uninstall hooks run (and exit) here. An update an
+    // earlier run downloaded is applied at a plain start (it restarts the app on the new
+    // version) unless `updater::apply_at_start` says no; otherwise on "Restart to update" or quit.
     velopack::VelopackApp::build()
-        .set_auto_apply_on_startup(false)
+        .set_auto_apply_on_startup(updater::apply_at_start(
+            &std::env::args().skip(1).collect::<Vec<_>>(),
+        ))
         .run();
     // reqwest is built without a TLS provider of its own (one provider, ring, for the whole
     // app), so it is installed before anything can build an HTTP client.
@@ -1424,8 +1427,12 @@ fn main() -> anyhow::Result<()> {
     // Tray, close-to-tray and the event loop (stays up with the window hidden).
     tray_wiring::run(&window, hidden)?;
     window_state::finish(&window);
-    // A downloaded update is installed once this process has exited.
-    ui::settings::apply_update_on_quit();
+    // A downloaded update is installed once this process has exited. Not when IronTeams starts
+    // again right away (an account switch, a restart): the new process applies it at its start
+    // (`updater::apply_at_start`), and an updater waiting here would meet it.
+    if !relaunch::requested() {
+        ui::settings::apply_update_on_quit();
+    }
     // The engine ends a live call (the service keeps a call that was only dropped for its keepAlive,
     // 45 minutes), writes a draft typed just before closing and takes this device out of
     // presence. Waiting is bounded: a request that hangs does not hold the exit.
@@ -1449,6 +1456,14 @@ fn main() -> anyhow::Result<()> {
     appearance::deferred::flush_files();
     // Just before the clean exit line: a crash report of this run is not fatal.
     backend::reports::crash::clean_exit();
+    // Quitting on purpose is not a crash, however soon after the start (the crash-loop guard
+    // counts a marker still set 60 s in as an unclean run; three quick quits paused updates).
+    // (A window of its own never counted its start, `session::window_account`.)
+    if let Some(dir) = relaunch_dir.as_deref()
+        && session::window_account().is_none()
+    {
+        updater::guard::healthy_in(dir);
+    }
     logging::log_exit();
     // Last: the next process may take the data now. When Settings asked for a relaunch (an
     // account switch, a restart) this also starts it, with the guard marked healthy first.
