@@ -11,7 +11,9 @@ use teams_proto::Error;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Shown {
     /// Which plain sentence the screen says (translated in `ui/pages/login.slint`): `personal`,
-    /// `blocked-device`, `blocked-browser`, `no-browser`, `closed`, or `""` for any other failure.
+    /// `blocked-device`, `blocked-browser`, `no-browser`, `closed`, `keyring` (the saved sign-in
+    /// cannot be read: the system's password store is locked, missing or not running), or `""`
+    /// for any other failure.
     pub kind: &'static str,
     /// The technical text, shown only under "Show details".
     pub message: String,
@@ -105,7 +107,13 @@ pub fn describe(err: &anyhow::Error) -> Shown {
             "closed",
             "The sign-in window was closed before signing in finished.",
         ),
-        _ => plain("", &format!("Sign-in failed: {err}")),
+        _ => match cause.downcast_ref::<session::Error>() {
+            Some(session::Error::Keyring(e)) => plain(
+                "keyring",
+                &format!("The saved sign-in could not be read from the system keyring: {e}"),
+            ),
+            _ => plain("", &format!("Sign-in failed: {err}")),
+        },
     }
 }
 
@@ -210,6 +218,23 @@ mod tests {
             "auth: invalid_grant: AADSTS50020: User account 'x' from identity provider 'live.com' does not exist in tenant"
         );
         assert!(describe(&guest).personal_account);
+    }
+
+    #[test]
+    fn a_keyring_failure_is_plain_and_not_a_generic_sign_in_failure() {
+        let keyring: anyhow::Error = session::Error::keyring_unavailable().into();
+        for e in [
+            by(Method::Browser, session::Error::keyring_unavailable()),
+            keyring,
+        ] {
+            let s = describe(&e);
+            assert_eq!(s.kind, "keyring", "{}", s.message);
+            assert!(s.message.starts_with("The saved sign-in could not be read"));
+            assert!(s.report.is_empty() && !s.browser_first && !s.personal_account);
+        }
+        // Other session errors stay generic.
+        let other: anyhow::Error = session::Error::NoHome.into();
+        assert_eq!(describe(&other).kind, "");
     }
 
     #[test]

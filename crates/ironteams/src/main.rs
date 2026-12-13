@@ -408,7 +408,11 @@ async fn sign_in(ui: &UiHandle) -> anyhow::Result<SignedIn> {
         }
         None => sign_in_fresh_or_personal(ui, &cfg).await?,
     };
-    session::persist(&cfg, &client).await?;
+    // A keyring that cannot be written does not undo a sign-in that worked: the app runs this
+    // session and asks again at the next start.
+    if let Err(err) = session::persist(&cfg, &client).await {
+        tracing::warn!(%err, "the sign-in could not be saved, continuing without saving it");
+    }
     let me = match cfg.self_mri.clone() {
         Some(m) => m,
         None => client.self_mri().await?,

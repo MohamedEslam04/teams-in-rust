@@ -111,7 +111,8 @@ export component LoginView inherits Rectangle {
     // The technical text of the failure. It is never the headline: it shows under "Show details".
     in property <string> error;
     // What kind of failure it is, which picks the plain sentence the error screen says:
-    // personal | blocked-device | blocked-browser | no-browser | closed, or "" for any other.
+    // personal | blocked-device | blocked-browser | no-browser | closed | keyring, or "" for any
+    // other.
     in property <string> error-kind;
     // Details of a sign-in blocked by policy, copied by its button; empty hides the button.
     in property <string> report;
@@ -445,6 +446,7 @@ export component LoginView inherits Rectangle {
                             : root.kind == "blocked-browser" ? @tr("Your organization blocks this sign-in")
                             : root.kind == "no-browser" ? @tr("No browser to sign in with")
                             : root.kind == "closed" ? @tr("The sign-in window was closed")
+                            : root.kind == "keyring" ? @tr("We couldn't open your saved sign-in")
                             : @tr("We couldn't sign you in");
                         color: Theme.fg;
                         font-size: 20px * Theme.font-scale;
@@ -459,6 +461,7 @@ export component LoginView inherits Rectangle {
                             : root.kind == "blocked-browser" ? @tr("A security policy of your organization refuses it. Ask your IT administrator and give them the details.")
                             : root.kind == "no-browser" ? @tr("Signing in with the browser needs Chrome, Edge or another Chromium browser. Install one, then try again.")
                             : root.kind == "closed" ? @tr("Signing in did not finish. Try again when you are ready.")
+                            : root.kind == "keyring" ? @tr("IronTeams could not open the place where your computer keeps saved passwords, so it cannot read your saved sign-in. Unlock it or start it, then try again. You can also sign in again with the browser.")
                             : @tr("Check your internet connection and try again. If it keeps failing, sign in with the browser.");
                         color: Theme.fg-muted;
                         font-size: 14px * Theme.font-scale;

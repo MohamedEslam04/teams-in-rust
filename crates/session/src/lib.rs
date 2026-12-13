@@ -87,6 +87,16 @@ pub enum Error {
     Account(String),
 }
 
+impl Error {
+    /// What a system keyring that cannot be reached gives (no Secret Service running, a locked or
+    /// refused store): for tests of what the app shows when that happens.
+    pub fn keyring_unavailable() -> Error {
+        Error::Keyring(keyring::Error::NoStorageAccess(
+            "the keyring is not available".into(),
+        ))
+    }
+}
+
 /// Result alias.
 pub type Result<T> = std::result::Result<T, Error>;
 
