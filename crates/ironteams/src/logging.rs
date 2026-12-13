@@ -9,6 +9,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -50,6 +51,12 @@ fn pick_directives(env: Option<&str>) -> (String, bool) {
 /// An append-only log file that moves to `<name>.1.gz` (gzipped; the older ones one up) when the
 /// next line would take it over `max` bytes; at most `keep` files exist. A failing disk never
 /// reaches the caller: a log must not break the app.
+///
+/// Every thread writes through one lock, the UI thread too, so the lock never covers the slow
+/// part of a rotation once [`RotatingFile::pack_on_thread`] is on (the app's log): the full file
+/// is only renamed (`<name>.rotated-<n>`) and the next line goes to a fresh one, while a thread
+/// of its own gzips and fsyncs it and moves the older files up (issue #287). A run that ends
+/// before that packs what it left on the next open.
 struct RotatingFile {
     dir: PathBuf,
     name: String,
@@ -57,6 +64,88 @@ struct RotatingFile {
     keep: usize,
     file: Option<File>,
     size: u64,
+    /// The packing thread's queue; `None`: rotations pack here (tests, or no thread).
+    packer: Option<Sender<Pack>>,
+    /// Pack on a thread of its own (started on the first rotation).
+    on_thread: bool,
+    /// The number of the next renamed file.
+    rotated: u64,
+}
+
+/// What the packing thread does, in order.
+enum Pack {
+    /// Gzip this renamed log into `<name>.1.gz`, the older files one up.
+    File(PathBuf),
+    /// Everything before was packed (tests).
+    #[cfg(test)]
+    Done(Sender<()>),
+    /// Waits until the sender is dropped or sends (tests: a slow disk).
+    #[cfg(test)]
+    Hold(std::sync::mpsc::Receiver<()>),
+}
+
+/// Where the files of a log are and how many are kept: what packing needs, on any thread.
+#[derive(Clone)]
+struct Files {
+    dir: PathBuf,
+    name: String,
+    keep: usize,
+}
+
+impl Files {
+    /// `<name>.<n>.gz`, the `n`th older file.
+    fn numbered(&self, n: usize) -> PathBuf {
+        self.dir.join(format!("{}.{n}.gz", self.name))
+    }
+
+    /// The renamed full log `staged` becomes `<name>.1.gz`: the oldest is deleted and the others
+    /// move one up first. A file that cannot be compressed is dropped rather than kept plain.
+    fn pack(&self, staged: &Path) {
+        if self.keep > 1 {
+            let _ = fs::remove_file(self.numbered(self.keep - 1));
+            for n in (1..self.keep - 1).rev() {
+                let _ = fs::rename(self.numbered(n), self.numbered(n + 1));
+            }
+            // A few tenths of a second for 10 MiB of text (more on a busy disk), once per
+            // 10 MiB.
+            let _ = gzip_file(staged, &self.numbered(1));
+        }
+        let _ = fs::remove_file(staged);
+    }
+
+    /// The renamed logs a run left unpacked, oldest first.
+    fn leftovers(&self) -> Vec<PathBuf> {
+        let prefix = format!("{}.rotated-", self.name);
+        let mut found: Vec<(u64, PathBuf)> = fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let n = name.strip_prefix(&prefix)?.parse().ok()?;
+                Some((n, e.path()))
+            })
+            .collect();
+        found.sort();
+        found.into_iter().map(|(_, p)| p).collect()
+    }
+}
+
+/// The packing thread: packs the renamed logs in the order they were rotated.
+fn pack_thread(files: Files, jobs: std::sync::mpsc::Receiver<Pack>) {
+    for job in jobs {
+        match job {
+            Pack::File(staged) => files.pack(&staged),
+            #[cfg(test)]
+            Pack::Done(done) => {
+                let _ = done.send(());
+            }
+            #[cfg(test)]
+            Pack::Hold(release) => {
+                let _ = release.recv();
+            }
+        }
+    }
 }
 
 impl RotatingFile {
@@ -70,15 +159,36 @@ impl RotatingFile {
             keep: keep.max(1),
             file: None,
             size: 0,
+            packer: None,
+            on_thread: false,
+            rotated: 0,
         };
         log.compress_legacy();
+        let files = log.files();
+        for staged in files.leftovers() {
+            files.pack(&staged);
+        }
         log.reopen()?;
         Ok(log)
     }
 
+    /// Rotations pack on a thread of their own from now on (the app's log).
+    fn pack_on_thread(mut self) -> RotatingFile {
+        self.on_thread = true;
+        self
+    }
+
+    fn files(&self) -> Files {
+        Files {
+            dir: self.dir.clone(),
+            name: self.name.clone(),
+            keep: self.keep,
+        }
+    }
+
     /// `<name>.<n>.gz`, the `n`th older file.
     fn numbered(&self, n: usize) -> PathBuf {
-        self.dir.join(format!("{}.{n}.gz", self.name))
+        self.files().numbered(n)
     }
 
     /// Versions up to 0.2.1 kept the older files plain (`<name>.1` ...): they are gzipped in
@@ -106,22 +216,63 @@ impl RotatingFile {
         Ok(())
     }
 
+    /// Under the writers' lock: only a rename (and a reopen) here; the packing is queued.
     fn rotate(&mut self) {
         self.file = None;
         let current = self.dir.join(&self.name);
         if self.keep == 1 {
             let _ = fs::remove_file(&current);
-        } else {
-            let _ = fs::remove_file(self.numbered(self.keep - 1));
-            for n in (1..self.keep - 1).rev() {
-                let _ = fs::rename(self.numbered(n), self.numbered(n + 1));
-            }
-            // A few tenths of a second for 10 MiB of text, once per 10 MiB; a file that cannot
-            // be compressed is dropped rather than kept plain beside the others.
-            let _ = gzip_file(&current, &self.numbered(1));
+            let _ = self.reopen();
+            return;
+        }
+        let staged = self
+            .dir
+            .join(format!("{}.rotated-{}", self.name, self.rotated));
+        self.rotated += 1;
+        if fs::rename(&current, &staged).is_err() {
+            // Nothing to pack; the log stays bounded.
             let _ = fs::remove_file(&current);
+            let _ = self.reopen();
+            return;
         }
         let _ = self.reopen();
+        let unsent = match self.packer() {
+            Some(tx) => tx.send(Pack::File(staged)).err().map(|e| e.0),
+            None => Some(Pack::File(staged)),
+        };
+        // No thread, or it is gone: pack here rather than leave the file plain.
+        if let Some(Pack::File(staged)) = unsent {
+            self.packer = None;
+            self.files().pack(&staged);
+        }
+    }
+
+    /// The packing thread's queue, started on first use; `None` when rotations pack here.
+    fn packer(&mut self) -> Option<&Sender<Pack>> {
+        if self.on_thread && self.packer.is_none() {
+            let (tx, rx) = channel();
+            let files = self.files();
+            let spawned = std::thread::Builder::new()
+                .name("ironteams-log-pack".into())
+                .spawn(move || pack_thread(files, rx));
+            match spawned {
+                Ok(_) => self.packer = Some(tx),
+                // Packed here from now on.
+                Err(_) => self.on_thread = false,
+            }
+        }
+        self.packer.as_ref()
+    }
+
+    /// Waits until every rotation so far is packed (tests).
+    #[cfg(test)]
+    fn settle(&self) {
+        if let Some(tx) = &self.packer {
+            let (done, wait) = channel();
+            if tx.send(Pack::Done(done)).is_ok() {
+                let _ = wait.recv();
+            }
+        }
     }
 }
 
@@ -188,7 +339,7 @@ pub fn init(logs_dir: Option<&Path>) {
     let (directives, explicit) = pick_directives(compat::var("IRONTEAMS_LOG").ok().as_deref());
     let file = logs_dir
         .and_then(|dir| RotatingFile::open(dir, FILE_NAME, MAX_BYTES, KEEP).ok())
-        .map(|f| SharedLog(Arc::new(Mutex::new(f))));
+        .map(|f| SharedLog(Arc::new(Mutex::new(f.pack_on_thread()))));
     let console = explicit || file.is_none();
     let to_file = file.map(|log| {
         tracing_subscriber::fmt::layer()
@@ -421,6 +572,78 @@ mod tests {
         assert_eq!(lines(dir.path(), "a.log"), "eeee\n");
         assert_eq!(unzipped(dir.path(), "a.log.1.gz"), "dddd\n");
         assert_eq!(unzipped(dir.path(), "a.log.2.gz"), "cccc\n");
+    }
+
+    #[test]
+    fn packing_on_a_thread_keeps_the_same_files_in_the_same_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = RotatingFile::open(dir.path(), "a.log", 5, KEEP)
+            .unwrap()
+            .pack_on_thread();
+        for i in 0..14 {
+            log.write_all(format!("{i:03}\n\n").as_bytes()).unwrap();
+        }
+        log.settle();
+        let mut want = vec!["a.log".to_owned()];
+        want.extend((1..KEEP).map(|n| format!("a.log.{n}.gz")));
+        want.sort();
+        assert_eq!(files(dir.path()), want);
+        assert_eq!(lines(dir.path(), "a.log"), "013\n\n");
+        assert_eq!(unzipped(dir.path(), "a.log.1.gz"), "012\n\n");
+        assert_eq!(unzipped(dir.path(), "a.log.9.gz"), "004\n\n");
+    }
+
+    #[test]
+    fn a_rotation_never_holds_the_writers_while_it_compresses() {
+        // Issue #287: every thread, the UI thread too, writes through the log's lock, and the
+        // rotation gzipped and fsynced 10 MiB under it.
+        let dir = tempfile::tempdir().unwrap();
+        let log = SharedLog(Arc::new(Mutex::new(
+            RotatingFile::open(dir.path(), "a.log", 10, 3)
+                .unwrap()
+                .pack_on_thread(),
+        )));
+        let mut w = log.clone();
+        w.write_all(b"12345678\n").unwrap();
+        // The packing thread is busy (a slow disk) until `release` goes.
+        let (release, held) = channel();
+        {
+            let mut g = log.0.lock().unwrap();
+            let tx = g.packer().unwrap().clone();
+            tx.send(Pack::Hold(held)).unwrap();
+        }
+        let started = Instant::now();
+        w.write_all(b"abcd\n").unwrap();
+        w.write_all(b"ef\n").unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "the writer waited for the packing"
+        );
+        assert_eq!(lines(dir.path(), "a.log"), "abcd\nef\n");
+        assert_eq!(
+            files(dir.path()),
+            ["a.log", "a.log.rotated-0"],
+            "not packed yet"
+        );
+        drop(release);
+        log.0.lock().unwrap().settle();
+        assert_eq!(files(dir.path()), ["a.log", "a.log.1.gz"]);
+        assert_eq!(unzipped(dir.path(), "a.log.1.gz"), "12345678\n");
+    }
+
+    #[test]
+    fn a_log_left_unpacked_is_packed_on_the_next_open() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.log.1.gz"), b"").unwrap();
+        fs::write(dir.path().join("a.log.rotated-1"), "newer\n").unwrap();
+        fs::write(dir.path().join("a.log.rotated-0"), "older\n").unwrap();
+        RotatingFile::open(dir.path(), "a.log", 1000, 5).unwrap();
+        assert_eq!(
+            files(dir.path()),
+            ["a.log", "a.log.1.gz", "a.log.2.gz", "a.log.3.gz"]
+        );
+        assert_eq!(unzipped(dir.path(), "a.log.1.gz"), "newer\n");
+        assert_eq!(unzipped(dir.path(), "a.log.2.gz"), "older\n");
     }
 
     #[test]
