@@ -537,7 +537,7 @@ impl Engine {
                 && let Some(cmid) = &m.client_message_id
             {
                 // History shows a message we sent: it no longer waits in the outbox.
-                let _ = st.remove(cmid);
+                let _ = super::outbox::forget_outbox_item(&st, cmid);
                 self.view.lock().unwrap().pending.retain(|(c, _)| c != cmid);
             }
         }

@@ -5,11 +5,12 @@ use super::Engine;
 use super::attach::INLINE_WIDTH;
 use crate::support::inline_images;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 use store::{MessageRow, OutboxItem, OutboxKind, OutboxState};
 use teams_proto::time::now_ms;
 
@@ -214,6 +215,52 @@ pub(super) fn remove_payload(item: &OutboxItem) {
     }
 }
 
+/// Takes an item out of the outbox for good (its echo was found, or the user deleted it): its
+/// row and the folder its file was copied to. Every removal goes through here, so no copy is
+/// left behind.
+pub(super) fn forget_outbox_item(st: &store::Store, client_message_id: &str) -> store::Result<()> {
+    if let Some(item) = st.outbox_item(client_message_id)? {
+        remove_payload(&item);
+    }
+    st.remove(client_message_id)
+}
+
+/// Folders in `outbox/` changed more recently than this are left alone by the sweep: a message
+/// being queued writes its file before its row.
+const SWEEP_MIN_AGE: Duration = Duration::from_secs(3600);
+
+/// Deletes the folders in `outbox_dir` that hold no outbox row's file (`kept`: every row's
+/// payload path) and were last changed at least `SWEEP_MIN_AGE` before `now`: copies left behind
+/// when a message left the outbox without its file (a deleted chat, an echo that came live, an
+/// older version). Folders are matched by name (the client message id), so a path written
+/// differently cannot cost a waiting message its file. Returns how many were deleted.
+pub(super) fn sweep_payloads(outbox_dir: &Path, kept: &[String], now: SystemTime) -> usize {
+    let keep: HashSet<&std::ffi::OsStr> = kept
+        .iter()
+        .filter_map(|p| owned_payload_dir(p)?.file_name())
+        .collect();
+    let mut removed = 0;
+    for entry in std::fs::read_dir(outbox_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let path = entry.path();
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age >= SWEEP_MIN_AGE));
+        if path.is_dir()
+            && old
+            && !keep.contains(entry.file_name().as_os_str())
+            && std::fs::remove_dir_all(&path).is_ok()
+        {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 /// The size an image is shown at inline: its own, or scaled down to `INLINE_WIDTH`. An image that
 /// cannot be decoded gets a default.
 fn inline_size(data: &[u8]) -> (u32, u32) {
@@ -361,6 +408,7 @@ impl Engine {
     /// died, or the answer was lost) must not be sent again when its echo is already there.
     pub(super) async fn flush_outbox(self: &Arc<Self>, reconcile: bool) {
         let _run = self.flush_lock.lock().await;
+        self.sweep_payloads_once();
         if !self.connected.load(Ordering::Relaxed) {
             return;
         }
@@ -394,6 +442,37 @@ impl Engine {
         .await;
         if done.iter().any(|(_, o)| *o == Outcome::Offline) {
             self.retry_later();
+        }
+    }
+
+    /// The first flush of a run deletes the copied files no outbox row points at
+    /// ([`sweep_payloads`]); once per account folder per process, never in tests (the folder is
+    /// the real one there).
+    fn sweep_payloads_once(&self) {
+        static SWEPT: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+        if cfg!(test) {
+            return;
+        }
+        let Some(dir) = super::cache::current_account_dir().map(|d| d.join("outbox")) else {
+            return;
+        };
+        {
+            let mut swept = SWEPT.lock().unwrap_or_else(|e| e.into_inner());
+            if swept.contains(&dir) {
+                return;
+            }
+            swept.push(dir.clone());
+        }
+        let kept = match self.store.lock().unwrap().outbox_payload_paths() {
+            Ok(k) => k,
+            Err(err) => {
+                tracing::warn!(%err, "outbox: reading the payload paths failed, nothing swept");
+                return;
+            }
+        };
+        let removed = sweep_payloads(&dir, &kept, SystemTime::now());
+        if removed > 0 {
+            tracing::info!(removed, "outbox: deleted copied files no message waits for");
         }
     }
 
@@ -698,18 +777,11 @@ impl Engine {
         Ok(())
     }
 
-    /// Failed row "Delete": forget the message (and its copied file).
+    /// Failed row "Delete": forget the message (and its copied file), whichever chat or box the
+    /// row is in.
     pub(super) fn discard_send(&self, row_id: &str) -> anyhow::Result<()> {
         let cmid = row_id.strip_prefix(PENDING_PREFIX).unwrap_or(row_id);
-        let target = self.current_target().unwrap_or_default();
-        let st = self.store.lock().unwrap();
-        for item in st.outbox_for(&target)? {
-            if item.client_message_id == cmid {
-                remove_payload(&item);
-            }
-        }
-        st.remove(cmid)?;
-        drop(st);
+        forget_outbox_item(&self.store.lock().unwrap(), cmid)?;
         self.mark(|d| d.messages = true);
         Ok(())
     }
@@ -1182,6 +1254,69 @@ mod tests {
         for it in &q {
             remove_payload(it);
         }
+    }
+
+    /// A copied file in `<dir>/outbox/<id>/`, as `queue_attachment` writes it.
+    fn payload(dir: &Path, id: &str, name: &str) -> PathBuf {
+        let item_dir = dir.join("outbox").join(id);
+        std::fs::create_dir_all(&item_dir).unwrap();
+        let path = item_dir.join(name);
+        std::fs::write(&path, b"data").unwrap();
+        path
+    }
+
+    #[test]
+    fn forgetting_an_item_deletes_its_row_and_its_copied_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = payload(dir.path(), "41", "report.pdf");
+        let mut it = item("41", OutboxKind::File);
+        it.payload_path = Some(path.to_string_lossy().into_owned());
+        let st = store::Store::open_in_memory().unwrap();
+        st.enqueue(&it).unwrap();
+        st.mark_failed("41", "403").unwrap();
+        forget_outbox_item(&st, "41").unwrap();
+        assert!(st.outbox_item("41").unwrap().is_none());
+        assert!(!dir.path().join("outbox").join("41").exists());
+        // An id with no row is no error, and touches nothing.
+        forget_outbox_item(&st, "41").unwrap();
+    }
+
+    #[test]
+    fn the_sweep_deletes_old_copies_without_a_row_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = dir.path().join("outbox");
+        let waiting = payload(dir.path(), "1", "a.png");
+        payload(dir.path(), "2", "b.png");
+        std::fs::write(outbox.join("note.txt"), b"x").unwrap();
+        let kept = vec![waiting.to_string_lossy().into_owned()];
+        let now = SystemTime::now();
+        assert_eq!(
+            sweep_payloads(&outbox, &kept, now),
+            0,
+            "just written: it may be a message being queued"
+        );
+        let later = now + SWEEP_MIN_AGE + Duration::from_secs(60);
+        assert_eq!(sweep_payloads(&outbox, &kept, later), 1);
+        assert!(waiting.exists(), "a waiting message keeps its file");
+        assert!(!outbox.join("2").exists());
+        assert!(outbox.join("note.txt").exists(), "only folders are swept");
+        assert_eq!(sweep_payloads(&dir.path().join("none"), &kept, later), 0);
+    }
+
+    #[tokio::test]
+    async fn delete_forgets_a_failed_message_of_another_chat_with_its_file() {
+        let e = engine();
+        let dir = tempfile::tempdir().unwrap();
+        let path = payload(dir.path(), "52", "clip.mp4");
+        let mut it = item("52", OutboxKind::File);
+        it.conversation_id = "19:other@thread.v2".into();
+        it.payload_path = Some(path.to_string_lossy().into_owned());
+        e.store.lock().unwrap().enqueue(&it).unwrap();
+        e.store.lock().unwrap().mark_failed("52", "403").unwrap();
+        // The open chat is 48:notes; the row is in a pop-out of the other chat.
+        e.discard_send("pending-52").unwrap();
+        assert!(e.store.lock().unwrap().outbox_item("52").unwrap().is_none());
+        assert!(!dir.path().join("outbox").join("52").exists());
     }
 
     #[test]

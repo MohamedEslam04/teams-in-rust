@@ -1110,6 +1110,24 @@ fn outbox_requeue_returns_a_sending_item_without_counting_an_attempt() {
 }
 
 #[test]
+fn outbox_item_and_payload_paths_are_read_back() {
+    let s = Store::open_in_memory().unwrap();
+    let mut file = item("f", "c", 1);
+    file.kind = OutboxKind::File;
+    file.payload_path = Some("/cache/outbox/f/a.pdf".into());
+    s.enqueue(&file).unwrap();
+    s.enqueue(&item("t", "c", 2)).unwrap();
+    s.mark_sending("f").unwrap();
+    s.mark_failed("f", "403").unwrap();
+    assert_eq!(
+        s.outbox_item("f").unwrap().unwrap().payload_path.as_deref(),
+        Some("/cache/outbox/f/a.pdf")
+    );
+    assert!(s.outbox_item("nope").unwrap().is_none());
+    assert_eq!(s.outbox_payload_paths().unwrap(), ["/cache/outbox/f/a.pdf"]);
+}
+
+#[test]
 fn outbox_remove_and_per_conversation_listing() {
     let s = Store::open_in_memory().unwrap();
     s.enqueue(&item("a", "c1", 1)).unwrap();
@@ -1392,7 +1410,7 @@ fn v5_database_gains_the_cards_column_and_keeps_its_queued_messages() {
 }
 
 #[test]
-fn delete_conversation_forgets_the_chat_its_messages_and_draft_only() {
+fn delete_conversation_forgets_the_chat_its_messages_draft_and_outbox_only() {
     let s = Store::open_in_memory().unwrap();
     s.upsert_conversation(&conv("g", ConvKind::Group, "Group", 5))
         .unwrap();
@@ -1401,7 +1419,18 @@ fn delete_conversation_forgets_the_chat_its_messages_and_draft_only() {
     s.upsert_message(&msg("1", "g", 1)).unwrap();
     s.upsert_message(&msg("2", "h", 2)).unwrap();
     s.set_draft("g", "half", None).unwrap();
+    s.enqueue(&item("q", "g", 1)).unwrap();
+    s.enqueue(&item("t", "g;messageid=5", 2)).unwrap();
+    s.enqueue(&item("f", "g", 3)).unwrap();
+    s.mark_failed("f", "403").unwrap();
+    s.enqueue(&item("other", "h", 4)).unwrap();
+    s.enqueue(&item("prefix", "gg", 5)).unwrap();
     s.delete_conversation("g").unwrap();
+    assert!(
+        s.outbox_for("g").unwrap().is_empty() && s.outbox_for("g;messageid=5").unwrap().is_empty(),
+        "queued and failed items of a left chat go with it"
+    );
+    assert_eq!(outbox_ids(&s.outbox_due().unwrap()), ["other", "prefix"]);
     assert!(s.conversation("g").unwrap().is_none());
     assert!(s.message("1").unwrap().is_none());
     assert!(s.draft("g").unwrap().is_none());

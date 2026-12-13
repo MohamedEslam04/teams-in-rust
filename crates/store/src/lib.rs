@@ -307,11 +307,14 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets a conversation (after leaving a group chat): its row, cached messages, draft, note and
-    /// unread mark. Queued outbox items are left alone.
+    /// Forgets a conversation (after leaving a group chat): its row, cached messages, draft, note,
+    /// unread mark and outbox items (its thread replies too; their copied files are swept by the
+    /// app, which owns the folders).
     pub fn delete_conversation(&self, id: &str) -> Result<()> {
         for sql in [
             "DELETE FROM messages WHERE conversation_id = ?1",
+            "DELETE FROM outbox WHERE conversation_id = ?1 \
+                 OR substr(conversation_id, 1, length(?1) + 11) = ?1 || ';messageid='",
             "DELETE FROM drafts WHERE conversation_id = ?1",
             "DELETE FROM chat_notes WHERE conversation_id = ?1",
             "DELETE FROM history_gaps WHERE conversation_id = ?1",
@@ -1295,6 +1298,26 @@ impl Store {
             .execute([client_message_id])?;
         tracing::debug!(id = %short_id(client_message_id), "store: outbox item retried");
         Ok(())
+    }
+
+    /// One outbox item, in any state.
+    pub fn outbox_item(&self, client_message_id: &str) -> Result<Option<OutboxItem>> {
+        Ok(self
+            .query_outbox(
+                &format!("SELECT {OUTBOX_COLS} FROM outbox WHERE client_message_id = ?1"),
+                [client_message_id],
+            )?
+            .pop())
+    }
+
+    /// The payload paths of every outbox row, in any state (for sweeping copied files that lost
+    /// their row).
+    pub fn outbox_payload_paths(&self) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT payload_path FROM outbox WHERE payload_path IS NOT NULL")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Drops an item: it was sent, or the user deleted it.
