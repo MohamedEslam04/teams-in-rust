@@ -316,6 +316,9 @@ impl Engine {
             );
             self.ui
                 .me_presence(availability.to_string(), known_activity(mri));
+            if !super::away_reads::holds_reads(availability) {
+                self.send_held_reads();
+            }
         }
         self.mark(|d| {
             d.chats = true;

@@ -336,9 +336,12 @@ impl Engine {
             let manual = st.unread_mark(&c.id)?;
             // "Mark as unread" from another Teams client arrives as the server bookmark.
             let manual = manual.or(c.unread_bookmark);
+            // Read here while my status was not Available: the service does not know it yet.
+            let read_ms = self
+                .held_read_ms(&c.id, c.read_horizon_ms)
+                .map_or(c.read_horizon_ms, |held| held.max(c.read_horizon_ms));
             let unread = manual.is_some()
-                || last
-                    .is_some_and(|m| m.sender_mri != self.me && m.compose_ms > c.read_horizon_ms);
+                || last.is_some_and(|m| m.sender_mri != self.me && m.compose_ms > read_ms);
             let existing = st.conversation(&c.id)?;
             rows.push(ConversationRow {
                 id: c.id.clone(),
@@ -351,7 +354,7 @@ impl Engine {
                 last_preview: preview,
                 unread,
                 favorite: false,
-                read_horizon_ms: manual.unwrap_or(c.read_horizon_ms),
+                read_horizon_ms: manual.unwrap_or(read_ms),
             });
         }
         st.upsert_conversations(&rows)?;
@@ -681,7 +684,7 @@ impl Engine {
             self.store.lock().unwrap().mark_read(&id, last.compose_ms)?;
             let (e, id, last) = (self.clone(), id.clone(), last.clone());
             tokio::spawn(async move {
-                if let Err(err) = e.client.mark_read(&id, &last).await {
+                if let Err(err) = e.send_read(&id, &last).await {
                     tracing::debug!(%err, "mark read failed");
                 }
             });

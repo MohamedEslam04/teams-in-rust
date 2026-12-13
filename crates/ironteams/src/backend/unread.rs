@@ -120,6 +120,8 @@ impl Engine {
         let page = self.client.messages(conv, None, 20).await?;
         let newest = page.messages.iter().rev().find(|m| m.is_chat_content());
         if let Some(m) = newest {
+            // Asked for: sent whatever my status, and a read kept back is older now.
+            self.drop_held_read(conv);
             self.client.mark_read(conv, m).await?;
         }
         self.store

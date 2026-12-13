@@ -45,6 +45,8 @@ pub enum PeopleCmd {
     PinJump(String),
     PinUnpin(String),
     Receipts(bool),
+    /// The Settings switch "Hide that I read messages when I'm not Available".
+    HideReadsAway(bool),
     /// "Jump to the first message" of the open chat (its whole history is read first).
     JumpFirst,
     /// "Jump to a date": `YYYY-MM-DD`, or `days:N` for N days ago.
@@ -94,6 +96,7 @@ impl PeopleCmd {
             "pin-jump" => PeopleCmd::PinJump(a),
             "pin-unpin" => PeopleCmd::PinUnpin(a),
             "receipts" => PeopleCmd::Receipts(arg == "on"),
+            "hide-reads-away" => PeopleCmd::HideReadsAway(arg == "on"),
             "jump-first" => PeopleCmd::JumpFirst,
             "jump-date" => PeopleCmd::JumpDate(a),
             "quote-jump" => PeopleCmd::QuoteJump(a),

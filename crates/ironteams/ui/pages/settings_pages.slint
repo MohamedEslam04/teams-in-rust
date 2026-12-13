@@ -406,6 +406,12 @@ export component ChatsPage inherits SettingsSections {
             toggled(on) => { PeopleStore.command("receipts", on ? "on" : "off"); }
         }
         SettingsSwitchRow {
+            label: @tr("Hide that I read messages when I'm not Available");
+            description: @tr("While your status is Busy, Do not disturb, Be right back, Away or Appear offline, opening a chat doesn't show people that you have seen their messages. They see it once you are Available again.");
+            checked: PeopleStore.hide-reads-away;
+            toggled(on) => { PeopleStore.command("hide-reads-away", on ? "on" : "off"); }
+        }
+        SettingsSwitchRow {
             label: @tr("Link previews");
             description: @tr("Show a card with the title and picture under messages that contain a link.");
             checked: SettingsStore.link-previews;
