@@ -35,7 +35,7 @@ Files:
 - `[audio.rs:Audio]` pub(super) struct {sender: watch::Receiver<AudioSender>, muted, held: Arc<AtomicBool>, play: watch::Sender<Option<mpsc::Sender<OpusPacket>>>, send_task, playback}
 - `[talk.rs:service_mute]` pub(super) fn service_mute(roster: &Roster, me: &str, endpoint_id: &str) -> Option<ServiceMute>; our own device's {self_muted, server_muted, sequence, devices} as the roster shows it, None when our device is not listed
 - `[talk.rs:speaker_name]` pub(super) fn speaker_name(roster: &Roster, user_id: &str) -> String; roster name by MRI or by id after the MRI prefix (case-insensitive), empty if unknown
-- `[audio.rs:Audio::start]` pub(super) fn(&mut self, mic: Option<&str>, speaker: Option<&str>) -> anyhow::Result<()>
+- `[audio.rs:Audio::start]` pub(super) async fn(&mut self, mic: Option<&str>, speaker: Option<&str>) -> anyhow::Result<()>; the devices open on blocking threads (`opened`: spawn_blocking), never on the runtime's two workers
 - `[audio.rs:apply_saved_volume]` pub(super) fn(); reads Settings `devices.speaker_volume` and calls `calling::audio::set_output_volume`
 - `[talk.rs:people]` pub(super) fn people(roster, me, own_tenant: Option<&str>, standing: &HashMap<String,Standing>, talk: &Talk, video: &RemoteVideo) -> Vec<Person>; builds UI person list (speaking, muted, hand, lobby, role, video slot, outsider class)
 - `[talk.rs:with_self]` pub(super) fn(people: Vec<Person>, me, my_name, meeting: bool) -> Vec<Person>; in a group call or meeting, puts our own tile first while the roster does not list us
@@ -67,7 +67,7 @@ Files:
 - `[reoffers.rs:Call::apply_reoffer]` pub(super) async fn(&mut self, &Sent, &SdpBlob, &Links, sink) -> bool
 - `[controls.rs:Call::declared_lines]` pub(super) fn(&self) -> Option<&[String]>; Some only in meetings
 - `[driver.rs:LiveDriver]` pub struct {hub: Arc<Hub>}; pub fn new(Arc<Hub>); impl CallDriver (devices, join, preview)
-- `[driver.rs:list_devices]` pub(super) fn() -> Devices; rows built by `device_rows`
+- `[driver.rs:list_devices]` pub(super) fn() -> Devices; rows built by `device_rows`. `LiveDriver::devices` runs it through `off_the_workers` (block_in_place on a multi-thread runtime's worker, else directly): it runs `pactl` and probes V4L2
 - `[driver.rs:device_rows]` pub(super) fn(list: &[AudioDevice], chosen: Option<&AudioDevice>) -> (Vec<Device>, usize); on Linux a leading "Default" row with `id: None`, selected unless a still-present device was chosen; elsewhere the system default device is selected when none was chosen
 - `[hub.rs:Hub]` pub struct; pub fn new(Client) -> Arc<Hub>; pub fn start(self:&Arc); pub fn ngc(); pub async fn ngc_client(); pub fn surl(); pub fn route(CallPush); pub fn subscribe_invitations(); pub fn subscribe_unmatched()
 - `[hub.rs:Hub::add_session/remove_session]` pub(super) fn(&self, session_id:&str); add returns UnboundedReceiver<CallPush>

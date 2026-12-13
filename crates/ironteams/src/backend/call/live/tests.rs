@@ -1089,3 +1089,50 @@ fn our_tile_shows_before_the_roster_names_us() {
         vec![ada]
     );
 }
+
+/// Blocking work asked for from the runtime (the device list) runs everywhere it may be asked
+/// from: a multi-thread runtime's worker, a blocking thread, a single-thread runtime, no runtime.
+#[test]
+fn blocking_work_runs_wherever_it_is_asked_for() {
+    assert_eq!(off_the_workers(|| 1), 1);
+    let multi = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .build()
+        .unwrap();
+    assert_eq!(multi.block_on(async { off_the_workers(|| 2) }), 2);
+    let on_worker = multi.block_on(async { tokio::spawn(async { off_the_workers(|| 3) }).await });
+    assert_eq!(on_worker.unwrap(), 3);
+    let blocking =
+        multi.block_on(async { tokio::task::spawn_blocking(|| off_the_workers(|| 4)).await });
+    assert_eq!(blocking.unwrap(), 4);
+    let single = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    assert_eq!(single.block_on(async { off_the_workers(|| 5) }), 5);
+}
+
+/// While the only worker runs blocking work, the runtime's other tasks keep running.
+#[test]
+fn blocking_work_leaves_the_other_tasks_running() {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .build()
+        .unwrap();
+    let ran = rt.block_on(async {
+        let (started_tx, started) = tokio::sync::oneshot::channel();
+        let (done_tx, done) = std::sync::mpsc::channel();
+        // The only worker blocks until a task spawned after it ran: that task must run elsewhere.
+        let blocked = tokio::spawn(async move {
+            off_the_workers(move || {
+                let _ = started_tx.send(());
+                done.recv_timeout(Duration::from_secs(5)).is_ok()
+            })
+        });
+        started.await.unwrap();
+        tokio::spawn(async move {
+            let _ = done_tx.send(());
+        });
+        blocked.await.unwrap()
+    });
+    assert!(ran, "the other task waited for the blocking work");
+}

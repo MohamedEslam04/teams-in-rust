@@ -89,15 +89,24 @@ impl Audio {
     /// speaker plays. Without a microphone the speaker still plays and silence goes out; without
     /// a speaker the microphone still sends. Either way RTP keeps flowing: a call that sends none
     /// is ended by the service after about three minutes (410/301005 MediaConnectivityFailure).
-    pub(super) fn start(&mut self, mic: Option<&str>, speaker: Option<&str>) -> anyhow::Result<()> {
+    ///
+    /// The devices open off the runtime ([`opened`]): opening one asks the sound server
+    /// (`pactl`) and the sound card, which can take seconds, and the runtime has only two
+    /// workers for the whole app.
+    pub(super) async fn start(
+        &mut self,
+        mic: Option<&str>,
+        speaker: Option<&str>,
+    ) -> anyhow::Result<()> {
         self.stop();
         apply_saved_volume();
-        let capture = match Capture::start(mic) {
+        let (mic, speaker) = (mic.map(str::to_owned), speaker.map(str::to_owned));
+        let capture = match opened(move || Capture::start(mic.as_deref())).await {
             Ok(c) => c,
             Err(e) => {
                 self.send_task = Some(self.send_silence());
-                let mic_err = anyhow::Error::from(e).context("microphone");
-                return match Playback::start(speaker) {
+                let mic_err = e.context("microphone");
+                return match opened(move || Playback::start(speaker.as_deref())).await {
                     Ok(out) => {
                         self.play_into(out);
                         Err(mic_err)
@@ -118,10 +127,11 @@ impl Audio {
                 let _ = s.send(p).await;
             }
         }));
-        let out = match reference {
-            Some(r) => Playback::start_with_tap(speaker, move |f| r.push(f)),
-            None => Playback::start(speaker),
-        }
+        let out = opened(move || match reference {
+            Some(r) => Playback::start_with_tap(speaker.as_deref(), move |f| r.push(f)),
+            None => Playback::start(speaker.as_deref()),
+        })
+        .await
         .context("speaker")?;
         self.play_into(out);
         Ok(())
@@ -159,6 +169,13 @@ impl Audio {
             t.abort();
         }
     }
+}
+
+/// Opens a device on a blocking thread, not on one of the runtime's workers.
+pub(super) async fn opened<T: Send + 'static>(
+    open: impl FnOnce() -> calling::Result<T> + Send + 'static,
+) -> anyhow::Result<T> {
+    Ok(tokio::task::spawn_blocking(open).await??)
 }
 
 /// What goes out for one captured packet. Muting is also local: the microphone's packet is

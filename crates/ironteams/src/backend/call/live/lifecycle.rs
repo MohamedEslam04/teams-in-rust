@@ -92,7 +92,7 @@ impl Call {
                 None => tracing::warn!(name, "reaction not sent: not a live reaction"),
             },
             Control::Devices { mic, speaker } => {
-                if let Err(e) = audio.start(mic.as_deref(), speaker.as_deref()) {
+                if let Err(e) = audio.start(mic.as_deref(), speaker.as_deref()).await {
                     sink.send(Event::Error(format!("Audio device: {e:#}")));
                 }
             }

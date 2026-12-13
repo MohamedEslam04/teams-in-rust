@@ -29,7 +29,10 @@ impl Call {
             send_task: None,
             playback: None,
         };
-        if let Err(e) = audio.start(opts.mic.as_deref(), opts.speaker.as_deref()) {
+        if let Err(e) = audio
+            .start(opts.mic.as_deref(), opts.speaker.as_deref())
+            .await
+        {
             sink.send(Event::Error(format!("Audio device: {e:#}")));
         }
         // "Add this device" joins playing no sound; any other join plays it.
