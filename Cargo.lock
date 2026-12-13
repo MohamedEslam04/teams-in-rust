@@ -9099,6 +9099,7 @@ version = "0.0.0"
 dependencies = [
  "compat",
  "devices",
+ "nnnoiseless",
  "symphonia",
  "thiserror 2.0.21",
  "tracing",

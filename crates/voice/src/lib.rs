@@ -10,6 +10,7 @@
 //! * [`Player`] plays one clip at a time at 1x, 1.5x or 2x without raising the pitch.
 
 mod decode;
+mod denoise;
 mod encode;
 #[cfg(any(windows, target_os = "macos", test))]
 mod native_aac;
@@ -24,7 +25,7 @@ pub use encode::{
 };
 pub use peaks::peaks;
 pub use play::{Player, PlayerState};
-pub use record::{MAX_DURATION, Recorder};
+pub use record::{MAX_DURATION, Recorder, denoise_wanted};
 
 use std::time::Duration;
 

@@ -5,9 +5,10 @@
 //! cpal stream is not `Send`, so [`Recorder`] keeps it on a small thread of its own and
 //! stays usable from any thread.
 
+use crate::denoise::Denoiser;
 use crate::peaks::{bar_from_rms, rms};
 use crate::{Clip, Error, Result};
-use devices::Remix;
+use devices::{DevicePrefs, NoiseLevel, Remix};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -28,6 +29,8 @@ struct Capture {
     taken: usize,
     paused: bool,
     max_samples: usize,
+    /// Noise suppression every sample goes through before it is kept; `None` records raw.
+    denoiser: Option<Denoiser>,
 }
 
 impl Capture {
@@ -37,15 +40,34 @@ impl Capture {
             taken: 0,
             paused: false,
             max_samples,
+            denoiser: None,
         }
     }
 
+    /// Run everything recorded through noise suppression.
+    fn denoising(mut self) -> Self {
+        self.denoiser = Some(Denoiser::new());
+        self
+    }
+
     /// Append mono samples. Ignored while paused. At the length cap the audio is cut there
-    /// and recording pauses itself for good.
+    /// and recording pauses itself for good. With noise suppression the newest few
+    /// milliseconds wait for their frame to fill (see [`Capture::flush`]).
     fn push(&mut self, mono: &[f32]) {
         if self.paused {
             return;
         }
+        match self.denoiser.as_mut() {
+            Some(denoiser) => {
+                let cleaned = denoiser.process(mono);
+                self.append(&cleaned);
+            }
+            None => self.append(mono),
+        }
+    }
+
+    /// Keep the samples that fit under the length cap.
+    fn append(&mut self, mono: &[f32]) {
         let room = self.max_samples.saturating_sub(self.recorded());
         self.samples
             .extend_from_slice(&mono[..mono.len().min(room)]);
@@ -73,7 +95,16 @@ impl Capture {
         std::mem::take(&mut self.samples)
     }
 
+    /// Keep the audio noise suppression still holds, so what was recorded is all there.
+    fn flush(&mut self) {
+        if let Some(denoiser) = self.denoiser.as_mut() {
+            let tail = denoiser.flush();
+            self.append(&tail);
+        }
+    }
+
     fn pause(&mut self) {
+        self.flush();
         self.paused = true;
     }
 
@@ -109,6 +140,12 @@ fn locked(capture: &Mutex<Capture>) -> MutexGuard<'_, Capture> {
     capture.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Whether recordings follow the call noise suppression setting: on, above Low (Low is the
+/// steady-noise-only level of the call suppressor, which recordings do not have).
+pub fn denoise_wanted(prefs: &DevicePrefs) -> bool {
+    prefs.noise_suppression && prefs.noise_level != NoiseLevel::Low
+}
+
 /// A recording in progress. Dropping it, or [`Recorder::cancel`], stops and discards it.
 pub struct Recorder {
     capture: Arc<Mutex<Capture>>,
@@ -118,10 +155,17 @@ pub struct Recorder {
 
 impl Recorder {
     /// Start recording from `input_device` (a device id as listed by `devices::audio_inputs`,
-    /// or `None` for the default microphone). Stereo microphones are mixed down to mono.
-    pub fn start(input_device: Option<&str>) -> Result<Self> {
+    /// or `None` for the default microphone). Stereo microphones are mixed down to mono. With
+    /// `denoise` (see [`denoise_wanted`]) everything recorded goes through noise suppression,
+    /// which takes out clicks, key presses and background sound.
+    pub fn start(input_device: Option<&str>, denoise: bool) -> Result<Self> {
         let max_samples = (MAX_DURATION.as_secs() as usize) * SAMPLE_RATE as usize;
-        let capture = Arc::new(Mutex::new(Capture::new(max_samples)));
+        let capture = Capture::new(max_samples);
+        let capture = Arc::new(Mutex::new(if denoise {
+            capture.denoising()
+        } else {
+            capture
+        }));
         let device = input_device.map(str::to_owned);
         let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
@@ -157,6 +201,7 @@ impl Recorder {
         }
         tracing::info!(
             default_device = input_device.is_none(),
+            denoise,
             "voice: recording started"
         );
         Ok(Self {
@@ -210,7 +255,11 @@ impl Recorder {
     /// Stop and return everything recorded.
     pub fn finish(mut self) -> Result<Clip> {
         self.close_stream();
-        let clip = locked(&self.capture).clip();
+        let clip = {
+            let mut capture = locked(&self.capture);
+            capture.flush();
+            capture.clip()
+        };
         tracing::info!(
             duration_ms = clip.duration().as_millis() as u64,
             samples = clip.samples.len(),
@@ -334,6 +383,87 @@ mod tests {
         assert_eq!(capture.take_new().len(), 2 * SECOND - 5);
     }
 
+    /// Short bursts of noise (a mouse click) every 150 ms over silence.
+    fn clicks(seconds: usize) -> Vec<f32> {
+        let mut seed = 99u32;
+        let mut out = vec![0.0; seconds * SECOND];
+        for start in (SECOND / 10..out.len() - 200).step_by(SECOND * 15 / 100) {
+            for (n, s) in out[start..start + 120].iter_mut().enumerate() {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (seed >> 8) as f32 / (1u32 << 23) as f32 - 1.0;
+                *s = 0.8 * noise * (1.0 - n as f32 / 120.0);
+            }
+        }
+        out
+    }
+
+    fn energy(samples: &[f32]) -> f32 {
+        samples.iter().map(|s| s * s).sum()
+    }
+
+    #[test]
+    fn without_denoise_the_samples_are_kept_as_given() {
+        let input = clicks(1);
+        let mut capture = Capture::new(100 * SECOND);
+        capture.push(&input);
+        capture.flush();
+        assert_eq!(capture.clip().samples, input);
+    }
+
+    #[test]
+    fn denoise_takes_the_clicks_out_and_keeps_every_sample() {
+        let input = clicks(2);
+        let mut capture = Capture::new(100 * SECOND).denoising();
+        // Odd chunk sizes, as a microphone callback gives them.
+        for piece in input.chunks(1111) {
+            capture.push(piece);
+        }
+        capture.flush();
+        let clip = capture.clip();
+        assert_eq!(
+            clip.samples.len(),
+            input.len(),
+            "nothing dropped at the end"
+        );
+        assert!(energy(&clip.samples) < energy(&input) * 0.5);
+    }
+
+    #[test]
+    fn pausing_keeps_what_noise_suppression_held_back() {
+        let mut capture = Capture::new(100 * SECOND).denoising();
+        capture.push(&vec![0.0; 1000]);
+        capture.pause();
+        assert_eq!(capture.samples.len(), 1000);
+        capture.push(&vec![0.0; 1000]);
+        assert_eq!(capture.samples.len(), 1000, "paused audio is ignored");
+        capture.resume();
+        capture.push(&vec![0.0; 100]);
+        capture.flush();
+        assert_eq!(capture.samples.len(), 1100);
+    }
+
+    #[test]
+    fn the_length_cap_holds_with_denoise() {
+        let mut capture = Capture::new(SECOND).denoising();
+        capture.push(&vec![0.0; SECOND + 5000]);
+        capture.flush();
+        assert_eq!(capture.samples.len(), SECOND);
+        assert!(capture.paused);
+    }
+
+    #[test]
+    fn recordings_follow_the_call_noise_setting() {
+        let mut prefs = DevicePrefs::default();
+        assert!(denoise_wanted(&prefs), "on by default (Auto)");
+        prefs.noise_level = NoiseLevel::High;
+        assert!(denoise_wanted(&prefs));
+        prefs.noise_level = NoiseLevel::Low;
+        assert!(!denoise_wanted(&prefs), "Low is steady noise only");
+        prefs.noise_level = NoiseLevel::Auto;
+        prefs.noise_suppression = false;
+        assert!(!denoise_wanted(&prefs), "off records raw");
+    }
+
     #[test]
     fn the_cap_is_fifteen_minutes() {
         assert_eq!(MAX_DURATION, Duration::from_secs(900));
@@ -342,7 +472,7 @@ mod tests {
     #[test]
     #[ignore = "records from the real microphone"]
     fn records_from_the_default_microphone() {
-        let recorder = Recorder::start(None).expect("open microphone");
+        let recorder = Recorder::start(None, true).expect("open microphone");
         std::thread::sleep(Duration::from_millis(400));
         recorder.pause();
         let paused_at = recorder.elapsed();

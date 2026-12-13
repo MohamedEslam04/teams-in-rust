@@ -10,6 +10,8 @@ publish = false
 [dependencies]
 compat = { version = "0.0.0", path = "../compat" }
 devices = { version = "0.0.0", path = "../devices" }
+# RNNoise (BSD-3-Clause), pure Rust: takes clicks, key presses and background sound out of recordings.
+nnnoiseless = { version = "0.5.2", default-features = false }
 symphonia = { version = "0.6.1", default-features = false, features = ["aac", "isomp4", "mp3", "id3v2", "ogg", "vorbis"] }
 thiserror = "2.0.21"
 tracing = "0.1.44"

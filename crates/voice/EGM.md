@@ -6,16 +6,17 @@ IronTeams voice messages with no UI and no network: microphone recording, AAC-in
 ## Interface
 - `Error {EncoderMissing, Encode(String), Decode(String), Audio(String)}` (`From<devices::Error>` maps to `Audio`) and `Result<T>` [lib.rs:Error, Result].
 - `Clip {samples: Vec<f32>, sample_rate: u32}` (mono, -1.0..=1.0) with `Clip::new` and `Clip::duration` [lib.rs:Clip].
-- Re-exports [lib.rs]: `decode`, `encode_m4a`, `encoder_available`, `ffmpeg_program`, `ffmpeg_runs`, `no_console`, `set_downloaded_ffmpeg`, `peaks`, `Player`, `PlayerState`, `MAX_DURATION`, `Recorder`. The modules `decode`, `encode`, `native_aac`, `peaks`, `play`, `record`, `stretch` are private.
+- Re-exports [lib.rs]: `decode`, `encode_m4a`, `encoder_available`, `ffmpeg_program`, `ffmpeg_runs`, `no_console`, `set_downloaded_ffmpeg`, `peaks`, `Player`, `PlayerState`, `MAX_DURATION`, `Recorder`. The modules `decode`, `denoise`, `encode`, `native_aac`, `peaks`, `play`, `record`, `stretch` are private.
 - `decode(bytes: &[u8]) -> Result<Clip>` (AAC-in-MP4, MP3 or Ogg Vorbis, channels averaged; not Opus, which `convert` reads itself) [decode.rs:decode].
 - `peaks(clip: &Clip, bars: usize) -> Vec<f32>` (0.0..=1.0) [peaks.rs:peaks].
 - `encode_m4a(clip: &Clip) -> Result<Vec<u8>>`, `encoder_available() -> bool`, `ffmpeg_program() -> OsString`, `ffmpeg_runs() -> bool`, `no_console(&mut Command) -> &mut Command`, `set_downloaded_ffmpeg(PathBuf)` (where the app keeps a downloaded ffmpeg; first call wins) [encode.rs].
-- `Recorder::start(input_device: Option<&str>)`, `pause`, `resume`, `is_paused`, `elapsed`, `levels(bars)`, `snapshot`, `take_new() -> Clip` (only the audio since the last call; dictation), `finish`, `cancel`; `MAX_DURATION = 15 min` [record.rs].
+- `Recorder::start(input_device: Option<&str>, denoise: bool)`, `pause`, `resume`, `is_paused`, `elapsed`, `levels(bars)`, `snapshot`, `take_new() -> Clip` (only the audio since the last call; dictation), `finish`, `cancel`; `MAX_DURATION = 15 min` [record.rs]. `denoise_wanted(&DevicePrefs) -> bool`: the call noise setting as the recorder reads it (suppression on and level above Low) [record.rs:denoise_wanted].
 - `Player::new`, `set_output_device`, `play(key, Arc<Clip>, from, speed)`, `pause`, `resume`, `seek`, `set_speed`, `stop`, `state() -> PlayerState {key, playing, position, duration}` [play.rs].
 
 ## Invariants
 - `native_aac` is compiled only under `cfg(any(windows, target_os = "macos", test))`; Linux non-test builds use ffmpeg only [lib.rs].
 - Recording is mono at 48 000 Hz; samples are ignored while paused and capture stops permanently at `MAX_DURATION`; `levels(bars)` always returns exactly `bars` entries [record.rs:Capture::push, levels].
+- With `denoise` the recorder runs RNNoise (`nnnoiseless`, 480-sample frames of the 48 kHz mono audio scaled to the 16-bit range, as calls do) on every sample before it is kept; without it samples are kept as given. The newest <10 ms wait for their frame, and `pause` and `finish` flush them (padded with silence, cut back to length), so no audio is lost and the length cap still holds. Low is not denoised (it is the call suppressor's steady-noise level, which recordings do not have) [denoise.rs:Denoiser, record.rs:Capture::flush, denoise_wanted].
 - `take_new` hands each sample out once and the recorder no longer holds it: after it, `levels`, `snapshot` and `finish` cover only audio not taken, while `elapsed` and the length cap count all of it [record.rs:Capture::take_new, recorded].
 - Playback speed is clamped to 0.5..=3.0; position never exceeds duration; `resume` after the clip ended restarts from 0 [play.rs:MIN_SPEED, MAX_SPEED, Playback::resume].
 - The output stream is released after 3 s paused or finished and reopened on the next `play`/`resume` [play.rs:IDLE_CLOSE].
@@ -33,6 +34,7 @@ IronTeams voice messages with no UI and no network: microphone recording, AAC-in
 - Creates and deletes `ironteams-voice-<pid>-<counter>-<nanos>.m4a` in the system temp dir; uses a global `AtomicU32` counter [encode.rs:TempFile].
 - Reads `IRONTEAMS_FFMPEG` via `compat::var_os` and `std::env::current_exe`; process-global `OnceLock` for the downloaded path [encode.rs:ffmpeg_program, DOWNLOADED].
 - Windows: loads `mfplat.dll` and `mfreadwrite.dll` at run time, initialises COM and Media Foundation; macOS: AudioToolbox FFI writes the output file; on native failure logs a `tracing` warning before falling back [native_aac.rs, encode.rs].
+- Loads the RNNoise model into memory once per denoised recording [denoise.rs:Denoiser::new].
 - Holds up to 15 min of 48 kHz f32 samples in memory while recording [record.rs:Capture].
 
 ## Logging

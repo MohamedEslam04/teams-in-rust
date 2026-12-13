@@ -193,8 +193,11 @@ impl Engine {
         bound: &Bound,
         live: &Live,
     ) -> Outcome {
-        let mic = crate::backend::voice_messages::chosen_devices().microphone;
-        let recorder = match voice::Recorder::start(mic.as_deref()) {
+        let prefs = crate::backend::voice_messages::chosen_devices();
+        let recorder = match voice::Recorder::start(
+            prefs.microphone.as_deref(),
+            voice::denoise_wanted(&prefs),
+        ) {
             Ok(r) => r,
             Err(err) => {
                 return Outcome {
